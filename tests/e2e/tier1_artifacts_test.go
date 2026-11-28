@@ -490,13 +490,13 @@ func TestT1_F18_06_RootApache20AndReleaseDocs(t *testing.T) {
 		t.Fatalf("LICENSE is not Apache-2.0")
 	}
 
-	for _, name := range []string{"THIRD_PARTY_NOTICES.txt", "SECURITY.md", "CHANGELOG.md"} {
-		b, err := os.ReadFile(repoPath(name))
+	for _, parts := range [][]string{
+		{"THIRD_PARTY_NOTICES.txt"},
+		{"docs", "SECURITY.md"},
+	} {
+		b, err := os.ReadFile(repoPath(parts...))
 		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-			t.Fatalf("missing or empty %s: %v", name, err)
-		}
-		if name == "CHANGELOG.md" && !strings.Contains(string(b), "0.1.0-alpha") {
-			t.Fatalf("CHANGELOG.md does not mention 0.1.0-alpha")
+			t.Fatalf("missing or empty %s: %v", strings.Join(parts, "/"), err)
 		}
 	}
 }

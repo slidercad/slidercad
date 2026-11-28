@@ -27,6 +27,5 @@
 ## Checklist
 
 - [ ] PR title follows Conventional Commits (`<type>(<scope>): <subject>`)
-- [ ] `CHANGELOG.md` updated under `## [Unreleased]` *(if user-visible)*
 - [ ] Documentation updated *(if contracts, CLI/env vars, or behavior changed)*
 - [ ] No Wails imports added to `internal/server` and no security invariants weakened

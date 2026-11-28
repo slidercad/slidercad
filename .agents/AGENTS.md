@@ -17,7 +17,7 @@
 - **Model & Library Contract**:
   - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), `presets.json` `schema_version: 1`, safe AST `update-defaults`, and export quality presets.
   - `worker/params.py` and `examples/demo_project/utils/params.py` (and `code-cad/utils/params.py`) must remain **byte-identical** and **stdlib-only**.
-- **Security & Persistence Invariants** (see `SECURITY.md`):
+- **Security & Persistence Invariants** (see `docs/SECURITY.md`):
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
   - Preserve per-launch 256-bit `CODE_CAD_WORKER_TOKEN` bearer auth on worker IPC and process-group / Job Object teardown.
   - Desktop helper actions (`open-editor`, `reveal-file`, `open-slicer`) must execute directly without a shell and validate symlink-resolved paths against configured library/export roots.
@@ -55,16 +55,15 @@
 - **Commit & Push Policy**:
   - Local commits do not require prior approval once validation passes.
   - Never push to a remote without presenting a summary and receiving explicit user approval (invoking `/ship` counts as approval).
-- **Semantic Versioning & Changelog**:
-  - Follow SemVer 2.0.0 and Keep a Changelog 1.1.0 (`CHANGELOG.md`). Record user-visible changes under `## [Unreleased]` during development.
-  - Pre-release tags use `v0.Y.Z-alpha[.N]` / `-beta[.N]` / `-rc[.N]`. On release, sync version across:
+- **Semantic Versioning & Releases**:
+  - Follow SemVer 2.0.0. Pre-release tags use `v0.Y.Z-alpha[.N]` / `-beta[.N]` / `-rc[.N]`. On release, sync version across:
     1. `build/config.yml` (`info.version`) and generated build assets (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
     2. `frontend/package.json` (`version`)
-    3. `CHANGELOG.md` (cut dated release section from `[Unreleased]`)
-    4. `SECURITY.md` (Supported Versions, when a minor/major line changes)
+    3. `CHANGELOG.md` (Keep a Changelog 1.1.0, starting with the initial `v0.1.0-alpha` release)
+    4. `docs/SECURITY.md` (Supported Versions, when a minor/major line changes)
     5. Annotated git tag (`vX.Y.Z[-prerelease]`)
 - **Branching & Pull Requests**:
-  - Direct commits on `main` are fine for solo pre-release work. When using branches/PRs (see `CONTRIBUTING.md`): branch as `<type>/<short-slug>`, use a Conventional Commit PR title, keep scope focused, update `CHANGELOG.md` (`[Unreleased]`) for user-visible changes, and ensure CI passes before merge.
+  - Direct commits on `main` are fine for solo pre-release work. When using branches/PRs (see `docs/CONTRIBUTING.md`): branch as `<type>/<short-slug>`, use a Conventional Commit PR title, keep scope focused, and ensure CI passes before merge.
 
 ---
 
@@ -84,14 +83,13 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 ```
 
 - When modifying `main.go`, `desktop_*.go`, `embed.go`, or packaging: verify both binaries build (`go build -o bin/code-cad-studio . && go build -tags server -o bin/code-cad-studio-server .`).
-- When modifying worker IPC, HTTP/SSE server, storage schemas, watcher, security middleware, or before cutting a release: run the opaque-box E2E suite (`go test -tags e2e -v -count=1 ./tests/e2e/...`; set `E2E_REQUIRE_CAD=1` for strict release gating—see `TEST_INFRA.md`).
+- When modifying worker IPC, HTTP/SSE server, storage schemas, watcher, security middleware, or before cutting a release: run the opaque-box E2E suite (`go test -tags e2e -v -count=1 ./tests/e2e/...`; set `E2E_REQUIRE_CAD=1` for strict release gating—see `docs/TEST_INFRA.md`).
 
 ---
 
 ## Key Reference Docs
 
 - [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) — Library discovery, `@dataclass` schema contract, `presets.json` v1, `update-defaults`, exports
-- [`SECURITY.md`](SECURITY.md) — Threat model, HTTP/IPC hardening, server-mode caveats
-- [`TEST_INFRA.md`](TEST_INFRA.md) — Opaque-box E2E suite architecture and runner commands
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Contributor workflow, style guide, and PR expectations
-- [`CHANGELOG.md`](CHANGELOG.md) — Release history and `[Unreleased]` entries
+- [`docs/SECURITY.md`](docs/SECURITY.md) — Threat model, HTTP/IPC hardening, server-mode caveats
+- [`docs/TEST_INFRA.md`](docs/TEST_INFRA.md) — Opaque-box E2E suite architecture and runner commands
+- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) — Contributor workflow, style guide, and PR expectations

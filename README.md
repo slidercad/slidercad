@@ -2,7 +2,7 @@
 
 A local-first, model-agnostic parametric 3D CAD GUI for [`build123d`](https://github.com/gumyr/build123d) Python scripts, built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v5 + `three-cad-viewer`** and backed by a **persistent Python worker**.
 
-> **Status: Pre-Release (`v0.1.0-alpha`)** — Under active development toward `v1.0.0`. See [`CHANGELOG.md`](CHANGELOG.md) for release notes and [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract.
+> **Status: Pre-Release** — Under active development toward the initial `v0.1.0-alpha` release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract.
 
 ---
 
@@ -78,10 +78,9 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 ## Documentation
 
 - [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules, `<Model>Params` metadata helpers (`utils/params.py`), `presets.json` v1 schema, safe `update-defaults`, and export formats.
-- [**Contributing Guide**](CONTRIBUTING.md) — Development workflow, code conventions, Conventional Commits, SemVer, and pull request checklist.
-- [**E2E Test Infrastructure**](TEST_INFRA.md) — Opaque-box E2E test suite architecture and strict CAD release gates.
-- [**Security Policy**](SECURITY.md) — Trust & threat model, HTTP/IPC hardening, server-mode caveats, and vulnerability reporting.
-- [**Changelog**](CHANGELOG.md) — Release history.
+- [**Contributing Guide**](docs/CONTRIBUTING.md) — Development workflow, code conventions, Conventional Commits, SemVer, and pull request checklist.
+- [**E2E Test Infrastructure**](docs/TEST_INFRA.md) — Opaque-box E2E test suite architecture and strict CAD release gates.
+- [**Security Policy**](docs/SECURITY.md) — Trust & threat model, HTTP/IPC hardening, server-mode caveats, and vulnerability reporting.
 
 ---
 

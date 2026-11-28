@@ -1,8 +1,8 @@
-# Code CAD Studio — Opaque-Box E2E Test Infrastructure (`TEST_INFRA.md`)
+# Code CAD Studio — Opaque-Box E2E Test Infrastructure
 
 ## 1. Purpose & Design Principles
 
-The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating verification** for Code CAD Studio `v0.1.0-alpha` across Features **F1–F18** and **Tiers 1–4**:
+The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating verification** for Code CAD Studio across Features **F1–F18** and **Tiers 1–4**:
 
 - **Build-Tag Isolation**: Every Go file in `tests/e2e/` carries `//go:build e2e`. Standard unit/race runs (`go test -race ./...`) compile zero E2E files and experience zero side effects or slowdowns.
 - **Zero `internal/*` Imports**: `tests/e2e/` belongs to `package e2e_test` and uses only the Go standard library. It interacts with the system solely through:

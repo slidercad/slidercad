@@ -2,8 +2,8 @@
 
 ## Supported Versions
 
-Code CAD Studio is currently in pre-release (`v0.1.0-alpha`). Security fixes are
-applied to the latest `main` branch and included in upcoming alpha releases.
+Code CAD Studio is currently in active pre-release development toward `v0.1.0-alpha`.
+Security fixes are applied directly to the `main` branch.
 
 ## Trust & Threat Model
 

@@ -8,7 +8,7 @@ Thanks for your interest in contributing to **Code CAD Studio**! This guide cove
 
 ### Prerequisites
 
-- **Go** `1.26+` (see [`go.mod`](go.mod))
+- **Go** `1.26+` (see [`go.mod`](../go.mod))
 - **Node.js** `22+` and `npm`
 - **Python** `3.10+` (`pytest` for worker unit tests; `build123d` + `ocp_tessellate` for live 3D rendering and strict E2E geometry tests)
 - **Wails v3** (`wails3`) for desktop dev/packaging
@@ -50,20 +50,20 @@ code-cad-studio/
 │   ├── params.py            # Canonical zero-dependency parameter metadata helper
 │   └── tests/               # Pytest unit suite (runs without build123d)
 ├── frontend/                # Svelte 5 + TypeScript + Tailwind v4 + daisyUI v5 SPA
-├── tests/e2e/               # Opaque-box E2E suite (//go:build e2e; see TEST_INFRA.md)
-└── docs/MODEL_CONTRACT.md   # Open model & library contract
+├── tests/e2e/               # Opaque-box E2E suite (//go:build e2e; see docs/TEST_INFRA.md)
+└── docs/                    # Contract, contributing, security, and testing docs
 ```
 
 **Key architectural rules:**
 - Keep `internal/server` free of Wails imports. Both default desktop and `-tags server` builds must compile and pass `go vet`.
 - Keep `worker/params.py` and `examples/demo_project/utils/params.py` **byte-identical** and stdlib-only.
-- Preserve all security invariants documented in [`SECURITY.md`](SECURITY.md) (loopback/Origin/CSP middleware, bearer-token worker IPC, shell-free desktop actions with symlink-resolved path checks, atomic file writes).
+- Preserve all security invariants documented in [`docs/SECURITY.md`](SECURITY.md) (loopback/Origin/CSP middleware, bearer-token worker IPC, shell-free desktop actions with symlink-resolved path checks, atomic file writes).
 
 ---
 
 ## 3. Code Style & Conventions
 
-Shared whitespace/encoding defaults are defined in [`.editorconfig`](.editorconfig).
+Shared whitespace/encoding defaults are defined in [`.editorconfig`](../.editorconfig).
 
 ### Go
 - Format all Go files with `gofmt`.
@@ -111,14 +111,13 @@ This repository follows [**Conventional Commits v1.0.0**](https://www.convention
 - Keep each PR focused on a single feature, fix, or cohesive refactor.
 - Use a **Conventional Commit** title for the PR (squash-merges reuse the PR title).
 - Fill out the PR template (`.github/pull_request_template.md`) with what changed, why, and how you verified it.
-- For user-visible changes, add a concise bullet under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md).
 - Ensure all CI checks pass before requesting review.
 
 ---
 
 ## 6. Validation Checklist
 
-Run the full local suite matching [`.github/workflows/ci.yml`](.github/workflows/ci.yml) before pushing or opening a PR:
+Run the full local suite matching [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) before pushing or opening a PR:
 
 ```bash
 # Frontend
@@ -134,7 +133,7 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 go build -o bin/code-cad-studio . && go build -tags server -o bin/code-cad-studio-server .
 ```
 
-For changes touching worker IPC, HTTP/SSE endpoints, storage schemas, file watching, security middleware, or packaging, also run the opaque-box E2E suite (see [`TEST_INFRA.md`](TEST_INFRA.md)):
+For changes touching worker IPC, HTTP/SSE endpoints, storage schemas, file watching, security middleware, or packaging, also run the opaque-box E2E suite (see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
 
 ```bash
 go test -tags e2e -v -count=1 ./tests/e2e/...
@@ -144,7 +143,7 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ## 7. Semantic Versioning & Releases
 
-Code CAD Studio adheres to [**Semantic Versioning 2.0.0**](https://semver.org/) and [**Keep a Changelog 1.1.0**](https://keepachangelog.com/en/1.1.0/):
+Code CAD Studio adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
 
 - **`0.y.z` (Pre-Release)**: Minor bumps (`0.2.0`) may include breaking changes. Pre-releases use `-alpha[.N]`, `-beta[.N]`, or `-rc[.N]` tags (e.g., `v0.1.0-alpha`).
 - **`1.0.0+`**: `MAJOR` for breaking API/contract changes, `MINOR` for backward-compatible features, `PATCH` for fixes.
@@ -153,13 +152,13 @@ Code CAD Studio adheres to [**Semantic Versioning 2.0.0**](https://semver.org/) 
 When cutting a release, keep versions synchronized across:
 1. `build/config.yml` (`info.version`) and platform packaging manifests (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
 2. `frontend/package.json` (`version`)
-3. `CHANGELOG.md` (move `[Unreleased]` entries into `## [X.Y.Z] - YYYY-MM-DD`)
-4. `SECURITY.md` (update Supported Versions if a minor/major line changes)
+3. `CHANGELOG.md` (using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), starting with the initial `v0.1.0-alpha` release)
+4. `docs/SECURITY.md` (update Supported Versions if a minor/major line changes)
 5. Annotated git tag `vX.Y.Z[-prerelease]`
 
 ---
 
 ## 8. Security & Licensing
 
-- Please report security vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md).
-- By contributing to Code CAD Studio, you agree that your contributions will be licensed under the **Apache License, Version 2.0** ([`LICENSE`](LICENSE)).
+- Please report security vulnerabilities privately as described in [`docs/SECURITY.md`](SECURITY.md).
+- By contributing to Code CAD Studio, you agree that your contributions will be licensed under the **Apache License, Version 2.0** ([`LICENSE`](../LICENSE)).
