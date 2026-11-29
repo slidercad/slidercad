@@ -97,9 +97,19 @@
   ondblclick={studio.hasDesktop ? handleTitlebarDblClick : undefined}
 >
   <div class="flex-1 flex items-center gap-3 min-w-0">
-    <div class="flex items-center gap-2 font-bold text-base tracking-tight pointer-events-none">
-      <BrandLogo />
-      <span class="truncate">SliderCAD</span>
+    <div class="flex items-center gap-2 font-bold tracking-tight pointer-events-none select-none">
+      <BrandLogo class="h-4 w-auto text-primary shrink-0" />
+      <div class="flex flex-col justify-center gap-[3px]">
+        <span class="text-[13px] font-extrabold tracking-[0.06em] leading-none">
+          <span class="text-base-content">SLIDER</span><span class="text-primary">CAD</span>
+        </span>
+        <div class="relative w-full h-[3px] rounded-full bg-base-content/20">
+          <div class="absolute inset-y-0 left-0 w-[64%] rounded-full bg-primary"></div>
+          <div
+            class="absolute top-1/2 left-[64%] -translate-x-1/2 -translate-y-1/2 w-[7px] h-[7px] rounded-full bg-primary ring-[1.5px] ring-base-200"
+          ></div>
+        </div>
+      </div>
     </div>
     {#if studio.reloadedVisible}
       <span class="badge badge-ghost badge-xs pointer-events-none">Reloaded</span>
