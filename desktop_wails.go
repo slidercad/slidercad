@@ -120,6 +120,7 @@ func newDesktopDialogs() server.DesktopDialogs {
 }
 
 func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *application.App {
+	ensureDesktopIcon(appIcon)
 	app := application.New(application.Options{
 		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
