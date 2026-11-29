@@ -31,7 +31,7 @@ var defaultAllowedArchiveHosts = []string{
 	"objects.githubusercontent.com",
 }
 
-// DownloadOptions configures downloading the default code-cad starter repository.
+// DownloadOptions configures downloading the default SliderCAD starter repository.
 type DownloadOptions struct {
 	ArchiveURL string
 	TargetDir  string
@@ -201,7 +201,7 @@ func DownloadStarterProject(
 		return DownloadResult{}, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
 	}
 
-	tmpFile, err := os.CreateTemp("", "code-cad-starter-*.zip")
+	tmpFile, err := os.CreateTemp("", "slidercad-starter-*.zip")
 	if err != nil {
 		return DownloadResult{}, fmt.Errorf("create temp archive file: %w", err)
 	}
@@ -235,7 +235,7 @@ func DownloadStarterProject(
 			if time.Since(lastEmit) >= 100*time.Millisecond {
 				emit(DownloadProgress{
 					Stage:           "downloading",
-					Message:         "Downloading code-cad starter library...",
+					Message:         "Downloading SliderCAD starter library...",
 					BytesDownloaded: downloaded,
 					TotalBytes:      totalBytes,
 				})

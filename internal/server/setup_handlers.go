@@ -195,7 +195,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	exportDir := setup.ExpandPath(req.ExportDir)
 	pythonPath := setup.ExpandPath(req.PythonPath)
 
-	// Keep python_path empty when it matches Studio's auto-detected shared venv.
+	// Keep python_path empty when it matches SliderCAD's auto-detected shared venv.
 	// Explicit choices (such as a specific library .venv or conda env) are persisted so
 	// reordering or removing libraries later never silently swaps the interpreter.
 	if pythonPath != "" {

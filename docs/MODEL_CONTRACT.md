@@ -1,12 +1,12 @@
 # SliderCAD — Model & Library Contract
 
-This document defines the open contract between `build123d` model repositories and **SliderCAD**. It requires **no external PyPI package**—models may use plain Python `@dataclass` + `dataclasses.field(metadata=...)` directly, or copy Studio's zero-dependency `utils/params.py` helper (`worker/params.py`) for convenience.
+This document defines the open contract between `build123d` model repositories and **SliderCAD**. It requires **no external PyPI package**—models may use plain Python `@dataclass` + `dataclasses.field(metadata=...)` directly, or copy SliderCAD's zero-dependency `utils/params.py` helper (`worker/params.py`) for convenience.
 
 ---
 
 ## 1. Library Layout & Directory Discovery
 
-A library is a directory registered in Studio's `config.json`. During discovery (`GET /models`):
+A library is a directory registered in SliderCAD's `config.json`. During discovery (`GET /models`):
 
 - **Root-only skipped directories**: `utils/`, `exports/`, `tests/`, `test/` (helpers in `utils/` and reusable components in `components/` are added to `sys.path` and hot-reloaded on edit).
 - **Always-skipped directories**: `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory.
@@ -44,25 +44,25 @@ Every discovered model receives a collision-free, filesystem-safe canonical iden
 ```
 
 Examples:
-- `code-cad/container_lid` (from `models/container_lid/container_lid.py`, `category: "model"`)
-- `code-cad/components/pull_tab` (from `components/pull_tab/pull_tab.py`, `category: "component"`)
+- `slidercad-models/can_lid` (from `models/can_lid/can_lid.py`, `category: "model"`)
+- `slidercad-models/components/pull_tab` (from `components/pull_tab/pull_tab.py`, `category: "component"`)
 - `demo/spool_cap` (from `models/spool_cap/spool_cap.py`)
 - `my-lib/brackets/wall_mount` (from `models/brackets/wall_mount.py`)
 
 Validation rules:
 - `library_id` must be a non-empty slug (`[A-Za-z0-9._-]+`, never `.` or `..`).
 - `rel_local_id` uses forward slashes `/` with no extension, no empty segments (`//`), no leading/trailing `/`, no `.` or `..`, no `:`, no `\`, and no control characters.
-- In HTTP URLs (`/api/models/{id}/...` and `/models/{id}/...`), `{id}` is URL-encoded (`encodeURIComponent(id)` -> `code-cad%2Fcontainer_lid`) and decoded via `unquote` before validation.
+- In HTTP URLs (`/api/models/{id}/...` and `/models/{id}/...`), `{id}` is URL-encoded (`encodeURIComponent(id)` -> `slidercad-models%2Fcan_lid`) and decoded via `unquote` before validation.
 
 ---
 
 ## 4. Parametric `@dataclass` Schema Contract
 
-Studio introspects `<Model>Params` strictly from **runtime Python types** and `dataclasses.Field.metadata` (never scraping `#` comments):
+SliderCAD introspects `<Model>Params` strictly from **runtime Python types** and `dataclasses.Field.metadata` (never scraping `#` comments):
 
 ### 4.1 `utils/params.py` Helpers
 
-Studio embeds the canonical zero-dependency `params.py` (`worker/params.py`), identical to `examples/demo_project/utils/params.py` and `code-cad/utils/params.py`:
+SliderCAD embeds the canonical zero-dependency `params.py` (`worker/params.py`), identical to `examples/demo_project/utils/params.py` and `slidercad-models/utils/params.py`:
 
 - **`@default_preset(label, *, desc=None)`**: Class decorator on the root `<Model>Params` dataclass setting `__default_preset__ = {"label": ..., "description": ...}` so the canonical code defaults display a meaningful label instead of `"Default"`.
 - **`param(default, *, label=None, desc=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**: Attaches standard `dataclasses.Field.metadata` keys:
@@ -81,7 +81,7 @@ Studio embeds the canonical zero-dependency `params.py` (`worker/params.py`), id
 - Constrained choices (dropdowns): `typing.Literal[...]` and `enum.Enum` subclasses
 - Nullable / auto-computed parameters: `Optional[T]` or PEP 604 `T | None` (empty string `""` for numeric/boolean/list fields coerces to `None` when nullable, else falls back to the field default)
 - Collections: `list[T]`, `list[SubDataclass]`, bare `list`, and `tuple` / `tuple[T, ...]`
-- Nested groups: `@dataclass` fields (nested class docstrings provide section descriptions; nullable groups `SubParams | None` or groups with an `enabled: bool` field render a toggle switch in the collapsible section header). When a nested group's `@dataclass` is defined in another discovered parametric component or model in the same library, Studio automatically links it (`component_id`, `component_name`, `group_defaults`) and renders an inline component preset picker.
+- Nested groups: `@dataclass` fields (nested class docstrings provide section descriptions; nullable groups `SubParams | None` or groups with an `enabled: bool` field render a toggle switch in the collapsible section header). When a nested group's `@dataclass` is defined in another discovered parametric component or model in the same library, SliderCAD automatically links it (`component_id`, `component_name`, `group_defaults`) and renders an inline component preset picker.
 
 ---
 
@@ -90,7 +90,7 @@ Studio embeds the canonical zero-dependency `params.py` (`worker/params.py`), id
 - **Generator signature**: `def create_<model>(params: <Model>Params) -> Part | Compound | Solid` (returning geometry without writing files, printing to stdout, or launching viewers).
 - **Side-effect-free imports**: Never import `ocp_viewer` / `ocp_vscode`, call `set_defaults()`, or construct geometry at module top-level in parametric models. Keep standalone execution inside `if __name__ == "__main__":`.
 - **Standalone export flags**: Top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False` must default to `False`.
-- **`export_filename(params)` hook (optional)**: Returns a lowercase `snake_case` stem (without extension) reused by standalone runs and Studio exports (sanitized via `_sanitize_filename_stem`).
+- **`export_filename(params)` hook (optional)**: Returns a lowercase `snake_case` stem (without extension) reused by standalone runs and SliderCAD exports (sanitized via `_sanitize_filename_stem`).
 
 ---
 
@@ -128,7 +128,7 @@ Project-level presets use an explicit versioned JSON envelope (`schema_version: 
 }
 ```
 
-- **Component preset references (`component_presets`)**: Optional map from nested group path (e.g. `"pull_tab"`) to component preset key (e.g. `"heavy_duty"`). When resolving a preset, Studio layers `model defaults → referenced component preset → sparse params overrides`. Saving a parent preset stores only the component preset key plus any per-field overrides beyond that component preset (omitting unchanged component fields).
+- **Component preset references (`component_presets`)**: Optional map from nested group path (e.g. `"pull_tab"`) to component preset key (e.g. `"heavy_duty"`). When resolving a preset, SliderCAD layers `model defaults → referenced component preset → sparse params overrides`. Saving a parent preset stores only the component preset key plus any per-field overrides beyond that component preset (omitting unchanged component fields).
 - **File scoping**:
   - Canonical model directory (`parent.name == file.stem`): `<dir>/presets.json`.
   - Shared-directory standalone script (`parent.name != file.stem`): `<dir>/<stem>.presets.json`.
@@ -139,7 +139,7 @@ Project-level presets use an explicit versioned JSON envelope (`schema_version: 
 
 ## 7. Safe Source Default Updates (`update-defaults`)
 
-Studio can write modified parameter defaults and Base preset metadata (`@default_preset`) back into `<model>.py` via `POST /models/<id>/update-defaults`:
+SliderCAD can write modified parameter defaults and Base preset metadata (`@default_preset`) back into `<model>.py` via `POST /models/<id>/update-defaults`:
 
 - **UTF-8 & BOM safe**: Preserves UTF-8 BOM (`\xef\xbb\xbf`) if present and computes AST byte spans accurately.
 - **Literal-only local edits with partial apply**: Only simple literal expressions (constants, signed ints/floats, flat literal lists/tuples) defined inside the model's own `.py` file are eligible, plus `group(...)` calls on the model's `@dataclass`:

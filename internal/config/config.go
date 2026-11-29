@@ -281,7 +281,7 @@ func studioDataDirForOS(goos string, getenv func(string) string, userHome func()
 	}
 }
 
-// StudioVenvDir returns the space-free OS-native path to Studio's shared managed virtual environment:
+// StudioVenvDir returns the space-free OS-native path to SliderCAD's shared managed virtual environment:
 // - darwin: ~/Library/Caches/slidercad/venv
 // - windows: %LOCALAPPDATA%\slidercad\venv
 // - linux/other: $XDG_DATA_HOME/slidercad/venv or ~/.local/share/slidercad/venv
@@ -297,7 +297,7 @@ func studioVenvDirForOS(goos string, getenv func(string) string, userHome func()
 	return filepath.Join(base, "venv"), nil
 }
 
-// StudioToolsDir returns the OS-native path to Studio's managed helper binaries directory (e.g. uv).
+// StudioToolsDir returns the OS-native path to SliderCAD's managed helper binaries directory (e.g. uv).
 func StudioToolsDir() (string, error) {
 	return studioToolsDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
 }
@@ -310,7 +310,7 @@ func studioToolsDirForOS(goos string, getenv func(string) string, userHome func(
 	return filepath.Join(base, "tools"), nil
 }
 
-// StudioUVPath returns the OS-native path to Studio's managed uv binary.
+// StudioUVPath returns the OS-native path to SliderCAD's managed uv binary.
 func StudioUVPath() (string, error) {
 	return studioUVPathForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
 }
@@ -335,7 +335,7 @@ func VenvPythonExecutable(venvDir string) string {
 	return filepath.Join(venvDir, "bin", "python")
 }
 
-// StudioVenvPython returns the Python executable inside Studio's shared managed venv if present.
+// StudioVenvPython returns the Python executable inside SliderCAD's shared managed venv if present.
 func StudioVenvPython() string {
 	venvDir, err := StudioVenvDir()
 	if err != nil {
@@ -572,7 +572,7 @@ func (c Config) LibraryRoots() []string {
 
 // ResolvePython determines the shared Python executable to use:
 // 1. Explicit PythonPath if set
-// 2. Shared Studio-managed venv (StudioVenvDir()) if present
+// 2. Shared SliderCAD-managed venv (StudioVenvDir()) if present
 // 3. First configured library containing a .venv or venv Python executable
 // 4. Fallback to "python3" (or "python" on Windows)
 func (c Config) ResolvePython() string {

@@ -16,7 +16,7 @@
   - `main.go` and `embed.go` remain build-tag agnostic. Both default desktop and `-tags server` builds must always compile and pass `go vet`.
 - **Model & Library Contract**:
   - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), `presets.json` `schema_version: 1`, safe AST `update-defaults`, and export quality presets.
-  - `worker/params.py` and `examples/demo_project/utils/params.py` (and `code-cad/utils/params.py`) must remain **byte-identical** and **stdlib-only**.
+  - `worker/params.py` and `examples/demo_project/utils/params.py` (and `slidercad-models/utils/params.py`) must remain **byte-identical** and **stdlib-only**.
 - **Security & Persistence Invariants** (see `docs/SECURITY.md`):
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
   - Preserve per-launch 256-bit `SLIDERCAD_WORKER_TOKEN` bearer auth on worker IPC and process-group / Job Object teardown.

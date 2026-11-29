@@ -67,7 +67,7 @@ html body input[type="radio"] {
 }
 
 /* Keep three-cad-viewer container filling its flex area cleanly with consistent padding,
-   and isolate its internal z-index: 100/200 panels so Studio popovers/modals stay on top */
+   and isolate its internal z-index: 100/200 panels so SliderCAD popovers/modals stay on top */
 #cad-viewer-root {
   position: relative;
   z-index: 0;

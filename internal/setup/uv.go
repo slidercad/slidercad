@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	// ManagedPythonVersion is the Python minor version provisioned by uv for Studio's shared venv.
+	// ManagedPythonVersion is the Python minor version provisioned by uv for SliderCAD's shared venv.
 	ManagedPythonVersion = "3.14"
 
 	// PinnedUVVersion is the verified astral-sh/uv release downloaded when uv is not already installed.
@@ -87,9 +87,9 @@ type uvDownloadOptions struct {
 }
 
 // EnsureUV returns the path to an existing uv executable if found on PATH, in standard
-// user locations, or in Studio's managed tools directory. If uv is not installed, it
+// user locations, or in SliderCAD's managed tools directory. If uv is not installed, it
 // downloads the pinned astral-sh/uv release, verifies its SHA-256 digest, and installs
-// it atomically into Studio's managed tools directory.
+// it atomically into SliderCAD's managed tools directory.
 func EnsureUV(ctx context.Context, onEvent func(InstallEvent)) (string, bool, error) {
 	if existing, ok := FindUV(); ok {
 		return existing, false, nil
@@ -206,7 +206,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 		return "", fmt.Errorf("uv archive exceeds maximum allowed size (%d bytes)", maxUVArchiveBytes)
 	}
 
-	tmpArchive, err := os.CreateTemp("", "code-cad-uv-*")
+	tmpArchive, err := os.CreateTemp("", "slidercad-uv-*")
 	if err != nil {
 		return "", fmt.Errorf("create temp uv archive: %w", err)
 	}

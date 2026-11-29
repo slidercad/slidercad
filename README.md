@@ -1,4 +1,10 @@
-# SliderCAD
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="build/assets/brand/slidercad-wordmark-full-caps-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="build/assets/brand/slidercad-wordmark-full-caps-light.svg" />
+    <img alt="SliderCAD" src="build/assets/brand/slidercad-wordmark-full-caps-light.svg" width="320" />
+  </picture>
+</p>
 
 A local-first, model-agnostic parametric 3D CAD GUI for [`build123d`](https://github.com/gumyr/build123d) Python scripts, built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v5 + `three-cad-viewer`** and backed by a **persistent Python worker**.
 

@@ -14,7 +14,7 @@ import (
 	"github.com/slidercad/slidercad/internal/config"
 )
 
-// InstallOptions configures automated shared Studio virtual environment creation and package setup.
+// InstallOptions configures automated shared SliderCAD virtual environment creation and package setup.
 type InstallOptions struct {
 	LibraryRoots  []string
 	TargetVenvDir string // defaults to config.StudioVenvDir()
@@ -41,7 +41,7 @@ var defaultCADPackages = []string{
 	"ocp_tessellate>=3.0,<4.0",
 }
 
-// InstallEnvironment provisions Studio's shared managed virtual environment (or TargetVenvDir)
+// InstallEnvironment provisions SliderCAD's shared managed virtual environment (or TargetVenvDir)
 // using uv + managed Python 3.14 and installs build123d + ocp_tessellate (plus any library
 // requirements.txt files), streaming live output via onEvent.
 func InstallEnvironment(
@@ -107,7 +107,7 @@ func InstallEnvironment(
 	if needCreate {
 		emit(InstallEvent{
 			Stage:   "creating_venv",
-			Message: fmt.Sprintf("Creating shared Studio virtual environment (Python %s) at %s...", ManagedPythonVersion, venvDir),
+			Message: fmt.Sprintf("Creating shared SliderCAD virtual environment (Python %s) at %s...", ManagedPythonVersion, venvDir),
 		})
 		args := []string{
 			"venv",

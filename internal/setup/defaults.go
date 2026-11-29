@@ -77,7 +77,7 @@ func FindProjectVenvPython(projectRoot string) string {
 	return config.FindDirVenvPython(projectRoot)
 }
 
-// FindStudioVenvPython returns the Python executable inside Studio's shared managed venv if present.
+// FindStudioVenvPython returns the Python executable inside SliderCAD's shared managed venv if present.
 func FindStudioVenvPython() string {
 	return config.StudioVenvPython()
 }
