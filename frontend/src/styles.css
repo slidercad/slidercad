@@ -129,6 +129,43 @@ html body input[type="radio"] {
   right: 2px !important;
 }
 
+#cad-viewer-root .tcv_cad_tree {
+  position: relative;
+}
+
+#cad-viewer-root .tcv_cad_tree_container {
+  padding-bottom: 14px;
+}
+
+#cad-viewer-root .tcv_tree_resize_handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 20;
+  touch-action: none;
+}
+
+#cad-viewer-root .tcv_tree_resize_handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background-color: var(--color-primary);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+
+#cad-viewer-root .tcv_tree_resize_handle:hover::after,
+#cad-viewer-root .tcv_tree_resize_handle.dragging::after {
+  opacity: 1;
+}
+
 /* Hide tiny native number spin arrows in favor of our custom stepper buttons */
 input.no-spinner::-webkit-outer-spin-button,
 input.no-spinner::-webkit-inner-spin-button {

@@ -222,7 +222,8 @@ export class CadViewportController {
   private hasRendered = false;
   private lastModelId: string | null = null;
   private theme: Theme = 'dark';
-  private treeWidth = 220;
+  private treeWidth = 280;
+  private detachTreeResize: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private rafId: number | null = null;
   private prefs: ViewerDisplayPrefs = loadDisplayPrefs();
@@ -373,7 +374,67 @@ export class CadViewportController {
     return {
       cadWidth,
       height: cadHeight,
-      treeWidth: Math.min(this.treeWidth, Math.floor(cadWidth * 0.3)),
+      treeWidth: Math.min(this.treeWidth, Math.max(200, Math.floor(cadWidth * 0.6))),
+    };
+  }
+
+  private attachTreeResizeHandle(): void {
+    const treeEl = this.container.querySelector('.tcv_cad_tree') as HTMLElement | null;
+    if (!treeEl || treeEl.querySelector('.tcv_tree_resize_handle')) return;
+
+    const handle = document.createElement('div');
+    handle.className = 'tcv_tree_resize_handle';
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', 'Resize tools panel');
+    treeEl.appendChild(handle);
+
+    let activeMove: ((ev: PointerEvent) => void) | null = null;
+    let activeUp: (() => void) | null = null;
+
+    const detachWindowListeners = () => {
+      if (activeMove) {
+        window.removeEventListener('pointermove', activeMove);
+        activeMove = null;
+      }
+      if (activeUp) {
+        window.removeEventListener('pointerup', activeUp);
+        window.removeEventListener('pointercancel', activeUp);
+        activeUp = null;
+      }
+      handle.classList.remove('dragging');
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      detachWindowListeners();
+
+      const startX = e.clientX;
+      const startWidth = this.viewer?.treeWidth ?? this.treeWidth;
+      handle.classList.add('dragging');
+
+      activeMove = (ev: PointerEvent) => {
+        const { cadWidth } = this.getDimensions();
+        const maxWidth = Math.max(220, Math.floor(cadWidth * 0.6));
+        this.treeWidth = Math.max(200, Math.min(maxWidth, Math.round(startWidth + (ev.clientX - startX))));
+        this.syncSize();
+      };
+
+      activeUp = () => {
+        detachWindowListeners();
+      };
+
+      window.addEventListener('pointermove', activeMove);
+      window.addEventListener('pointerup', activeUp);
+      window.addEventListener('pointercancel', activeUp);
+    };
+
+    handle.addEventListener('pointerdown', onPointerDown);
+    this.detachTreeResize = () => {
+      detachWindowListeners();
+      handle.removeEventListener('pointerdown', onPointerDown);
+      handle.remove();
     };
   }
 
@@ -433,6 +494,7 @@ export class CadViewportController {
     );
     this.blockExternalEnvironments();
     this.attachCanvasListeners();
+    this.attachTreeResizeHandle();
     document.body.removeAttribute('data-theme');
   }
 
@@ -673,6 +735,8 @@ export class CadViewportController {
     }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.detachTreeResize?.();
+    this.detachTreeResize = null;
     this.detachCanvasListeners();
     try {
       this.viewer?.dispose();

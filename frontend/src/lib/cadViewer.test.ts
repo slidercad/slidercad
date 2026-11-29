@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
             <option value="polyhaven_outdoor">Outdoor HDR</option>
           </optgroup>
         </select>
+        <div class="tcv_cad_tree"></div>
         <div class="tcv_studio_4k_row">4K</div>
       `;
     }
@@ -404,5 +405,39 @@ describe('CadViewportController', () => {
     expect(mocks.state.lastViewerInstance!.lastRenderArgs?.viewerOptions.ortho).toBe(false);
     expect(mocks.state.lastViewerInstance!.lastRenderArgs?.renderOptions.metalness).toBe(0.8);
     ctrl2.dispose();
+  });
+
+  it('defaults treeWidth to 280 and allows drag-resizing the tools tree panel', () => {
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      width: 1000,
+      height: 700,
+      top: 0,
+      left: 0,
+      right: 1000,
+      bottom: 700,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const ctrl = new CadViewportController(container, 'dark');
+    ctrl.renderShapes('lib/box', { v: 1 }, true);
+    const v = mocks.state.lastViewerInstance!;
+    expect(v.treeWidth).toBe(280);
+
+    const handle = container.querySelector('.tcv_tree_resize_handle') as HTMLElement | null;
+    expect(handle).not.toBeNull();
+
+    handle!.dispatchEvent(new PointerEvent('pointerdown', { clientX: 280, bubbles: true }));
+    expect(handle!.classList.contains('dragging')).toBe(true);
+
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 360 }));
+    expect(v.treeWidth).toBe(360);
+
+    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 360 }));
+    expect(handle!.classList.contains('dragging')).toBe(false);
+
+    ctrl.dispose();
+    expect(container.querySelector('.tcv_tree_resize_handle')).toBeNull();
   });
 });
