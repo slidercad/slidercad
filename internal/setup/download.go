@@ -177,7 +177,7 @@ func DownloadStarterProject(
 	if err != nil {
 		return DownloadResult{}, fmt.Errorf("create download request: %w", err)
 	}
-	req.Header.Set("User-Agent", "Code-CAD-Studio")
+	req.Header.Set("User-Agent", "SliderCAD")
 
 	client := &http.Client{
 		Timeout: 5 * time.Minute,

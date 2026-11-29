@@ -168,10 +168,10 @@
       const key = normalizePathKey(sp, currentOs);
       if (key && !seen.has(key)) {
         seen.add(key);
-        const hasCodeCadName = out.some((l) => l.name.trim().toLowerCase() === 'code-cad');
+        const hasModelsName = out.some((l) => l.name.trim().toLowerCase() === 'models');
         out.push({
           id: '',
-          name: hasCodeCadName ? 'Starter Library' : 'code-cad',
+          name: hasModelsName ? 'Starter Models' : 'SliderCAD Models',
           path: sp,
         });
       }
@@ -359,7 +359,7 @@
         );
         if (!resp.ok) {
           if (!resp.cancelled) {
-            step1Error = resp.error || 'Failed to download code-cad starter library.';
+            step1Error = resp.error || 'Failed to download SliderCAD starter models.';
           }
           return;
         }
@@ -519,7 +519,7 @@
     <div class="flex items-start justify-between gap-4">
       <div class="space-y-1">
         <h2 id="onboarding-modal-title" class="font-bold text-lg leading-tight">
-          Welcome to Code CAD Studio
+          Welcome to SliderCAD
         </h2>
         <p class="text-xs opacity-70">
           Choose your build123d model libraries and configure the Python CAD environment.
@@ -696,7 +696,7 @@
               />
               <div class="space-y-0.5 min-w-0">
                 <div class="font-semibold text-xs">
-                  Download <code>code-cad</code> starter library
+                  Download SliderCAD starter models
                 </div>
                 <p class="text-[11px] opacity-70 leading-snug">
                   Download the official starter models from GitHub into a new library folder.
@@ -714,7 +714,7 @@
                     oninput={(e) => handleStarterDirInput((e.currentTarget as HTMLInputElement).value)}
                     disabled={busy}
                     class="input input-bordered input-xs join-item w-full font-mono text-[11px]"
-                    placeholder="/path/to/code-cad"
+                    placeholder="/path/to/models"
                   />
                   {#if studio.hasDesktop}
                     <button
@@ -745,7 +745,7 @@
                         {:else}
                           This folder is not empty.
                         {/if}
-                        Choose an empty folder name (e.g., <code>code-cad-starter</code>) or confirm overwriting matching files in <code>models/</code> and <code>utils/</code>.
+                        Choose an empty folder name (e.g., <code>starter-models</code>) or confirm overwriting matching files in <code>models/</code> and <code>utils/</code>.
                       </p>
                       <label class="flex items-start gap-2 cursor-pointer pt-0.5 text-xs">
                         <input
@@ -759,7 +759,7 @@
                     </Alert>
                   {:else if starterDir.trim()}
                     <span class="text-success/90">
-                      ✓ Ready — Studio will download <code>code-cad</code> here.
+                      ✓ Ready — SliderCAD will download the starter models here.
                     </span>
                   {/if}
                 </div>
@@ -808,7 +808,7 @@
             <div class="rounded-box bg-base-200 border border-base-300 p-3 space-y-2 text-xs">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-medium truncate">
-                  {studio.setupProgress?.message || 'Downloading code-cad starter library…'}
+                  {studio.setupProgress?.message || 'Downloading SliderCAD starter models…'}
                 </span>
                 <button
                   type="button"

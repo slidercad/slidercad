@@ -1,4 +1,4 @@
-module github.com/ltcovalt/code-cad-studio
+module github.com/slidercad/slidercad
 
 go 1.26.0
 

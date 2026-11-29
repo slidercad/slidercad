@@ -46,7 +46,7 @@ import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
-TOKEN = os.environ.get("CODE_CAD_WORKER_TOKEN", "")
+TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
 
 # Emit >128 KiB single lines before READY to prove unbounded pipe readers never deadlock.
 sys.stderr.write("E" * (256 * 1024) + "\n")
@@ -454,7 +454,7 @@ func TestWorkerConcurrentConfigureOrRestartAndCancelAndRestart(t *testing.T) {
 import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOKEN = os.environ.get("CODE_CAD_WORKER_TOKEN", "")
+TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
 HANG_FLAG = __HANG_FLAG__
 ENTERED_FLAG = __ENTERED_FLAG__
 

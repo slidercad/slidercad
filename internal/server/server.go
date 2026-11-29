@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
-	"github.com/ltcovalt/code-cad-studio/internal/watcher"
-	"github.com/ltcovalt/code-cad-studio/internal/worker"
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/watcher"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 const (

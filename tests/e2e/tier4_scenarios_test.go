@@ -336,7 +336,7 @@ func TestT4_03_FullBuildAndReleaseSmokeGates(t *testing.T) {
 
 	// (c) go build . (desktop binary)
 	tmpBin := t.TempDir()
-	deskCmd := exec.Command("go", "build", "-o", filepath.Join(tmpBin, "code-cad-studio"), ".")
+	deskCmd := exec.Command("go", "build", "-o", filepath.Join(tmpBin, "slidercad"), ".")
 	deskCmd.Dir = suiteRepoRoot
 	if out, err := deskCmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build . (desktop) failed: %v\n%s", err, string(out))

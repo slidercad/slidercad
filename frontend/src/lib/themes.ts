@@ -1,9 +1,9 @@
-export const DEFAULT_THEME = 'studio';
+export const DEFAULT_THEME = 'slider';
 
 export const LIGHT_THEMES = new Set(['light', 'emerald']);
 
 export const DAISY_THEMES: ReadonlyArray<{ id: string; label: string }> = [
-  { id: 'studio', label: 'Studio' },
+  { id: 'slider', label: 'Slider' },
   { id: 'dark', label: 'Dark' },
   { id: 'light', label: 'Light' },
   { id: 'dracula', label: 'Dracula' },

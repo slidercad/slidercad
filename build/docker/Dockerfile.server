@@ -1,12 +1,12 @@
-# Code CAD Studio Server Mode Dockerfile
+# SliderCAD Server Mode Dockerfile
 # 3-stage build producing a runnable headless HTTP server with embedded frontend
 # assets and a Python 3.12 + build123d + ocp_tessellate runtime environment.
 #
 # Build:
-#   docker build -t code-cad-studio:latest -f build/docker/Dockerfile.server .
+#   docker build -t slidercad:latest -f build/docker/Dockerfile.server .
 #
 # Run (mount your local CAD models directory to /projects):
-#   docker run --rm -p 8080:8080 -v /path/to/models:/projects code-cad-studio:latest
+#   docker run --rm -p 8080:8080 -v /path/to/models:/projects slidercad:latest
 
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG GO_IMAGE=golang:1.26-bookworm
@@ -39,7 +39,7 @@ COPY . .
 COPY --from=frontend-builder /src/frontend/dist ./frontend/dist
 
 RUN sed -i '/^replace/d' go.mod || true
-RUN CGO_ENABLED=${CGO_ENABLED} go build -tags server,production -trimpath -buildvcs=false -ldflags="-s -w" -o /out/code-cad-studio-server .
+RUN CGO_ENABLED=${CGO_ENABLED} go build -tags server,production -trimpath -buildvcs=false -ldflags="-s -w" -o /out/slidercad-server .
 
 # Stage 3: Runtime image with OCCT system libraries + uv + Python 3.12 + build123d
 FROM ${RUNTIME_IMAGE} AS runtime
@@ -62,27 +62,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /usr/local/bin/uv
 
-ENV UV_PYTHON_INSTALL_DIR=/opt/code-cad-studio/python
+ENV UV_PYTHON_INSTALL_DIR=/opt/slidercad/python
 RUN uv python install 3.12 \
-    && uv venv --python 3.12 /opt/code-cad-studio/venv \
-    && uv pip install --no-cache --python /opt/code-cad-studio/venv/bin/python \
+    && uv venv --python 3.12 /opt/slidercad/venv \
+    && uv pip install --no-cache --python /opt/slidercad/venv/bin/python \
         "build123d>=0.8,<1.0" \
         "ocp_tessellate>=3.0,<4.0"
 
-COPY --from=go-builder /out/code-cad-studio-server /usr/local/bin/code-cad-studio-server
+COPY --from=go-builder /out/slidercad-server /usr/local/bin/slidercad-server
 
-RUN groupadd --system studio \
-    && useradd --system --gid studio --create-home --home-dir /home/studio --shell /usr/sbin/nologin studio \
-    && mkdir -p /projects /home/studio/.config/code-cad-studio \
-    && chown -R studio:studio /projects /home/studio
+RUN groupadd --system slidercad \
+    && useradd --system --gid slidercad --create-home --home-dir /home/slidercad --shell /usr/sbin/nologin slidercad \
+    && mkdir -p /projects /home/slidercad/.config/slidercad \
+    && chown -R slidercad:slidercad /projects /home/slidercad
 
-USER studio
+USER slidercad
 WORKDIR /projects
 VOLUME ["/projects"]
 
 EXPOSE 8080
 
 ENV WAILS_SERVER_HOST=0.0.0.0
-ENV PATH="/opt/code-cad-studio/venv/bin:${PATH}"
+ENV PATH="/opt/slidercad/venv/bin:${PATH}"
 
-ENTRYPOINT ["/usr/local/bin/code-cad-studio-server"]
+ENTRYPOINT ["/usr/local/bin/slidercad-server"]

@@ -7,12 +7,12 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 const (
-	DefaultRepoURL    = "https://github.com/ltcovalt/code-cad"
-	DefaultArchiveURL = "https://github.com/ltcovalt/code-cad/archive/refs/heads/main.zip"
+	DefaultRepoURL    = "https://github.com/slidercad/models"
+	DefaultArchiveURL = "https://github.com/slidercad/models/archive/refs/heads/main.zip"
 )
 
 // DetectedProject represents an existing build123d project folder discovered on disk.
@@ -165,8 +165,8 @@ func countLikelyModels(root string) int {
 }
 
 // DefaultLibrariesBaseDir returns the consolidated managed parent directory for
-// Studio-downloaded and scaffolded model libraries: <Documents>/code-cad-studio
-// when ~/Documents exists, or <home>/code-cad-studio otherwise.
+// SliderCAD-downloaded and scaffolded model libraries: <Documents>/slidercad
+// when ~/Documents exists, or <home>/slidercad otherwise.
 func DefaultLibrariesBaseDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -214,6 +214,9 @@ func Defaults() DefaultsResult {
 		}
 	}
 	searchCandidates = append(searchCandidates,
+		filepath.Join(home, "Documents", "models"),
+		filepath.Join(home, "repos", "slidercad-models"),
+		filepath.Join(home, "Repos", "slidercad-models"),
 		filepath.Join(home, "Documents", "code-cad"),
 		filepath.Join(home, "code-cad"),
 		filepath.Join(home, "repos", "code-cad"),
@@ -250,9 +253,9 @@ func Defaults() DefaultsResult {
 	}
 
 	if baseDir != "" {
-		downloadDir := filepath.Join(baseDir, "code-cad")
+		downloadDir := filepath.Join(baseDir, "models")
 		if info := InspectProjectDir(downloadDir); info.Exists && !info.IsEmpty {
-			downloadDir = filepath.Join(baseDir, "code-cad-starter")
+			downloadDir = filepath.Join(baseDir, "starter-models")
 		}
 		res.DefaultDownloadDir = downloadDir
 	}

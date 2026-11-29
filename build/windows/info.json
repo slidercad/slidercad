@@ -5,11 +5,11 @@
 	"info": {
 		"0000": {
 			"ProductVersion": "0.1.0",
-			"CompanyName": "ltcovalt",
-			"FileDescription": "Model-agnostic parametric GUI for build123d",
-			"LegalCopyright": "© 2026, Luke Covalt",
-			"ProductName": "Code CAD Studio",
-			"Comments": "Local-first parametric 3D CAD GUI for build123d"
+			"CompanyName": "SliderCAD",
+			"FileDescription": "Model-agnostic parametric CAD for build123d",
+			"LegalCopyright": "© 2026, SliderCAD",
+			"ProductName": "SliderCAD",
+			"Comments": "Local-first parametric 3D CAD studio for build123d"
 		}
 	}
 }

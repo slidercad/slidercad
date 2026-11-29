@@ -5,7 +5,7 @@
 }
 
 @plugin "daisyui/theme" {
-  name: "studio";
+  name: "slider";
   default: true;
   prefersdark: true;
   color-scheme: dark;

@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	AppDirName    = "code-cad-studio"
+	AppDirName    = "slidercad"
 	SchemaVersion = 1
-	DefaultTheme  = "studio"
+	DefaultTheme  = "slider"
 )
 
 // Library represents a configured build123d project / model library folder.
@@ -28,7 +28,7 @@ type Library struct {
 	Path string `json:"path"`
 }
 
-// Config holds persisted user settings for Code CAD Studio.
+// Config holds persisted user settings for SliderCAD.
 type Config struct {
 	SchemaVersion       int               `json:"schema_version"`
 	Libraries           []Library         `json:"libraries"`
@@ -235,7 +235,7 @@ func NormalizeLibraries(libs []Library) []Library {
 	return out
 }
 
-// ConfigDir returns ~/.config/code-cad-studio (or OS equivalent).
+// ConfigDir returns ~/.config/slidercad (or OS equivalent).
 func ConfigDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -282,9 +282,9 @@ func studioDataDirForOS(goos string, getenv func(string) string, userHome func()
 }
 
 // StudioVenvDir returns the space-free OS-native path to Studio's shared managed virtual environment:
-// - darwin: ~/Library/Caches/code-cad-studio/venv
-// - windows: %LOCALAPPDATA%\code-cad-studio\venv
-// - linux/other: $XDG_DATA_HOME/code-cad-studio/venv or ~/.local/share/code-cad-studio/venv
+// - darwin: ~/Library/Caches/slidercad/venv
+// - windows: %LOCALAPPDATA%\slidercad\venv
+// - linux/other: $XDG_DATA_HOME/slidercad/venv or ~/.local/share/slidercad/venv
 func StudioVenvDir() (string, error) {
 	return studioVenvDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
 }

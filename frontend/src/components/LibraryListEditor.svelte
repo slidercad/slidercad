@@ -81,7 +81,7 @@
     return true;
   }
 
-  const LAST_BROWSE_DIR_KEY = 'code-cad-last-library-browse-dir';
+  const LAST_BROWSE_DIR_KEY = 'slidercad-last-library-browse-dir';
 
   function getLastBrowseDir(): string {
     try {

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
-	"github.com/ltcovalt/code-cad-studio/internal/setup"
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/setup"
 )
 
 func (s *Server) beginSetupTask(parent context.Context) (context.Context, func(), error) {

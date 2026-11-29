@@ -315,7 +315,7 @@ def create_part(params: PartParams):
 		t.Fatalf("save user preset 2 failed (%d): %v", c2, r2)
 	}
 
-	userLibDir := filepath.Join(srv.xdgConfigHome, "code-cad-studio", "presets", "lib")
+	userLibDir := filepath.Join(srv.xdgConfigHome, "slidercad", "presets", "lib")
 	entries, err := os.ReadDir(userLibDir)
 	if err != nil {
 		t.Fatalf("readdir %s: %v", userLibDir, err)

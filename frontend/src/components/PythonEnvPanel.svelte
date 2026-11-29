@@ -82,7 +82,7 @@
   function sourceLabel(cand: PythonCandidate): string {
     switch (cand.source) {
       case 'studio_venv':
-        return 'Studio venv';
+        return 'Managed venv';
       case 'library_venv':
         return cand.source_detail ? `Library .venv (${cand.source_detail})` : 'Library .venv';
       case 'configured':
@@ -276,7 +276,7 @@
               <span class="text-error">Selected interpreter failed check</span>
             {:else}
               <span class="font-semibold">Python</span>
-              <span class="opacity-70">Not detected — Studio will install Python {managedPythonVersion} automatically</span>
+              <span class="opacity-70">Not detected — SliderCAD will install Python {managedPythonVersion} automatically</span>
             {/if}
           </div>
           {#if selectedCandidate && !selectedCandidate.error}
@@ -339,7 +339,7 @@
             </div>
           {:else}
             <div class="text-[11px] opacity-75">
-              Studio can create a managed Python {managedPythonVersion} virtual environment and install
+              SliderCAD can create a managed Python {managedPythonVersion} virtual environment and install
               <code>build123d</code> + <code>ocp_tessellate</code> automatically.
             </div>
           {/if}
@@ -377,7 +377,7 @@
             </div>
           {:else if isReady}
             <div class="text-[11px] opacity-75">
-              Not installed — Studio will use the built-in OpenCASCADE fallback. You can optionally run
+              Not installed — SliderCAD will use the built-in OpenCASCADE fallback. You can optionally run
               <code>pip install ocp_tessellate</code> later for faster previews.
             </div>
           {:else if pythonOk}
@@ -449,7 +449,7 @@
         <div class="space-y-0.5 text-xs">
           <div class="font-semibold">Automatic Python Setup</div>
           <p class="text-[11px] opacity-75">
-            Creates <code class="font-mono break-all">{probe?.studio_venv_dir || studioVenvDirFallback || 'Studio venv'}</code>
+            Creates <code class="font-mono break-all">{probe?.studio_venv_dir || studioVenvDirFallback || 'Managed venv'}</code>
             with managed <strong>Python {managedPythonVersion}</strong>
             and installs <code>build123d</code> &amp; <code>ocp_tessellate</code> via <code>uv</code>{#if !probe?.has_uv}{' '}(downloads <code>uv</code> automatically){/if}.
             {#if (probe?.requirements_files?.length ?? 0) > 0}

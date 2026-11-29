@@ -5,19 +5,19 @@
 !include "FileFunc.nsh"
 
 !ifndef INFO_PROJECTNAME
-    !define INFO_PROJECTNAME "code-cad-studio"
+    !define INFO_PROJECTNAME "slidercad"
 !endif
 !ifndef INFO_COMPANYNAME
-    !define INFO_COMPANYNAME "ltcovalt"
+    !define INFO_COMPANYNAME "SliderCAD"
 !endif
 !ifndef INFO_PRODUCTNAME
-    !define INFO_PRODUCTNAME "Code CAD Studio"
+    !define INFO_PRODUCTNAME "SliderCAD"
 !endif
 !ifndef INFO_PRODUCTVERSION
     !define INFO_PRODUCTVERSION "0.1.0"
 !endif
 !ifndef INFO_COPYRIGHT
-    !define INFO_COPYRIGHT "© 2026, Luke Covalt"
+    !define INFO_COPYRIGHT "© 2026, SliderCAD"
 !endif
 !ifndef PRODUCT_EXECUTABLE
     !define PRODUCT_EXECUTABLE "${INFO_PROJECTNAME}.exe"

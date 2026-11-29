@@ -70,7 +70,7 @@ func isAllowedHost(hostname string, allowWailsInternal bool) bool {
 	case "wails":
 		return allowWailsInternal
 	}
-	if extra := strings.TrimSpace(os.Getenv("CODE_CAD_ALLOWED_HOSTS")); extra != "" {
+	if extra := strings.TrimSpace(os.Getenv("SLIDERCAD_ALLOWED_HOSTS")); extra != "" {
 		for _, item := range strings.Split(extra, ",") {
 			cand, ok := extractHostname(item)
 			if ok && cand == h {

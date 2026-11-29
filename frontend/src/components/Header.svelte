@@ -118,7 +118,7 @@
         <polygon points="15,5 21.06,8.5 21.06,15.5 15,19 8.94,15.5 8.94,8.5" stroke-width="1.75" />
         <path d="M8.94 8.5L15 12L21.06 8.5M15 12V19" stroke-width="1.75" />
       </svg>
-      <span class="truncate">Code CAD Studio</span>
+      <span class="truncate">SliderCAD</span>
     </div>
     {#if studio.reloadedVisible}
       <span class="badge badge-ghost badge-xs pointer-events-none">Reloaded</span>

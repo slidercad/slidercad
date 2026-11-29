@@ -19,11 +19,11 @@ Unicode true
 ####
 ## The following information is taken from the wails_tools.nsh file, but they can be overwritten here.
 ####
-## !define INFO_PROJECTNAME    "my-project" # Default "code-cad-studio"
-## !define INFO_COMPANYNAME    "My Company" # Default "ltcovalt"
-## !define INFO_PRODUCTNAME    "My Product Name" # Default "Code CAD Studio"
+## !define INFO_PROJECTNAME    "my-project" # Default "slidercad"
+## !define INFO_COMPANYNAME    "My Company" # Default "SliderCAD"
+## !define INFO_PRODUCTNAME    "My Product Name" # Default "SliderCAD"
 ## !define INFO_PRODUCTVERSION "1.0.0"     # Default "0.1.0"
-## !define INFO_COPYRIGHT      "(c) Now, My Company" # Default "© 2026, Luke Covalt"
+## !define INFO_COPYRIGHT      "(c) Now, My Company" # Default "© 2026, SliderCAD"
 ###
 ## !define PRODUCT_EXECUTABLE  "Application.exe"      # Default "${INFO_PROJECTNAME}.exe"
 ## !define UNINST_KEY_NAME     "UninstKeyInRegistry"  # Default "${INFO_COMPANYNAME}${INFO_PRODUCTNAME}"

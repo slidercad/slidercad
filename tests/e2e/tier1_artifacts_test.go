@@ -408,13 +408,16 @@ func TestT1_F18_02_BuildConfigYmlRealMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	for _, bad := range []string{"My Company", "My Product", "com.mycompany.myproduct", `"0.0.1"`} {
+	for _, bad := range []string{"My Company", "My Product", "com.mycompany.myproduct", `"0.0.1"`, "Code CAD Studio", "code-cad-studio", "com.ltcovalt.codecadstudio"} {
 		if strings.Contains(text, bad) {
-			t.Fatalf("build/config.yml still contains placeholder %q", bad)
+			t.Fatalf("build/config.yml still contains placeholder or legacy metadata %q", bad)
 		}
 	}
-	if !strings.Contains(text, "Code CAD Studio") {
-		t.Fatalf("build/config.yml missing 'Code CAD Studio' productName")
+	if !strings.Contains(text, "SliderCAD") {
+		t.Fatalf("build/config.yml missing 'SliderCAD' productName")
+	}
+	if !strings.Contains(text, "com.slidercad.app") {
+		t.Fatalf("build/config.yml missing 'com.slidercad.app' productIdentifier")
 	}
 }
 

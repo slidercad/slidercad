@@ -4,9 +4,9 @@ import (
 	"io/fs"
 	"log"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
-	"github.com/ltcovalt/code-cad-studio/internal/server"
-	"github.com/ltcovalt/code-cad-studio/internal/worker"
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/server"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 func main() {

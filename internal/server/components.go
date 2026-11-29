@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/ltcovalt/code-cad-studio/internal/presets"
-	"github.com/ltcovalt/code-cad-studio/internal/worker"
+	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 // ComponentPresetBundle packages a referenced component/model's presets and defaults

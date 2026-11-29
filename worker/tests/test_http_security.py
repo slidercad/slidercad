@@ -115,7 +115,7 @@ def test_model_id_validation_returns_400_and_unknown_returns_404(tmp_path: Path)
 def test_worker_subprocess_reads_token_from_env() -> None:
     env = os.environ.copy()
     token = "env-subprocess-token-xyz"
-    env["CODE_CAD_WORKER_TOKEN"] = token
+    env["SLIDERCAD_WORKER_TOKEN"] = token
     proc = subprocess.Popen(
         [sys.executable, str(WORKER_DIR / "worker.py"), "--port", "0"],
         stdout=subprocess.PIPE,

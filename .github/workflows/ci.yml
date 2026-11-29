@@ -126,17 +126,17 @@ jobs:
 
       - name: Build desktop binary
         if: runner.os != 'Windows'
-        run: go build -o bin/code-cad-studio .
+        run: go build -o bin/slidercad .
 
       - name: Build desktop binary (Windows)
         if: runner.os == 'Windows'
-        run: go build -o bin/code-cad-studio.exe .
+        run: go build -o bin/slidercad.exe .
 
       - name: Build headless server binary
         if: runner.os != 'Windows'
-        run: go build -tags server -o bin/code-cad-studio-server .
+        run: go build -tags server -o bin/slidercad-server .
 
       - name: Build headless server binary (Windows)
         if: runner.os == 'Windows'
-        run: go build -tags server -o bin/code-cad-studio-server.exe .
+        run: go build -tags server -o bin/slidercad-server.exe .
 

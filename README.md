@@ -1,4 +1,4 @@
-# Code CAD Studio
+# SliderCAD
 
 A local-first, model-agnostic parametric 3D CAD GUI for [`build123d`](https://github.com/gumyr/build123d) Python scripts, built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v5 + `three-cad-viewer`** and backed by a **persistent Python worker**.
 
@@ -43,12 +43,12 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 
 # Native desktop binary
-go build -o bin/code-cad-studio .
-./bin/code-cad-studio
+go build -o bin/slidercad .
+./bin/slidercad
 
 # Headless HTTP/SSE server binary (optional)
-go build -tags server -o bin/code-cad-studio-server .
-./bin/code-cad-studio-server
+go build -tags server -o bin/slidercad-server .
+./bin/slidercad-server
 ```
 
 ### Validation & Testing
@@ -69,7 +69,7 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ### First Launch
 
-1. Launch **Code CAD Studio**—the onboarding wizard helps you configure a Python interpreter (or provision one via `uv`) and open either your own `build123d` repository or the built-in offline **Demo Project** (`examples/demo_project`).
+1. Launch **SliderCAD**—the onboarding wizard helps you configure a Python interpreter (or provision one via `uv`) and open either your own `build123d` repository or the built-in offline **Demo Project** (`examples/demo_project`).
 2. Browse libraries and models from the left Explorer sidebar, or create a new parametric model with **New Model**.
 3. Adjust parameters in real time, save and verify presets, or export `.STL`, `.STEP`, and `.3MF`.
 

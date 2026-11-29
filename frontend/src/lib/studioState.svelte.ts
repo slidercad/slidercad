@@ -39,8 +39,8 @@ import type {
   VerificationStatus,
 } from './types';
 
-const THEME_STORAGE_KEY = 'code-cad-theme';
-const COLLAPSED_TREE_STORAGE_KEY = 'code-cad-tree-collapsed';
+const THEME_STORAGE_KEY = 'slidercad-theme';
+const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const RENDER_DEBOUNCE_MS = 180;
 
 function loadCollapsedFolders(): Record<string, boolean> {

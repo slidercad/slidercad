@@ -110,8 +110,8 @@ describe('pathBasename', () => {
 describe('pathParent', () => {
   it('extracts parent folder segment for POSIX and Windows paths', () => {
     expect(pathParent('/home/luke/Repos/code-cad')).toBe('Repos');
-    expect(pathParent('C:\\Users\\luke\\Documents\\code-cad-studio\\demo\\')).toBe(
-      'code-cad-studio'
+    expect(pathParent('C:\\Users\\luke\\Documents\\slidercad\\demo\\')).toBe(
+      'slidercad'
     );
   });
 
@@ -126,15 +126,15 @@ describe('pathParent', () => {
 describe('suggestLibraryName', () => {
   it('uses the folder basename when unique', () => {
     expect(suggestLibraryName('/home/luke/Repos/code-cad', [])).toBe('code-cad');
-    expect(suggestLibraryName('C:\\Users\\luke\\Documents\\code-cad-studio\\demo', ['code-cad'])).toBe(
+    expect(suggestLibraryName('C:\\Users\\luke\\Documents\\slidercad\\demo', ['code-cad'])).toBe(
       'demo'
     );
   });
 
   it('disambiguates colliding names case-insensitively with parent folder', () => {
     expect(
-      suggestLibraryName('C:\\Users\\luke\\Documents\\code-cad-studio\\code-cad', ['Code-CAD'])
-    ).toBe('code-cad (code-cad-studio)');
+      suggestLibraryName('C:\\Users\\luke\\Documents\\slidercad\\code-cad', ['Code-CAD'])
+    ).toBe('code-cad (slidercad)');
   });
 
   it('falls back to numeric suffix when parent disambiguation also collides', () => {

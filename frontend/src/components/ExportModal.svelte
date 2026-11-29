@@ -5,7 +5,7 @@
   import type { ExportFormat, ExportQuality } from '../lib/types';
   import Alert from './Alert.svelte';
 
-  const FORMAT_STORAGE_KEY = 'code-cad-export-format';
+  const FORMAT_STORAGE_KEY = 'slidercad-export-format';
   const VALID_FORMATS = new Set<ExportFormat>(['step', 'stl', '3mf']);
 
   function loadExportFormat(): ExportFormat {

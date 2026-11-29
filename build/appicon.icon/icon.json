@@ -6,8 +6,8 @@
     {
       "layers" : [
         {
-          "image-name" : "studio_icon.svg",
-          "name" : "studio_icon",
+          "image-name" : "slidercad_icon.svg",
+          "name" : "slidercad_icon",
           "position" : {
             "scale" : 0.85,
             "translation-in-points" : [

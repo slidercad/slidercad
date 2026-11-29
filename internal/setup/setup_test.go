@@ -72,14 +72,14 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	home := t.TempDir()
 	setTestHomeEnv(t, home)
 
-	// Fresh home with Documents folder -> suggests ~/Documents/code-cad-studio/code-cad as default download dir
+	// Fresh home with Documents folder -> suggests ~/Documents/slidercad/models as default download dir
 	docsDir := filepath.Join(home, "Documents")
 	if err := os.MkdirAll(docsDir, 0o755); err != nil {
 		t.Fatalf("mkdir Documents: %v", err)
 	}
 
 	def := Defaults()
-	wantDownload := filepath.Join(docsDir, "code-cad-studio", "code-cad")
+	wantDownload := filepath.Join(docsDir, "slidercad", "models")
 	if def.DefaultDownloadDir != wantDownload {
 		t.Fatalf("DefaultDownloadDir = %q, want %q", def.DefaultDownloadDir, wantDownload)
 	}
@@ -153,32 +153,32 @@ func TestDefaultLibrariesBaseDirAndDefaultsDetection(t *testing.T) {
 	home := t.TempDir()
 	setTestHomeEnv(t, home)
 
-	// Without Documents folder -> falls back to <home>/code-cad-studio
-	wantFallbackBase := filepath.Join(home, "code-cad-studio")
+	// Without Documents folder -> falls back to <home>/slidercad
+	wantFallbackBase := filepath.Join(home, "slidercad")
 	if got := DefaultLibrariesBaseDir(); got != wantFallbackBase {
 		t.Fatalf("DefaultLibrariesBaseDir() without Documents = %q, want %q", got, wantFallbackBase)
 	}
 	defNoDocs := Defaults()
-	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "code-cad") {
-		t.Fatalf("DefaultDownloadDir without Documents = %q, want %q", defNoDocs.DefaultDownloadDir, filepath.Join(wantFallbackBase, "code-cad"))
+	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "models") {
+		t.Fatalf("DefaultDownloadDir without Documents = %q, want %q", defNoDocs.DefaultDownloadDir, filepath.Join(wantFallbackBase, "models"))
 	}
 
-	// With Documents folder -> <home>/Documents/code-cad-studio
+	// With Documents folder -> <home>/Documents/slidercad
 	docsDir := filepath.Join(home, "Documents")
 	if err := os.MkdirAll(docsDir, 0o755); err != nil {
 		t.Fatalf("mkdir Documents: %v", err)
 	}
-	wantDocsBase := filepath.Join(docsDir, "code-cad-studio")
+	wantDocsBase := filepath.Join(docsDir, "slidercad")
 	if got := DefaultLibrariesBaseDir(); got != wantDocsBase {
 		t.Fatalf("DefaultLibrariesBaseDir() with Documents = %q, want %q", got, wantDocsBase)
 	}
 	defDocs := Defaults()
-	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "code-cad") {
-		t.Fatalf("DefaultDownloadDir = %q, want %q", defDocs.DefaultDownloadDir, filepath.Join(wantDocsBase, "code-cad"))
+	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "models") {
+		t.Fatalf("DefaultDownloadDir = %q, want %q", defDocs.DefaultDownloadDir, filepath.Join(wantDocsBase, "models"))
 	}
 
-	// Populate ~/Documents/code-cad-studio/code-cad (non-empty) -> fallback to code-cad-starter
-	managedStarter := filepath.Join(wantDocsBase, "code-cad")
+	// Populate ~/Documents/slidercad/models (non-empty) -> fallback to starter-models
+	managedStarter := filepath.Join(wantDocsBase, "models")
 	if err := os.MkdirAll(filepath.Join(managedStarter, "models", "box"), 0o755); err != nil {
 		t.Fatalf("mkdir managed code-cad: %v", err)
 	}
@@ -205,9 +205,9 @@ func TestDefaultLibrariesBaseDirAndDefaultsDetection(t *testing.T) {
 	}
 
 	defPopulated := Defaults()
-	wantStarterFallback := filepath.Join(wantDocsBase, "code-cad-starter")
+	wantStarterFallback := filepath.Join(wantDocsBase, "starter-models")
 	if defPopulated.DefaultDownloadDir != wantStarterFallback {
-		t.Fatalf("DefaultDownloadDir when code-cad non-empty = %q, want %q", defPopulated.DefaultDownloadDir, wantStarterFallback)
+		t.Fatalf("DefaultDownloadDir when models non-empty = %q, want %q", defPopulated.DefaultDownloadDir, wantStarterFallback)
 	}
 
 	resolveOrSelf := func(p string) string {
@@ -360,7 +360,7 @@ func TestDownloadStarterProjectSecurityHardening(t *testing.T) {
 
 	t.Run("rejects non-loopback HTTP and untrusted HTTPS hosts", func(t *testing.T) {
 		cases := []string{
-			"http://github.com/ltcovalt/code-cad/archive/refs/heads/main.zip",
+			"http://github.com/slidercad/models/archive/refs/heads/main.zip",
 			"https://evil.example.com/archive.zip",
 			"file:///etc/passwd",
 		}
@@ -615,7 +615,7 @@ func TestFindUVStandardLocations(t *testing.T) {
 	}
 
 	// Studio-managed uv is discovered when not on PATH
-	studioUV := filepath.Join(home, ".local", "share", "code-cad-studio", "tools", "uv")
+	studioUV := filepath.Join(home, ".local", "share", "slidercad", "tools", "uv")
 	if err := os.MkdirAll(filepath.Dir(studioUV), 0o755); err != nil {
 		t.Fatalf("mkdir studio uv: %v", err)
 	}

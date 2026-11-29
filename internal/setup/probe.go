@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 // PythonCandidate describes a discovered Python interpreter and its CAD readiness.

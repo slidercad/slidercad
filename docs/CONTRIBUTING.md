@@ -1,6 +1,6 @@
-# Contributing to Code CAD Studio
+# Contributing to SliderCAD
 
-Thanks for your interest in contributing to **Code CAD Studio**! This guide covers local development, code style, commit conventions, versioning, and pull request expectations.
+Thanks for your interest in contributing to **SliderCAD**! This guide covers local development, code style, commit conventions, versioning, and pull request expectations.
 
 ---
 
@@ -33,7 +33,7 @@ go run -tags server .
 ## 2. Repository Architecture
 
 ```text
-code-cad-studio/
+slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
 ├── desktop_wails.go         # Wails v3 desktop bindings (//go:build !server)
 ├── desktop_server.go        # Headless HTTP/SSE server mode (//go:build server)
@@ -70,7 +70,7 @@ Shared whitespace/encoding defaults are defined in [`.editorconfig`](../.editorc
 - Keep `go vet ./...`, `go vet -tags server ./...`, and `go test -race -count=1 ./...` completely clean.
 - Wrap errors with `%w` and contextual messages; avoid adding third-party dependencies when the standard library suffices.
 - Isolate OS-specific code using build-constrained files (`*_linux.go`, `*_unix.go`, `*_windows.go`, `*_other.go`).
-- Isolate filesystem/environment state in tests with `t.TempDir()` and overridden env vars—never touch the developer's `~/.config/code-cad-studio`.
+- Isolate filesystem/environment state in tests with `t.TempDir()` and overridden env vars—never touch the developer's `~/.config/slidercad`.
 
 ### Frontend (Svelte 5 + TypeScript + Tailwind v4 + daisyUI v5)
 - Use **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`); avoid legacy Svelte 4 `$:` or `export let` patterns.
@@ -130,7 +130,7 @@ pytest -v worker/tests && diff -u worker/params.py examples/demo_project/utils/p
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 
 # Binary build verification
-go build -o bin/code-cad-studio . && go build -tags server -o bin/code-cad-studio-server .
+go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 ```
 
 For changes touching worker IPC, HTTP/SSE endpoints, storage schemas, file watching, security middleware, or packaging, also run the opaque-box E2E suite (see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
@@ -143,7 +143,7 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ## 7. Semantic Versioning & Releases
 
-Code CAD Studio adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
+SliderCAD adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
 
 - **`0.y.z` (Pre-Release)**: Minor bumps (`0.2.0`) may include breaking changes. Pre-releases use `-alpha[.N]`, `-beta[.N]`, or `-rc[.N]` tags (e.g., `v0.1.0-alpha`).
 - **`1.0.0+`**: `MAJOR` for breaking API/contract changes, `MINOR` for backward-compatible features, `PATCH` for fixes.
@@ -161,4 +161,4 @@ When cutting a release, keep versions synchronized across:
 ## 8. Security & Licensing
 
 - Please report security vulnerabilities privately as described in [`docs/SECURITY.md`](SECURITY.md).
-- By contributing to Code CAD Studio, you agree that your contributions will be licensed under the **Apache License, Version 2.0** ([`LICENSE`](../LICENSE)).
+- By contributing to SliderCAD, you agree that your contributions will be licensed under the **Apache License, Version 2.0** ([`LICENSE`](../LICENSE)).

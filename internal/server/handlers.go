@@ -14,10 +14,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
-	"github.com/ltcovalt/code-cad-studio/internal/presets"
-	"github.com/ltcovalt/code-cad-studio/internal/setup"
-	"github.com/ltcovalt/code-cad-studio/internal/worker"
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/setup"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 var (

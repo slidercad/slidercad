@@ -84,12 +84,12 @@ func envWithWorkerToken(token string) []string {
 	base := os.Environ()
 	out := make([]string, 0, len(base)+1)
 	for _, entry := range base {
-		if strings.HasPrefix(entry, "CODE_CAD_WORKER_TOKEN=") {
+		if strings.HasPrefix(entry, "SLIDERCAD_WORKER_TOKEN=") {
 			continue
 		}
 		out = append(out, entry)
 	}
-	out = append(out, "CODE_CAD_WORKER_TOKEN="+token)
+	out = append(out, "SLIDERCAD_WORKER_TOKEN="+token)
 	return out
 }
 
@@ -101,7 +101,7 @@ func (m *Manager) ensureScriptPath() (string, error) {
 	}
 	m.cleanupScriptDirLocked()
 
-	dir, err := os.MkdirTemp("", "code-cad-studio-worker-*")
+	dir, err := os.MkdirTemp("", "slidercad-worker-*")
 	if err != nil {
 		return "", err
 	}

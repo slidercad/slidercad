@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/ltcovalt/code-cad-studio/internal/server"
+	"github.com/slidercad/slidercad/internal/server"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -121,7 +121,7 @@ func newDesktopDialogs() server.DesktopDialogs {
 
 func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *application.App {
 	app := application.New(application.Options{
-		Name:        "Code CAD Studio",
+		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
 		Icon:        appIcon,
 		Assets: application.AssetOptions{
@@ -132,7 +132,7 @@ func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *applicat
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		Linux: application.LinuxOptions{
-			ProgramName: "code-cad-studio",
+			ProgramName: "slidercad",
 		},
 	})
 	if wd, ok := dialogs.(*wailsDialogs); ok {
@@ -143,7 +143,7 @@ func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *applicat
 
 func attachDesktopWindow(app *application.App, srv *server.Server) {
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Code CAD Studio",
+		Title:            "SliderCAD",
 		Width:            1400,
 		Height:           900,
 		MinWidth:         1024,

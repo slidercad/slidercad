@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ltcovalt/code-cad-studio/internal/server"
+	"github.com/slidercad/slidercad/internal/server"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -35,10 +35,10 @@ func newApplication(srv *server.Server, _ server.DesktopDialogs) *application.Ap
 	}
 	port := resolveServerPort()
 
-	log.Printf("Starting Code CAD Studio server mode on http://%s:%d", host, port)
+	log.Printf("Starting SliderCAD server mode on http://%s:%d", host, port)
 
 	return application.New(application.Options{
-		Name:        "Code CAD Studio",
+		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),

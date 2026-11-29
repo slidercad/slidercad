@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 const (
@@ -181,7 +181,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 	if err != nil {
 		return "", fmt.Errorf("create uv download request: %w", err)
 	}
-	req.Header.Set("User-Agent", "Code-CAD-Studio")
+	req.Header.Set("User-Agent", "SliderCAD")
 
 	client := &http.Client{
 		Timeout: 5 * time.Minute,

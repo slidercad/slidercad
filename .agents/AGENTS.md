@@ -1,9 +1,9 @@
-# Workspace Instructions: code-cad-studio (Code CAD Studio)
+# Workspace Instructions: slidercad (SliderCAD)
 
-> **Scope:** Applies to the `code-cad-studio` repository.
+> **Scope:** Applies to the `slidercad` repository.
 
 > **Pre-Release Policy (`0.y.z` Alpha — Active Until `1.0.0`):**
-> Code CAD Studio is in pre-release (`0.y.z`). Favor the cleanest, most ideal architecture and project structure—even when that introduces breaking changes across internal APIs, worker IPC, or frontend state. Aggressively remove dead or redundant code, and do **not** add backwards-compatibility shims, fallback parsers, or deprecated aliases. On-disk contracts (`config.json`, `presets.json`) use explicit integer `schema_version` envelopes and fail closed on version mismatch; bump `schema_version` only when on-disk formats change incompatibly.
+> SliderCAD is in pre-release (`0.y.z`). Favor the cleanest, most ideal architecture and project structure—even when that introduces breaking changes across internal APIs, worker IPC, or frontend state. Aggressively remove dead or redundant code, and do **not** add backwards-compatibility shims, fallback parsers, or deprecated aliases. On-disk contracts (`config.json`, `presets.json`) use explicit integer `schema_version` envelopes and fail closed on version mismatch; bump `schema_version` only when on-disk formats change incompatibly.
 
 ---
 
@@ -19,7 +19,7 @@
   - `worker/params.py` and `examples/demo_project/utils/params.py` (and `code-cad/utils/params.py`) must remain **byte-identical** and **stdlib-only**.
 - **Security & Persistence Invariants** (see `docs/SECURITY.md`):
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
-  - Preserve per-launch 256-bit `CODE_CAD_WORKER_TOKEN` bearer auth on worker IPC and process-group / Job Object teardown.
+  - Preserve per-launch 256-bit `SLIDERCAD_WORKER_TOKEN` bearer auth on worker IPC and process-group / Job Object teardown.
   - Desktop helper actions (`open-editor`, `reveal-file`, `open-slicer`) must execute directly without a shell and validate symlink-resolved paths against configured library/export roots.
   - Use atomic file writes (`tmp` + `rename`) and preserve corrupt-file backups rather than silently overwriting user configs or presets.
 
@@ -31,7 +31,7 @@
   - Format with `gofmt`; keep `go vet` (desktop + `-tags server`) and `go test -race` clean.
   - Wrap errors with `fmt.Errorf("...: %w", err)` and prefer the Go standard library over new dependencies.
   - Isolate platform-specific code in `*_linux.go`, `*_unix.go`, `*_windows.go`, `*_other.go`.
-  - Unit tests must isolate filesystem/env state via `t.TempDir()` and never mutate host `~/.config/code-cad-studio`.
+  - Unit tests must isolate filesystem/env state via `t.TempDir()` and never mutate host `~/.config/slidercad`.
 - **Frontend (`frontend/src/` — Svelte 5, TypeScript, Tailwind v4, daisyUI v5)**:
   - Use Svelte 5 runes (`$state`, `$derived`, `$effect`, `$props`); do not use legacy Svelte 4 `$:` or `export let`.
   - Maintain strict TypeScript (`strict: true`, avoid `any`); centralize shared API/domain types in `src/lib/types.ts`.
@@ -69,7 +69,7 @@
 
 ## Validation Gate
 
-Run relevant checks from the `code-cad-studio` root before finishing changes (matching `.github/workflows/ci.yml`):
+Run relevant checks from the `slidercad` root before finishing changes (matching `.github/workflows/ci.yml`):
 
 ```bash
 # Frontend (check + unit tests + production bundle)
@@ -82,7 +82,7 @@ pytest -v worker/tests && diff -u worker/params.py examples/demo_project/utils/p
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 ```
 
-- When modifying `main.go`, `desktop_*.go`, `embed.go`, or packaging: verify both binaries build (`go build -o bin/code-cad-studio . && go build -tags server -o bin/code-cad-studio-server .`).
+- When modifying `main.go`, `desktop_*.go`, `embed.go`, or packaging: verify both binaries build (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
 - When modifying worker IPC, HTTP/SSE server, storage schemas, watcher, security middleware, or before cutting a release: run the opaque-box E2E suite (`go test -tags e2e -v -count=1 ./tests/e2e/...`; set `E2E_REQUIRE_CAD=1` for strict release gating—see `docs/TEST_INFRA.md`).
 
 ---

@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
-	"github.com/ltcovalt/code-cad-studio/internal/worker"
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 type stubDialogs struct {
@@ -1504,14 +1504,14 @@ func TestSecurityMiddleware(t *testing.T) {
 		}
 	}
 
-	// CODE_CAD_ALLOWED_HOSTS support
-	t.Setenv("CODE_CAD_ALLOWED_HOSTS", "cad.local, 10.0.0.5")
+	// SLIDERCAD_ALLOWED_HOSTS support
+	t.Setenv("SLIDERCAD_ALLOWED_HOSTS", "cad.local, 10.0.0.5")
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
 	req.Host = "cad.local:8443"
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 for CODE_CAD_ALLOWED_HOSTS host, got %d", rec.Code)
+		t.Fatalf("expected 200 for SLIDERCAD_ALLOWED_HOSTS host, got %d", rec.Code)
 	}
 
 	// Wails internal host & origin permitted ONLY in DesktopMiddleware, rejected in Handler and ServerMiddleware
@@ -1957,7 +1957,7 @@ import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
-TOKEN = os.environ.get("CODE_CAD_WORKER_TOKEN", "")
+TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -2203,7 +2203,7 @@ func TestExportServerDownloadAndQualityValidation(t *testing.T) {
 import json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOKEN = os.environ.get("CODE_CAD_WORKER_TOKEN", "")
+TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -2744,25 +2744,25 @@ func TestDefaultDemoTargetDirAndDemoScaffoldAppendsExistingLibraries(t *testing.
 	pyExe := findTestPython(t)
 	srv := newTestServer(t, nil)
 
-	// Re-point home for deterministic Documents/code-cad-studio/demo assertions
+	// Re-point home for deterministic Documents/slidercad/demo assertions
 	home := setIsolatedTestEnv(t)
 
-	// Without Documents -> <home>/code-cad-studio/demo
+	// Without Documents -> <home>/slidercad/demo
 	gotNoDocs, err := defaultDemoTargetDir()
 	if err != nil {
 		t.Fatalf("defaultDemoTargetDir (no Documents): %v", err)
 	}
-	wantNoDocs := filepath.Join(home, "code-cad-studio", "demo")
+	wantNoDocs := filepath.Join(home, "slidercad", "demo")
 	if gotNoDocs != wantNoDocs {
 		t.Fatalf("defaultDemoTargetDir (no Documents) = %q, want %q", gotNoDocs, wantNoDocs)
 	}
 
-	// With Documents -> <home>/Documents/code-cad-studio/demo
+	// With Documents -> <home>/Documents/slidercad/demo
 	docsDir := filepath.Join(home, "Documents")
 	if err := os.MkdirAll(docsDir, 0o755); err != nil {
 		t.Fatalf("mkdir Documents: %v", err)
 	}
-	wantDemo1 := filepath.Join(docsDir, "code-cad-studio", "demo")
+	wantDemo1 := filepath.Join(docsDir, "slidercad", "demo")
 	got1, err := defaultDemoTargetDir()
 	if err != nil {
 		t.Fatalf("defaultDemoTargetDir (with Documents): %v", err)
@@ -2815,7 +2815,7 @@ func TestDefaultDemoTargetDirAndDemoScaffoldAppendsExistingLibraries(t *testing.
 	}
 
 	// Now that demo is non-empty, defaultDemoTargetDir increments to demo-2, then demo-3
-	wantDemo2 := filepath.Join(docsDir, "code-cad-studio", "demo-2")
+	wantDemo2 := filepath.Join(docsDir, "slidercad", "demo-2")
 	got2, err := defaultDemoTargetDir()
 	if err != nil {
 		t.Fatalf("defaultDemoTargetDir (second): %v", err)
@@ -2830,7 +2830,7 @@ func TestDefaultDemoTargetDirAndDemoScaffoldAppendsExistingLibraries(t *testing.
 	if err := os.WriteFile(filepath.Join(wantDemo2, "keep.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("write demo-2 marker: %v", err)
 	}
-	wantDemo3 := filepath.Join(docsDir, "code-cad-studio", "demo-3")
+	wantDemo3 := filepath.Join(docsDir, "slidercad", "demo-3")
 	got3, err := defaultDemoTargetDir()
 	if err != nil {
 		t.Fatalf("defaultDemoTargetDir (third): %v", err)

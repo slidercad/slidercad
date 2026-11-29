@@ -1,11 +1,11 @@
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
-Code CAD Studio (Apache-2.0)
+SliderCAD (Apache-2.0)
 
 This product incorporates or relies upon the following third-party software
 components. Their respective licenses and notices are listed below.
 
 ================================================================================
-1. Go Modules (compiled into the Code CAD Studio binary; see go.mod)
+1. Go Modules (compiled into the SliderCAD binary; see go.mod)
 ================================================================================
 
 - github.com/wailsapp/wails/v3 (v3.1.0)
@@ -84,7 +84,7 @@ Compiled Frontend Frameworks / Styling (compiled at build time):
 3. Externally Provisioned Python / CAD Runtime (NOT bundled in desktop binary)
 ================================================================================
 
-Code CAD Studio does not bundle Python, Open CASCADE Technology (OCCT), or
+SliderCAD does not bundle Python, Open CASCADE Technology (OCCT), or
 LGPL-licensed native libraries inside the desktop application binary. Instead,
 the user (or the optional onboarding installer / Docker server image) provisions
 an external Python virtual environment containing:

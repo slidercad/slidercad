@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 // SchemaVersion is the current persisted presets.json envelope schema version.

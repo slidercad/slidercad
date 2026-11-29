@@ -1,6 +1,6 @@
 """Structured parameter helpers for build123d dataclass models.
 
-Produces standard ``dataclasses.Field.metadata`` consumed by Code CAD Studio
+Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD
 (``label``, ``description``, ``unit``, ``min``, ``max``, ``step``, ``when``,
 ``component_preset``) and optional root-class ``__default_preset__`` metadata
 with zero external dependencies.

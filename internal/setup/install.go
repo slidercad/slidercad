@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ltcovalt/code-cad-studio/internal/config"
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 // InstallOptions configures automated shared Studio virtual environment creation and package setup.

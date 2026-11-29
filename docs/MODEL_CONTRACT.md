@@ -1,6 +1,6 @@
-# Code CAD Studio — Model & Library Contract
+# SliderCAD — Model & Library Contract
 
-This document defines the open contract between `build123d` model repositories and **Code CAD Studio**. It requires **no external PyPI package**—models may use plain Python `@dataclass` + `dataclasses.field(metadata=...)` directly, or copy Studio's zero-dependency `utils/params.py` helper (`worker/params.py`) for convenience.
+This document defines the open contract between `build123d` model repositories and **SliderCAD**. It requires **no external PyPI package**—models may use plain Python `@dataclass` + `dataclasses.field(metadata=...)` directly, or copy Studio's zero-dependency `utils/params.py` helper (`worker/params.py`) for convenience.
 
 ---
 

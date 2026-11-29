@@ -5,12 +5,12 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "ltcovalt" # The name of the company
-  productName: "Code CAD Studio" # The name of the application
-  productIdentifier: "com.ltcovalt.codecadstudio" # The unique product identifier
-  description: "Local-first parametric 3D CAD GUI for build123d" # The application description
-  copyright: "© 2026, Luke Covalt" # Copyright text
-  comments: "Model-agnostic parametric GUI for build123d" # Comments
+  companyName: "SliderCAD" # The name of the company
+  productName: "SliderCAD" # The name of the application
+  productIdentifier: "com.slidercad.app" # The unique product identifier
+  description: "Local-first parametric 3D CAD studio for build123d" # The application description
+  copyright: "© 2026, SliderCAD" # Copyright text
+  comments: "Model-agnostic parametric CAD for build123d" # Comments
   version: "0.1.0" # The application version
 
 # Dev mode configuration

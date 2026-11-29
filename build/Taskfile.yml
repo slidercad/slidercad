@@ -240,7 +240,7 @@ tasks:
       embedded frontend assets, and a Python 3.12 + build123d + ocp_tessellate
       runtime environment.
 
-      Usage: task build:docker [TAG=code-cad-studio:latest] [CGO_ENABLED=0]
+      Usage: task build:docker [TAG=slidercad:latest] [CGO_ENABLED=0]
     cmds:
       - >-
         docker build
@@ -259,7 +259,7 @@ tasks:
     summary: Builds and runs the Docker image
     desc: |
       Builds the Docker image and runs it, exposing port 8080.
-      Usage: task run:docker [TAG=code-cad-studio:latest] [PORT=8080]
+      Usage: task run:docker [TAG=slidercad:latest] [PORT=8080]
       Note: The internal container port is always 8080. The PORT variable
       only changes the host port mapping. Ensure your app uses port 8080
       or modify the Dockerfile to match your ServerOptions.Port setting.

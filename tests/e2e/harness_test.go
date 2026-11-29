@@ -91,7 +91,7 @@ func buildServerBinaryOnce(t *testing.T) string {
 	t.Helper()
 	ensureFrontendDist(t)
 	serverBuildOnce.Do(func() {
-		outPath := filepath.Join(suiteBinDir, "code-cad-studio-server")
+		outPath := filepath.Join(suiteBinDir, "slidercad-server")
 		cmd := exec.Command("go", "build", "-tags", "server", "-o", outPath, ".")
 		cmd.Dir = suiteRepoRoot
 		out, err := cmd.CombinedOutput()
@@ -348,7 +348,7 @@ func startWorker(t *testing.T, pythonPath string, opts workerOpts) *workerHandle
 	}
 	env := cleanPythonEnv(os.Environ(), extraPP)
 	env = append(env,
-		"CODE_CAD_WORKER_TOKEN="+token,
+		"SLIDERCAD_WORKER_TOKEN="+token,
 		"PYTHONUNBUFFERED=1",
 	)
 	cmd.Env = env
@@ -587,7 +587,7 @@ func startServerInRoot(t *testing.T, bin, root string, opts serverOpts) *serverH
 		}
 	}
 
-	cfgDir := filepath.Join(xdgConfig, "code-cad-studio")
+	cfgDir := filepath.Join(xdgConfig, "slidercad")
 	cfgFile := filepath.Join(cfgDir, "config.json")
 	if opts.preConfigJSON != nil {
 		if err := os.MkdirAll(cfgDir, 0o755); err != nil {

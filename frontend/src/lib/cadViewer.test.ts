@@ -389,7 +389,7 @@ describe('CadViewportController', () => {
     });
 
     vi.advanceTimersByTime(200);
-    const saved = JSON.parse(localStorage.getItem('code-cad-viewer-prefs') || '{}') as Record<
+    const saved = JSON.parse(localStorage.getItem('slidercad-viewer-prefs') || '{}') as Record<
       string,
       unknown
     >;

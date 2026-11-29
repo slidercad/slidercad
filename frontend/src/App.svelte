@@ -17,7 +17,7 @@
   import { studio } from './lib/studioState.svelte';
   import type { LayoutMode, LayoutState } from './lib/types';
 
-  const LAYOUT_STORAGE_KEY = 'code-cad-layout';
+  const LAYOUT_STORAGE_KEY = 'slidercad-layout';
   const VALID_LAYOUTS = new Set<LayoutMode>(['stacked', 'side-by-side', 'right']);
   const SPLITTER_SIZE = 1;
 

@@ -19,7 +19,7 @@ import type {
 } from 'three-cad-viewer';
 import { LIGHT_THEMES } from './themes';
 
-const VIEWER_PREFS_STORAGE_KEY = 'code-cad-viewer-prefs';
+const VIEWER_PREFS_STORAGE_KEY = 'slidercad-viewer-prefs';
 
 export interface ViewerDisplayPrefs {
   axes: boolean;

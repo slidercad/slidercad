@@ -1,6 +1,6 @@
 (function () {
   try {
-    var saved = localStorage.getItem('code-cad-theme');
+    var saved = localStorage.getItem('slidercad-theme');
     if (saved) {
       document.documentElement.setAttribute('data-theme', saved);
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Persistent Python worker for Code CAD Studio.
+Persistent Python worker for SliderCAD.
 
 Keeps build123d / OCP imported in memory and serves a local HTTP JSON API for:
   - GET  /health
@@ -4052,7 +4052,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
     expected_token = (
         auth_token.strip()
         if isinstance(auth_token, str) and auth_token.strip()
-        else os.environ.get("CODE_CAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
+        else os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
     )
 
     class Handler(BaseHTTPRequestHandler):
@@ -4326,7 +4326,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
 
 def main() -> None:
     sys.dont_write_bytecode = True
-    parser = argparse.ArgumentParser(description="Code CAD Studio Python worker")
+    parser = argparse.ArgumentParser(description="SliderCAD Python worker")
     parser.add_argument("--libraries-json", default="", help="JSON array of configured libraries")
     parser.add_argument("--port", type=int, default=0, help="Port to bind (0 for ephemeral)")
     args = parser.parse_args()
@@ -4340,7 +4340,7 @@ def main() -> None:
         except Exception:
             libraries = []
 
-    auth_token = os.environ.get("CODE_CAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
+    auth_token = os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
     state = WorkerState(libraries)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state, auth_token=auth_token))
     actual_port = server.server_address[1]
