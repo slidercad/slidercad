@@ -29,10 +29,13 @@
   let loadingDefaults = $state(false);
   let defaults = $state<SetupDefaultsResponse | null>(null);
 
-  // Step 1: libraries + optional starter library download + optional global export override
+  // Step 1: libraries + optional starter library download + optional offline demo + optional global export override
   let libraries = $state<LibraryDraft[]>([]);
+  let autoDetectedOnOpen = $state(false);
   let includeStarter = $state(false);
+  let includeDemo = $state(false);
   let starterDir = $state('');
+  let demoDir = $state('');
   let starterDirInfo = $state<ProjectDirInfo | null>(null);
   let inspectingStarter = $state(false);
   let starterDownloadedPath = $state('');
@@ -47,6 +50,7 @@
   let selectedPythonPath = $state('');
   let envReady = $state(false);
   let installing = $state(false);
+  let justInstalledVenv = $state(false);
 
   let completing = $state(false);
   let scaffoldingDemo = $state(false);
@@ -79,6 +83,8 @@
   let demoAdded = $derived(
     (Boolean(demoTargetDir) &&
       libraries.some((l) => pathsEqual(l.path, demoTargetDir, currentOs))) ||
+      (Boolean(demoDir.trim()) &&
+        libraries.some((l) => pathsEqual(l.path, demoDir.trim(), currentOs))) ||
       (Boolean(defaultDemoDir) &&
         libraries.some((l) => pathsEqual(l.path, defaultDemoDir, currentOs)))
   );
@@ -110,12 +116,14 @@
       starterDir.trim() !== '' &&
       !pathsEqual(starterDownloadedPath, starterDir, currentOs)
   );
+  let needsDemoScaffold = $derived(includeDemo && !demoAdded);
 
   let step1Blocked = $derived.by(() => {
     if (busy) return true;
     const validManualLibs = libraries.filter((l) => l.path.trim() !== '').length;
     const hasStarter = includeStarter && starterDir.trim() !== '';
-    if (validManualLibs === 0 && !hasStarter) return true;
+    const hasDemo = (includeDemo && demoDir.trim() !== '') || demoAdded;
+    if (validManualLibs === 0 && !hasStarter && !hasDemo) return true;
     if (needsStarterDownload) {
       if (starterDirInfo?.exists && !starterDirInfo.is_dir) return true;
       if (starterDirInfo?.exists && !starterDirInfo.is_empty && !allowOverwriteStarter) {
@@ -205,9 +213,12 @@
     step1Error = '';
     starterDownloadedPath = '';
     allowOverwriteStarter = false;
+    includeDemo = false;
+    autoDetectedOnOpen = false;
     demoTargetDir = '';
     completeError = '';
     busyNotice = '';
+    justInstalledVenv = false;
     starterDirInfo = null;
     studio.clearSetupStream();
 
@@ -216,6 +227,7 @@
       const def = await api.getSetupDefaults();
       defaults = def;
       starterDir = def.default_download_dir;
+      demoDir = defaultDemoDir;
       exportDir = studio.config.export_dir ?? '';
       selectedPythonPath = studio.config.python_path || '';
 
@@ -233,6 +245,7 @@
         }));
         includeStarter = false;
       } else if (def.detected_projects.length > 0) {
+        autoDetectedOnOpen = true;
         libraries = def.detected_projects.map((p) => ({
           uid: nextLibraryDraftUid(),
           id: '',
@@ -333,6 +346,18 @@
     }
   }
 
+  async function handleBrowseDemoDir() {
+    try {
+      const resp = await api.browseProject(demoDir || defaultDemoDir);
+      if (!resp.cancelled && resp.path) {
+        demoDir = resp.path;
+        step1Error = '';
+      }
+    } catch (err) {
+      step1Error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   async function handleBrowseExportDir() {
     try {
       const resp = await api.browseExportDir(exportDir || libraries[0]?.path || starterDir);
@@ -378,6 +403,36 @@
       }
     }
 
+    if (needsDemoScaffold) {
+      scaffoldingDemo = true;
+      try {
+        const resp = await studio.scaffoldDemo(demoDir.trim() || undefined, {
+          selectModel: false,
+        });
+        const targetDir = resp.target_dir?.trim() ?? '';
+        if (targetDir) {
+          demoTargetDir = targetDir;
+          if (!libraries.some((l) => pathsEqual(l.path, targetDir, currentOs))) {
+            libraries = [
+              ...libraries,
+              {
+                uid: nextLibraryDraftUid(),
+                id: resp.library_id || '',
+                name: pathBasename(targetDir) || 'demo',
+                path: targetDir,
+                modelCount: 1,
+              },
+            ];
+          }
+        }
+      } catch (err) {
+        step1Error = err instanceof Error ? err.message : String(err);
+        return;
+      } finally {
+        scaffoldingDemo = false;
+      }
+    }
+
     step = 2;
   }
 
@@ -403,35 +458,6 @@
       completeError = err instanceof Error ? err.message : String(err);
     } finally {
       completing = false;
-    }
-  }
-
-  async function handleTryOfflineDemo() {
-    if (busy || demoAdded) return;
-    step1Error = '';
-    scaffoldingDemo = true;
-    try {
-      const resp = await studio.scaffoldDemo(undefined, { selectModel: false });
-      const targetDir = resp.target_dir?.trim() ?? '';
-      if (targetDir) {
-        demoTargetDir = targetDir;
-        if (!libraries.some((l) => pathsEqual(l.path, targetDir, currentOs))) {
-          libraries = [
-            ...libraries,
-            {
-              uid: nextLibraryDraftUid(),
-              id: resp.library_id || '',
-              name: pathBasename(targetDir) || 'demo',
-              path: targetDir,
-              modelCount: 1,
-            },
-          ];
-        }
-      }
-    } catch (err) {
-      step1Error = err instanceof Error ? err.message : String(err);
-    } finally {
-      scaffoldingDemo = false;
     }
   }
 
@@ -583,14 +609,14 @@
       >
         <span
           class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-          class:bg-primary={step === 2 && !envReady}
-          class:text-primary-content={step === 2 && !envReady}
-          class:bg-success={step === 2 && envReady}
-          class:text-success-content={step === 2 && envReady}
+          class:bg-primary={step === 2 && (!envReady || installing)}
+          class:text-primary-content={step === 2 && (!envReady || installing)}
+          class:bg-success={step === 2 && envReady && !installing}
+          class:text-success-content={step === 2 && envReady && !installing}
           class:bg-base-300={step !== 2}
           class:text-base-content={step !== 2}
         >
-          {#if step === 2 && envReady}
+          {#if step === 2 && envReady && !installing}
             <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
             </svg>
@@ -646,41 +672,7 @@
             </div>
           {/if}
 
-          <!-- Offline Built-in Demo Option -->
-          <div class="rounded-box border border-base-300 bg-base-200/40 p-3 flex items-center justify-between gap-3">
-            <div class="space-y-0.5 min-w-0">
-              <div class="font-semibold text-xs">Try Offline Demo</div>
-              <p class="text-[11px] opacity-70 leading-snug">
-                Create the built-in parametric demo library locally (no internet required).
-              </p>
-            </div>
-            {#if demoAdded}
-              <span
-                class="inline-flex items-center gap-1 rounded-field border border-success/30 bg-success/10 px-2.5 py-1 text-xs font-medium text-success shrink-0"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                Demo Added
-              </span>
-            {:else}
-              <button
-                type="button"
-                class="btn btn-xs btn-secondary shrink-0"
-                disabled={busy}
-                onclick={handleTryOfflineDemo}
-              >
-                {#if scaffoldingDemo}
-                  <span class="loading loading-spinner loading-xs"></span>
-                  Creating…
-                {:else}
-                  Try Offline Demo
-                {/if}
-              </button>
-            {/if}
-          </div>
-
-          <!-- Starter Library Option (can be added alongside existing libraries!) -->
+          <!-- Starter Library Option (primary recommended path) -->
           <div
             class="rounded-box border p-3 space-y-2.5 transition-colors {includeStarter
               ? 'border-primary bg-base-200/50'
@@ -728,39 +720,94 @@
                   {/if}
                 </div>
 
-                <div class="min-h-[1rem] text-[11px]">
-                  {#if inspectingStarter}
-                    <span class="opacity-60">Checking destination folder…</span>
-                  {:else if starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)}
-                    <span class="text-success font-medium">
-                      ✓ Starter library downloaded ({starterDirInfo?.model_count ?? 0} models found).
-                    </span>
-                  {:else if starterDirInfo?.exists && !starterDirInfo.is_dir}
-                    <span class="text-error">Path exists and is a file, not a folder.</span>
-                  {:else if starterDirInfo?.exists && !starterDirInfo.is_empty}
-                    <Alert variant="warning" title="Folder is not empty" class="mt-1">
-                      <p>
-                        {#if starterDirInfo.has_models}
-                          This folder already has {starterDirInfo.model_count} model{starterDirInfo.model_count === 1 ? '' : 's'}.
-                        {:else}
-                          This folder is not empty.
-                        {/if}
-                        Choose an empty folder name (e.g., <code>starter-models</code>) or confirm overwriting matching files in <code>models/</code> and <code>utils/</code>.
-                      </p>
-                      <label class="flex items-start gap-2 cursor-pointer pt-0.5 text-xs">
-                        <input
-                          type="checkbox"
-                          class="checkbox checkbox-xs checkbox-warning mt-0.5"
-                          disabled={busy}
-                          bind:checked={allowOverwriteStarter}
-                        />
-                        <span>Allow overwriting matching files in this folder</span>
-                      </label>
-                    </Alert>
-                  {:else if starterDir.trim()}
-                    <span class="text-success/90">
-                      ✓ Ready — SliderCAD will download the starter models here.
-                    </span>
+                {#if inspectingStarter || (starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)) || (starterDirInfo?.exists && (!starterDirInfo.is_dir || !starterDirInfo.is_empty))}
+                  <div class="text-[11px]">
+                    {#if inspectingStarter}
+                      <span class="opacity-60">Checking destination folder…</span>
+                    {:else if starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)}
+                      <span class="text-success font-medium">
+                        ✓ Starter library downloaded ({starterDirInfo?.model_count ?? 0} models found).
+                      </span>
+                    {:else if starterDirInfo?.exists && !starterDirInfo.is_dir}
+                      <span class="text-error">Path exists and is a file, not a folder.</span>
+                    {:else if starterDirInfo?.exists && !starterDirInfo.is_empty}
+                      <Alert variant="warning" title="Folder is not empty" class="mt-1">
+                        <p>
+                          {#if starterDirInfo.has_models}
+                            This folder already has {starterDirInfo.model_count} model{starterDirInfo.model_count === 1 ? '' : 's'}.
+                          {:else}
+                            This folder is not empty.
+                          {/if}
+                          Choose an empty folder name (e.g., <code>starter-models</code>) or confirm overwriting matching files in <code>models/</code> and <code>utils/</code>.
+                        </p>
+                        <label class="flex items-start gap-2 cursor-pointer pt-0.5 text-xs">
+                          <input
+                            type="checkbox"
+                            class="checkbox checkbox-xs checkbox-warning mt-0.5"
+                            disabled={busy}
+                            bind:checked={allowOverwriteStarter}
+                          />
+                          <span>Allow overwriting matching files in this folder</span>
+                        </label>
+                      </Alert>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          </div>
+
+          <!-- Offline Built-in Demo Option (secondary fallback) -->
+          <div
+            class="rounded-box border p-3 space-y-2.5 transition-colors {includeDemo || demoAdded
+              ? 'border-primary bg-base-200/50'
+              : 'border-base-300'}"
+          >
+            <label class="flex items-start gap-2.5 {demoAdded ? 'cursor-default' : 'cursor-pointer'}">
+              <input
+                type="checkbox"
+                class="checkbox checkbox-xs checkbox-primary mt-0.5 shrink-0"
+                checked={includeDemo || demoAdded}
+                disabled={busy || demoAdded}
+                onchange={() => {
+                  includeDemo = !includeDemo;
+                  step1Error = '';
+                }}
+              />
+              <div class="space-y-0.5 min-w-0">
+                <div class="font-semibold text-xs flex items-center gap-2">
+                  <span>Include offline demo library</span>
+                  {#if demoAdded}
+                    <span class="badge badge-xs badge-success badge-outline">Added</span>
+                  {/if}
+                </div>
+                <p class="text-[11px] opacity-70 leading-snug">
+                  Create the built-in parametric demo library locally (no internet required).
+                </p>
+              </div>
+            </label>
+
+            {#if includeDemo && !demoAdded}
+              <div class="pl-6">
+                <div class="join w-full">
+                  <input
+                    id="onboarding-demo-dir"
+                    type="text"
+                    bind:value={demoDir}
+                    oninput={() => (step1Error = '')}
+                    disabled={busy}
+                    class="input input-bordered input-xs join-item w-full font-mono text-[11px]"
+                    placeholder="/path/to/demo"
+                  />
+                  {#if studio.hasDesktop}
+                    <button
+                      type="button"
+                      class="btn btn-xs btn-neutral join-item"
+                      disabled={busy}
+                      onclick={handleBrowseDemoDir}
+                    >
+                      Browse
+                    </button>
                   {/if}
                 </div>
               </div>
@@ -768,9 +815,18 @@
           </div>
 
           <!-- Selected Local Libraries List -->
+          {#snippet localLibrariesSubtitle()}
+            {#if autoDetectedOnOpen && libraries.length > 0}
+              <p class="text-[11px] opacity-65 mt-0.5">
+                Setup automatically detected and added the local libraries below.
+              </p>
+            {/if}
+          {/snippet}
+
           <LibraryListEditor
             bind:libraries
-            title="Your Local Libraries"
+            title="Local Libraries"
+            subtitle={localLibrariesSubtitle}
             os={currentOs}
             {busy}
             onError={(msg) => (step1Error = msg)}
@@ -867,6 +923,9 @@
           {#if downloading}
             <span class="loading loading-spinner loading-xs"></span>
             Downloading…
+          {:else if scaffoldingDemo}
+            <span class="loading loading-spinner loading-xs"></span>
+            Creating demo…
           {:else if needsStarterDownload}
             Download & Continue
           {:else}
@@ -881,6 +940,8 @@
           bind:selectedPythonPath
           bind:envReady
           bind:installing
+          bind:justInstalledVenv
+          installSuccessHint="Click Finish to get started!"
           libraryRoots={effectiveLibraryRoots()}
           os={currentOs}
           studioVenvDirFallback={defaults?.studio_venv_dir ?? ''}
@@ -889,9 +950,9 @@
         />
 
         <!-- Ready Banner -->
-        {#if envReady && !installing}
+        {#if envReady && !installing && !justInstalledVenv}
           <Alert variant="success">
-            Everything is ready! Click <strong>Finish</strong> to save and apply.
+            Click <strong>Finish</strong> to get started!
           </Alert>
         {/if}
 

@@ -10,6 +10,8 @@
     selectedPythonPath?: string;
     envReady?: boolean;
     installing?: boolean;
+    justInstalledVenv?: boolean;
+    installSuccessHint?: string;
     libraryRoots: string[];
     os?: string;
     studioVenvDirFallback?: string;
@@ -22,6 +24,8 @@
     selectedPythonPath = $bindable<string>(''),
     envReady = $bindable<boolean>(false),
     installing = $bindable<boolean>(false),
+    justInstalledVenv = $bindable<boolean>(false),
+    installSuccessHint = '',
     libraryRoots,
     os = studio.os,
     studioVenvDirFallback = '',
@@ -37,6 +41,7 @@
   let probeError = $state('');
   let installError = $state('');
   let showInstallLogs = $state(true);
+  let showManagedVenvOption = $state(false);
   let logContainerEl: HTMLPreElement | undefined = $state();
 
   let selectedCandidate = $derived.by<PythonCandidate | null>(() => {
@@ -60,6 +65,19 @@
   );
 
   let canInstallEnv = $derived(!isReady);
+  let hasReadyStudioVenv = $derived(
+    Boolean(
+      probe?.candidates.some((c) => c.source === 'studio_venv' && c.has_build123d && !c.error)
+    )
+  );
+  let canOfferOptionalManagedVenv = $derived(
+    Boolean(
+      probe &&
+        isReady &&
+        selectedCandidate?.source !== 'studio_venv' &&
+        !hasReadyStudioVenv
+    )
+  );
 
   $effect(() => {
     envReady = isReady;
@@ -118,6 +136,19 @@
     }
   }
 
+  const BROWSE_PYTHON_VALUE = '__browse__';
+
+  function handleSelectChange(event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    if (select.value === BROWSE_PYTHON_VALUE) {
+      select.value = selectedPythonPath;
+      void handleBrowsePython();
+      return;
+    }
+    selectedPythonPath = select.value;
+    onSelectionChange?.();
+  }
+
   async function handleBrowsePython() {
     try {
       const resp = await api.browsePython(selectedPythonPath || libraryRoots[0] || '');
@@ -133,6 +164,7 @@
 
   async function handleInstallEnv() {
     installError = '';
+    justInstalledVenv = false;
     installing = true;
     showInstallLogs = true;
     studio.clearSetupStream();
@@ -151,6 +183,9 @@
         selectedPythonPath = resp.python_path;
       }
       await runProbe(resp.python_path || '');
+      showManagedVenvOption = false;
+      justInstalledVenv = true;
+      showInstallLogs = false;
       onSelectionChange?.();
     } catch (err) {
       installError = err instanceof Error ? err.message : String(err);
@@ -238,23 +273,30 @@
         <span>Scanning for Python and build123d…</span>
       </div>
     {:else}
-      <!-- Check 1: Python interpreter -->
       {@const pythonOk = Boolean(selectedCandidate && !selectedCandidate.error && selectedCandidate.version_ok)}
+      {@const showPythonOk = pythonOk && !installing}
+      {@const showBuild123dOk = isReady && !installing}
+      {@const hasTessellate = Boolean(selectedCandidate && !selectedCandidate.error && selectedCandidate.has_ocp_tessellate)}
+      {@const showTessellateOk = hasTessellate && !installing}
+      <div class="space-y-3 transition-opacity" class:opacity-55={installing}>
+      <!-- Check 1: Python interpreter -->
       <div class="flex items-start gap-2.5 text-xs">
         <span
           class="w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5"
-          class:bg-success={pythonOk}
-          class:text-success-content={pythonOk}
-          class:bg-base-300={!pythonOk && !selectedCandidate?.error}
-          class:text-base-content={!pythonOk && !selectedCandidate?.error}
-          class:bg-error={!pythonOk && Boolean(selectedCandidate?.error)}
-          class:text-error-content={!pythonOk && Boolean(selectedCandidate?.error)}
+          class:bg-success={showPythonOk}
+          class:text-success-content={showPythonOk}
+          class:bg-base-300={!showPythonOk && !(selectedCandidate?.error && !installing)}
+          class:text-base-content={!showPythonOk && !(selectedCandidate?.error && !installing)}
+          class:bg-error={!installing && !pythonOk && Boolean(selectedCandidate?.error)}
+          class:text-error-content={!installing && !pythonOk && Boolean(selectedCandidate?.error)}
           aria-hidden="true"
         >
-          {#if pythonOk}
+          {#if showPythonOk}
             <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
             </svg>
+          {:else if installing}
+            <span class="loading loading-spinner w-2.5 h-2.5 opacity-70"></span>
           {:else if selectedCandidate?.error}
             <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2">
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -300,18 +342,20 @@
       <div class="flex items-start gap-2.5 text-xs">
         <span
           class="w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5"
-          class:bg-success={isReady}
-          class:text-success-content={isReady}
-          class:bg-warning={!isReady && pythonOk}
-          class:text-warning-content={!isReady && pythonOk}
-          class:bg-base-300={!isReady && !pythonOk}
-          class:text-base-content={!isReady && !pythonOk}
+          class:bg-success={showBuild123dOk}
+          class:text-success-content={showBuild123dOk}
+          class:bg-warning={!installing && !isReady && pythonOk}
+          class:text-warning-content={!installing && !isReady && pythonOk}
+          class:bg-base-300={installing || (!isReady && !pythonOk)}
+          class:text-base-content={installing || (!isReady && !pythonOk)}
           aria-hidden="true"
         >
-          {#if isReady}
+          {#if showBuild123dOk}
             <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
             </svg>
+          {:else if installing}
+            <span class="loading loading-spinner w-2.5 h-2.5 opacity-70"></span>
           {:else if pythonOk}
             <span class="text-[10px] font-bold leading-none">!</span>
           {:else}
@@ -347,20 +391,21 @@
       </div>
 
       <!-- Check 3: Fast 3D Preview (ocp_tessellate — optional) -->
-      {@const hasTessellate = Boolean(selectedCandidate && !selectedCandidate.error && selectedCandidate.has_ocp_tessellate)}
       <div class="flex items-start gap-2.5 text-xs">
         <span
           class="w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5"
-          class:bg-success={hasTessellate}
-          class:text-success-content={hasTessellate}
-          class:bg-base-300={!hasTessellate}
-          class:text-base-content={!hasTessellate}
+          class:bg-success={showTessellateOk}
+          class:text-success-content={showTessellateOk}
+          class:bg-base-300={!showTessellateOk}
+          class:text-base-content={!showTessellateOk}
           aria-hidden="true"
         >
-          {#if hasTessellate}
+          {#if showTessellateOk}
             <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
             </svg>
+          {:else if installing}
+            <span class="loading loading-spinner w-2.5 h-2.5 opacity-70"></span>
           {:else}
             <span class="w-1.5 h-1.5 rounded-full bg-current opacity-50"></span>
           {/if}
@@ -382,7 +427,7 @@
             </div>
           {:else if pythonOk}
             <div class="text-[11px] opacity-75">
-              Included automatically when Studio installs <code>build123d</code>.
+              Included automatically when SliderCAD installs <code>build123d</code>.
             </div>
           {:else}
             <div class="text-[11px] opacity-60">
@@ -391,19 +436,20 @@
           {/if}
         </div>
       </div>
+      </div>
 
-      <!-- Interpreter switcher if multiple candidates discovered -->
-      {#if probe && probe.candidates.length > 1}
+      <!-- Interpreter switcher when candidates discovered -->
+      {#if probe && probe.candidates.length >= 1}
         <div class="pt-2 border-t border-base-300/70 form-control">
           <label class="label py-0.5" for={selectId}>
             <span class="label-text text-[11px] opacity-75">Detected Python environments</span>
           </label>
           <select
             id={selectId}
-            class="select select-bordered select-xs w-full font-mono text-[11px]"
+            class="select select-bordered select-xs w-full pe-8! font-mono text-[11px]"
             disabled={disabled || installing}
-            bind:value={selectedPythonPath}
-            onchange={() => onSelectionChange?.()}
+            value={selectedPythonPath}
+            onchange={handleSelectChange}
           >
             {#each probe.candidates as cand (cand.path)}
               <option value={cand.path}>
@@ -411,23 +457,27 @@
                 {cand.has_build123d ? ' ✓ build123d' : ''} ({cand.path})
               </option>
             {/each}
+            {#if studio.hasDesktop}
+              <option disabled>──────────</option>
+              <option value={BROWSE_PYTHON_VALUE}>Manually select Python…</option>
+            {/if}
           </select>
-          {#if studio.hasDesktop}
-            <div class="flex justify-end mt-1">
+          {#if canOfferOptionalManagedVenv && !showManagedVenvOption}
+            <div class="flex items-center justify-end mt-1">
               <button
                 type="button"
                 class="btn btn-xs btn-ghost px-1.5 -mr-1.5 opacity-75 hover:opacity-100"
-                title="Choose a specific Python executable file on your computer"
+                title="Optionally create an isolated virtual environment for SliderCAD"
                 disabled={disabled || probing || installing}
-                onclick={handleBrowsePython}
+                onclick={() => (showManagedVenvOption = true)}
               >
-                Manually select Python…
+                Create an isolated environment…
               </button>
             </div>
           {/if}
         </div>
       {:else if studio.hasDesktop}
-        <div class="flex justify-end -mt-1">
+        <div class="flex items-center justify-end -mt-1">
           <button
             type="button"
             class="btn btn-xs btn-ghost px-1.5 -mr-1.5 opacity-75 hover:opacity-100"
@@ -442,7 +492,107 @@
     {/if}
   </div>
 
-  <!-- One-click Studio Venv Installer -->
+  <!-- Optional Isolated Venv Info Alert (when a working Python is already selected) -->
+  {#if probe && canOfferOptionalManagedVenv && (showManagedVenvOption || installing)}
+    <Alert
+      variant="info"
+      title="Create an Isolated Virtual Environment"
+      onDismiss={!installing ? () => (showManagedVenvOption = false) : undefined}
+    >
+      <p>
+        Creates a self-contained <strong>Python {managedPythonVersion}</strong> environment
+        dedicated to SliderCAD, keeping <code>build123d</code> isolated from system Python updates
+        and other projects.
+      </p>
+
+      {#if installing}
+        <div class="space-y-1.5 pt-1">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="loading loading-spinner loading-xs"></span>
+            <span class="truncate">
+              {studio.setupProgress?.message || 'Setting up Python environment…'}
+            </span>
+          </div>
+          <progress class="progress progress-primary w-full"></progress>
+        </div>
+      {/if}
+
+      {#if studio.setupLogs.length > 0}
+        <div class="space-y-1 pt-1">
+          <button
+            type="button"
+            class="link link-hover text-[11px] opacity-80"
+            onclick={() => (showInstallLogs = !showInstallLogs)}
+          >
+            {showInstallLogs ? 'Hide installer logs' : 'Show installer logs'}
+          </button>
+          {#if showInstallLogs}
+            <pre
+              bind:this={logContainerEl}
+              class="bg-base-300/70 text-base-content rounded-field p-2 text-[10px] font-mono max-h-36 overflow-auto whitespace-pre-wrap break-all"
+            >{studio.setupLogs.join('\n')}</pre>
+          {/if}
+        </div>
+      {/if}
+
+      {#if installError}
+        <div class="text-error font-medium pt-0.5">{installError}</div>
+      {/if}
+
+      <div class="flex justify-end pt-1">
+        {#if installing}
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost text-error"
+            onclick={handleCancelActiveTask}
+          >
+            Cancel
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-xs btn-primary"
+            {disabled}
+            onclick={handleInstallEnv}
+          >
+            Create
+          </button>
+        {/if}
+      </div>
+    </Alert>
+  {:else if justInstalledVenv && !installing}
+    <Alert
+      variant="success"
+      title="Isolated virtual environment ready"
+      onDismiss={() => (justInstalledVenv = false)}
+    >
+      <p>
+        Created and selected SliderCAD's managed Python {managedPythonVersion} environment.
+        {#if installSuccessHint}
+          {' '}{installSuccessHint}
+        {/if}
+      </p>
+      {#if studio.setupLogs.length > 0}
+        <div class="space-y-1 pt-0.5">
+          <button
+            type="button"
+            class="link link-hover text-[11px] opacity-80"
+            onclick={() => (showInstallLogs = !showInstallLogs)}
+          >
+            {showInstallLogs ? 'Hide installer logs' : 'Show installer logs'}
+          </button>
+          {#if showInstallLogs}
+            <pre
+              bind:this={logContainerEl}
+              class="bg-base-300/70 text-base-content rounded-field p-2 text-[10px] font-mono max-h-36 overflow-auto whitespace-pre-wrap break-all"
+            >{studio.setupLogs.join('\n')}</pre>
+          {/if}
+        </div>
+      {/if}
+    </Alert>
+  {/if}
+
+  <!-- One-click SliderCAD Venv Installer (when no ready Python is available) -->
   {#if probe && !isReady && canInstallEnv}
     <div class="rounded-box border border-primary/40 bg-base-200/50 p-3.5 space-y-2.5">
       <div class="flex items-start justify-between gap-3">

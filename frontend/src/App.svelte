@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Alert from './components/Alert.svelte';
   import CadViewport from './components/CadViewport.svelte';
   import ExportModal from './components/ExportModal.svelte';
@@ -23,7 +23,7 @@
 
   function loadLayout(): LayoutState {
     const defaults: LayoutState = {
-      mode: 'stacked',
+      mode: 'right',
       sidebarWidth: 320,
       modelsHeight: 220,
       modelsWidth: 210,
@@ -33,7 +33,7 @@
       const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
       if (raw) {
         const parsed = { ...defaults, ...JSON.parse(raw) } as LayoutState;
-        if (!VALID_LAYOUTS.has(parsed.mode)) parsed.mode = 'stacked';
+        if (!VALID_LAYOUTS.has(parsed.mode)) parsed.mode = 'right';
         return parsed;
       }
     } catch {
@@ -268,9 +268,13 @@
 
     if (mod && !e.altKey && key === 'k') {
       e.preventDefault();
-      const searchEl = document.getElementById('model-search-input') as HTMLInputElement | null;
-      searchEl?.focus();
-      searchEl?.select();
+      if (!studio.hasLibraries) return;
+      studio.searchOpen = true;
+      void tick().then(() => {
+        const searchEl = document.getElementById('model-search-input') as HTMLInputElement | null;
+        searchEl?.focus();
+        searchEl?.select();
+      });
       return;
     }
 

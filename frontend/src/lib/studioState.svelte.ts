@@ -125,6 +125,7 @@ export class StudioState {
   modelsLoading = $state(false);
   modelsError = $state('');
   searchQuery = $state('');
+  searchOpen = $state(false);
   collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 
   modelTree = $derived.by<TreeNode[]>(() =>

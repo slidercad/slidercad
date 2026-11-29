@@ -16,13 +16,25 @@
   id="model-workspace"
   class="bg-base-100 flex flex-col w-full h-full min-h-0 min-w-0 overflow-hidden"
 >
+  <!-- Parameters Header & Presets -->
+  <div class="px-2.5 py-2 border-b border-base-300/70 shrink-0 space-y-2">
+    <div class="flex items-center justify-between gap-1 min-h-6">
+      <span class="text-xs font-semibold uppercase tracking-wider opacity-70 truncate">
+        Parameters
+      </span>
+    </div>
+    {#if studio.activeModel && !hasModelError && studio.activeModel.kind !== 'script'}
+      <PresetBar />
+    {/if}
+  </div>
+
   {#if studio.modelLoading && !studio.activeModel}
-    <div class="p-4 text-xs opacity-70 flex items-center justify-center gap-2 h-full">
+    <div class="px-2.5 py-3 text-xs opacity-60 flex items-center gap-2">
       <span class="loading loading-spinner loading-xs text-primary"></span>
       <span>Loading model...</span>
     </div>
   {:else if studio.modelLoadError && !studio.activeModel}
-    <div class="p-3 space-y-2 overflow-y-auto">
+    <div class="p-3 space-y-2 overflow-y-auto flex-1">
       <Alert variant="error" title="Failed to load model">
         <p class="font-mono break-all">{studio.modelLoadError}</p>
       </Alert>
@@ -36,36 +48,10 @@
       {/if}
     </div>
   {:else if !studio.activeModel}
-    <div
-      class="p-4 text-sm opacity-60 flex flex-col items-center justify-center h-full text-center gap-2"
-    >
-      <p>Select a model to inspect parameters and render in 3D.</p>
-      {#if !studio.hasLibraries}
-        <button
-          type="button"
-          class="btn btn-primary btn-sm mt-2"
-          onclick={() => (studio.librariesOpen = true)}
-        >
-          Add Model Library
-        </button>
-      {/if}
-    </div>
+    <div class="px-2.5 py-3 text-xs opacity-60">No model selected.</div>
   {:else}
-    <div class="flex flex-col h-full overflow-hidden">
-      <!-- Parameters Header & Presets -->
-      <div class="p-2.5 pb-2 border-b border-base-300/70 shrink-0 space-y-2">
-        <div class="flex items-center justify-between gap-1 min-h-6">
-          <span class="text-xs font-semibold uppercase tracking-wider opacity-70 truncate">
-            Parameters
-          </span>
-        </div>
-        {#if !hasModelError && studio.activeModel.kind !== 'script'}
-          <PresetBar />
-        {/if}
-      </div>
-
-      <!-- Scrollable Parameters / Script / Error Body -->
-      <div class="@container flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3">
+    <!-- Scrollable Parameters / Script / Error Body -->
+    <div class="@container flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3">
         {#if hasModelError}
           <Alert variant="error" title="Model Parse Error">
             <p class="font-mono break-all">
@@ -145,6 +131,5 @@
           {/each}
         {/if}
       </div>
-    </div>
   {/if}
 </section>

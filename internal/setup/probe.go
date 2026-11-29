@@ -32,7 +32,7 @@ type PythonCandidate struct {
 	Error            string `json:"error,omitempty"`
 }
 
-// ProbeResult summarizes Python, uv, and shared Studio venv readiness across libraries.
+// ProbeResult summarizes Python, uv, and shared SliderCAD venv readiness across libraries.
 type ProbeResult struct {
 	Candidates           []PythonCandidate `json:"candidates"`
 	Recommended          *PythonCandidate  `json:"recommended,omitempty"`
@@ -76,7 +76,7 @@ type rawCandidate struct {
 	detail string
 }
 
-// FindUV locates the `uv` executable on PATH, in Studio's managed tools directory,
+// FindUV locates the `uv` executable on PATH, in SliderCAD's managed tools directory,
 // or in standard per-OS installation directories.
 func FindUV() (string, bool) {
 	home, _ := os.UserHomeDir()
@@ -495,13 +495,27 @@ func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitP
 		out = append(out, rawCandidate{path: p, source: source, detail: detail})
 	}
 
-	// 1. Explicitly configured interpreter
+	studioPy := FindStudioVenvPython()
+
+	// 1. Explicitly configured interpreter (preserve studio_venv label if it points to SliderCAD's managed venv)
 	if strings.TrimSpace(explicitPython) != "" {
-		add(explicitPython, "configured", "")
+		source := "configured"
+		if studioPy != "" {
+			a := filepath.Clean(ExpandPath(explicitPython))
+			b := filepath.Clean(studioPy)
+			if runtime.GOOS == "windows" {
+				if strings.EqualFold(a, b) {
+					source = "studio_venv"
+				}
+			} else if a == b {
+				source = "studio_venv"
+			}
+		}
+		add(explicitPython, source, "")
 	}
 
-	// 2. Shared Studio-managed virtual environment
-	if studioPy := FindStudioVenvPython(); studioPy != "" {
+	// 2. Shared SliderCAD-managed virtual environment
+	if studioPy != "" {
 		add(studioPy, "studio_venv", "")
 	}
 
@@ -532,7 +546,7 @@ func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitP
 		}
 	}
 
-	// 5. Conda, pyenv, uv-managed, and standard OS install locations
+	// 5. Conda, pyenv, and standard OS install locations
 	home, _ := os.UserHomeDir()
 	if condaPrefix := strings.TrimSpace(os.Getenv("CONDA_PREFIX")); condaPrefix != "" {
 		if runtime.GOOS == "windows" {
@@ -546,19 +560,7 @@ func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitP
 		for _, p := range discoverPyLauncherPaths(ctx) {
 			add(p, "system", "")
 		}
-		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
-			uvMatches, _ := filepath.Glob(filepath.Join(appData, "uv", "python", "*", "python.exe"))
-			sort.Sort(sort.Reverse(sort.StringSlice(uvMatches)))
-			for _, m := range uvMatches {
-				add(m, "system", "")
-			}
-		}
 		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
-			uvMatches, _ := filepath.Glob(filepath.Join(localAppData, "uv", "python", "*", "python.exe"))
-			sort.Sort(sort.Reverse(sort.StringSlice(uvMatches)))
-			for _, m := range uvMatches {
-				add(m, "system", "")
-			}
 			matches, _ := filepath.Glob(filepath.Join(localAppData, "Programs", "Python", "Python3*", "python.exe"))
 			sort.Sort(sort.Reverse(sort.StringSlice(matches)))
 			for _, m := range matches {
@@ -577,11 +579,6 @@ func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitP
 			sort.Sort(sort.Reverse(sort.StringSlice(pyenvMatches)))
 			for _, m := range pyenvMatches {
 				add(m, "pyenv", "")
-			}
-			uvMatches, _ := filepath.Glob(filepath.Join(home, ".local", "share", "uv", "python", "*", "bin", "python3"))
-			sort.Sort(sort.Reverse(sort.StringSlice(uvMatches)))
-			for _, m := range uvMatches {
-				add(m, "system", "")
 			}
 			for _, dir := range []string{"miniconda3", "anaconda3", "miniforge3", "mambaforge"} {
 				add(filepath.Join(home, dir, "bin", "python"), "conda", "")

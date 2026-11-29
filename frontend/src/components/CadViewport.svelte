@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import iconSliderUrl from '../assets/brand/slidercad-icon-slider.svg';
+  import wordmarkDarkUrl from '../assets/brand/slidercad-wordmark-full-caps-dark.svg';
+  import wordmarkLightUrl from '../assets/brand/slidercad-wordmark-full-caps-light.svg';
   import type { CadViewportController } from '../lib/cadViewer';
   import { studio } from '../lib/studioState.svelte';
+  import { LIGHT_THEMES } from '../lib/themes';
   import ViewportStatusBar from './ViewportStatusBar.svelte';
 
   let containerEl: HTMLDivElement | undefined = $state();
@@ -14,6 +18,9 @@
     studio.status.kind === 'error' ||
       Boolean(studio.modelLoadError) ||
       studio.activeModel?.kind === 'error'
+  );
+  const wordmarkUrl = $derived(
+    LIGHT_THEMES.has(studio.theme) ? wordmarkLightUrl : wordmarkDarkUrl
   );
 
   async function mountController() {
@@ -122,10 +129,43 @@
               Inspect the build error below or adjust parameters to rebuild
             </div>
           </div>
+        {:else if !studio.hasLibraries}
+          <div class="pointer-events-auto text-center max-w-md space-y-5">
+            <div class="space-y-3">
+              <img
+                src={wordmarkUrl}
+                alt="SliderCAD"
+                class="h-16 w-auto mx-auto select-none"
+                draggable="false"
+              />
+              <p class="text-sm opacity-75 leading-relaxed">
+                Connect a build123d model library or start with the built-in demo to explore
+                interactive parameters and 3D previews.
+              </p>
+            </div>
+            <div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                onclick={() => studio.openOnboarding()}
+              >
+                Run Setup Wizard
+              </button>
+            </div>
+          </div>
         {:else}
-          <div class="text-center opacity-50 space-y-1">
-            <div class="text-lg font-semibold">3D CAD Viewport</div>
-            <div class="text-xs">Select a model from the sidebar to render</div>
+          <div class="text-center opacity-55 space-y-2.5">
+            <img
+              src={iconSliderUrl}
+              alt=""
+              aria-hidden="true"
+              class="h-14 w-14 mx-auto select-none opacity-80"
+              draggable="false"
+            />
+            <div class="space-y-0.5">
+              <div class="text-base font-semibold">3D CAD Viewport</div>
+              <div class="text-xs">Select a model from the sidebar to render</div>
+            </div>
           </div>
         {/if}
       </div>
