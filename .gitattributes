@@ -1,3 +1,20 @@
+* text=auto eol=lf
+
 # The bundled skill is embedded and content-hashed; keep its bytes identical
 # across platforms.
 .agents/skills/** text eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.stl binary
+*.step binary
+*.stp binary
+*.3mf binary
+
