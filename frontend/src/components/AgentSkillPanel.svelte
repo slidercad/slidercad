@@ -3,6 +3,7 @@
   import { studio } from '../lib/studioState.svelte';
   import type { SkillTarget, SkillTargetStatus } from '../lib/types';
   import Alert from './Alert.svelte';
+  import InfoTooltip from './InfoTooltip.svelte';
 
   interface Props {
     /** 'wizard' hides the primary install button so the wizard footer drives it. */
@@ -22,52 +23,53 @@
   let error = $state('');
   let notice = $state('');
   let showOthers = $state(false);
-  let seeded = false;
 
   let status = $derived(studio.skillsStatus);
   let targets = $derived<SkillTarget[]>(status?.targets ?? []);
   let detectedTargets = $derived(targets.filter((t) => t.detected));
   let otherTargets = $derived(targets.filter((t) => !t.detected));
 
-  /** Up-to-date and modified copies are never pre-checked. */
-  function isInstallable(s: SkillTargetStatus): boolean {
-    return s === 'not_installed' || s === 'update_available';
+  /**
+   * Nothing is ever pre-checked. A config folder in the home directory only
+   * proves an agent ran there once, and an unticked box already means "install
+   * here", so the user opts in explicitly.
+   */
+  function clearSelection(): void {
+    selectedIds = [];
   }
 
-  function seedSelection(from: SkillTarget[]): void {
-    selectedIds = from.filter((t) => t.detected && isInstallable(t.status)).map((t) => t.id);
+  /** Clears selection and messages so a reopened dialog starts clean. */
+  export function reset(): void {
+    clearSelection();
+    backupModified = false;
+    error = '';
+    notice = '';
   }
-
-  $effect(() => {
-    if (seeded || !status) return;
-    seeded = true;
-    seedSelection(status.targets);
-  });
 
   let selectedTargets = $derived(targets.filter((t) => selectedIds.includes(t.id)));
   let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
   let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
   let canInstall = $derived(selectedIds.length > 0 && !installing && !needsBackupConsent);
 
-  const STATUS_LABELS: Record<SkillTargetStatus, string> = {
-    not_installed: 'Not installed',
-    up_to_date: 'Up to date',
-    update_available: 'Update available',
-    modified: 'Modified',
+  // An unticked checkbox already means "install here", so a skill that is not
+  // installed gets no badge; every badge describes the skill, not the agent.
+  const STATUS_BADGES: Partial<Record<SkillTargetStatus, { label: string; cls: string; hint: string }>> = {
+    up_to_date: {
+      label: 'Skill installed',
+      cls: 'badge-success',
+      hint: 'The current SliderCAD skill is installed here',
+    },
+    update_available: {
+      label: 'Update available',
+      cls: 'badge-warning',
+      hint: 'A newer SliderCAD skill is available for this agent',
+    },
+    modified: {
+      label: 'Modified',
+      cls: 'badge-error',
+      hint: 'The installed skill folder was changed since SliderCAD wrote it',
+    },
   };
-
-  function statusBadgeClass(s: SkillTargetStatus): string {
-    switch (s) {
-      case 'up_to_date':
-        return 'badge-success';
-      case 'update_available':
-        return 'badge-warning';
-      case 'modified':
-        return 'badge-error';
-      default:
-        return 'badge-ghost';
-    }
-  }
 
   function toggle(id: string, checked: boolean): void {
     selectedIds = checked ? [...selectedIds, id] : selectedIds.filter((x) => x !== id);
@@ -95,7 +97,7 @@
     try {
       const resp = await api.installSkills(selectedIds, backupModified);
       studio.skillsStatus = resp.status;
-      seedSelection(resp.status.targets);
+      clearSelection();
       backupModified = false;
       const count = resp.results.length;
       notice = `Installed the modeling skill for ${count} ${count === 1 ? 'agent' : 'agents'}.`;
@@ -117,24 +119,9 @@
       if (resp.cancelled) return;
       if (resp.status) {
         studio.skillsStatus = resp.status;
-        seedSelection(resp.status.targets);
+        clearSelection();
       }
       notice = resp.result ? `Copied the skill to ${resp.result.path}.` : 'Copied the skill.';
-    } catch (err) {
-      error = describeError(err);
-    } finally {
-      installing = false;
-    }
-  }
-
-  async function handleSaveZip(): Promise<void> {
-    error = '';
-    notice = '';
-    installing = true;
-    try {
-      const resp = await api.saveSkillZip();
-      if (resp.cancelled) return;
-      notice = resp.path ? `Saved ${resp.path}.` : 'Saved the skill archive.';
     } catch (err) {
       error = describeError(err);
     } finally {
@@ -164,7 +151,27 @@
   ];
 </script>
 
-<div class="space-y-2">
+{#snippet targetRow(target: SkillTarget)}
+  {@const badge = STATUS_BADGES[target.status]}
+  <label class="flex items-center gap-2 cursor-pointer min-w-0">
+    <input
+      type="checkbox"
+      class="checkbox checkbox-xs shrink-0"
+      disabled={installing}
+      checked={selectedIds.includes(target.id)}
+      onchange={(e) => toggle(target.id, e.currentTarget.checked)}
+    />
+    <span class="text-xs font-medium shrink-0">{target.label}</span>
+    <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
+      {target.path}
+    </span>
+    {#if badge}
+      <span class="badge badge-xs shrink-0 {badge.cls}" title={badge.hint}>{badge.label}</span>
+    {/if}
+  </label>
+{/snippet}
+
+<div class="space-y-2 text-xs">
   {#if studio.hasDesktop}
     {#if !status}
       <div class="flex items-center gap-2 text-[11px] opacity-75">
@@ -173,59 +180,32 @@
       </div>
     {:else}
       <div class="space-y-1.5">
+        <div class="flex items-center gap-1 text-[11px] opacity-75">
+          <span>Agents with a config folder in your home folder</span>
+          <InfoTooltip
+            label="detected agents"
+            text="A config folder only shows an agent was run on this machine at some point. It may have been uninstalled since, so nothing is pre-selected."
+          />
+        </div>
+
         {#if detectedTargets.length === 0}
           <div class="text-[11px] opacity-75">
-            No supported coding agent was detected in your home folder. Use <strong>Copy to folder…</strong>
-            or <strong>Save .zip…</strong> below, or pick an agent under “Other supported agents”.
+            None found. Pick an agent below or use <strong>Copy to folder…</strong>.
           </div>
         {/if}
 
         {#each detectedTargets as target (target.id)}
-          <label class="flex items-start gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              class="checkbox checkbox-xs mt-0.5 shrink-0"
-              disabled={installing}
-              checked={selectedIds.includes(target.id)}
-              onchange={(e) => toggle(target.id, e.currentTarget.checked)}
-            />
-            <span class="min-w-0 flex-1 space-y-0.5">
-              <span class="flex flex-wrap items-center gap-2">
-                <span class="font-semibold">{target.label}</span>
-                <span class="badge badge-xs {statusBadgeClass(target.status)}">
-                  {STATUS_LABELS[target.status]}
-                </span>
-              </span>
-              <span class="block text-[11px] opacity-75 font-mono break-all">{target.path}</span>
-            </span>
-          </label>
+          {@render targetRow(target)}
         {/each}
 
         {#if otherTargets.length > 0}
           <details class="mt-1" bind:open={showOthers}>
             <summary class="text-[11px] opacity-75 cursor-pointer select-none">
-              Other supported agents ({otherTargets.length})
+              Agents without a config folder ({otherTargets.length})
             </summary>
             <div class="mt-1.5 space-y-1.5 ps-1">
               {#each otherTargets as target (target.id)}
-                <label class="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    class="checkbox checkbox-xs mt-0.5 shrink-0"
-                    disabled={installing}
-                    checked={selectedIds.includes(target.id)}
-                    onchange={(e) => toggle(target.id, e.currentTarget.checked)}
-                  />
-                  <span class="min-w-0 flex-1 space-y-0.5">
-                    <span class="flex flex-wrap items-center gap-2">
-                      <span class="font-semibold">{target.label}</span>
-                      <span class="badge badge-xs {statusBadgeClass(target.status)}">
-                        {STATUS_LABELS[target.status]}
-                      </span>
-                    </span>
-                    <span class="block text-[11px] opacity-75 font-mono break-all">{target.path}</span>
-                  </span>
-                </label>
+                {@render targetRow(target)}
               {/each}
             </div>
           </details>
@@ -271,18 +251,10 @@
         >
           Copy to folder…
         </button>
-        <button
-          type="button"
-          class="btn btn-xs btn-ghost"
-          disabled={installing}
-          onclick={() => void handleSaveZip()}
-        >
-          Save .zip…
-        </button>
         {#if variant === 'settings' && studio.hasPendingSkillUpdate}
           <button
             type="button"
-            class="btn btn-xs btn-ghost opacity-75"
+            class="btn btn-ghost btn-xs ml-auto font-normal opacity-60 hover:opacity-100"
             disabled={installing}
             onclick={() => void handleDismiss()}
           >
@@ -291,16 +263,12 @@
         {/if}
       </div>
 
-      <div class="text-[11px] opacity-75 space-y-1 pt-1">
-        <p>
-          Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read
-          <code>~/.agents/skills/</code>, so installing both there and into one of those agents
-          leaves two copies. Claude Code and Antigravity use their own folders.
-        </p>
-        <p>
-          Working across several libraries? Open your coding agent at your SliderCAD workspace
-          folder so it can read them together.
-        </p>
+      <div class="flex items-center gap-1 text-[11px] opacity-75 pt-1">
+        <span>Several agents share <code>~/.agents/skills/</code>; install there or per agent, not both.</span>
+        <InfoTooltip
+          label="shared skills folder"
+          text="Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read ~/.agents/skills/, so installing both there and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders. Working across several libraries? Open your coding agent at your SliderCAD workspace folder so it can read them together."
+        />
       </div>
     {/if}
   {:else}

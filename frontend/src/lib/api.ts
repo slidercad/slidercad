@@ -33,7 +33,6 @@ import type {
   SkillDismissUpdateResponse,
   SkillInstallCustomResponse,
   SkillInstallResponse,
-  SkillSaveZipResponse,
   SkillsStatusResponse,
   LibraryInitContextResponse,
   DefaultPresetUpdate,
@@ -621,11 +620,7 @@ export function installSkillCustom(backupModified = false): Promise<SkillInstall
   });
 }
 
-/** Desktop-only: writes the skill zip to a native Save dialog location. */
-export function saveSkillZip(): Promise<SkillSaveZipResponse> {
-  return fetchJSON<SkillSaveZipResponse>('/api/skills/save-zip', { method: 'POST' });
-}
-
+/** Hides the skill-update notice until the embedded skill changes again. */
 export function dismissSkillUpdate(): Promise<SkillDismissUpdateResponse> {
   return fetchJSON<SkillDismissUpdateResponse>('/api/skills/dismiss-update', { method: 'POST' });
 }

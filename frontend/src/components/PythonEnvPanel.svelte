@@ -17,6 +17,8 @@
     studioVenvDirFallback?: string;
     disabled?: boolean;
     autoProbe?: boolean;
+    /** Drop the "Python Environment" title when a surrounding tab already names it. */
+    hideHeading?: boolean;
     onSelectionChange?: () => void;
   }
 
@@ -31,6 +33,7 @@
     studioVenvDirFallback = '',
     disabled = false,
     autoProbe = false,
+    hideHeading = false,
     onSelectionChange,
   }: Props = $props();
 
@@ -205,10 +208,12 @@
 
 <div class="space-y-3">
   <div class="rounded-box bg-base-200 border border-base-300 p-4 space-y-3">
-    <div class="flex items-center justify-between gap-2">
-      <span class="text-xs font-semibold uppercase tracking-wider opacity-75">
-        Python Environment
-      </span>
+    <div class="flex items-center gap-2 {hideHeading ? 'justify-end' : 'justify-between'}">
+      {#if !hideHeading}
+        <span class="text-xs font-semibold uppercase tracking-wider opacity-75">
+          Python Environment
+        </span>
+      {/if}
       <button
         type="button"
         class="btn btn-ghost btn-xs btn-square"
@@ -440,40 +445,61 @@
 
       <!-- Interpreter switcher when candidates discovered -->
       {#if probe && probe.candidates.length >= 1}
-        <div class="pt-2 border-t border-base-300/70 form-control">
-          <label class="label py-0.5" for={selectId}>
-            <span class="label-text text-[11px] opacity-75">Detected Python environments</span>
-          </label>
-          <select
-            id={selectId}
-            class="select select-bordered select-xs w-full pe-8! font-mono text-[11px]"
-            disabled={disabled || installing}
-            value={selectedPythonPath}
-            onchange={handleSelectChange}
-          >
-            {#each probe.candidates as cand (cand.path)}
-              <option value={cand.path}>
-                {sourceLabel(cand)} — Python {cand.version || '?'}
-                {cand.has_build123d ? ' ✓ build123d' : ''} ({cand.path})
-              </option>
-            {/each}
-            {#if studio.hasDesktop}
-              <option disabled>──────────</option>
-              <option value={BROWSE_PYTHON_VALUE}>Manually select Python…</option>
-            {/if}
-          </select>
+        {#snippet createIsolatedButton()}
           {#if canOfferOptionalManagedVenv && !showManagedVenvOption}
-            <div class="flex items-center justify-end mt-1">
-              <button
-                type="button"
-                class="btn btn-xs btn-ghost px-1.5 -mr-1.5 opacity-75 hover:opacity-100"
-                title="Optionally create an isolated virtual environment for SliderCAD"
-                disabled={disabled || probing || installing}
-                onclick={() => (showManagedVenvOption = true)}
-              >
-                Create an isolated environment…
-              </button>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost px-1.5 -mr-1.5 opacity-75 hover:opacity-100 shrink-0"
+              title="Optionally create an isolated virtual environment for SliderCAD"
+              disabled={disabled || probing || installing}
+              onclick={() => (showManagedVenvOption = true)}
+            >
+              Create an isolated environment…
+            </button>
+          {/if}
+        {/snippet}
+        {#snippet interpreterSelect()}
+          <div class="form-control">
+            <label class="label py-0.5" for={selectId}>
+              <span class="label-text text-[11px] opacity-75">Detected Python environments</span>
+            </label>
+            <select
+              id={selectId}
+              class="select select-bordered select-xs w-full pe-8! font-mono text-[11px]"
+              disabled={disabled || installing}
+              value={selectedPythonPath}
+              onchange={handleSelectChange}
+            >
+              {#each probe?.candidates ?? [] as cand (cand.path)}
+                <option value={cand.path}>
+                  {sourceLabel(cand)} — Python {cand.version || '?'}
+                  {cand.has_build123d ? ' ✓ build123d' : ''} ({cand.path})
+                </option>
+              {/each}
+              {#if studio.hasDesktop}
+                <option disabled>──────────</option>
+                <option value={BROWSE_PYTHON_VALUE}>Manually select Python…</option>
+              {/if}
+            </select>
+          </div>
+        {/snippet}
+
+        <div class="pt-2 border-t border-base-300/70">
+          {#if isReady}
+            <!-- The common case is one healthy interpreter: keep the picker out of the way. -->
+            <div class="flex items-start justify-between gap-2">
+              <details class="min-w-0 flex-1">
+                <summary class="text-[11px] opacity-75 cursor-pointer select-none py-1">
+                  Change interpreter
+                </summary>
+                <div class="pt-1">
+                  {@render interpreterSelect()}
+                </div>
+              </details>
+              {@render createIsolatedButton()}
             </div>
+          {:else}
+            {@render interpreterSelect()}
           {/if}
         </div>
       {:else if studio.hasDesktop}
