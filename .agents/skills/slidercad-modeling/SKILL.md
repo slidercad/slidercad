@@ -5,7 +5,7 @@ description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametri
 
 # SliderCAD Modeling
 
-For a model or component that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. If the folder you are working in has its own `AGENTS.md`, its rules take priority.
+For a model or component that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. For components, read [`references/components.md`](references/components.md). If the folder you are working in has its own `AGENTS.md`, its rules take priority.
 
 ## Which Python to use
 
