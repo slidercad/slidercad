@@ -156,7 +156,7 @@
   ];
 </script>
 
-{#snippet targetRow(target: SkillTarget, label: string = target.label)}
+{#snippet targetRow(target: SkillTarget, label: string = target.label, info: string = '')}
   {@const badge = STATUS_BADGES[target.status]}
   <label class="flex items-center gap-2 cursor-pointer min-w-0 py-1">
     <input
@@ -167,6 +167,9 @@
       onchange={(e) => toggle(target.id, e.currentTarget.checked)}
     />
     <span class="text-xs font-semibold shrink-0">{label}</span>
+    {#if info}
+      <InfoTooltip {label} text={info} class="-ms-1" />
+    {/if}
     <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
       {target.path}
     </span>
@@ -186,17 +189,15 @@
     {:else}
       {#if sharedTarget}
         <div class="pb-2">
-          {@render targetRow(sharedTarget, 'Shared skills folder')}
-          <div class="flex items-start gap-1 ps-6 text-[11px] opacity-75">
-            <span>
-              One copy read by Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI. Install here or
-              into those agents below, not both.
-            </span>
-            <InfoTooltip
-              label="shared skills folder"
-              text="Installing both here and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders and never read this one. Working across several libraries? Open your coding agent at your SliderCAD workspace folder so it can read them together."
-            />
-          </div>
+          {@render targetRow(
+            sharedTarget,
+            'Shared skills folder',
+            'Installing both here and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders and never read this one. Working across several libraries? Open your coding agent at your SliderCAD workspace folder so it can read them together.'
+          )}
+          <p class="ps-6 text-[11px] opacity-75">
+            One copy read by Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI. Install here or
+            into those agents below, not both.
+          </p>
         </div>
       {/if}
 
