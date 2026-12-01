@@ -1,9 +1,9 @@
 ---
-name: build123d
-description: Write or edit build123d Python CAD scripts and SliderCAD parametric models in any folder. Covers the SliderCAD model contract, modeling idioms and a checked build123d API reference.
+name: slidercad-modeling
+description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametric models, reusable components, presets.json, and standalone build123d scripts. Use whenever a task involves build123d, SliderCAD, @dataclass model parameters, or parametric 3D-printable parts. Covers the SliderCAD model contract, modeling idioms, self-checks, and a build123d API reference."
 ---
 
-# build123d Modeling
+# SliderCAD Modeling
 
 For a model or component that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. If the folder you are working in has its own `AGENTS.md`, its rules take priority.
 
