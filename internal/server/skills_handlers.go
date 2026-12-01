@@ -15,7 +15,10 @@ import (
 	"github.com/slidercad/slidercad/internal/skills"
 )
 
-const skillZipFilename = skills.SkillName + "-skill.zip"
+const (
+	skillZipFilename   = skills.SkillName + "-skill.zip"
+	skillBackupDirName = "skill-backups"
+)
 
 type skillsStatusResponse struct {
 	HasDesktop       bool                  `json:"has_desktop"`
@@ -25,14 +28,6 @@ type skillsStatusResponse struct {
 	DismissedHash    string                `json:"dismissed_hash,omitempty"`
 	AppVersion       string                `json:"app_version"`
 	Build123dVersion string                `json:"build123d_version"`
-}
-
-type skillInstallResult struct {
-	TargetID string `json:"target_id,omitempty"`
-	OK       bool   `json:"ok"`
-	skills.InstallResult
-	Code  string `json:"code,omitempty"`
-	Error string `json:"error,omitempty"`
 }
 
 // SetSkillAssets configures the embedded modeling skill filesystem.
@@ -79,15 +74,34 @@ func requireHomeDir(w http.ResponseWriter) (string, bool) {
 	return home, true
 }
 
-func skillInstallErrorCode(err error) (int, string) {
-	switch {
-	case errors.Is(err, skills.ErrModified):
-		return http.StatusConflict, "skill_modified"
-	case errors.Is(err, skills.ErrSymlink):
-		return http.StatusConflict, "symlink_not_allowed"
-	default:
-		return http.StatusInternalServerError, "skill_install_failed"
+// skillInstallOptions keeps backups in SliderCAD's own config folder, where no
+// agent will mistake them for installed skills.
+func (s *Server) skillInstallOptions(w http.ResponseWriter, backupModified bool) (skills.InstallOptions, bool) {
+	configDir, err := config.ConfigDir()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "skill_install_failed", err.Error())
+		return skills.InstallOptions{}, false
 	}
+	return skills.InstallOptions{
+		AppVersion:     s.Version(),
+		BackupModified: backupModified,
+		BackupDir:      filepath.Join(configDir, skillBackupDirName),
+	}, true
+}
+
+// writeSkillInstallError reports a failed install. A link is listed ahead of a
+// local change because backing up cannot clear it.
+func writeSkillInstallError(w http.ResponseWriter, err error) {
+	status, code := http.StatusInternalServerError, "skill_install_failed"
+	switch {
+	case errors.Is(err, skills.ErrUnknownTarget):
+		status, code = http.StatusBadRequest, "invalid_target"
+	case errors.Is(err, skills.ErrSymlink):
+		status, code = http.StatusConflict, "symlink_not_allowed"
+	case errors.Is(err, skills.ErrModified):
+		status, code = http.StatusConflict, "skill_modified"
+	}
+	writeError(w, status, code, err.Error())
 }
 
 // baseSkillsStatus describes the bundled skill without touching the host home
@@ -165,36 +179,22 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_target", "Select at least one agent")
 		return
 	}
-	ids := make([]string, 0, len(req.TargetIDs))
-	for _, id := range req.TargetIDs {
-		if !skills.IsTargetID(id) {
-			writeError(w, http.StatusBadRequest, "invalid_target", "Unknown agent target: "+strconv.Quote(id))
-			return
-		}
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
 	home, ok := requireHomeDir(w)
 	if !ok {
 		return
 	}
-
-	allOK := true
-	results := make([]skillInstallResult, 0, len(ids))
-	for _, id := range ids {
-		installed, err := skills.InstallToTarget(skillFS, home, id, s.Version(), req.BackupModified)
-		result := skillInstallResult{TargetID: id, OK: err == nil, InstallResult: installed}
-		if err != nil {
-			allOK = false
-			_, result.Code = skillInstallErrorCode(err)
-			result.Error = err.Error()
-		}
-		results = append(results, result)
+	opts, ok := s.skillInstallOptions(w, req.BackupModified)
+	if !ok {
+		return
 	}
 
+	results, err := skills.InstallToTargets(skillFS, home, req.TargetIDs, opts)
+	if err != nil {
+		writeSkillInstallError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      allOK,
+		"ok":      true,
 		"results": results,
 		"status":  s.statusAfterInstall(home, hash),
 	})
@@ -235,16 +235,19 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	installed, err := skills.InstallToDir(skillFS, absDir, s.Version(), req.BackupModified)
+	opts, ok := s.skillInstallOptions(w, req.BackupModified)
+	if !ok {
+		return
+	}
+	installed, err := skills.InstallToDir(skillFS, absDir, opts)
 	if err != nil {
-		status, code := skillInstallErrorCode(err)
-		writeError(w, status, code, err.Error())
+		writeSkillInstallError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"cancelled": false,
-		"result":    skillInstallResult{OK: true, InstallResult: installed},
+		"result":    installed,
 		"status":    s.statusAfterInstall(home, hash),
 	})
 }

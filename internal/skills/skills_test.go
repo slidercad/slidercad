@@ -88,11 +88,28 @@ func statusFor(t *testing.T, home, id string, skill fs.FS) TargetStatus {
 	return TargetStatus{}
 }
 
-func mustInstall(t *testing.T, skill fs.FS, home, id string, backup bool) InstallResult {
+func testOptions(t *testing.T, backupModified bool) InstallOptions {
 	t.Helper()
-	res, err := InstallToTarget(skill, home, id, "0.1.0-test", backup)
+	return InstallOptions{
+		AppVersion:     "0.1.0-test",
+		BackupModified: backupModified,
+		BackupDir:      filepath.Join(t.TempDir(), "skill-backups"),
+	}
+}
+
+func installOne(skill fs.FS, home, id string, opts InstallOptions) (InstallResult, error) {
+	results, err := InstallToTargets(skill, home, []string{id}, opts)
 	if err != nil {
-		t.Fatalf("InstallToTarget(%s): %v", id, err)
+		return InstallResult{}, err
+	}
+	return results[0], nil
+}
+
+func mustInstall(t *testing.T, skill fs.FS, home, id string) InstallResult {
+	t.Helper()
+	res, err := installOne(skill, home, id, testOptions(t, false))
+	if err != nil {
+		t.Fatalf("install %s: %v", id, err)
 	}
 	return res
 }
@@ -158,7 +175,7 @@ func TestInstallLifecycle(t *testing.T) {
 		t.Fatalf("unexpected initial status: %+v", before)
 	}
 
-	res := mustInstall(t, v1, home, "claude", false)
+	res := mustInstall(t, v1, home, "claude")
 	dest := filepath.Join(home, ".claude", "skills", SkillName)
 	if res.Path != dest || res.BackupPath != "" {
 		t.Fatalf("unexpected install result: %+v", res)
@@ -192,7 +209,7 @@ func TestInstallLifecycle(t *testing.T) {
 	if got := statusFor(t, home, "claude", v2).Status; got != StatusUpdateAvailable {
 		t.Fatalf("status against newer skill = %s", got)
 	}
-	res = mustInstall(t, v2, home, "claude", false)
+	res = mustInstall(t, v2, home, "claude")
 	if res.BackupPath != "" {
 		t.Fatalf("unmodified update must not leave a backup: %+v", res)
 	}
@@ -229,7 +246,7 @@ func TestModifiedCopyProtection(t *testing.T) {
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
-			dest := mustInstall(t, skill, home, "codex", false).Path
+			dest := mustInstall(t, skill, home, "codex").Path
 			mutate(t, dest)
 			before := dirNames(t, dest)
 			doc := readTestFile(t, filepath.Join(dest, "SKILL.md"))
@@ -237,7 +254,7 @@ func TestModifiedCopyProtection(t *testing.T) {
 			if got := statusFor(t, home, "codex", skill).Status; got != StatusModified {
 				t.Fatalf("status = %s, want modified", got)
 			}
-			if _, err := InstallToTarget(skill, home, "codex", "dev", false); !errors.Is(err, ErrModified) {
+			if _, err := installOne(skill, home, "codex", testOptions(t, false)); !errors.Is(err, ErrModified) {
 				t.Fatalf("expected ErrModified, got %v", err)
 			}
 			if !slices.Equal(dirNames(t, dest), before) || readTestFile(t, filepath.Join(dest, "SKILL.md")) != doc {
@@ -247,9 +264,16 @@ func TestModifiedCopyProtection(t *testing.T) {
 				t.Fatalf("refused install left siblings: %v", names)
 			}
 
-			res := mustInstall(t, skill, home, "codex", true)
-			if !strings.HasPrefix(filepath.Base(res.BackupPath), SkillName+".bak-") {
+			opts := testOptions(t, true)
+			res, err := installOne(skill, home, "codex", opts)
+			if err != nil {
+				t.Fatalf("replace with backup: %v", err)
+			}
+			if filepath.Dir(res.BackupPath) != opts.BackupDir || !strings.HasPrefix(filepath.Base(res.BackupPath), "codex-") {
 				t.Fatalf("unexpected backup path %q", res.BackupPath)
+			}
+			if names := dirNames(t, filepath.Dir(dest)); !slices.Equal(names, []string{SkillName}) {
+				t.Fatalf("backup or old copy left in the skills folder: %v", names)
 			}
 			if !slices.Equal(dirNames(t, res.BackupPath), before) || readTestFile(t, filepath.Join(res.BackupPath, "SKILL.md")) != doc {
 				t.Fatalf("backup does not preserve the modified copy")
@@ -262,17 +286,17 @@ func TestModifiedCopyProtection(t *testing.T) {
 }
 
 func TestBackupNamesDoNotCollide(t *testing.T) {
-	dest := filepath.Join(t.TempDir(), SkillName)
+	dest, backups := filepath.Join(t.TempDir(), SkillName), t.TempDir()
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine")
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	for _, want := range []string{".bak-20260102-030405", ".bak-20260102-030405-2", ".bak-20260102-030405-3"} {
-		got, err := nextBackupPath(dest, now)
+	for _, want := range []string{"claude-20260102-030405", "claude-20260102-030405-2", "claude-20260102-030405-3"} {
+		got, err := backUp(dest, backups, "claude", now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != dest+want {
-			t.Fatalf("backup path = %q, want %q", got, dest+want)
+		if got != filepath.Join(backups, want) || readTestFile(t, filepath.Join(got, "SKILL.md")) != "mine" {
+			t.Fatalf("backup = %q, want %q", got, want)
 		}
-		mkdirAll(t, got)
 	}
 }
 
@@ -285,8 +309,35 @@ func TestFileInPlaceOfSkillFolder(t *testing.T) {
 	if got := statusFor(t, home, "cursor", skill).Status; got != StatusModified {
 		t.Fatalf("status = %s, want modified", got)
 	}
-	if _, err := InstallToTarget(skill, home, "cursor", "dev", false); !errors.Is(err, ErrModified) {
+	if _, err := installOne(skill, home, "cursor", testOptions(t, false)); !errors.Is(err, ErrModified) {
 		t.Fatalf("expected ErrModified, got %v", err)
+	}
+	res, err := installOne(skill, home, "cursor", testOptions(t, true))
+	if err != nil {
+		t.Fatalf("replace with backup: %v", err)
+	}
+	if got := readTestFile(t, filepath.Join(res.BackupPath, SkillName)); got != "a file" {
+		t.Fatalf("backup content = %q", got)
+	}
+}
+
+func TestBlockedTargetLeavesAllUntouched(t *testing.T) {
+	home := t.TempDir()
+	skill := testSkill("v1")
+	dest := mustInstall(t, skill, home, "codex").Path
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine")
+
+	_, err := InstallToTargets(skill, home, []string{"claude", "codex"}, testOptions(t, false))
+	if !errors.Is(err, ErrModified) {
+		t.Fatalf("expected ErrModified, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("an unblocked target was written")
+	}
+
+	results, err := InstallToTargets(skill, home, []string{"claude", "claude"}, testOptions(t, false))
+	if err != nil || len(results) != 1 || results[0].TargetID != "claude" {
+		t.Fatalf("duplicate IDs: %+v %v", results, err)
 	}
 }
 
@@ -325,7 +376,7 @@ func TestTargetDetectionAndPaths(t *testing.T) {
 			if got.Detected != tc.detected || got.Path != want {
 				t.Fatalf("got detected=%v path=%q, want detected=%v path=%q", got.Detected, got.Path, tc.detected, want)
 			}
-			if res := mustInstall(t, skill, home, tc.id, false); res.Path != want {
+			if res := mustInstall(t, skill, home, tc.id); res.Path != want {
 				t.Fatalf("installed to %q, want %q", res.Path, want)
 			}
 		})
@@ -334,11 +385,9 @@ func TestTargetDetectionAndPaths(t *testing.T) {
 
 func TestUnknownTarget(t *testing.T) {
 	home := t.TempDir()
-	if _, err := InstallToTarget(testSkill("v1"), home, "../escape", "dev", false); !errors.Is(err, ErrUnknownTarget) {
+	_, err := InstallToTargets(testSkill("v1"), home, []string{"claude", "../escape"}, testOptions(t, false))
+	if !errors.Is(err, ErrUnknownTarget) {
 		t.Fatalf("expected ErrUnknownTarget, got %v", err)
-	}
-	if IsTargetID("nope") || !IsTargetID("claude") {
-		t.Fatalf("IsTargetID mismatch")
 	}
 	if names := dirNames(t, home); len(names) != 0 {
 		t.Fatalf("unknown target wrote to disk: %v", names)
@@ -349,7 +398,7 @@ func TestInstallToDirNaming(t *testing.T) {
 	skill := testSkill("v1")
 
 	parent := t.TempDir()
-	res, err := InstallToDir(skill, parent, "dev", false)
+	res, err := InstallToDir(skill, parent, testOptions(t, false))
 	if err != nil {
 		t.Fatalf("InstallToDir: %v", err)
 	}
@@ -358,7 +407,7 @@ func TestInstallToDirNaming(t *testing.T) {
 	}
 
 	// Choosing the skill folder itself must not nest another one inside it.
-	again, err := InstallToDir(skill, res.Path, "dev", false)
+	again, err := InstallToDir(skill, res.Path, testOptions(t, false))
 	if err != nil {
 		t.Fatalf("InstallToDir on skill folder: %v", err)
 	}
@@ -370,11 +419,11 @@ func TestInstallToDirNaming(t *testing.T) {
 	}
 
 	writeTestFile(t, filepath.Join(res.Path, "SKILL.md"), "edited\n")
-	if _, err := InstallToDir(skill, parent, "dev", false); !errors.Is(err, ErrModified) {
+	if _, err := InstallToDir(skill, parent, testOptions(t, false)); !errors.Is(err, ErrModified) {
 		t.Fatalf("expected ErrModified, got %v", err)
 	}
-	backed, err := InstallToDir(skill, parent, "dev", true)
-	if err != nil || backed.BackupPath == "" {
+	backed, err := InstallToDir(skill, parent, testOptions(t, true))
+	if err != nil || !strings.HasPrefix(filepath.Base(backed.BackupPath), "custom-") {
 		t.Fatalf("expected backup, got %+v err=%v", backed, err)
 	}
 }
@@ -420,7 +469,7 @@ func TestLinkRejection(t *testing.T) {
 
 			t.Run("ancestor with existing target", func(t *testing.T) {
 				home, outside := t.TempDir(), t.TempDir()
-				existing := mustInstall(t, skill, t.TempDir(), "claude", false).Path
+				existing := mustInstall(t, skill, t.TempDir(), "claude").Path
 				if err := os.Rename(existing, filepath.Join(outside, SkillName)); err != nil {
 					t.Fatal(err)
 				}
@@ -430,7 +479,7 @@ func TestLinkRejection(t *testing.T) {
 					t.Fatalf("status = %s, want modified", got)
 				}
 				for _, backup := range []bool{false, true} {
-					_, err := InstallToTarget(skill, home, "claude", "dev", backup)
+					_, err := installOne(skill, home, "claude", testOptions(t, backup))
 					assertRejected(t, err, outside, []string{SkillName})
 				}
 			})
@@ -439,7 +488,7 @@ func TestLinkRejection(t *testing.T) {
 				home, outside := t.TempDir(), t.TempDir()
 				makeLink(t, outside, filepath.Join(home, ".claude"))
 
-				_, err := InstallToTarget(skill, home, "claude", "dev", false)
+				_, err := installOne(skill, home, "claude", testOptions(t, false))
 				assertRejected(t, err, outside, []string{})
 			})
 
@@ -447,19 +496,19 @@ func TestLinkRejection(t *testing.T) {
 				home, outside := t.TempDir(), t.TempDir()
 				makeLink(t, outside, filepath.Join(home, ".claude", "skills", SkillName))
 
-				_, err := InstallToTarget(skill, home, "claude", "dev", true)
+				_, err := installOne(skill, home, "claude", testOptions(t, true))
 				assertRejected(t, err, outside, []string{})
 			})
 
 			t.Run("inside existing target", func(t *testing.T) {
 				home, outside := t.TempDir(), t.TempDir()
-				dest := mustInstall(t, skill, home, "claude", false).Path
+				dest := mustInstall(t, skill, home, "claude").Path
 				makeLink(t, outside, filepath.Join(dest, "linked"))
 
 				if got := statusFor(t, home, "claude", skill).Status; got != StatusModified {
 					t.Fatalf("status = %s, want modified", got)
 				}
-				_, err := InstallToTarget(skill, home, "claude", "dev", true)
+				_, err := installOne(skill, home, "claude", testOptions(t, true))
 				assertRejected(t, err, outside, []string{})
 			})
 
@@ -468,7 +517,7 @@ func TestLinkRejection(t *testing.T) {
 				chosen := filepath.Join(t.TempDir(), "chosen")
 				makeLink(t, outside, chosen)
 
-				_, err := InstallToDir(skill, chosen, "dev", false)
+				_, err := InstallToDir(skill, chosen, testOptions(t, false))
 				assertRejected(t, err, outside, []string{})
 			})
 
@@ -476,7 +525,7 @@ func TestLinkRejection(t *testing.T) {
 				outside, chosen := t.TempDir(), t.TempDir()
 				makeLink(t, outside, filepath.Join(chosen, SkillName))
 
-				_, err := InstallToDir(skill, chosen, "dev", true)
+				_, err := InstallToDir(skill, chosen, testOptions(t, true))
 				assertRejected(t, err, outside, []string{})
 			})
 
@@ -484,7 +533,7 @@ func TestLinkRejection(t *testing.T) {
 				home := filepath.Join(t.TempDir(), "home")
 				makeLink(t, t.TempDir(), home)
 
-				mustInstall(t, skill, home, "claude", false)
+				mustInstall(t, skill, home, "claude")
 				if got := statusFor(t, home, "claude", skill).Status; got != StatusUpToDate {
 					t.Fatalf("status = %s, want up_to_date", got)
 				}
