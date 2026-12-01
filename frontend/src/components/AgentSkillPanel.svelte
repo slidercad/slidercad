@@ -26,8 +26,13 @@
 
   let status = $derived(studio.skillsStatus);
   let targets = $derived<SkillTarget[]>(status?.targets ?? []);
-  let detectedTargets = $derived(targets.filter((t) => t.detected));
-  let otherTargets = $derived(targets.filter((t) => !t.detected));
+  // The shared ~/.agents/skills folder is read by several agents, so it is pinned
+  // above the per-agent list instead of being grouped by config-folder detection.
+  const SHARED_ID = 'agents';
+  let sharedTarget = $derived(targets.find((t) => t.id === SHARED_ID));
+  let agentTargets = $derived(targets.filter((t) => t.id !== SHARED_ID));
+  let detectedTargets = $derived(agentTargets.filter((t) => t.detected));
+  let otherTargets = $derived(agentTargets.filter((t) => !t.detected));
 
   /**
    * Nothing is ever pre-checked. A config folder in the home directory only
@@ -151,7 +156,7 @@
   ];
 </script>
 
-{#snippet targetRow(target: SkillTarget)}
+{#snippet targetRow(target: SkillTarget, label: string = target.label)}
   {@const badge = STATUS_BADGES[target.status]}
   <label class="flex items-center gap-2 cursor-pointer min-w-0 py-1">
     <input
@@ -161,7 +166,7 @@
       checked={selectedIds.includes(target.id)}
       onchange={(e) => toggle(target.id, e.currentTarget.checked)}
     />
-    <span class="text-xs font-semibold shrink-0">{target.label}</span>
+    <span class="text-xs font-semibold shrink-0">{label}</span>
     <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
       {target.path}
     </span>
@@ -179,6 +184,22 @@
         Checking installed agent skills…
       </div>
     {:else}
+      {#if sharedTarget}
+        <div class="rounded-box border border-base-300 px-3 py-2 space-y-0.5">
+          {@render targetRow(sharedTarget, 'Shared skills folder')}
+          <div class="flex items-start gap-1 ps-6 text-[11px] opacity-75">
+            <span>
+              One copy read by Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI. Install here or
+              into those agents below, not both.
+            </span>
+            <InfoTooltip
+              label="shared skills folder"
+              text="Installing both here and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders and never read this one. Working across several libraries? Open your coding agent at your SliderCAD workspace folder so it can read them together."
+            />
+          </div>
+        </div>
+      {/if}
+
       <div class="space-y-1.5">
         <div class="flex items-center gap-1 text-xs font-semibold">
           <span>Agents with a config folder in your home folder</span>
@@ -261,14 +282,6 @@
             Dismiss notice
           </button>
         {/if}
-      </div>
-
-      <div class="flex items-center gap-1 text-xs opacity-75 pt-1">
-        <span>Several agents share <code>~/.agents/skills/</code>; install there or per agent, not both.</span>
-        <InfoTooltip
-          label="shared skills folder"
-          text="Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read ~/.agents/skills/, so installing both there and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders. Working across several libraries? Open your coding agent at your SliderCAD workspace folder so it can read them together."
-        />
       </div>
     {/if}
   {:else}

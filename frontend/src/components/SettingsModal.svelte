@@ -228,7 +228,7 @@
       id="settings-panel-general"
       aria-labelledby="settings-tab-general"
       hidden={activeTab !== 'general'}
-      class="flex-1 min-h-[32rem] space-y-5"
+      class="flex-1 min-h-[min(32rem,calc(100vh-15rem))] space-y-5"
     >
       <p class="text-xs opacity-75">Defaults for exports and the external programs SliderCAD launches.</p>
 
@@ -293,7 +293,7 @@
       id="settings-panel-python"
       aria-labelledby="settings-tab-python"
       hidden={activeTab !== 'python'}
-      class="flex-1 min-h-[32rem]"
+      class="flex-1 min-h-[min(32rem,calc(100vh-15rem))]"
     >
       <PythonEnvPanel
         bind:this={pythonPanel}
@@ -311,7 +311,7 @@
       id="settings-panel-agents"
       aria-labelledby="settings-tab-agents"
       hidden={activeTab !== 'agents'}
-      class="flex-1 min-h-[32rem] space-y-3"
+      class="flex-1 min-h-[min(32rem,calc(100vh-15rem))] space-y-3"
     >
       <p class="text-xs opacity-75">
         Teaches a local coding agent to write SliderCAD models in your own library folders.
