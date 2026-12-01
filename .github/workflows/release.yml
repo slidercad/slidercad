@@ -188,6 +188,7 @@ jobs:
           GOARCH: "amd64"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          wails3 task common:generate:icons
           wails3 task windows:generate:syso ARCH=amd64
           go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.appVersion=$env:APP_VERSION" -o bin/slidercad.exe .
           Remove-Item -Force -ErrorAction SilentlyContinue *.syso
@@ -278,6 +279,7 @@ jobs:
         env:
           APP_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          wails3 task common:generate:icons
           wails3 task darwin:create:app:bundle
           wails3 task darwin:create:dmg
           mkdir -p dist
