@@ -241,7 +241,7 @@ jobs:
   build-macos:
     name: Build & Package (macOS Universal)
     needs: [prepare]
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
