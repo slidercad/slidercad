@@ -477,8 +477,9 @@
             >
               {#each probe?.candidates ?? [] as cand (cand.path)}
                 <option value={cand.path}>
-                  {sourceLabel(cand)} — Python {cand.version || '?'}
-                  {cand.has_build123d ? ' ✓ build123d' : ''} ({cand.path})
+                  {sourceLabel(cand)} — Python {cand.version || '?'}{cand.has_build123d
+                    ? ' ✓ build123d'
+                    : ''}
                 </option>
               {/each}
               {#if studio.hasDesktop}
@@ -486,6 +487,12 @@
                 <option value={BROWSE_PYTHON_VALUE}>Manually select Python…</option>
               {/if}
             </select>
+            <!-- Options stay short; the full path of the chosen one goes underneath. -->
+            {#if selectedPythonPath}
+              <div class="mt-1 font-mono text-[10px] opacity-55 break-all" title={selectedPythonPath}>
+                {selectedPythonPath}
+              </div>
+            {/if}
           </div>
         {/snippet}
 
