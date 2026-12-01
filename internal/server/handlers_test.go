@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
@@ -2940,4 +2941,300 @@ func TestVersionReportingInConfigAndHealth(t *testing.T) {
 	checkVersions("dev")
 	srv.SetVersion("v0.1.0-alpha")
 	checkVersions("v0.1.0-alpha")
+}
+
+type initContextResponse struct {
+	OK      bool                   `json:"ok"`
+	Code    string                 `json:"code"`
+	Results []libraryContextResult `json:"results"`
+}
+
+func postInitContext(t *testing.T, srv *Server, body map[string]any) (int, initContextResponse) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal init-context body: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/libraries/init-context", bytes.NewReader(raw)))
+	var resp initContextResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode init-context response: %v (%s)", err, rec.Body.String())
+	}
+	return rec.Code, resp
+}
+
+// addTestLibraries configures one library per ID, each rooted at the given path.
+func addTestLibraries(t *testing.T, srv *Server, paths map[string]string) {
+	t.Helper()
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		for id, path := range paths {
+			c.Libraries = append(c.Libraries, config.Library{ID: id, Name: id, Path: path})
+		}
+	}); err != nil {
+		t.Fatalf("configure libraries: %v", err)
+	}
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir for %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+func wantFileContent(t *testing.T, path string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("unexpected content in %s: %q", path, got)
+	}
+}
+
+func wantNotExist(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected %s to not exist, err=%v", path, err)
+	}
+}
+
+func TestLibraryInitContextWritesWithoutOverwriting(t *testing.T) {
+	srv := newTestServer(t, nil)
+	base := t.TempDir()
+	bare := filepath.Join(base, "bare")
+	custom := filepath.Join(base, "custom")
+	flags := filepath.Join(base, "flags")
+	for _, dir := range []string{bare, custom, flags} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	writeTestFile(t, filepath.Join(custom, "AGENTS.md"), "# mine\n")
+	addTestLibraries(t, srv, map[string]string{"bare": bare, "custom": custom, "flags": flags})
+
+	agentsMD, err := os.ReadFile(filepath.Join("..", "..", "examples", "demo_project", "AGENTS.md"))
+	if err != nil {
+		t.Fatalf("read demo AGENTS.md: %v", err)
+	}
+
+	code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"bare", "custom"}})
+	if code != http.StatusOK || !resp.OK || len(resp.Results) != 2 {
+		t.Fatalf("init-context status = %d, resp = %+v", code, resp)
+	}
+	if got := resp.Results[0]; got.LibraryID != "bare" || !got.WroteAgentsMD || !got.WroteParamsPy || got.Skipped == nil || len(got.Skipped) != 0 {
+		t.Fatalf("unexpected bare result: %+v", got)
+	}
+	if got := resp.Results[1]; got.LibraryID != "custom" || got.WroteAgentsMD || !got.WroteParamsPy || strings.Join(got.Skipped, ",") != "AGENTS.md" {
+		t.Fatalf("unexpected custom result: %+v", got)
+	}
+	wantFileContent(t, filepath.Join(bare, "AGENTS.md"), agentsMD)
+	wantFileContent(t, filepath.Join(bare, "utils", "params.py"), srv.paramsPy)
+	wantFileContent(t, filepath.Join(custom, "AGENTS.md"), []byte("# mine\n"))
+
+	writeTestFile(t, filepath.Join(bare, "utils", "params.py"), "# edited\n")
+	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"bare"}})
+	if code != http.StatusOK || len(resp.Results) != 1 {
+		t.Fatalf("repeat init-context status = %d, resp = %+v", code, resp)
+	}
+	if got := resp.Results[0]; got.WroteAgentsMD || got.WroteParamsPy || strings.Join(got.Skipped, ",") != "AGENTS.md,utils/params.py" {
+		t.Fatalf("unexpected repeat result: %+v", got)
+	}
+	wantFileContent(t, filepath.Join(bare, "utils", "params.py"), []byte("# edited\n"))
+
+	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"flags"}, "write_params_py": false})
+	if code != http.StatusOK || !resp.Results[0].WroteAgentsMD || resp.Results[0].WroteParamsPy {
+		t.Fatalf("agents-only status = %d, resp = %+v", code, resp)
+	}
+	wantNotExist(t, filepath.Join(flags, "utils"))
+
+	if err := os.Remove(filepath.Join(flags, "AGENTS.md")); err != nil {
+		t.Fatalf("remove AGENTS.md: %v", err)
+	}
+	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"flags"}, "write_agents_md": false})
+	if code != http.StatusOK || resp.Results[0].WroteAgentsMD || !resp.Results[0].WroteParamsPy {
+		t.Fatalf("params-only status = %d, resp = %+v", code, resp)
+	}
+	wantNotExist(t, filepath.Join(flags, "AGENTS.md"))
+}
+
+func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
+	srv := newTestServer(t, nil)
+	base := t.TempDir()
+	good := filepath.Join(base, "good")
+	if err := os.MkdirAll(good, 0o755); err != nil {
+		t.Fatalf("mkdir good: %v", err)
+	}
+	filePath := filepath.Join(base, "a-file")
+	writeTestFile(t, filePath, "x")
+	utilsFile := filepath.Join(base, "utils-file")
+	writeTestFile(t, filepath.Join(utilsFile, "utils"), "x")
+	missing := filepath.Join(base, "missing")
+	addTestLibraries(t, srv, map[string]string{"good": good, "file": filePath, "utilsfile": utilsFile, "missing": missing})
+
+	cases := []struct {
+		name     string
+		ids      []string
+		status   int
+		wantCode string
+	}{
+		{"no ids", []string{}, http.StatusBadRequest, "invalid_request"},
+		{"unknown id", []string{"good", "nope"}, http.StatusNotFound, "library_not_found"},
+		{"filesystem path", []string{good}, http.StatusNotFound, "library_not_found"},
+		{"missing folder", []string{"good", "missing"}, http.StatusBadRequest, "library_missing"},
+		{"library is a file", []string{"good", "file"}, http.StatusConflict, "target_not_dir"},
+		{"utils is a file", []string{"good", "utilsfile"}, http.StatusConflict, "target_not_dir"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, resp := postInitContext(t, srv, map[string]any{"library_ids": tc.ids})
+			if code != tc.status || resp.Code != tc.wantCode {
+				t.Fatalf("got %d %q, want %d %q", code, resp.Code, tc.status, tc.wantCode)
+			}
+			wantNotExist(t, filepath.Join(good, "AGENTS.md"))
+			wantNotExist(t, filepath.Join(good, "utils"))
+		})
+	}
+	wantNotExist(t, missing)
+	wantNotExist(t, filepath.Join(utilsFile, "AGENTS.md"))
+
+	paramsPy := srv.paramsPy
+	srv.SetScaffoldAssets(srv.demoFS, nil)
+	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusInternalServerError || resp.Code != "scaffold_unavailable" {
+		t.Fatalf("empty params.py: got %d %q", code, resp.Code)
+	}
+	srv.SetScaffoldAssets(nil, paramsPy)
+	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusInternalServerError || resp.Code != "scaffold_unavailable" {
+		t.Fatalf("nil demoFS: got %d %q", code, resp.Code)
+	}
+}
+
+func TestLibraryInitContextRejectsSymlinks(t *testing.T) {
+	srv := newTestServer(t, nil)
+	base := t.TempDir()
+	good := filepath.Join(base, "good")
+	outside := filepath.Join(base, "outside")
+	linkedUtils := filepath.Join(base, "linked-utils")
+	linkedAgents := filepath.Join(base, "linked-agents")
+	linkedRoot := filepath.Join(base, "linked-root")
+	for _, dir := range []string{good, outside, linkedUtils, linkedAgents} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(linkedUtils, "utils")); err != nil {
+		t.Skipf("symlinks unsupported on this platform: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "AGENTS.md"), filepath.Join(linkedAgents, "AGENTS.md")); err != nil {
+		t.Fatalf("symlink AGENTS.md: %v", err)
+	}
+	if err := os.Symlink(outside, linkedRoot); err != nil {
+		t.Fatalf("symlink library root: %v", err)
+	}
+	addTestLibraries(t, srv, map[string]string{"good": good, "utils": linkedUtils, "agents": linkedAgents, "root": linkedRoot})
+
+	for _, id := range []string{"utils", "agents", "root"} {
+		code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good", id}})
+		if code != http.StatusConflict || resp.Code != "symlink_not_allowed" {
+			t.Fatalf("%s: got %d %q, want 409 symlink_not_allowed", id, code, resp.Code)
+		}
+	}
+	wantNotExist(t, filepath.Join(good, "AGENTS.md"))
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("expected outside directory to remain untouched, entries=%v err=%v", entries, err)
+	}
+}
+
+func scaffoldTestDemo(t *testing.T, srv *Server, targetDir string) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"mode": "demo", "target_dir": targetDir})
+	if err != nil {
+		t.Fatalf("marshal scaffold body: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scaffold demo status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDemoScaffoldWritesWorkspaceAgentsMD(t *testing.T) {
+	srv := newTestServer(t, nil)
+	baseDir := filepath.Join(testHomeDir(t), "slidercad")
+	workspace := filepath.Join(baseDir, "AGENTS.md")
+
+	// A demo outside the managed folder leaves it alone, as does a deeper one.
+	elsewhere := t.TempDir()
+	scaffoldTestDemo(t, srv, filepath.Join(elsewhere, "demo"))
+	wantNotExist(t, filepath.Join(elsewhere, "AGENTS.md"))
+	scaffoldTestDemo(t, srv, filepath.Join(baseDir, "nested", "demo"))
+	wantNotExist(t, workspace)
+
+	scaffoldTestDemo(t, srv, filepath.Join(baseDir, "demo"))
+	wantFileContent(t, workspace, []byte(workspaceAgentsMD))
+
+	writeTestFile(t, workspace, "# mine\n")
+	scaffoldTestDemo(t, srv, filepath.Join(baseDir, "demo-2"))
+	wantFileContent(t, workspace, []byte("# mine\n"))
+}
+
+func TestDownloadStarterWritesWorkspaceAgentsMD(t *testing.T) {
+	srv := newTestServer(t, nil)
+
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	entry, err := zw.Create("models-main/models/box/box.py")
+	if err != nil {
+		t.Fatalf("zip create: %v", err)
+	}
+	if _, err := entry.Write([]byte("# box\n")); err != nil {
+		t.Fatalf("zip write: %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close: %v", err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archive.Bytes())
+	}))
+	defer upstream.Close()
+
+	download := func(targetDir string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"target_dir": targetDir, "archive_url": upstream.URL})
+		if err != nil {
+			t.Fatalf("marshal download body: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/setup/download-project", bytes.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("download status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	elsewhere := t.TempDir()
+	download(filepath.Join(elsewhere, "models"))
+	wantNotExist(t, filepath.Join(elsewhere, "AGENTS.md"))
+
+	// A "~" target is matched against the managed folder after expansion.
+	download("~/slidercad/models")
+	wantFileContent(t, filepath.Join(testHomeDir(t), "slidercad", "AGENTS.md"), []byte(workspaceAgentsMD))
+}
+
+func TestEnsureWorkspaceAgentsMDSkipsSymlinkedFolder(t *testing.T) {
+	base := t.TempDir()
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatalf("mkdir outside: %v", err)
+	}
+	linked := filepath.Join(base, "linked")
+	if err := os.Symlink(outside, linked); err != nil {
+		t.Skipf("symlinks unsupported on this platform: %v", err)
+	}
+	ensureWorkspaceAgentsMD(linked)
+	wantNotExist(t, filepath.Join(outside, "AGENTS.md"))
 }

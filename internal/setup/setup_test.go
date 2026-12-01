@@ -137,6 +137,9 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	if !info.HasRequirements {
 		t.Fatalf("expected HasRequirements=true")
 	}
+	if !info.HasParamsPy || info.HasAgentsMD {
+		t.Fatalf("expected HasParamsPy=true and HasAgentsMD=false, got %+v", info)
+	}
 
 	// Defaults should now detect ~/code-cad with canonical resolved path
 	wantExisting := existing
@@ -146,6 +149,35 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	def2 := Defaults()
 	if len(def2.DetectedProjects) != 1 || def2.DetectedProjects[0].Path != wantExisting || def2.DetectedProjects[0].ModelCount != 3 {
 		t.Fatalf("expected detected project %q with 3 models, got %+v", wantExisting, def2.DetectedProjects)
+	}
+	if !def2.DetectedProjects[0].HasParamsPy || def2.DetectedProjects[0].HasAgentsMD {
+		t.Fatalf("expected detected project with params.py only, got %+v", def2.DetectedProjects[0])
+	}
+
+	if err := os.WriteFile(filepath.Join(existing, "AGENTS.md"), []byte("# agents\n"), 0o644); err != nil {
+		t.Fatalf("write AGENTS.md: %v", err)
+	}
+	if got := InspectProjectDir(existing); !got.HasAgentsMD {
+		t.Fatalf("expected HasAgentsMD=true, got %+v", got)
+	}
+	if def3 := Defaults(); len(def3.DetectedProjects) != 1 || !def3.DetectedProjects[0].HasAgentsMD || !def3.DetectedProjects[0].HasParamsPy {
+		t.Fatalf("expected detected project with both context files, got %+v", def3.DetectedProjects)
+	}
+}
+
+func TestInspectProjectDirContextFilesMustBeRegularNestedFiles(t *testing.T) {
+	dir := t.TempDir()
+	// Directories with the context file names and a top-level params.py do not count.
+	for _, sub := range []string{"AGENTS.md", filepath.Join("utils", "params.py")} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", sub, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "params.py"), []byte("# top level\n"), 0o644); err != nil {
+		t.Fatalf("write params.py: %v", err)
+	}
+	if info := InspectProjectDir(dir); info.HasAgentsMD || info.HasParamsPy {
+		t.Fatalf("expected no context files detected, got %+v", info)
 	}
 }
 
