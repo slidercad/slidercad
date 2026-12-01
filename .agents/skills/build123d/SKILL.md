@@ -7,6 +7,23 @@ description: Write or edit build123d Python CAD scripts and SliderCAD parametric
 
 For a model or component that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. If the folder you are working in has its own `AGENTS.md`, its rules take priority.
 
+## Which Python to use
+
+Run model checks and library inspection with the interpreter SliderCAD uses. Take the first that applies:
+
+1. `python_path` in SliderCAD's `config.json`, if it is not empty.
+2. SliderCAD's managed environment, if it exists.
+3. A `.venv` or `venv` in a library folder (the libraries are listed in `config.json`).
+4. `python3`, or `python` on Windows.
+
+| System | `config.json` | Managed Python |
+| :--- | :--- | :--- |
+| Windows | `%APPDATA%\slidercad\config.json` | `%LOCALAPPDATA%\slidercad\venv\Scripts\python.exe` |
+| macOS | `~/Library/Application Support/slidercad/config.json` | `~/Library/Caches/slidercad/venv/bin/python` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/slidercad/config.json` | `${XDG_DATA_HOME:-~/.local/share}/slidercad/venv/bin/python` |
+
+If SliderCAD is not installed, use the project's own Python. Do not install packages into the managed environment unless the user asks.
+
 ## Idioms
 
 - Prefer the Builder API (`BuildPart`, `BuildSketch`, `BuildLine`) unless algebra syntax is asked for or the surrounding file already uses it.
@@ -29,10 +46,10 @@ For more detail, search these converted build123d docs for the name you need ins
 | [`api_import_export_joints.md`](references/api_import_export_joints.md) | Import, export, joints |
 | [`cheatsheet_and_faq.md`](references/cheatsheet_and_faq.md) | Best practices, design tips, FAQ |
 
-For anything still unclear, inspect the installed library rather than guessing:
+For anything still unclear, inspect the installed library rather than guessing. Replace `<python>` with the interpreter chosen above:
 
 ```bash
-python -c "import inspect, build123d as b; print(inspect.signature(b.Box.__init__)); print(b.Box.__doc__)"
+<python> -c "import inspect, build123d as b; print(inspect.signature(b.Box.__init__)); print(b.Box.__doc__)"
 ```
 
 Primitives are classes, so inspect `__init__`. Operations such as `extrude` are functions, so inspect them directly.
