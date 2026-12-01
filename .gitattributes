@@ -1,0 +1,3 @@
+# The bundled skill is embedded and content-hashed; keep its bytes identical
+# across platforms.
+.agents/skills/** text eol=lf
