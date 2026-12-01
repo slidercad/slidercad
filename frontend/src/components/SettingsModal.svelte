@@ -1,17 +1,32 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import * as api from '../lib/api';
+  import { nextTabIndex, pickInitialTab, SETTINGS_TABS, type SettingsTab } from '../lib/settingsTabs';
   import { studio } from '../lib/studioState.svelte';
   import type { ExportQuality } from '../lib/types';
   import Alert from './Alert.svelte';
   import AgentSkillPanel from './AgentSkillPanel.svelte';
+  import DialogShell from './DialogShell.svelte';
   import PythonEnvPanel from './PythonEnvPanel.svelte';
 
-  let dialogEl: HTMLDialogElement | undefined = $state();
-  let pressedOutside = false;
+  const TAB_LABELS: Record<SettingsTab, string> = {
+    general: 'General',
+    python: 'Python',
+    agents: 'AI Agents',
+  };
 
   let pythonPanel: PythonEnvPanel | undefined = $state();
+  let skillPanel: AgentSkillPanel | undefined = $state();
+  let tabEls: Array<HTMLButtonElement | undefined> = $state([]);
+
+  let activeTab = $state<SettingsTab>('general');
+  let userPickedTab = false;
+
   let pythonPath = $state('');
+  let envReady = $state(false);
+  // False until the probe that runs on open has finished, so the Python tab
+  // does not flash amber for a healthy environment.
+  let envKnown = $state(false);
   let installingPython = $state(false);
   let installingSkills = $state(false);
   let editorCommand = $state('');
@@ -19,55 +34,59 @@
   let exportQuality = $state<ExportQuality>('standard');
   let saving = $state(false);
   let formError = $state('');
-  let copiedVersion = $state(false);
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   let libraryRoots = $derived((studio.config.libraries ?? []).map((l) => l.path));
   let busy = $derived(saving || installingPython || installingSkills);
+  let versionLabel = $derived(
+    `SliderCAD ${studio.appVersion}${studio.os ? ` (${studio.os})` : ''}`
+  );
 
-  function initializeSettings() {
+  function selectTab(tab: SettingsTab) {
+    activeTab = tab;
+    userPickedTab = true;
+  }
+
+  async function handleTabKeydown(e: KeyboardEvent, index: number) {
+    const next = nextTabIndex(e.key, index, SETTINGS_TABS.length);
+    if (next === null) return;
+    e.preventDefault();
+    selectTab(SETTINGS_TABS[next]);
+    await tick();
+    tabEls[next]?.focus();
+  }
+
+  async function initializeSettings() {
     pythonPath = studio.config.python_path || '';
     editorCommand = studio.config.editor_command ?? '';
     slicerCommand = studio.config.slicer_command ?? '';
     exportQuality = studio.config.export_quality ?? 'standard';
     formError = '';
-    copiedVersion = false;
-    void pythonPanel?.runProbe(pythonPath);
-  }
-
-  async function copyVersionInfo() {
-    const label = `SliderCAD ${studio.appVersion}${studio.os ? ` (${studio.os})` : ''}`;
-    try {
-      await navigator.clipboard.writeText(label);
-      copiedVersion = true;
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copiedVersion = false;
-      }, 1500);
-    } catch {
-      // Clipboard API unavailable (e.g. non-secure context)
+    userPickedTab = false;
+    skillPanel?.reset();
+    // Until this open's probe lands, assume a previously unknown env is fine.
+    const picked = pickInitialTab({
+      envReady: envKnown ? envReady : true,
+      hasPendingSkillUpdate: studio.hasPendingSkillUpdate,
+    });
+    activeTab = picked;
+    await pythonPanel?.runProbe(pythonPath);
+    await tick();
+    envKnown = true;
+    if (studio.settingsOpen && !userPickedTab && !envReady) {
+      activeTab = 'python';
     }
   }
 
-  let dialogBodyEl: HTMLDivElement | undefined = $state();
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
     const isOpen = studio.settingsOpen;
-    if (!el || !pythonPanel) return;
+    if (!pythonPanel) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
-      untrack(() => initializeSettings());
+      untrack(() => void initializeSettings());
       void studio.refreshSkillsStatus();
-      if (!el.open) {
-        el.showModal();
-      }
-      dialogBodyEl?.focus({ preventScroll: true });
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
@@ -100,6 +119,7 @@
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
+    if (busy) return;
     saving = true;
     formError = '';
     try {
@@ -133,196 +153,174 @@
     if (busy) return;
     studio.settingsOpen = false;
   }
-
-  function handleDialogCancel(e: Event) {
-    if (busy) {
-      e.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    if (dialogEl) {
-      dialogEl.returnValue = '';
-    }
-    wasOpen = false;
-    pressedOutside = false;
-    if (studio.settingsOpen) {
-      studio.settingsOpen = false;
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
-  }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="settings-modal-title"
-  {...({ closedby: busy ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+{#snippet tabDot(kind: 'ok' | 'warn' | 'none', label: string)}
+  {#if kind !== 'none'}
+    <span
+      class="inline-block size-1.5 rounded-full {kind === 'ok' ? 'bg-success' : 'bg-warning'}"
+      title={label}
+      role="img"
+      aria-label={label}
+    ></span>
+  {/if}
+{/snippet}
+
+<DialogShell
+  bind:open={studio.settingsOpen}
+  title="Workspace Settings"
+  {busy}
+  draggable
+  resizable
+  storageKey="settings"
+  onclose={closeModal}
 >
-  <div
-    bind:this={dialogBodyEl}
-    tabindex="-1"
-    class="bg-base-100 border border-base-300 rounded-box shadow-md w-[39rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-4 outline-none"
-  >
-    <div class="flex items-center justify-between">
-      <h2 id="settings-modal-title" class="font-bold text-base">Workspace Settings</h2>
-      <button
-        type="button"
-        class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-        title="Close"
-        aria-label="Close settings"
-        disabled={busy}
-        onclick={closeModal}
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="h-4 w-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+  {#snippet nav()}
+    <div
+      role="tablist"
+      aria-label="Settings sections"
+      class="tabs tabs-border tabs-sm border-b border-base-300/70"
+    >
+      {#each SETTINGS_TABS as tab, i (tab)}
+        <button
+          bind:this={tabEls[i]}
+          type="button"
+          role="tab"
+          id="settings-tab-{tab}"
+          class="tab h-8 gap-1.5 px-3 text-xs {activeTab === tab ? 'tab-active font-semibold' : ''}"
+          aria-selected={activeTab === tab}
+          aria-controls="settings-panel-{tab}"
+          tabindex={activeTab === tab ? 0 : -1}
+          onclick={() => selectTab(tab)}
+          onkeydown={(e) => void handleTabKeydown(e, i)}
         >
-          <line x1="6" y1="6" x2="18" y2="18" />
-          <line x1="18" y1="6" x2="6" y2="18" />
-        </svg>
-      </button>
+          {TAB_LABELS[tab]}
+          {#if tab === 'python'}
+            {@render tabDot(
+              !envKnown ? 'none' : envReady ? 'ok' : 'warn',
+              envReady ? 'Python environment ready' : 'Python environment needs attention'
+            )}
+          {:else if tab === 'agents'}
+            {@render tabDot(studio.hasPendingSkillUpdate ? 'warn' : 'none', 'Skill update available')}
+          {/if}
+        </button>
+      {/each}
+    </div>
+  {/snippet}
+
+  <!-- All panels stay mounted: PythonEnvPanel owns a running install and its SSE log. -->
+  <form id="settings-form" class="flex-1 flex flex-col text-xs" onsubmit={handleSubmit}>
+    <div
+      role="tabpanel"
+      id="settings-panel-general"
+      aria-labelledby="settings-tab-general"
+      hidden={activeTab !== 'general'}
+      class="flex-1 min-h-[32rem] space-y-4"
+    >
+      <div class="form-control">
+        <label class="label py-1" for="settings-export-quality">
+          <span class="label-text text-xs font-semibold">Default STL / 3MF Quality</span>
+        </label>
+        <select
+          id="settings-export-quality"
+          bind:value={exportQuality}
+          class="select select-bordered select-sm w-full text-xs"
+        >
+          <option value="draft">Draft (fast, coarser mesh)</option>
+          <option value="standard">Standard (balanced)</option>
+          <option value="fine">Fine (high detail, larger files)</option>
+          {#if exportQuality === 'custom'}
+            <option value="custom">Custom</option>
+          {/if}
+        </select>
+      </div>
+
+      {#if studio.hasDesktop}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="form-control">
+            <label class="label py-1" for="settings-editor-command">
+              <span class="label-text text-xs font-semibold">Editor Command (optional)</span>
+            </label>
+            <input
+              id="settings-editor-command"
+              type="text"
+              bind:value={editorCommand}
+              class="input input-bordered input-sm w-full font-mono text-xs"
+              placeholder="Auto-detect (e.g. code, zed)"
+            />
+          </div>
+          <div class="form-control">
+            <label class="label py-1" for="settings-slicer-command">
+              <span class="label-text text-xs font-semibold">Slicer Command (optional)</span>
+            </label>
+            <input
+              id="settings-slicer-command"
+              type="text"
+              bind:value={slicerCommand}
+              class="input input-bordered input-sm w-full font-mono text-xs"
+              placeholder="Auto-detect (e.g. orca-slicer)"
+            />
+          </div>
+        </div>
+      {/if}
     </div>
 
-    <form class="space-y-4" onsubmit={handleSubmit}>
-        <!-- Python Environment -->
-        <PythonEnvPanel
-          bind:this={pythonPanel}
-          bind:selectedPythonPath={pythonPath}
-          bind:installing={installingPython}
-          {libraryRoots}
-          disabled={saving}
-        />
+    <div
+      role="tabpanel"
+      id="settings-panel-python"
+      aria-labelledby="settings-tab-python"
+      hidden={activeTab !== 'python'}
+      class="flex-1 min-h-[32rem]"
+    >
+      <PythonEnvPanel
+        bind:this={pythonPanel}
+        bind:selectedPythonPath={pythonPath}
+        bind:envReady
+        bind:installing={installingPython}
+        {libraryRoots}
+        disabled={saving}
+        hideHeading
+      />
+    </div>
 
-        <!-- AI Coding Agent Skill -->
-        <div class="rounded-box border border-base-300 p-3 space-y-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-semibold">AI Coding Agent Skill</span>
-            {#if studio.hasPendingSkillUpdate}
-              <span class="badge badge-xs badge-warning">Update available</span>
-            {/if}
-          </div>
-          <p class="text-[11px] opacity-75">
-            Teaches a local coding agent to write SliderCAD models in your own library folders.
-          </p>
-          <AgentSkillPanel variant="settings" bind:installing={installingSkills} />
-        </div>
+    <div
+      role="tabpanel"
+      id="settings-panel-agents"
+      aria-labelledby="settings-tab-agents"
+      hidden={activeTab !== 'agents'}
+      class="flex-1 min-h-[32rem] space-y-3"
+    >
+      <p class="text-[11px] opacity-75">
+        Teaches a local coding agent to write SliderCAD models in your own library folders.
+      </p>
+      <AgentSkillPanel bind:this={skillPanel} variant="settings" bind:installing={installingSkills} />
+    </div>
+  </form>
 
-        <!-- Default Export Quality -->
-        <div class="form-control">
-          <label class="label py-1" for="settings-export-quality">
-            <span class="label-text text-xs font-semibold">Default STL / 3MF Quality</span>
-          </label>
-          <select
-            id="settings-export-quality"
-            bind:value={exportQuality}
-            class="select select-bordered select-sm w-full text-xs"
-          >
-            <option value="draft">Draft (fast, coarser mesh)</option>
-            <option value="standard">Standard (balanced)</option>
-            <option value="fine">Fine (high detail, larger files)</option>
-            {#if exportQuality === 'custom'}
-              <option value="custom">Custom</option>
-            {/if}
-          </select>
-        </div>
-
-        {#if studio.hasDesktop}
-          <!-- External Editor & Slicer Commands -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="form-control">
-              <label class="label py-1" for="settings-editor-command">
-                <span class="label-text text-xs font-semibold">Editor Command (optional)</span>
-              </label>
-              <input
-                id="settings-editor-command"
-                type="text"
-                bind:value={editorCommand}
-                class="input input-bordered input-sm w-full font-mono text-xs"
-                placeholder="Auto-detect (e.g. code, zed)"
-              />
-            </div>
-            <div class="form-control">
-              <label class="label py-1" for="settings-slicer-command">
-                <span class="label-text text-xs font-semibold">Slicer Command (optional)</span>
-              </label>
-              <input
-                id="settings-slicer-command"
-                type="text"
-                bind:value={slicerCommand}
-                class="input input-bordered input-sm w-full font-mono text-xs"
-                placeholder="Auto-detect (e.g. orca-slicer)"
-              />
-            </div>
-          </div>
-        {/if}
-
-        {#if formError}
-          <Alert variant="error">{formError}</Alert>
-        {/if}
-
-        <div class="flex items-center justify-between gap-2 pt-2">
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            disabled={busy}
-            onclick={() => void openOnboardingPreservingDrafts()}
-          >
-            Run Setup Wizard…
-          </button>
-          <div class="flex justify-end gap-2">
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost"
-              disabled={busy}
-              onclick={closeModal}
-            >
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-sm btn-primary" disabled={busy}>
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </div>
-      </form>
-
-    <div class="border-t border-base-300/60 pt-3 flex items-center justify-between text-xs text-base-content/50">
-      <span class="font-mono">SliderCAD {studio.appVersion}</span>
+  {#snippet footer()}
+    {#if formError}
+      <Alert variant="error" compact class="mb-2">{formError}</Alert>
+    {/if}
+    <div class="flex items-center justify-between gap-3">
       <button
         type="button"
-        class="btn btn-ghost btn-xs"
-        onclick={() => void copyVersionInfo()}
+        class="btn btn-sm btn-ghost shrink-0"
+        disabled={busy}
+        onclick={() => void openOnboardingPreservingDrafts()}
       >
-        {copiedVersion ? 'Copied' : 'Copy version'}
+        Run Setup Wizard…
       </button>
+      <span class="min-w-0 truncate text-[11px] font-mono opacity-60 select-text" title={versionLabel}>
+        {versionLabel}
+      </span>
+      <div class="flex justify-end gap-2 shrink-0">
+        <button type="button" class="btn btn-sm btn-ghost" disabled={busy} onclick={closeModal}>
+          Cancel
+        </button>
+        <button type="submit" form="settings-form" class="btn btn-sm btn-primary" disabled={busy}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
     </div>
-  </div>
-</dialog>
+  {/snippet}
+</DialogShell>
