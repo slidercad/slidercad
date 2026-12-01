@@ -17,6 +17,8 @@
   let exportQuality = $state<ExportQuality>('standard');
   let saving = $state(false);
   let formError = $state('');
+  let copiedVersion = $state(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   let libraryRoots = $derived((studio.config.libraries ?? []).map((l) => l.path));
   let busy = $derived(saving || installingPython);
@@ -27,7 +29,22 @@
     slicerCommand = studio.config.slicer_command ?? '';
     exportQuality = studio.config.export_quality ?? 'standard';
     formError = '';
+    copiedVersion = false;
     void pythonPanel?.runProbe(pythonPath);
+  }
+
+  async function copyVersionInfo() {
+    const label = `SliderCAD ${studio.appVersion}${studio.os ? ` (${studio.os})` : ''}`;
+    try {
+      await navigator.clipboard.writeText(label);
+      copiedVersion = true;
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copiedVersion = false;
+      }, 1500);
+    } catch {
+      // Clipboard API unavailable (e.g. non-secure context)
+    }
   }
 
   let dialogBodyEl: HTMLDivElement | undefined = $state();
@@ -279,5 +296,16 @@
           </div>
         </div>
       </form>
+
+    <div class="border-t border-base-300/60 pt-3 flex items-center justify-between text-xs text-base-content/50">
+      <span class="font-mono">SliderCAD {studio.appVersion}</span>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs"
+        onclick={() => void copyVersionInfo()}
+      >
+        {copiedVersion ? 'Copied' : 'Copy version'}
+      </button>
+    </div>
   </div>
 </dialog>

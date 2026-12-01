@@ -101,6 +101,7 @@ export class StudioState {
   resolvedExportDir = $state('');
   hasDesktop = $state(false);
   os = $state('');
+  appVersion = $state('dev');
   windowMaximized = $state(false);
   workerRunning = $state(false);
   workerError = $state('');
@@ -394,6 +395,9 @@ export class StudioState {
       this.needsOnboarding = Boolean(resp.needs_onboarding);
       this.hasDesktop = resp.has_desktop;
       this.os = resp.os ?? '';
+      if (resp.version) {
+        this.appVersion = resp.version;
+      }
       this.workerRunning = resp.worker_running;
       this.workerError = resp.worker_error;
       this.exportQuality = resp.config.export_quality ?? 'standard';
@@ -488,6 +492,9 @@ export class StudioState {
     this.hasDesktop = resp.has_desktop;
     if (resp.os !== undefined) {
       this.os = resp.os;
+    }
+    if (resp.version) {
+      this.appVersion = resp.version;
     }
     if (resp.config.export_quality) {
       this.exportQuality = resp.config.export_quality;
