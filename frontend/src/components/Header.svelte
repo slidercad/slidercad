@@ -93,6 +93,7 @@
 <header
   class="navbar bg-base-200 border-b border-base-300 min-h-10 py-1 px-3 gap-2 shrink-0"
   class:titlebar-drag={studio.hasDesktop}
+  class:titlebar-wails-drag={studio.hasDesktop && studio.os !== 'windows'}
   class:macos-traffic-lights={studio.hasDesktop && studio.os === 'darwin'}
   ondblclick={studio.hasDesktop ? handleTitlebarDblClick : undefined}
 >
