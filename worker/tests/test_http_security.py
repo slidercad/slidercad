@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 
 from conftest import WORKER_DIR, http_request, running_worker_server
+import worker
 
 
 def test_bearer_auth_enforced_and_loopback_host_checked() -> None:
@@ -187,3 +189,19 @@ def test_duplicate_content_length_and_transfer_encoding_rejected() -> None:
         )
         assert status == 200
         assert json.loads(body_bytes)["ok"] is True
+
+
+def test_loopback_http_server_skips_getfqdn(monkeypatch) -> None:
+    def _fail_getfqdn(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("socket.getfqdn should not be called on loopback bind")
+
+    monkeypatch.setattr(socket, "getfqdn", _fail_getfqdn)
+    server = worker.LoopbackThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        worker.make_handler(worker.WorkerState(), auth_token="tok"),
+    )
+    try:
+        assert server.server_name == "127.0.0.1"
+        assert server.server_port > 0
+    finally:
+        server.server_close()

@@ -1876,8 +1876,15 @@ func TestSSEReliableControlEventsKeepaliveAndWorkerCrash(t *testing.T) {
 	// Verify real unexpected worker exit triggers worker-error SSE event via SetOnUnexpectedExit
 	pyExe := findTestPython(t)
 	crashWorker := `
-import os, sys, threading, time
+import os, socketserver, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -1885,7 +1892,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+srv = _Server(("127.0.0.1", 0), H)
 print(f"READY {srv.server_address[1]}", flush=True)
 threading.Timer(0.15, lambda: os._exit(1)).start()
 srv.serve_forever()
@@ -1953,11 +1960,18 @@ func TestCancelRenderAndRenderRawStreaming(t *testing.T) {
 	}
 
 	stubWorker := `
-import json, os, sys, time
+import json, os, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
 
 TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
+
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -1989,7 +2003,7 @@ class H(BaseHTTPRequestHandler):
             return self._send({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1"}, 422)
         self._send({"ok": False, "error": "Unknown model: missing"}, 404)
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+srv = _Server(("127.0.0.1", 0), H)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `
@@ -2201,10 +2215,17 @@ func TestExportServerDownloadAndQualityValidation(t *testing.T) {
 	}
 
 	stubWorker := `
-import json, os, sys
+import json, os, socketserver, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
+
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -2234,7 +2255,7 @@ class H(BaseHTTPRequestHandler):
             return
         self._send({"ok": False}, 404)
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+srv = _Server(("127.0.0.1", 0), H)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `

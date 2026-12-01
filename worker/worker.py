@@ -33,6 +33,7 @@ import math
 import os
 import re
 import secrets
+import socketserver
 import sys
 import tempfile
 import threading
@@ -4324,6 +4325,16 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
     return Handler
 
 
+class LoopbackThreadingHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that skips socket.getfqdn() reverse-DNS lookup on bind."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+
 def main() -> None:
     sys.dont_write_bytecode = True
     parser = argparse.ArgumentParser(description="SliderCAD Python worker")
@@ -4342,7 +4353,7 @@ def main() -> None:
 
     auth_token = os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
     state = WorkerState(libraries)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state, auth_token=auth_token))
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state, auth_token=auth_token))
     actual_port = server.server_address[1]
 
     # Signal readiness to the Go supervisor immediately, then warm up CAD imports
