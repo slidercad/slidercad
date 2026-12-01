@@ -32,6 +32,20 @@ If SliderCAD is not installed, use the project's own Python. Do not install pack
 - Default to `0.2` mm clearance between mating FDM parts.
 - Confirm the result is valid (`part.is_valid`, a property) and has a non-zero `part.bounding_box().size`.
 
+## Check your work
+
+Confirm all of these before handing back a model:
+
+1. Importing the file has no side effects: no output, files or viewer.
+2. `EXPORT_STL` and `EXPORT_STEP` are `False`.
+3. The defaults build.
+4. Every preset in `presets.json` builds.
+5. `part.is_valid` is true.
+6. The bounding box is non-zero.
+7. `export_filename(params)`, if defined, returns a lowercase `snake_case` stem.
+
+[`references/checking.md`](references/checking.md) has a script that runs these on a model file.
+
 ## API
 
 Read [`references/api.md`](references/api.md) for signatures and common traps. It was checked against build123d `0.13.0`.
