@@ -77,7 +77,7 @@ Check whether the library has `utils/params.py`.
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`, `unit`, `min`, `max`, `step`, `item_label` and `when`.
 - `group(SubParams, ...)` nests a parameter group.
-- `@default_preset("<Label>", desc="...")` names defaults that match a real object.
+- `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params` class only and names defaults that match a real object.
 
 **If it does not,** use plain `dataclasses.field(metadata=...)`. The help text key is `description`, not `desc`. Do not import `utils.params`.
 
@@ -86,7 +86,7 @@ SliderCAD reads types and field metadata, never `#` comments.
 - `Literal[...]` or an `Enum` becomes a dropdown.
 - `Optional[T]` with a `None` default becomes an automatic value.
 - A nested dataclass becomes a section. Give optional features an `enabled: bool` field.
-- `when={"<field_or_path>": <value_or_list>}` shows a field conditionally.
+- `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See [`when` paths](#when-paths).
 
 ## Parameter conventions
 
@@ -101,7 +101,6 @@ These apply to the `utils/params.py` helpers.
 | Auto values | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`. |
 | Lists | `param_list(...)`. |
 | Long calls | Put `param(...)` on multiple lines when it has more than about 3 keywords. |
-| `@default_preset("<Label>", desc="...")` | On the root `<Model>Params` class only. |
 
 ### `when` paths
 
