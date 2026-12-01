@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -68,9 +69,19 @@ type TargetStatus struct {
 	Status   Status `json:"status"`
 }
 
-// InstallResult reports where a skill copy landed. BackupPath is set when a
-// modified copy was moved aside first.
+// InstallOptions configures an install.
+type InstallOptions struct {
+	AppVersion string
+	// BackupModified permits replacing a modified copy once it has been copied
+	// into BackupDir, which must lie outside every agent's skills folder.
+	BackupModified bool
+	BackupDir      string
+}
+
+// InstallResult reports where a skill copy landed. TargetID is empty for a
+// custom folder, and BackupPath is set when a modified copy was backed up.
 type InstallResult struct {
+	TargetID   string `json:"target_id,omitempty"`
 	Path       string `json:"path"`
 	BackupPath string `json:"backup_path,omitempty"`
 }
@@ -101,12 +112,6 @@ func findTarget(id string) (target, bool) {
 		}
 	}
 	return target{}, false
-}
-
-// IsTargetID reports whether id names a supported global install target.
-func IsTargetID(id string) bool {
-	_, ok := findTarget(id)
-	return ok
 }
 
 func homeHasDir(homeDir, rel string) bool {
@@ -308,66 +313,119 @@ func Inspect(homeDir, embeddedHash string) []TargetStatus {
 	return out
 }
 
-// InstallToTarget installs the skill into an allowlisted agent folder under
-// homeDir. The result carries the destination path even when it fails.
-func InstallToTarget(skillFS fs.FS, homeDir, targetID, appVersion string, backupModified bool) (InstallResult, error) {
-	t, ok := findTarget(targetID)
-	if !ok {
-		return InstallResult{}, fmt.Errorf("%w: %q", ErrUnknownTarget, targetID)
+// InstallToTargets installs the skill into allowlisted agent folders under
+// homeDir. Every target is checked before any is written, so a target that is
+// unknown, linked, or modified leaves all of them untouched.
+func InstallToTargets(skillFS fs.FS, homeDir string, targetIDs []string, opts InstallOptions) ([]InstallResult, error) {
+	var selected []target
+	for _, id := range targetIDs {
+		t, ok := findTarget(id)
+		if !ok {
+			return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, id)
+		}
+		if !slices.ContainsFunc(selected, func(s target) bool { return s.id == id }) {
+			selected = append(selected, t)
+		}
 	}
-	return install(skillFS, homeDir, t.installDir(homeDir), appVersion, backupModified)
+
+	embeddedHash, err := ContentHash(skillFS)
+	if err != nil {
+		return nil, err
+	}
+	statuses := make([]Status, len(selected))
+	var blocked []error
+	for i, t := range selected {
+		statuses[i], err = checkDestination(homeDir, t.installDir(homeDir), embeddedHash, opts.BackupModified)
+		if err != nil {
+			blocked = append(blocked, err)
+		}
+	}
+	if len(blocked) > 0 {
+		return nil, errors.Join(blocked...)
+	}
+
+	results := make([]InstallResult, 0, len(selected))
+	for i, t := range selected {
+		dest := t.installDir(homeDir)
+		backup, err := writeDestination(skillFS, dest, t.id, statuses[i], opts)
+		if err != nil {
+			return nil, fmt.Errorf("install for %s: %w", t.label, err)
+		}
+		results = append(results, InstallResult{TargetID: t.id, Path: dest, BackupPath: backup})
+	}
+	return results, nil
 }
 
 // InstallToDir installs the skill into a user-chosen folder. A folder already
 // named after the skill is the destination itself; otherwise the skill is placed
 // in a subfolder of it.
-func InstallToDir(skillFS fs.FS, chosenDir, appVersion string, backupModified bool) (InstallResult, error) {
+func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (InstallResult, error) {
 	chosen := filepath.Clean(chosenDir)
 	dest := chosen
 	if filepath.Base(chosen) != SkillName {
 		dest = filepath.Join(chosen, SkillName)
 	}
 	if err := rejectLink(chosen); err != nil {
-		return InstallResult{Path: dest}, err
-	}
-	return install(skillFS, chosen, dest, appVersion, backupModified)
-}
-
-func install(skillFS fs.FS, base, destDir, appVersion string, backupModified bool) (InstallResult, error) {
-	result := InstallResult{Path: destDir}
-
-	// Checked even when destDir is absent, so a linked parent is never written through.
-	if err := checkLinks(base, destDir); err != nil {
-		return result, err
+		return InstallResult{}, err
 	}
 	embeddedHash, err := ContentHash(skillFS)
 	if err != nil {
-		return result, err
+		return InstallResult{}, err
+	}
+	status, err := checkDestination(chosen, dest, embeddedHash, opts.BackupModified)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	backup, err := writeDestination(skillFS, dest, "custom", status, opts)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	return InstallResult{Path: dest, BackupPath: backup}, nil
+}
+
+// checkDestination reports whether destDir may be written, without changing it.
+func checkDestination(base, destDir, embeddedHash string, backupModified bool) (Status, error) {
+	// Checked even when destDir is absent, so a linked parent is never written through.
+	if err := checkLinks(base, destDir); err != nil {
+		return StatusModified, err
 	}
 	status, err := inspect(base, destDir, embeddedHash)
 	if err != nil {
-		return result, err
+		return status, err
 	}
 	if status == StatusModified && !backupModified {
-		return result, fmt.Errorf("%w: %s", ErrModified, destDir)
+		return status, fmt.Errorf("%w: %s", ErrModified, destDir)
 	}
+	return status, nil
+}
 
+// writeDestination stages a fresh copy beside destDir and swaps it into place,
+// backing up a modified copy first. It returns the backup path, if any.
+func writeDestination(skillFS fs.FS, destDir, label string, status Status, opts InstallOptions) (string, error) {
 	parent := filepath.Dir(destDir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return result, fmt.Errorf("create skills folder: %w", err)
+		return "", fmt.Errorf("create skills folder: %w", err)
 	}
 	staged, err := os.MkdirTemp(parent, ".slidercad-skill-tmp-*")
 	if err != nil {
-		return result, fmt.Errorf("create staging folder: %w", err)
+		return "", fmt.Errorf("create staging folder: %w", err)
 	}
 	// A no-op once the staged folder has been renamed into place.
 	defer os.RemoveAll(staged)
 
-	if err := writeSkill(staged, skillFS, appVersion); err != nil {
-		return result, err
+	if err := writeSkill(staged, skillFS, opts.AppVersion); err != nil {
+		return "", err
 	}
-	result.BackupPath, err = swapInto(staged, destDir, status)
-	return result, err
+	var backup string
+	if status == StatusModified {
+		if backup, err = backUp(destDir, opts.BackupDir, label, time.Now()); err != nil {
+			return "", fmt.Errorf("back up %s: %w", destDir, err)
+		}
+	}
+	if err := swapInto(staged, destDir, status != StatusNotInstalled); err != nil {
+		return "", err
+	}
+	return backup, nil
 }
 
 func writeSkill(dir string, skillFS fs.FS, appVersion string) error {
@@ -402,65 +460,73 @@ func writeSkill(dir string, skillFS fs.FS, appVersion string) error {
 	return nil
 }
 
-// swapInto renames staged to destDir. Any existing copy is moved aside first and
-// restored if the swap fails. A modified copy is kept as a backup, whose path is
-// returned; any other copy is deleted.
-func swapInto(staged, destDir string, status Status) (string, error) {
-	var aside, discard, backup string
-	var err error
-	switch status {
-	case StatusNotInstalled:
-	case StatusModified:
-		if backup, err = nextBackupPath(destDir, time.Now()); err != nil {
+// backUp copies the skill at destDir into a new folder under backupDir. It
+// copies rather than renames because the two may be on different volumes.
+func backUp(destDir, backupDir, label string, now time.Time) (string, error) {
+	if backupDir == "" {
+		return "", errors.New("no backup folder configured")
+	}
+	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(destDir)
+	if err != nil {
+		return "", err
+	}
+
+	base := filepath.Join(backupDir, label+"-"+now.UTC().Format("20060102-150405"))
+	backup := base
+	for n := 2; ; n++ {
+		err := os.Mkdir(backup, 0o755)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
 			return "", err
 		}
-		aside = backup
-	default:
-		if discard, err = os.MkdirTemp(filepath.Dir(destDir), ".slidercad-skill-old-*"); err != nil {
-			return "", fmt.Errorf("create folder for the previous copy: %w", err)
-		}
-		aside = filepath.Join(discard, SkillName)
+		backup = fmt.Sprintf("%s-%d", base, n)
 	}
 
-	if aside != "" {
-		if err := renameWithRetry(destDir, aside); err != nil {
-			if discard != "" {
-				_ = os.Remove(discard)
-			}
-			return "", fmt.Errorf("move existing skill aside: %w", err)
-		}
+	if info.IsDir() {
+		return backup, os.CopyFS(backup, os.DirFS(destDir))
 	}
-	if err := renameWithRetry(staged, destDir); err != nil {
-		if aside != "" {
-			if restoreErr := renameWithRetry(aside, destDir); restoreErr != nil {
-				return "", fmt.Errorf("install skill (previous copy left at %s): %w", aside, errors.Join(err, restoreErr))
-			}
-		}
-		if discard != "" {
-			_ = os.Remove(discard)
-		}
-		return "", fmt.Errorf("install skill: %w", err)
+	// A stray file occupies the skill folder's name.
+	data, err := os.ReadFile(destDir)
+	if err != nil {
+		return "", err
 	}
-	if discard != "" {
-		// The new copy is in place; a leftover old copy is only clutter.
-		_ = os.RemoveAll(discard)
-	}
-	return backup, nil
+	return backup, os.WriteFile(filepath.Join(backup, SkillName), data, 0o644)
 }
 
-func nextBackupPath(destDir string, now time.Time) (string, error) {
-	base := destDir + ".bak-" + now.UTC().Format("20060102-150405")
-	candidate := base
-	for n := 2; ; n++ {
-		_, err := os.Lstat(candidate)
-		if errors.Is(err, fs.ErrNotExist) {
-			return candidate, nil
+// swapInto renames staged to destDir. An existing copy is moved aside first,
+// restored if the swap fails, and deleted once it succeeds.
+func swapInto(staged, destDir string, exists bool) error {
+	if !exists {
+		if err := renameWithRetry(staged, destDir); err != nil {
+			return fmt.Errorf("install skill: %w", err)
 		}
-		if err != nil {
-			return "", fmt.Errorf("choose backup folder: %w", err)
-		}
-		candidate = fmt.Sprintf("%s-%d", base, n)
+		return nil
 	}
+
+	discard, err := os.MkdirTemp(filepath.Dir(destDir), ".slidercad-skill-old-*")
+	if err != nil {
+		return fmt.Errorf("create folder for the previous copy: %w", err)
+	}
+	aside := filepath.Join(discard, SkillName)
+	if err := renameWithRetry(destDir, aside); err != nil {
+		_ = os.Remove(discard)
+		return fmt.Errorf("move existing skill aside: %w", err)
+	}
+	if err := renameWithRetry(staged, destDir); err != nil {
+		if restoreErr := renameWithRetry(aside, destDir); restoreErr != nil {
+			return fmt.Errorf("install skill (previous copy left at %s): %w", aside, errors.Join(err, restoreErr))
+		}
+		_ = os.Remove(discard)
+		return fmt.Errorf("install skill: %w", err)
+	}
+	// The new copy is in place; a leftover old copy is only clutter.
+	_ = os.RemoveAll(discard)
+	return nil
 }
 
 // renameWithRetry rides out transient locks held by scanners and indexers.
