@@ -144,6 +144,7 @@ jobs:
       - name: Ensure MinGW gcc on PATH for -race tests
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
             if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
               "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -165,13 +166,27 @@ jobs:
       - name: Install Wails v3 CLI
         shell: pwsh
         run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          $installed = $false
+          for ($i = 1; $i -le 3; $i++) {
+            go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+            if ($LASTEXITCODE -eq 0) {
+              $installed = $true
+              break
+            }
+            if ($i -lt 3) {
+              Write-Warning "wails3 install attempt $i failed (exit $LASTEXITCODE); retrying in 5s..."
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $installed) { exit 1 }
+          $PSNativeCommandUseErrorActionPreference = $true
           $goBin = Join-Path (go env GOPATH) "bin"
           $goBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Ensure NSIS (makensis) on PATH
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
               "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -258,7 +273,16 @@ jobs:
 
       - name: Install Wails v3 CLI
         run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          for i in 1 2 3; do
+            if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0; then
+              break
+            fi
+            if [ "$i" -eq 3 ]; then
+              exit 1
+            fi
+            echo "wails3 install attempt $i failed; retrying in 5s..."
+            sleep 5
+          done
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Build universal macOS binary (amd64 + arm64)
@@ -333,7 +357,16 @@ jobs:
 
       - name: Install Wails v3 CLI
         run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          for i in 1 2 3; do
+            if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0; then
+              break
+            fi
+            if [ "$i" -eq 3 ]; then
+              exit 1
+            fi
+            echo "wails3 install attempt $i failed; retrying in 5s..."
+            sleep 5
+          done
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Build & package Linux binaries (.tar.gz, .deb, .rpm)
