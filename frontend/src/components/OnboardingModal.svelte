@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as api from '../lib/api';
   import {
     normalizePathKey,
@@ -19,12 +20,10 @@
     type LibraryDraft,
   } from './LibraryListEditor.svelte';
   import AgentSkillPanel from './AgentSkillPanel.svelte';
+  import DialogShell from './DialogShell.svelte';
   import PythonEnvPanel from './PythonEnvPanel.svelte';
 
   type Step = 1 | 2 | 3;
-
-  let dialogEl: HTMLDialogElement | undefined = $state();
-  let dialogBodyEl: HTMLDivElement | undefined = $state();
 
   let step = $state<Step>(1);
   let loadingDefaults = $state(false);
@@ -71,7 +70,6 @@
   let busyNotice = $state('');
 
   let inspectTimer: ReturnType<typeof setTimeout> | null = null;
-  let pressedOutside = false;
 
   let currentOs = $derived(studio.os || defaults?.os || '');
   let busy = $derived(downloading || installing || completing || scaffoldingDemo || installingSkills);
@@ -200,23 +198,18 @@
     return out;
   }
 
-  // Sync native <dialog> top-layer modal open state with studio.onboardingOpen
+  // Reset the wizard each time it opens; DialogShell owns the native <dialog> state.
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
     const isOpen = studio.onboardingOpen;
-    if (!el) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
-      if (!el.open) {
-        el.showModal();
-      }
-      dialogBodyEl?.focus({ preventScroll: true });
-      void initializeWizard();
+      untrack(() => void initializeWizard());
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
+      if (inspectTimer !== null) {
+        clearTimeout(inspectTimer);
+        inspectTimer = null;
       }
     }
   });
@@ -529,169 +522,69 @@
     await studio.skipOnboarding();
   }
 
-  function handleDialogCancel(e: Event) {
-    if (busy) {
-      e.preventDefault();
-      busyNotice = 'Please cancel or wait for the current operation before closing.';
-      return;
-    }
-    e.preventDefault();
-    handleCloseWizard();
+  /** Completed steps are clickable; forward jumps stay blocked. */
+  function goToStep(target: Step) {
+    if (busy || target >= step) return;
+    step = target;
+    completeError = '';
+    busyNotice = '';
   }
 
-  function handleDialogClose() {
-    if (dialogEl) {
-      dialogEl.returnValue = '';
-    }
-    wasOpen = false;
-    pressedOutside = false;
-    if (inspectTimer !== null) {
-      clearTimeout(inspectTimer);
-      inspectTimer = null;
-    }
-    if (studio.onboardingOpen) {
-      studio.onboardingOpen = false;
-    }
-  }
+  const STEPS: ReadonlyArray<{ n: Step; label: string }> = [
+    { n: 1, label: 'Model Libraries' },
+    { n: 2, label: 'Python & build123d' },
+    { n: 3, label: 'AI Agent' },
+  ];
 
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      handleCloseWizard();
-    }
-    pressedOutside = false;
+  function stepDone(n: Step): boolean {
+    return n < step || (n === 2 && step === 2 && envReady && !installing);
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="onboarding-modal-title"
-  {...({ closedby: busy ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+<DialogShell
+  bind:open={studio.onboardingOpen}
+  title="Welcome to SliderCAD"
+  subtitle="Choose your build123d model libraries and configure the Python CAD environment."
+  {busy}
+  draggable
+  resizable
+  storageKey="onboarding"
+  onclose={handleCloseWizard}
 >
-  <div
-    bind:this={dialogBodyEl}
-    tabindex="-1"
-    class="bg-base-100 border border-base-300 rounded-box shadow-lg w-[39rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-5 focus:outline-none"
-  >
-    <!-- Header -->
-    <div class="flex items-start justify-between gap-4">
-      <div class="space-y-1">
-        <h2 id="onboarding-modal-title" class="font-bold text-lg leading-tight">
-          Welcome to SliderCAD
-        </h2>
-        <p class="text-xs opacity-70">
-          Choose your build123d model libraries and configure the Python CAD environment.
-        </p>
-      </div>
-      <button
-        type="button"
-        class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-        title="Close"
-        aria-label="Close setup wizard"
-        disabled={busy}
-        onclick={handleCloseWizard}
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="h-4 w-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+  {#snippet nav()}
+    <div role="group" aria-label="Setup steps" class="tabs tabs-border tabs-sm border-b border-base-300/70">
+      {#each STEPS as { n, label } (n)}
+        {@const done = stepDone(n)}
+        <button
+          type="button"
+          class="tab h-8 gap-2 px-3 text-xs {step === n ? 'tab-active font-semibold' : ''}"
+          class:tab-disabled={n > step}
+          aria-current={step === n ? 'step' : undefined}
+          disabled={n > step || (n < step && busy)}
+          onclick={() => goToStep(n)}
         >
-          <line x1="6" y1="6" x2="18" y2="18" />
-          <line x1="18" y1="6" x2="6" y2="18" />
-        </svg>
-      </button>
+          <span
+            class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 {done
+              ? 'bg-success text-success-content'
+              : step === n
+                ? 'bg-primary text-primary-content'
+                : 'bg-base-300 text-base-content'}"
+          >
+            {#if done}
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            {:else}
+              {n}
+            {/if}
+          </span>
+          <span>{label}</span>
+        </button>
+      {/each}
     </div>
+  {/snippet}
 
-    <!-- Step Indicator -->
-    <ol class="grid grid-cols-3 gap-2 text-xs">
-      <li
-        class="flex items-center gap-2 rounded-box border px-3 py-2"
-        class:border-primary={step === 1}
-        class:border-base-300={step !== 1}
-        class:opacity-70={step !== 1}
-      >
-        <span
-          class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-          class:bg-primary={step === 1}
-          class:text-primary-content={step === 1}
-          class:bg-success={step > 1}
-          class:text-success-content={step > 1}
-        >
-          {#if step > 1}
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          {:else}
-            1
-          {/if}
-        </span>
-        <span class="font-semibold">Model Libraries</span>
-      </li>
-      <li
-        class="flex items-center gap-2 rounded-box border px-3 py-2"
-        class:border-primary={step === 2}
-        class:border-base-300={step !== 2}
-        class:opacity-60={step !== 2}
-      >
-        <span
-          class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-          class:bg-primary={step === 2 && (!envReady || installing)}
-          class:text-primary-content={step === 2 && (!envReady || installing)}
-          class:bg-success={step > 2 || (step === 2 && envReady && !installing)}
-          class:text-success-content={step > 2 || (step === 2 && envReady && !installing)}
-          class:bg-base-300={step < 2}
-          class:text-base-content={step < 2}
-        >
-          {#if step > 2 || (step === 2 && envReady && !installing)}
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2" aria-hidden="true">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
-          {:else}
-            2
-          {/if}
-        </span>
-        <span class="font-semibold">Python &amp; build123d</span>
-      </li>
-      <li
-        class="flex items-center gap-2 rounded-box border px-3 py-2"
-        class:border-primary={step === 3}
-        class:border-base-300={step !== 3}
-        class:opacity-60={step !== 3}
-      >
-        <span
-          class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
-          class:bg-primary={step === 3}
-          class:text-primary-content={step === 3}
-          class:bg-base-300={step < 3}
-          class:text-base-content={step < 3}
-        >
-          3
-        </span>
-        <span class="font-semibold">AI Agent</span>
-      </li>
-    </ol>
-
+  <div class="space-y-4">
     {#if busyNotice}
       <Alert variant="warning">{busyNotice}</Alert>
     {/if}
@@ -964,39 +857,6 @@
         {/if}
       </div>
 
-      <!-- Step 1 Footer -->
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-300/70">
-        {#if showSkipButton}
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            disabled={busy}
-            onclick={handleSkip}
-          >
-            Skip for now
-          </button>
-        {:else}
-          <div></div>
-        {/if}
-        <button
-          type="button"
-          class="btn btn-sm btn-primary"
-          disabled={step1Blocked || loadingDefaults}
-          onclick={handleStep1Next}
-        >
-          {#if downloading}
-            <span class="loading loading-spinner loading-xs"></span>
-            Downloading…
-          {:else if scaffoldingDemo}
-            <span class="loading loading-spinner loading-xs"></span>
-            Creating demo…
-          {:else if needsStarterDownload}
-            Download & Continue
-          {:else}
-            Continue
-          {/if}
-        </button>
-      </div>
     {:else if step === 2}
       <!-- STEP 2: Python & build123d Environment -->
       <div class="space-y-4">
@@ -1025,44 +885,6 @@
         {/if}
       </div>
 
-      <!-- Step 2 Footer -->
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-300/70">
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            disabled={busy}
-            onclick={() => {
-              step = 1;
-              completeError = '';
-            }}
-          >
-            Back
-          </button>
-          {#if showSkipButton}
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost opacity-75"
-              disabled={busy}
-              onclick={handleSkip}
-            >
-              Skip for now
-            </button>
-          {/if}
-        </div>
-
-        <button
-          type="button"
-          class="btn btn-sm btn-primary"
-          disabled={busy || !envReady}
-          onclick={() => {
-            completeError = '';
-            step = 3;
-          }}
-        >
-          Continue
-        </button>
-      </div>
     {:else}
       <!-- STEP 3: AI Coding Agent Skill -->
       <div class="space-y-4">
@@ -1103,17 +925,86 @@
         {/if}
       </div>
 
-      <!-- Step 3 Footer -->
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-300/70">
+    {/if}
+  </div>
+
+  {#snippet footer()}
+    {#if step === 1}
+      <div class="flex items-center justify-between gap-2">
+        {#if showSkipButton}
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            disabled={busy}
+            onclick={handleSkip}
+          >
+            Skip for now
+          </button>
+        {:else}
+          <div></div>
+        {/if}
+        <button
+          type="button"
+          class="btn btn-sm btn-primary"
+          disabled={step1Blocked || loadingDefaults}
+          onclick={handleStep1Next}
+        >
+          {#if downloading}
+            <span class="loading loading-spinner loading-xs"></span>
+            Downloading…
+          {:else if scaffoldingDemo}
+            <span class="loading loading-spinner loading-xs"></span>
+            Creating demo…
+          {:else if needsStarterDownload}
+            Download & Continue
+          {:else}
+            Continue
+          {/if}
+        </button>
+      </div>
+    {:else if step === 2}
+      <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <button
             type="button"
             class="btn btn-sm btn-ghost"
             disabled={busy}
-            onclick={() => {
-              step = 2;
-              completeError = '';
-            }}
+            onclick={() => goToStep(1)}
+          >
+            Back
+          </button>
+          {#if showSkipButton}
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost opacity-75"
+              disabled={busy}
+              onclick={handleSkip}
+            >
+              Skip for now
+            </button>
+          {/if}
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-sm btn-primary"
+          disabled={busy || !envReady}
+          onclick={() => {
+            completeError = '';
+            step = 3;
+          }}
+        >
+          Continue
+        </button>
+      </div>
+    {:else}
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            disabled={busy}
+            onclick={() => goToStep(2)}
           >
             Back
           </button>
@@ -1144,5 +1035,5 @@
         </button>
       </div>
     {/if}
-  </div>
-</dialog>
+  {/snippet}
+</DialogShell>
