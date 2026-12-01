@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"math"
 	"mime"
 	"net/http"
@@ -607,7 +608,10 @@ func defaultDemoTargetDir() (string, error) {
 	}
 }
 
-var errSymlinkNotAllowed = errors.New("refusing to write through symlink")
+var (
+	errSymlinkNotAllowed = errors.New("refusing to write through symlink")
+	errTargetNotDir      = errors.New("not a directory")
+)
 
 func rejectSymlinkTarget(target string) error {
 	cur := filepath.Clean(target)
@@ -905,6 +909,171 @@ func writeExclusiveFile(path string, data []byte) error {
 	return closeErr
 }
 
+const workspaceAgentsMD = `# SliderCAD Workspace
+
+Each subfolder here is an independent SliderCAD library of parametric build123d models.
+
+## Rules for agents
+
+- You may read sibling libraries, but only as geometry and style examples.
+- Never import components/ or utils/ from another library.
+- Do not edit downloaded starter libraries unless asked.
+- Work in one library at a time and follow its AGENTS.md if it has one.
+
+## Authoring guidance
+
+Use the slidercad-modeling skill.
+`
+
+// ensureWorkspaceContext adds the workspace AGENTS.md when libraryDir is a
+// direct child of SliderCAD's managed libraries folder.
+func ensureWorkspaceContext(libraryDir string) {
+	baseDir := setup.DefaultLibrariesBaseDir()
+	if config.SamePath(filepath.Dir(libraryDir), baseDir) {
+		ensureWorkspaceAgentsMD(baseDir)
+	}
+}
+
+// ensureWorkspaceAgentsMD writes <baseDir>/AGENTS.md unless it already exists.
+// It is best-effort: failures are logged and never fail the calling request.
+func ensureWorkspaceAgentsMD(baseDir string) {
+	target := filepath.Join(baseDir, "AGENTS.md")
+	err := rejectSymlinkTarget(target)
+	if err == nil {
+		err = writeExclusiveFile(target, []byte(workspaceAgentsMD))
+	}
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		log.Printf("Workspace AGENTS.md warning: %v", err)
+	}
+}
+
+type libraryContextFile struct {
+	rel  string // slash-separated path inside the library
+	data []byte
+}
+
+type libraryContextResult struct {
+	LibraryID     string   `json:"library_id"`
+	WroteAgentsMD bool     `json:"wrote_agents_md"`
+	WroteParamsPy bool     `json:"wrote_params_py"`
+	Skipped       []string `json:"skipped"`
+}
+
+// checkLibraryContextTarget rejects a symlink anywhere from root down to rel,
+// and a parent folder of rel that exists as something other than a directory.
+func checkLibraryContextTarget(root, rel string) error {
+	target := filepath.Join(root, filepath.FromSlash(rel))
+	if parent := filepath.Dir(target); parent != filepath.Clean(root) {
+		if err := ensureNoSymlinkTree(root, parent); err != nil {
+			return err
+		}
+		if st, err := os.Stat(parent); err == nil && !st.IsDir() {
+			return fmt.Errorf("%w: %s", errTargetNotDir, parent)
+		}
+	}
+	return ensureNoSymlinkTree(root, target)
+}
+
+func writeLibraryContextError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errSymlinkNotAllowed):
+		writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
+	case errors.Is(err, errTargetNotDir):
+		writeError(w, http.StatusConflict, "target_not_dir", err.Error())
+	case errors.Is(err, os.ErrNotExist):
+		writeError(w, http.StatusBadRequest, "library_missing", err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+	}
+}
+
+// handleLibraryInitContext adds AGENTS.md and utils/params.py to configured
+// libraries that lack them. Existing files are never overwritten, and every
+// library is validated before any file is written.
+func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		LibraryIDs    []string `json:"library_ids"`
+		WriteAgentsMD *bool    `json:"write_agents_md"`
+		WriteParamsPy *bool    `json:"write_params_py"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if s.demoFS == nil || len(s.paramsPy) == 0 {
+		writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded library context assets are not configured")
+		return
+	}
+	if len(req.LibraryIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "library_ids is required")
+		return
+	}
+
+	var files []libraryContextFile
+	if req.WriteAgentsMD == nil || *req.WriteAgentsMD {
+		agentsMD, err := fs.ReadFile(s.demoFS, "AGENTS.md")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", fmt.Sprintf("read embedded AGENTS.md: %v", err))
+			return
+		}
+		files = append(files, libraryContextFile{rel: "AGENTS.md", data: agentsMD})
+	}
+	if req.WriteParamsPy == nil || *req.WriteParamsPy {
+		files = append(files, libraryContextFile{rel: "utils/params.py", data: s.paramsPy})
+	}
+
+	cfg := s.cfgStore.Get()
+	libs := make([]config.Library, 0, len(req.LibraryIDs))
+	for _, id := range req.LibraryIDs {
+		lib, ok := cfg.FindLibrary(id)
+		if !ok {
+			writeError(w, http.StatusNotFound, "library_not_found", fmt.Sprintf("Library %q is not configured", id))
+			return
+		}
+		st, err := os.Stat(lib.Path)
+		if err != nil {
+			writeLibraryContextError(w, err)
+			return
+		}
+		if !st.IsDir() {
+			writeLibraryContextError(w, fmt.Errorf("%w: %s", errTargetNotDir, lib.Path))
+			return
+		}
+		for _, file := range files {
+			if err := checkLibraryContextTarget(lib.Path, file.rel); err != nil {
+				writeLibraryContextError(w, err)
+				return
+			}
+		}
+		libs = append(libs, lib)
+	}
+
+	results := make([]libraryContextResult, 0, len(libs))
+	for _, lib := range libs {
+		res := libraryContextResult{LibraryID: lib.ID, Skipped: []string{}}
+		for _, file := range files {
+			target := filepath.Join(lib.Path, filepath.FromSlash(file.rel))
+			err := os.MkdirAll(filepath.Dir(target), 0o755)
+			if err == nil {
+				err = writeExclusiveFile(target, file.data)
+			}
+			switch {
+			case errors.Is(err, os.ErrExist):
+				res.Skipped = append(res.Skipped, file.rel)
+			case err != nil:
+				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+				return
+			case file.rel == "AGENTS.md":
+				res.WroteAgentsMD = true
+			default:
+				res.WroteParamsPy = true
+			}
+		}
+		results = append(results, res)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
+}
+
 func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Mode      string `json:"mode"`
@@ -976,6 +1145,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
 		}
+		ensureWorkspaceContext(targetDir)
 
 		cfg, err := s.cfgStore.Update(func(c *config.Config) {
 			found := false

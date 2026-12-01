@@ -112,6 +112,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
 		return
 	}
+	ensureWorkspaceContext(res.ProjectInfo.Path)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,

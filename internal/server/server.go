@@ -245,6 +245,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/setup/cancel", s.handleSetupCancel)
 	s.mux.HandleFunc("POST /api/setup/complete", s.handleSetupComplete)
 
+	// Library AI Context
+	s.mux.HandleFunc("POST /api/libraries/init-context", s.handleLibraryInitContext)
+
 	// Native OS Dialogs
 	s.mux.HandleFunc("POST /api/dialogs/project", s.handleDialogProject)
 	s.mux.HandleFunc("POST /api/dialogs/python", s.handleDialogPython)

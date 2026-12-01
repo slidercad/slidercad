@@ -17,10 +17,12 @@ const (
 
 // DetectedProject represents an existing build123d project folder discovered on disk.
 type DetectedProject struct {
-	Path       string `json:"path"`
-	Name       string `json:"name"`
-	ModelCount int    `json:"model_count"`
-	HasVenv    bool   `json:"has_venv"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	ModelCount  int    `json:"model_count"`
+	HasVenv     bool   `json:"has_venv"`
+	HasAgentsMD bool   `json:"has_agents_md"`
+	HasParamsPy bool   `json:"has_params_py"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
@@ -34,6 +36,8 @@ type ProjectDirInfo struct {
 	HasVenv         bool   `json:"has_venv"`
 	VenvPython      string `json:"venv_python,omitempty"`
 	HasRequirements bool   `json:"has_requirements"`
+	HasAgentsMD     bool   `json:"has_agents_md"`
+	HasParamsPy     bool   `json:"has_params_py"`
 }
 
 // DefaultsResult holds OS-aware onboarding defaults and any auto-detected projects.
@@ -118,6 +122,12 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 
 	if reqSt, err := os.Stat(filepath.Join(clean, "requirements.txt")); err == nil && !reqSt.IsDir() {
 		info.HasRequirements = true
+	}
+	if agentsSt, err := os.Stat(filepath.Join(clean, "AGENTS.md")); err == nil && !agentsSt.IsDir() {
+		info.HasAgentsMD = true
+	}
+	if paramsSt, err := os.Stat(filepath.Join(clean, "utils", "params.py")); err == nil && !paramsSt.IsDir() {
+		info.HasParamsPy = true
 	}
 
 	info.ModelCount = countLikelyModels(clean)
@@ -260,10 +270,12 @@ func Defaults() DefaultsResult {
 		}
 		seen[key] = struct{}{}
 		res.DetectedProjects = append(res.DetectedProjects, DetectedProject{
-			Path:       displayPath,
-			Name:       filepath.Base(displayPath),
-			ModelCount: info.ModelCount,
-			HasVenv:    info.HasVenv,
+			Path:        displayPath,
+			Name:        filepath.Base(displayPath),
+			ModelCount:  info.ModelCount,
+			HasVenv:     info.HasVenv,
+			HasAgentsMD: info.HasAgentsMD,
+			HasParamsPy: info.HasParamsPy,
 		})
 	}
 
