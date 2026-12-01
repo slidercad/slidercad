@@ -185,7 +185,7 @@
       </div>
     {:else}
       {#if sharedTarget}
-        <div class="rounded-box border border-base-300 px-3 py-2 space-y-0.5">
+        <div class="pb-2">
           {@render targetRow(sharedTarget, 'Shared skills folder')}
           <div class="flex items-start gap-1 ps-6 text-[11px] opacity-75">
             <span>
