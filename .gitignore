@@ -6,6 +6,7 @@ frontend/node_modules
 build/linux/*.desktop
 build/linux/appimage/build
 build/darwin/icons.icns
+build/darwin/Assets.car
 build/windows/icon.ico
 build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 __pycache__/
