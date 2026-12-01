@@ -17,8 +17,11 @@
     studioVenvDirFallback?: string;
     disabled?: boolean;
     autoProbe?: boolean;
-    /** Drop the "Python Environment" title when a surrounding tab already names it. */
-    hideHeading?: boolean;
+    /**
+     * Replaces the "Python Environment" title with a plain description when a
+     * surrounding tab already names the section.
+     */
+    description?: string;
     onSelectionChange?: () => void;
   }
 
@@ -33,7 +36,7 @@
     studioVenvDirFallback = '',
     disabled = false,
     autoProbe = false,
-    hideHeading = false,
+    description = '',
     onSelectionChange,
   }: Props = $props();
 
@@ -208,8 +211,10 @@
 
 <div class="space-y-3">
   <div class="rounded-box bg-base-200 border border-base-300 p-4 space-y-3">
-    <div class="flex items-center gap-2 {hideHeading ? 'justify-end' : 'justify-between'}">
-      {#if !hideHeading}
+    <div class="flex items-start justify-between gap-2">
+      {#if description}
+        <p class="text-xs opacity-75">{description}</p>
+      {:else}
         <span class="text-xs font-semibold uppercase tracking-wider opacity-75">
           Python Environment
         </span>

@@ -153,7 +153,7 @@
 
 {#snippet targetRow(target: SkillTarget)}
   {@const badge = STATUS_BADGES[target.status]}
-  <label class="flex items-center gap-2 cursor-pointer min-w-0">
+  <label class="flex items-center gap-2 cursor-pointer min-w-0 py-1">
     <input
       type="checkbox"
       class="checkbox checkbox-xs shrink-0"
@@ -161,7 +161,7 @@
       checked={selectedIds.includes(target.id)}
       onchange={(e) => toggle(target.id, e.currentTarget.checked)}
     />
-    <span class="text-xs font-medium shrink-0">{target.label}</span>
+    <span class="text-xs font-semibold shrink-0">{target.label}</span>
     <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
       {target.path}
     </span>
@@ -180,7 +180,7 @@
       </div>
     {:else}
       <div class="space-y-1.5">
-        <div class="flex items-center gap-1 text-[11px] opacity-75">
+        <div class="flex items-center gap-1 text-xs font-semibold">
           <span>Agents with a config folder in your home folder</span>
           <InfoTooltip
             label="detected agents"
@@ -189,7 +189,7 @@
         </div>
 
         {#if detectedTargets.length === 0}
-          <div class="text-[11px] opacity-75">
+          <div class="text-xs opacity-75">
             None found. Pick an agent below or use <strong>Copy to folder…</strong>.
           </div>
         {/if}
@@ -200,7 +200,7 @@
 
         {#if otherTargets.length > 0}
           <details class="mt-1" bind:open={showOthers}>
-            <summary class="text-[11px] opacity-75 cursor-pointer select-none">
+            <summary class="text-xs opacity-75 cursor-pointer select-none py-1">
               Agents without a config folder ({otherTargets.length})
             </summary>
             <div class="mt-1.5 space-y-1.5 ps-1">
@@ -231,7 +231,7 @@
         {#if variant === 'settings'}
           <button
             type="button"
-            class="btn btn-xs btn-primary"
+            class="btn btn-sm btn-primary"
             disabled={!canInstall}
             onclick={() => void install()}
           >
@@ -245,7 +245,7 @@
         {/if}
         <button
           type="button"
-          class="btn btn-xs btn-ghost"
+          class="btn btn-sm btn-ghost"
           disabled={installing}
           onclick={() => void handleCustomFolder()}
         >
@@ -263,7 +263,7 @@
         {/if}
       </div>
 
-      <div class="flex items-center gap-1 text-[11px] opacity-75 pt-1">
+      <div class="flex items-center gap-1 text-xs opacity-75 pt-1">
         <span>Several agents share <code>~/.agents/skills/</code>; install there or per agent, not both.</span>
         <InfoTooltip
           label="shared skills folder"

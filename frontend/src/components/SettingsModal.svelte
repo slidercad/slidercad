@@ -41,6 +41,16 @@
     `SliderCAD ${studio.appVersion}${studio.os ? ` (${studio.os})` : ''}`
   );
 
+  // Amber while an update is pending, green once the skill is installed and
+  // current in at least one agent, no dot when it is not installed anywhere.
+  let agentsDot = $derived<'ok' | 'warn' | 'none'>(
+    studio.hasPendingSkillUpdate
+      ? 'warn'
+      : studio.skillsStatus?.targets.some((t) => t.status === 'up_to_date')
+        ? 'ok'
+        : 'none'
+  );
+
   function selectTab(tab: SettingsTab) {
     activeTab = tab;
     userPickedTab = true;
@@ -201,7 +211,10 @@
               envReady ? 'Python environment ready' : 'Python environment needs attention'
             )}
           {:else if tab === 'agents'}
-            {@render tabDot(studio.hasPendingSkillUpdate ? 'warn' : 'none', 'Skill update available')}
+            {@render tabDot(
+              agentsDot,
+              agentsDot === 'warn' ? 'Skill update available' : 'Skill installed'
+            )}
           {/if}
         </button>
       {/each}
@@ -215,12 +228,17 @@
       id="settings-panel-general"
       aria-labelledby="settings-tab-general"
       hidden={activeTab !== 'general'}
-      class="flex-1 min-h-[32rem] space-y-4"
+      class="flex-1 min-h-[32rem] space-y-5"
     >
-      <div class="form-control">
-        <label class="label py-1" for="settings-export-quality">
-          <span class="label-text text-xs font-semibold">Default STL / 3MF Quality</span>
+      <p class="text-xs opacity-75">Defaults for exports and the external programs SliderCAD launches.</p>
+
+      <div class="form-control gap-1">
+        <label class="text-xs font-semibold" for="settings-export-quality">
+          Default STL / 3MF Quality
         </label>
+        <p class="text-[11px] opacity-70">
+          Mesh detail used when exporting STL or 3MF files. You can still change it for each export.
+        </p>
         <select
           id="settings-export-quality"
           bind:value={exportQuality}
@@ -236,31 +254,36 @@
       </div>
 
       {#if studio.hasDesktop}
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="form-control">
-            <label class="label py-1" for="settings-editor-command">
-              <span class="label-text text-xs font-semibold">Editor Command (optional)</span>
-            </label>
-            <input
-              id="settings-editor-command"
-              type="text"
-              bind:value={editorCommand}
-              class="input input-bordered input-sm w-full font-mono text-xs"
-              placeholder="Auto-detect (e.g. code, zed)"
-            />
-          </div>
-          <div class="form-control">
-            <label class="label py-1" for="settings-slicer-command">
-              <span class="label-text text-xs font-semibold">Slicer Command (optional)</span>
-            </label>
-            <input
-              id="settings-slicer-command"
-              type="text"
-              bind:value={slicerCommand}
-              class="input input-bordered input-sm w-full font-mono text-xs"
-              placeholder="Auto-detect (e.g. orca-slicer)"
-            />
-          </div>
+        <div class="form-control gap-1">
+          <label class="text-xs font-semibold" for="settings-editor-command">
+            Editor Command (optional)
+          </label>
+          <p class="text-[11px] opacity-70">
+            Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.
+          </p>
+          <input
+            id="settings-editor-command"
+            type="text"
+            bind:value={editorCommand}
+            class="input input-bordered input-sm w-full font-mono text-xs"
+            placeholder="Auto-detect (e.g. code, zed)"
+          />
+        </div>
+
+        <div class="form-control gap-1">
+          <label class="text-xs font-semibold" for="settings-slicer-command">
+            Slicer Command (optional)
+          </label>
+          <p class="text-[11px] opacity-70">
+            Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.
+          </p>
+          <input
+            id="settings-slicer-command"
+            type="text"
+            bind:value={slicerCommand}
+            class="input input-bordered input-sm w-full font-mono text-xs"
+            placeholder="Auto-detect (e.g. orca-slicer)"
+          />
         </div>
       {/if}
     </div>
@@ -279,7 +302,7 @@
         bind:installing={installingPython}
         {libraryRoots}
         disabled={saving}
-        hideHeading
+        description="The Python interpreter and build123d engine SliderCAD uses to run your models."
       />
     </div>
 
@@ -290,7 +313,7 @@
       hidden={activeTab !== 'agents'}
       class="flex-1 min-h-[32rem] space-y-3"
     >
-      <p class="text-[11px] opacity-75">
+      <p class="text-xs opacity-75">
         Teaches a local coding agent to write SliderCAD models in your own library folders.
       </p>
       <AgentSkillPanel bind:this={skillPanel} variant="settings" bind:installing={installingSkills} />
