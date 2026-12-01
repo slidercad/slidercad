@@ -8,14 +8,10 @@ from conftest import REPO_ROOT, WORKER_DIR, http_request, running_worker_server
 import worker
 
 
-def test_params_py_three_way_parity() -> None:
+def test_params_py_demo_parity() -> None:
     worker_params = (WORKER_DIR / "params.py").read_bytes()
     demo_params = (REPO_ROOT / "examples" / "demo_project" / "utils" / "params.py").read_bytes()
     assert worker_params == demo_params, "worker/params.py and examples/demo_project/utils/params.py differ"
-
-    ref_params_path = Path("/home/luke/repos/code-cad/utils/params.py")
-    if ref_params_path.exists():
-        assert worker_params == ref_params_path.read_bytes(), "worker/params.py differs from /home/luke/repos/code-cad/utils/params.py"
 
 
 def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
