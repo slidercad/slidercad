@@ -2098,6 +2098,7 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		t.Fatalf("expected spool_cap model_id, got %+v", demoResp)
 	}
 	for _, rel := range []string{
+		"AGENTS.md",
 		"components/chamfer_base.py",
 		"models/spool_cap/spool_cap.py",
 		"models/spool_cap/presets.json",
