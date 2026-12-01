@@ -16,15 +16,6 @@
   let top = $state(0);
   let positioned = $state(false);
 
-  function portal(node: HTMLElement) {
-    document.body.appendChild(node);
-    return {
-      destroy() {
-        node.remove();
-      },
-    };
-  }
-
   function show() {
     open = true;
     positioned = false;
@@ -57,6 +48,10 @@
 
   $effect(() => {
     if (!open || !tooltipEl) return;
+    // A popover renders in the top layer, so the tooltip stays visible above a
+    // modal <dialog> (a plain z-indexed element would sit beneath it). It must
+    // be shown before it can be measured.
+    if (!tooltipEl.matches(':popover-open')) tooltipEl.showPopover();
     updatePosition();
 
     const onDismiss = () => hide();
@@ -119,11 +114,11 @@
 
 {#if open}
   <div
-    use:portal
     bind:this={tooltipEl}
     id={tooltipId}
+    popover="manual"
     role="tooltip"
-    class="fixed z-[60] pointer-events-none max-w-[260px] rounded-md bg-neutral text-neutral-content border border-base-content/15 shadow-lg px-2.5 py-1.5 text-[11px] font-normal leading-snug whitespace-normal break-words"
+    class="fixed inset-auto m-0 overflow-visible z-[60] pointer-events-none max-w-[260px] rounded-md bg-neutral text-neutral-content border border-base-content/15 shadow-lg px-2.5 py-1.5 text-[11px] font-normal leading-snug whitespace-normal break-words"
     style="left: {left}px; top: {top}px; visibility: {positioned ? 'visible' : 'hidden'};"
   >
     {text}
