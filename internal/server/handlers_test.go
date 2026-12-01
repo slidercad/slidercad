@@ -3114,39 +3114,57 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 	}
 }
 
-func TestLibraryInitContextRejectsSymlinks(t *testing.T) {
-	srv := newTestServer(t, nil)
-	base := t.TempDir()
-	good := filepath.Join(base, "good")
-	outside := filepath.Join(base, "outside")
-	linkedUtils := filepath.Join(base, "linked-utils")
-	linkedAgents := filepath.Join(base, "linked-agents")
-	linkedRoot := filepath.Join(base, "linked-root")
-	for _, dir := range []string{good, outside, linkedUtils, linkedAgents} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", dir, err)
+// linkKinds creates each kind of directory link that writes must not follow.
+var linkKinds = map[string]func(t *testing.T, targetDir, link string){
+	"symlink": func(t *testing.T, targetDir, link string) {
+		t.Helper()
+		if err := os.Symlink(targetDir, link); err != nil {
+			t.Skipf("symlinks unsupported on this platform: %v", err)
 		}
-	}
-	if err := os.Symlink(outside, filepath.Join(linkedUtils, "utils")); err != nil {
-		t.Skipf("symlinks unsupported on this platform: %v", err)
-	}
-	if err := os.Symlink(filepath.Join(outside, "AGENTS.md"), filepath.Join(linkedAgents, "AGENTS.md")); err != nil {
-		t.Fatalf("symlink AGENTS.md: %v", err)
-	}
-	if err := os.Symlink(outside, linkedRoot); err != nil {
-		t.Fatalf("symlink library root: %v", err)
-	}
-	addTestLibraries(t, srv, map[string]string{"good": good, "utils": linkedUtils, "agents": linkedAgents, "root": linkedRoot})
+	},
+	"junction": func(t *testing.T, targetDir, link string) {
+		t.Helper()
+		if runtime.GOOS != "windows" {
+			t.Skip("junctions are Windows-only")
+		}
+		// Creating a junction needs no elevation.
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, targetDir).CombinedOutput(); err != nil {
+			t.Skipf("junctions unavailable: %v: %s", err, out)
+		}
+	},
+}
 
-	for _, id := range []string{"utils", "agents", "root"} {
-		code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good", id}})
-		if code != http.StatusConflict || resp.Code != "symlink_not_allowed" {
-			t.Fatalf("%s: got %d %q, want 409 symlink_not_allowed", id, code, resp.Code)
-		}
-	}
-	wantNotExist(t, filepath.Join(good, "AGENTS.md"))
-	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
-		t.Fatalf("expected outside directory to remain untouched, entries=%v err=%v", entries, err)
+func TestLibraryInitContextRejectsLinks(t *testing.T) {
+	for kind, makeLink := range linkKinds {
+		t.Run(kind, func(t *testing.T) {
+			srv := newTestServer(t, nil)
+			base := t.TempDir()
+			good := filepath.Join(base, "good")
+			outside := filepath.Join(base, "outside")
+			linkedUtils := filepath.Join(base, "linked-utils")
+			linkedAgents := filepath.Join(base, "linked-agents")
+			linkedRoot := filepath.Join(base, "linked-root")
+			for _, dir := range []string{good, outside, linkedUtils, linkedAgents} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatalf("mkdir %s: %v", dir, err)
+				}
+			}
+			makeLink(t, outside, filepath.Join(linkedUtils, "utils"))
+			makeLink(t, outside, filepath.Join(linkedAgents, "AGENTS.md"))
+			makeLink(t, outside, linkedRoot)
+			addTestLibraries(t, srv, map[string]string{"good": good, "utils": linkedUtils, "agents": linkedAgents, "root": linkedRoot})
+
+			for _, id := range []string{"utils", "agents", "root"} {
+				code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good", id}})
+				if code != http.StatusConflict || resp.Code != "symlink_not_allowed" {
+					t.Fatalf("%s: got %d %q, want 409 symlink_not_allowed", id, code, resp.Code)
+				}
+			}
+			wantNotExist(t, filepath.Join(good, "AGENTS.md"))
+			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+				t.Fatalf("expected outside directory to remain untouched, entries=%v err=%v", entries, err)
+			}
+		})
 	}
 }
 
@@ -3225,16 +3243,18 @@ func TestDownloadStarterWritesWorkspaceAgentsMD(t *testing.T) {
 	wantFileContent(t, filepath.Join(testHomeDir(t), "slidercad", "AGENTS.md"), []byte(workspaceAgentsMD))
 }
 
-func TestEnsureWorkspaceAgentsMDSkipsSymlinkedFolder(t *testing.T) {
-	base := t.TempDir()
-	outside := filepath.Join(base, "outside")
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatalf("mkdir outside: %v", err)
+func TestEnsureWorkspaceAgentsMDSkipsLinkedFolder(t *testing.T) {
+	for kind, makeLink := range linkKinds {
+		t.Run(kind, func(t *testing.T) {
+			base := t.TempDir()
+			outside := filepath.Join(base, "outside")
+			if err := os.MkdirAll(outside, 0o755); err != nil {
+				t.Fatalf("mkdir outside: %v", err)
+			}
+			linked := filepath.Join(base, "linked")
+			makeLink(t, outside, linked)
+			ensureWorkspaceAgentsMD(linked)
+			wantNotExist(t, filepath.Join(outside, "AGENTS.md"))
+		})
 	}
-	linked := filepath.Join(base, "linked")
-	if err := os.Symlink(outside, linked); err != nil {
-		t.Skipf("symlinks unsupported on this platform: %v", err)
-	}
-	ensureWorkspaceAgentsMD(linked)
-	wantNotExist(t, filepath.Join(outside, "AGENTS.md"))
 }

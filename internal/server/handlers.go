@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/worker"
@@ -618,7 +619,7 @@ func rejectSymlinkTarget(target string) error {
 	for {
 		info, err := os.Lstat(cur)
 		if err == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
+			if fsutil.IsLink(cur, info) {
 				return fmt.Errorf("%w: %s", errSymlinkNotAllowed, cur)
 			}
 			return nil
@@ -658,7 +659,7 @@ func ensureNoSymlinkTree(root, outPath string) error {
 			}
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if fsutil.IsLink(cur, info) {
 			return fmt.Errorf("%w: %s", errSymlinkNotAllowed, cur)
 		}
 	}
