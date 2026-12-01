@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 import sys
 import threading
-from http.server import ThreadingHTTPServer
 from typing import Any, Iterator
 
 WORKER_DIR = Path(__file__).resolve().parents[1]
@@ -23,7 +22,7 @@ def running_worker_server(
     auth_token: str = "test-worker-token",
 ) -> Iterator[tuple[worker.WorkerState, str, int]]:
     state = worker.WorkerState(libraries)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), worker.make_handler(state, auth_token=auth_token))
+    server = worker.LoopbackThreadingHTTPServer(("127.0.0.1", 0), worker.make_handler(state, auth_token=auth_token))
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

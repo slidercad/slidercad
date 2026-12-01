@@ -42,7 +42,7 @@ func findTestPython(t *testing.T) string {
 // testStubWorkerScript is a pure-stdlib Python worker implementing READY, bearer auth,
 // long pipe output, an infinite-loop render model, and echo export routes for Go supervision tests.
 const testStubWorkerScript = `
-import json, os, sys, time
+import json, os, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
@@ -141,8 +141,15 @@ class Handler(BaseHTTPRequestHandler):
 
         self._send_json({"ok": False, "error": "not found"}, 404)
 
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
 def main():
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv = _Server(("127.0.0.1", 0), Handler)
     port = srv.server_address[1]
     print(f"READY {port}", flush=True)
     srv.serve_forever()
@@ -451,7 +458,7 @@ func TestWorkerConcurrentConfigureOrRestartAndCancelAndRestart(t *testing.T) {
 	}
 
 	stub := strings.ReplaceAll(strings.ReplaceAll(`
-import json, os, sys, time
+import json, os, socketserver, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
@@ -503,7 +510,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": True, "models": [], "library_errors": {}})
         self._send({"ok": False}, 404)
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+srv = _Server(("127.0.0.1", 0), Handler)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `, "__HANG_FLAG__", `"`+strings.ReplaceAll(hangFlag, `\`, `\\`)+`"`), "__ENTERED_FLAG__", `"`+strings.ReplaceAll(enteredFlag, `\`, `\\`)+`"`)
