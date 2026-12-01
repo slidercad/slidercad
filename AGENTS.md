@@ -13,7 +13,8 @@
 
 - **Web-Portable Core & Build Tags**:
   - Keep `internal/server` completely free of Wails imports (standard Go `net/http` JSON REST API + SSE).
-  - Desktop-only Wails v3 bindings (`wailsDialogs`, `wailsWindow`, window chrome) live in `desktop_wails.go` (`//go:build !server`).
+  - Desktop-only Wails v3 bindings (`wailsDialogs`, `wailsWindow`, window chrome) live in `desktop_wails.go` (`//go:build !server`), with Windows-specific hooks in `desktop_windows.go` (`//go:build windows && !server`) and a stub in `desktop_windows_other.go`.
+  - Windows frameless titlebar dragging uses WebView2 native `NonClientRegionSupport` (`app-region: drag`) exclusively—keep Wails' JS `--wails-draggable: drag` scoped to non-Windows (`.titlebar-wails-drag`) and preserve the `desktop_windows.go` `WndProcInterceptor` guard dropping synthetic `WM_NCLBUTTONDOWN` (`lParam == 0`) on non-foreground windows so inactive hover never triggers Windows taskbar flashes.
   - Headless HTTP/SSE server wiring lives in `desktop_server.go` (`//go:build server`).
   - `main.go` and `embed.go` remain build-tag agnostic. Both default desktop and `-tags server` builds must always compile and pass `go vet`.
 - **Agent Skills** (`.agents/skills/`): `slidercad-modeling` is shipped to end users and is the only copy of the model-authoring guidance. Keep it self-contained (no paths outside its folder, no assumed library layout) and in step with `docs/MODEL_CONTRACT.md`. Any skill for developing SliderCAD itself is not shipped.
