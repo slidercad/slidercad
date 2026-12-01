@@ -197,13 +197,18 @@ input.no-spinner {
   align-self: center;
 }
 
-/* Frameless window draggable titlebar regions (Wails v3 + WebView2 native non-client regions) */
+/* Frameless window draggable titlebar regions:
+ * Windows uses WebView2 native NonClientRegionSupport (app-region: drag) exclusively;
+ * Linux/macOS also use Wails' JS --wails-draggable handler (.titlebar-wails-drag). */
 .titlebar-drag {
-  --wails-draggable: drag;
   app-region: drag;
   -webkit-app-region: drag;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.titlebar-wails-drag {
+  --wails-draggable: drag;
 }
 
 .titlebar-no-drag,

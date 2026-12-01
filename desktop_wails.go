@@ -121,7 +121,7 @@ func newDesktopDialogs() server.DesktopDialogs {
 
 func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *application.App {
 	ensureDesktopIcon(appIcon)
-	app := application.New(application.Options{
+	opts := application.Options{
 		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
 		Icon:        appIcon,
@@ -135,7 +135,9 @@ func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *applicat
 		Linux: application.LinuxOptions{
 			ProgramName: "slidercad",
 		},
-	})
+	}
+	configureWindowsOptions(&opts)
+	app := application.New(opts)
 	if wd, ok := dialogs.(*wailsDialogs); ok {
 		wd.app = app
 	}
