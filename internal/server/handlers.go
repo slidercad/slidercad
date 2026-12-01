@@ -38,6 +38,7 @@ type configResponse struct {
 	NeedsOnboarding   bool                   `json:"needs_onboarding"`
 	HasDesktop        bool                   `json:"has_desktop"`
 	OS                string                 `json:"os"`
+	Version           string                 `json:"version"`
 	ConfigError       string                 `json:"config_error,omitempty"`
 	CorruptBackupPath string                 `json:"corrupt_backup_path,omitempty"`
 	WorkerRunning     bool                   `json:"worker_running"`
@@ -70,6 +71,7 @@ func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthRes
 		NeedsOnboarding:   cfg.NeedsOnboarding(),
 		HasDesktop:        s.dialogs != nil,
 		OS:                runtime.GOOS,
+		Version:           s.Version(),
 		ConfigError:       cfgErrStr,
 		CorruptBackupPath: s.cfgStore.CorruptBackupPath(),
 		WorkerRunning:     running,
@@ -360,6 +362,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	starting := s.worker.Starting()
 	if starting || !running {
 		writeJSON(w, http.StatusOK, map[string]any{
+			"version":         s.Version(),
 			"worker_running":  running,
 			"worker_starting": starting,
 			"worker_error":    lastErr,
@@ -375,6 +378,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		healthErrStr = healthErr.Error()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"version":         s.Version(),
 		"worker_running":  running,
 		"worker_starting": false,
 		"worker_error":    lastErr,

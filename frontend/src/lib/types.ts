@@ -37,6 +37,7 @@ export interface ConfigResponse {
   needs_onboarding?: boolean;
   has_desktop: boolean;
   os?: string;
+  version?: string;
   worker_running: boolean;
   worker_starting?: boolean;
   worker_error: string;

@@ -2880,3 +2880,42 @@ func TestDefaultDemoTargetDirAndDemoScaffoldAppendsExistingLibraries(t *testing.
 		t.Fatalf("expected no duplicate library entry (3 total), got %+v", reuseResp.Config.Config.Libraries)
 	}
 }
+
+func TestVersionReportingInConfigAndHealth(t *testing.T) {
+	srv := newTestServer(t, nil)
+
+	checkVersions := func(want string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/config", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/config status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var cfg configResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &cfg); err != nil {
+			t.Fatalf("decode /api/config: %v", err)
+		}
+		if cfg.Version != want {
+			t.Fatalf("/api/config version = %q, want %q", cfg.Version, want)
+		}
+
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/health", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/health status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var health struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
+			t.Fatalf("decode /api/health: %v", err)
+		}
+		if health.Version != want {
+			t.Fatalf("/api/health version = %q, want %q", health.Version, want)
+		}
+	}
+
+	checkVersions("dev")
+	srv.SetVersion("v0.1.0-alpha")
+	checkVersions("v0.1.0-alpha")
+}

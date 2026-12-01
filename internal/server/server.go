@@ -81,7 +81,24 @@ type Server struct {
 	setupMu     sync.Mutex
 	setupCancel context.CancelFunc
 
+	version string
+
 	shuttingDown atomic.Bool
+}
+
+// SetVersion sets the build version reported by /api/config and /api/health.
+func (s *Server) SetVersion(v string) {
+	if trimmed := strings.TrimSpace(v); trimmed != "" {
+		s.version = trimmed
+	}
+}
+
+// Version returns the configured build version (or "dev" when unset).
+func (s *Server) Version() string {
+	if s.version == "" {
+		return "dev"
+	}
+	return s.version
 }
 
 // SetWindow attaches native desktop window controls (optional; nil in standalone web mode).
@@ -125,6 +142,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		desktopRunner:       defaultDesktopRunner,
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
+		version:             "dev",
 	}
 
 	if workerMgr != nil {

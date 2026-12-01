@@ -9,6 +9,8 @@ import (
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
+var appVersion = "dev"
+
 func main() {
 	cfgStore, err := config.NewStore()
 	if err != nil {
@@ -19,6 +21,7 @@ func main() {
 	dialogs := newDesktopDialogs()
 
 	srv := server.New(cfgStore, workerMgr, dialogs)
+	srv.SetVersion(appVersion)
 	subDemo, err := fs.Sub(demoProjectFS, "examples/demo_project")
 	if err != nil {
 		log.Fatalf("Failed to mount embedded demo project: %v", err)
