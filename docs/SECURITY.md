@@ -27,13 +27,11 @@ single workstation:
   - Desktop helper endpoints (`/api/desktop/open-editor`, `reveal-file`,
     `open-slicer`) validate symlink-resolved paths against configured library
     roots and export directories and execute commands directly without a shell.
-  - **Known gap (Windows):** `filepath.EvalSymlinks` leaves a directory junction
-    unresolved, so `reveal-file` (the only helper that accepts a directory) will
-    reveal a junction placed inside a configured root even when its target lies
-    outside one. Paths *through* a junction are rejected and `open-editor` /
-    `open-slicer` require a file, so the effect is limited to which folder the
-    OS file manager opens; SliderCAD neither reads nor writes through the link.
-    Planting the junction already requires write access to a configured root.
+    `filepath.EvalSymlinks` resolves POSIX symlinks but leaves a Windows
+    junction in place, so the resolved target is additionally rejected when it
+    is still a directory link; a path *through* a junction already fails to
+    resolve. A junction planted inside a configured root therefore cannot
+    redirect these actions outside it.
   - Scaffolding writes (demo project, new model, `/api/libraries/init-context`,
     workspace `AGENTS.md`) and skill `.zip` saves refuse to write through a
     directory link, rejecting POSIX symlinks and Windows junctions alike, so a
