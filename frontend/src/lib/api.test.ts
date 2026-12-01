@@ -6,7 +6,6 @@ import {
   initLibraryContext,
   installSkillCustom,
   installSkills,
-  saveSkillZip,
   skillDownloadUrl,
   cancelRender,
   cancelSetupTask,
@@ -273,14 +272,7 @@ describe('agent skill & library context api', () => {
     expect((caught as ApiRequestError).code).toBe('symlink_not_allowed');
   });
 
-  it('POSTs save-zip and dismiss-update', async () => {
-    const saveMock = jsonMock({ ok: true, cancelled: false, path: 'C:/tmp/skill.zip' });
-    const saved = await saveSkillZip();
-    expect(saved.path).toBe('C:/tmp/skill.zip');
-    expect((saveMock.mock.calls[0] as unknown as [string, RequestInit])[0]).toBe(
-      '/api/skills/save-zip'
-    );
-
+  it('POSTs dismiss-update', async () => {
     const dismissMock = jsonMock({ ok: true, status: { has_updates: false } });
     await dismissSkillUpdate();
     expect((dismissMock.mock.calls[0] as unknown as [string, RequestInit])[0]).toBe(

@@ -501,12 +501,6 @@ export interface SkillInstallCustomResponse {
   status?: SkillsStatusResponse;
 }
 
-export interface SkillSaveZipResponse {
-  ok: boolean;
-  cancelled: boolean;
-  path?: string;
-}
-
 export interface SkillDismissUpdateResponse {
   ok: boolean;
   status: SkillsStatusResponse;
