@@ -9,11 +9,11 @@ platform: "linux"
 version: "0.1.0"
 section: "default"
 priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
+maintainer: "Luke Covalt <ltcovalt@gmail.com>"
 description: "Model-agnostic parametric CAD for build123d"
 vendor: "SliderCAD"
 homepage: "https://slidercad.com"
-license: "Apache-2.0"
+license: "See LICENSE"
 release: "1"
 
 contents:
