@@ -83,7 +83,31 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ## AI Agent Skill
 
-[`.agents/skills/slidercad-modeling`](.agents/skills/slidercad-modeling/) teaches an AI coding agent to write SliderCAD models. To use it with your own model folders, copy that whole `slidercad-modeling` folder into your agent's skills folder, for example `~/.claude/skills/` (Claude Code) or `~/.gemini/config/skills/` (Antigravity).
+[`.agents/skills/slidercad-modeling`](.agents/skills/slidercad-modeling/) teaches an AI coding agent to write SliderCAD models: the model contract, component composition, `presets.json`, and a `build123d` API reference.
+
+**Let SliderCAD install it.** The skill ships inside the app, so you do not need this repository. The setup wizard's **AI Agent** step detects the coding agents you have and installs it for them; you can re-run it any time from **Settings → AI Coding Agent Skill**, which also tells you when a SliderCAD update ships a newer skill. The same panel can copy the skill into a folder you pick, or save it as a `.zip`.
+
+Running the headless server build (`-tags server`)? Installing into your home folder is disabled there — use **Download `.zip`** and copy the folder in yourself.
+
+### Manual Install Locations
+
+Copy the whole `slidercad-modeling` folder into your agent's global skills folder:
+
+| Agent | Folder |
+| :--- | :--- |
+| Claude Code | `~/.claude/skills/slidercad-modeling/` |
+| Antigravity | `~/.gemini/config/skills/slidercad-modeling/` |
+| Codex | `~/.codex/skills/slidercad-modeling/` |
+| Cursor | `~/.cursor/skills/slidercad-modeling/` |
+| GitHub Copilot | `~/.copilot/skills/slidercad-modeling/` |
+| Windsurf | `~/.codeium/windsurf/skills/slidercad-modeling/` |
+| Shared | `~/.agents/skills/slidercad-modeling/` |
+
+Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read `~/.agents/skills/`, so installing both there and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders. On Windows, `~` is `%USERPROFILE%`.
+
+### Recommended AI Workspace
+
+SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `models/` and `demo/` as worked examples while it writes in your own library. Each subfolder is an independent library, so an agent should never import `components/` or `utils/` across them — the `AGENTS.md` SliderCAD writes there says so.
 
 ---
 

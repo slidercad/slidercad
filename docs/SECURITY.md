@@ -36,6 +36,16 @@ single workstation:
     workspace `AGENTS.md`) and skill `.zip` saves refuse to write through a
     directory link, rejecting POSIX symlinks and Windows junctions alike, so a
     link planted in a library root cannot redirect those writes outside it.
+  - Agent skill installs (`/api/skills/*`) are desktop-only; in `-tags server`
+    mode they are refused and only the read-only `.zip` download is served, so a
+    web client can never write into the host's home folder. The destination is
+    either one entry of a fixed global target allowlist under the user's home
+    directory or a folder chosen in a native dialog — never a path supplied by
+    the client. Installs copy files only, never create links, and never invoke a
+    shell or an agent CLI. An existing copy that was edited is not replaced
+    unless the request opts in to a backup, which is written to SliderCAD's own
+    config directory rather than beside the installed skill, where an agent
+    would load it as a second skill.
   - Starter archive downloads (`internal/setup`) enforce HTTPS (outside local
     loopback tests), host allowlisting across redirects, optional SHA-256
     verification, decompression entry/size limits, and link checks that
