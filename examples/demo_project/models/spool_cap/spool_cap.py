@@ -17,6 +17,9 @@ except ImportError:
 
 from components.chamfer_base import BaseFlangeParams, create_base_flange
 
+EXPORT_STL: bool = False
+EXPORT_STEP: bool = False
+
 
 @dataclass
 class CoreParams:
