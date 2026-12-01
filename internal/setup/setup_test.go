@@ -598,6 +598,14 @@ func TestFindVersionedPythons(t *testing.T) {
 }
 
 func TestFindUVStandardLocations(t *testing.T) {
+	t.Run("windows", testFindUVWindowsLocations)
+
+	// Non-Windows lookup requires the executable bit, which Windows file
+	// modes cannot represent.
+	if runtime.GOOS == "windows" {
+		return
+	}
+
 	home := t.TempDir()
 	localUV := filepath.Join(home, ".local", "bin", "uv")
 	if err := os.MkdirAll(filepath.Dir(localUV), 0o755); err != nil {
@@ -628,7 +636,9 @@ func TestFindUVStandardLocations(t *testing.T) {
 	if !okStudio || gotStudio != studioUV {
 		t.Fatalf("findUVForOS studio = (%q, %v), want (%q, true)", gotStudio, okStudio, studioUV)
 	}
+}
 
+func testFindUVWindowsLocations(t *testing.T) {
 	winHome := t.TempDir()
 	localAppData := filepath.Join(winHome, "AppData", "Local")
 	winUV := filepath.Join(localAppData, "uv", "uv.exe")
