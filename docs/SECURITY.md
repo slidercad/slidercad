@@ -27,9 +27,14 @@ single workstation:
   - Desktop helper endpoints (`/api/desktop/open-editor`, `reveal-file`,
     `open-slicer`) validate symlink-resolved paths against configured library
     roots and export directories and execute commands directly without a shell.
+  - Scaffolding writes (demo project, new model, `/api/libraries/init-context`,
+    workspace `AGENTS.md`) and skill `.zip` saves refuse to write through a
+    directory link, rejecting POSIX symlinks and Windows junctions alike, so a
+    link planted in a library root cannot redirect those writes outside it.
   - Starter archive downloads (`internal/setup`) enforce HTTPS (outside local
     loopback tests), host allowlisting across redirects, optional SHA-256
-    verification, decompression entry/size limits, and symlink checks.
+    verification, decompression entry/size limits, and link checks that
+    cover symlinks as well as Windows junctions.
 - **Server / Docker Mode Caveats (`-tags server`):**
   - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
     does **not** implement multi-user authentication or authorization and executes
