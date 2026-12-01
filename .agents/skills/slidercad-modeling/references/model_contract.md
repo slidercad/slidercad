@@ -13,6 +13,7 @@ A library is any folder added to SliderCAD.
 ## Required shape
 
 - A `<Model>Params` `@dataclass` is the single source of truth for parameters.
+- No command-line argument parsing: no `argparse`, no `click`, no `sys.argv`. Parameters live solely in the `<Model>Params` dataclass.
 - `create_<model>(params: <Model>Params) -> Part | Compound | Solid` returns geometry with no side effects.
 - Importing the file does nothing else: no top-level geometry, file writes or viewer imports. Standalone code goes under `if __name__ == "__main__":`.
 - Optional `export_filename(params) -> str` returns a lowercase `snake_case` name without extension.
@@ -214,3 +215,7 @@ Optional keys:
 `status` is `unverified`, `unusable`, `usable` or `verified`. It records a physical print result, so do not claim one the user has not reported.
 
 Store only values that differ from the defaults. Do not put preset dictionaries in Python. Never commit generated `.stl`, `.step`, `.stp` or `.3mf` files.
+
+Keep the initial set small: 2–4 presets that demonstrate the model's core capabilities, not a large speculative catalog. Ask the user before adding more.
+
+For fit-critical parts (enclosures, caddies, caps, clips, brackets), include a fast **test-fit** preset where feasible, such as a thin ring, collar or cross-section slice that checks the fit against the real object before the full part is printed.

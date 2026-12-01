@@ -31,6 +31,10 @@ If SliderCAD is not installed, use the project's own Python. Do not install pack
 - Apply fillets and chamfers last.
 - Default to `0.2` mm clearance between mating FDM parts.
 
+## Reference examples
+
+If sibling libraries exist in the workspace (for example under `<Documents>/slidercad/`), or SliderCAD's `config.json` is accessible and lists others, you may read them for geometry and style patterns only. Never cross-import `components/` or `utils/` from another library, and never modify downloaded starter libraries unless asked.
+
 ## Check your work
 
 Confirm all of these before handing back a model:
