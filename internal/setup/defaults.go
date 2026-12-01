@@ -215,18 +215,19 @@ func Defaults() DefaultsResult {
 	}
 	searchCandidates = append(searchCandidates,
 		filepath.Join(home, "Documents", "models"),
-		filepath.Join(home, "repos", "slidercad-models"),
 		filepath.Join(home, "Repos", "slidercad-models"),
+		filepath.Join(home, "repos", "slidercad-models"),
 		filepath.Join(home, "Documents", "code-cad"),
 		filepath.Join(home, "code-cad"),
-		filepath.Join(home, "repos", "code-cad"),
 		filepath.Join(home, "Repos", "code-cad"),
+		filepath.Join(home, "repos", "code-cad"),
 		filepath.Join(home, "Projects", "code-cad"),
 		filepath.Join(home, "projects", "code-cad"),
 		filepath.Join(home, "src", "code-cad"),
 	)
 
 	seen := map[string]struct{}{}
+	var seenInfos []os.FileInfo
 	for _, cand := range searchCandidates {
 		info := InspectProjectDir(cand)
 		if !info.Exists || !info.IsDir || !info.HasModels {
@@ -242,6 +243,20 @@ func Defaults() DefaultsResult {
 		}
 		if _, dup := seen[key]; dup {
 			continue
+		}
+		st, statErr := os.Stat(displayPath)
+		if statErr == nil {
+			dup := false
+			for _, prev := range seenInfos {
+				if os.SameFile(st, prev) {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+			seenInfos = append(seenInfos, st)
 		}
 		seen[key] = struct{}{}
 		res.DetectedProjects = append(res.DetectedProjects, DetectedProject{
