@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import * as api from '../lib/api';
+  import { pathsEqual } from '../lib/paths';
   import { studio } from '../lib/studioState.svelte';
   import type { Library } from '../lib/types';
   import Alert from './Alert.svelte';
@@ -25,6 +26,16 @@
   let formError = $state('');
 
   let busy = $derived(saving);
+  let addLibraryContext = $state(true);
+
+  // Libraries whose folders are missing AGENTS.md or utils/params.py. Undefined
+  // means not yet inspected, so those are left alone.
+  let librariesNeedingContext = $derived(
+    libraries.filter((l) => l.hasAgentsMD === false || l.hasParamsPy === false)
+  );
+
+  // Guards against a slow inspect pass landing after the modal reopened.
+  let inspectToken = 0;
 
   function initializeLibraries() {
     libraries = (studio.config.libraries ?? []).map((lib) => ({
@@ -37,6 +48,32 @@
     exportDir = studio.config.export_dir ?? '';
     resolvedExportDir = studio.resolvedExportDir;
     formError = '';
+    addLibraryContext = true;
+    void inspectConfiguredLibraries();
+  }
+
+  /**
+   * Fills in hasAgentsMD / hasParamsPy for libraries that came from config,
+   * which are built synchronously and so carry no inspection data.
+   */
+  async function inspectConfiguredLibraries() {
+    inspectToken += 1;
+    const token = inspectToken;
+    const paths = libraries.map((l) => l.path);
+    const inspected = await Promise.all(
+      paths.map((path) => api.inspectSetupDir(path).catch(() => null))
+    );
+    if (token !== inspectToken) return;
+    libraries = libraries.map((lib) => {
+      const idx = paths.indexOf(lib.path);
+      const info = idx >= 0 ? inspected[idx] : null;
+      if (!info?.ok) return lib;
+      return {
+        ...lib,
+        hasAgentsMD: info.info.has_agents_md,
+        hasParamsPy: info.info.has_params_py,
+      };
+    });
   }
 
   let wasOpen = false;
@@ -95,6 +132,23 @@
       );
       exportDir = resp.config.export_dir ?? '';
       resolvedExportDir = resp.resolved_export_dir;
+      if (addLibraryContext && librariesNeedingContext.length > 0) {
+        // Newly added drafts have no ID yet, so resolve IDs from the saved
+        // config by path instead of trusting the drafts.
+        const ids = (resp.config.libraries ?? [])
+          .filter((lib) =>
+            librariesNeedingContext.some((draft) => pathsEqual(lib.path, draft.path, studio.os))
+          )
+          .map((lib) => lib.id)
+          .filter(Boolean);
+        if (ids.length > 0) {
+          try {
+            await api.initLibraryContext(ids);
+          } catch {
+            // Scaffolding is a convenience; never block saving libraries.
+          }
+        }
+      }
       await studio.applySavedConfig(resp);
       studio.librariesOpen = false;
     } catch (err) {
@@ -231,6 +285,24 @@
           {/if}
         </div>
       </div>
+
+      {#if librariesNeedingContext.length > 0}
+        <label class="flex items-start gap-2 cursor-pointer pt-2 border-t border-base-300/70">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-xs mt-0.5 shrink-0"
+            disabled={busy}
+            bind:checked={addLibraryContext}
+          />
+          <span class="text-[11px]">
+            Add <code>AGENTS.md</code> &amp; <code>utils/params.py</code> to
+            {librariesNeedingContext.length === 1
+              ? '1 library that is missing them'
+              : `${librariesNeedingContext.length} libraries that are missing them`}, so a coding
+            agent can author models there. Existing files are never overwritten.
+          </span>
+        </label>
+      {/if}
 
       {#if formError}
         <Alert variant="error">{formError}</Alert>

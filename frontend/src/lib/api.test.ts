@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiRequestError,
+  dismissSkillUpdate,
+  getSkillsStatus,
+  initLibraryContext,
+  installSkillCustom,
+  installSkills,
+  saveSkillZip,
+  skillDownloadUrl,
   cancelRender,
   cancelSetupTask,
   exportModel,
@@ -206,5 +213,94 @@ describe('api client', () => {
 
     unsub();
     expect(instances[1].closed).toBe(true);
+  });
+});
+
+describe('agent skill & library context api', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    globalThis.fetch = originalFetch;
+  });
+
+  function jsonMock(payload: unknown, status = 200) {
+    const mock = vi.fn(async () => new Response(JSON.stringify(payload), { status }));
+    globalThis.fetch = mock as unknown as typeof fetch;
+    return mock;
+  }
+
+  it('GETs skills status without a body', async () => {
+    const mock = jsonMock({ has_desktop: true, targets: [], has_updates: false });
+    const res = await getSkillsStatus();
+    expect(res.has_desktop).toBe(true);
+    const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/skills/status');
+    expect((init?.method ?? 'GET').toUpperCase()).toBe('GET');
+  });
+
+  it('sends target_ids and backup_modified when installing', async () => {
+    const mock = jsonMock({ ok: true, results: [], status: {} });
+    await installSkills(['claude', 'cursor'], true);
+    const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/skills/install');
+    expect(JSON.parse(init.body as string)).toEqual({
+      target_ids: ['claude', 'cursor'],
+      backup_modified: true,
+    });
+  });
+
+  it('defaults backup_modified to false and never sends a path for custom installs', async () => {
+    const mock = jsonMock({ ok: true, cancelled: true });
+    await installSkillCustom();
+    const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/skills/install-custom');
+    const body = JSON.parse(init.body as string);
+    expect(body).toEqual({ backup_modified: false });
+    expect(Object.keys(body)).not.toContain('path');
+  });
+
+  it('propagates an all-or-nothing install failure as ApiRequestError', async () => {
+    jsonMock({ ok: false, error: 'refusing to write through symlink', code: 'symlink_not_allowed' }, 409);
+    let caught: unknown;
+    try {
+      await installSkills(['claude']);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ApiRequestError);
+    expect((caught as ApiRequestError).status).toBe(409);
+    expect((caught as ApiRequestError).code).toBe('symlink_not_allowed');
+  });
+
+  it('POSTs save-zip and dismiss-update', async () => {
+    const saveMock = jsonMock({ ok: true, cancelled: false, path: 'C:/tmp/skill.zip' });
+    const saved = await saveSkillZip();
+    expect(saved.path).toBe('C:/tmp/skill.zip');
+    expect((saveMock.mock.calls[0] as unknown as [string, RequestInit])[0]).toBe(
+      '/api/skills/save-zip'
+    );
+
+    const dismissMock = jsonMock({ ok: true, status: { has_updates: false } });
+    await dismissSkillUpdate();
+    expect((dismissMock.mock.calls[0] as unknown as [string, RequestInit])[0]).toBe(
+      '/api/skills/dismiss-update'
+    );
+  });
+
+  it('exposes the server-mode download URL', () => {
+    expect(skillDownloadUrl()).toBe('/api/skills/download');
+  });
+
+  it('omits write flags unless given, and sends library_ids', async () => {
+    const mock = jsonMock({ ok: true, results: [] });
+    await initLibraryContext(['lib-a', 'lib-b']);
+    expect(JSON.parse((mock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))
+      .toEqual({ library_ids: ['lib-a', 'lib-b'] });
+
+    const mock2 = jsonMock({ ok: true, results: [] });
+    await initLibraryContext(['lib-a'], { writeAgentsMD: false, writeParamsPy: true });
+    expect(JSON.parse((mock2.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))
+      .toEqual({ library_ids: ['lib-a'], write_agents_md: false, write_params_py: true });
   });
 });

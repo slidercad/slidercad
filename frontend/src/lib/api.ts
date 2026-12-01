@@ -30,6 +30,12 @@ import type {
   SetupLogEvent,
   SetupProbeResponse,
   SetupProgressEvent,
+  SkillDismissUpdateResponse,
+  SkillInstallCustomResponse,
+  SkillInstallResponse,
+  SkillSaveZipResponse,
+  SkillsStatusResponse,
+  LibraryInitContextResponse,
   DefaultPresetUpdate,
   UpdateDefaultsResponse,
   VerificationStatus,
@@ -582,4 +588,63 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
     es?.close();
     es = null;
   };
+}
+
+// ---------------------------------------------------------------------------
+// Agent skill install & library AI context
+// ---------------------------------------------------------------------------
+
+export function getSkillsStatus(): Promise<SkillsStatusResponse> {
+  return fetchJSON<SkillsStatusResponse>('/api/skills/status');
+}
+
+/**
+ * Installs or updates the bundled skill for the given targets. The backend
+ * validates every target before writing any, so this either installs all of
+ * them or fails as a whole with an ApiRequestError.
+ */
+export function installSkills(
+  targetIds: string[],
+  backupModified = false
+): Promise<SkillInstallResponse> {
+  return fetchJSON<SkillInstallResponse>('/api/skills/install', {
+    method: 'POST',
+    body: JSON.stringify({ target_ids: targetIds, backup_modified: backupModified }),
+  });
+}
+
+/** Installs into a folder chosen in a native dialog. The path never comes from the client. */
+export function installSkillCustom(backupModified = false): Promise<SkillInstallCustomResponse> {
+  return fetchJSON<SkillInstallCustomResponse>('/api/skills/install-custom', {
+    method: 'POST',
+    body: JSON.stringify({ backup_modified: backupModified }),
+  });
+}
+
+/** Desktop-only: writes the skill zip to a native Save dialog location. */
+export function saveSkillZip(): Promise<SkillSaveZipResponse> {
+  return fetchJSON<SkillSaveZipResponse>('/api/skills/save-zip', { method: 'POST' });
+}
+
+export function dismissSkillUpdate(): Promise<SkillDismissUpdateResponse> {
+  return fetchJSON<SkillDismissUpdateResponse>('/api/skills/dismiss-update', { method: 'POST' });
+}
+
+/** Browser-download URL for the skill zip. Used in server mode only. */
+export function skillDownloadUrl(): string {
+  return '/api/skills/download';
+}
+
+export function initLibraryContext(
+  libraryIds: string[],
+  options?: { writeAgentsMD?: boolean; writeParamsPy?: boolean }
+): Promise<LibraryInitContextResponse> {
+  return fetchJSON<LibraryInitContextResponse>('/api/libraries/init-context', {
+    method: 'POST',
+    body: JSON.stringify({
+      library_ids: libraryIds,
+      ...(options?.writeAgentsMD !== undefined ? { write_agents_md: options.writeAgentsMD } : {}),
+      ...(options?.writeParamsPy !== undefined ? { write_params_py: options.writeParamsPy } : {}),
+    }),
+  });
 }

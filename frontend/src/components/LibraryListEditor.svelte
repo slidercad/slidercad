@@ -5,6 +5,9 @@
     name: string;
     path: string;
     modelCount?: number;
+    /** Undefined when the folder has not been inspected yet. */
+    hasAgentsMD?: boolean;
+    hasParamsPy?: boolean;
   }
 
   let uidCounter = 0;
@@ -75,6 +78,8 @@
         ),
         path: resolvedPath,
         modelCount: inspect?.ok ? inspect.info.model_count : undefined,
+        hasAgentsMD: inspect?.ok ? inspect.info.has_agents_md : undefined,
+        hasParamsPy: inspect?.ok ? inspect.info.has_params_py : undefined,
       },
     ];
     onChange?.();

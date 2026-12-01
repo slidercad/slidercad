@@ -359,11 +359,19 @@
     <!-- Settings Button -->
     <button
       type="button"
-      class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0"
-      title="Project & Python Settings"
+      class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 relative"
+      title={studio.hasPendingSkillUpdate
+        ? 'Project & Python Settings (agent skill update available)'
+        : 'Project & Python Settings'}
       aria-label="Settings"
       onclick={() => (studio.settingsOpen = true)}
     >
+      {#if studio.hasPendingSkillUpdate}
+        <span
+          class="badge badge-xs badge-warning absolute -top-0.5 -right-0.5 h-1.5 w-1.5 p-0 border-0"
+          aria-hidden="true"
+        ></span>
+      {/if}
       <svg
         xmlns="http://www.w3.org/2000/svg"
         class="h-4 w-4"
