@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
@@ -138,7 +140,7 @@ func DownloadStarterProject(
 	}
 
 	if info, lerr := os.Lstat(absDest); lerr == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
+		if fsutil.IsLink(absDest, info) {
 			return DownloadResult{}, fmt.Errorf("refusing to extract into symlinked target directory: %s", absDest)
 		}
 	}
@@ -296,10 +298,10 @@ func isMergeAllowedPath(relName string) bool {
 }
 
 // ensureNoSymlink verifies via os.Lstat that neither absDest nor any intermediate
-// or final path component up to outPath is an existing symlink.
+// or final path component up to outPath is an existing symlink or junction.
 func ensureNoSymlink(absDest, outPath string) error {
 	if info, err := os.Lstat(absDest); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
+		if fsutil.IsLink(absDest, info) {
 			return fmt.Errorf("refusing to write through symlink: %s", absDest)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -326,7 +328,7 @@ func ensureNoSymlink(absDest, outPath string) error {
 			}
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if fsutil.IsLink(cur, info) {
 			return fmt.Errorf("refusing to write through symlink: %s", cur)
 		}
 	}
@@ -427,13 +429,8 @@ func extractZipSafe(
 			return filesAdded, filesOverwritten, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
 		}
 
-		existed := false
-		if info, lstatErr := os.Lstat(outPath); lstatErr == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
-				return filesAdded, filesOverwritten, fmt.Errorf("refusing to write through symlink: %s", outPath)
-			}
-			existed = true
-		}
+		_, lstatErr := os.Lstat(outPath)
+		existed := lstatErr == nil
 
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			return filesAdded, filesOverwritten, fmt.Errorf("create parent directory for %s: %w", relName, err)

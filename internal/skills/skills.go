@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
@@ -199,15 +201,6 @@ func buildManifest(skillFS fs.FS, appVersion string, now time.Time) ([]byte, err
 	return append(data, '\n'), nil
 }
 
-// isLink reports symlinks and Windows junctions. Go reports a junction as an
-// irregular non-directory rather than as a symlink.
-func isLink(mode fs.FileMode) bool {
-	if mode&fs.ModeSymlink != 0 {
-		return true
-	}
-	return mode&fs.ModeIrregular != 0 && !mode.IsDir()
-}
-
 // rejectLink fails when p exists and is a link.
 func rejectLink(p string) error {
 	info, err := os.Lstat(p)
@@ -217,7 +210,7 @@ func rejectLink(p string) error {
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", p, err)
 	}
-	if isLink(info.Mode()) {
+	if fsutil.IsLink(p, info) {
 		return fmt.Errorf("%w: %s", ErrSymlink, p)
 	}
 	return nil

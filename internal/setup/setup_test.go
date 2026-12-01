@@ -747,3 +747,49 @@ func TestProbeExecutablePopulatesEnsurePipAndBrokenVenvIsRecreated(t *testing.T)
 		t.Fatalf("expected broken venv (and stale_marker.txt) to be removed before recreation, got statErr=%v", statErr)
 	}
 }
+
+func TestDownloadStarterProjectRejectsJunctions(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions are Windows-only")
+	}
+	zipBytes := buildTestZip(t, map[string]string{"models-main/models/box/box.py": "# box\n"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(zipBytes)
+	}))
+	defer srv.Close()
+
+	junction := func(t *testing.T, targetDir, link string) {
+		t.Helper()
+		// Creating a junction needs no elevation.
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, targetDir).CombinedOutput(); err != nil {
+			t.Skipf("junctions unavailable: %v: %s", err, out)
+		}
+	}
+	download := func(t *testing.T, target, outside string) {
+		t.Helper()
+		_, err := DownloadStarterProject(context.Background(), DownloadOptions{
+			ArchiveURL:     srv.URL,
+			TargetDir:      target,
+			AllowOverwrite: true,
+		}, nil)
+		if err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("expected link rejection, got %v", err)
+		}
+		if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+			t.Fatalf("expected outside directory to remain untouched, entries=%v err=%v", entries, err)
+		}
+	}
+
+	t.Run("target", func(t *testing.T) {
+		outside := t.TempDir()
+		target := filepath.Join(t.TempDir(), "linked")
+		junction(t, outside, target)
+		download(t, target, outside)
+	})
+	t.Run("inside target", func(t *testing.T) {
+		outside := t.TempDir()
+		target := t.TempDir()
+		junction(t, outside, filepath.Join(target, "models"))
+		download(t, target, outside)
+	})
+}
