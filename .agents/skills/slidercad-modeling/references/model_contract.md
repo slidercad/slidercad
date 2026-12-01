@@ -7,7 +7,7 @@ How to write a model that SliderCAD opens with a full parameter form. The comple
 A library is any folder added to SliderCAD.
 
 - Models: `models/<model_name>/<model_name>.py`, with optional `presets.json` and `README.md`.
-- Reusable sub-components: `components/<component_name>/<component_name>.py`.
+- Reusable sub-components: `components/<component_name>/<component_name>.py`. See [`components.md`](components.md).
 - Helpers: `utils/`.
 
 ## Required shape
@@ -17,6 +17,57 @@ A library is any folder added to SliderCAD.
 - Importing the file does nothing else: no top-level geometry, file writes or viewer imports. Standalone code goes under `if __name__ == "__main__":`.
 - Optional `export_filename(params) -> str` returns a lowercase `snake_case` name without extension.
 - Define top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False`, always `False` by default.
+
+## File skeleton for libraries with `utils/`
+
+Wrap library imports in this `try` / `except ImportError` block so the file also runs directly with `python models/<name>/<name>.py`. Put `components.*` imports in both import lists.
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from build123d import *
+
+try:
+    from utils.params import param
+except ImportError:
+    import sys
+
+    for _p in Path(__file__).resolve().parents:
+        if (_p / "utils").is_dir():
+            sys.path.insert(0, str(_p))
+            break
+    from utils.params import param
+
+EXPORT_STL: bool = False
+EXPORT_STEP: bool = False
+
+
+@dataclass
+class BlockParams:
+    size: float = param(20.0, unit="mm", min=5.0, step=0.1)
+
+
+def create_block(params: BlockParams) -> Part:
+    with BuildPart() as block:
+        Box(params.size, params.size, params.size)
+    return block.part
+
+
+def export_filename(params: BlockParams) -> str:
+    return f"block_{params.size:g}mm"
+
+
+if __name__ == "__main__":
+    from utils.runner import run_model
+
+    params = BlockParams()
+    run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
+```
+
+The `__main__` block above needs `utils/runner.py`. Its signature is `run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`; check the library's copy. Without that file, end the script as in [Example without helpers](#example-without-helpers).
 
 ## Parameters
 
@@ -36,6 +87,74 @@ SliderCAD reads types and field metadata, never `#` comments.
 - `Optional[T]` with a `None` default becomes an automatic value.
 - A nested dataclass becomes a section. Give optional features an `enabled: bool` field.
 - `when={"<field_or_path>": <value_or_list>}` shows a field conditionally.
+
+## Parameter conventions
+
+These apply to the `utils/params.py` helpers.
+
+| Item | Rule |
+| :--- | :--- |
+| `desc` | Help text. |
+| `label` | Overrides the automatic field label. Use it only when the automatic one reads badly. |
+| `unit` | Shown as a badge. |
+| `step` | `0.1` for mm lengths. |
+| Auto values | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`. |
+| Lists | `param_list(...)`. |
+| Long calls | Put `param(...)` on multiple lines when it has more than about 3 keywords. |
+| `@default_preset("<Label>", desc="...")` | On the root `<Model>Params` class only. |
+
+### `when` paths
+
+- A bare key is relative to the current nested group.
+- A dotted key starts at the root `<Model>Params`.
+
+```python
+from dataclasses import dataclass
+from typing import Literal
+
+from utils.params import default_preset, group, param
+
+
+@dataclass
+class CoreParams:
+    shape: Literal["round", "square"] = param("round")
+
+
+@dataclass
+class HoleParams:
+    enabled: bool = param(False)
+    diameter: float = param(
+        4.0,
+        unit="mm",
+        min=1.0,
+        step=0.1,
+        when={"enabled": True},  # bare: HoleParams.enabled
+    )
+    corner_inset: float = param(
+        3.0,
+        unit="mm",
+        min=1.0,
+        step=0.1,
+        when={"core.shape": "square"},  # dotted: from the root
+    )
+
+
+@default_preset("Small Knob", desc="Matches a 6 mm shaft")
+@dataclass
+class KnobParams:
+    core: CoreParams = group(CoreParams)
+    hole: HoleParams = group(HoleParams)
+```
+
+## Defaults SliderCAD can save back
+
+SliderCAD can write changed defaults into the model file. Keep field defaults as plain literals: numbers, strings, booleans, `None`, and flat lists or tuples.
+
+These cannot be updated from the app:
+
+- Computed expressions such as `a + b`.
+- `Enum` defaults. Prefer `Literal[...]`.
+- `param_list` factories.
 
 ## Example without helpers
 
@@ -84,5 +203,15 @@ if __name__ == "__main__":
   }
 }
 ```
+
+Optional keys:
+
+| Key | Where | Value |
+| :--- | :--- | :--- |
+| `default.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the code defaults |
+| `verification` | Inside a preset | Same shape, for that preset |
+| `component_presets` | Inside a preset | Group path to component preset key. See [`components.md`](components.md). |
+
+`status` is `unverified`, `unusable`, `usable` or `verified`. It records a physical print result, so do not claim one the user has not reported.
 
 Store only values that differ from the defaults. Do not put preset dictionaries in Python. Never commit generated `.stl`, `.step`, `.stp` or `.3mf` files.
