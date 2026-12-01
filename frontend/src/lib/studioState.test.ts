@@ -22,6 +22,7 @@ const mockApi = vi.hoisted(() => ({
   revealFile: vi.fn(),
   openInSlicer: vi.fn(),
   subscribeEvents: vi.fn(() => () => {}),
+  getSkillsStatus: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
@@ -561,5 +562,79 @@ describe('StudioState', () => {
       error: 'Geometry invalid',
       traceback: 'Traceback...',
     });
+  });
+});
+
+describe('StudioState agent skill update badge', () => {
+  let state: StudioState;
+
+  beforeEach(() => {
+    state = new StudioState();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('stays off when no status has loaded', () => {
+    expect(state.skillsStatus).toBeNull();
+    expect(state.hasPendingSkillUpdate).toBe(false);
+  });
+
+  it('stays off when the bundled skill is already installed everywhere', () => {
+    state.skillsStatus = {
+      has_desktop: true,
+      targets: [],
+      has_updates: false,
+      embedded_hash: 'sha256:aaa',
+      app_version: '0.1.0-alpha',
+      build123d_version: '0.13.0',
+    };
+    expect(state.hasPendingSkillUpdate).toBe(false);
+  });
+
+  it('turns on when an update is available and nothing was dismissed', () => {
+    state.skillsStatus = {
+      has_desktop: true,
+      targets: [],
+      has_updates: true,
+      embedded_hash: 'sha256:aaa',
+      app_version: '0.1.0-alpha',
+      build123d_version: '0.13.0',
+    };
+    expect(state.hasPendingSkillUpdate).toBe(true);
+  });
+
+  it('turns off once the matching hash is dismissed, and back on for a newer one', () => {
+    state.skillsStatus = {
+      has_desktop: true,
+      targets: [],
+      has_updates: true,
+      embedded_hash: 'sha256:aaa',
+      dismissed_hash: 'sha256:aaa',
+      app_version: '0.1.0-alpha',
+      build123d_version: '0.13.0',
+    };
+    expect(state.hasPendingSkillUpdate).toBe(false);
+
+    // A newer bundled skill must resurface even though an older one was dismissed.
+    state.skillsStatus = { ...state.skillsStatus, embedded_hash: 'sha256:bbb' };
+    expect(state.hasPendingSkillUpdate).toBe(true);
+  });
+
+  it('does not refresh status in server mode', async () => {
+    mockApi.getSkillsStatus.mockResolvedValue({ has_desktop: false, targets: [] });
+    state.hasDesktop = false;
+    await state.refreshSkillsStatus();
+    expect(mockApi.getSkillsStatus).not.toHaveBeenCalled();
+    expect(state.skillsStatus).toBeNull();
+  });
+
+  it('leaves the badge off when the status request fails', async () => {
+    mockApi.getSkillsStatus.mockRejectedValue(new Error('offline'));
+    state.hasDesktop = true;
+    await state.refreshSkillsStatus();
+    expect(state.skillsStatus).toBeNull();
+    expect(state.hasPendingSkillUpdate).toBe(false);
   });
 });

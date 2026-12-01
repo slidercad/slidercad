@@ -19,6 +19,7 @@ export interface Config {
   editor_command?: string;
   slicer_command?: string;
   export_quality?: ExportQuality;
+  dismissed_skill_hash?: string;
 }
 
 export interface HealthResponse {
@@ -50,6 +51,8 @@ export interface DetectedProject {
   name: string;
   model_count: number;
   has_venv: boolean;
+  has_agents_md?: boolean;
+  has_params_py?: boolean;
 }
 
 export interface ProjectDirInfo {
@@ -62,6 +65,8 @@ export interface ProjectDirInfo {
   has_venv: boolean;
   venv_python?: string;
   has_requirements: boolean;
+  has_agents_md?: boolean;
+  has_params_py?: boolean;
 }
 
 export interface SetupDefaultsResponse {
@@ -456,3 +461,65 @@ export type StatusState =
   | { kind: 'ok'; bbox: BBox | null; buildTimeMs: number; tessellateTimeMs: number; cached?: boolean }
   | { kind: 'message'; message: string }
   | { kind: 'error'; error: string; traceback?: string };
+
+export type SkillTargetStatus = 'not_installed' | 'up_to_date' | 'update_available' | 'modified';
+
+export interface SkillTarget {
+  id: string;
+  label: string;
+  path: string;
+  detected: boolean;
+  status: SkillTargetStatus;
+}
+
+export interface SkillsStatusResponse {
+  has_desktop: boolean;
+  targets: SkillTarget[];
+  has_updates: boolean;
+  embedded_hash: string;
+  dismissed_hash?: string;
+  app_version: string;
+  build123d_version: string;
+}
+
+/** A single installed copy. Installs are all-or-nothing, so there is no per-target error. */
+export interface SkillInstallResult {
+  path: string;
+  backup_path?: string;
+}
+
+export interface SkillInstallResponse {
+  ok: boolean;
+  results: SkillInstallResult[];
+  status: SkillsStatusResponse;
+}
+
+export interface SkillInstallCustomResponse {
+  ok: boolean;
+  cancelled: boolean;
+  result?: SkillInstallResult;
+  status?: SkillsStatusResponse;
+}
+
+export interface SkillSaveZipResponse {
+  ok: boolean;
+  cancelled: boolean;
+  path?: string;
+}
+
+export interface SkillDismissUpdateResponse {
+  ok: boolean;
+  status: SkillsStatusResponse;
+}
+
+export interface LibraryInitContextResult {
+  library_id: string;
+  wrote_agents_md: boolean;
+  wrote_params_py: boolean;
+  skipped: string[];
+}
+
+export interface LibraryInitContextResponse {
+  ok: boolean;
+  results: LibraryInitContextResult[];
+}

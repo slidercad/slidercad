@@ -20,6 +20,7 @@ import {
 import type {
   ComponentPresetBundle,
   Config,
+  SkillsStatusResponse,
   ConfigResponse,
   ExportFormat,
   ExportQuality,
@@ -110,6 +111,19 @@ export class StudioState {
   onboardingOpen = $state(false);
   setupProgress = $state<SetupProgressEvent | null>(null);
   setupLogs = $state<string[]>([]);
+  skillsStatus = $state<SkillsStatusResponse | null>(null);
+  /**
+   * Derived from the server-reported dismissed hash rather than config, because
+   * POST /api/skills/dismiss-update persists to config.json without returning a
+   * ConfigResponse.
+   */
+  hasPendingSkillUpdate = $derived(
+    Boolean(
+      this.skillsStatus?.has_updates &&
+        this.skillsStatus.embedded_hash &&
+        this.skillsStatus.embedded_hash !== this.skillsStatus.dismissed_hash
+    )
+  );
   settingsOpen = $state(false);
   librariesOpen = $state(false);
   presetDetailsModalOpen = $state(false);
@@ -319,10 +333,23 @@ export class StudioState {
     });
 
     await this.loadConfig();
+    if (this.hasDesktop) {
+      void this.refreshSkillsStatus();
+    }
     if (this.needsOnboarding) {
       this.onboardingOpen = true;
     } else {
       await this.refreshModels();
+    }
+  }
+
+  /** Refreshes agent skill status. Failures are non-fatal and leave the badge off. */
+  async refreshSkillsStatus(): Promise<void> {
+    if (!this.hasDesktop) return;
+    try {
+      this.skillsStatus = await api.getSkillsStatus();
+    } catch {
+      // A missing or failing status must never block the app.
     }
   }
 

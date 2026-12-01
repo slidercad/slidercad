@@ -18,9 +18,10 @@
     nextLibraryDraftUid,
     type LibraryDraft,
   } from './LibraryListEditor.svelte';
+  import AgentSkillPanel from './AgentSkillPanel.svelte';
   import PythonEnvPanel from './PythonEnvPanel.svelte';
 
-  type Step = 1 | 2;
+  type Step = 1 | 2 | 3;
 
   let dialogEl: HTMLDialogElement | undefined = $state();
   let dialogBodyEl: HTMLDivElement | undefined = $state();
@@ -46,6 +47,18 @@
 
   let exportDir = $state('');
 
+  // Step 3: AI agent skill
+  let skillPanel: AgentSkillPanel | undefined = $state();
+  let selectedSkillIds = $state<string[]>([]);
+  let installingSkills = $state(false);
+  let addLibraryContext = $state(true);
+
+  // Libraries whose folders are missing AGENTS.md or utils/params.py. An
+  // undefined flag means the folder was never inspected, so it is left alone.
+  let librariesNeedingContext = $derived(
+    libraries.filter((l) => l.hasAgentsMD === false || l.hasParamsPy === false)
+  );
+
   // Step 2: Python environment
   let selectedPythonPath = $state('');
   let envReady = $state(false);
@@ -61,7 +74,7 @@
   let pressedOutside = false;
 
   let currentOs = $derived(studio.os || defaults?.os || '');
-  let busy = $derived(downloading || installing || completing || scaffoldingDemo);
+  let busy = $derived(downloading || installing || completing || scaffoldingDemo || installingSkills);
   let showSkipButton = $derived(studio.needsOnboarding);
   let detectedProjects = $derived<DetectedProject[]>(defaults?.detected_projects ?? []);
   let unaddedDetectedProjects = $derived(
@@ -242,6 +255,8 @@
           name: lib.name,
           path: lib.path,
           modelCount: inspected[idx]?.ok ? inspected[idx].info.model_count : undefined,
+          hasAgentsMD: inspected[idx]?.ok ? inspected[idx].info.has_agents_md : undefined,
+          hasParamsPy: inspected[idx]?.ok ? inspected[idx].info.has_params_py : undefined,
         }));
         includeStarter = false;
       } else if (def.detected_projects.length > 0) {
@@ -252,6 +267,8 @@
           name: p.name,
           path: p.path,
           modelCount: p.model_count,
+          hasAgentsMD: p.has_agents_md,
+          hasParamsPy: p.has_params_py,
         }));
         includeStarter = false;
       } else {
@@ -331,6 +348,8 @@
         ),
         path: proj.path,
         modelCount: proj.model_count,
+        hasAgentsMD: proj.has_agents_md,
+        hasParamsPy: proj.has_params_py,
       },
     ];
   }
@@ -421,6 +440,8 @@
                 name: pathBasename(targetDir) || 'demo',
                 path: targetDir,
                 modelCount: 1,
+                hasAgentsMD: true,
+                hasParamsPy: true,
               },
             ];
           }
@@ -444,8 +465,17 @@
     }
   }
 
-  async function handleFinish() {
+  /**
+   * Finishes setup. Skills are installed first so a failure keeps the user on
+   * Step 3 with Steps 1-2 still editable; library context runs after
+   * completeSetup, because library IDs are assigned server-side on save.
+   */
+  async function handleFinish(installSkills = false) {
     completeError = '';
+    if (installSkills && selectedSkillIds.length > 0) {
+      const installed = await skillPanel?.install();
+      if (!installed) return;
+    }
     completing = true;
     try {
       const resp = await api.completeSetup({
@@ -453,6 +483,23 @@
         export_dir: exportDir.trim(),
         python_path: selectedPythonPath.trim(),
       });
+      if (addLibraryContext && librariesNeedingContext.length > 0) {
+        // Drafts carry no ID until the server assigns one, so resolve IDs from
+        // the saved config by path rather than trusting the drafts.
+        const ids = (resp.config.libraries ?? [])
+          .filter((lib) =>
+            librariesNeedingContext.some((draft) => pathsEqual(lib.path, draft.path, currentOs))
+          )
+          .map((lib) => lib.id)
+          .filter(Boolean);
+        if (ids.length > 0) {
+          try {
+            await api.initLibraryContext(ids);
+          } catch {
+            // Scaffolding is a convenience; never block finishing setup.
+          }
+        }
+      }
       await studio.finishOnboarding(resp);
     } catch (err) {
       completeError = err instanceof Error ? err.message : String(err);
@@ -577,7 +624,7 @@
     </div>
 
     <!-- Step Indicator -->
-    <ol class="grid grid-cols-2 gap-2 text-xs">
+    <ol class="grid grid-cols-3 gap-2 text-xs">
       <li
         class="flex items-center gap-2 rounded-box border px-3 py-2"
         class:border-primary={step === 1}
@@ -611,12 +658,12 @@
           class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
           class:bg-primary={step === 2 && (!envReady || installing)}
           class:text-primary-content={step === 2 && (!envReady || installing)}
-          class:bg-success={step === 2 && envReady && !installing}
-          class:text-success-content={step === 2 && envReady && !installing}
-          class:bg-base-300={step !== 2}
-          class:text-base-content={step !== 2}
+          class:bg-success={step > 2 || (step === 2 && envReady && !installing)}
+          class:text-success-content={step > 2 || (step === 2 && envReady && !installing)}
+          class:bg-base-300={step < 2}
+          class:text-base-content={step < 2}
         >
-          {#if step === 2 && envReady && !installing}
+          {#if step > 2 || (step === 2 && envReady && !installing)}
             <svg xmlns="http://www.w3.org/2000/svg" class="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3.2" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
             </svg>
@@ -625,6 +672,23 @@
           {/if}
         </span>
         <span class="font-semibold">Python &amp; build123d</span>
+      </li>
+      <li
+        class="flex items-center gap-2 rounded-box border px-3 py-2"
+        class:border-primary={step === 3}
+        class:border-base-300={step !== 3}
+        class:opacity-60={step !== 3}
+      >
+        <span
+          class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
+          class:bg-primary={step === 3}
+          class:text-primary-content={step === 3}
+          class:bg-base-300={step < 3}
+          class:text-base-content={step < 3}
+        >
+          3
+        </span>
+        <span class="font-semibold">AI Agent</span>
       </li>
     </ol>
 
@@ -933,7 +997,7 @@
           {/if}
         </button>
       </div>
-    {:else}
+    {:else if step === 2}
       <!-- STEP 2: Python & build123d Environment -->
       <div class="space-y-4">
         <PythonEnvPanel
@@ -941,7 +1005,7 @@
           bind:envReady
           bind:installing
           bind:justInstalledVenv
-          installSuccessHint="Click Finish to get started!"
+          installSuccessHint="Click Continue to set up your AI coding agent."
           libraryRoots={effectiveLibraryRoots()}
           os={currentOs}
           studioVenvDirFallback={defaults?.studio_venv_dir ?? ''}
@@ -952,7 +1016,7 @@
         <!-- Ready Banner -->
         {#if envReady && !installing && !justInstalledVenv}
           <Alert variant="success">
-            Click <strong>Finish</strong> to get started!
+            Click <strong>Continue</strong> to set up your AI coding agent.
           </Alert>
         {/if}
 
@@ -991,11 +1055,89 @@
           type="button"
           class="btn btn-sm btn-primary"
           disabled={busy || !envReady}
-          onclick={handleFinish}
+          onclick={() => {
+            completeError = '';
+            step = 3;
+          }}
         >
-          {#if completing}
+          Continue
+        </button>
+      </div>
+    {:else}
+      <!-- STEP 3: AI Coding Agent Skill -->
+      <div class="space-y-4">
+        <div class="space-y-1">
+          <p class="text-xs opacity-80">
+            SliderCAD ships a skill that teaches a local coding agent how to write its models.
+            Install it now, or skip and do it later from Settings.
+          </p>
+        </div>
+
+        <AgentSkillPanel
+          bind:this={skillPanel}
+          variant="wizard"
+          bind:selectedIds={selectedSkillIds}
+          bind:installing={installingSkills}
+        />
+
+        {#if librariesNeedingContext.length > 0}
+          <label class="flex items-start gap-2 cursor-pointer pt-1 border-t border-base-300/70">
+            <input
+              type="checkbox"
+              class="checkbox checkbox-xs mt-0.5 shrink-0"
+              disabled={busy}
+              bind:checked={addLibraryContext}
+            />
+            <span class="text-[11px]">
+              Add <code>AGENTS.md</code> &amp; <code>utils/params.py</code> to
+              {librariesNeedingContext.length === 1
+                ? '1 library that is missing them'
+                : `${librariesNeedingContext.length} libraries that are missing them`}. Existing
+              files are never overwritten.
+            </span>
+          </label>
+        {/if}
+
+        {#if completeError}
+          <Alert variant="error">{completeError}</Alert>
+        {/if}
+      </div>
+
+      <!-- Step 3 Footer -->
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-300/70">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            disabled={busy}
+            onclick={() => {
+              step = 2;
+              completeError = '';
+            }}
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost opacity-75"
+            disabled={busy}
+            onclick={() => void handleFinish(false)}
+          >
+            Skip &amp; Finish
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-sm btn-primary"
+          disabled={busy}
+          onclick={() => void handleFinish(true)}
+        >
+          {#if completing || installingSkills}
             <span class="loading loading-spinner loading-xs"></span>
-            Saving…
+            {installingSkills ? 'Installing…' : 'Saving…'}
+          {:else if selectedSkillIds.length > 0}
+            Install &amp; Finish
           {:else}
             Finish
           {/if}

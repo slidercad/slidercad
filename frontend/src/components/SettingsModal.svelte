@@ -4,6 +4,7 @@
   import { studio } from '../lib/studioState.svelte';
   import type { ExportQuality } from '../lib/types';
   import Alert from './Alert.svelte';
+  import AgentSkillPanel from './AgentSkillPanel.svelte';
   import PythonEnvPanel from './PythonEnvPanel.svelte';
 
   let dialogEl: HTMLDialogElement | undefined = $state();
@@ -12,6 +13,7 @@
   let pythonPanel: PythonEnvPanel | undefined = $state();
   let pythonPath = $state('');
   let installingPython = $state(false);
+  let installingSkills = $state(false);
   let editorCommand = $state('');
   let slicerCommand = $state('');
   let exportQuality = $state<ExportQuality>('standard');
@@ -21,7 +23,7 @@
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   let libraryRoots = $derived((studio.config.libraries ?? []).map((l) => l.path));
-  let busy = $derived(saving || installingPython);
+  let busy = $derived(saving || installingPython || installingSkills);
 
   function initializeSettings() {
     pythonPath = studio.config.python_path || '';
@@ -56,6 +58,7 @@
     if (isOpen && !wasOpen) {
       wasOpen = true;
       untrack(() => initializeSettings());
+      void studio.refreshSkillsStatus();
       if (!el.open) {
         el.showModal();
       }
@@ -218,6 +221,20 @@
           {libraryRoots}
           disabled={saving}
         />
+
+        <!-- AI Coding Agent Skill -->
+        <div class="rounded-box border border-base-300 p-3 space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold">AI Coding Agent Skill</span>
+            {#if studio.hasPendingSkillUpdate}
+              <span class="badge badge-xs badge-warning">Update available</span>
+            {/if}
+          </div>
+          <p class="text-[11px] opacity-75">
+            Teaches a local coding agent to write SliderCAD models in your own library folders.
+          </p>
+          <AgentSkillPanel variant="settings" bind:installing={installingSkills} />
+        </div>
 
         <!-- Default Export Quality -->
         <div class="form-control">
