@@ -1,0 +1,340 @@
+package server
+
+import (
+	"errors"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/skills"
+)
+
+const skillZipFilename = skills.SkillName + "-skill.zip"
+
+type skillsStatusResponse struct {
+	HasDesktop       bool                  `json:"has_desktop"`
+	Targets          []skills.TargetStatus `json:"targets"`
+	HasUpdates       bool                  `json:"has_updates"`
+	EmbeddedHash     string                `json:"embedded_hash"`
+	DismissedHash    string                `json:"dismissed_hash,omitempty"`
+	AppVersion       string                `json:"app_version"`
+	Build123dVersion string                `json:"build123d_version"`
+}
+
+type skillInstallResult struct {
+	TargetID string `json:"target_id,omitempty"`
+	OK       bool   `json:"ok"`
+	skills.InstallResult
+	Code  string `json:"code,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// SetSkillAssets configures the embedded modeling skill filesystem.
+func (s *Server) SetSkillAssets(skillFS fs.FS) {
+	s.skillFS = skillFS
+}
+
+func (s *Server) requireDesktop(w http.ResponseWriter) bool {
+	if s.dialogs == nil {
+		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Skill installation is unavailable in server mode")
+		return false
+	}
+	return true
+}
+
+func (s *Server) requireSkill(w http.ResponseWriter) (fs.FS, bool) {
+	if s.skillFS == nil {
+		writeError(w, http.StatusInternalServerError, "skill_unavailable", "Embedded agent skill is not configured")
+		return nil, false
+	}
+	return s.skillFS, true
+}
+
+// requireSkillHash returns the embedded skill together with its content hash.
+func (s *Server) requireSkillHash(w http.ResponseWriter) (fs.FS, string, bool) {
+	skillFS, ok := s.requireSkill(w)
+	if !ok {
+		return nil, "", false
+	}
+	hash, err := skills.ContentHash(skillFS)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "skill_unavailable", err.Error())
+		return nil, "", false
+	}
+	return skillFS, hash, true
+}
+
+func requireHomeDir(w http.ResponseWriter) (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "home_unavailable", err.Error())
+		return "", false
+	}
+	return home, true
+}
+
+func skillInstallErrorCode(err error) (int, string) {
+	switch {
+	case errors.Is(err, skills.ErrModified):
+		return http.StatusConflict, "skill_modified"
+	case errors.Is(err, skills.ErrSymlink):
+		return http.StatusConflict, "symlink_not_allowed"
+	default:
+		return http.StatusInternalServerError, "skill_install_failed"
+	}
+}
+
+// baseSkillsStatus describes the bundled skill without touching the host home
+// directory.
+func (s *Server) baseSkillsStatus(embeddedHash string) skillsStatusResponse {
+	return skillsStatusResponse{
+		Targets:          []skills.TargetStatus{},
+		EmbeddedHash:     embeddedHash,
+		AppVersion:       s.Version(),
+		Build123dVersion: skills.Build123dVersion,
+	}
+}
+
+func (s *Server) desktopSkillsStatus(homeDir, embeddedHash string) skillsStatusResponse {
+	status := s.baseSkillsStatus(embeddedHash)
+	status.HasDesktop = true
+	status.Targets = skills.Inspect(homeDir, embeddedHash)
+	status.HasUpdates = slices.ContainsFunc(status.Targets, func(t skills.TargetStatus) bool {
+		return t.Status == skills.StatusUpdateAvailable
+	})
+	status.DismissedHash = s.cfgStore.Get().DismissedSkillHash
+	return status
+}
+
+// statusAfterInstall reports the new target states and forgets a dismissed
+// update notice once nothing is out of date.
+func (s *Server) statusAfterInstall(homeDir, embeddedHash string) skillsStatusResponse {
+	status := s.desktopSkillsStatus(homeDir, embeddedHash)
+	if status.HasUpdates || status.DismissedHash == "" {
+		return status
+	}
+	if _, err := s.cfgStore.Update(func(c *config.Config) {
+		c.DismissedSkillHash = ""
+	}); err != nil {
+		// The install itself succeeded, so this must not fail the request.
+		log.Printf("Failed to clear dismissed skill hash: %v", err)
+		return status
+	}
+	status.DismissedHash = ""
+	return status
+}
+
+func (s *Server) handleSkillsStatus(w http.ResponseWriter, r *http.Request) {
+	_, hash, ok := s.requireSkillHash(w)
+	if !ok {
+		return
+	}
+	if s.dialogs == nil {
+		writeJSON(w, http.StatusOK, s.baseSkillsStatus(hash))
+		return
+	}
+	home, ok := requireHomeDir(w)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.desktopSkillsStatus(home, hash))
+}
+
+func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDesktop(w) {
+		return
+	}
+	skillFS, hash, ok := s.requireSkillHash(w)
+	if !ok {
+		return
+	}
+	var req struct {
+		TargetIDs      []string `json:"target_ids"`
+		BackupModified bool     `json:"backup_modified"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if len(req.TargetIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_target", "Select at least one agent")
+		return
+	}
+	ids := make([]string, 0, len(req.TargetIDs))
+	for _, id := range req.TargetIDs {
+		if !skills.IsTargetID(id) {
+			writeError(w, http.StatusBadRequest, "invalid_target", "Unknown agent target: "+strconv.Quote(id))
+			return
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	home, ok := requireHomeDir(w)
+	if !ok {
+		return
+	}
+
+	allOK := true
+	results := make([]skillInstallResult, 0, len(ids))
+	for _, id := range ids {
+		installed, err := skills.InstallToTarget(skillFS, home, id, s.Version(), req.BackupModified)
+		result := skillInstallResult{TargetID: id, OK: err == nil, InstallResult: installed}
+		if err != nil {
+			allOK = false
+			_, result.Code = skillInstallErrorCode(err)
+			result.Error = err.Error()
+		}
+		results = append(results, result)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      allOK,
+		"results": results,
+		"status":  s.statusAfterInstall(home, hash),
+	})
+}
+
+func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDesktop(w) {
+		return
+	}
+	skillFS, hash, ok := s.requireSkillHash(w)
+	if !ok {
+		return
+	}
+	// The destination only ever comes from the native dialog, never the client.
+	var req struct {
+		BackupModified bool `json:"backup_modified"`
+	}
+	if !decodeJSON(w, r, &req, true) {
+		return
+	}
+	home, ok := requireHomeDir(w)
+	if !ok {
+		return
+	}
+
+	dir, err := s.dialogs.ChooseDirectory("Select Agent Skills Folder", home)
+	if err != nil && !isDialogCancelError(err) {
+		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
+		return
+	}
+	if err != nil || strings.TrimSpace(dir) == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
+		return
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_path", err.Error())
+		return
+	}
+
+	installed, err := skills.InstallToDir(skillFS, absDir, s.Version(), req.BackupModified)
+	if err != nil {
+		status, code := skillInstallErrorCode(err)
+		writeError(w, status, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"cancelled": false,
+		"result":    skillInstallResult{OK: true, InstallResult: installed},
+		"status":    s.statusAfterInstall(home, hash),
+	})
+}
+
+func (s *Server) handleSkillsSaveZip(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDesktop(w) {
+		return
+	}
+	skillFS, ok := s.requireSkill(w)
+	if !ok {
+		return
+	}
+	home, ok := requireHomeDir(w)
+	if !ok {
+		return
+	}
+
+	outPath, err := s.dialogs.SaveFile("Save SliderCAD Modeling Skill", home, skillZipFilename, "ZIP Archive", "*.zip")
+	if err != nil && !isDialogCancelError(err) {
+		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
+		return
+	}
+	if err != nil || strings.TrimSpace(outPath) == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
+		return
+	}
+	absPath, err := filepath.Abs(outPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_path", err.Error())
+		return
+	}
+	if err := rejectSymlinkTarget(absPath); err != nil {
+		if errors.Is(err, errSymlinkNotAllowed) {
+			writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
+		return
+	}
+
+	data, err := skills.BuildZip(skillFS, s.Version())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
+		return
+	}
+	if err := config.WriteFileAtomic(absPath, data, 0o644); err != nil {
+		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": false, "path": absPath})
+}
+
+func (s *Server) handleSkillsDownload(w http.ResponseWriter, r *http.Request) {
+	skillFS, ok := s.requireSkill(w)
+	if !ok {
+		return
+	}
+	data, err := skills.BuildZip(skillFS, s.Version())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+skillZipFilename+`"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	if _, err := w.Write(data); err != nil {
+		log.Printf("skill download error: %v", err)
+	}
+}
+
+func (s *Server) handleSkillsDismissUpdate(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDesktop(w) {
+		return
+	}
+	_, hash, ok := s.requireSkillHash(w)
+	if !ok {
+		return
+	}
+	home, ok := requireHomeDir(w)
+	if !ok {
+		return
+	}
+	if _, err := s.cfgStore.Update(func(c *config.Config) {
+		c.DismissedSkillHash = hash
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"status": s.desktopSkillsStatus(home, hash),
+	})
+}

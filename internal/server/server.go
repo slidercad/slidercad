@@ -71,6 +71,7 @@ type Server struct {
 
 	demoFS   fs.FS
 	paramsPy []byte
+	skillFS  fs.FS
 
 	desktopRunner func(name string, args ...string) error
 
@@ -275,6 +276,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/models/{id}/presets/default", s.handleSetDefaultPreset)
 	s.mux.HandleFunc("POST /api/models/{id}/update-defaults", s.handleUpdateModelDefaults)
 	s.mux.HandleFunc("POST /api/models/{id}/rename", s.handleRenameModel)
+
+	// AI Agent Skill
+	s.mux.HandleFunc("GET /api/skills/status", s.handleSkillsStatus)
+	s.mux.HandleFunc("POST /api/skills/install", s.handleSkillsInstall)
+	s.mux.HandleFunc("POST /api/skills/install-custom", s.handleSkillsInstallCustom)
+	s.mux.HandleFunc("POST /api/skills/save-zip", s.handleSkillsSaveZip)
+	s.mux.HandleFunc("GET /api/skills/download", s.handleSkillsDownload)
+	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
 
 	// SSE for hot-reload
 	s.mux.HandleFunc("GET /events", s.handleSSE)

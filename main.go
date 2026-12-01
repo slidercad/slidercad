@@ -27,6 +27,11 @@ func main() {
 		log.Fatalf("Failed to mount embedded demo project: %v", err)
 	}
 	srv.SetScaffoldAssets(subDemo, canonicalParamsPy)
+	subSkill, err := fs.Sub(modelingSkillFS, ".agents/skills/slidercad-modeling")
+	if err != nil {
+		log.Fatalf("Failed to mount embedded modeling skill: %v", err)
+	}
+	srv.SetSkillAssets(subSkill)
 
 	app := newApplication(srv, dialogs)
 

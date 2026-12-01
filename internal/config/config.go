@@ -42,6 +42,7 @@ type Config struct {
 	EditorCommand       string            `json:"editor_command,omitempty"`
 	SlicerCommand       string            `json:"slicer_command,omitempty"`
 	ExportQuality       string            `json:"export_quality,omitempty"`
+	DismissedSkillHash  string            `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 }
 
 // Store manages thread-safe loading and saving of Config.
@@ -416,13 +417,15 @@ func backupCorruptConfig(origPath string, data []byte) string {
 		}
 		candidate = fmt.Sprintf("%s.%d", base, i)
 	}
-	if err := writeFileAtomic(candidate, data, 0o600); err != nil {
+	if err := WriteFileAtomic(candidate, data, 0o600); err != nil {
 		return ""
 	}
 	return candidate
 }
 
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+// WriteFileAtomic writes data to path through a temporary file and a rename,
+// creating parent directories as needed.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -541,7 +544,7 @@ func (s *Store) Update(fn func(*Config)) (Config, error) {
 	if err != nil {
 		return cloneConfig(s.cfg), err
 	}
-	if err := writeFileAtomic(s.path, append(data, '\n'), 0o644); err != nil {
+	if err := WriteFileAtomic(s.path, append(data, '\n'), 0o644); err != nil {
 		return cloneConfig(s.cfg), err
 	}
 	s.cfg = next

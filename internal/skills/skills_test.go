@@ -1,0 +1,547 @@
+package skills
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+var bundledSkillDir = filepath.Join("..", "..", ".agents", "skills", SkillName)
+
+func testSkill(body string) fstest.MapFS {
+	return fstest.MapFS{
+		"SKILL.md":          {Data: []byte("# Skill\n" + body + "\n")},
+		"references/api.md": {Data: []byte("api\nreference\n")},
+	}
+}
+
+func mustHash(t *testing.T, fsys fs.FS) string {
+	t.Helper()
+	hash, err := ContentHash(fsys)
+	if err != nil {
+		t.Fatalf("ContentHash: %v", err)
+	}
+	return hash
+}
+
+func writeTestFile(t *testing.T, p, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+func mkdirAll(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+}
+
+func readTestFile(t *testing.T, p string) string {
+	t.Helper()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return string(data)
+}
+
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+func statusFor(t *testing.T, home, id string, skill fs.FS) TargetStatus {
+	t.Helper()
+	for _, ts := range Inspect(home, mustHash(t, skill)) {
+		if ts.ID == id {
+			return ts
+		}
+	}
+	t.Fatalf("target %q not reported", id)
+	return TargetStatus{}
+}
+
+func mustInstall(t *testing.T, skill fs.FS, home, id string, backup bool) InstallResult {
+	t.Helper()
+	res, err := InstallToTarget(skill, home, id, "0.1.0-test", backup)
+	if err != nil {
+		t.Fatalf("InstallToTarget(%s): %v", id, err)
+	}
+	return res
+}
+
+func TestBundledSkill(t *testing.T) {
+	bundled := os.DirFS(bundledSkillDir)
+
+	if doc := readTestFile(t, filepath.Join(bundledSkillDir, "SKILL.md")); !strings.Contains(doc, Build123dVersion) {
+		t.Fatalf("SKILL.md no longer mentions build123d %s; update Build123dVersion", Build123dVersion)
+	}
+	files, err := skillFiles(bundled)
+	if err != nil {
+		t.Fatalf("skillFiles: %v", err)
+	}
+	// The embed patterns in embed.go cover SKILL.md and references/*.md only.
+	for _, rel := range files {
+		if rel != "SKILL.md" && !(strings.HasPrefix(rel, "references/") && strings.HasSuffix(rel, ".md") && strings.Count(rel, "/") == 1) {
+			t.Errorf("%s is in the skill folder but would not be embedded", rel)
+		}
+	}
+}
+
+func TestContentHash(t *testing.T) {
+	skill := testSkill("v1")
+	want := mustHash(t, skill)
+
+	sum := sha256.Sum256([]byte("SKILL.md\x0011\x00# Skill\nv1\nreferences/api.md\x0014\x00api\nreference\n"))
+	if want != "sha256:"+hex.EncodeToString(sum[:]) {
+		t.Fatalf("hash %s does not match the documented framing", want)
+	}
+
+	crlf := fstest.MapFS{}
+	for name, f := range skill {
+		crlf[name] = &fstest.MapFile{Data: bytes.ReplaceAll(f.Data, []byte("\n"), []byte("\r\n"))}
+	}
+	if got := mustHash(t, crlf); got != want {
+		t.Fatalf("CRLF tree hashed to %s, LF tree to %s", got, want)
+	}
+
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "SKILL.md"), "# Skill\r\nv1\r\n")
+	writeTestFile(t, filepath.Join(dir, "references", "api.md"), "api\nreference\n")
+	writeTestFile(t, filepath.Join(dir, ManifestName), "{}")
+	writeTestFile(t, filepath.Join(dir, ".DS_Store"), "junk")
+	writeTestFile(t, filepath.Join(dir, "references", "Thumbs.db"), "junk")
+	if got := mustHash(t, os.DirFS(dir)); got != want {
+		t.Fatalf("on-disk tree hashed to %s, want %s", got, want)
+	}
+
+	if got := mustHash(t, testSkill("v2")); got == want {
+		t.Fatalf("expected different content to change the hash")
+	}
+}
+
+func TestInstallLifecycle(t *testing.T) {
+	home := t.TempDir()
+	v1, v2 := testSkill("v1"), testSkill("v2")
+	// The agent folder exists but its skills/ folder does not yet.
+	mkdirAll(t, filepath.Join(home, ".claude"))
+
+	before := statusFor(t, home, "claude", v1)
+	if before.Status != StatusNotInstalled || !before.Detected {
+		t.Fatalf("unexpected initial status: %+v", before)
+	}
+
+	res := mustInstall(t, v1, home, "claude", false)
+	dest := filepath.Join(home, ".claude", "skills", SkillName)
+	if res.Path != dest || res.BackupPath != "" {
+		t.Fatalf("unexpected install result: %+v", res)
+	}
+	if got := readTestFile(t, filepath.Join(dest, "references", "api.md")); got != "api\nreference\n" {
+		t.Fatalf("unexpected installed content %q", got)
+	}
+
+	var m Manifest
+	if err := json.Unmarshal([]byte(readTestFile(t, filepath.Join(dest, ManifestName))), &m); err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	if m.SchemaVersion != 1 || m.SkillName != SkillName || m.AppVersion != "0.1.0-test" ||
+		m.ContentHash != mustHash(t, v1) || m.Build123dVersion != Build123dVersion {
+		t.Fatalf("unexpected manifest: %+v", m)
+	}
+	if _, err := time.Parse(time.RFC3339, m.InstalledAt); err != nil {
+		t.Fatalf("installed_at: %v", err)
+	}
+
+	if got := statusFor(t, home, "claude", v1).Status; got != StatusUpToDate {
+		t.Fatalf("status after install = %s", got)
+	}
+	writeTestFile(t, filepath.Join(dest, ".DS_Store"), "junk")
+	writeTestFile(t, filepath.Join(dest, "references", "Thumbs.db"), "junk")
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "# Skill\r\nv1\r\n")
+	if got := statusFor(t, home, "claude", v1).Status; got != StatusUpToDate {
+		t.Fatalf("OS junk and CRLF rewrites must not mark a copy modified, got %s", got)
+	}
+
+	if got := statusFor(t, home, "claude", v2).Status; got != StatusUpdateAvailable {
+		t.Fatalf("status against newer skill = %s", got)
+	}
+	res = mustInstall(t, v2, home, "claude", false)
+	if res.BackupPath != "" {
+		t.Fatalf("unmodified update must not leave a backup: %+v", res)
+	}
+	if got := statusFor(t, home, "claude", v2).Status; got != StatusUpToDate {
+		t.Fatalf("status after update = %s", got)
+	}
+	if names := dirNames(t, filepath.Dir(dest)); !slices.Equal(names, []string{SkillName}) {
+		t.Fatalf("staging or old folders left behind: %v", names)
+	}
+}
+
+func TestModifiedCopyProtection(t *testing.T) {
+	skill := testSkill("v1")
+	cases := map[string]func(t *testing.T, dest string){
+		"edited file": func(t *testing.T, dest string) {
+			writeTestFile(t, filepath.Join(dest, "SKILL.md"), "my edits\n")
+		},
+		"added file": func(t *testing.T, dest string) {
+			writeTestFile(t, filepath.Join(dest, "notes.md"), "my notes\n")
+		},
+		"missing manifest": func(t *testing.T, dest string) {
+			if err := os.Remove(filepath.Join(dest, ManifestName)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"invalid manifest": func(t *testing.T, dest string) {
+			writeTestFile(t, filepath.Join(dest, ManifestName), "not json")
+		},
+		"other schema version": func(t *testing.T, dest string) {
+			p := filepath.Join(dest, ManifestName)
+			writeTestFile(t, p, strings.Replace(readTestFile(t, p), `"schema_version": 1`, `"schema_version": 2`, 1))
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			dest := mustInstall(t, skill, home, "codex", false).Path
+			mutate(t, dest)
+			before := dirNames(t, dest)
+			doc := readTestFile(t, filepath.Join(dest, "SKILL.md"))
+
+			if got := statusFor(t, home, "codex", skill).Status; got != StatusModified {
+				t.Fatalf("status = %s, want modified", got)
+			}
+			if _, err := InstallToTarget(skill, home, "codex", "dev", false); !errors.Is(err, ErrModified) {
+				t.Fatalf("expected ErrModified, got %v", err)
+			}
+			if !slices.Equal(dirNames(t, dest), before) || readTestFile(t, filepath.Join(dest, "SKILL.md")) != doc {
+				t.Fatalf("refused install changed the folder")
+			}
+			if names := dirNames(t, filepath.Dir(dest)); len(names) != 1 {
+				t.Fatalf("refused install left siblings: %v", names)
+			}
+
+			res := mustInstall(t, skill, home, "codex", true)
+			if !strings.HasPrefix(filepath.Base(res.BackupPath), SkillName+".bak-") {
+				t.Fatalf("unexpected backup path %q", res.BackupPath)
+			}
+			if !slices.Equal(dirNames(t, res.BackupPath), before) || readTestFile(t, filepath.Join(res.BackupPath, "SKILL.md")) != doc {
+				t.Fatalf("backup does not preserve the modified copy")
+			}
+			if got := statusFor(t, home, "codex", skill).Status; got != StatusUpToDate {
+				t.Fatalf("status after replace = %s", got)
+			}
+		})
+	}
+}
+
+func TestBackupNamesDoNotCollide(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), SkillName)
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, want := range []string{".bak-20260102-030405", ".bak-20260102-030405-2", ".bak-20260102-030405-3"} {
+		got, err := nextBackupPath(dest, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != dest+want {
+			t.Fatalf("backup path = %q, want %q", got, dest+want)
+		}
+		mkdirAll(t, got)
+	}
+}
+
+func TestFileInPlaceOfSkillFolder(t *testing.T) {
+	home := t.TempDir()
+	skill := testSkill("v1")
+	dest := filepath.Join(home, ".cursor", "skills", SkillName)
+	writeTestFile(t, dest, "a file")
+
+	if got := statusFor(t, home, "cursor", skill).Status; got != StatusModified {
+		t.Fatalf("status = %s, want modified", got)
+	}
+	if _, err := InstallToTarget(skill, home, "cursor", "dev", false); !errors.Is(err, ErrModified) {
+		t.Fatalf("expected ErrModified, got %v", err)
+	}
+}
+
+func TestTargetDetectionAndPaths(t *testing.T) {
+	skill := testSkill("v1")
+	skillsDir := func(root string) string { return root + "/skills/" + SkillName }
+	cases := []struct {
+		name     string
+		dirs     []string
+		id       string
+		detected bool
+		path     string
+	}{
+		{"claude", []string{".claude"}, "claude", true, skillsDir(".claude")},
+		{"claude absent", nil, "claude", false, skillsDir(".claude")},
+		{"antigravity config", []string{".gemini/config"}, "antigravity", true, skillsDir(".gemini/config")},
+		{"antigravity dir", []string{".gemini/antigravity"}, "antigravity", true, skillsDir(".gemini/config")},
+		{"bare gemini is not antigravity", []string{".gemini"}, "antigravity", false, skillsDir(".gemini/config")},
+		{"codex", []string{".codex"}, "codex", true, skillsDir(".codex")},
+		{"cursor", []string{".cursor"}, "cursor", true, skillsDir(".cursor")},
+		{"copilot", []string{".copilot"}, "copilot", true, skillsDir(".copilot")},
+		{"agents", []string{".agents"}, "agents", true, skillsDir(".agents")},
+		{"windsurf global", []string{".codeium/windsurf"}, "windsurf", true, skillsDir(".codeium/windsurf")},
+		{"windsurf dot folder only", []string{".windsurf"}, "windsurf", true, skillsDir(".windsurf")},
+		{"windsurf both", []string{".windsurf", ".codeium/windsurf"}, "windsurf", true, skillsDir(".codeium/windsurf")},
+		{"windsurf neither", []string{".codeium"}, "windsurf", false, skillsDir(".codeium/windsurf")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			for _, d := range tc.dirs {
+				mkdirAll(t, filepath.Join(home, filepath.FromSlash(d)))
+			}
+			want := filepath.Join(home, filepath.FromSlash(tc.path))
+			got := statusFor(t, home, tc.id, skill)
+			if got.Detected != tc.detected || got.Path != want {
+				t.Fatalf("got detected=%v path=%q, want detected=%v path=%q", got.Detected, got.Path, tc.detected, want)
+			}
+			if res := mustInstall(t, skill, home, tc.id, false); res.Path != want {
+				t.Fatalf("installed to %q, want %q", res.Path, want)
+			}
+		})
+	}
+}
+
+func TestUnknownTarget(t *testing.T) {
+	home := t.TempDir()
+	if _, err := InstallToTarget(testSkill("v1"), home, "../escape", "dev", false); !errors.Is(err, ErrUnknownTarget) {
+		t.Fatalf("expected ErrUnknownTarget, got %v", err)
+	}
+	if IsTargetID("nope") || !IsTargetID("claude") {
+		t.Fatalf("IsTargetID mismatch")
+	}
+	if names := dirNames(t, home); len(names) != 0 {
+		t.Fatalf("unknown target wrote to disk: %v", names)
+	}
+}
+
+func TestInstallToDirNaming(t *testing.T) {
+	skill := testSkill("v1")
+
+	parent := t.TempDir()
+	res, err := InstallToDir(skill, parent, "dev", false)
+	if err != nil {
+		t.Fatalf("InstallToDir: %v", err)
+	}
+	if want := filepath.Join(parent, SkillName); res.Path != want {
+		t.Fatalf("path = %q, want %q", res.Path, want)
+	}
+
+	// Choosing the skill folder itself must not nest another one inside it.
+	again, err := InstallToDir(skill, res.Path, "dev", false)
+	if err != nil {
+		t.Fatalf("InstallToDir on skill folder: %v", err)
+	}
+	if again.Path != res.Path {
+		t.Fatalf("path = %q, want %q", again.Path, res.Path)
+	}
+	if _, err := os.Stat(filepath.Join(res.Path, SkillName)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("skill was nested inside itself")
+	}
+
+	writeTestFile(t, filepath.Join(res.Path, "SKILL.md"), "edited\n")
+	if _, err := InstallToDir(skill, parent, "dev", false); !errors.Is(err, ErrModified) {
+		t.Fatalf("expected ErrModified, got %v", err)
+	}
+	backed, err := InstallToDir(skill, parent, "dev", true)
+	if err != nil || backed.BackupPath == "" {
+		t.Fatalf("expected backup, got %+v err=%v", backed, err)
+	}
+}
+
+// symlinkDir links link to the target directory, skipping where unsupported.
+func symlinkDir(t *testing.T, targetDir, link string) {
+	t.Helper()
+	mkdirAll(t, filepath.Dir(link))
+	if err := os.Symlink(targetDir, link); err != nil {
+		t.Skipf("symlinks unsupported on this platform: %v", err)
+	}
+}
+
+// junctionDir creates a Windows junction, which needs no elevation.
+func junctionDir(t *testing.T, targetDir, link string) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions are Windows-only")
+	}
+	mkdirAll(t, filepath.Dir(link))
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, targetDir).CombinedOutput(); err != nil {
+		t.Skipf("junctions unavailable: %v: %s", err, out)
+	}
+}
+
+func TestLinkRejection(t *testing.T) {
+	kinds := map[string]func(t *testing.T, targetDir, link string){
+		"symlink":  symlinkDir,
+		"junction": junctionDir,
+	}
+	for kind, makeLink := range kinds {
+		t.Run(kind, func(t *testing.T) {
+			skill := testSkill("v1")
+			assertRejected := func(t *testing.T, err error, outside string, want []string) {
+				t.Helper()
+				if !errors.Is(err, ErrSymlink) {
+					t.Fatalf("expected ErrSymlink, got %v", err)
+				}
+				if got := dirNames(t, outside); !slices.Equal(got, want) {
+					t.Fatalf("link target changed: %v, want %v", got, want)
+				}
+			}
+
+			t.Run("ancestor with existing target", func(t *testing.T) {
+				home, outside := t.TempDir(), t.TempDir()
+				existing := mustInstall(t, skill, t.TempDir(), "claude", false).Path
+				if err := os.Rename(existing, filepath.Join(outside, SkillName)); err != nil {
+					t.Fatal(err)
+				}
+				makeLink(t, outside, filepath.Join(home, ".claude", "skills"))
+
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusModified {
+					t.Fatalf("status = %s, want modified", got)
+				}
+				for _, backup := range []bool{false, true} {
+					_, err := InstallToTarget(skill, home, "claude", "dev", backup)
+					assertRejected(t, err, outside, []string{SkillName})
+				}
+			})
+
+			t.Run("ancestor with absent target", func(t *testing.T) {
+				home, outside := t.TempDir(), t.TempDir()
+				makeLink(t, outside, filepath.Join(home, ".claude"))
+
+				_, err := InstallToTarget(skill, home, "claude", "dev", false)
+				assertRejected(t, err, outside, []string{})
+			})
+
+			t.Run("target itself", func(t *testing.T) {
+				home, outside := t.TempDir(), t.TempDir()
+				makeLink(t, outside, filepath.Join(home, ".claude", "skills", SkillName))
+
+				_, err := InstallToTarget(skill, home, "claude", "dev", true)
+				assertRejected(t, err, outside, []string{})
+			})
+
+			t.Run("inside existing target", func(t *testing.T) {
+				home, outside := t.TempDir(), t.TempDir()
+				dest := mustInstall(t, skill, home, "claude", false).Path
+				makeLink(t, outside, filepath.Join(dest, "linked"))
+
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusModified {
+					t.Fatalf("status = %s, want modified", got)
+				}
+				_, err := InstallToTarget(skill, home, "claude", "dev", true)
+				assertRejected(t, err, outside, []string{})
+			})
+
+			t.Run("chosen custom folder", func(t *testing.T) {
+				outside := t.TempDir()
+				chosen := filepath.Join(t.TempDir(), "chosen")
+				makeLink(t, outside, chosen)
+
+				_, err := InstallToDir(skill, chosen, "dev", false)
+				assertRejected(t, err, outside, []string{})
+			})
+
+			t.Run("custom folder child", func(t *testing.T) {
+				outside, chosen := t.TempDir(), t.TempDir()
+				makeLink(t, outside, filepath.Join(chosen, SkillName))
+
+				_, err := InstallToDir(skill, chosen, "dev", true)
+				assertRejected(t, err, outside, []string{})
+			})
+
+			t.Run("links above home are allowed", func(t *testing.T) {
+				home := filepath.Join(t.TempDir(), "home")
+				makeLink(t, t.TempDir(), home)
+
+				mustInstall(t, skill, home, "claude", false)
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusUpToDate {
+					t.Fatalf("status = %s, want up_to_date", got)
+				}
+			})
+		})
+	}
+}
+
+func TestBuildZip(t *testing.T) {
+	skill := testSkill("v1")
+	data, err := BuildZip(skill, "0.1.0-test")
+	if err != nil {
+		t.Fatalf("BuildZip: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("open zip: %v", err)
+	}
+
+	var names []string
+	contents := map[string][]byte{}
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[f.Name] = body
+	}
+	want := []string{
+		SkillName + "/SKILL.md",
+		SkillName + "/references/api.md",
+		SkillName + "/" + ManifestName,
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("zip entries = %v, want %v", names, want)
+	}
+
+	var m Manifest
+	if err := json.Unmarshal(contents[SkillName+"/"+ManifestName], &m); err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	if m.ContentHash != mustHash(t, skill) || m.AppVersion != "0.1.0-test" {
+		t.Fatalf("unexpected manifest: %+v", m)
+	}
+
+	// A hand-extracted zip is recognised as a clean install.
+	home := t.TempDir()
+	for name, body := range contents {
+		writeTestFile(t, filepath.Join(home, ".claude", "skills", filepath.FromSlash(name)), string(body))
+	}
+	if got := statusFor(t, home, "claude", skill).Status; got != StatusUpToDate {
+		t.Fatalf("extracted zip status = %s", got)
+	}
+}

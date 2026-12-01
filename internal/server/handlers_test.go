@@ -162,6 +162,7 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	mgr := worker.NewManager(scriptBytes)
 	srv := New(cfgStore, mgr, dialogs)
 	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")), paramsBytes)
+	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", ".agents", "skills", "slidercad-modeling")))
 	t.Cleanup(func() { srv.Shutdown() })
 	return srv
 }
