@@ -1443,6 +1443,14 @@ func (s *Server) validateDesktopPath(w http.ResponseWriter, r *http.Request, inc
 		writeError(w, http.StatusBadRequest, "invalid_path", "Target path must be a file")
 		return config.Config{}, "", false
 	}
+	// EvalSymlinks resolves POSIX symlinks but leaves a Windows junction in
+	// place, so anything still a link here would pass containment below while
+	// pointing outside the configured roots. Paths *through* a junction already
+	// fail EvalSymlinks, so only the final component can reach this point.
+	if linkInfo, err := os.Lstat(resolvedPath); err == nil && fsutil.IsLink(resolvedPath, linkInfo) {
+		writeError(w, http.StatusConflict, "symlink_not_allowed", "Refusing to act on a directory link")
+		return config.Config{}, "", false
+	}
 
 	cfg := s.cfgStore.Get()
 	roots := resolveContainmentRoots(cfg, includeExports)

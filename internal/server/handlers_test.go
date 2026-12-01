@@ -3258,3 +3258,64 @@ func TestEnsureWorkspaceAgentsMDSkipsLinkedFolder(t *testing.T) {
 		})
 	}
 }
+
+// A junction is the one link kind filepath.EvalSymlinks leaves unresolved, so
+// reveal-file (the only helper accepting a directory) could otherwise reveal a
+// folder outside the configured roots.
+func TestRevealFileRejectsJunctionOutsideRoots(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions are Windows-only")
+	}
+	srv := newTestServer(t, &stubDialogs{})
+
+	base := t.TempDir()
+	libDir := filepath.Join(base, "lib")
+	outside := filepath.Join(base, "outside")
+	for _, dir := range []string{libDir, outside} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(libDir, "escape")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, outside).CombinedOutput(); err != nil {
+		t.Skipf("junctions unavailable: %v: %s", err, out)
+	}
+
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+	}); err != nil {
+		t.Fatalf("update config: %v", err)
+	}
+
+	var ran bool
+	srv.desktopRunner = func(string, ...string) error {
+		ran = true
+		return nil
+	}
+
+	body, _ := json.Marshal(map[string]string{"path": link})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/desktop/reveal-file", bytes.NewReader(body)))
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for a junction inside a library root, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if ran {
+		t.Fatal("desktop command ran for a junction target")
+	}
+
+	// A real directory inside the root is still allowed.
+	plain := filepath.Join(libDir, "models")
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body, _ = json.Marshal(map[string]string{"path": plain})
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/desktop/reveal-file", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for a real directory, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if !ran {
+		t.Fatal("desktop command did not run for a real directory")
+	}
+}
