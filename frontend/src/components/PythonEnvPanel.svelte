@@ -142,16 +142,8 @@
     }
   }
 
-  const BROWSE_PYTHON_VALUE = '__browse__';
-
-  function handleSelectChange(event: Event) {
-    const select = event.currentTarget as HTMLSelectElement;
-    if (select.value === BROWSE_PYTHON_VALUE) {
-      select.value = selectedPythonPath;
-      void handleBrowsePython();
-      return;
-    }
-    selectedPythonPath = select.value;
+  function selectCandidate(path: string) {
+    selectedPythonPath = path;
     onSelectionChange?.();
   }
 
@@ -464,36 +456,43 @@
           {/if}
         {/snippet}
         {#snippet interpreterSelect()}
-          <div class="form-control">
-            <label class="label py-0.5" for={selectId}>
-              <span class="label-text text-[11px] opacity-75">Detected Python environments</span>
-            </label>
-            <select
-              id={selectId}
-              class="select select-bordered select-xs w-full pe-8! font-mono text-[11px]"
-              disabled={disabled || installing}
-              value={selectedPythonPath}
-              onchange={handleSelectChange}
-            >
-              {#each probe?.candidates ?? [] as cand (cand.path)}
-                <option value={cand.path}>
-                  {sourceLabel(cand)} — Python {cand.version || '?'}{cand.has_build123d
-                    ? ' ✓ build123d'
-                    : ''}
-                </option>
-              {/each}
-              {#if studio.hasDesktop}
-                <option disabled>──────────</option>
-                <option value={BROWSE_PYTHON_VALUE}>Manually select Python…</option>
-              {/if}
-            </select>
-            <!-- Options stay short; the full path of the chosen one goes underneath. -->
-            {#if selectedPythonPath}
-              <div class="mt-1 font-mono text-[10px] opacity-55 break-all" title={selectedPythonPath}>
-                {selectedPythonPath}
-              </div>
+          <fieldset class="space-y-0.5" disabled={disabled || installing}>
+            <legend class="text-[11px] opacity-75 pb-1">Detected Python environments</legend>
+            {#each probe?.candidates ?? [] as cand (cand.path)}
+              {@const chosen = selectedCandidate?.path === cand.path}
+              <label
+                class="flex items-start gap-2 rounded-field px-2 py-1.5 cursor-pointer hover:bg-base-300/40 {chosen
+                  ? 'bg-base-300/50'
+                  : ''}"
+              >
+                <input
+                  type="radio"
+                  name={selectId}
+                  class="radio radio-xs mt-0.5 shrink-0"
+                  checked={chosen}
+                  onchange={() => selectCandidate(cand.path)}
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-medium">
+                    {sourceLabel(cand)} — Python {cand.version || '?'}{cand.has_build123d
+                      ? ' ✓ build123d'
+                      : ''}
+                  </span>
+                  <span class="block font-mono text-[10px] opacity-55 break-all">{cand.path}</span>
+                </span>
+              </label>
+            {/each}
+            {#if studio.hasDesktop}
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost px-2 opacity-75 hover:opacity-100"
+                disabled={disabled || probing || installing}
+                onclick={handleBrowsePython}
+              >
+                Manually select Python…
+              </button>
             {/if}
-          </div>
+          </fieldset>
         {/snippet}
 
         <div class="pt-2 border-t border-base-300/70">
