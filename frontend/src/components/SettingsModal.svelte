@@ -232,7 +232,7 @@
     >
       <p class="text-xs opacity-75">Defaults for exports and the external programs SliderCAD launches.</p>
 
-      <div class="form-control gap-1">
+      <div class="flex flex-col gap-1.5">
         <label class="text-xs font-semibold" for="settings-export-quality">
           Default STL / 3MF Quality
         </label>
@@ -254,7 +254,7 @@
       </div>
 
       {#if studio.hasDesktop}
-        <div class="form-control gap-1">
+        <div class="flex flex-col gap-1.5">
           <label class="text-xs font-semibold" for="settings-editor-command">
             Editor Command (optional)
           </label>
@@ -270,7 +270,7 @@
           />
         </div>
 
-        <div class="form-control gap-1">
+        <div class="flex flex-col gap-1.5">
           <label class="text-xs font-semibold" for="settings-slicer-command">
             Slicer Command (optional)
           </label>
