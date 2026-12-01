@@ -110,4 +110,4 @@ levels = part.edges().group_by(Axis.Z)
 - `export_stl(shape, path, tolerance=0.001, angular_tolerance=0.1)`
 - `import_step(path)`, `import_stl(path)`
 
-Model scripts export through `utils/runner.py` (`run_model`), not by calling these directly.
+If the library provides `utils/runner.py`, models export through `run_model(...)`. Otherwise, use `export_stl`, `export_step` or `Mesher` only inside an `if __name__ == "__main__":` block.
