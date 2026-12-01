@@ -81,6 +81,12 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ---
 
+## AI Agent Skill
+
+[`.agents/skills/build123d`](.agents/skills/build123d/) teaches an AI coding agent to write SliderCAD models. To use it with your own model folders, copy that whole `build123d` folder into your agent's skills folder, for example `~/.claude/skills/` (Claude Code) or `~/.gemini/config/skills/` (Antigravity).
+
+---
+
 ## Documentation
 
 - [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules, `<Model>Params` metadata helpers (`utils/params.py`), `presets.json` v1 schema, safe `update-defaults`, and export formats.

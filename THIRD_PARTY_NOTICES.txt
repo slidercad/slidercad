@@ -106,3 +106,12 @@ If you redistribute the optional server Docker image (`build/docker/Dockerfile.s
 with pre-installed Python and OCCT libraries, you are responsible for complying
 with the applicable license terms (including the OCCT LGPL-2.1-only + OCCT
 Exception 1.0 notices for `cadquery-ocp`).
+
+================================================================================
+4. Documentation Included in This Repository
+================================================================================
+
+- build123d documentation, converted to Markdown
+  (.agents/skills/build123d/references/api_*.md and cheatsheet_and_faq.md)
+  License: Apache License 2.0
+  https://github.com/gumyr/build123d
