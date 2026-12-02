@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import type { TreeFolderNode } from '../lib/modelTree';
   import { studio } from '../lib/studioState.svelte';
-  import type { ModelInfo } from '../lib/types';
+  import type { BrowseMode, ModelInfo, RoleFilter } from '../lib/types';
   import Alert from './Alert.svelte';
   import ExplorerContextMenu, { type ExplorerContextTarget } from './ExplorerContextMenu.svelte';
   import ModelTreeNodes from './ModelTreeNodes.svelte';
@@ -14,6 +14,16 @@
   }
 
   let { style = '' }: Props = $props();
+
+  const ROLE_OPTIONS: { value: RoleFilter; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'model', label: 'Models' },
+    { value: 'component', label: 'Components' },
+  ];
+  const BROWSE_OPTIONS: { value: BrowseMode; label: string }[] = [
+    { value: 'folder', label: 'Folder' },
+    { value: 'category', label: 'Category' },
+  ];
 
   let newModelOpen = $state(false);
   let newModelLibraryId = $state<string | undefined>(undefined);
@@ -250,20 +260,59 @@
         placeholder={studio.config.libraries.length > 1
           ? 'Filter libraries, folders, models...'
           : 'Filter models & folders...'}
+        title="Add is:component to match only components"
         class="input input-bordered input-xs w-full"
       />
     {/if}
+    {#if studio.hasLibraries}
+      <div class="join w-full" role="group" aria-label="Filter by role">
+        {#each ROLE_OPTIONS as option (option.value)}
+          {@const selected = studio.roleFilter === option.value}
+          <button
+            type="button"
+            class="btn btn-xs join-item flex-auto px-1 font-medium {option.value === 'component'
+              ? 'min-w-0'
+              : 'shrink-0'} {selected ? 'btn-active' : 'btn-ghost border-base-300 opacity-70'}"
+            aria-pressed={selected}
+            title={option.label}
+            onclick={() => studio.setRoleFilter(option.value)}
+          >
+            <span class="truncate">{option.label}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-1">
+        <span class="text-[11px] opacity-60 whitespace-nowrap">Browse by</span>
+        <div class="join" role="group" aria-label="Browse by">
+          {#each BROWSE_OPTIONS as option (option.value)}
+            {@const selected = studio.browseMode === option.value}
+            <button
+              type="button"
+              class="btn btn-xs join-item px-2 font-medium {selected
+                ? 'btn-active'
+                : 'btn-ghost border-base-300 opacity-70'}"
+              aria-pressed={selected}
+              onclick={() => studio.setBrowseMode(option.value)}
+            >
+              {option.label}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </div>
 
-  <div class="flex-1 overflow-y-auto p-2">
+  <div class="flex-1 overflow-y-auto">
     {#if !studio.hasLibraries}
-      <div class="px-0.5 py-1 text-xs opacity-60">No model libraries configured yet.</div>
+      <div class="px-2.5 py-3 text-xs opacity-60">No model libraries configured yet.</div>
     {:else if studio.modelsError}
-      <Alert variant="error" compact>{studio.modelsError}</Alert>
+      <div class="p-2">
+        <Alert variant="error" compact>{studio.modelsError}</Alert>
+      </div>
     {:else if studio.modelsLoading && studio.models.length === 0}
-      <div class="px-0.5 py-1 text-xs opacity-60">Loading models...</div>
+      <div class="px-2.5 py-3 text-xs opacity-60">Loading models...</div>
     {:else if studio.modelTree.length === 0}
-      <div class="px-0.5 py-1 text-xs opacity-60 space-y-2">
+      <div class="px-2.5 py-3 text-xs opacity-60 space-y-2">
         <div>
           No models found{#if studio.searchQuery.trim()} matching "{studio.searchQuery.trim()}"{/if}.
         </div>

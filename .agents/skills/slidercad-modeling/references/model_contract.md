@@ -21,7 +21,7 @@ __role__ = "component"       # omit for "model", the default
 __category__ = "Gridfinity"  # omit to inherit the first folder name
 ```
 
-- `__role__ = "component"` marks a part meant to be embedded in other models rather than built alone. It changes grouping and filtering in the sidebar, not importability.
+- `__role__ = "component"` marks a part meant to be embedded in other models rather than built alone. It changes the sidebar's row icon, role filter and sort order, not importability.
 - `__category__` groups models and components by domain across folders. It defaults to the model's first folder below the library root.
 
 Neither changes the model's ID, so adding or removing them is safe at any time. Moving the file does change its ID.

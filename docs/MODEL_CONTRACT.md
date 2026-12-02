@@ -58,7 +58,7 @@ __role__ = "component"   # omit for "model", the default
 
 A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script and needs no `utils/params.py`.
 
-Role is a presentation and composition hint. It affects sidebar grouping, filtering and sort order; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
+Role is a presentation and composition hint. It affects the Explorer's row icon, role filter and sort order (components list last within each folder); it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
 
 ### 2.4 Category (`__category__`)
 
