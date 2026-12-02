@@ -36,12 +36,17 @@
           studio.isFolderCollapsed(prevNode.key)
         )}
       <div class={spaceAbove ? 'mt-4' : ''}>
-        <!-- Only library headers stick; sticky folders would stack up on deep paths. -->
+        <!--
+          Only library headers stick; sticky folders would stack up on deep paths.
+          Padding lives in both branches rather than once on the shared class: two
+          competing py- utilities are resolved by stylesheet order, not by the order
+          they are written in here.
+        -->
         <button
           type="button"
-          class="w-full flex items-center gap-1.5 py-1 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
-            ? 'sticky top-0 z-10 px-2 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
-            : 'rounded-field px-1.5 hover:bg-base-200/80'}"
+          class="w-full flex items-center gap-1.5 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
+            ? 'sticky top-0 z-10 px-2 py-2 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
+            : 'rounded-field px-1.5 py-1 hover:bg-base-200/80'}"
           aria-expanded={!collapsed}
           title={node.error ? `${node.path || node.label}\n${node.error}` : (node.path || node.label)}
           onclick={() => studio.toggleFolder(node.key)}
