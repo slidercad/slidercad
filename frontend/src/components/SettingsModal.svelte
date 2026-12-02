@@ -176,20 +176,25 @@
   }
 </script>
 
+<!-- The dot keeps its space while the probe and the skill check are in flight,
+     so landing results colour it in place instead of widening the tab strip. -->
 {#snippet tabDot(kind: 'ok' | 'warn' | 'none', label: string)}
-  {#if kind !== 'none'}
-    <span
-      class="inline-block size-1.5 rounded-full {kind === 'ok' ? 'bg-success' : 'bg-warning'}"
-      title={label}
-      role="img"
-      aria-label={label}
-    ></span>
-  {/if}
+  <span
+    class="inline-block size-1.5 rounded-full {kind === 'none'
+      ? 'invisible'
+      : kind === 'ok'
+        ? 'bg-success'
+        : 'bg-warning'}"
+    title={kind === 'none' ? undefined : label}
+    role="img"
+    aria-label={kind === 'none' ? '' : label}
+    aria-hidden={kind === 'none'}
+  ></span>
 {/snippet}
 
 <DialogShell
   bind:open={studio.settingsOpen}
-  title="Workspace Settings"
+  title="Settings"
   {busy}
   draggable
   resizable
