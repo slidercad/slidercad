@@ -13,7 +13,7 @@
   let { nodes, onModelContextMenu, onLibraryContextMenu }: Props = $props();
 </script>
 
-<div class="space-y-0.5">
+<div>
   {#each nodes as node (node.key)}
     {#if node.kind === 'folder'}
       {@const collapsed = studio.isFolderCollapsed(node.key)}
@@ -24,7 +24,7 @@
         <button
           type="button"
           class="w-full flex items-center gap-1.5 py-1 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
-            ? 'sticky top-0 z-10 px-2.5 py-1.5 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
+            ? 'sticky top-0 z-10 px-2 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
             : 'rounded-field px-1.5 hover:bg-base-200/80'}"
           aria-expanded={!collapsed}
           title={node.error ? `${node.path || node.label}\n${node.error}` : (node.path || node.label)}
@@ -36,21 +36,28 @@
               }
             : undefined}
         >
-          <!-- Chevron -->
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="h-3 w-3 shrink-0 opacity-60 transition-transform duration-100"
-            class:rotate-90={!collapsed}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <polyline points="9 6 15 12 9 18" />
-          </svg>
+          <!--
+            Chevron, on directory rows only. A library row is a section header, not a tree
+            node: a disclosure triangle on it reads as a row that failed to indent rather
+            than as a heading, and it costs the indent the zero-indent header was meant to
+            save. The whole header stays clickable to collapse.
+          -->
+          {#if !isLibrary}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="h-3 w-3 shrink-0 opacity-60 transition-transform duration-100"
+              class:rotate-90={!collapsed}
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="9 6 15 12 9 18" />
+            </svg>
+          {/if}
 
           <!-- Node Icon (Library vs Category vs Directory) -->
           {#if isLibrary}
@@ -133,7 +140,7 @@
 
         {#if !collapsed}
           <!-- A library's children are not indented; each level below costs 12px. -->
-          <div class={isLibrary ? 'px-1 py-0.5' : 'ml-2.5 pl-px border-l border-base-content/10 mt-0.5'}>
+          <div class={isLibrary ? '' : 'ml-2.5 pl-px border-l border-base-content/10'}>
             {#if node.error}
               <div class="text-[11px] text-warning/90 px-2 py-1 break-words">
                 {node.error}
@@ -159,13 +166,13 @@
       <!-- pl-6 puts the role icon on the same rail as sibling folder icons. -->
       <button
         type="button"
-        class="w-full flex items-start gap-1.5 rounded-field pl-6 pr-2 py-1.5 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
+        class="w-full flex items-start gap-1.5 rounded-field pl-6 pr-2 py-1 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
           ? 'bg-base-content/10 text-base-content font-semibold'
           : 'text-base-content hover:bg-base-content/10 font-normal'}"
         aria-current={isActive ? 'true' : undefined}
-        title={hasError
-          ? `${node.model.rel_path}\n${node.model.parse_error}`
-          : node.model.rel_path}
+        title={[node.model.rel_path, node.model.parse_error || node.subtitle]
+          .filter(Boolean)
+          .join('\n')}
         onclick={() => studio.selectModel(node.model.id)}
         oncontextmenu={(e) => {
           e.preventDefault();
@@ -242,10 +249,13 @@
               </svg>
             {/if}
           </span>
+          <!--
+            A healthy row is one line: the description moved to the row's tooltip so the
+            list stays dense. A parse error keeps its second line, because a broken file
+            is exactly what you should not have to hover to find out about.
+          -->
           {#if hasError}
             <span class="text-[11px] font-normal text-error/85 truncate w-full">{node.model.parse_error}</span>
-          {:else if node.subtitle}
-            <span class="text-[11px] font-normal opacity-60 truncate w-full">{node.subtitle}</span>
           {/if}
         </span>
       </button>
