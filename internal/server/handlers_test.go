@@ -2210,28 +2210,21 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 
 func TestStarterModelSourceDeclarations(t *testing.T) {
 	for _, template := range []string{"parametric", "script"} {
-		plain := buildStarterModelSource("clip", template, "model", "")
-		if strings.Contains(plain, "__role__") || strings.Contains(plain, "__category__") {
+		plain := buildStarterModelSource("clip", template, "model")
+		if strings.Contains(plain, "__role__") {
 			t.Fatalf("%s: defaults must not be declared:\n%s", template, plain)
 		}
-		declared := buildStarterModelSource("clip", template, "component", `RC "Cars" \ 100%`)
-		for _, line := range []string{
-			"\n__role__ = \"component\"\n",
-			"\n__category__ = \"RC \\\"Cars\\\" \\\\ 100%\"\n",
-		} {
-			if !strings.Contains(declared, line) {
-				t.Fatalf("%s: missing %q in:\n%s", template, line, declared)
-			}
+		declared := buildStarterModelSource("clip", template, "component")
+		if !strings.Contains(declared, "\n__role__ = \"component\"\n") {
+			t.Fatalf("%s: missing __role__ in:\n%s", template, declared)
 		}
 	}
 }
 
-func TestScaffoldRoleAndCategoryValidation(t *testing.T) {
+func TestScaffoldRoleValidation(t *testing.T) {
 	srv := newTestServer(t, nil)
 	for _, tc := range []struct{ field, value, code string }{
 		{"role", "assembly", "invalid_role"},
-		{"category", "two\nlines", "invalid_category"},
-		{"category", strings.Repeat("x", 65), "invalid_category"},
 	} {
 		body, _ := json.Marshal(map[string]any{"mode": "new", "name": "clip", tc.field: tc.value})
 		rec := httptest.NewRecorder()

@@ -2,7 +2,6 @@ import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
 import {
-  buildCategoryTree,
   buildModelTree,
   collectFolderKeys,
   type TreeNode,
@@ -26,7 +25,6 @@ import type {
   ComponentPresetBundle,
   Config,
   SkillsStatusResponse,
-  BrowseMode,
   ConfigResponse,
   ExportFormat,
   ExportQuality,
@@ -36,7 +34,6 @@ import type {
   ParamUpdateMode,
   Preset,
   PresetVerification,
-  RoleFilter,
   ScaffoldRequest,
   ScaffoldResponse,
   SetupLogEvent,
@@ -49,10 +46,6 @@ import type {
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
-const ROLE_FILTER_STORAGE_KEY = 'slidercad-tree-role-filter';
-const BROWSE_MODE_STORAGE_KEY = 'slidercad-tree-browse';
-const ROLE_FILTERS: readonly RoleFilter[] = ['all', 'model', 'component'];
-const BROWSE_MODES: readonly BrowseMode[] = ['folder', 'category'];
 const RENDER_DEBOUNCE_MS = 180;
 
 function loadCollapsedFolders(): Record<string, boolean> {
@@ -71,24 +64,6 @@ function loadCollapsedFolders(): Record<string, boolean> {
     // ignore storage errors
   }
   return {};
-}
-
-/** A remembered Explorer view choice, or the first option if none is stored. */
-function loadChoice<T extends string>(storageKey: string, options: readonly T[]): T {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    return options.find((option) => option === raw) ?? options[0];
-  } catch {
-    return options[0];
-  }
-}
-
-function saveChoice(storageKey: string, value: string): void {
-  try {
-    localStorage.setItem(storageKey, value);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 function normalizeSlash(p: string): string {
@@ -175,16 +150,11 @@ export class StudioState {
   searchOpen = $state(false);
   collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 
-  roleFilter = $state<RoleFilter>(loadChoice(ROLE_FILTER_STORAGE_KEY, ROLE_FILTERS));
-  browseMode = $state<BrowseMode>(loadChoice(BROWSE_MODE_STORAGE_KEY, BROWSE_MODES));
-
-  modelTree = $derived.by<TreeNode[]>(() => {
-    const build = this.browseMode === 'category' ? buildCategoryTree : buildModelTree;
-    return build(this.config.libraries ?? [], this.models, this.libraryErrors, {
+  modelTree = $derived.by<TreeNode[]>(() =>
+    buildModelTree(this.config.libraries ?? [], this.models, this.libraryErrors, {
       query: this.searchQuery,
-      role: this.roleFilter,
-    });
-  });
+    })
+  );
 
   expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
 
@@ -195,16 +165,6 @@ export class StudioState {
     } catch {
       // ignore storage errors
     }
-  }
-
-  setRoleFilter(role: RoleFilter): void {
-    this.roleFilter = role;
-    saveChoice(ROLE_FILTER_STORAGE_KEY, role);
-  }
-
-  setBrowseMode(mode: BrowseMode): void {
-    this.browseMode = mode;
-    saveChoice(BROWSE_MODE_STORAGE_KEY, mode);
   }
 
   isFolderCollapsed(key: string): boolean {

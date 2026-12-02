@@ -204,11 +204,6 @@ def _warn(message: str) -> None:
     sys.stderr.flush()
 
 
-def slugify(name: str) -> str:
-    """Fold a display string into a stable grouping key (`RC Cars` -> `rc-cars`)."""
-    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", name.strip().lower())).strip("-")
-
-
 def humanize_name(name: str) -> str:
     spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
     return re.sub(r"[_-]+", " ", spaced).strip().title()
@@ -239,7 +234,7 @@ def _tree_uses_build123d(tree: ast.AST) -> bool:
     return False
 
 
-MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__", "__category__"})
+MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__"})
 MODEL_ROLES = ("model", "component")
 
 
@@ -271,7 +266,6 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
         "params_class": "",
         "entrypoint": "",
         "role": "model",
-        "category": "",
     }
 
 
@@ -294,7 +288,6 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     fallback_funcs: list[str] = []
     model_name = ""
     declared_role = ""
-    declared_category = ""
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
@@ -311,8 +304,6 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 model_name = declared_value
             elif declared_name == "__role__":
                 declared_role = declared_value
-            elif declared_name == "__category__":
-                declared_category = declared_value
 
     # Skip actual Python test suites named test_*.py (imports pytest/unittest or defines def test_*/class Test*),
     # while still discovering maker CAD models like test_bracket.py or test_parametric_model.py.
@@ -379,7 +370,6 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": params_class,
             "entrypoint": entrypoint,
             "role": role,
-            "category": declared_category,
         }
 
     if _tree_uses_build123d(tree):
@@ -391,7 +381,6 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": "",
             "entrypoint": "",
             "role": role,
-            "category": declared_category,
         }
 
     return None
@@ -408,8 +397,7 @@ def _build_model_info(
 
     No directory name carries meaning. `local_id` is the file's path below the
     library root with `.py` dropped, so a model's identity never depends on
-    which folder it happens to sit in. Role is declared via `__role__`, and
-    category defaults to the first path segment.
+    which folder it happens to sit in. Role is declared via `__role__`.
     """
     rel = py_file.relative_to(library_root)
     stem = py_file.stem
@@ -428,20 +416,12 @@ def _build_model_info(
         else py_file.parent / f"{stem}.presets.json"
     )
 
-    declared_category = str(ast_info.get("category") or "").strip()
-    if declared_category:
-        category_label = declared_category
-    else:
-        category_label = humanize_name(folders[0]) if folders else ""
-
     info = {
         "id": model_id,
         "local_id": local_id,
         "library_id": library_id,
         "library_name": library_name,
         "role": ast_info.get("role") or "model",
-        "category": slugify(category_label),
-        "category_label": category_label,
         "folders": folders,
         "folder_labels": [humanize_name(seg) for seg in folders],
         "name": ast_info.get("model_name") or humanize_name(stem),

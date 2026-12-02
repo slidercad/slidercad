@@ -22,22 +22,20 @@ type HealthResponse struct {
 }
 
 type ModelInfo struct {
-	ID            string   `json:"id"`
-	LocalID       string   `json:"local_id"`
-	LibraryID     string   `json:"library_id"`
-	LibraryName   string   `json:"library_name"`
-	Role          string   `json:"role,omitempty"`
-	Category      string   `json:"category,omitempty"`
-	CategoryLabel string   `json:"category_label,omitempty"`
-	Folders       []string `json:"folders"`
-	FolderLabels  []string `json:"folder_labels"`
-	Name          string   `json:"name"`
-	Path          string   `json:"path"`
-	RelPath       string   `json:"rel_path"`
-	PresetsPath   string   `json:"presets_path,omitempty"`
-	Description   string   `json:"description"`
-	ParamsClass   string   `json:"params_class"`
-	Entrypoint    string   `json:"entrypoint"`
+	ID           string   `json:"id"`
+	LocalID      string   `json:"local_id"`
+	LibraryID    string   `json:"library_id"`
+	LibraryName  string   `json:"library_name"`
+	Role         string   `json:"role,omitempty"`
+	Folders      []string `json:"folders"`
+	FolderLabels []string `json:"folder_labels"`
+	Name         string   `json:"name"`
+	Path         string   `json:"path"`
+	RelPath      string   `json:"rel_path"`
+	PresetsPath  string   `json:"presets_path,omitempty"`
+	Description  string   `json:"description"`
+	ParamsClass  string   `json:"params_class"`
+	Entrypoint   string   `json:"entrypoint"`
 	// Pointer so a plain script (false) survives the round trip, and a file
 	// that has never parsed (absent) stays distinguishable from one that has.
 	Parametric *bool  `json:"parametric,omitempty"`

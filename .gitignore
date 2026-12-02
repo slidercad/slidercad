@@ -15,3 +15,6 @@ __pycache__/
 venv/
 .pytest_cache/
 *.exe
+
+# Wails embeds the Windows resource object at build time
+*.syso

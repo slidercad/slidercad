@@ -160,12 +160,6 @@ export interface DialogResponse {
 
 export type ModelRole = 'model' | 'component';
 
-/** Which roles the Explorer lists. */
-export type RoleFilter = 'all' | ModelRole;
-
-/** How the Explorer groups models beneath each library. */
-export type BrowseMode = 'folder' | 'category';
-
 export interface ModelInfo {
   id: string;
   local_id: string;
@@ -173,10 +167,6 @@ export interface ModelInfo {
   library_name: string;
   /** The part this model plays in composition; declared via `__role__`. */
   role?: ModelRole;
-  /** Domain grouping key, slugified. Defaults to the first path segment. */
-  category?: string;
-  /** Display form of `category`, e.g. `RC Cars` for `rc-cars`. */
-  category_label?: string;
   folders: string[];
   folder_labels: string[];
   name: string;
@@ -323,8 +313,6 @@ export interface ScaffoldRequest {
   name?: string;
   template?: string;
   role?: ModelRole;
-  /** Written as `__category__`; omit to inherit from the folder. */
-  category?: string;
 }
 
 export interface ScaffoldResponse {

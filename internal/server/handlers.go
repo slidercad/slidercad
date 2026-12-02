@@ -13,10 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
@@ -743,28 +740,12 @@ func validateScaffoldModelName(raw string) (string, error) {
 	return name, nil
 }
 
-// validateScaffoldCategory accepts an optional single-line category label.
-func validateScaffoldCategory(raw string) (string, error) {
-	category := strings.TrimSpace(raw)
-	if utf8.RuneCountInString(category) > 64 {
-		return "", fmt.Errorf("Category must be at most 64 characters.")
-	}
-	if strings.IndexFunc(category, unicode.IsControl) >= 0 {
-		return "", fmt.Errorf("Category contains control characters.")
-	}
-	return category, nil
-}
-
 // starterDeclarations renders the module-level declarations a starter model
-// needs. Defaults are left out. strconv.Quote of a control-free string is also
-// a valid Python string literal.
-func starterDeclarations(role, category string) string {
+// needs. Defaults are left out.
+func starterDeclarations(role string) string {
 	var b strings.Builder
 	if role == "component" {
 		b.WriteString("__role__ = \"component\"\n")
-	}
-	if category != "" {
-		b.WriteString("__category__ = " + strconv.Quote(category) + "\n")
 	}
 	if b.Len() == 0 {
 		return ""
@@ -861,10 +842,10 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	return libraryID + "/" + strings.Join(append(parents, stem), "/"), nil
 }
 
-func buildStarterModelSource(name, template, role, category string) string {
+func buildStarterModelSource(name, template, role string) string {
 	pascal := toPascalCase(name)
 	snake := toSnakeIdentifier(name)
-	declarations := starterDeclarations(role, category)
+	declarations := starterDeclarations(role)
 	if template == "script" {
 		return fmt.Sprintf(`"""%s — standalone build123d script."""
 %s
@@ -1135,7 +1116,6 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		Name      string `json:"name"`
 		Template  string `json:"template"`
 		Role      string `json:"role"`
-		Category  string `json:"category"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -1276,11 +1256,6 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model' or 'component'")
 			return
 		}
-		category, err := validateScaffoldCategory(req.Category)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_category", err.Error())
-			return
-		}
 
 		cfg := s.cfgStore.Get()
 		if len(cfg.Libraries) == 0 {
@@ -1343,7 +1318,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
 		}
-		src := buildStarterModelSource(name, tmpl, role, category)
+		src := buildStarterModelSource(name, tmpl, role)
 		if err := writeExclusiveFile(pyPath, []byte(src)); err != nil {
 			if os.IsExist(err) {
 				writeError(w, http.StatusConflict, "model_exists", fmt.Sprintf("Model already exists at %s", pyPath))
