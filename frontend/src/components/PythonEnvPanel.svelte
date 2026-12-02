@@ -17,11 +17,6 @@
     studioVenvDirFallback?: string;
     disabled?: boolean;
     autoProbe?: boolean;
-    /**
-     * Replaces the "Python Environment" title with a plain description when a
-     * surrounding tab already names the section.
-     */
-    description?: string;
     onSelectionChange?: () => void;
   }
 
@@ -36,7 +31,6 @@
     studioVenvDirFallback = '',
     disabled = false,
     autoProbe = false,
-    description = '',
     onSelectionChange,
   }: Props = $props();
 
@@ -204,13 +198,9 @@
 <div class="space-y-3">
   <div class="rounded-box bg-base-200 border border-base-300 p-4 space-y-3">
     <div class="flex items-start justify-between gap-2">
-      {#if description}
-        <p class="text-xs opacity-75">{description}</p>
-      {:else}
-        <span class="text-xs font-semibold uppercase tracking-wider opacity-75">
-          Python Environment
-        </span>
-      {/if}
+      <span class="text-xs font-semibold uppercase tracking-wider opacity-75">
+        Python Environment
+      </span>
       <button
         type="button"
         class="btn btn-ghost btn-xs btn-square"
