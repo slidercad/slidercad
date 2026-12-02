@@ -85,7 +85,9 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 [`.agents/skills/slidercad-modeling`](.agents/skills/slidercad-modeling/) teaches an AI coding agent to write SliderCAD models: the model contract, component composition, `presets.json`, and a `build123d` API reference.
 
-**Let SliderCAD install it.** The skill ships inside the app, so you do not need this repository. The setup wizard's **AI Agent** step detects the coding agents you have and installs it for them; you can re-run it any time from **Settings → AI Coding Agent Skill**, which also tells you when a SliderCAD update ships a newer skill. The same panel can copy the skill into a folder you pick, or save it as a `.zip`.
+**Let SliderCAD install it.** The skill ships inside the app, so you do not need this repository. The setup wizard's **AI Agent** step detects the coding agents you have and installs it for them; you can re-run it any time from **Settings → AI Agents**, which also tells you when a SliderCAD update ships a newer skill. The same panel can install the skill into a folder you pick.
+
+**Keeping an agent's skills folder as a symlink?** SliderCAD never writes through a directory link, so if `~/.claude/skills` (or any other target folder) is a symlink or Windows junction — pointing into a dotfiles repository, say — the install stops with `refusing to write through symlink: <path>` and writes nothing. This is deliberate: following the link would put the files somewhere other than the path the panel showed you. Use **Manually select skills folder…** and pick the real folder the link points at; every agent linked to it then sees the skill.
 
 Running the headless server build (`-tags server`)? Installing into your home folder is disabled there — use **Download `.zip`** and copy the folder in yourself.
 
