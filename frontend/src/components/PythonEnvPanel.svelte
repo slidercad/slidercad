@@ -233,7 +233,7 @@
           type="text"
           bind:value={selectedPythonPath}
           disabled={disabled || probing || installing}
-          oninput={() => onSelectionChange?.()}
+          onblur={() => onSelectionChange?.()}
           placeholder="/path/to/python3 (or venv/bin/python)"
           aria-label="Python executable path"
           class="input input-bordered input-xs join-item w-full font-mono text-[11px]"
