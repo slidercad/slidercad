@@ -49,16 +49,6 @@
     `SliderCAD ${studio.appVersion}${studio.os ? ` (${studio.os})` : ''}`
   );
 
-  // Amber while an update is pending, green once the skill is installed and
-  // current in at least one agent, no dot when it is not installed anywhere.
-  let agentsDot = $derived<'ok' | 'warn' | 'none'>(
-    studio.hasPendingSkillUpdate
-      ? 'warn'
-      : studio.skillsStatus?.targets.some((t) => t.status === 'up_to_date')
-        ? 'ok'
-        : 'none'
-  );
-
   function selectTab(tab: SettingsTab) {
     activeTab = tab;
     userPickedTab = true;
@@ -176,22 +166,6 @@
   }
 </script>
 
-<!-- The dot keeps its space while the probe and the skill check are in flight,
-     so landing results colour it in place instead of widening the tab strip. -->
-{#snippet tabDot(kind: 'ok' | 'warn' | 'none', label: string)}
-  <span
-    class="inline-block size-1.5 rounded-full {kind === 'none'
-      ? 'invisible'
-      : kind === 'ok'
-        ? 'bg-success'
-        : 'bg-warning'}"
-    title={kind === 'none' ? undefined : label}
-    role="img"
-    aria-label={kind === 'none' ? '' : label}
-    aria-hidden={kind === 'none'}
-  ></span>
-{/snippet}
-
 <DialogShell
   bind:open={studio.settingsOpen}
   title="Settings"
@@ -213,7 +187,7 @@
           type="button"
           role="tab"
           id="settings-tab-{tab}"
-          class="tab h-8 gap-1.5 px-3 text-xs {activeTab === tab ? 'tab-active font-semibold' : ''}"
+          class="tab h-8 px-3 text-xs {activeTab === tab ? 'tab-active font-semibold' : ''}"
           aria-selected={activeTab === tab}
           aria-controls="settings-panel-{tab}"
           tabindex={activeTab === tab ? 0 : -1}
@@ -221,17 +195,6 @@
           onkeydown={(e) => void handleTabKeydown(e, i)}
         >
           {TAB_LABELS[tab]}
-          {#if tab === 'python'}
-            {@render tabDot(
-              !envKnown ? 'none' : envReady ? 'ok' : 'warn',
-              envReady ? 'Python environment ready' : 'Python environment needs attention'
-            )}
-          {:else if tab === 'agents'}
-            {@render tabDot(
-              agentsDot,
-              agentsDot === 'warn' ? 'Skill update available' : 'Skill installed'
-            )}
-          {/if}
         </button>
       {/each}
     </div>
