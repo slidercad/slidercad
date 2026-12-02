@@ -1,9 +1,10 @@
-import type { Library, ModelInfo } from './types';
+import type { Library, ModelInfo, RoleFilter } from './types';
 
 export interface TreeFolderNode {
   kind: 'folder';
   key: string;
-  nodeType: 'library' | 'category' | 'models' | 'components';
+  /** A library header, a real directory below it, or a category group. */
+  nodeType: 'library' | 'directory' | 'category';
   label: string;
   subtitle?: string;
   path?: string;
@@ -17,9 +18,22 @@ export interface TreeModelNode {
   kind: 'model';
   key: string;
   model: ModelInfo;
+  /** Dimmed second line of the row; what it says depends on the projection. */
+  subtitle: string;
 }
 
 export type TreeNode = TreeFolderNode | TreeModelNode;
+
+export interface TreeFilter {
+  query?: string;
+  role?: RoleFilter;
+}
+
+/** Where a projection puts one model beneath its library header. */
+interface Placement {
+  groups: { key: string; label: string }[];
+  subtitle: string;
+}
 
 function parentDirLabel(fullPath: string): string {
   const normalized = fullPath.replace(/[\\/]+$/, '');
@@ -41,32 +55,30 @@ function modelMatchesTokens(model: ModelInfo, tokens: string[]): boolean {
     model.description,
     model.library_name,
     model.library_id,
-    model.role === 'component' ? 'component components' : '',
     ...(model.folders ?? []),
     ...(model.folder_labels ?? []),
   ]
     .join(' ')
     .toLowerCase();
-  return tokens.every((tok) => haystack.includes(tok));
+  return tokens.every((tok) =>
+    tok === 'is:component' ? model.role === 'component' : haystack.includes(tok)
+  );
 }
 
-function sectionRank(node: TreeNode): number {
-  if (node.kind === 'folder') {
-    if (node.nodeType === 'models') return 0;
-    if (node.nodeType === 'components') return 2;
-  }
-  return 1;
+function modelMatchesRole(model: ModelInfo, role: RoleFilter): boolean {
+  return role === 'all' || (model.role ?? 'model') === role;
+}
+
+/** Groups first, then model rows, then component rows. */
+function nodeRank(node: TreeNode): number {
+  if (node.kind === 'folder') return 0;
+  return node.model.role === 'component' ? 2 : 1;
 }
 
 function sortTreeChildren(nodes: TreeNode[]): void {
   nodes.sort((a, b) => {
-    const rankDiff = sectionRank(a) - sectionRank(b);
-    if (rankDiff !== 0) {
-      return rankDiff;
-    }
-    if (a.kind !== b.kind) {
-      return a.kind === 'folder' ? -1 : 1;
-    }
+    const rankDiff = nodeRank(a) - nodeRank(b);
+    if (rankDiff !== 0) return rankDiff;
     const la = a.kind === 'folder' ? a.label.toLowerCase() : a.model.name.toLowerCase();
     const lb = b.kind === 'folder' ? b.label.toLowerCase() : b.model.name.toLowerCase();
     if (la !== lb) return la.localeCompare(lb);
@@ -93,24 +105,22 @@ function countModels(node: TreeFolderNode): number {
 }
 
 /**
- * Builds the sidebar Explorer tree from configured libraries and discovered models.
- * - Preserves configured library ordering at the top level.
- * - Supports models at any depth (root, category, nested subcategories).
- * - Hides the top-level library wrapper when only 1 healthy library is configured.
- * - Supports multi-token search across library names, categories, model names, and descriptions.
+ * One header per library, in configured order, with each model placed beneath it
+ * as `place` dictates. Headers are always emitted -- even for a single library or
+ * one the role filter empties -- so rows never change depth when libraries or
+ * models come and go. Only a search drops the libraries it has no match in.
  */
-export function buildModelTree(
+function buildLibraryNodes(
   libraries: Library[],
   models: ModelInfo[],
   libraryErrors: Record<string, string>,
-  searchQuery: string
-): TreeNode[] {
-  const tokens = searchQuery
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  filter: TreeFilter,
+  groupType: 'directory' | 'category',
+  place: (model: ModelInfo) => Placement
+): TreeFolderNode[] {
+  const tokens = (filter.query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const isSearching = tokens.length > 0;
+  const role = filter.role ?? 'all';
 
   // Detect duplicate display names across libraries so we can show a subtle parent-dir hint
   const nameCounts = new Map<string, number>();
@@ -137,9 +147,8 @@ export function buildModelTree(
 
   for (const lib of libOrder) {
     const libModels = models.filter(
-      (m) => m.library_id === lib.id && modelMatchesTokens(m, tokens)
+      (m) => m.library_id === lib.id && modelMatchesRole(m, role) && modelMatchesTokens(m, tokens)
     );
-    const libErr = libraryErrors[lib.id] ?? '';
 
     if (isSearching && libModels.length === 0) {
       continue;
@@ -154,80 +163,36 @@ export function buildModelTree(
       subtitle: dupName && lib.path ? parentDirLabel(lib.path) : undefined,
       path: lib.path,
       libraryId: lib.id,
-      error: libErr || undefined,
+      error: libraryErrors[lib.id] || undefined,
       children: [],
       modelCount: 0,
     };
 
-    const folderMap = new Map<string, TreeFolderNode>();
-    const hasComponents = libModels.some((m) => m.role === 'component');
-    let modelsRoot: TreeFolderNode | null = null;
-    let componentsRoot: TreeFolderNode | null = null;
+    const groupNodes = new Map<string, TreeFolderNode>();
 
     for (const model of libModels) {
-      const isComponent = model.role === 'component';
+      const { groups, subtitle } = place(model);
       let parent = rootNode;
-      let keyPrefix = `folder:${lib.id}:`;
 
-      if (isComponent) {
-        if (!componentsRoot) {
-          componentsRoot = {
+      for (const group of groups) {
+        let node = groupNodes.get(group.key);
+        if (!node) {
+          node = {
             kind: 'folder',
-            key: `components:${lib.id}`,
-            nodeType: 'components',
-            label: 'Components',
+            key: group.key,
+            nodeType: groupType,
+            label: group.label,
             libraryId: lib.id,
             children: [],
             modelCount: 0,
           };
-          rootNode.children.push(componentsRoot);
+          groupNodes.set(group.key, node);
+          parent.children.push(node);
         }
-        parent = componentsRoot;
-        keyPrefix = `comp-folder:${lib.id}:`;
-      } else if (hasComponents) {
-        if (!modelsRoot) {
-          modelsRoot = {
-            kind: 'folder',
-            key: `models:${lib.id}`,
-            nodeType: 'models',
-            label: 'Models',
-            libraryId: lib.id,
-            children: [],
-            modelCount: 0,
-          };
-          rootNode.children.push(modelsRoot);
-        }
-        parent = modelsRoot;
+        parent = node;
       }
 
-      const folders = model.folders ?? [];
-      const labels = model.folder_labels ?? [];
-
-      for (let i = 0; i < folders.length; i++) {
-        const segPath = folders.slice(0, i + 1).join('/');
-        const folderKey = `${keyPrefix}${segPath}`;
-        let existing = folderMap.get(folderKey);
-        if (!existing) {
-          existing = {
-            kind: 'folder',
-            key: folderKey,
-            nodeType: 'category',
-            label: labels[i] || folders[i],
-            libraryId: lib.id,
-            children: [],
-            modelCount: 0,
-          };
-          folderMap.set(folderKey, existing);
-          parent.children.push(existing);
-        }
-        parent = existing;
-      }
-
-      parent.children.push({
-        kind: 'model',
-        key: model.id,
-        model,
-      });
+      parent.children.push({ kind: 'model', key: model.id, model, subtitle });
     }
 
     sortTreeChildren(rootNode.children);
@@ -235,12 +200,82 @@ export function buildModelTree(
     libNodes.push(rootNode);
   }
 
-  // Hide the top-level library node when only 1 healthy library is configured
-  if (libraries.length === 1 && libNodes.length === 1 && !libNodes[0].error) {
-    return libNodes[0].children;
+  return libNodes;
+}
+
+/**
+ * Explorer "Folder" projection: each library's directory tree as it is on disk.
+ * No directory name is treated specially.
+ */
+export function buildModelTree(
+  libraries: Library[],
+  models: ModelInfo[],
+  libraryErrors: Record<string, string>,
+  filter: TreeFilter = {}
+): TreeFolderNode[] {
+  return buildLibraryNodes(libraries, models, libraryErrors, filter, 'directory', (model) => {
+    const folders = model.folders ?? [];
+    return {
+      groups: folders.map((segment, i) => ({
+        key: `folder:${model.library_id}:${folders.slice(0, i + 1).join('/')}`,
+        label: model.folder_labels?.[i] || segment,
+      })),
+      subtitle: model.description,
+    };
+  });
+}
+
+/** Grouping identity of a model's category; empty when it has none. */
+function categoryKey(model: ModelInfo): string {
+  // A label with no ASCII letters or digits slugifies to nothing.
+  return model.category || (model.category_label ?? '').toLowerCase();
+}
+
+/**
+ * Explorer "Category" projection: one flat group per category within each
+ * library, with the folder path on each row. Uncategorised models sit directly
+ * under the library header.
+ */
+export function buildCategoryTree(
+  libraries: Library[],
+  models: ModelInfo[],
+  libraryErrors: Record<string, string>,
+  filter: TreeFilter = {}
+): TreeFolderNode[] {
+  // Settled from every model, so filtering cannot change how a group is spelled.
+  const labels = new Map<string, string>();
+  for (const model of models) {
+    const key = `category:${model.library_id}:${categoryKey(model)}`;
+    if (!labels.has(key)) labels.set(key, model.category_label ?? '');
   }
 
-  return libNodes;
+  return buildLibraryNodes(libraries, models, libraryErrors, filter, 'category', (model) => {
+    const category = categoryKey(model);
+    const key = `category:${model.library_id}:${category}`;
+    return {
+      groups: category ? [{ key, label: labels.get(key) || category }] : [],
+      subtitle: (model.folder_labels ?? []).join(' / '),
+    };
+  });
+}
+
+/**
+ * Distinct category labels in use, one spelling per category. Where libraries
+ * spell the same category differently, `preferredLibraryId`'s spelling wins.
+ */
+export function listCategoryLabels(models: ModelInfo[], preferredLibraryId?: string): string[] {
+  const preferredFirst = [...models].sort(
+    (a, b) =>
+      Number(b.library_id === preferredLibraryId) - Number(a.library_id === preferredLibraryId)
+  );
+  const labels = new Map<string, string>();
+  for (const model of preferredFirst) {
+    const key = categoryKey(model);
+    if (key && model.category_label && !labels.has(key)) {
+      labels.set(key, model.category_label);
+    }
+  }
+  return [...labels.values()].sort((a, b) => a.localeCompare(b));
 }
 
 export function collectFolderKeys(nodes: TreeNode[]): string[] {

@@ -160,6 +160,12 @@ export interface DialogResponse {
 
 export type ModelRole = 'model' | 'component';
 
+/** Which roles the Explorer lists. */
+export type RoleFilter = 'all' | ModelRole;
+
+/** How the Explorer groups models beneath each library. */
+export type BrowseMode = 'folder' | 'category';
+
 export interface ModelInfo {
   id: string;
   local_id: string;
@@ -316,6 +322,9 @@ export interface ScaffoldRequest {
   library_id?: string;
   name?: string;
   template?: string;
+  role?: ModelRole;
+  /** Written as `__category__`; omit to inherit from the folder. */
+  category?: string;
 }
 
 export interface ScaffoldResponse {

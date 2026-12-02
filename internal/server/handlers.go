@@ -13,7 +13,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
@@ -740,6 +743,35 @@ func validateScaffoldModelName(raw string) (string, error) {
 	return name, nil
 }
 
+// validateScaffoldCategory accepts an optional single-line category label.
+func validateScaffoldCategory(raw string) (string, error) {
+	category := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(category) > 64 {
+		return "", fmt.Errorf("Category must be at most 64 characters.")
+	}
+	if strings.IndexFunc(category, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("Category contains control characters.")
+	}
+	return category, nil
+}
+
+// starterDeclarations renders the module-level declarations a starter model
+// needs. Defaults are left out. strconv.Quote of a control-free string is also
+// a valid Python string literal.
+func starterDeclarations(role, category string) string {
+	var b strings.Builder
+	if role == "component" {
+		b.WriteString("__role__ = \"component\"\n")
+	}
+	if category != "" {
+		b.WriteString("__category__ = " + strconv.Quote(category) + "\n")
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\n" + b.String()
+}
+
 func splitIdentifierWords(name string) []string {
 	var words []string
 	var cur []rune
@@ -829,12 +861,13 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	return libraryID + "/" + strings.Join(append(parents, stem), "/"), nil
 }
 
-func buildStarterModelSource(name, template string) string {
+func buildStarterModelSource(name, template, role, category string) string {
 	pascal := toPascalCase(name)
 	snake := toSnakeIdentifier(name)
+	declarations := starterDeclarations(role, category)
 	if template == "script" {
 		return fmt.Sprintf(`"""%s — standalone build123d script."""
-
+%s
 import build123d as b3d
 
 with b3d.BuildPart() as bp:
@@ -842,11 +875,11 @@ with b3d.BuildPart() as bp:
 
 part = bp.part
 part.label = "%s"
-`, name, pascal)
+`, name, declarations, pascal)
 	}
 
 	return fmt.Sprintf(`"""%s — parametric build123d model."""
-
+%s
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -913,7 +946,7 @@ if __name__ == "__main__":
     params = %sParams()
     part = create_%s(params)
     show(part)
-`, name, pascal, pascal, snake, snake, pascal, pascal, pascal, snake)
+`, name, declarations, pascal, pascal, snake, snake, pascal, pascal, pascal, snake)
 }
 
 func writeExclusiveFile(path string, data []byte) error {
@@ -1101,6 +1134,8 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		LibraryID string `json:"library_id"`
 		Name      string `json:"name"`
 		Template  string `json:"template"`
+		Role      string `json:"role"`
+		Category  string `json:"category"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -1233,6 +1268,19 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_template", "Template must be 'parametric' or 'script'")
 			return
 		}
+		role := strings.ToLower(strings.TrimSpace(req.Role))
+		if role == "" {
+			role = "model"
+		}
+		if role != "model" && role != "component" {
+			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model' or 'component'")
+			return
+		}
+		category, err := validateScaffoldCategory(req.Category)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_category", err.Error())
+			return
+		}
 
 		cfg := s.cfgStore.Get()
 		if len(cfg.Libraries) == 0 {
@@ -1295,7 +1343,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
 		}
-		src := buildStarterModelSource(name, tmpl)
+		src := buildStarterModelSource(name, tmpl, role, category)
 		if err := writeExclusiveFile(pyPath, []byte(src)); err != nil {
 			if os.IsExist(err) {
 				writeError(w, http.StatusConflict, "model_exists", fmt.Sprintf("Model already exists at %s", pyPath))

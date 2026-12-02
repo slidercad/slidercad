@@ -6,12 +6,11 @@
 
   interface Props {
     nodes: TreeNode[];
-    depth?: number;
     onModelContextMenu?: (event: MouseEvent, model: ModelInfo) => void;
     onLibraryContextMenu?: (event: MouseEvent, node: TreeFolderNode) => void;
   }
 
-  let { nodes, depth = 0, onModelContextMenu, onLibraryContextMenu }: Props = $props();
+  let { nodes, onModelContextMenu, onLibraryContextMenu }: Props = $props();
 </script>
 
 <div class="space-y-0.5">
@@ -19,13 +18,14 @@
     {#if node.kind === 'folder'}
       {@const collapsed = studio.isFolderCollapsed(node.key)}
       {@const isLibrary = node.nodeType === 'library'}
-      {@const isModelsSection = node.nodeType === 'models'}
-      {@const isComponentsSection = node.nodeType === 'components'}
-      {@const isSection = isModelsSection || isComponentsSection}
-      <div class:pt-1={isLibrary && depth === 0} class:pt-2={isComponentsSection}>
+      {@const countNoun = studio.roleFilter === 'component' ? 'component' : 'model'}
+      <div>
+        <!-- Only library headers stick; sticky folders would stack up on deep paths. -->
         <button
           type="button"
-          class="w-full flex items-center gap-1.5 rounded-field px-1.5 py-1 text-left hover:bg-base-200/80 transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
+          class="w-full flex items-center gap-1.5 py-1 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
+            ? 'sticky top-0 z-10 px-2.5 py-1.5 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
+            : 'rounded-field px-1.5 hover:bg-base-200/80'}"
           aria-expanded={!collapsed}
           title={node.error ? `${node.path || node.label}\n${node.error}` : (node.path || node.label)}
           onclick={() => studio.toggleFolder(node.key)}
@@ -52,7 +52,7 @@
             <polyline points="9 6 15 12 9 18" />
           </svg>
 
-          <!-- Node Icon (Library vs Models Section vs Components Section vs Category Folder) -->
+          <!-- Node Icon (Library vs Category vs Directory) -->
           {#if isLibrary}
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -70,10 +70,10 @@
               <path d="m2 17 10 5 10-5" />
               <path d="m2 12 10 5 10-5" />
             </svg>
-          {:else if isModelsSection}
+          {:else if node.nodeType === 'category'}
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              class="h-3.5 w-3.5 shrink-0 text-primary/85"
+              class="h-3.5 w-3.5 shrink-0 opacity-70"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -82,26 +82,8 @@
               stroke-linejoin="round"
               aria-hidden="true"
             >
-              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
-              <path d="m3.3 7 8.7 5 8.7-5" />
-              <path d="M12 22V12" />
-            </svg>
-          {:else if isComponentsSection}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-3.5 w-3.5 shrink-0 text-secondary/90"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
-              <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
-              <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
-              <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
+              <path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z" />
+              <path d="M7.5 7.5h.01" />
             </svg>
           {:else}
             <svg
@@ -124,9 +106,7 @@
           {/if}
 
           <span
-            class="text-xs truncate min-w-0 flex-1"
-            class:font-semibold={isLibrary || isSection}
-            class:font-medium={!isLibrary && !isSection}
+            class="text-xs truncate min-w-0 flex-1 {isLibrary ? 'font-semibold' : 'font-medium'}"
           >
             {node.label}
             {#if node.subtitle}
@@ -144,7 +124,7 @@
           {:else}
             <span
               class="rounded-full bg-base-content/10 text-base-content/70 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums shrink-0"
-              title="{node.modelCount} {isComponentsSection ? 'component' : 'model'}{node.modelCount === 1 ? '' : 's'}"
+              title="{node.modelCount} {countNoun}{node.modelCount === 1 ? '' : 's'}"
             >
               {node.modelCount}
             </span>
@@ -152,19 +132,19 @@
         </button>
 
         {#if !collapsed}
-          <div class="ml-2.5 pl-1.5 border-l border-base-content/10 mt-0.5">
+          <!-- A library's children are not indented; each level below costs 12px. -->
+          <div class={isLibrary ? 'px-1 py-0.5' : 'ml-2.5 pl-px border-l border-base-content/10 mt-0.5'}>
             {#if node.error}
               <div class="text-[11px] text-warning/90 px-2 py-1 break-words">
                 {node.error}
               </div>
             {:else if node.children.length === 0}
               <div class="text-[11px] opacity-50 italic px-2 py-1">
-                No models found
+                No {countNoun}s found
               </div>
             {:else}
               <ModelTreeNodes
                 nodes={node.children}
-                depth={depth + 1}
                 {onModelContextMenu}
                 {onLibraryContextMenu}
               />
@@ -174,13 +154,16 @@
       </div>
     {:else}
       {@const isActive = studio.activeModelId === node.model.id}
+      {@const isComponent = node.model.role === 'component'}
+      {@const hasError = Boolean(node.model.parse_error)}
+      <!-- pl-6 puts the role icon on the same rail as sibling folder icons. -->
       <button
         type="button"
-        class="w-full flex flex-col items-start gap-0.5 rounded-field px-2 py-1.5 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
+        class="w-full flex items-start gap-1.5 rounded-field pl-6 pr-2 py-1.5 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
           ? 'bg-base-content/10 text-base-content font-semibold'
           : 'text-base-content hover:bg-base-content/10 font-normal'}"
         aria-current={isActive ? 'true' : undefined}
-        title={node.model.parse_error
+        title={hasError
           ? `${node.model.rel_path}\n${node.model.parse_error}`
           : node.model.rel_path}
         onclick={() => studio.selectModel(node.model.id)}
@@ -189,49 +172,82 @@
           onModelContextMenu?.(e, node.model);
         }}
       >
-        <div class="flex items-center gap-1.5 w-full min-w-0">
-          <span
-            class="text-xs truncate flex-1 min-w-0 {isActive ? 'font-semibold' : 'font-medium'}"
-            class:text-error={Boolean(node.model.parse_error)}
+        <!-- Role icon: answers model vs component only; interface and health are badges. -->
+        <span class="flex h-4 items-center shrink-0" title={isComponent ? 'Component' : 'Model'}>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-3.5 w-3.5 shrink-0 {hasError
+              ? 'text-error'
+              : isComponent
+                ? 'text-secondary/90'
+                : 'text-primary'}"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
           >
-            {node.model.name}
+            {#if isComponent}
+              <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
+              <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
+              <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
+              <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
+            {:else}
+              <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+              <path d="m3.3 7 8.7 5 8.7-5" />
+              <path d="M12 22V12" />
+            {/if}
+          </svg>
+          <span class="sr-only">{isComponent ? 'Component' : 'Model'}</span>
+        </span>
+
+        <span class="flex flex-col gap-0.5 flex-1 min-w-0">
+          <span class="flex items-center gap-1.5 w-full min-w-0">
+            <span
+              class="text-xs truncate flex-1 min-w-0 {isActive ? 'font-semibold' : 'font-medium'}"
+              class:text-error={hasError}
+            >
+              {node.model.name}
+            </span>
+            {#if hasError}
+              <span
+                class="badge badge-xs badge-error shrink-0"
+                title={node.model.parse_error}
+              >
+                !
+              </span>
+            {:else if node.model.parametric === false}
+              <span
+                class="badge badge-xs badge-ghost opacity-70 shrink-0"
+                title="Standalone build123d script (no @dataclass parameters)"
+              >
+                Script
+              </span>
+            {/if}
+            {#if isActive}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="h-3.5 w-3.5 shrink-0 text-primary"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            {/if}
           </span>
-          {#if node.model.parse_error}
-            <span
-              class="badge badge-xs badge-error shrink-0"
-              title={node.model.parse_error}
-            >
-              !
-            </span>
-          {:else if node.model.parametric === false}
-            <span
-              class="badge badge-xs badge-ghost opacity-70 shrink-0"
-              title="Standalone build123d script (no @dataclass parameters)"
-            >
-              Script
-            </span>
+          {#if hasError}
+            <span class="text-[11px] font-normal text-error/85 truncate w-full">{node.model.parse_error}</span>
+          {:else if node.subtitle}
+            <span class="text-[11px] font-normal opacity-60 truncate w-full">{node.subtitle}</span>
           {/if}
-          {#if isActive}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-3.5 w-3.5 shrink-0 text-primary"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2.5"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
-          {/if}
-        </div>
-        {#if node.model.parse_error}
-          <span class="text-[11px] font-normal text-error/85 truncate w-full">{node.model.parse_error}</span>
-        {:else if node.model.description}
-          <span class="text-[11px] font-normal opacity-60 truncate w-full">{node.model.description}</span>
-        {/if}
+        </span>
       </button>
     {/if}
   {/each}

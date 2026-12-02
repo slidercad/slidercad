@@ -2208,6 +2208,40 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 	}
 }
 
+func TestStarterModelSourceDeclarations(t *testing.T) {
+	for _, template := range []string{"parametric", "script"} {
+		plain := buildStarterModelSource("clip", template, "model", "")
+		if strings.Contains(plain, "__role__") || strings.Contains(plain, "__category__") {
+			t.Fatalf("%s: defaults must not be declared:\n%s", template, plain)
+		}
+		declared := buildStarterModelSource("clip", template, "component", `RC "Cars" \ 100%`)
+		for _, line := range []string{
+			"\n__role__ = \"component\"\n",
+			"\n__category__ = \"RC \\\"Cars\\\" \\\\ 100%\"\n",
+		} {
+			if !strings.Contains(declared, line) {
+				t.Fatalf("%s: missing %q in:\n%s", template, line, declared)
+			}
+		}
+	}
+}
+
+func TestScaffoldRoleAndCategoryValidation(t *testing.T) {
+	srv := newTestServer(t, nil)
+	for _, tc := range []struct{ field, value, code string }{
+		{"role", "assembly", "invalid_role"},
+		{"category", "two\nlines", "invalid_category"},
+		{"category", strings.Repeat("x", 65), "invalid_category"},
+	} {
+		body, _ := json.Marshal(map[string]any{"mode": "new", "name": "clip", tc.field: tc.value})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
+			t.Fatalf("%s=%q: got %d %s, want 400 %s", tc.field, tc.value, rec.Code, rec.Body.String(), tc.code)
+		}
+	}
+}
+
 func TestExportServerDownloadAndQualityValidation(t *testing.T) {
 	pyExe := findTestPython(t)
 	setIsolatedTestEnv(t)
