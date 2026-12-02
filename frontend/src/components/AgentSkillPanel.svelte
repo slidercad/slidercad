@@ -199,7 +199,8 @@
   </label>
 {/snippet}
 
-<div class="space-y-2 text-xs">
+<!-- Sections breathe; rows inside a section stay tight. -->
+<div class="space-y-4 text-xs">
   {#if studio.hasDesktop}
     {#if !status}
       <div class="flex items-center gap-2 text-[11px] opacity-75">
@@ -261,7 +262,7 @@
       </div>
 
       {#if hasModifiedSelected}
-        <label class="flex items-start gap-2 cursor-pointer pt-1">
+        <label class="flex items-start gap-2 cursor-pointer">
           <input
             type="checkbox"
             class="checkbox checkbox-xs mt-0.5 shrink-0"
@@ -277,7 +278,7 @@
 
       <!-- Subdued escape hatches on the left, primary action rightmost, as in
            the Python panel and every dialog footer. -->
-      <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+      <div class="flex flex-wrap items-center justify-end gap-2">
         <div class="flex flex-wrap items-center gap-2 me-auto">
           <button
             type="button"
@@ -331,7 +332,7 @@
           </li>
         {/each}
       </ul>
-      <div class="flex justify-end pt-1">
+      <div class="flex justify-end">
         <a class="btn btn-sm btn-primary" href={api.skillDownloadUrl()} download>Download .zip</a>
       </div>
     </div>
