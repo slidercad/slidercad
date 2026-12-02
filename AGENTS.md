@@ -52,7 +52,8 @@
 ## Git, Commits, Versioning & Pull Requests
 
 - **Commit Format (Conventional Commits v1.0.0)**:
-  - `<type>(<scope>): <imperative lowercase subject>` (≤ 72 chars, no trailing period; use `!` or a `BREAKING CHANGE:` footer for breaking changes).
+  - `<type>(<scope>): <imperative lowercase subject>` (≤ 72 chars, no trailing period).
+  - **Do not mark breaking changes** while the project is in pre-release (`0.y.z`): no `!` after the type/scope, no `BREAKING CHANGE:` footer, and no call-out in prose. Everything in `0.y.z` is expected to break, so the marker carries no information. Describe what changed in the body instead. Resume marking them once `1.0.0` is tagged.
   - **Types**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `chore`, `build`, `ci`.
   - **Canonical scopes**: `frontend`, `ui`, `viewport`, `server`, `worker`, `presets`, `storage`, `watcher`, `setup`, `e2e`, `packaging`, `ci`, `docs`, `deps`.
   - Keep commits atomic and cleanly scoped; never commit `bin/` outputs, `.venv/`, or local scratch files.
