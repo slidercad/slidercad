@@ -95,13 +95,13 @@ This repository follows [**Conventional Commits v1.0.0**](https://www.convention
 
 [optional body explaining why]
 
-[optional footer(s), e.g. BREAKING CHANGE: ...]
+[optional footer(s)]
 ```
 
 - Keep the subject line ≤ 72 characters, imperative mood ("add", "fix", "harden", not "added"), lowercase, and without a trailing period.
 - **Allowed types**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `chore`, `build`, `ci`.
 - **Canonical scopes**: `frontend`, `ui`, `viewport`, `server`, `worker`, `presets`, `storage`, `watcher`, `setup`, `e2e`, `packaging`, `ci`, `docs`, `deps`.
-- Indicate breaking changes with `!` after the type/scope (e.g., `feat(storage)!: ...`) and/or a `BREAKING CHANGE:` footer.
+- **Do not mark breaking changes while SliderCAD is in pre-release (`0.y.z`)**: no `!` after the type/scope, and no `BREAKING CHANGE:` footer. Breaking internal APIs, worker IPC, and frontend state is the expected mode before `1.0.0` (see the pre-release policy in [`AGENTS.md`](../AGENTS.md)), so the marker adds nothing. Explain the change in the commit body instead. Once `1.0.0` is tagged, indicate breaking changes with `!` after the type/scope (e.g., `feat(storage)!: ...`) and/or a `BREAKING CHANGE:` footer.
 
 ---
 
