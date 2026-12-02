@@ -186,14 +186,36 @@ jobs:
       - name: Ensure NSIS (makensis) on PATH
         shell: pwsh
         run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
-              "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            } else {
-              choco install nsis -y
+          $ErrorActionPreference = "Stop"
+
+          $nsisExe = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $nsisExe) {
+            $nsisExe = @(
+              "C:\Program Files (x86)\NSIS\makensis.exe",
+              "C:\Program Files\NSIS\makensis.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+
+          if (-not $nsisExe) {
+            choco install nsis -y --no-progress
+            $roots = @(
+              "C:\Program Files (x86)\NSIS",
+              "C:\Program Files\NSIS",
+              "C:\ProgramData\chocolatey\lib\nsis"
+            ) | Where-Object { Test-Path $_ }
+            if ($roots) {
+              $nsisExe = Get-ChildItem -Path $roots -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue |
+                Select-Object -First 1 -ExpandProperty FullName
             }
           }
+
+          if (-not $nsisExe) { throw "makensis.exe not found after installing NSIS" }
+
+          # The choco nsis package runs the native NSIS installer, so it never shims
+          # makensis into C:\ProgramData\chocolatey\bin, and machine PATH edits do not
+          # reach later steps. Export the resolved directory via GITHUB_PATH instead.
+          Split-Path -Parent $nsisExe | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $nsisExe /VERSION
 
       - name: Build production Windows binary
         shell: pwsh
