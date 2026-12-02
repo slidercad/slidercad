@@ -324,8 +324,8 @@ func TestT1_F3_01_02_03_04_05_TypingAndUTF8BOM(t *testing.T) {
 	if found == nil {
 		t.Fatalf("typing_bom not discovered in %v", models)
 	}
-	if jsonStr(found, "kind") != "parametric" {
-		t.Fatalf("typing_bom kind = %q, want parametric (parse_error=%q)", jsonStr(found, "kind"), jsonStr(found, "parse_error"))
+	if parametric, _ := jsonBool(found, "parametric"); !parametric {
+		t.Fatalf("typing_bom parametric = %v, want true (parse_error=%q)", found["parametric"], jsonStr(found, "parse_error"))
 	}
 
 	// T1-F3-01: PEP 604 float | None unwrapped cleanly
@@ -469,7 +469,7 @@ func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 	w := startWorker(t, py, workerOpts{
 		libraries: []map[string]string{{"id": "demo", "name": "Demo", "path": demoCopy}},
 	})
-	route := encodeModelRoute("", "/models/", "demo/spool_cap", "/render")
+	route := encodeModelRoute("", "/models/", "demo/models/spool_cap", "/render")
 	_, first := w.postJSON(t, route, map[string]any{"params": map[string]any{}})
 	if ok, _ := jsonBool(first, "ok"); !ok {
 		t.Fatalf("spool_cap first render failed: %v", first)
@@ -519,7 +519,7 @@ def create_full_meta(params: FullMetaParams):
 `,
 		"utils/helper_not_model.py":             "def helper(): return 1\n",
 		"components/comp_helper_not_cad.py":     "CONST = 123\n",
-		"components/sample_comp/sample_comp.py": "def create_sample_comp(): pass\n",
+		"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
 		"exports/exported_not_model.py":         "def create_x(): pass\n",
 		"__pycache__/cached_not_model.py":       "def create_y(): pass\n",
 		".venv/venv_not_model.py":               "def create_z(): pass\n",
@@ -552,8 +552,8 @@ def create_full_meta(params: FullMetaParams):
 	if !ok {
 		t.Fatalf("arbitrary_script missing from models: %v", byID)
 	}
-	if jsonStr(arb, "kind") != "script" {
-		t.Fatalf("arbitrary_script kind = %q, want script", jsonStr(arb, "kind"))
+	if parametric, ok := jsonBool(arb, "parametric"); !ok || parametric {
+		t.Fatalf("arbitrary_script parametric = %v, want false", arb["parametric"])
 	}
 	_, arbRender := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/arbitrary_script", "/render"), map[string]any{"params": map[string]any{}})
 	if rOK, _ := jsonBool(arbRender, "ok"); !rOK {
@@ -562,7 +562,7 @@ def create_full_meta(params: FullMetaParams):
 
 	// T1-F5-02: stdlib dataclass without params.py
 	stdModel, ok := byID["mylib/stdlib_dataclass"]
-	if !ok || jsonStr(stdModel, "kind") != "parametric" {
+	if stdParametric, _ := jsonBool(stdModel, "parametric"); !ok || !stdParametric {
 		t.Fatalf("stdlib_dataclass expected kind=parametric, got %v", stdModel)
 	}
 	_, stdSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/schema"))
@@ -572,7 +572,7 @@ def create_full_meta(params: FullMetaParams):
 
 	// T1-F5-03: Tier 3 params.py full metadata
 	fullModel, ok := byID["mylib/full_meta"]
-	if !ok || jsonStr(fullModel, "kind") != "parametric" {
+	if fullParametric, _ := jsonBool(fullModel, "parametric"); !ok || !fullParametric {
 		t.Fatalf("full_meta expected kind=parametric, got %v", fullModel)
 	}
 	_, fullSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/full_meta", "/schema"))
@@ -586,7 +586,7 @@ def create_full_meta(params: FullMetaParams):
 	if !ok {
 		t.Fatalf("syntax_error script omitted from GET /models (should stay visible with kind=error)")
 	}
-	if jsonStr(synModel, "kind") != "error" || strings.TrimSpace(jsonStr(synModel, "parse_error")) == "" {
+	if _, hasInterface := jsonBool(synModel, "parametric"); hasInterface || strings.TrimSpace(jsonStr(synModel, "parse_error")) == "" {
 		t.Fatalf("syntax_error expected kind=error & non-empty parse_error, got %v", synModel)
 	}
 
@@ -599,8 +599,8 @@ def create_full_meta(params: FullMetaParams):
 		}
 	}
 	compItem, ok := byID["mylib/components/sample_comp"]
-	if !ok || jsonStr(compItem, "category") != "component" {
-		t.Fatalf("expected components/sample_comp discovered with category=component, got %v", compItem)
+	if !ok || jsonStr(compItem, "role") != "component" {
+		t.Fatalf("expected components/sample_comp discovered with role=component, got %v", compItem)
 	}
 
 	// T1-F5-06: AST cache invalidation by mtime/size

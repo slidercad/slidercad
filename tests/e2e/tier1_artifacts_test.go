@@ -86,28 +86,28 @@ func TestT1_F11_04_CodeCadAll7ModelsDiscoverCleanly(t *testing.T) {
 		t.Fatalf("GET /models failed (%d): %v", code, resp)
 	}
 	models := jsonSlice(t, resp["models"], "models")
-	found := map[string]string{}
+	found := map[string]bool{}
 	for _, item := range models {
 		im := jsonMap(t, item, "model")
 		id := jsonStr(im, "id")
-		kind := jsonStr(im, "kind")
-		found[id] = kind
-		if kind == "error" {
-			t.Fatalf("code-cad model %q has kind=error (%q)", id, jsonStr(im, "parse_error"))
+		if pe := jsonStr(im, "parse_error"); pe != "" {
+			t.Fatalf("code-cad model %q failed to parse (%q)", id, pe)
 		}
+		parametric, _ := jsonBool(im, "parametric")
+		found[id] = parametric
 	}
 	expected := []string{
-		"code-cad/c_clip",
-		"code-cad/container_lid",
-		"code-cad/gridfinity_bin",
-		"code-cad/magnetic_label",
-		"code-cad/rack_bracket",
-		"code-cad/shaft_end_cap",
-		"code-cad/spacer",
+		"code-cad/models/c_clip",
+		"code-cad/models/container_lid",
+		"code-cad/models/gridfinity_bin",
+		"code-cad/models/magnetic_label",
+		"code-cad/models/rack_bracket",
+		"code-cad/models/shaft_end_cap",
+		"code-cad/models/spacer",
 	}
 	for _, id := range expected {
-		if found[id] != "parametric" {
-			t.Fatalf("expected %q to be kind=parametric, got %q (all=%v)", id, found[id], found)
+		if !found[id] {
+			t.Fatalf("expected %q to be parametric, got %v (all=%v)", id, found[id], found)
 		}
 	}
 }

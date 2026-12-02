@@ -22,23 +22,27 @@ type HealthResponse struct {
 }
 
 type ModelInfo struct {
-	ID           string   `json:"id"`
-	LocalID      string   `json:"local_id"`
-	LibraryID    string   `json:"library_id"`
-	LibraryName  string   `json:"library_name"`
-	Category     string   `json:"category,omitempty"`
-	Folders      []string `json:"folders"`
-	FolderLabels []string `json:"folder_labels"`
-	Name         string   `json:"name"`
-	Path         string   `json:"path"`
-	RelPath      string   `json:"rel_path"`
-	PresetsPath  string   `json:"presets_path,omitempty"`
-	Description  string   `json:"description"`
-	ParamsClass  string   `json:"params_class"`
-	Entrypoint   string   `json:"entrypoint"`
-	Kind         string   `json:"kind,omitempty"`
-	ParseError   string   `json:"parse_error,omitempty"`
-	Dir          string   `json:"dir"`
+	ID            string   `json:"id"`
+	LocalID       string   `json:"local_id"`
+	LibraryID     string   `json:"library_id"`
+	LibraryName   string   `json:"library_name"`
+	Role          string   `json:"role,omitempty"`
+	Category      string   `json:"category,omitempty"`
+	CategoryLabel string   `json:"category_label,omitempty"`
+	Folders       []string `json:"folders"`
+	FolderLabels  []string `json:"folder_labels"`
+	Name          string   `json:"name"`
+	Path          string   `json:"path"`
+	RelPath       string   `json:"rel_path"`
+	PresetsPath   string   `json:"presets_path,omitempty"`
+	Description   string   `json:"description"`
+	ParamsClass   string   `json:"params_class"`
+	Entrypoint    string   `json:"entrypoint"`
+	// Pointer so a plain script (false) survives the round trip, and a file
+	// that has never parsed (absent) stays distinguishable from one that has.
+	Parametric *bool  `json:"parametric,omitempty"`
+	ParseError string `json:"parse_error,omitempty"`
+	Dir        string `json:"dir"`
 }
 
 type ModelsResponse struct {
@@ -49,25 +53,25 @@ type ModelsResponse struct {
 }
 
 type ParamField struct {
-	Name          string         `json:"name"`
-	Path          string         `json:"path"`
-	Label         string         `json:"label"`
-	Type          string         `json:"type"` // bool, int, float, str, enum, group, list
-	Default       any            `json:"default"`
-	GroupDefaults map[string]any `json:"group_defaults,omitempty"`
+	Name            string         `json:"name"`
+	Path            string         `json:"path"`
+	Label           string         `json:"label"`
+	Type            string         `json:"type"` // bool, int, float, str, enum, group, list
+	Default         any            `json:"default"`
+	GroupDefaults   map[string]any `json:"group_defaults,omitempty"`
 	ComponentID     string         `json:"component_id,omitempty"`
 	ComponentName   string         `json:"component_name,omitempty"`
 	ComponentPreset string         `json:"component_preset,omitempty"`
-	Description   string         `json:"description"`
-	Unit          string         `json:"unit,omitempty"`
-	Nullable      bool           `json:"nullable,omitempty"`
-	When          map[string]any `json:"when,omitempty"`
-	Choices       []string       `json:"choices,omitempty"`
-	Min           *float64       `json:"min,omitempty"`
-	Max           *float64       `json:"max,omitempty"`
-	Step          *float64       `json:"step,omitempty"`
-	Children      []ParamField   `json:"children,omitempty"`
-	Item          *ParamField    `json:"item,omitempty"`
+	Description     string         `json:"description"`
+	Unit            string         `json:"unit,omitempty"`
+	Nullable        bool           `json:"nullable,omitempty"`
+	When            map[string]any `json:"when,omitempty"`
+	Choices         []string       `json:"choices,omitempty"`
+	Min             *float64       `json:"min,omitempty"`
+	Max             *float64       `json:"max,omitempty"`
+	Step            *float64       `json:"step,omitempty"`
+	Children        []ParamField   `json:"children,omitempty"`
+	Item            *ParamField    `json:"item,omitempty"`
 }
 
 type DefaultPresetMeta struct {

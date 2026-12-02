@@ -287,7 +287,7 @@ func TestT2_08_SyntaxErrorVsRuntimeErrorIsolation(t *testing.T) {
 		mm := jsonMap(t, m, "m")
 		byID[jsonStr(mm, "id")] = mm
 	}
-	if jsonStr(byID["mylib/syntax_error"], "kind") != "error" || jsonStr(byID["mylib/syntax_error"], "parse_error") == "" {
+	if _, hasInterface := jsonBool(byID["mylib/syntax_error"], "parametric"); hasInterface || jsonStr(byID["mylib/syntax_error"], "parse_error") == "" {
 		t.Fatalf("syntax_error model did not report kind=error + parse_error: %v", byID["mylib/syntax_error"])
 	}
 

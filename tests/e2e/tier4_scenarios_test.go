@@ -88,16 +88,16 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	var spoolInfo map[string]any
 	for _, item := range models {
 		im := jsonMap(t, item, "m")
-		if jsonStr(im, "id") == "demo/spool_cap" {
+		if jsonStr(im, "id") == "demo/models/spool_cap" {
 			spoolInfo = im
 			break
 		}
 	}
-	if spoolInfo == nil || jsonStr(spoolInfo, "kind") != "parametric" {
+	if spoolParametric, _ := jsonBool(spoolInfo, "parametric"); spoolInfo == nil || !spoolParametric {
 		t.Fatalf("demo/spool_cap not discovered as kind=parametric: %v", models)
 	}
 
-	_, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "demo/spool_cap", ""))
+	_, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "demo/models/spool_cap", ""))
 	if ok, _ := jsonBool(detail, "ok"); !ok {
 		t.Fatalf("GET demo/spool_cap failed: %v", detail)
 	}
@@ -126,7 +126,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	flutes := jsonMap(t, defaults["flutes"], "defaults.flutes")
 	flutes["enabled"] = false
 
-	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/spool_cap", "/presets"), map[string]any{
+	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/models/spool_cap", "/presets"), map[string]any{
 		"label":        "Smooth Sleeve",
 		"description":  "No grip flutes",
 		"scope":        "project",
@@ -162,7 +162,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 			{"default", map[string]any{}},
 			{"prusa_spool_holder", jsonMap(t, prusaPreset["params"], "prusa.params")},
 		} {
-			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/spool_cap", "/render"), map[string]any{"params": tc.params})
+			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/models/spool_cap", "/render"), map[string]any{"params": tc.params})
 			if rCode != http.StatusOK || !rResp["ok"].(bool) {
 				t.Fatalf("real CAD render spool_cap (%s) failed (%d): %v", tc.name, rCode, rResp)
 			}
@@ -172,7 +172,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 			}
 		}
 
-		expRoute := encodeModelRoute("", "/api/models/", "demo/spool_cap", "/export")
+		expRoute := encodeModelRoute("", "/api/models/", "demo/models/spool_cap", "/export")
 		for _, exp := range []struct {
 			format  string
 			quality string
@@ -208,18 +208,19 @@ func TestT4_02_CodeCadAll7ModelsWorkflow(t *testing.T) {
 	}
 	_, list := srv.getJSON(t, "/api/models")
 	models := jsonSlice(t, list["models"], "models")
-	kinds := map[string]string{}
+	parametricByID := map[string]bool{}
 	for _, item := range models {
 		im := jsonMap(t, item, "m")
-		kinds[jsonStr(im, "id")] = jsonStr(im, "kind")
-		if jsonStr(im, "kind") == "error" {
-			t.Fatalf("model %q has kind=error (%q)", jsonStr(im, "id"), jsonStr(im, "parse_error"))
+		if pe := jsonStr(im, "parse_error"); pe != "" {
+			t.Fatalf("model %q failed to parse (%q)", jsonStr(im, "id"), pe)
 		}
+		parametric, _ := jsonBool(im, "parametric")
+		parametricByID[jsonStr(im, "id")] = parametric
 	}
 	for _, name := range expectedModels {
-		id := "code-cad/" + name
-		if kinds[id] != "parametric" {
-			t.Fatalf("model %s kind = %q, want parametric (all=%v)", id, kinds[id], kinds)
+		id := "code-cad/models/" + name
+		if !parametricByID[id] {
+			t.Fatalf("model %s parametric = %v, want true (all=%v)", id, parametricByID[id], parametricByID)
 		}
 		dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", id, ""))
 		if dCode != http.StatusOK || !detail["ok"].(bool) {

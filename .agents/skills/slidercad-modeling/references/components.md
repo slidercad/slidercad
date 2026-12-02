@@ -4,11 +4,13 @@ A component is a reusable parametric part that models compose. Read [`model_cont
 
 ## What a component is
 
-- `components/<name>/<name>.py` with its own `<Name>Params` and `create_<name>(...)`.
+- A module-level `__role__ = "component"` declaration. This is what makes it a component — the folder it lives in does not.
+- Its own `<Name>Params` and `create_<name>(...)`, exactly as a model has.
 - Optional `presets.json` beside it.
-- `__init__.py` re-exporting the public names.
 
-The flat form `components/<name>.py` is also discovered (its presets file is `<name>.presets.json`). Use the folder form for new components.
+Place it wherever the library's layout suggests: `components/<name>/<name>.py` (with an optional `__init__.py` re-exporting the public names), the flat `components/<name>.py` (presets file `<name>.presets.json`), or beside the models that embed it, such as `gridfinity/clip.py`. Co-locating keeps a domain's parts together in the sidebar; a shared `components/` folder suits parts used across domains.
+
+To promote a component to a standalone model, delete its `__role__` line. Do not move the file: that would change its ID and break models that import it.
 
 ## Using a component in a model
 

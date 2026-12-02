@@ -328,13 +328,13 @@ def create_demo_box(params: DemoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("decode models: %v", err)
 	}
-	if !listResp.OK || len(listResp.Models) != 1 || listResp.Models[0].ID != "test-lib/demo_box" {
+	if !listResp.OK || len(listResp.Models) != 1 || listResp.Models[0].ID != "test-lib/models/demo_box" {
 		t.Fatalf("unexpected models list: %+v", listResp)
 	}
 
 	// GET /api/models/test-lib%2Fdemo_box
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/demo_box"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/demo_box"), nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET model status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -401,7 +401,7 @@ def create_demo_box(params: DemoBoxParams):
 	// Verify export_filename & default export dir (<library>/exports) via SaveFile
 	rec = httptest.NewRecorder()
 	exportBody := bytes.NewBufferString(`{"format":"stl","params":{"core":{"mode":"rect"}}}`)
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/demo_box", "/export"), exportBody))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/demo_box", "/export"), exportBody))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST export status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -435,7 +435,7 @@ def create_demo_box(params: DemoBoxParams):
 
 	rec = httptest.NewRecorder()
 	exportBody = bytes.NewBufferString(`{"format":"step","params":{"core":{"mode":"round"}}}`)
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/demo_box", "/export"), exportBody))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/demo_box", "/export"), exportBody))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST export (custom dir) status = %d", rec.Code)
 	}
@@ -492,14 +492,14 @@ def create_list_demo(params: ListDemoParams):
 
 	// Empty string must coerce to None (not empty string)
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/list_demo", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"slots":{"z_positions":""}}}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/list_demo", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"slots":{"z_positions":""}}}`)))
 	if dialogs.lastSave != "list_demo_auto.stl" {
 		t.Fatalf("expected empty string to coerce to None -> 'list_demo_auto.stl', got %q", dialogs.lastSave)
 	}
 
 	// Comma-separated string must coerce to List[float]
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/list_demo", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"slots":{"z_positions":"10, 25.0, 40"}}}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/list_demo", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"slots":{"z_positions":"10, 25.0, 40"}}}`)))
 	if dialogs.lastSave != "list_demo_10_25_40.stl" {
 		t.Fatalf("expected CSV list coercion -> 'list_demo_10_25_40.stl', got %q", dialogs.lastSave)
 	}
@@ -529,7 +529,7 @@ def create_list_demo(params: ListDemoParams):
 		t.Fatalf("warm Reload failed: %v", err)
 	}
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/list_demo", "/export"), bytes.NewBufferString(`{"format":"stl","params":{}}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/list_demo", "/export"), bytes.NewBufferString(`{"format":"stl","params":{}}`)))
 	if dialogs.lastSave != "list_demo_reloaded.stl" {
 		t.Fatalf("expected warm reload to update module -> 'list_demo_reloaded.stl', got %q", dialogs.lastSave)
 	}
@@ -592,20 +592,20 @@ def create_clip_demo(params: ClipDemoParams):
 	// 1. Save a local preset, pin as startup default, promote to project, then delete
 	rec = httptest.NewRecorder()
 	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","full_snapshot":false,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/presets"), bytes.NewBufferString(savePresetReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(savePresetReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST presets status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/presets/default"), bytes.NewBufferString(`{"key":"thin_clip"}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets/default"), bytes.NewBufferString(`{"key":"thin_clip"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST presets/default status = %d", rec.Code)
 	}
 
 	// GET /api/models/test-lib%2Fclip_demo should return pinned default_preset_key
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/clip_demo"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/clip_demo"), nil))
 	var detailResp struct {
 		OK               bool   `json:"ok"`
 		DefaultPresetKey string `json:"default_preset_key"`
@@ -617,7 +617,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// Save same preset to project scope (replaces/clears shadowed user copy)
 	rec = httptest.NewRecorder()
 	saveProjReq := `{"label":"Thin Clip","description":"6mm shared","scope":"project","full_snapshot":true,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/presets"), bytes.NewBufferString(saveProjReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(saveProjReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST project preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -625,7 +625,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// Rename pinned project preset and verify startup default pin follows the new key
 	rec = httptest.NewRecorder()
 	renameReq := `{"scope":"project","label":"Slim Clip","description":"6mm renamed"}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPatch, modelPath("test-lib/clip_demo", "/presets/thin_clip"), bytes.NewBufferString(renameReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPatch, modelPath("test-lib/models/clip_demo", "/presets/thin_clip"), bytes.NewBufferString(renameReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH rename preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -640,7 +640,7 @@ def create_clip_demo(params: ClipDemoParams):
 
 	// Delete project preset clears pinned default_preset_key
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodDelete, modelPath("test-lib/clip_demo", "/presets/slim_clip?scope=project"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodDelete, modelPath("test-lib/models/clip_demo", "/presets/slim_clip?scope=project"), nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -655,7 +655,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// 2. Fail-closed test: attempting to update only computed_gap (non-literal expression) must report unsupported and not write file
 	rec = httptest.NewRecorder()
 	badApply := `{"dry_run":false,"params":{"core":{"computed_gap":5.0}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/update-defaults"), bytes.NewBufferString(badApply)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/update-defaults"), bytes.NewBufferString(badApply)))
 	var badResp worker.UpdateDefaultsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &badResp); err != nil {
 		t.Fatalf("decode badResp: %v", err)
@@ -671,7 +671,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// 2b. Partial apply preview: mixed local literal + non-literal expression reports both
 	rec = httptest.NewRecorder()
 	mixedPreviewReq := `{"dry_run":true,"params":{"core":{"thickness":8.0,"computed_gap":5.0}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/update-defaults"), bytes.NewBufferString(mixedPreviewReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/update-defaults"), bytes.NewBufferString(mixedPreviewReq)))
 	var mixedPreview worker.UpdateDefaultsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &mixedPreview); err != nil {
 		t.Fatalf("decode mixedPreview: %v", err)
@@ -683,7 +683,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// 3. Dry-run preview on safe literal changes
 	rec = httptest.NewRecorder()
 	previewReq := `{"dry_run":true,"params":{"core":{"thickness":10.5,"angle":110.0,"label_text":"prusa","enabled":false,"override":4.2}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/update-defaults"), bytes.NewBufferString(previewReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/update-defaults"), bytes.NewBufferString(previewReq)))
 	var previewResp worker.UpdateDefaultsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &previewResp); err != nil {
 		t.Fatalf("decode previewResp: %v", err)
@@ -695,7 +695,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// 4. Missing expected_sha256 on non-dry-run must be rejected with 400
 	rec = httptest.NewRecorder()
 	missingShaReq := `{"dry_run":false,"params":{"core":{"thickness":10.5}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/update-defaults"), bytes.NewBufferString(missingShaReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/update-defaults"), bytes.NewBufferString(missingShaReq)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 when expected_sha256 is missing on dry_run=false, got %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -703,7 +703,7 @@ def create_clip_demo(params: ClipDemoParams):
 	// 5. Stale SHA-256 must abort without modifying file
 	rec = httptest.NewRecorder()
 	staleReq := `{"dry_run":false,"expected_sha256":"deadbeef","params":{"core":{"thickness":10.5}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/update-defaults"), bytes.NewBufferString(staleReq)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/update-defaults"), bytes.NewBufferString(staleReq)))
 	var staleResp worker.UpdateDefaultsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &staleResp); err != nil || staleResp.OK {
 		t.Fatalf("expected stale sha256 to fail, got %+v", staleResp)
@@ -725,7 +725,7 @@ def create_clip_demo(params: ClipDemoParams):
 		},
 	})
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/clip_demo", "/update-defaults"), bytes.NewReader(applyPayload)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/update-defaults"), bytes.NewReader(applyPayload)))
 	var applyResp worker.UpdateDefaultsResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &applyResp); err != nil {
 		t.Fatalf("decode applyResp: %v", err)
@@ -756,7 +756,7 @@ def create_clip_demo(params: ClipDemoParams):
 
 	// Subsequent GET /api/models/test-lib%2Fclip_demo must reflect new canonical defaults immediately
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/clip_demo"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/clip_demo"), nil))
 	var refreshed struct {
 		OK       bool           `json:"ok"`
 		Defaults map[string]any `json:"defaults"`
@@ -829,7 +829,7 @@ def create_cutout_demo(params: CutoutDemoParams):
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/cutout_demo"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/cutout_demo"), nil))
 	var modelResp struct {
 		OK       bool                `json:"ok"`
 		Fields   []worker.ParamField `json:"fields"`
@@ -879,7 +879,7 @@ def create_cutout_demo(params: CutoutDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/cutout_demo", "/export"),
+		modelPath("test-lib/models/cutout_demo", "/export"),
 		bytes.NewBufferString(`{"format":"stl","params":{"cutouts":{"enabled":true,"items":[{"leg":"x","length":20},{"leg":"y","length":55,"depth":5}]}}}`),
 	))
 	if dialogs.lastSave != "cutout_demo_2_x20_y55.stl" {
@@ -889,7 +889,7 @@ def create_cutout_demo(params: CutoutDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/cutout_demo", "/export"),
+		modelPath("test-lib/models/cutout_demo", "/export"),
 		bytes.NewBufferString(`{"format":"stl","params":{"cutouts":{"enabled":true,"items":[]}}}`),
 	))
 	if dialogs.lastSave != "cutout_demo_0_none.stl" {
@@ -1060,7 +1060,7 @@ def create_ver_demo(params: VerDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
-		modelPath("test-lib/ver_demo", "/presets/default/verification"),
+		modelPath("test-lib/models/ver_demo", "/presets/default/verification"),
 		bytes.NewBufferString(`{"scope":"default","status":"verified","note":"Printed in PETG, exact fit"}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -1081,7 +1081,7 @@ def create_ver_demo(params: VerDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
-		modelPath("test-lib/ver_demo", "/presets/default/verification"),
+		modelPath("test-lib/models/ver_demo", "/presets/default/verification"),
 		bytes.NewBufferString(`{"scope":"default","status":"bogus","note":""}`),
 	))
 	if rec.Code != http.StatusBadRequest {
@@ -1092,7 +1092,7 @@ def create_ver_demo(params: VerDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/ver_demo", "/presets"),
+		modelPath("test-lib/models/ver_demo", "/presets"),
 		bytes.NewBufferString(`{"label":"Wide Block","description":"60mm","scope":"project","params":{"core":{"width":60.0}},"verification":{"status":"usable","note":"Slightly tight on first layer"}}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -1113,7 +1113,7 @@ def create_ver_demo(params: VerDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
-		modelPath("test-lib/ver_demo", "/presets/wide_block/verification"),
+		modelPath("test-lib/models/ver_demo", "/presets/wide_block/verification"),
 		bytes.NewBufferString(`{"scope":"project","status":"unusable","note":"Interferes with bracket"}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -1124,7 +1124,7 @@ def create_ver_demo(params: VerDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/ver_demo", "/update-defaults"),
+		modelPath("test-lib/models/ver_demo", "/update-defaults"),
 		bytes.NewBufferString(`{"dry_run":true,"params":{},"default_preset":{"label":"Refined Block","description":"40mm updated note"}}`),
 	))
 	var metaPreview worker.UpdateDefaultsResponse
@@ -1139,7 +1139,7 @@ def create_ver_demo(params: VerDemoParams):
 		"default_preset":  map[string]any{"label": "Refined Block", "description": "40mm updated note"},
 	})
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/ver_demo", "/update-defaults"), bytes.NewReader(metaApplyBody)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/ver_demo", "/update-defaults"), bytes.NewReader(metaApplyBody)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("apply metadata update-defaults status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -1149,7 +1149,7 @@ def create_ver_demo(params: VerDemoParams):
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/ver_demo", "/presets"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/ver_demo", "/presets"), nil))
 	var afterMeta struct {
 		OK      bool         `json:"ok"`
 		Presets []presetWire `json:"presets"`
@@ -1168,7 +1168,7 @@ def create_ver_demo(params: VerDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/ver_demo", "/update-defaults"),
+		modelPath("test-lib/models/ver_demo", "/update-defaults"),
 		bytes.NewBufferString(`{"dry_run":true,"params":{"core":{"width":45.0}}}`),
 	))
 	var previewResp worker.UpdateDefaultsResponse
@@ -1182,13 +1182,13 @@ def create_ver_demo(params: VerDemoParams):
 		"params":          map[string]any{"core": map[string]any{"width": 45.0}},
 	})
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/ver_demo", "/update-defaults"), bytes.NewReader(applyBody)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/ver_demo", "/update-defaults"), bytes.NewReader(applyBody)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("apply update-defaults status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/ver_demo", "/presets"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/ver_demo", "/presets"), nil))
 	var afterUpdate struct {
 		OK      bool         `json:"ok"`
 		Presets []presetWire `json:"presets"`
@@ -1263,7 +1263,7 @@ def create_lid_demo(params: LidDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/lid_demo", "/presets/default"),
+		modelPath("test-lib/models/lid_demo", "/presets/default"),
 		bytes.NewBufferString(`{"key":"anchor_round_6_cup"}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -1274,7 +1274,7 @@ def create_lid_demo(params: LidDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/lid_demo", "/presets"),
+		modelPath("test-lib/models/lid_demo", "/presets"),
 		bytes.NewBufferString(`{"label":"Anchor Hocking Round 6-Cup (1.5 qt)","description":"Tighter fit","scope":"project","params":{"core":{"diameter":186.2}}}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -1308,7 +1308,7 @@ def create_lid_demo(params: LidDemoParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/lid_demo", "/presets"),
+		modelPath("test-lib/models/lid_demo", "/presets"),
 		bytes.NewBufferString(`{"label":"Anchor Hocking Round 6-Cup (Loose)","description":"Loose variant","scope":"project","params":{"core":{"diameter":188.0}}}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -1438,37 +1438,37 @@ def create_c_clip(params: CClipParams):
 	if !ok || len(rootPart.Folders) != 0 || rootPart.LocalID != "root_part" {
 		t.Fatalf("unexpected root_part metadata: %+v", rootPart)
 	}
-	binModel, ok := byID[libAID+"/gridfinity/bin"]
-	if !ok || len(binModel.Folders) != 1 || binModel.Folders[0] != "gridfinity" || binModel.FolderLabels[0] != "Gridfinity" || binModel.LocalID != "gridfinity/bin" {
+	binModel, ok := byID[libAID+"/models/gridfinity/bin"]
+	if !ok || len(binModel.Folders) != 2 || binModel.Folders[1] != "gridfinity" || binModel.FolderLabels[1] != "Gridfinity" || binModel.LocalID != "models/gridfinity/bin" {
 		t.Fatalf("unexpected nested canonical bin metadata: %+v", binModel)
 	}
-	cornerModel, ok := byID[libAID+"/gridfinity/spacers/corner"]
-	if !ok || len(cornerModel.Folders) != 2 || cornerModel.LocalID != "gridfinity/spacers/corner" {
+	cornerModel, ok := byID[libAID+"/models/gridfinity/spacers/corner"]
+	if !ok || len(cornerModel.Folders) != 3 || cornerModel.LocalID != "models/gridfinity/spacers/corner" {
 		t.Fatalf("unexpected deep corner metadata: %+v", cornerModel)
 	}
 
 	// Verify %2F nested model schema routing works cleanly
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath(libAID+"/gridfinity/spacers/corner"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath(libAID+"/models/gridfinity/spacers/corner"), nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET nested %%2F model status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
 	// Verify per-library components/ import isolation AND per-library default export folders
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libAID+"/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":12}}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":12}}`)))
 	if dialogs.lastSave != "c_clip_lib_a_12.stl" || dialogs.lastSaveDir != filepath.Join(libA, "exports") {
 		t.Fatalf("lib A export mismatch: file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libBID+"/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":14}}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libBID+"/models/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":14}}`)))
 	if dialogs.lastSave != "c_clip_lib_b_14.stl" || dialogs.lastSaveDir != filepath.Join(libB, "exports") {
 		t.Fatalf("lib B export mismatch (components isolation failed?): file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libAID+"/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":16}}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":16}}`)))
 	if dialogs.lastSave != "c_clip_lib_a_16.stl" || dialogs.lastSaveDir != filepath.Join(libA, "exports") {
 		t.Fatalf("lib A second export mismatch: file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
@@ -1675,7 +1675,7 @@ func TestModelIDValidationAndStrictPresetsError(t *testing.T) {
 	}
 
 	// Malformed presets.json returns 422 invalid_presets_file and is preserved untouched on disk
-	for _, endpoint := range []string{modelPath("lib/bad_presets"), modelPath("lib/bad_presets", "/presets")} {
+	for _, endpoint := range []string{modelPath("lib/models/bad_presets"), modelPath("lib/models/bad_presets", "/presets")} {
 		rec = httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, endpoint, nil))
 		if rec.Code != http.StatusUnprocessableEntity {
@@ -2110,7 +2110,7 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &demoResp); err != nil || !demoResp.OK {
 		t.Fatalf("unexpected demo scaffold resp: %s", rec.Body.String())
 	}
-	if demoResp.ModelID != demoResp.LibraryID+"/spool_cap" {
+	if demoResp.ModelID != demoResp.LibraryID+"/models/spool_cap" {
 		t.Fatalf("expected spool_cap model_id, got %+v", demoResp)
 	}
 	for _, rel := range []string{
@@ -2160,7 +2160,7 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 			ModelID string `json:"model_id"`
 			PyPath  string `json:"py_path"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &flexResp); err != nil || !flexResp.OK || flexResp.ModelID != demoResp.LibraryID+"/"+flexibleName {
+		if err := json.Unmarshal(rec.Body.Bytes(), &flexResp); err != nil || !flexResp.OK || flexResp.ModelID != demoResp.LibraryID+"/models/"+flexibleName {
 			t.Fatalf("unexpected flexible scaffold resp for %q: %s", flexibleName, rec.Body.String())
 		}
 		rec = httptest.NewRecorder()
@@ -2186,7 +2186,7 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		ModelID string `json:"model_id"`
 		PyPath  string `json:"py_path"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &newResp); err != nil || !newResp.OK || newResp.ModelID != demoResp.LibraryID+"/cable_clip" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &newResp); err != nil || !newResp.OK || newResp.ModelID != demoResp.LibraryID+"/models/cable_clip" {
 		t.Fatalf("unexpected new model scaffold resp: %s", rec.Body.String())
 	}
 	if _, err := os.Stat(newResp.PyPath); err != nil {
@@ -2723,7 +2723,7 @@ def create_cancel_box(params: CancelBoxParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/cancel_box", "/export"),
+		modelPath("test-lib/models/cancel_box", "/export"),
 		bytes.NewBufferString(`{"format":"stl","params":{}}`),
 	))
 	if rec.Code != http.StatusOK {
@@ -2756,7 +2756,7 @@ def create_cancel_box(params: CancelBoxParams):
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/cancel_box", "/export"),
+		modelPath("test-lib/models/cancel_box", "/export"),
 		bytes.NewBufferString(`{"format":"stl","params":{}}`),
 	))
 	if rec.Code != http.StatusInternalServerError {

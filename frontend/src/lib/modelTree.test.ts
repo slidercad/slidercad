@@ -80,7 +80,6 @@ describe('modelTree helpers', () => {
         name: 'Broken Part',
         library_id: 'demo',
         rel_path: 'models/broken_part/broken_part.py',
-        kind: 'error',
         parse_error: 'SyntaxError: expected ":" on line 12',
       }),
       makeModel({
@@ -88,7 +87,7 @@ describe('modelTree helpers', () => {
         name: 'Good Part',
         library_id: 'demo',
         rel_path: 'models/good_part/good_part.py',
-        kind: 'parametric',
+        parametric: true,
       }),
     ];
 
@@ -130,19 +129,19 @@ describe('modelTree helpers', () => {
         id: 'cad/can_lid',
         name: 'Can Lid',
         library_id: 'cad',
-        category: 'model',
+        role: 'model',
       }),
       makeModel({
         id: 'cad/components/pull_tab',
         name: 'Pull Tab',
         library_id: 'cad',
-        category: 'component',
+        role: 'component',
       }),
       makeModel({
         id: 'cad/components/hardware/knob',
         name: 'Knob',
         library_id: 'cad',
-        category: 'component',
+        role: 'component',
         folders: ['hardware'],
         folder_labels: ['Hardware'],
       }),

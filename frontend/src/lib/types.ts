@@ -158,23 +158,31 @@ export interface DialogResponse {
   error?: string;
 }
 
-export type ModelKind = 'parametric' | 'script' | 'error';
-export type ModelCategory = 'model' | 'component';
+export type ModelRole = 'model' | 'component';
 
 export interface ModelInfo {
   id: string;
   local_id: string;
   library_id: string;
   library_name: string;
-  category?: ModelCategory;
+  /** The part this model plays in composition; declared via `__role__`. */
+  role?: ModelRole;
+  /** Domain grouping key, slugified. Defaults to the first path segment. */
+  category?: string;
+  /** Display form of `category`, e.g. `RC Cars` for `rc-cars`. */
+  category_label?: string;
   folders: string[];
   folder_labels: string[];
   name: string;
   path: string;
   rel_path: string;
-  py_path?: string;
   presets_path?: string;
-  kind?: ModelKind;
+  /**
+   * Whether the model exposes a parameter schema. `undefined` means the file
+   * has never parsed, so nothing is known yet -- test `=== false` for a plain
+   * script rather than `!parametric`.
+   */
+  parametric?: boolean;
   parse_error?: string;
   description: string;
   params_class: string;

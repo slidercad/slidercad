@@ -7,9 +7,7 @@
 
   let split = $derived(splitFields(studio.fields));
   let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
-  let hasModelError = $derived(
-    studio.activeModel?.kind === 'error' || Boolean(studio.modelLoadError)
-  );
+  let hasModelError = $derived(studio.activeModelBroken);
 </script>
 
 <section
@@ -23,7 +21,7 @@
         Parameters
       </span>
     </div>
-    {#if studio.activeModel && !hasModelError && studio.activeModel.kind !== 'script'}
+    {#if studio.activeModel && !hasModelError && !studio.activeModelIsScript}
       <PresetBar />
     {/if}
   </div>
@@ -66,7 +64,7 @@
               >{studio.modelLoadTraceback}</pre>
             </details>
           {/if}
-        {:else if studio.activeModel.kind === 'script'}
+        {:else if studio.activeModelIsScript}
           <Alert variant="info" title="Direct build123d Script">
             <p>
               This script has no <code>@dataclass</code> parameters and renders its geometry directly.

@@ -75,23 +75,26 @@ function shouldReloadActiveModel(
   const target = normalizeSlash(changedPath);
   if (!activeModel) return false;
 
-  if (activeModel.py_path && normalizeSlash(activeModel.py_path) === target) {
+  if (activeModel.rel_path && target.endsWith('/' + normalizeSlash(activeModel.rel_path))) {
     return true;
   }
-  if (!activeModel.py_path && activeModel.rel_path && target.endsWith('/' + normalizeSlash(activeModel.rel_path))) {
-    return true;
-  }
-  if (target.includes('/utils/') || target.includes('/components/')) {
+  // Shared helpers can change anything that imports them.
+  if (target.includes('/utils/')) {
     return true;
   }
 
-  const matchesDifferentModel = allModels.some((m) => {
-    if (m.id === activeModel.id) return false;
-    if (m.py_path && normalizeSlash(m.py_path) === target) return true;
-    if (!m.py_path && m.rel_path && target.endsWith('/' + normalizeSlash(m.rel_path))) return true;
-    return false;
-  });
-  return !matchesDifferentModel;
+  // A component may be embedded by the active model, so a change to one is a
+  // change to us. Components are identified by their declared role, not by
+  // living in a `components/` folder -- they can sit beside the models that
+  // use them.
+  const changedModel = allModels.find(
+    (m) => m.rel_path && target.endsWith('/' + normalizeSlash(m.rel_path))
+  );
+  if (!changedModel || changedModel.id === activeModel.id) {
+    // Nothing we recognise: rebuild rather than risk a stale viewport.
+    return true;
+  }
+  return changedModel.role === 'component';
 }
 
 export class StudioState {
@@ -215,6 +218,19 @@ export class StudioState {
   exportFilenameEdited = $state(false);
   exportQuality = $state<ExportQuality>('standard');
   lastExportPath = $state('');
+
+  /**
+   * The active model cannot be built right now: either its source does not
+   * parse (static) or loading its schema failed (runtime). The two stay
+   * separate fields; only the combination lives here, because every consumer
+   * asked both questions and several got it wrong.
+   */
+  activeModelBroken = $derived(
+    Boolean(this.activeModel?.parse_error) || Boolean(this.modelLoadError)
+  );
+
+  /** The active model is a plain build123d script with no parameter schema. */
+  activeModelIsScript = $derived(this.activeModel?.parametric === false);
 
   selectedPreset = $derived(
     this.presets.find((p) => p.key === this.selectedPresetKey) ?? null
@@ -641,7 +657,7 @@ export class StudioState {
         return;
       }
 
-      if (resp.model.kind === 'error') {
+      if (resp.model.parse_error) {
         this.activeModel = resp.model;
         this.fields = [];
         this.defaults = {};
@@ -1306,7 +1322,7 @@ export class StudioState {
   }
 
   async openModelInEditor(path?: string): Promise<void> {
-    const targetPath = path || this.activeModel?.py_path || this.activeModel?.path;
+    const targetPath = path || this.activeModel?.path;
     if (!this.hasDesktop || !targetPath) return;
     try {
       const resp = await api.openInEditor(targetPath);
@@ -1322,7 +1338,7 @@ export class StudioState {
   }
 
   async revealPath(path?: string): Promise<void> {
-    const targetPath = path || this.activeModel?.py_path || this.activeModel?.path;
+    const targetPath = path || this.activeModel?.path;
     if (!this.hasDesktop || !targetPath) return;
     try {
       const resp = await api.revealFile(targetPath);
@@ -1438,7 +1454,7 @@ export class StudioState {
                 error: resp.error || 'Failed to reload model schema',
                 traceback: resp.traceback,
               };
-            } else if (resp.model.kind === 'error') {
+            } else if (resp.model.parse_error) {
               this.activeModel = resp.model;
               this.status = {
                 kind: 'error',

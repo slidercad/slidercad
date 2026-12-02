@@ -746,7 +746,7 @@ func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
 
 	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": target}}, "")
 	_, models := srv.getJSON(t, "/api/models")
-	if !strings.Contains(fmt.Sprint(models["models"]), "demo/spool_cap") {
+	if !strings.Contains(fmt.Sprint(models["models"]), "demo/models/spool_cap") {
 		t.Fatalf("scaffolded demo/spool_cap not discovered: %v", models)
 	}
 }
@@ -779,7 +779,8 @@ func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
 	found := false
 	for _, item := range models {
 		im := jsonMap(t, item, "m")
-		if jsonStr(im, "id") == "custom/my_bracket" && jsonStr(im, "kind") == "parametric" {
+		parametric, _ := jsonBool(im, "parametric")
+		if jsonStr(im, "id") == "custom/models/my_bracket" && parametric {
 			found = true
 			break
 		}

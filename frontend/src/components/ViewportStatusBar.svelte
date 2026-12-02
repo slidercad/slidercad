@@ -9,9 +9,7 @@
   let lastErrorKey = '';
 
   let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
-  let hasModelError = $derived(
-    studio.activeModel?.kind === 'error' || Boolean(studio.modelLoadError)
-  );
+  let hasModelError = $derived(studio.activeModelBroken);
   let exportDisabled = $derived(
     !studio.activeModel || isBusy || hasModelError || studio.status.kind === 'error'
   );
@@ -20,7 +18,7 @@
   let activeFilename = $derived.by(() => {
     const m = studio.activeModel;
     if (!m) return '';
-    return pathBasename(m.rel_path || m.py_path || m.name);
+    return pathBasename(m.rel_path || m.name);
   });
 
   let activeFileTitle = $derived.by(() => {
@@ -29,11 +27,7 @@
     const headParts: string[] = [];
     if (m.library_name) headParts.push(m.library_name);
     if (m.rel_path) headParts.push(m.rel_path);
-    const head = headParts.join(' · ');
-    if (m.py_path && m.py_path !== m.rel_path) {
-      return head ? `${head}\n${m.py_path}` : m.py_path;
-    }
-    return head || m.name;
+    return headParts.join(' · ') || m.name;
   });
 
   let errorSummary = $derived.by(() => {

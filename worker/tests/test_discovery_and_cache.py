@@ -74,37 +74,44 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         models = json.loads(raw)["models"]
         by_id = {m["id"]: m for m in models}
 
+        # local_id is the path below the library root; no directory name is stripped
         assert set(by_id.keys()) == {
-            "code-cad/box_part",
-            "code-cad/shared/script_show",
-            "code-cad/shared/broken",
+            "code-cad/models/box_part",
+            "code-cad/models/shared/script_show",
+            "code-cad/models/shared/broken",
         }
-        assert by_id["code-cad/box_part"]["kind"] == "parametric"
-        assert Path(by_id["code-cad/box_part"]["presets_path"]).name == "presets.json"
+        assert by_id["code-cad/models/box_part"]["parametric"] is True
+        assert by_id["code-cad/models/box_part"]["role"] == "model"
+        assert Path(by_id["code-cad/models/box_part"]["presets_path"]).name == "presets.json"
 
-        assert by_id["code-cad/shared/script_show"]["kind"] == "script"
-        assert Path(by_id["code-cad/shared/script_show"]["presets_path"]).name == "script_show.presets.json"
+        assert by_id["code-cad/models/shared/script_show"]["parametric"] is False
+        assert (
+            Path(by_id["code-cad/models/shared/script_show"]["presets_path"]).name
+            == "script_show.presets.json"
+        )
 
-        assert by_id["code-cad/shared/broken"]["kind"] == "error"
-        assert "SyntaxError" in by_id["code-cad/shared/broken"]["parse_error"]
+        # A file that has never parsed reports no interface at all, only the error
+        broken = by_id["code-cad/models/shared/broken"]
+        assert "parametric" not in broken
+        assert "SyntaxError" in broken["parse_error"]
 
         # Tier 1 script schema returns empty fields without executing the script
-        status, _, raw = http_request(port, "GET", "/models/code-cad%2Fshared%2Fscript_show/schema", headers=auth)
+        status, _, raw = http_request(port, "GET", "/models/code-cad%2Fmodels%2Fshared%2Fscript_show/schema", headers=auth)
         assert status == 200
         schema = json.loads(raw)
         assert schema["fields"] == []
         assert schema["defaults"] == {}
-        assert schema["model"]["kind"] == "script"
+        assert schema["model"]["parametric"] is False
 
         # Error model returns 422 on schema and render
-        status, _, raw = http_request(port, "GET", "/models/code-cad%2Fshared%2Fbroken/schema", headers=auth)
+        status, _, raw = http_request(port, "GET", "/models/code-cad%2Fmodels%2Fshared%2Fbroken/schema", headers=auth)
         assert status == 422
         assert "SyntaxError" in json.loads(raw)["error"]
 
         status, _, raw = http_request(
             port,
             "POST",
-            "/models/code-cad%2Fshared%2Fbroken/render",
+            "/models/code-cad%2Fmodels%2Fshared%2Fbroken/render",
             headers=auth,
             body={"params": {}},
         )
@@ -140,13 +147,13 @@ def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeyp
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     state.discover_models()
 
-    _, res_show, _, _ = state._build_shape("lib/via_show", {})
+    _, res_show, _, _ = state._build_shape("lib/models/via_show", {})
     parts_show = worker._collect_named_parts(res_show, "via_show")
     assert len(parts_show) == 1
     assert parts_show[0][0] == "CapturedBox"
     assert parts_show[0][2] == "#abcdef"
 
-    _, res_var, _, _ = state._build_shape("lib/via_var", {})
+    _, res_var, _, _ = state._build_shape("lib/models/via_var", {})
     parts_var = worker._collect_named_parts(res_var, "via_var")
     assert len(parts_var) == 1
     assert parts_var[0][0] == "Box"
@@ -230,24 +237,24 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
 
     # Verify deterministic cache_prefix after clearing cache (not dependent on monotonic_ns)
-    r1 = state.render("lib/cube", {"size": 10.0})
+    r1 = state.render("lib/models/cube", {"size": 10.0})
     assert r1["cached"] is False
-    r1_cached = state.render("lib/cube", {"size": 10.0})
+    r1_cached = state.render("lib/models/cube", {"size": 10.0})
     assert r1_cached["cached"] is True
 
     state._render_cache.clear()
     state._render_cache_bytes = 0
-    state.render("lib/cube", {"size": 10.0})
+    state.render("lib/models/cube", {"size": 10.0})
     assert len(seen_prefixes) == 2
     assert seen_prefixes[0] == seen_prefixes[1]
-    assert seen_prefixes[0].startswith("lib/cube:")
+    assert seen_prefixes[0].startswith("lib/models/cube:")
 
     # Adding 2 more entries (~9.3 KiB each -> > 15 KiB cap) evicts older entries
-    state.render("lib/cube", {"size": 20.0})
-    state.render("lib/cube", {"size": 30.0})
+    state.render("lib/models/cube", {"size": 20.0})
+    state.render("lib/models/cube", {"size": 30.0})
     assert state._render_cache_bytes <= 15000
     assert len(state._render_cache) == 1
-    assert ("lib/cube", json.dumps({"size": 30.0}, sort_keys=True)) in state._render_cache
+    assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True)) in state._render_cache
 
     state.reload_project()
     assert state._render_cache_bytes == 0
@@ -312,10 +319,10 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     models, _ = state.discover_models()
     by_id = {m["id"]: m for m in models}
-    assert "lib/plot_helper" not in by_id
-    assert set(by_id.keys()) == {"lib/show_list", "lib/with_pos"}
+    assert "lib/models/plot_helper" not in by_id
+    assert set(by_id.keys()) == {"lib/models/show_list", "lib/models/with_pos"}
 
-    _, res_list, _, _ = state._build_shape("lib/show_list", {})
+    _, res_list, _, _ = state._build_shape("lib/models/show_list", {})
     parts = worker._collect_named_parts(res_list, "show_list")
     assert len(parts) == 3
     assert all(isinstance(shp, _FakeShape) for _, shp, _, _ in parts)
@@ -325,7 +332,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
     assert [p[0] for p in nested_parts] == ["A", "B", "C"]
     assert all(isinstance(p[1], _FakeShape) for p in nested_parts)
 
-    _, res_pos, _, _ = state._build_shape("lib/with_pos", {})
+    _, res_pos, _, _ = state._build_shape("lib/models/with_pos", {})
     assert isinstance(res_pos, _FakeShape)
 
 
@@ -347,6 +354,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         encoding="utf-8",
     )
     (lib_dir / "components" / "pull_tab" / "pull_tab.py").write_text(
+        '__role__ = "component"\n'
         "from dataclasses import dataclass\n"
         "from utils.params import param\n"
         "@dataclass\n"
@@ -358,12 +366,39 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         encoding="utf-8",
     )
     (lib_dir / "components" / "hardware" / "knob" / "knob.py").write_text(
+        '__role__ = "component"\n'
         "from dataclasses import dataclass\n"
         "from utils.params import param\n"
         "@dataclass\n"
         "class KnobParams:\n"
         "    diameter: float = param(20.0, unit='mm')\n"
         "def create_knob(params: KnobParams):\n"
+        "    return params\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "gridfinity").mkdir(parents=True)
+    (lib_dir / "gridfinity" / "clip.py").write_text(
+        '__role__ = "component"\n'
+        '__category__ = "Gridfinity"\n'
+        "from dataclasses import dataclass\n"
+        "from utils.params import param\n"
+        "@dataclass\n"
+        "class ClipParams:\n"
+        "    tab: float = param(2.0, unit='mm')\n"
+        "def create_clip(params: ClipParams):\n"
+        "    return params\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "gridfinity" / "bin.py").write_text(
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from gridfinity.clip import ClipParams\n"
+        "from utils.params import group, param\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    units: int = param(2)\n"
+        "    clip: ClipParams | None = group(ClipParams)\n"
+        "def create_bin(params: BinParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -408,23 +443,45 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         # Non-CAD helper in components/ is still ignored; parametric components are discovered
         assert "lib/components/helper" not in by_id
         assert set(by_id.keys()) == {
-            "lib/can_lid",
-            "lib/spacer",
+            "lib/models/can_lid",
+            "lib/models/spacer",
             "lib/components/pull_tab",
             "lib/components/hardware/knob",
+            "lib/gridfinity/bin",
+            "lib/gridfinity/clip",
         }
-        assert by_id["lib/can_lid"]["category"] == "model"
-        assert by_id["lib/components/pull_tab"]["category"] == "component"
-        assert by_id["lib/components/pull_tab"]["folders"] == []
-        assert by_id["lib/components/pull_tab"]["presets_path"].endswith("components/pull_tab/presets.json")
-        assert by_id["lib/components/hardware/knob"]["category"] == "component"
-        assert by_id["lib/components/hardware/knob"]["folders"] == ["hardware"]
 
-        # Models sort ahead of components
-        assert [m["category"] for m in models] == ["model", "model", "component", "component"]
+        # Role is declared in source, not derived from the directory
+        assert by_id["lib/models/can_lid"]["role"] == "model"
+        assert by_id["lib/components/pull_tab"]["role"] == "component"
+        assert by_id["lib/components/pull_tab"]["folders"] == ["components"]
+        assert by_id["lib/components/pull_tab"]["presets_path"].endswith(
+            "components/pull_tab/presets.json"
+        )
+        assert by_id["lib/components/hardware/knob"]["role"] == "component"
+        assert by_id["lib/components/hardware/knob"]["folders"] == ["components", "hardware"]
+
+        # A component co-located with its model needs no special directory
+        assert by_id["lib/gridfinity/clip"]["role"] == "component"
+        assert by_id["lib/gridfinity/clip"]["folders"] == ["gridfinity"]
+
+        # category defaults to the first path segment, and __category__ overrides it
+        assert by_id["lib/models/can_lid"]["category"] == "models"
+        assert by_id["lib/gridfinity/bin"]["category"] == "gridfinity"
+        assert by_id["lib/gridfinity/bin"]["category_label"] == "Gridfinity"
+
+        # Components sort last within their own folder, never hoisted out of it
+        assert [(m["local_id"], m["role"]) for m in models] == [
+            ("components/pull_tab", "component"),
+            ("components/hardware/knob", "component"),
+            ("gridfinity/bin", "model"),
+            ("gridfinity/clip", "component"),
+            ("models/can_lid", "model"),
+            ("models/spacer", "model"),
+        ]
 
         # Parent model schema automatically links both component and imported-model groups
-        schema = state.get_schema("lib/can_lid")
+        schema = state.get_schema("lib/models/can_lid")
         fields_by_name = {f["name"]: f for f in schema["fields"]}
 
         assert "component_id" not in fields_by_name["core"]
@@ -441,14 +498,14 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         sp_field = fields_by_name["spacer"]
         assert sp_field["type"] == "group"
         assert sp_field["nullable"] is True
-        assert sp_field["component_id"] == "lib/spacer"
+        assert sp_field["component_id"] == "lib/models/spacer"
         assert sp_field["component_name"] == "Spacer"
         assert sp_field["default"] is None
         assert sp_field["group_defaults"] == {"thickness": 3.0}
         assert schema["defaults"]["spacer"] is None
 
         # Update-defaults supports group() toggles and overrides on linked component groups
-        plan = state.update_defaults("lib/can_lid", {"pull_tab": None, "spacer": {"thickness": 5.0}}, dry_run=True)
+        plan = state.update_defaults("lib/models/can_lid", {"pull_tab": None, "spacer": {"thickness": 5.0}}, dry_run=True)
         assert plan["unsupported"] == []
         changes_by_path = {c["path"]: c for c in plan["changes"]}
         assert changes_by_path["pull_tab"]["new_literal"] == "enabled=False"
@@ -480,16 +537,16 @@ def test_model_name_discovery_and_rename(tmp_path: Path) -> None:
         assert models[0]["name"] == "Battery Caddy"
 
         # 1. Rename display name only -> writes MODEL_NAME before EXPORT_STL
-        res1 = state.rename_model("lib/battery_caddy", name="RC Battery Caddy")
+        res1 = state.rename_model("lib/models/battery_caddy", name="RC Battery Caddy")
         assert res1["ok"] is True
-        assert res1["model_id"] == "lib/battery_caddy"
+        assert res1["model_id"] == "lib/models/battery_caddy"
         assert res1["name"] == "RC Battery Caddy"
         assert 'MODEL_NAME: str = "RC Battery Caddy"' in py_path.read_text(encoding="utf-8")
 
         # 2. Rename both file stem and display name -> moves directory + updates MODEL_NAME
-        res2 = state.rename_model("lib/battery_caddy", name="2S RC Battery Caddy", file_stem="rc_battery_caddy")
+        res2 = state.rename_model("lib/models/battery_caddy", name="2S RC Battery Caddy", file_stem="rc_battery_caddy")
         assert res2["ok"] is True
-        assert res2["model_id"] == "lib/rc_battery_caddy"
+        assert res2["model_id"] == "lib/models/rc_battery_caddy"
         assert res2["name"] == "2S RC Battery Caddy"
         new_py = lib_dir / "models" / "rc_battery_caddy" / "rc_battery_caddy.py"
         assert new_py.exists()
@@ -517,7 +574,122 @@ def test_get_schema_prefers_module_docstring_over_function_docstring(tmp_path: P
 
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
-        schema = state.get_schema("lib/box")
+        schema = state.get_schema("lib/models/box")
         assert schema["description"] == "Storage box for small hardware."
+    finally:
+        state._evict_project_modules()
+
+
+PARAMETRIC_SRC = (
+    '"""Gridfinity bin."""\n'
+    "from build123d import Box\n"
+    "from dataclasses import dataclass\n"
+    "@dataclass\n"
+    "class BinParams:\n"
+    "    units: int = 2\n"
+    "def create_bin(params: BinParams):\n"
+    "    return None\n"
+)
+
+
+def _write(path: Path, source: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    # Discovery caches on (mtime_ns, size); bump mtime so rewrites are seen
+    # even when a test runs faster than the filesystem's timestamp resolution.
+    os.utime(path, ns=(0, _write.clock))
+    _write.clock += 10_000_000
+    return path
+
+
+_write.clock = 1_000_000_000_000_000_000
+
+
+def test_interface_is_sticky_across_transient_parse_failures(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    bin_py = _write(lib_dir / "gridfinity" / "bin.py", PARAMETRIC_SRC)
+    _write(lib_dir / "gridfinity" / "never.py", "def never(:\n")
+
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        models, _ = state.discover_models()
+        by_id = {m["id"]: m for m in models}
+        assert by_id["lib/gridfinity/bin"]["parametric"] is True
+        assert by_id["lib/gridfinity/bin"]["params_class"] == "BinParams"
+
+        # A file that has never parsed has no interface to report at all
+        never = by_id["lib/gridfinity/never"]
+        assert "parametric" not in never
+        assert "SyntaxError" in never["parse_error"]
+
+        # Break the established model the way a keystroke would
+        _write(bin_py, PARAMETRIC_SRC.replace("def create_bin(params: BinParams):", "def create_bin(params:"))
+        models, _ = state.discover_models()
+        by_id = {m["id"]: m for m in models}
+        broken = by_id["lib/gridfinity/bin"]
+        assert broken["parametric"] is True, "interface must survive a transient parse failure"
+        assert broken["params_class"] == "BinParams"
+        assert broken["description"] == "Gridfinity bin."
+        assert "SyntaxError" in broken["parse_error"]
+
+        # ...and clears cleanly once the file parses again
+        _write(bin_py, PARAMETRIC_SRC)
+        models, _ = state.discover_models()
+        by_id = {m["id"]: m for m in models}
+        assert by_id["lib/gridfinity/bin"]["parse_error"] == ""
+        assert by_id["lib/gridfinity/bin"]["parametric"] is True
+    finally:
+        state._evict_project_modules()
+
+
+def test_role_and_category_declarations(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    lib_dir = tmp_path / "lib"
+    _write(lib_dir / "rc" / "chassis.py", '__category__ = "RC Cars"\n' + PARAMETRIC_SRC)
+    _write(lib_dir / "rc" / "mount.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
+    _write(lib_dir / "rc" / "typo.py", '__role__ = "Component"\n' + PARAMETRIC_SRC)
+    _write(lib_dir / "flat.py", PARAMETRIC_SRC)
+    # A helper module beside the models it serves must never be discovered
+    _write(lib_dir / "rc" / "utils" / "geometry.py", PARAMETRIC_SRC)
+
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        models, _ = state.discover_models()
+        by_id = {m["id"]: m for m in models}
+
+        assert "lib/rc/utils/geometry" not in by_id, "utils/ must be skipped at any depth"
+
+        # __category__ overrides the path-derived default, and is slugified for grouping
+        assert by_id["lib/rc/chassis"]["category"] == "rc-cars"
+        assert by_id["lib/rc/chassis"]["category_label"] == "RC Cars"
+        assert by_id["lib/rc/chassis"]["role"] == "model"
+
+        assert by_id["lib/rc/mount"]["role"] == "component"
+        assert by_id["lib/rc/mount"]["category"] == "rc"
+        assert by_id["lib/rc/mount"]["category_label"] == "Rc"
+
+        # A model at the library root belongs to no category
+        assert by_id["lib/flat"]["category"] == ""
+        assert by_id["lib/flat"]["category_label"] == ""
+
+        # An unknown __role__ warns and falls back rather than losing the model
+        assert by_id["lib/rc/typo"]["role"] == "model"
+        assert "unknown __role__" in capsys.readouterr().err
+    finally:
+        state._evict_project_modules()
+
+
+def test_role_change_does_not_change_model_id(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    clip = _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
+
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        models, _ = state.discover_models()
+        assert [(m["id"], m["role"]) for m in models] == [("lib/gridfinity/clip", "component")]
+
+        # Promoting a component to a standalone model is an edit, not a file move
+        _write(clip, PARAMETRIC_SRC)
+        models, _ = state.discover_models()
+        assert [(m["id"], m["role"]) for m in models] == [("lib/gridfinity/clip", "model")]
     finally:
         state._evict_project_modules()

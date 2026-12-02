@@ -11,11 +11,7 @@
   let activeController: CadViewportController | null = null;
   let cancelled = false;
 
-  const hasRenderError = $derived(
-    studio.status.kind === 'error' ||
-      Boolean(studio.modelLoadError) ||
-      studio.activeModel?.kind === 'error'
-  );
+  const hasRenderError = $derived(studio.status.kind === 'error' || studio.activeModelBroken);
 
   async function mountController() {
     if (!containerEl) return;

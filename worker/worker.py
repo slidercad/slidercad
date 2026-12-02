@@ -175,10 +175,12 @@ ALWAYS_SKIP_DIRS = {
     ".ruff_cache",
     "build",
     "dist",
+    # Helper modules are never models, at any depth. Components may live beside
+    # the models that embed them, so a co-located `<domain>/utils/` is expected.
+    "utils",
 }
 
 ROOT_ONLY_SKIP_DIRS = {
-    "utils",
     "exports",
     "tests",
     "test",
@@ -194,6 +196,17 @@ DEFAULT_COLORS = [
     "#e06875",
     "#8e99e8",
 ]
+
+
+def _warn(message: str) -> None:
+    """Write a non-fatal discovery warning to stderr, keeping stdout clean."""
+    sys.stderr.write(f"[worker] {message}\n")
+    sys.stderr.flush()
+
+
+def slugify(name: str) -> str:
+    """Fold a display string into a stable grouping key (`RC Cars` -> `rc-cars`)."""
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", name.strip().lower())).strip("-")
 
 
 def humanize_name(name: str) -> str:
@@ -226,38 +239,62 @@ def _tree_uses_build123d(tree: ast.AST) -> bool:
     return False
 
 
+MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__", "__category__"})
+MODEL_ROLES = ("model", "component")
+
+
+def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, str] | tuple[None, None]:
+    """Return (name, value) for a recognised module-level `NAME = "literal"` assignment."""
+    targets = [node.target] if isinstance(node, ast.AnnAssign) else list(node.targets)
+    if len(targets) != 1 or not isinstance(targets[0], ast.Name):
+        return None, None
+    name = targets[0].id
+    if name not in MODULE_STRING_DECLARATIONS:
+        return None, None
+    if not isinstance(node.value, ast.Constant) or not isinstance(node.value.value, str):
+        return None, None
+    return name, node.value.value.strip()
+
+
+def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
+    """Metadata for a file we could not parse: no interface, only the error.
+
+    `parametric` is None rather than False because nothing has been observed
+    about the file yet. `discover_models` overlays this onto the last metadata
+    that did parse, so an established model keeps its interface while broken.
+    """
+    return {
+        "parametric": None,
+        "parse_error": parse_error,
+        "description": "",
+        "model_name": "",
+        "params_class": "",
+        "entrypoint": "",
+        "role": "model",
+        "category": "",
+    }
+
+
 def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
-    """Parse a .py file and classify it into parametric, script, error, or None (non-CAD)."""
+    """Statically classify a .py file, or return None if it is not a CAD model."""
     try:
         source = py_file.read_text(encoding="utf-8-sig")
     except OSError:
         return None
     except UnicodeDecodeError as exc:
-        return {
-            "kind": "error",
-            "parse_error": f"Encoding error: {exc}",
-            "description": "",
-            "model_name": "",
-            "params_class": "",
-            "entrypoint": "",
-        }
+        return _unparsed_ast_info(f"Encoding error: {exc}")
 
     try:
         tree = ast.parse(source, filename=str(py_file))
     except SyntaxError as exc:
-        return {
-            "kind": "error",
-            "parse_error": f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}",
-            "description": "",
-            "model_name": "",
-            "params_class": "",
-            "entrypoint": "",
-        }
+        return _unparsed_ast_info(f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}")
 
     params_classes: list[str] = []
     create_funcs: list[str] = []
     fallback_funcs: list[str] = []
     model_name = ""
+    declared_role = ""
+    declared_category = ""
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
@@ -268,23 +305,14 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 create_funcs.append(node.name)
             elif node.name in ("build", "generate", "create"):
                 fallback_funcs.append(node.name)
-        elif isinstance(node, ast.Assign):
-            if (
-                len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)
-                and node.targets[0].id == "MODEL_NAME"
-                and isinstance(node.value, ast.Constant)
-                and isinstance(node.value.value, str)
-            ):
-                model_name = node.value.value.strip()
-        elif isinstance(node, ast.AnnAssign):
-            if (
-                isinstance(node.target, ast.Name)
-                and node.target.id == "MODEL_NAME"
-                and isinstance(node.value, ast.Constant)
-                and isinstance(node.value.value, str)
-            ):
-                model_name = node.value.value.strip()
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            declared_name, declared_value = _module_string_declaration(node)
+            if declared_name == "MODEL_NAME":
+                model_name = declared_value
+            elif declared_name == "__role__":
+                declared_role = declared_value
+            elif declared_name == "__category__":
+                declared_category = declared_value
 
     # Skip actual Python test suites named test_*.py (imports pytest/unittest or defines def test_*/class Test*),
     # while still discovering maker CAD models like test_bracket.py or test_parametric_model.py.
@@ -315,6 +343,17 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     first_line = docstring.splitlines()[0].strip() if docstring else ""
     stem = py_file.stem
 
+    role = "model"
+    if declared_role:
+        if declared_role in MODEL_ROLES:
+            role = declared_role
+        else:
+            # A typo must not cost the maker their model; warn and fall back.
+            _warn(
+                f"{py_file}: unknown __role__ {declared_role!r} "
+                f"(expected one of {', '.join(MODEL_ROLES)}); treating as \"model\""
+            )
+
     if create_funcs or fallback_funcs:
         expected_fn = f"create_{stem}"
         if expected_fn in create_funcs:
@@ -333,22 +372,26 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             params_class = ""
 
         return {
-            "kind": "parametric",
+            "parametric": True,
             "parse_error": "",
             "description": first_line,
             "model_name": model_name,
             "params_class": params_class,
             "entrypoint": entrypoint,
+            "role": role,
+            "category": declared_category,
         }
 
     if _tree_uses_build123d(tree):
         return {
-            "kind": "script",
+            "parametric": False,
             "parse_error": "",
             "description": first_line,
             "model_name": model_name,
             "params_class": "",
             "entrypoint": "",
+            "role": role,
+            "category": declared_category,
         }
 
     return None
@@ -361,27 +404,23 @@ def _build_model_info(
     library_root: Path,
     ast_info: dict[str, Any],
 ) -> dict[str, Any]:
+    """Assemble a model's discovery metadata from its path and static analysis.
+
+    No directory name carries meaning. `local_id` is the file's path below the
+    library root with `.py` dropped, so a model's identity never depends on
+    which folder it happens to sit in. Role is declared via `__role__`, and
+    category defaults to the first path segment.
+    """
     rel = py_file.relative_to(library_root)
-    parts = list(rel.parts)
-    is_component = bool(parts and parts[0] == "components")
-    if is_component:
-        parts = parts[1:]
-    elif parts and parts[0] == "models":
-        parts = parts[1:]
-
     stem = py_file.stem
-    parent_dirs = parts[:-1]
-    # Deduplicate canonical <name>/<name>.py directory wrapper at any depth
+    parent_dirs = list(rel.parts[:-1])
+    # Collapse the canonical <name>/<name>.py directory wrapper at any depth.
     if parent_dirs and parent_dirs[-1] == stem:
-        category_folders = parent_dirs[:-1]
+        folders = parent_dirs[:-1]
     else:
-        category_folders = parent_dirs
+        folders = parent_dirs
 
-    if is_component:
-        local_segments = ["components", *category_folders, stem]
-    else:
-        local_segments = [*category_folders, stem]
-    local_id = "/".join(local_segments)
+    local_id = "/".join([*folders, stem])
     model_id = f"{library_id}/{local_id}"
     presets_path = (
         py_file.parent / "presets.json"
@@ -389,14 +428,22 @@ def _build_model_info(
         else py_file.parent / f"{stem}.presets.json"
     )
 
-    return {
+    declared_category = str(ast_info.get("category") or "").strip()
+    if declared_category:
+        category_label = declared_category
+    else:
+        category_label = humanize_name(folders[0]) if folders else ""
+
+    info = {
         "id": model_id,
         "local_id": local_id,
         "library_id": library_id,
         "library_name": library_name,
-        "category": "component" if is_component else "model",
-        "folders": category_folders,
-        "folder_labels": [humanize_name(seg) for seg in category_folders],
+        "role": ast_info.get("role") or "model",
+        "category": slugify(category_label),
+        "category_label": category_label,
+        "folders": folders,
+        "folder_labels": [humanize_name(seg) for seg in folders],
         "name": ast_info.get("model_name") or humanize_name(stem),
         "path": str(py_file),
         "rel_path": rel.as_posix(),
@@ -404,10 +451,15 @@ def _build_model_info(
         "description": ast_info["description"],
         "params_class": ast_info["params_class"],
         "entrypoint": ast_info["entrypoint"],
-        "kind": ast_info["kind"],
         "parse_error": ast_info["parse_error"],
         "dir": str(py_file.parent),
     }
+    # Omitted entirely until the file has parsed at least once: we have not
+    # observed whether it exposes parameters, and guessing would make the row
+    # change identity the moment it first parses.
+    if ast_info["parametric"] is not None:
+        info["parametric"] = ast_info["parametric"]
+    return info
 
 
 def _discover_script_metadata(
@@ -3079,6 +3131,9 @@ class WorkerState:
         self._render_cache: OrderedDict[tuple[str, str], tuple[int, dict[str, Any]]] = OrderedDict()
         self._render_cache_bytes: int = 0
         self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
+        # Last metadata that parsed cleanly, per file, so a model keeps its
+        # identity while the maker is mid-edit. Evicted with _ast_cache.
+        self._last_good_ast: dict[str, dict[str, Any]] = {}
         self._script_captures: dict[str, list[Any]] = {}
         self._active_library_id: str | None = None
         self._library_local_modules: dict[str, dict[str, Any]] = {}
@@ -3241,12 +3296,29 @@ class WorkerState:
             self.libraries_by_id = next_by_id
             return self.discover_models()
 
+    def _merge_last_good_ast(self, cache_key: str, broken: dict[str, Any]) -> dict[str, Any]:
+        """Preserve a model's identity across a transient parse failure.
+
+        A watched file is syntactically broken for most of the time someone is
+        typing in it. Retain whatever last parsed and swap in only the new
+        error, so the Explorer row stays put instead of being reclassified on
+        every stray keystroke. A file that has never parsed has nothing to
+        retain and keeps `parametric` unset.
+        """
+        last_good = self._last_good_ast.get(cache_key)
+        if last_good is None:
+            return broken
+        merged = dict(last_good)
+        merged["parse_error"] = broken["parse_error"]
+        return merged
+
     def discover_models(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
         with self.lock:
             self.models.clear()
             self.library_errors.clear()
             if not self.libraries:
                 self._ast_cache.clear()
+                self._last_good_ast.clear()
                 return [], {}
 
             found: list[dict[str, Any]] = []
@@ -3287,6 +3359,11 @@ class WorkerState:
                             ast_info = cached[2]
                         else:
                             ast_info = _inspect_script_ast(py_file)
+                            if ast_info is not None:
+                                if ast_info["parse_error"]:
+                                    ast_info = self._merge_last_good_ast(cache_key, ast_info)
+                                else:
+                                    self._last_good_ast[cache_key] = ast_info
                             self._ast_cache[cache_key] = (st.st_mtime_ns, st.st_size, ast_info)
 
                         if ast_info is None:
@@ -3306,8 +3383,8 @@ class WorkerState:
 
                 lib_models.sort(
                     key=lambda m: (
-                        0 if m.get("category") != "component" else 1,
                         [f.lower() for f in m["folders"]],
+                        0 if m.get("role") != "component" else 1,
                         m["name"].lower(),
                     )
                 )
@@ -3315,6 +3392,8 @@ class WorkerState:
 
             for stale_key in [k for k in self._ast_cache if k not in seen_files]:
                 del self._ast_cache[stale_key]
+            for stale_key in [k for k in self._last_good_ast if k not in seen_files]:
+                del self._last_good_ast[stale_key]
 
             return found, dict(self.library_errors)
 
@@ -3405,8 +3484,8 @@ class WorkerState:
 
     def _load_model_module(self, model_id: str) -> tuple[dict[str, Any], Any]:
         meta = self._get_model_meta(model_id)
-        if meta.get("kind") == "error":
-            raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
+        if meta.get("parse_error"):
+            raise _HttpError(422, meta["parse_error"])
 
         self._activate_library(meta["library_id"])
         if model_id in self.loaded_modules:
@@ -3422,7 +3501,7 @@ class WorkerState:
 
         module = importlib.util.module_from_spec(spec)
         sys.modules[mod_name] = module
-        if meta.get("kind") == "script":
+        if meta.get("parametric") is False:
             captured = self._exec_script_with_capture(spec, module, mod_name)
             self._script_captures[model_id] = captured
         else:
@@ -3475,7 +3554,7 @@ class WorkerState:
         for meta in self.models.values():
             if meta.get("library_id") != library_id:
                 continue
-            if meta.get("kind") != "parametric":
+            if meta.get("parametric") is not True:
                 continue
             try:
                 index[Path(meta["path"]).resolve()] = meta
@@ -3486,9 +3565,9 @@ class WorkerState:
     def get_schema(self, model_id: str) -> dict[str, Any]:
         with self.lock:
             meta = self._get_model_meta(model_id)
-            if meta.get("kind") == "error":
-                raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
-            if meta.get("kind") == "script":
+            if meta.get("parse_error"):
+                raise _HttpError(422, meta["parse_error"])
+            if meta.get("parametric") is False:
                 return {
                     "ok": True,
                     "model": meta,
@@ -3655,9 +3734,9 @@ class WorkerState:
     ) -> dict[str, Any]:
         with self.lock:
             meta = self._get_model_meta(model_id)
-            if meta.get("kind") == "error":
-                raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
-            if meta.get("kind") == "script":
+            if meta.get("parse_error"):
+                raise _HttpError(422, meta["parse_error"])
+            if meta.get("parametric") is False:
                 return {
                     "ok": False,
                     "error": "Model does not define a Params @dataclass; defaults cannot be updated automatically.",
@@ -3836,9 +3915,9 @@ class WorkerState:
     def get_export_filename(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             meta = self._get_model_meta(model_id)
-            if meta.get("kind") == "error":
-                raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
-            if meta.get("kind") == "script":
+            if meta.get("parse_error"):
+                raise _HttpError(422, meta["parse_error"])
+            if meta.get("parametric") is False:
                 fallback = _sanitize_filename_stem(Path(meta["path"]).stem, "model")
                 return {
                     "ok": True,
@@ -3857,8 +3936,8 @@ class WorkerState:
 
     def _build_shape(self, model_id: str, params_dict: dict[str, Any]) -> tuple[dict[str, Any], Any, float, str]:
         meta = self._get_model_meta(model_id)
-        if meta.get("kind") == "error":
-            raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
+        if meta.get("parse_error"):
+            raise _HttpError(422, meta["parse_error"])
 
         _wait_for_cad_warmup()
         if not HAS_BUILD123D:
@@ -3866,7 +3945,7 @@ class WorkerState:
 
         meta, module = self._load_model_module(model_id)
 
-        if meta.get("kind") == "script":
+        if meta.get("parametric") is False:
             t0 = time.perf_counter()
             result = _extract_script_geometry(module, self._script_captures.get(model_id, []))
             build_ms = (time.perf_counter() - t0) * 1000.0
@@ -3919,8 +3998,8 @@ class WorkerState:
                 return {"ok": False, "superseded": True, "model_id": model_id}
 
             meta = self._get_model_meta(model_id)
-            if meta.get("kind") == "error":
-                raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
+            if meta.get("parse_error"):
+                raise _HttpError(422, meta["parse_error"])
 
             cached_entry = self._render_cache.get(cache_key)
             if cached_entry is not None:
@@ -3990,8 +4069,8 @@ class WorkerState:
 
         with self.lock:
             meta = self._get_model_meta(model_id)
-            if meta.get("kind") == "error":
-                raise _HttpError(422, meta.get("parse_error") or "Model script has syntax error")
+            if meta.get("parse_error"):
+                raise _HttpError(422, meta["parse_error"])
 
             params_key = json.dumps(params_dict, sort_keys=True)
             if (

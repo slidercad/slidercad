@@ -810,6 +810,25 @@ func toPascalCase(name string) string {
 	return out
 }
 
+// modelIDForPath mirrors the worker's canonical model ID rule (see
+// docs/MODEL_CONTRACT.md): the .py file's path below the library root with the
+// extension dropped, and a <name>/<name>.py directory wrapper collapsed. No
+// directory name carries meaning, so a models/ segment is part of the ID.
+// Derived from the path actually written so it cannot drift from discovery.
+func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
+	rel, err := filepath.Rel(libraryRoot, pyPath)
+	if err != nil {
+		return "", fmt.Errorf("model path outside library root: %w", err)
+	}
+	segments := strings.Split(filepath.ToSlash(rel), "/")
+	stem := strings.TrimSuffix(segments[len(segments)-1], ".py")
+	parents := segments[:len(segments)-1]
+	if len(parents) > 0 && parents[len(parents)-1] == stem {
+		parents = parents[:len(parents)-1]
+	}
+	return libraryID + "/" + strings.Join(append(parents, stem), "/"), nil
+}
+
 func buildStarterModelSource(name, template string) string {
 	pascal := toPascalCase(name)
 	snake := toSnakeIdentifier(name)
@@ -1185,11 +1204,16 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		cfgResp := s.buildConfigResponse(cfg, health, workerErr, healthErr)
 
 		pyPath := filepath.Join(targetDir, "models", "spool_cap", "spool_cap.py")
+		modelID, err := modelIDForPath(libID, targetDir, pyPath)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":         true,
 			"target_dir": targetDir,
 			"library_id": libID,
-			"model_id":   libID + "/spool_cap",
+			"model_id":   modelID,
 			"py_path":    pyPath,
 			"path":       pyPath,
 			"config":     cfgResp,
@@ -1285,11 +1309,16 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			_ = s.worker.Reload(r.Context())
 		}
 
+		modelID, err := modelIDForPath(targetLib.ID, targetLib.Path, pyPath)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":         true,
 			"target_dir": targetLib.Path,
 			"library_id": targetLib.ID,
-			"model_id":   targetLib.ID + "/" + name,
+			"model_id":   modelID,
 			"py_path":    pyPath,
 			"path":       pyPath,
 		})

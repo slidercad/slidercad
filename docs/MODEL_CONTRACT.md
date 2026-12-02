@@ -8,30 +8,67 @@ This document defines the open contract between `build123d` model repositories a
 
 A library is a directory registered in SliderCAD's `config.json`. During discovery (`GET /models`):
 
-- **Root-only skipped directories**: `utils/`, `exports/`, `tests/`, `test/` (helpers in `utils/` and reusable components in `components/` are added to `sys.path` and hot-reloaded on edit).
-- **Always-skipped directories**: `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory.
+**No directory name carries meaning.** A model's identity, role and category come from its path and its own source, never from sitting in a folder called `models/` or `components/`. Libraries are free to organise by domain (`gridfinity/bin.py`, `gridfinity/clip.py`) or by type (`models/`, `components/`); both are fully supported and neither is privileged.
+
+- **The library root is added to `sys.path`**, so sibling packages are importable by their directory name: `from utils.params import param`, `from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`. `utils/`, `components/` and domain folders need no `__init__.py` — they resolve as PEP 420 namespace packages. (If the registered root is itself named `models/` and has a sibling `components/` or `utils/`, the parent is added as well, so a library selected one level too deep still imports cleanly.) Module eviction and hot reload are scoped to the library root, so helpers and components at any depth reload on edit.
+- **Always-skipped directories**: `utils/`, `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. `utils/` is skipped at every depth, so a helper package may sit beside the models it serves.
+- **Root-only skipped directories**: `exports/`, `tests/`, `test/`.
 - **Skipped Python files**: files starting with `_`, starting with `test_`, or named `setup.py`.
-- **Canonical model & component layout**:
-  - Preferred model layout: `models/<model_name>/<model_name>.py` (with optional `presets.json` in the same folder), discovered with `category: "model"`.
-  - Preferred component layout: `components/<component_name>/<component_name>.py` (with optional `presets.json` and an `__init__.py` re-exporting public symbols), discovered with `category: "component"`.
-  - Standalone script in a shared folder: `models/<shared>/<script_name>.py` or `components/<script_name>.py` (with optional `<script_name>.presets.json`).
-  - Non-CAD helper modules under `components/` (containing no `create_*`/`build`/`generate`/`create` entrypoint and no `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery.
-  - When a file resides directly in `<name>/<name>.py`, the redundant `<name>` directory wrapper is collapsed from the sidebar tree.
+- **Layout conventions** (conventions only, not requirements):
+  - `models/<model_name>/<model_name>.py`, with optional `presets.json` in the same folder.
+  - `components/<component_name>/<component_name>.py`, with optional `presets.json`.
+  - A standalone script anywhere, with optional `<script_name>.presets.json` beside it.
+  - When a file sits at `<name>/<name>.py`, the redundant `<name>` directory wrapper is collapsed from both the canonical ID and the sidebar tree.
+- Non-CAD helper modules (no `create_*`/`build`/`generate`/`create` entrypoint and no `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery wherever they live.
 
 ---
 
-## 2. Progressive 3-Tier Model Discovery
+## 2. Progressive Model Discovery
 
-Every eligible `.py` file is inspected statically via Python's `ast` module (UTF-8 / UTF-8 BOM via `utf-8-sig`) and classified into one of three visible model kinds (or ignored if non-CAD):
+Every eligible `.py` file is inspected statically via Python's `ast` module (UTF-8 / UTF-8 BOM via `utf-8-sig`). Nothing is executed during discovery. Each discovered file is described by four independent fields:
 
-| Tier | `kind` | Criteria | Schema & Preview Behavior |
+| Field | Answers | Values | Source |
 |---|---|---|---|
-| **Tier 3 (Full Parametric)** | `"parametric"` | Defines `<Model>Params` `@dataclass` + `create_<model>(params)` (or `create_*` / `build` / `generate` / `create`) | Full structured UI form, `@default_preset`, presets, and safe source `update-defaults`. |
-| **Tier 2 (Function Parametric)** | `"parametric"` | Defines `create_*`, `build`, `generate`, or `create` with typed function parameters (no `@dataclass`) | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported. |
-| **Tier 1 (Arbitrary Script)** | `"script"` | No `create_*`/`build`/`generate`/`create` entrypoint, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
-| **Syntax / Encoding Error** | `"error"` | File fails `ast.parse` or UTF-8 decoding | Remains visible in the library tree with `parse_error` populated; schema/render/export return HTTP `422` with the diagnostic message instead of silently hiding the file. |
+| `parametric` | Does it expose a parameter schema? | `true`, `false`, or absent | Derived from the AST |
+| `role` | Is it standalone, or embedded in other models? | `"model"` / `"component"` | Declared via `__role__`; defaults to `"model"` |
+| `category` | What domain does it belong to? | Free-form slug, e.g. `"gridfinity"` | Declared via `__category__`; defaults to the first path segment |
+| `parse_error` | Is the file currently valid? | `""` or a diagnostic message | Re-derived every discovery pass |
+
+### 2.1 Parameter interface (`parametric`)
+
+| Tier | `parametric` | Criteria | Schema & Preview Behavior |
+|---|---|---|---|
+| **Tier 3 (Full Parametric)** | `true` | Defines `<Model>Params` `@dataclass` + `create_<model>(params)` (or `create_*` / `build` / `generate` / `create`) | Full structured UI form, `@default_preset`, presets, and safe source `update-defaults`. |
+| **Tier 2 (Function Parametric)** | `true` | Defines `create_*`, `build`, `generate`, or `create` with typed function parameters (no `@dataclass`) | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported. |
+| **Tier 1 (Arbitrary Script)** | `false` | No `create_*`/`build`/`generate`/`create` entrypoint, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
 
 Files that contain neither a CAD entrypoint nor `build123d`/`ocp_vscode`/`show` AST usage are ignored.
+
+### 2.2 Broken files keep their identity
+
+A file under a watched library is syntactically broken for most of the time someone is typing in it. A parse failure therefore sets `parse_error` and **nothing else**: the file keeps the `parametric`, `role`, `category`, name and description it had when it last parsed, and its row stays exactly where it was in the library tree. Schema, render and export return HTTP `422` with the diagnostic message rather than silently hiding the file.
+
+`parametric` is **absent** only for a file that has never parsed successfully — nothing has been observed about it, so no interface is claimed. Clients must test `parametric === false` for "plain script", never `!parametric`.
+
+### 2.3 Role (`__role__`)
+
+```python
+__role__ = "component"   # omit for "model", the default
+```
+
+A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script and needs no `utils/params.py`.
+
+Role is a presentation and composition hint. It affects sidebar grouping, filtering and sort order; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
+
+### 2.4 Category (`__category__`)
+
+```python
+__category__ = "RC Cars"   # omit to inherit from the first path segment
+```
+
+Category groups models and components by problem domain, independent of role. It defaults to the model's first path segment below the library root (`gridfinity/bin.py` -> `gridfinity`), and is empty for a file at the library root. The declared string is kept as the display label and slugified into `category` for grouping, so `"RC Cars"` yields `category: "rc-cars"` with `category_label: "RC Cars"`.
+
+A library that declares neither dunder behaves exactly as its directory layout implies.
 
 ---
 
@@ -43,16 +80,21 @@ Every discovered model receives a collision-free, filesystem-safe canonical iden
 <library_id>/<rel_local_id>
 ```
 
+`rel_local_id` is **the file's path below the library root with `.py` removed**, forward-slashed, with a `<name>/<name>.py` directory wrapper collapsed. That is the whole rule: no directory name is stripped, prepended or otherwise special, which is why an ID depends only on where the file is and never on what the file declares.
+
 Examples:
-- `slidercad-models/can_lid` (from `models/can_lid/can_lid.py`, `category: "model"`)
-- `slidercad-models/components/pull_tab` (from `components/pull_tab/pull_tab.py`, `category: "component"`)
-- `demo/spool_cap` (from `models/spool_cap/spool_cap.py`)
-- `my-lib/brackets/wall_mount` (from `models/brackets/wall_mount.py`)
+- `slidercad-models/models/can_lid` (from `models/can_lid/can_lid.py`)
+- `slidercad-models/components/pull_tab` (from `components/pull_tab/pull_tab.py`)
+- `demo/models/spool_cap` (from `models/spool_cap/spool_cap.py`)
+- `my-lib/models/brackets/wall_mount` (from `models/brackets/wall_mount.py`)
+- `my-lib/gridfinity/clip` (from `gridfinity/clip.py`, a component co-located with the models that embed it)
 
 Validation rules:
 - `library_id` must be a non-empty slug (`[A-Za-z0-9._-]+`, never `.` or `..`).
 - `rel_local_id` uses forward slashes `/` with no extension, no empty segments (`//`), no leading/trailing `/`, no `.` or `..`, no `:`, no `\`, and no control characters.
-- In HTTP URLs (`/api/models/{id}/...` and `/models/{id}/...`), `{id}` is URL-encoded (`encodeURIComponent(id)` -> `slidercad-models%2Fcan_lid`) and decoded via `unquote` before validation.
+- In HTTP URLs (`/api/models/{id}/...` and `/models/{id}/...`), `{id}` is URL-encoded (`encodeURIComponent(id)` -> `slidercad-models%2Fmodels%2Fcan_lid`) and decoded via `unquote` before validation.
+
+Moving a file renames it. Editing `__role__` or `__category__` does not.
 
 ---
 

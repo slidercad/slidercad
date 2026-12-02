@@ -488,7 +488,7 @@
 
         <div class="flex items-center justify-between gap-2 pt-2">
           <div>
-            {#if studio.activeModel.kind === 'parametric'}
+            {#if studio.activeModel.parametric}
               <button
                 type="button"
                 class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
