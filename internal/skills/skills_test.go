@@ -383,6 +383,34 @@ func TestTargetDetectionAndPaths(t *testing.T) {
 	}
 }
 
+// The UI greys out agents that read the shared folder once it is selected, so
+// the flag has to name exactly the agents that load skills from ~/.agents.
+func TestReadsSharedFlag(t *testing.T) {
+	want := map[string]bool{
+		"claude":       false,
+		"antigravity":  false,
+		"codex":        true,
+		"cursor":       true,
+		"copilot":      true,
+		"windsurf":     true,
+		SharedTargetID: false,
+	}
+	home := t.TempDir()
+	got := Inspect(home, mustHash(t, testSkill("v1")))
+	if len(got) != len(want) {
+		t.Fatalf("Inspect returned %d targets, want %d", len(got), len(want))
+	}
+	for _, ts := range got {
+		expected, known := want[ts.ID]
+		if !known {
+			t.Fatalf("unexpected target %q", ts.ID)
+		}
+		if ts.ReadsShared != expected {
+			t.Errorf("target %q: ReadsShared=%v, want %v", ts.ID, ts.ReadsShared, expected)
+		}
+	}
+}
+
 func TestUnknownTarget(t *testing.T) {
 	home := t.TempDir()
 	_, err := InstallToTargets(testSkill("v1"), home, []string{"claude", "../escape"}, testOptions(t, false))
