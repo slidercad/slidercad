@@ -52,6 +52,15 @@
   }
 
   let selectedTargets = $derived(targets.filter((t) => selectedIds.includes(t.id)));
+  // Picking the shared folder already covers every agent that reads it, so those
+  // rows are locked out until it is unticked rather than writing a second copy.
+  let sharedSelected = $derived(selectedIds.includes(SHARED_ID));
+  let coveredLabels = $derived(
+    agentTargets.filter((t) => t.reads_shared).map((t) => t.label)
+  );
+  function isCovered(target: SkillTarget): boolean {
+    return sharedSelected && target.reads_shared;
+  }
   let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
   let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
   let canInstall = $derived(selectedIds.length > 0 && !installing && !needsBackupConsent);
@@ -77,7 +86,13 @@
   };
 
   function toggle(id: string, checked: boolean): void {
-    selectedIds = checked ? [...selectedIds, id] : selectedIds.filter((x) => x !== id);
+    let next = checked ? [...selectedIds, id] : selectedIds.filter((x) => x !== id);
+    // Ticking the shared folder drops the agents it already covers.
+    if (checked && id === SHARED_ID) {
+      const covered = new Set(agentTargets.filter((t) => t.reads_shared).map((t) => t.id));
+      next = next.filter((x) => !covered.has(x));
+    }
+    selectedIds = next;
     notice = '';
   }
 
@@ -126,7 +141,7 @@
         studio.skillsStatus = resp.status;
         clearSelection();
       }
-      notice = resp.result ? `Copied the skill to ${resp.result.path}.` : 'Copied the skill.';
+      notice = resp.result ? `Installed the skill in ${resp.result.path}.` : 'Installed the skill.';
     } catch (err) {
       error = describeError(err);
     } finally {
@@ -156,20 +171,25 @@
   ];
 </script>
 
-{#snippet targetRow(target: SkillTarget, label: string = target.label, info: string = '')}
+{#snippet targetRow(target: SkillTarget, label: string = target.label)}
   {@const badge = STATUS_BADGES[target.status]}
-  <label class="flex items-center gap-2 cursor-pointer min-w-0 py-1">
+  {@const covered = isCovered(target)}
+  <label
+    class="flex items-center gap-2 min-w-0 py-1 {covered
+      ? 'opacity-50 cursor-not-allowed'
+      : 'cursor-pointer'}"
+    title={covered
+      ? `${target.label} reads the shared skills folder, so it is already covered.`
+      : undefined}
+  >
     <input
       type="checkbox"
       class="checkbox checkbox-xs shrink-0"
-      disabled={installing}
+      disabled={installing || covered}
       checked={selectedIds.includes(target.id)}
       onchange={(e) => toggle(target.id, e.currentTarget.checked)}
     />
     <span class="text-xs font-semibold shrink-0">{label}</span>
-    {#if info}
-      <InfoTooltip {label} text={info} class="-ms-1" />
-    {/if}
     <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
       {target.path}
     </span>
@@ -209,9 +229,16 @@
           />
         </div>
 
+        {#if sharedSelected && coveredLabels.length > 0}
+          <p class="text-[11px] opacity-70">
+            {coveredLabels.join(', ')} read the shared folder, so they are covered by it. Untick it
+            to give one its own copy.
+          </p>
+        {/if}
+
         {#if detectedTargets.length === 0}
           <div class="text-xs opacity-75">
-            None found. Pick an agent below or use <strong>Copy to folder…</strong>.
+            None found. Pick an agent below or install to a folder you choose.
           </div>
         {/if}
 
@@ -248,26 +275,30 @@
         </label>
       {/if}
 
-      <!-- Primary action sits last so it lands rightmost, as in every dialog footer. -->
+      <!-- Subdued escape hatches on the left, primary action rightmost, as in
+           the Python panel and every dialog footer. -->
       <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-        {#if variant === 'settings' && studio.hasPendingSkillUpdate}
+        <div class="flex flex-wrap items-center gap-2 me-auto">
           <button
             type="button"
-            class="btn btn-ghost btn-xs me-auto font-normal opacity-60 hover:opacity-100"
+            class="btn btn-xs btn-ghost px-2 font-normal opacity-75 hover:opacity-100"
+            title="Choose a skills folder on your computer to install into"
             disabled={installing}
-            onclick={() => void handleDismiss()}
+            onclick={() => void handleCustomFolder()}
           >
-            Dismiss notice
+            Manually select skills folder…
           </button>
-        {/if}
-        <button
-          type="button"
-          class="btn btn-sm btn-ghost"
-          disabled={installing}
-          onclick={() => void handleCustomFolder()}
-        >
-          Copy to folder…
-        </button>
+          {#if variant === 'settings' && studio.hasPendingSkillUpdate}
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs px-2 font-normal opacity-60 hover:opacity-100"
+              disabled={installing}
+              onclick={() => void handleDismiss()}
+            >
+              Dismiss notice
+            </button>
+          {/if}
+        </div>
         {#if variant === 'settings'}
           <button
             type="button"
