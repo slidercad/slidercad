@@ -19,12 +19,23 @@
       {@const collapsed = studio.isFolderCollapsed(node.key)}
       {@const isLibrary = node.nodeType === 'library'}
       {@const countNoun = studio.roleFilter === 'component' ? 'component' : 'model'}
+      {@const prevNode = i > 0 ? nodes[i - 1] : undefined}
       <!--
-        Space before each library after the first, so the sections read as separate
-        without an indent. The leading library gets none: it would push the whole
-        tree off the top of the pane.
+        Space above a library, to part its header from whatever the library before it
+        left on screen. Not after a collapsed library: two tinted header bands with a
+        transparent gap between them read as a missing row, where back-to-back bands
+        divided by their own borders read as a list. The first library never gets it —
+        it would push the tree off the top of the pane.
       -->
-      <div class={isLibrary && i > 0 ? 'mt-4' : ''}>
+      {@const spaceAbove =
+        isLibrary &&
+        i > 0 &&
+        !(
+          prevNode?.kind === 'folder' &&
+          prevNode.nodeType === 'library' &&
+          studio.isFolderCollapsed(prevNode.key)
+        )}
+      <div class={spaceAbove ? 'mt-4' : ''}>
         <!-- Only library headers stick; sticky folders would stack up on deep paths. -->
         <button
           type="button"
