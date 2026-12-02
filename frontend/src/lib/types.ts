@@ -477,6 +477,8 @@ export interface SkillTarget {
   label: string;
   path: string;
   detected: boolean;
+  /** True when this agent also loads skills from the shared folder. */
+  reads_shared: boolean;
   status: SkillTargetStatus;
 }
 

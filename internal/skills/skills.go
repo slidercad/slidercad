@@ -68,7 +68,10 @@ type TargetStatus struct {
 	Label    string `json:"label"`
 	Path     string `json:"path"`
 	Detected bool   `json:"detected"`
-	Status   Status `json:"status"`
+	// ReadsShared is true when this agent also loads skills from the shared
+	// folder, so installing into both leaves two copies of the same skill.
+	ReadsShared bool   `json:"reads_shared"`
+	Status      Status `json:"status"`
 }
 
 // InstallOptions configures an install.
@@ -95,16 +98,22 @@ type target struct {
 	label  string
 	detect []string
 	root   string
+	// readsShared marks an agent that also loads skills from SharedTargetID's
+	// folder, so a copy in both places is redundant.
+	readsShared bool
 }
+
+// SharedTargetID is the target every readsShared agent loads skills from.
+const SharedTargetID = "agents"
 
 var targets = []target{
 	{id: "claude", label: "Claude Code", detect: []string{".claude"}, root: ".claude"},
 	{id: "antigravity", label: "Antigravity", detect: []string{".gemini/config", ".gemini/antigravity"}, root: ".gemini/config"},
-	{id: "codex", label: "Codex", detect: []string{".codex"}, root: ".codex"},
-	{id: "cursor", label: "Cursor", detect: []string{".cursor"}, root: ".cursor"},
-	{id: "copilot", label: "GitHub Copilot", detect: []string{".copilot"}, root: ".copilot"},
-	{id: "windsurf", label: "Windsurf", detect: []string{".codeium/windsurf", ".windsurf"}, root: ".codeium/windsurf"},
-	{id: "agents", label: "Shared (~/.agents/skills)", detect: []string{".agents"}, root: ".agents"},
+	{id: "codex", label: "Codex", detect: []string{".codex"}, root: ".codex", readsShared: true},
+	{id: "cursor", label: "Cursor", detect: []string{".cursor"}, root: ".cursor", readsShared: true},
+	{id: "copilot", label: "GitHub Copilot", detect: []string{".copilot"}, root: ".copilot", readsShared: true},
+	{id: "windsurf", label: "Windsurf", detect: []string{".codeium/windsurf", ".windsurf"}, root: ".codeium/windsurf", readsShared: true},
+	{id: SharedTargetID, label: "Shared (~/.agents/skills)", detect: []string{".agents"}, root: ".agents"},
 }
 
 func findTarget(id string) (target, bool) {
@@ -296,11 +305,12 @@ func Inspect(homeDir, embeddedHash string) []TargetStatus {
 		// silent overwrite; installing surfaces the underlying reason.
 		status, _ := inspect(homeDir, dest, embeddedHash)
 		out = append(out, TargetStatus{
-			ID:       t.id,
-			Label:    t.label,
-			Path:     dest,
-			Detected: t.detected(homeDir),
-			Status:   status,
+			ID:          t.id,
+			Label:       t.label,
+			Path:        dest,
+			Detected:    t.detected(homeDir),
+			ReadsShared: t.readsShared,
+			Status:      status,
 		})
 	}
 	return out
