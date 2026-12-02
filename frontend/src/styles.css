@@ -300,6 +300,19 @@ dialog.studio-dialog {
   overflow: visible;
 }
 
+/*
+ * Active tab indicator in the theme's secondary colour. The label itself stays
+ * base-content: secondary and accent drop under the 4.5:1 text contrast ratio
+ * in the light and emerald themes, while an underline only needs 3:1, which
+ * secondary clears in all of them. daisyUI reassigns --tab-border-color to a
+ * four-value shorthand on every .tab, so the ::before background is the only
+ * place this can be set.
+ */
+.tabs-border > .tab.tab-active::before,
+.tabs-border > .tab[aria-selected='true']::before {
+  background-color: var(--color-secondary);
+}
+
 /* Refined, theme-aware focus highlight for form fields (replaces bold 2px daisyUI default outline) */
 .input:focus,
 .input:focus-within,

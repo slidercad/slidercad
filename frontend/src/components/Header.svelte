@@ -361,8 +361,8 @@
       type="button"
       class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 relative"
       title={studio.hasPendingSkillUpdate
-        ? 'Project & Python Settings (agent skill update available)'
-        : 'Project & Python Settings'}
+        ? 'Settings (agent skill update available)'
+        : 'Settings'}
       aria-label="Settings"
       onclick={() => (studio.settingsOpen = true)}
     >
