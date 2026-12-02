@@ -340,7 +340,9 @@ func InstallToTargets(skillFS fs.FS, homeDir string, targetIDs []string, opts In
 	for i, t := range selected {
 		statuses[i], err = checkDestination(homeDir, t.installDir(homeDir), embeddedHash, opts.BackupModified)
 		if err != nil {
-			blocked = append(blocked, err)
+			// Named, because several targets can be blocked at once and a bare
+			// path does not say which agent the user has to deal with.
+			blocked = append(blocked, fmt.Errorf("%s: %w", t.label, err))
 		}
 	}
 	if len(blocked) > 0 {
