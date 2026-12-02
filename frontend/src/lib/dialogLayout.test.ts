@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   clampOffset,
   clampSize,
-  isFullyOffscreen,
-  layoutStorageKey,
-  loadLayout,
+  loadSize,
   MIN_VISIBLE_PX,
-  parseLayout,
-  saveLayout,
-  serializeLayout,
-  type DialogLayout,
+  parseSize,
+  saveSize,
+  serializeSize,
+  sizeStorageKey,
+  type StoredSize,
 } from './dialogLayout';
 
 const viewport = { width: 1200, height: 800 };
@@ -57,20 +56,6 @@ describe('clampOffset', () => {
   });
 });
 
-describe('isFullyOffscreen', () => {
-  it('is false for a centred dialog and a partly visible one', () => {
-    expect(isFullyOffscreen({ x: 0, y: 0 }, size, viewport)).toBe(false);
-    expect(isFullyOffscreen({ x: 500, y: 0 }, size, viewport)).toBe(false);
-  });
-
-  it('is true once the rect no longer intersects the viewport', () => {
-    expect(isFullyOffscreen({ x: 5000, y: 0 }, size, viewport)).toBe(true);
-    expect(isFullyOffscreen({ x: -5000, y: 0 }, size, viewport)).toBe(true);
-    expect(isFullyOffscreen({ x: 0, y: 5000 }, size, viewport)).toBe(true);
-    expect(isFullyOffscreen({ x: 0, y: -5000 }, size, viewport)).toBe(true);
-  });
-});
-
 describe('clampSize', () => {
   const min = { w: 400, h: 300 };
 
@@ -87,15 +72,23 @@ describe('clampSize', () => {
   });
 });
 
-describe('layout serialisation', () => {
-  it('round-trips a layout', () => {
-    const layout: DialogLayout = { x: -40, y: 12.5, w: 640, h: 520 };
-    expect(parseLayout(serializeLayout(layout))).toEqual(layout);
+describe('size serialisation', () => {
+  it('round-trips a resized dialog', () => {
+    const size: StoredSize = { w: 640, h: 520 };
+    expect(parseSize(serializeSize(size))).toEqual(size);
   });
 
-  it('round-trips an unresized layout', () => {
-    const layout: DialogLayout = { x: 10, y: 20, w: null, h: null };
-    expect(parseLayout(serializeLayout(layout))).toEqual(layout);
+  it('round-trips an unresized dialog', () => {
+    const size: StoredSize = { w: null, h: null };
+    expect(parseSize(serializeSize(size))).toEqual(size);
+  });
+
+  it('never writes a position', () => {
+    expect(serializeSize({ w: 640, h: 520 })).toBe('{"w":640,"h":520}');
+  });
+
+  it('keeps the size from an entry written before positions were dropped', () => {
+    expect(parseSize('{"x":-40,"y":12,"w":640,"h":520}')).toEqual({ w: 640, h: 520 });
   });
 
   it.each([
@@ -104,40 +97,39 @@ describe('layout serialisation', () => {
     ['not json', '{nope'],
     ['array', '[1,2,3,4]'],
     ['string', '"x"'],
-    ['missing y', '{"x":1,"w":null,"h":null}'],
     ['missing size keys', '{"x":1,"y":2}'],
-    ['string coordinate', '{"x":"1","y":2,"w":null,"h":null}'],
-    ['negative width', '{"x":1,"y":2,"w":-5,"h":10}'],
-    ['zero height', '{"x":1,"y":2,"w":5,"h":0}'],
-    ['half a size', '{"x":1,"y":2,"w":500,"h":null}'],
-    ['absurd offset', '{"x":1e12,"y":2,"w":null,"h":null}'],
+    ['string dimension', '{"w":"640","h":520}'],
+    ['negative width', '{"w":-5,"h":10}'],
+    ['zero height', '{"w":5,"h":0}'],
+    ['half a size', '{"w":500,"h":null}'],
+    ['absurd width', '{"w":1e12,"h":520}'],
   ])('rejects malformed input: %s', (_name, raw) => {
-    expect(parseLayout(raw)).toBeNull();
+    expect(parseSize(raw)).toBeNull();
   });
 });
 
 describe('storage helpers', () => {
-  const key = layoutStorageKey('settings');
+  const key = sizeStorageKey('settings');
 
   it('prefixes keys with the slidercad convention', () => {
-    expect(key).toBe('slidercad-dialog-layout-settings');
+    expect(key).toBe('slidercad-dialog-size-settings');
   });
 
   it('saves and loads', () => {
     const storage = memoryStorage();
-    saveLayout(key, { x: 5, y: 6, w: 700, h: 500 }, storage);
-    expect(loadLayout(key, storage)).toEqual({ x: 5, y: 6, w: 700, h: 500 });
+    saveSize(key, { w: 700, h: 500 }, storage);
+    expect(loadSize(key, storage)).toEqual({ w: 700, h: 500 });
   });
 
-  it('removes the entry when the layout is back at the default', () => {
+  it('removes the entry when the dialog is back at its content size', () => {
     const storage = memoryStorage();
-    saveLayout(key, { x: 5, y: 6, w: null, h: null }, storage);
-    saveLayout(key, { x: 0, y: 0, w: null, h: null }, storage);
+    saveSize(key, { w: 700, h: 500 }, storage);
+    saveSize(key, { w: null, h: null }, storage);
     expect(storage.data.has(key)).toBe(false);
   });
 
   it('ignores corrupt stored values', () => {
-    expect(loadLayout(key, memoryStorage({ [key]: '{"x":"bad"}' }))).toBeNull();
+    expect(loadSize(key, memoryStorage({ [key]: '{"w":"bad"}' }))).toBeNull();
   });
 
   it('survives a throwing storage', () => {
@@ -152,7 +144,7 @@ describe('storage helpers', () => {
         throw new Error('blocked');
       },
     };
-    expect(loadLayout(key, broken)).toBeNull();
-    expect(() => saveLayout(key, { x: 1, y: 1, w: null, h: null }, broken)).not.toThrow();
+    expect(loadSize(key, broken)).toBeNull();
+    expect(() => saveSize(key, { w: 700, h: 500 }, broken)).not.toThrow();
   });
 });

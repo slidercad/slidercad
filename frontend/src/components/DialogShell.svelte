@@ -3,10 +3,9 @@
   import {
     clampOffset,
     clampSize,
-    isFullyOffscreen,
-    layoutStorageKey,
-    loadLayout,
-    saveLayout,
+    sizeStorageKey,
+    loadSize,
+    saveSize,
     type Offset,
     type Size,
   } from '../lib/dialogLayout';
@@ -59,7 +58,7 @@
   let offset = $state<Offset>({ x: 0, y: 0 });
   let pressedOutside = false;
   let wasOpen = false;
-  let layoutLoaded = false;
+  let sizeLoaded = false;
 
   let drag: { pointerId: number; startX: number; startY: number; origin: Offset } | null = null;
   let persistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -89,9 +88,7 @@
 
   function persist() {
     if (!layoutEnabled || !panelEl) return;
-    saveLayout(layoutStorageKey(storageKey), {
-      x: Math.round(offset.x),
-      y: Math.round(offset.y),
+    saveSize(sizeStorageKey(storageKey), {
       w: inlinePx(panelEl.style.width),
       h: inlinePx(panelEl.style.height),
     });
@@ -120,26 +117,27 @@
     offset = clampOffset(offset, size, viewport());
   }
 
+  /**
+   * A modal always opens centred on the window: a drag is an in-the-moment
+   * adjustment, not a preference, and a position saved on another monitor only
+   * ever reopens somewhere strange. The size is remembered, since how much of a
+   * dialog you want to see does carry over.
+   */
   async function applyLayoutOnOpen() {
     if (!layoutEnabled) return;
-    if (!layoutLoaded) {
-      layoutLoaded = true;
-      const stored = loadLayout(layoutStorageKey(storageKey));
-      if (stored) {
-        if (resizable && stored.w !== null && stored.h !== null) {
-          const fitted = clampSize({ w: stored.w, h: stored.h }, viewport(), MIN_PANEL);
-          setInlineSize(fitted.w, fitted.h);
-        }
-        offset = draggable ? { x: stored.x, y: stored.y } : { x: 0, y: 0 };
+    offset = { x: 0, y: 0 };
+    if (!sizeLoaded) {
+      sizeLoaded = true;
+      const stored = resizable ? loadSize(sizeStorageKey(storageKey)) : null;
+      if (stored && stored.w !== null && stored.h !== null) {
+        const fitted = clampSize({ w: stored.w, h: stored.h }, viewport(), MIN_PANEL);
+        setInlineSize(fitted.w, fitted.h);
       }
     }
     await tick();
     const size = dialogSize();
     if (size.w === 0) return;
-    // A saved position from a larger monitor can land entirely off screen.
-    offset = isFullyOffscreen(offset, size, viewport())
-      ? { x: 0, y: 0 }
-      : clampOffset(offset, size, viewport());
+    offset = clampOffset(offset, size, viewport());
   }
 
   function resetLayout() {
