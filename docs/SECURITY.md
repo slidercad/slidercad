@@ -41,8 +41,10 @@ single workstation:
     web client can never write into the host's home folder. The destination is
     either one entry of a fixed global target allowlist under the user's home
     directory or a folder chosen in a native dialog — never a path supplied by
-    the client. Installs copy files only, never create links, and never invoke a
-    shell or an agent CLI. An existing copy that was edited is not replaced
+    the client. Installs copy files only, never create links, refuse to
+    write through a directory link anywhere below the home directory (a target
+    folder the user keeps as a symlink or junction is reported and skipped
+    rather than followed), and never invoke a shell or an agent CLI. An existing copy that was edited is not replaced
     unless the request opts in to a backup, which is written to SliderCAD's own
     config directory rather than beside the installed skill, where an agent
     would load it as a second skill.
