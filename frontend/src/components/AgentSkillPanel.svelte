@@ -61,6 +61,12 @@
   function isCovered(target: SkillTarget): boolean {
     return sharedSelected && target.reads_shared;
   }
+  /** "A", "A and B", "A, B, and C" — the serial comma matches the app's prose. */
+  function listAnd(items: string[]): string {
+    if (items.length <= 1) return items[0] ?? '';
+    if (items.length === 2) return `${items[0]} and ${items[1]}`;
+    return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+  }
   let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
   let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
   let canInstall = $derived(selectedIds.length > 0 && !installing && !needsBackupConsent);
@@ -179,7 +185,7 @@
       ? 'opacity-50 cursor-not-allowed'
       : 'cursor-pointer'}"
     title={covered
-      ? `${target.label} reads the shared skills folder, so it is already covered.`
+      ? `Covered by the shared skills folder. Deselect it to give ${target.label} its own skill.`
       : undefined}
   >
     <input
@@ -232,8 +238,8 @@
 
         {#if sharedSelected && coveredLabels.length > 0}
           <p class="text-[11px] opacity-70">
-            {coveredLabels.join(', ')} read the shared folder, so they are covered by it. Untick it
-            to give one its own copy.
+            {listAnd(coveredLabels)} will use the shared skills folder. Deselect the shared skills
+            folder to give each their own skill.
           </p>
         {/if}
 
@@ -339,7 +345,8 @@
   {/if}
 
   {#if error}
-    <Alert variant="error" compact>{error}</Alert>
+    <!-- The backend joins one message per blocked folder with newlines. -->
+    <Alert variant="error" compact class="whitespace-pre-line">{error}</Alert>
   {:else if notice}
     <Alert variant="success" compact>{notice}</Alert>
   {/if}
