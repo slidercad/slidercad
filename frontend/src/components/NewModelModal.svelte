@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { listCategoryLabels } from '../lib/modelTree';
   import { studio } from '../lib/studioState.svelte';
   import type { ModelRole } from '../lib/types';
   import Alert from './Alert.svelte';
@@ -20,7 +19,6 @@
   let libraryId = $state('');
   let template = $state<'parametric' | 'script'>('parametric');
   let role = $state<ModelRole>('model');
-  let category = $state('');
   let creating = $state(false);
   let formError = $state('');
   let pressedOutside = false;
@@ -31,13 +29,11 @@
     return trimmed.toLowerCase().endsWith('.py') ? trimmed.slice(0, -3).trim() || '<name>' : trimmed;
   });
 
-  let categoryOptions = $derived(listCategoryLabels(studio.models, libraryId));
 
   function initializeForm() {
     modelName = '';
     template = 'parametric';
     role = 'model';
-    category = '';
     formError = '';
     const libs = studio.config.libraries ?? [];
     const activeLib = studio.activeModel?.library_id;
@@ -127,7 +123,6 @@
         name: trimmed,
         template,
         role,
-        ...(category.trim() ? { category: category.trim() } : {}),
         ...(libraryId ? { library_id: libraryId } : {}),
       });
       creating = false;
@@ -273,30 +268,6 @@
         </div>
       </fieldset>
 
-      <div class="form-control">
-        <label class="label py-1" for="new-model-category-input">
-          <span class="label-text text-xs font-semibold">Category (optional)</span>
-        </label>
-        <input
-          id="new-model-category-input"
-          type="text"
-          list="new-model-category-options"
-          maxlength="64"
-          autocomplete="off"
-          bind:value={category}
-          disabled={creating}
-          oninput={() => {
-            if (formError) formError = '';
-          }}
-          placeholder="Defaults to the folder name"
-          class="input input-bordered input-sm w-full text-xs"
-        />
-        <datalist id="new-model-category-options">
-          {#each categoryOptions as label (label)}
-            <option value={label}></option>
-          {/each}
-        </datalist>
-      </div>
 
       <fieldset class="space-y-1.5">
         <legend class="text-xs font-semibold">Template</legend>

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCategoryTree,
   buildModelTree,
   collectFolderKeys,
-  listCategoryLabels,
   type TreeFolderNode,
   type TreeNode,
 } from './modelTree';
@@ -53,8 +51,6 @@ const conventional: ModelInfo[] = [
     id: 'cad/models/can_lid',
     name: 'Can Lid',
     folders: ['models'],
-    category: 'models',
-    category_label: 'Models',
     description: 'A lid.',
   }),
   makeModel({
@@ -62,8 +58,6 @@ const conventional: ModelInfo[] = [
     name: 'Pull Tab',
     role: 'component',
     folders: ['components'],
-    category: 'components',
-    category_label: 'Components',
   }),
 ];
 
@@ -148,19 +142,12 @@ describe('buildModelTree (folder projection)', () => {
 describe('filtering', () => {
   const other: Library = { id: 'other', name: 'Other', path: '/other' };
 
-  it('filters by role, counting what is shown and keeping emptied library headers', () => {
+  it('counts what a search shows and keeps emptied library headers out', () => {
     const models = [...conventional, makeModel({ id: 'other/cap', name: 'Cap' })];
 
-    const components = buildModelTree([CAD, other], models, {}, { role: 'component' });
-    expect(shape(components)).toEqual([
-      ['CAD', [['Components', ['Pull Tab']]]],
-      ['Other', []],
-    ]);
-    expect(components.map((n) => n.modelCount)).toEqual([1, 0]);
-
-    expect(shape(buildModelTree([CAD], conventional, {}, { role: 'model' }))).toEqual([
-      ['CAD', [['Models', ['Can Lid']]]],
-    ]);
+    const found = buildModelTree([CAD, other], models, {}, { query: 'is:component' });
+    expect(shape(found)).toEqual([['CAD', [['Components', ['Pull Tab']]]]]);
+    expect(found.map((n) => n.modelCount)).toEqual([1]);
   });
 
   it('matches the is:component token on role alone, combined with other tokens', () => {
@@ -194,74 +181,5 @@ describe('filtering', () => {
     expect(search('syntaxerror line 12')).toEqual([['CAD', ['Broken Part']]]);
     expect(search('good_part.py')).toEqual([['CAD', ['Good Part']]]);
     expect(search('nothing-matches-this')).toEqual([]);
-  });
-});
-
-describe('buildCategoryTree (category projection)', () => {
-  const models: ModelInfo[] = [
-    makeModel({
-      id: 'cad/models/bin',
-      name: 'Bin',
-      folders: ['models'],
-      category: 'gridfinity',
-      category_label: 'Gridfinity',
-      description: 'A bin.',
-    }),
-    makeModel({
-      id: 'cad/components/hardware/base',
-      name: 'Base',
-      role: 'component',
-      folders: ['components', 'hardware'],
-      category: 'gridfinity',
-      category_label: 'GridFinity',
-    }),
-    makeModel({ id: 'cad/loose', name: 'Loose' }),
-  ];
-
-  it('groups by category across folders, with uncategorised rows under the library', () => {
-    const tree = buildCategoryTree([CAD], models, {});
-
-    expect(shape(tree)).toEqual([['CAD', [['Gridfinity', ['Bin', 'Base']], 'Loose']]]);
-    expect(collectFolderKeys(tree)).toEqual(['lib:cad', 'category:cad:gridfinity']);
-    expect(asFolder(asFolder(tree[0]).children[0]).modelCount).toBe(2);
-  });
-
-  it('shows the folder path as the row subtitle', () => {
-    const [group, loose] = asFolder(buildCategoryTree([CAD], models, {})[0]).children;
-    const subtitles = [...asFolder(group).children, loose].map(
-      (n) => n.kind === 'model' && n.subtitle
-    );
-    expect(subtitles).toEqual(['Models', 'Components / Hardware', '']);
-  });
-
-  it('applies the role filter and search like the folder projection', () => {
-    expect(shape(buildCategoryTree([CAD], models, {}, { role: 'component' }))).toEqual([
-      ['CAD', [['Gridfinity', ['Base']]]],
-    ]);
-    expect(
-      asFolder(buildCategoryTree([CAD], models, {}, { query: 'loose' })[0]).children.map(label)
-    ).toEqual(['Loose']);
-  });
-
-  it('keeps categories apart when their labels do not slugify', () => {
-    const odd: ModelInfo[] = [
-      makeModel({ id: 'cad/a', name: 'A', category: '', category_label: '电机' }),
-      makeModel({ id: 'cad/b', name: 'B', category: '', category_label: '齿轮' }),
-    ];
-    const groups = asFolder(buildCategoryTree([CAD], odd, {})[0]).children;
-    expect(groups.map(label).sort()).toEqual(['电机', '齿轮'].sort());
-  });
-});
-
-describe('listCategoryLabels', () => {
-  it('offers one spelling per category, preferring the chosen library', () => {
-    const models: ModelInfo[] = [
-      makeModel({ id: 'a/x', name: 'X', category: 'rc-cars', category_label: 'rc cars' }),
-      makeModel({ id: 'b/y', name: 'Y', category: 'rc-cars', category_label: 'RC Cars' }),
-      makeModel({ id: 'a/z', name: 'Z', category: 'gridfinity', category_label: 'Gridfinity' }),
-      makeModel({ id: 'a/root', name: 'Root' }),
-    ];
-    expect(listCategoryLabels(models, 'b')).toEqual(['Gridfinity', 'RC Cars']);
-    expect(listCategoryLabels(models, 'a')).toEqual(['Gridfinity', 'rc cars']);
   });
 });

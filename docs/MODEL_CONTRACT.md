@@ -8,7 +8,7 @@ This document defines the open contract between `build123d` model repositories a
 
 A library is a directory registered in SliderCAD's `config.json`. During discovery (`GET /models`):
 
-**No directory name carries meaning.** A model's identity, role and category come from its path and its own source, never from sitting in a folder called `models/` or `components/`. Libraries are free to organise by domain (`gridfinity/bin.py`, `gridfinity/clip.py`) or by type (`models/`, `components/`); both are fully supported and neither is privileged.
+**No directory name carries meaning.** A model's identity and role come from its path and its own source, never from sitting in a folder called `models/` or `components/`. Libraries are free to organise by domain (`gridfinity/bin.py`, `gridfinity/clip.py`) or by type (`models/`, `components/`); both are fully supported and neither is privileged.
 
 - **The library root is added to `sys.path`**, so sibling packages are importable by their directory name: `from utils.params import param`, `from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`. `utils/`, `components/` and domain folders need no `__init__.py` — they resolve as PEP 420 namespace packages. (If the registered root is itself named `models/` and has a sibling `components/` or `utils/`, the parent is added as well, so a library selected one level too deep still imports cleanly.) Module eviction and hot reload are scoped to the library root, so helpers and components at any depth reload on edit.
 - **Always-skipped directories**: `utils/`, `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. `utils/` is skipped at every depth, so a helper package may sit beside the models it serves.
@@ -31,7 +31,6 @@ Every eligible `.py` file is inspected statically via Python's `ast` module (UTF
 |---|---|---|---|
 | `parametric` | Does it expose a parameter schema? | `true`, `false`, or absent | Derived from the AST |
 | `role` | Is it standalone, or embedded in other models? | `"model"` / `"component"` | Declared via `__role__`; defaults to `"model"` |
-| `category` | What domain does it belong to? | Free-form slug, e.g. `"gridfinity"` | Declared via `__category__`; defaults to the first path segment |
 | `parse_error` | Is the file currently valid? | `""` or a diagnostic message | Re-derived every discovery pass |
 
 ### 2.1 Parameter interface (`parametric`)
@@ -46,7 +45,7 @@ Files that contain neither a CAD entrypoint nor `build123d`/`ocp_vscode`/`show` 
 
 ### 2.2 Broken files keep their identity
 
-A file under a watched library is syntactically broken for most of the time someone is typing in it. A parse failure therefore sets `parse_error` and **nothing else**: the file keeps the `parametric`, `role`, `category`, name and description it had when it last parsed, and its row stays exactly where it was in the library tree. Schema, render and export return HTTP `422` with the diagnostic message rather than silently hiding the file.
+A file under a watched library is syntactically broken for most of the time someone is typing in it. A parse failure therefore sets `parse_error` and **nothing else**: the file keeps the `parametric`, `role`, name and description it had when it last parsed, and its row stays exactly where it was in the library tree. Schema, render and export return HTTP `422` with the diagnostic message rather than silently hiding the file.
 
 `parametric` is **absent** only for a file that has never parsed successfully — nothing has been observed about it, so no interface is claimed. Clients must test `parametric === false` for "plain script", never `!parametric`.
 
@@ -58,17 +57,9 @@ __role__ = "component"   # omit for "model", the default
 
 A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script and needs no `utils/params.py`.
 
-Role is a presentation and composition hint. It affects the Explorer's row icon, role filter and sort order (components list last within each folder); it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
+Role is a presentation and composition hint. It affects the Explorer's row icon and sort order (components list last within each folder), and the `is:component` search token; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
 
-### 2.4 Category (`__category__`)
-
-```python
-__category__ = "RC Cars"   # omit to inherit from the first path segment
-```
-
-Category groups models and components by problem domain, independent of role. It defaults to the model's first path segment below the library root (`gridfinity/bin.py` -> `gridfinity`), and is empty for a file at the library root. The declared string is kept as the display label and slugified into `category` for grouping, so `"RC Cars"` yields `category: "rc-cars"` with `category_label: "RC Cars"`.
-
-A library that declares neither dunder behaves exactly as its directory layout implies.
+A library that declares no `__role__` behaves exactly as its directory layout implies.
 
 ---
 
@@ -94,7 +85,7 @@ Validation rules:
 - `rel_local_id` uses forward slashes `/` with no extension, no empty segments (`//`), no leading/trailing `/`, no `.` or `..`, no `:`, no `\`, and no control characters.
 - In HTTP URLs (`/api/models/{id}/...` and `/models/{id}/...`), `{id}` is URL-encoded (`encodeURIComponent(id)` -> `slidercad-models%2Fmodels%2Fcan_lid`) and decoded via `unquote` before validation.
 
-Moving a file renames it. Editing `__role__` or `__category__` does not.
+Moving a file renames it. Editing `__role__` does not.
 
 ---
 

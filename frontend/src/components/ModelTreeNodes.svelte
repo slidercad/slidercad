@@ -18,7 +18,6 @@
     {#if node.kind === 'folder'}
       {@const collapsed = studio.isFolderCollapsed(node.key)}
       {@const isLibrary = node.nodeType === 'library'}
-      {@const countNoun = studio.roleFilter === 'component' ? 'component' : 'model'}
       {@const prevNode = i > 0 ? nodes[i - 1] : undefined}
       <!--
         Space above a library, to part its header from whatever the library before it
@@ -80,7 +79,7 @@
             </svg>
           {/if}
 
-          <!-- Node Icon (Library vs Category vs Directory) -->
+          <!-- Node icon: library stack, or a directory folder. -->
           {#if isLibrary}
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -97,21 +96,6 @@
               <path d="M12 2 2 7l10 5 10-5-10-5Z" />
               <path d="m2 17 10 5 10-5" />
               <path d="m2 12 10 5 10-5" />
-            </svg>
-          {:else if node.nodeType === 'category'}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-3.5 w-3.5 shrink-0 opacity-70"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z" />
-              <path d="M7.5 7.5h.01" />
             </svg>
           {:else}
             <svg
@@ -152,7 +136,7 @@
           {:else}
             <span
               class="rounded-full bg-base-content/10 text-base-content/70 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums shrink-0"
-              title="{node.modelCount} {countNoun}{node.modelCount === 1 ? '' : 's'}"
+              title="{node.modelCount} model{node.modelCount === 1 ? '' : 's'}"
             >
               {node.modelCount}
             </span>
@@ -168,7 +152,7 @@
               </div>
             {:else if node.children.length === 0}
               <div class="text-[11px] opacity-50 italic px-2 py-1">
-                No {countNoun}s found
+                No models found
               </div>
             {:else}
               <ModelTreeNodes

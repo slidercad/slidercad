@@ -4,7 +4,7 @@ How to write a model that SliderCAD opens with a full parameter form. The comple
 
 ## Layout
 
-A library is any folder added to SliderCAD. **No directory name carries meaning**: a model is found wherever it sits, and its role and category are declared in the file itself. Follow the layout the library already uses.
+A library is any folder added to SliderCAD. **No directory name carries meaning**: a model is found wherever it sits, and its role is declared in the file itself. Follow the layout the library already uses.
 
 - Models: `models/<model_name>/<model_name>.py`, with optional `presets.json` and `README.md`.
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
@@ -12,19 +12,17 @@ A library is any folder added to SliderCAD. **No directory name carries meaning*
 
 The library root is on `sys.path`, so sibling folders import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed.
 
-## Declaring role and category
+## Declaring role
 
-Both are optional module-level string literals, read without executing the file. Omit them and the directory layout speaks for itself.
+An optional module-level string literal, read without executing the file. Omit it and the directory layout speaks for itself.
 
 ```python
-__role__ = "component"       # omit for "model", the default
-__category__ = "Gridfinity"  # omit to inherit the first folder name
+__role__ = "component"   # omit for "model", the default
 ```
 
-- `__role__ = "component"` marks a part meant to be embedded in other models rather than built alone. It changes the sidebar's row icon, role filter and sort order, not importability.
-- `__category__` groups models and components by domain across folders. It defaults to the model's first folder below the library root.
+`__role__ = "component"` marks a part meant to be embedded in other models rather than built alone. It changes the sidebar's row icon and sort order and matches the `is:component` search, not importability.
 
-Neither changes the model's ID, so adding or removing them is safe at any time. Moving the file does change its ID.
+It does not change the model's ID, so adding or removing it is safe at any time. Moving the file does change its ID.
 
 ## Required shape
 

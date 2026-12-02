@@ -379,7 +379,6 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
     (lib_dir / "gridfinity").mkdir(parents=True)
     (lib_dir / "gridfinity" / "clip.py").write_text(
         '__role__ = "component"\n'
-        '__category__ = "Gridfinity"\n'
         "from dataclasses import dataclass\n"
         "from utils.params import param\n"
         "@dataclass\n"
@@ -464,11 +463,6 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         # A component co-located with its model needs no special directory
         assert by_id["lib/gridfinity/clip"]["role"] == "component"
         assert by_id["lib/gridfinity/clip"]["folders"] == ["gridfinity"]
-
-        # category defaults to the first path segment, and __category__ overrides it
-        assert by_id["lib/models/can_lid"]["category"] == "models"
-        assert by_id["lib/gridfinity/bin"]["category"] == "gridfinity"
-        assert by_id["lib/gridfinity/bin"]["category_label"] == "Gridfinity"
 
         # Components sort last within their own folder, never hoisted out of it
         assert [(m["local_id"], m["role"]) for m in models] == [
@@ -642,9 +636,9 @@ def test_interface_is_sticky_across_transient_parse_failures(tmp_path: Path) -> 
         state._evict_project_modules()
 
 
-def test_role_and_category_declarations(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_role_declaration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     lib_dir = tmp_path / "lib"
-    _write(lib_dir / "rc" / "chassis.py", '__category__ = "RC Cars"\n' + PARAMETRIC_SRC)
+    _write(lib_dir / "rc" / "chassis.py", PARAMETRIC_SRC)
     _write(lib_dir / "rc" / "mount.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
     _write(lib_dir / "rc" / "typo.py", '__role__ = "Component"\n' + PARAMETRIC_SRC)
     _write(lib_dir / "flat.py", PARAMETRIC_SRC)
@@ -658,18 +652,8 @@ def test_role_and_category_declarations(tmp_path: Path, capsys: pytest.CaptureFi
 
         assert "lib/rc/utils/geometry" not in by_id, "utils/ must be skipped at any depth"
 
-        # __category__ overrides the path-derived default, and is slugified for grouping
-        assert by_id["lib/rc/chassis"]["category"] == "rc-cars"
-        assert by_id["lib/rc/chassis"]["category_label"] == "RC Cars"
         assert by_id["lib/rc/chassis"]["role"] == "model"
-
         assert by_id["lib/rc/mount"]["role"] == "component"
-        assert by_id["lib/rc/mount"]["category"] == "rc"
-        assert by_id["lib/rc/mount"]["category_label"] == "Rc"
-
-        # A model at the library root belongs to no category
-        assert by_id["lib/flat"]["category"] == ""
-        assert by_id["lib/flat"]["category_label"] == ""
 
         # An unknown __role__ warns and falls back rather than losing the model
         assert by_id["lib/rc/typo"]["role"] == "model"
