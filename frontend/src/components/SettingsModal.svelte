@@ -33,7 +33,15 @@
   let slicerCommand = $state('');
   let exportQuality = $state<ExportQuality>('standard');
   let saving = $state(false);
+  let justSaved = $state(false);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
   let formError = $state('');
+
+  function flashSaved(): void {
+    justSaved = true;
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => (justSaved = false), 2000);
+  }
 
   let libraryRoots = $derived((studio.config.libraries ?? []).map((l) => l.path));
   let busy = $derived(saving || installingPython || installingSkills);
@@ -71,6 +79,8 @@
     slicerCommand = studio.config.slicer_command ?? '';
     exportQuality = studio.config.export_quality ?? 'standard';
     formError = '';
+    justSaved = false;
+    clearTimeout(savedTimer);
     userPickedTab = false;
     skillPanel?.reset();
     // Until this open's probe lands, assume a previously unknown env is fine.
@@ -118,7 +128,7 @@
     await studio.applySavedConfig(resp);
   }
 
-  function hasUnsavedDraftChanges(): boolean {
+  function isDirty(): boolean {
     return (
       pythonPath.trim() !== (studio.config.python_path ?? '').trim() ||
       editorCommand.trim() !== (studio.config.editor_command ?? '') ||
@@ -127,14 +137,18 @@
     );
   }
 
-  async function handleSubmit(e: SubmitEvent) {
-    e.preventDefault();
-    if (busy) return;
+  /**
+   * Settings apply as they are changed: selects and the interpreter commit on
+   * change, text commands on blur or Enter. A failed write leaves the field as
+   * typed and reports why, so nothing is lost silently.
+   */
+  async function commit(): Promise<void> {
+    if (saving || !studio.settingsOpen || !isDirty()) return;
     saving = true;
     formError = '';
     try {
       await persistCurrentConfig();
-      studio.settingsOpen = false;
+      flashSaved();
     } catch (err) {
       formError = err instanceof Error ? err.message : String(err);
     } finally {
@@ -142,20 +156,17 @@
     }
   }
 
-  async function openOnboardingPreservingDrafts() {
+  /** Enter commits the focused command field without closing the dialog. */
+  function commitOnEnter(e: KeyboardEvent) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    (e.currentTarget as HTMLInputElement).blur();
+  }
+
+  async function openSetupWizard() {
     if (busy) return;
-    formError = '';
-    if (hasUnsavedDraftChanges()) {
-      saving = true;
-      try {
-        await persistCurrentConfig();
-      } catch (err) {
-        formError = err instanceof Error ? err.message : String(err);
-        return;
-      } finally {
-        saving = false;
-      }
-    }
+    await commit();
+    if (formError) return;
     studio.openOnboarding();
   }
 
@@ -222,7 +233,7 @@
   {/snippet}
 
   <!-- All panels stay mounted: PythonEnvPanel owns a running install and its SSE log. -->
-  <form id="settings-form" class="flex-1 flex flex-col text-xs" onsubmit={handleSubmit}>
+  <div class="flex-1 flex flex-col text-xs">
     <div
       role="tabpanel"
       id="settings-panel-general"
@@ -242,6 +253,7 @@
         <select
           id="settings-export-quality"
           bind:value={exportQuality}
+          onchange={() => void commit()}
           class="select select-bordered select-sm w-full text-xs"
         >
           <option value="draft">Draft (fast, coarser mesh)</option>
@@ -267,6 +279,8 @@
             id="settings-editor-command"
             type="text"
             bind:value={editorCommand}
+            onblur={() => void commit()}
+            onkeydown={commitOnEnter}
             class="input input-bordered input-sm w-full font-mono text-xs"
             placeholder="Auto-detect (e.g. code, zed)"
           />
@@ -285,6 +299,8 @@
             id="settings-slicer-command"
             type="text"
             bind:value={slicerCommand}
+            onblur={() => void commit()}
+            onkeydown={commitOnEnter}
             class="input input-bordered input-sm w-full font-mono text-xs"
             placeholder="Auto-detect (e.g. orca-slicer)"
           />
@@ -309,6 +325,7 @@
         bind:installing={installingPython}
         {libraryRoots}
         disabled={saving}
+        onSelectionChange={() => void commit()}
       />
     </div>
 
@@ -324,30 +341,36 @@
       </p>
       <AgentSkillPanel bind:this={skillPanel} variant="settings" bind:installing={installingSkills} />
     </div>
-  </form>
+  </div>
 
   {#snippet footer()}
     {#if formError}
       <Alert variant="error" compact class="mb-2">{formError}</Alert>
     {/if}
+    <!-- Settings apply as they change, so the footer closes rather than commits
+         and the only primary button is the open tab's own action. -->
     <div class="flex items-center justify-between gap-3">
       <button
         type="button"
         class="btn btn-sm btn-ghost shrink-0"
         disabled={busy}
-        onclick={() => void openOnboardingPreservingDrafts()}
+        onclick={() => void openSetupWizard()}
       >
         Run Setup Wizard…
       </button>
       <span class="min-w-0 truncate text-[11px] font-mono opacity-60 select-text" title={versionLabel}>
         {versionLabel}
       </span>
-      <div class="flex justify-end gap-2 shrink-0">
+      <div class="flex items-center justify-end gap-2 shrink-0">
+        <span class="text-[11px] opacity-60" aria-live="polite">
+          {#if saving}
+            Saving…
+          {:else if justSaved}
+            Saved
+          {/if}
+        </span>
         <button type="button" class="btn btn-sm btn-ghost" disabled={busy} onclick={closeModal}>
-          Cancel
-        </button>
-        <button type="submit" form="settings-form" class="btn btn-sm btn-primary" disabled={busy}>
-          {saving ? 'Saving…' : 'Save'}
+          Close
         </button>
       </div>
     </div>
