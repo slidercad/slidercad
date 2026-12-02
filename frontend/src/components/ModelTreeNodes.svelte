@@ -14,12 +14,17 @@
 </script>
 
 <div>
-  {#each nodes as node (node.key)}
+  {#each nodes as node, i (node.key)}
     {#if node.kind === 'folder'}
       {@const collapsed = studio.isFolderCollapsed(node.key)}
       {@const isLibrary = node.nodeType === 'library'}
       {@const countNoun = studio.roleFilter === 'component' ? 'component' : 'model'}
-      <div>
+      <!--
+        Space before each library after the first, so the sections read as separate
+        without an indent. The leading library gets none: it would push the whole
+        tree off the top of the pane.
+      -->
+      <div class={isLibrary && i > 0 ? 'mt-4' : ''}>
         <!-- Only library headers stick; sticky folders would stack up on deep paths. -->
         <button
           type="button"
