@@ -214,7 +214,6 @@ if __name__ == "__main__":
 
 ```json
 {
-  "schema_version": 1,
   "presets": {
     "tall": { "label": "Tall", "description": "10 mm standoff", "params": { "height": 10.0 } }
   }

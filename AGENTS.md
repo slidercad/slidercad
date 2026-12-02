@@ -3,7 +3,7 @@
 > **Scope:** Applies to the `slidercad` repository.
 
 > **Pre-Release Policy (`0.y.z` Alpha — Active Until `1.0.0`):**
-> SliderCAD is in pre-release (`0.y.z`). Favor the cleanest, most ideal architecture and project structure—even when that introduces breaking changes across internal APIs, worker IPC, or frontend state. Aggressively remove dead or redundant code, and do **not** add backwards-compatibility shims, fallback parsers, or deprecated aliases. On-disk contracts (`config.json`, `presets.json`) use explicit integer `schema_version` envelopes and fail closed on version mismatch; bump `schema_version` only when on-disk formats change incompatibly.
+> SliderCAD is in pre-release (`0.y.z`). Favor the cleanest, most ideal architecture and project structure—even when that introduces breaking changes across internal APIs, worker IPC, or frontend state. Aggressively remove dead or redundant code, and do **not** add backwards-compatibility shims, fallback parsers, or deprecated aliases. On-disk contracts (`config.json`, `presets.json`) carry **no version envelope**. Readers take the keys they know and ignore the rest, so additive changes cost nothing; an incompatible change is simply allowed to break during the alpha, in keeping with everything else in `0.y.z`. Atomic `tmp` + `rename` writes and corrupt-file backup preservation are unaffected and still required — they protect user data regardless of format.
 
 > **Writing `build123d` code:** Before creating or editing any model, component, or `build123d` script, read [`.agents/skills/slidercad-modeling/SKILL.md`](.agents/skills/slidercad-modeling/SKILL.md).
 
@@ -19,7 +19,7 @@
   - `main.go` and `embed.go` remain build-tag agnostic. Both default desktop and `-tags server` builds must always compile and pass `go vet`.
 - **Agent Skills** (`.agents/skills/`): `slidercad-modeling` is shipped to end users and is the only copy of the model-authoring guidance. Keep it self-contained (no paths outside its folder, no assumed library layout) and in step with `docs/MODEL_CONTRACT.md`. Any skill for developing SliderCAD itself is not shipped.
 - **Model & Library Contract**:
-  - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), `presets.json` `schema_version: 1`, safe AST `update-defaults`, and export quality presets.
+  - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), the `presets.json` shape, safe AST `update-defaults`, and export quality presets.
   - `worker/params.py` and `examples/demo_project/utils/params.py` (and `slidercad-models/utils/params.py`) must remain **byte-identical** and **stdlib-only**.
 - **Security & Persistence Invariants** (see `docs/SECURITY.md`):
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
