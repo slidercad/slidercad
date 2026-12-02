@@ -305,7 +305,7 @@
                 variant="info"
                 title="Base model metadata and parameters are defined in the source code"
               />
-              {#if model.kind === 'parametric'}
+              {#if model.parametric}
                 <div class="flex justify-end">
                   <button
                     type="button"

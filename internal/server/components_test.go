@@ -291,7 +291,7 @@ def create_can_lid(params: CanLidParams):
 	}
 
 	// 2. GET /api/models/lib%2Fcan_lid returns component bundle for pull_tab
-	mPath := modelPath("lib/can_lid")
+	mPath := modelPath("lib/models/can_lid")
 	recGet := httptest.NewRecorder()
 	handler.ServeHTTP(recGet, newAPIRequest(http.MethodGet, mPath, nil))
 	if recGet.Code != http.StatusOK {

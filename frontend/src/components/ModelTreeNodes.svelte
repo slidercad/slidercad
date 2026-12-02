@@ -180,7 +180,7 @@
           ? 'bg-base-content/10 text-base-content font-semibold'
           : 'text-base-content hover:bg-base-content/10 font-normal'}"
         aria-current={isActive ? 'true' : undefined}
-        title={node.model.kind === 'error' && node.model.parse_error
+        title={node.model.parse_error
           ? `${node.model.rel_path}\n${node.model.parse_error}`
           : node.model.rel_path}
         onclick={() => studio.selectModel(node.model.id)}
@@ -192,18 +192,18 @@
         <div class="flex items-center gap-1.5 w-full min-w-0">
           <span
             class="text-xs truncate flex-1 min-w-0 {isActive ? 'font-semibold' : 'font-medium'}"
-            class:text-error={node.model.kind === 'error'}
+            class:text-error={Boolean(node.model.parse_error)}
           >
             {node.model.name}
           </span>
-          {#if node.model.kind === 'error'}
+          {#if node.model.parse_error}
             <span
               class="badge badge-xs badge-error shrink-0"
-              title={node.model.parse_error || 'Failed to parse model script'}
+              title={node.model.parse_error}
             >
               !
             </span>
-          {:else if node.model.kind === 'script'}
+          {:else if node.model.parametric === false}
             <span
               class="badge badge-xs badge-ghost opacity-70 shrink-0"
               title="Standalone build123d script (no @dataclass parameters)"
@@ -227,7 +227,7 @@
             </svg>
           {/if}
         </div>
-        {#if node.model.kind === 'error' && node.model.parse_error}
+        {#if node.model.parse_error}
           <span class="text-[11px] font-normal text-error/85 truncate w-full">{node.model.parse_error}</span>
         {:else if node.model.description}
           <span class="text-[11px] font-normal opacity-60 truncate w-full">{node.model.description}</span>

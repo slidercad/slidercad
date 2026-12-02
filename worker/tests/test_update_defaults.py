@@ -40,11 +40,11 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
     state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
     models, _ = state.discover_models()
     by_id = {m["id"]: m for m in models}
-    assert "demo/bom_part" in by_id
-    assert by_id["demo/bom_part"]["kind"] == "parametric"
+    assert "demo/models/bom_part" in by_id
+    assert by_id["demo/models/bom_part"]["parametric"] is True
 
     # Dry-run preview
-    preview = state.update_defaults("demo/bom_part", {"width": 15.5, "height": 25.0}, dry_run=True)
+    preview = state.update_defaults("demo/models/bom_part", {"width": 15.5, "height": 25.0}, dry_run=True)
     assert preview["ok"] is True
     assert preview["sha256"] == hashlib.sha256(py_path.read_bytes()).hexdigest()
     assert len(preview["changes"]) == 2
@@ -53,7 +53,7 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
 
     # Apply with matching SHA-256
     applied = state.update_defaults(
-        "demo/bom_part",
+        "demo/models/bom_part",
         {"width": 15.5, "height": 25.0},
         dry_run=False,
         expected_sha256=preview["sha256"],
@@ -66,14 +66,14 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
     assert "height: float = 25.0" in updated_bytes.decode("utf-8-sig")
 
     # Line-1 offset check with BOM
-    line1_preview = state.update_defaults("demo/bom_part/line1_bom", {"val": 9.25}, dry_run=True)
+    line1_preview = state.update_defaults("demo/models/bom_part/line1_bom", {"val": 9.25}, dry_run=True)
     assert line1_preview["ok"] is True
     assert len(line1_preview["changes"]) == 1
     assert line1_preview["changes"][0]["line"] == 1
     assert line1_preview["changes"][0]["old_literal"] == "5.0"
     assert line1_preview["changes"][0]["new_literal"] == "9.25"
     line1_apply = state.update_defaults(
-        "demo/bom_part/line1_bom",
+        "demo/models/bom_part/line1_bom",
         {"val": 9.25},
         dry_run=False,
         expected_sha256=line1_preview["sha256"],
@@ -110,7 +110,7 @@ def test_update_defaults_requires_expected_sha256_on_apply(tmp_path: Path) -> No
         status, _, raw = http_request(
             port,
             "POST",
-            "/models/demo%2Flock_part/update-defaults",
+            "/models/demo%2Fmodels%2Flock_part/update-defaults",
             headers=auth,
             body={"dry_run": False, "params": {"thickness": 5.0}},
         )
@@ -124,7 +124,7 @@ def test_update_defaults_requires_expected_sha256_on_apply(tmp_path: Path) -> No
         status, _, raw = http_request(
             port,
             "POST",
-            "/models/demo%2Flock_part/update-defaults",
+            "/models/demo%2Fmodels%2Flock_part/update-defaults",
             headers=auth,
             body={"dry_run": False, "expected_sha256": "deadbeef", "params": {"thickness": 5.0}},
         )
@@ -135,7 +135,7 @@ def test_update_defaults_requires_expected_sha256_on_apply(tmp_path: Path) -> No
         status, _, raw = http_request(
             port,
             "POST",
-            "/models/demo%2Flock_part/update-defaults",
+            "/models/demo%2Fmodels%2Flock_part/update-defaults",
             headers=auth,
             body={"dry_run": False, "params": {"computed": 9.0}},
         )
@@ -207,7 +207,7 @@ def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:
 
     state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
     preview = state.update_defaults(
-        "demo/tuple_part",
+        "demo/models/tuple_part",
         {"coords": [3.0, 4.0], "single": [5.0], "empty_tup": []},
         dry_run=True,
     )
@@ -218,7 +218,7 @@ def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:
     assert by_path["empty_tup"]["new_literal"] == "()"
 
     applied = state.update_defaults(
-        "demo/tuple_part",
+        "demo/models/tuple_part",
         {"coords": [3.0, 4.0], "single": [5.0], "empty_tup": []},
         dry_run=False,
         expected_sha256=preview["sha256"],
@@ -264,7 +264,7 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
 
     # 1. Only external component field changed -> fails closed
     only_ext = state.update_defaults(
-        "demo/can_lid",
+        "demo/models/can_lid",
         {"diameter": 65.0, "pull_tab": {"enabled": True, "length": 18.0}},
         dry_run=False,
         expected_sha256="ignored",
@@ -284,7 +284,7 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
 
     # 2. Mixed local + external component changes -> preview + partial apply succeeds
     preview = state.update_defaults(
-        "demo/can_lid",
+        "demo/models/can_lid",
         {"diameter": 54.0, "pull_tab": {"enabled": True, "length": 18.0}},
         dry_run=True,
     )
@@ -295,7 +295,7 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
     assert preview["unsupported"][0]["path"] == "pull_tab.length"
 
     applied = state.update_defaults(
-        "demo/can_lid",
+        "demo/models/can_lid",
         {"diameter": 54.0, "pull_tab": {"enabled": True, "length": 18.0}},
         dry_run=False,
         expected_sha256=preview["sha256"],
@@ -344,7 +344,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
 
     # 1. Preview without default_preset returns empty raw metadata & can_edit=True
-    preview0 = state.update_defaults("demo/caddy", {}, dry_run=True)
+    preview0 = state.update_defaults("demo/models/caddy", {}, dry_run=True)
     assert preview0["ok"] is True
     assert preview0["default_preset"] == {"label": "", "description": "", "can_edit": True}
     assert "default_preset_change" not in preview0
@@ -352,7 +352,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     # 2. Validation error when description is non-empty and label is empty
     with pytest.raises(worker._HttpError) as exc_info:
         state.update_defaults(
-            "demo/caddy",
+            "demo/models/caddy",
             {},
             dry_run=True,
             default_preset={"label": "   ", "description": "Some desc"},
@@ -361,7 +361,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
 
     # 3. Add @default_preset + update parameter default atomically (preserving BOM)
     preview_add = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {"slots": 6},
         dry_run=True,
         default_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
@@ -371,7 +371,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert len(preview_add["changes"]) == 1
 
     applied_add = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {"slots": 6},
         dry_run=False,
         expected_sha256=preview_add["sha256"],
@@ -392,7 +392,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert '@default_preset("2S Shorty 4×1", desc="Upright pit caddy")' in text_after_add
 
     # Schema reflects newly added @default_preset
-    schema = state.get_schema("demo/caddy")
+    schema = state.get_schema("demo/models/caddy")
     assert schema["default_preset"] == {
         "label": "2S Shorty 4×1",
         "description": "Upright pit caddy",
@@ -401,7 +401,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     # 4. Update existing @default_preset to multi-line (long label+desc) without changing params
     long_desc = "4-pack pinwheel on a 2x2 Gridfinity base with a support-free center finger pull loop"
     preview_upd = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {},
         dry_run=True,
         default_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
@@ -411,7 +411,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert preview_upd["changes"] == []
 
     applied_upd = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {},
         dry_run=False,
         expected_sha256=preview_upd["sha256"],
@@ -420,7 +420,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert applied_upd["ok"] is True
     assert applied_upd["updated"] == 0
     assert applied_upd["default_preset_updated"] is True
-    schema2 = state.get_schema("demo/caddy")
+    schema2 = state.get_schema("demo/models/caddy")
     assert schema2["default_preset"] == {
         "label": "2S Shorty Pinwheel",
         "description": long_desc,
@@ -428,14 +428,14 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
 
     # 5. Remove @default_preset by clearing both label and description
     preview_rem = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {},
         dry_run=True,
         default_preset={"label": "", "description": ""},
     )
     assert preview_rem["default_preset_change"]["action"] == "remove"
     applied_rem = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {},
         dry_run=False,
         expected_sha256=preview_rem["sha256"],
@@ -444,7 +444,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert applied_rem["ok"] is True
     assert applied_rem["default_preset_updated"] is True
     assert "@default_preset" not in py_path.read_text(encoding="utf-8-sig")
-    schema3 = state.get_schema("demo/caddy")
+    schema3 = state.get_schema("demo/models/caddy")
     assert "default_preset" not in schema3
 
 
@@ -464,7 +464,7 @@ def test_update_defaults_default_preset_without_utils_params_fails_closed(tmp_pa
     )
 
     state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
-    preview = state.update_defaults("demo/bare", {"width": 12.0}, dry_run=True)
+    preview = state.update_defaults("demo/models/bare", {"width": 12.0}, dry_run=True)
     assert preview["ok"] is True
     assert preview["default_preset"]["can_edit"] is False
     assert "utils/params.py" in preview["default_preset"]["unsupported_reason"]
@@ -473,7 +473,7 @@ def test_update_defaults_default_preset_without_utils_params_fails_closed(tmp_pa
     # Adding utils/params.py enables adding @default_preset even on a bare @dataclass file
     _write_utils_params(lib_dir)
     preview2 = state.update_defaults(
-        "demo/bare",
+        "demo/models/bare",
         {},
         dry_run=True,
         default_preset={"label": "Standard Bare", "description": ""},
@@ -481,7 +481,7 @@ def test_update_defaults_default_preset_without_utils_params_fails_closed(tmp_pa
     assert preview2["ok"] is True
     assert preview2["default_preset"]["can_edit"] is True
     applied2 = state.update_defaults(
-        "demo/bare",
+        "demo/models/bare",
         {},
         dry_run=False,
         expected_sha256=preview2["sha256"],
@@ -489,7 +489,7 @@ def test_update_defaults_default_preset_without_utils_params_fails_closed(tmp_pa
     )
     assert applied2["ok"] is True
     assert applied2["default_preset_updated"] is True
-    assert state.get_schema("demo/bare")["default_preset"] == {"label": "Standard Bare"}
+    assert state.get_schema("demo/models/bare")["default_preset"] == {"label": "Standard Bare"}
 
 
 def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path: Path) -> None:
@@ -522,7 +522,7 @@ def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path:
     # Toggle lid False->True + edit lid.thickness, toggle rim True->False (omitted enabled=),
     # and verify non-group() raw_opt still reports nullable_group_toggle.
     preview = state.update_defaults(
-        "demo/box",
+        "demo/models/box",
         {"lid": {"thickness": 3.5}, "rim": None, "raw_opt": {"thickness": 2.0}},
         dry_run=True,
     )
@@ -537,7 +537,7 @@ def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path:
     assert preview["unsupported"][0]["reason_code"] == "nullable_group_toggle"
 
     applied = state.update_defaults(
-        "demo/box",
+        "demo/models/box",
         {"lid": {"thickness": 3.5}, "rim": None},
         dry_run=False,
         expected_sha256=preview["sha256"],
@@ -607,7 +607,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
 
     # 1. Enable gridfinity + select preset "no_magnets" + override units_x=3
     p1 = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {
             "slots": 4,
             "gridfinity": {"magnets": False, "magnet_depth": 2.2, "units_x": 3},
@@ -624,7 +624,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     assert "gridfinity.magnets" not in by_path1
 
     a1 = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {
             "slots": 4,
             "gridfinity": {"magnets": False, "magnet_depth": 2.2, "units_x": 3},
@@ -644,7 +644,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     assert comp_py.read_text(encoding="utf-8") == comp_src
 
     # Schema reflects component_preset and overridden default
-    schema1 = state.get_schema("demo/caddy")
+    schema1 = state.get_schema("demo/models/caddy")
     gf1 = next(f for f in schema1["fields"] if f["name"] == "gridfinity")
     assert gf1["component_preset"] == "no_magnets"
     assert schema1["defaults"]["gridfinity"]["units_x"] == 3
@@ -652,7 +652,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
 
     # 2. Revert to "default" preset with no overrides -> removes preset= and params=
     p2 = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {
             "slots": 4,
             "gridfinity": {"magnets": True, "magnet_depth": 2.2, "units_x": None},
@@ -662,7 +662,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     )
     assert p2["ok"] is True
     a2 = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {
             "slots": 4,
             "gridfinity": {"magnets": True, "magnet_depth": 2.2, "units_x": None},
@@ -679,12 +679,12 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
 
     # 3. Disable gridfinity -> sets enabled=False
     p3 = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {"slots": 4, "gridfinity": None},
         dry_run=True,
     )
     a3 = state.update_defaults(
-        "demo/caddy",
+        "demo/models/caddy",
         {"slots": 4, "gridfinity": None},
         dry_run=False,
         expected_sha256=p3["sha256"],

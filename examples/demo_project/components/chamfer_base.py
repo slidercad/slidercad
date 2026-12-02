@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from utils.params import param
 
+__role__ = "component"
+
 
 @dataclass
 class BaseFlangeParams:

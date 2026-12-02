@@ -41,7 +41,7 @@ function modelMatchesTokens(model: ModelInfo, tokens: string[]): boolean {
     model.description,
     model.library_name,
     model.library_id,
-    model.category === 'component' ? 'component components' : '',
+    model.role === 'component' ? 'component components' : '',
     ...(model.folders ?? []),
     ...(model.folder_labels ?? []),
   ]
@@ -160,12 +160,12 @@ export function buildModelTree(
     };
 
     const folderMap = new Map<string, TreeFolderNode>();
-    const hasComponents = libModels.some((m) => m.category === 'component');
+    const hasComponents = libModels.some((m) => m.role === 'component');
     let modelsRoot: TreeFolderNode | null = null;
     let componentsRoot: TreeFolderNode | null = null;
 
     for (const model of libModels) {
-      const isComponent = model.category === 'component';
+      const isComponent = model.role === 'component';
       let parent = rootNode;
       let keyPrefix = `folder:${lib.id}:`;
 

@@ -168,11 +168,11 @@
 
   async function handleExportModel(model: ModelInfo) {
     onClose();
-    if (model.kind === 'error') return;
+    if (model.parse_error) return;
     if (studio.activeModelId !== model.id) {
       await studio.selectModel(model.id);
     }
-    if (studio.activeModelId === model.id && !studio.modelLoadError && studio.activeModel?.kind !== 'error') {
+    if (studio.activeModelId === model.id && !studio.activeModelBroken) {
       studio.exportModalOpen = true;
     }
   }
@@ -207,9 +207,9 @@
   >
     {#if target.kind === 'model'}
       {@const model = target.model}
-      {@const filePath = model.py_path || model.path}
+      {@const filePath = model.path}
       {@const isActive = studio.activeModelId === model.id}
-      {@const isError = model.kind === 'error'}
+      {@const isError = Boolean(model.parse_error)}
 
       {#if studio.hasDesktop && filePath}
         <button

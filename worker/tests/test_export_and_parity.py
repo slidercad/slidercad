@@ -66,7 +66,7 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         status, _, _ = http_request(
             port,
             "POST",
-            "/models/lib%2Fpart/export",
+            "/models/lib%2Fmodels%2Fpart/export",
             headers=auth,
             body={"format": "obj", "quality": "standard"},
         )
@@ -76,7 +76,7 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         status, _, _ = http_request(
             port,
             "POST",
-            "/models/lib%2Fpart/export",
+            "/models/lib%2Fmodels%2Fpart/export",
             headers=auth,
             body={"format": "stl", "quality": "invalid"},
         )
@@ -86,7 +86,7 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         status, _, raw = http_request(
             port,
             "POST",
-            "/models/lib%2Fpart/export",
+            "/models/lib%2Fmodels%2Fpart/export",
             headers=auth,
             body={"format": "stl", "quality": "fine"},
         )
@@ -98,7 +98,7 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         status, _, _ = http_request(
             port,
             "POST",
-            "/models/lib%2Fpart/export",
+            "/models/lib%2Fmodels%2Fpart/export",
             headers=auth,
             body={
                 "format": "3mf",
@@ -161,10 +161,10 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
             {"id": "tier1", "name": "Tier1", "path": str(tier1_dir)},
         ]
     )
-    rendered = state.render("demo/spool_cap", {})
+    rendered = state.render("demo/models/spool_cap", {})
     assert rendered["ok"] is True
     assert rendered["bbox"]["dx"] > 0
 
-    rendered_t1 = state.render("tier1/quick_box", {})
+    rendered_t1 = state.render("tier1/models/quick_box", {})
     assert rendered_t1["ok"] is True
     assert rendered_t1["bbox"]["dx"] == pytest.approx(5.0, abs=1e-3)

@@ -286,7 +286,7 @@
 
     if (mod && !e.altKey && key === 's') {
       e.preventDefault();
-      if (studio.activeModel && studio.activeModel.kind !== 'error' && !studio.modelLoadError) {
+      if (studio.activeModel && !studio.activeModelBroken) {
         studio.savePresetModalOpen = true;
       }
       return;
@@ -296,8 +296,7 @@
       e.preventDefault();
       if (
         studio.activeModel &&
-        studio.activeModel.kind !== 'error' &&
-        !studio.modelLoadError &&
+        !studio.activeModelBroken &&
         !studio.rendering &&
         !studio.exporting &&
         !studio.modelLoading &&
@@ -310,7 +309,7 @@
 
     if (!inEditable && ((mod && !e.altKey && key === 'r') || e.key === 'F5')) {
       e.preventDefault();
-      if (studio.activeModel && studio.activeModel.kind !== 'error' && !studio.modelLoadError) {
+      if (studio.activeModel && !studio.activeModelBroken) {
         void studio.triggerRender(false, true);
       }
     }
