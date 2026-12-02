@@ -349,19 +349,23 @@
     {/if}
     <!-- Settings apply as they change, so the footer closes rather than commits
          and the only primary button is the open tab's own action. -->
-    <div class="flex items-center justify-between gap-3">
+    <!-- Equal side columns keep the version centred whatever the buttons weigh. -->
+    <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
       <button
         type="button"
-        class="btn btn-sm btn-ghost shrink-0"
+        class="btn btn-sm btn-ghost justify-self-start"
         disabled={busy}
         onclick={() => void openSetupWizard()}
       >
         Run Setup Wizard…
       </button>
-      <span class="min-w-0 truncate text-[11px] font-mono opacity-60 select-text" title={versionLabel}>
+      <span
+        class="min-w-0 truncate justify-self-center text-[11px] font-mono opacity-60 select-text"
+        title={versionLabel}
+      >
         {versionLabel}
       </span>
-      <div class="flex items-center justify-end gap-2 shrink-0">
+      <div class="flex items-center justify-end gap-2 justify-self-end">
         <span class="text-[11px] opacity-60" aria-live="polite">
           {#if saving}
             Saving…
