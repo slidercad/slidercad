@@ -136,13 +136,14 @@ SliderCAD embeds the canonical zero-dependency `params.py` (`worker/params.py`),
 
 ---
 
-## 6. `presets.json` Schema v1 & Per-Model Scoping
+## 6. `presets.json` & Per-Model Scoping
 
-Project-level presets use an explicit versioned JSON envelope (`schema_version: 1`):
+Project-level presets are plain JSON with no version envelope. Readers take the keys they know and
+ignore the rest, so adding a field is always safe; during the `0.y.z` alpha an incompatible change
+is allowed to break rather than being negotiated through a version number.
 
 ```json
 {
-  "schema_version": 1,
   "default": {
     "verification": {
       "status": "verified",
@@ -175,7 +176,7 @@ Project-level presets use an explicit versioned JSON envelope (`schema_version: 
   - Canonical model directory (`parent.name == file.stem`): `<dir>/presets.json`.
   - Shared-directory standalone script (`parent.name != file.stem`): `<dir>/<stem>.presets.json`.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`, `"verified"`.
-- **Fail-closed parsing**: Malformed or wrong-version preset files raise an explicit error and are never silently overwritten.
+- **Fail-closed parsing**: Malformed preset files raise an explicit error and are never silently overwritten.
 
 ---
 

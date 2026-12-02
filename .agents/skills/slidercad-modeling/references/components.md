@@ -135,7 +135,6 @@ __all__ = ["FingerTabParams", "create_finger_tab"]
 
 ```json
 {
-  "schema_version": 1,
   "presets": {
     "wide": { "label": "Wide", "params": { "width": 24.0 } }
   }
@@ -198,7 +197,6 @@ def export_filename(params: TrayLidParams) -> str:
 
 ```json
 {
-  "schema_version": 1,
   "presets": {
     "large": {
       "label": "Large",

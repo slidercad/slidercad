@@ -39,8 +39,8 @@ slidercad/
 ├── desktop_server.go        # Headless HTTP/SSE server mode (//go:build server)
 ├── embed.go                 # Embedded frontend/dist, worker.py, params.py, demo project
 ├── internal/
-│   ├── config/              # Versioned config.json persistence (schema_version: 1)
-│   ├── presets/             # Versioned presets.json storage & sparse diffs
+│   ├── config/              # Atomic config.json persistence
+│   ├── presets/             # presets.json storage & sparse diffs
 │   ├── server/              # Web-portable Go net/http REST API + SSE (zero Wails imports)
 │   ├── setup/               # Python/uv detection, provisioning, starter downloads
 │   ├── watcher/             # Recursive fsnotify hot-reload watcher
@@ -147,7 +147,7 @@ SliderCAD adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
 
 - **`0.y.z` (Pre-Release)**: Minor bumps (`0.2.0`) may include breaking changes. Pre-releases use `-alpha[.N]`, `-beta[.N]`, or `-rc[.N]` tags (e.g., `v0.1.0-alpha`).
 - **`1.0.0+`**: `MAJOR` for breaking API/contract changes, `MINOR` for backward-compatible features, `PATCH` for fixes.
-- **On-disk schemas** (`config.json`, `presets.json`) carry an independent integer `schema_version` (currently `1`), incremented only on breaking storage changes.
+- **On-disk schemas** (`config.json`, `presets.json`) carry no version envelope. Readers take the keys they know and ignore the rest; incompatible changes are allowed to break during the `0.y.z` alpha rather than being negotiated through a version number.
 
 When cutting a release, keep versions synchronized across:
 1. `build/config.yml` (`info.version`) and platform packaging manifests (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
