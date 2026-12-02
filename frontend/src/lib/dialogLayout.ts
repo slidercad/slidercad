@@ -1,10 +1,12 @@
 /**
  * Pure layout helpers for draggable / resizable dialogs (see DialogShell.svelte).
  *
- * A dialog is centred by the browser; the user's drag is stored as an offset
- * (`x`, `y`) from that centred position and applied as a CSS translate on the
- * <dialog> element. `w` / `h` are the panel's explicit size once the user has
- * resized it, or null while it still follows its content.
+ * A dialog is centred by the browser; a drag is held as an offset (`x`, `y`)
+ * from that centred position and applied as a CSS translate on the <dialog>
+ * element. The offset lasts as long as the dialog is open and is never stored:
+ * a modal always reopens centred on the window. Only the size is remembered —
+ * `w` / `h` are the panel's explicit size once the user has resized it, or null
+ * while it still follows its content.
  */
 
 export interface Offset {
@@ -22,7 +24,8 @@ export interface Viewport {
   height: number;
 }
 
-export interface DialogLayout extends Offset {
+/** The part of a dialog's geometry that is worth remembering between opens. */
+export interface StoredSize {
   w: number | null;
   h: number | null;
 }
@@ -32,10 +35,10 @@ export const MIN_VISIBLE_PX = 32;
 /** Gap kept between a resized dialog and the viewport edge (matches the 2rem CSS caps). */
 export const VIEWPORT_MARGIN_PX = 32;
 
-const STORAGE_PREFIX = 'slidercad-dialog-layout-';
+const STORAGE_PREFIX = 'slidercad-dialog-size-';
 const MAX_ABS_PX = 100_000;
 
-export function layoutStorageKey(name: string): string {
+export function sizeStorageKey(name: string): string {
   return `${STORAGE_PREFIX}${name}`;
 }
 
@@ -62,15 +65,6 @@ export function clampOffset(
   };
 }
 
-/** True when the dialog would not intersect the viewport at all. */
-export function isFullyOffscreen(offset: Offset, size: Size, viewport: Viewport): boolean {
-  const left = (viewport.width - size.w) / 2 + offset.x;
-  const top = (viewport.height - size.h) / 2 + offset.y;
-  return (
-    left + size.w <= 0 || left >= viewport.width || top + size.h <= 0 || top >= viewport.height
-  );
-}
-
 /** Keeps a stored size between `min` and what fits in the viewport. */
 export function clampSize(
   size: Size,
@@ -84,8 +78,8 @@ export function clampSize(
   };
 }
 
-export function serializeLayout(layout: DialogLayout): string {
-  return JSON.stringify({ x: layout.x, y: layout.y, w: layout.w, h: layout.h });
+export function serializeSize(size: StoredSize): string {
+  return JSON.stringify({ w: size.w, h: size.h });
 }
 
 function isCoordinate(v: unknown): v is number {
@@ -96,8 +90,8 @@ function isDimension(v: unknown): v is number | null {
   return v === null || (isCoordinate(v) && v > 0);
 }
 
-/** Parses a stored layout; returns null for anything malformed. */
-export function parseLayout(raw: string | null | undefined): DialogLayout | null {
+/** Parses a stored size; returns null for anything malformed. */
+export function parseSize(raw: string | null | undefined): StoredSize | null {
   if (!raw) return null;
   let parsed: unknown;
   try {
@@ -107,11 +101,10 @@ export function parseLayout(raw: string | null | undefined): DialogLayout | null
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
   const obj = parsed as Record<string, unknown>;
-  if (!isCoordinate(obj.x) || !isCoordinate(obj.y)) return null;
   if (!('w' in obj) || !('h' in obj) || !isDimension(obj.w) || !isDimension(obj.h)) return null;
   // A size is only meaningful as a pair.
   if ((obj.w === null) !== (obj.h === null)) return null;
-  return { x: obj.x, y: obj.y, w: obj.w, h: obj.h };
+  return { w: obj.w, h: obj.h };
 }
 
 function defaultStorage(): Storage | null {
@@ -122,28 +115,28 @@ function defaultStorage(): Storage | null {
   }
 }
 
-export function loadLayout(
+export function loadSize(
   key: string,
   storage: Pick<Storage, 'getItem'> | null = defaultStorage()
-): DialogLayout | null {
+): StoredSize | null {
   try {
-    return parseLayout(storage?.getItem(key));
+    return parseSize(storage?.getItem(key));
   } catch {
     return null;
   }
 }
 
-/** A layout equal to the default (centred, content-sized) is removed, not stored. */
-export function saveLayout(
+/** A content-sized dialog is the default, so it is removed rather than stored. */
+export function saveSize(
   key: string,
-  layout: DialogLayout,
+  size: StoredSize,
   storage: Pick<Storage, 'setItem' | 'removeItem'> | null = defaultStorage()
 ): void {
   try {
-    if (layout.x === 0 && layout.y === 0 && layout.w === null && layout.h === null) {
+    if (size.w === null && size.h === null) {
       storage?.removeItem(key);
     } else {
-      storage?.setItem(key, serializeLayout(layout));
+      storage?.setItem(key, serializeSize(size));
     }
   } catch {
     // ignore storage errors
