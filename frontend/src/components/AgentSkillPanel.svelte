@@ -188,16 +188,15 @@
       </div>
     {:else}
       {#if sharedTarget}
-        <div class="pb-2">
-          {@render targetRow(
-            sharedTarget,
-            'Shared skills folder',
-            'Installing both here and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders and never read this one. Working across several libraries? Open your coding agent at your SliderCAD workspace folder so it can read them together.'
-          )}
-          <p class="ps-6 text-[11px] opacity-75">
-            One copy read by Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI. Install here or
-            into those agents below, not both.
-          </p>
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-1 text-xs font-semibold">
+            <span>Shared skills folder</span>
+            <InfoTooltip
+              label="shared skills folder"
+              text="One copy read by Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI. Installing here and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders and never read this one."
+            />
+          </div>
+          {@render targetRow(sharedTarget, 'Shared')}
         </div>
       {/if}
 
@@ -249,7 +248,26 @@
         </label>
       {/if}
 
-      <div class="flex flex-wrap items-center gap-2 pt-1">
+      <!-- Primary action sits last so it lands rightmost, as in every dialog footer. -->
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+        {#if variant === 'settings' && studio.hasPendingSkillUpdate}
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs me-auto font-normal opacity-60 hover:opacity-100"
+            disabled={installing}
+            onclick={() => void handleDismiss()}
+          >
+            Dismiss notice
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          disabled={installing}
+          onclick={() => void handleCustomFolder()}
+        >
+          Copy to folder…
+        </button>
         {#if variant === 'settings'}
           <button
             type="button"
@@ -265,24 +283,6 @@
             {/if}
           </button>
         {/if}
-        <button
-          type="button"
-          class="btn btn-sm btn-ghost"
-          disabled={installing}
-          onclick={() => void handleCustomFolder()}
-        >
-          Copy to folder…
-        </button>
-        {#if variant === 'settings' && studio.hasPendingSkillUpdate}
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs ml-auto font-normal opacity-60 hover:opacity-100"
-            disabled={installing}
-            onclick={() => void handleDismiss()}
-          >
-            Dismiss notice
-          </button>
-        {/if}
       </div>
     {/if}
   {:else}
@@ -292,8 +292,7 @@
         Installing directly is only available in the desktop app. Download the skill and copy the
         <code>slidercad-modeling</code> folder into your agent's global skills folder.
       </p>
-      <a class="btn btn-xs btn-primary" href={api.skillDownloadUrl()} download>Download .zip</a>
-      <ul class="text-[11px] opacity-75 space-y-0.5 pt-1">
+      <ul class="text-[11px] opacity-75 space-y-0.5">
         {#each SERVER_PATHS as [label, dir] (dir)}
           <li class="flex flex-wrap items-baseline gap-2">
             <span class="font-semibold">{label}</span>
@@ -301,6 +300,9 @@
           </li>
         {/each}
       </ul>
+      <div class="flex justify-end pt-1">
+        <a class="btn btn-sm btn-primary" href={api.skillDownloadUrl()} download>Download .zip</a>
+      </div>
     </div>
   {/if}
 

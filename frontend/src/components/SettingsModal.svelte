@@ -230,15 +230,15 @@
       hidden={activeTab !== 'general'}
       class="flex-1 min-h-[min(32rem,calc(100vh-15rem))] space-y-5"
     >
-      <p class="text-xs opacity-75">Defaults for exports and the external programs SliderCAD launches.</p>
-
       <div class="flex flex-col gap-1.5">
-        <label class="text-xs font-semibold" for="settings-export-quality">
-          Default STL / 3MF Quality
-        </label>
-        <p class="text-[11px] opacity-70">
-          Mesh detail used when exporting STL or 3MF files. You can still change it for each export.
-        </p>
+        <div class="space-y-0.5">
+          <label class="text-xs font-semibold" for="settings-export-quality">
+            Default STL / 3MF Quality
+          </label>
+          <p class="text-[11px] opacity-70">
+            Mesh detail used when exporting STL or 3MF files. You can still change it for each export.
+          </p>
+        </div>
         <select
           id="settings-export-quality"
           bind:value={exportQuality}
@@ -255,12 +255,14 @@
 
       {#if studio.hasDesktop}
         <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold" for="settings-editor-command">
-            Editor Command (optional)
-          </label>
-          <p class="text-[11px] opacity-70">
-            Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.
-          </p>
+          <div class="space-y-0.5">
+            <label class="text-xs font-semibold" for="settings-editor-command">
+              Editor Command (optional)
+            </label>
+            <p class="text-[11px] opacity-70">
+              Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.
+            </p>
+          </div>
           <input
             id="settings-editor-command"
             type="text"
@@ -271,12 +273,14 @@
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <label class="text-xs font-semibold" for="settings-slicer-command">
-            Slicer Command (optional)
-          </label>
-          <p class="text-[11px] opacity-70">
-            Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.
-          </p>
+          <div class="space-y-0.5">
+            <label class="text-xs font-semibold" for="settings-slicer-command">
+              Slicer Command (optional)
+            </label>
+            <p class="text-[11px] opacity-70">
+              Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.
+            </p>
+          </div>
           <input
             id="settings-slicer-command"
             type="text"
@@ -293,8 +297,11 @@
       id="settings-panel-python"
       aria-labelledby="settings-tab-python"
       hidden={activeTab !== 'python'}
-      class="flex-1 min-h-[min(32rem,calc(100vh-15rem))]"
+      class="flex-1 min-h-[min(32rem,calc(100vh-15rem))] space-y-3"
     >
+      <p class="text-xs opacity-75">
+        The Python interpreter and build123d engine SliderCAD uses to run your models.
+      </p>
       <PythonEnvPanel
         bind:this={pythonPanel}
         bind:selectedPythonPath={pythonPath}
@@ -302,7 +309,6 @@
         bind:installing={installingPython}
         {libraryRoots}
         disabled={saving}
-        description="The Python interpreter and build123d engine SliderCAD uses to run your models."
       />
     </div>
 
