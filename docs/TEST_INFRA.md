@@ -1,5 +1,19 @@
 # SliderCAD — Opaque-Box E2E Test Infrastructure
 
+## 0. When to run it
+
+**Before pushing a release.** This suite is a release gate, not a per-change gate — it builds both
+binaries, drives a real server process and shells out to `npm`, `pytest` and `go`, so running it on
+every change costs far more than it catches.
+
+Routine work does not run it, but it is still **everyone's job to keep it current**: a change that
+alters behaviour the suite asserts updates the affected tests in the same commit. The failure mode
+this avoids is a release gate that nobody can tell apart from accumulated drift.
+
+> **Known limitation:** the suite does not compile on Windows — `tests/e2e/harness_test.go` uses the
+> POSIX-only `syscall.SysProcAttr.Setpgid` for process-group teardown. Gate releases from Linux or
+> macOS until that is fixed. CI does not run the suite on any platform today.
+
 ## 1. Purpose & Design Principles
 
 The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating verification** for SliderCAD across Features **F1–F18** and **Tiers 1–4**:

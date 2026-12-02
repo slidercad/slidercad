@@ -88,7 +88,7 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 ```
 
 - When modifying `main.go`, `desktop_*.go`, `embed.go`, or packaging: verify both binaries build (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
-- When modifying worker IPC, HTTP/SSE server, storage schemas, watcher, security middleware, or before cutting a release: run the opaque-box E2E suite (`go test -tags e2e -v -count=1 ./tests/e2e/...`; set `E2E_REQUIRE_CAD=1` for strict release gating—see `docs/TEST_INFRA.md`).
+- **The opaque-box E2E suite is a release gate, not a per-change gate.** Run it **before pushing a release** (`go test -tags e2e -v -count=1 ./tests/e2e/...`; set `E2E_REQUIRE_CAD=1` for strict release gating—see `docs/TEST_INFRA.md`). Routine changes to worker IPC, the HTTP/SSE server, storage schemas, the watcher or security middleware do **not** have to run it, but they must still **keep it up to date**: when a change alters behaviour the suite asserts, update the affected tests in the same commit rather than leaving them to fail at release time. It currently does not compile on Windows (`Setpgid` in `tests/e2e/harness_test.go`), so a release must be gated from Linux or macOS until that is fixed.
 
 ---
 
