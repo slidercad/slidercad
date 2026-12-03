@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 func setTestPresetEnv(t *testing.T) string {
@@ -862,5 +864,280 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 	}
 	if foundRenamed == nil || foundRenamed.ComponentPresets["pull_tab"] != "heavy_duty" {
 		t.Fatalf("expected component_presets preserved after rename, got %#v", foundRenamed)
+	}
+}
+
+// readUserFileForTest loads a model's user-scope preset file straight from disk.
+func readUserFileForTest(t *testing.T, modelID string) PresetFile {
+	t.Helper()
+	path, err := userPresetPath(modelID)
+	if err != nil {
+		t.Fatalf("userPresetPath(%q): %v", modelID, err)
+	}
+	file, err := readPresetFile(path)
+	if err != nil {
+		t.Fatalf("readPresetFile(%q): %v", path, err)
+	}
+	return file
+}
+
+func saveUserPresetForTest(t *testing.T, modelID, dir, label string) {
+	t.Helper()
+	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
+	current := map[string]any{"core": map[string]any{"thickness": 4.0}}
+	if _, err := Save(modelID, dir, SaveOptions{
+		Label:         label,
+		Scope:         "user",
+		CurrentParams: current,
+		Defaults:      defaults,
+	}); err != nil {
+		t.Fatalf("Save(%q): %v", modelID, err)
+	}
+}
+
+func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "clip")
+
+	// A library ships a recommended default in its project preset file.
+	projPath := ProjectPresetPath("lib/clip", dir)
+	if err := os.WriteFile(projPath, []byte(`{"preferred":"shipped","presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "shipped" {
+		t.Fatalf("project pin: PreferredKey = %q, want %q", got, "shipped")
+	}
+
+	// A user pin overrides it, and is kept even though the user file holds no presets of its own.
+	if err := SetUserPreferred("lib/clip", "shipped"); err != nil {
+		t.Fatal(err)
+	}
+	userFile := readUserFileForTest(t, "lib/clip")
+	if userFile.Preferred != "shipped" || len(userFile.Presets) != 0 {
+		t.Fatalf("expected pin-only user file, got %#v", userFile)
+	}
+	if userFile.Model != "lib/clip" {
+		t.Fatalf("expected provenance 'lib/clip', got %q", userFile.Model)
+	}
+
+	// Pinning the canonical default is the same as no pin, and leaves no file behind.
+	if err := SetUserPreferred("lib/clip", "default"); err != nil {
+		t.Fatal(err)
+	}
+	path, err := userPresetPath("lib/clip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, serr := os.Stat(path); !os.IsNotExist(serr) {
+		t.Fatalf("expected empty user preset file to be removed, stat err = %v", serr)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "shipped" {
+		t.Fatalf("after clearing user pin: PreferredKey = %q, want project pin", got)
+	}
+}
+
+func TestDeleteClearsPinAndRenameCarriesItAcrossScopes(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "clip")
+	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
+
+	saveUserPresetForTest(t, "lib/clip", dir, "Thin Clip")
+	if err := SetUserPreferred("lib/clip", "thin_clip"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Renaming in user scope keeps the pin pointed at the same preset.
+	newKey, err := Rename("lib/clip", dir, "thin_clip", "user", "Slim Clip", "")
+	if err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if newKey != "slim_clip" {
+		t.Fatalf("Rename key = %q, want slim_clip", newKey)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "slim_clip" {
+		t.Fatalf("after rename: PreferredKey = %q, want slim_clip", got)
+	}
+
+	// Promote to project scope: Save drops the shadowed user copy, so the pin now lives in the
+	// user file while naming a project preset. A rename there must still carry it.
+	if _, err := Save("lib/clip", dir, SaveOptions{
+		Label:         "Slim Clip",
+		Scope:         "project",
+		FullSnapshot:  true,
+		CurrentParams: map[string]any{"core": map[string]any{"thickness": 4.0}},
+		Defaults:      defaults,
+	}); err != nil {
+		t.Fatalf("Save project: %v", err)
+	}
+	if _, err := Rename("lib/clip", dir, "slim_clip", "project", "Trim Clip", ""); err != nil {
+		t.Fatalf("Rename project: %v", err)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "trim_clip" {
+		t.Fatalf("cross-scope rename: PreferredKey = %q, want trim_clip", got)
+	}
+
+	// Deleting the pinned preset leaves no dangling pin behind.
+	if err := Delete("lib/clip", dir, "trim_clip", "project"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "" {
+		t.Fatalf("after delete: PreferredKey = %q, want empty", got)
+	}
+}
+
+func TestReconcileUserPresetsAdoptsMovedModel(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "can_lid")
+
+	saveUserPresetForTest(t, "lib/models/can_lid", dir, "Tall Lid")
+	if err := SetUserPreferred("lib/models/can_lid", "tall_lid"); err != nil {
+		t.Fatal(err)
+	}
+	oldPath, err := userPresetPath("lib/models/can_lid")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The model moved to the library root, so discovery now reports a different ID.
+	res, err := ReconcileUserPresets([]string{"lib/can_lid", "lib/other"})
+	if err != nil {
+		t.Fatalf("ReconcileUserPresets: %v", err)
+	}
+	if res.Adopted["lib/can_lid"] != "lib/models/can_lid" {
+		t.Fatalf("expected adoption of lib/models/can_lid, got %#v", res.Adopted)
+	}
+	if _, serr := os.Stat(oldPath); !os.IsNotExist(serr) {
+		t.Fatalf("expected orphan file to be moved, stat err = %v", serr)
+	}
+
+	adopted := readUserFileForTest(t, "lib/can_lid")
+	if adopted.Model != "lib/can_lid" {
+		t.Fatalf("expected rewritten provenance, got %q", adopted.Model)
+	}
+	if adopted.Preferred != "tall_lid" {
+		t.Fatalf("expected pin to survive adoption, got %q", adopted.Preferred)
+	}
+	if _, ok := adopted.Presets["tall_lid"]; !ok {
+		t.Fatalf("expected preset to survive adoption, got %#v", adopted.Presets)
+	}
+
+	// A second pass has nothing left to do.
+	again, err := ReconcileUserPresets([]string{"lib/can_lid", "lib/other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Adopted) != 0 {
+		t.Fatalf("expected idempotent pass, got %#v", again.Adopted)
+	}
+}
+
+func TestReconcileUserPresetsLeavesRiskyMatchesAlone(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "clip")
+
+	// Two discovered models share the orphan's stem, so adoption would be a guess.
+	saveUserPresetForTest(t, "lib/models/clip", dir, "Thin Clip")
+	res, err := ReconcileUserPresets([]string{"lib/gridfinity/clip", "lib/rack/clip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Adopted) != 0 {
+		t.Fatalf("expected no adoption for an ambiguous stem, got %#v", res.Adopted)
+	}
+	if len(res.Ambiguous) != 1 || res.Ambiguous[0] != "lib/models/clip" {
+		t.Fatalf("expected lib/models/clip reported ambiguous, got %#v", res.Ambiguous)
+	}
+	if _, err := os.Stat(mustUserPath(t, "lib/models/clip")); err != nil {
+		t.Fatalf("ambiguous orphan must stay in place: %v", err)
+	}
+
+	// A match in another library is not a match: libraries are independent namespaces.
+	res, err = ReconcileUserPresets([]string{"other-lib/clip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Adopted) != 0 {
+		t.Fatalf("expected no cross-library adoption, got %#v", res.Adopted)
+	}
+
+	// A model that still exists is never treated as an orphan.
+	res, err = ReconcileUserPresets([]string{"lib/models/clip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Adopted) != 0 || len(res.Ambiguous) != 0 {
+		t.Fatalf("expected a known model to be left alone, got %#v / %#v", res.Adopted, res.Ambiguous)
+	}
+}
+
+func mustUserPath(t *testing.T, modelID string) string {
+	t.Helper()
+	path, err := userPresetPath(modelID)
+	if err != nil {
+		t.Fatalf("userPresetPath(%q): %v", modelID, err)
+	}
+	return path
+}
+
+func TestReconcileSkipsFilesWithoutProvenance(t *testing.T) {
+	setTestPresetEnv(t)
+
+	// A file written before provenance was recorded has nothing to match on, so it stays put.
+	path := mustUserPath(t, "lib/models/legacy")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"presets":{"old":{"label":"Old"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := ReconcileUserPresets([]string{"lib/legacy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Adopted) != 0 {
+		t.Fatalf("expected no adoption without provenance, got %#v", res.Adopted)
+	}
+	if _, serr := os.Stat(path); serr != nil {
+		t.Fatalf("expected provenanceless file preserved: %v", serr)
+	}
+}
+
+func TestMigrateLegacyDefaultPresetsMovesPinsIntoPresetFiles(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "clip")
+
+	saveUserPresetForTest(t, "lib/clip", dir, "Thin Clip")
+	saveUserPresetForTest(t, "lib/box", dir, "Wide Box")
+	if err := SetUserPreferred("lib/box", "wide_box"); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgDir, err := config.ConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"libraries":[],"default_presets":{"lib/clip":"thin_clip","lib/box":"stale_pin"}}`
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := MigrateLegacyDefaultPresets(); err != nil {
+		t.Fatalf("MigrateLegacyDefaultPresets: %v", err)
+	}
+	if got := readUserFileForTest(t, "lib/clip").Preferred; got != "thin_clip" {
+		t.Fatalf("expected migrated pin 'thin_clip', got %q", got)
+	}
+	// A model that already carries a pin keeps it: the file is the source of truth now.
+	if got := readUserFileForTest(t, "lib/box").Preferred; got != "wide_box" {
+		t.Fatalf("expected existing pin preserved, got %q", got)
+	}
+
+	// Running again changes nothing.
+	if err := MigrateLegacyDefaultPresets(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readUserFileForTest(t, "lib/clip").Preferred; got != "thin_clip" {
+		t.Fatalf("expected idempotent migration, got %q", got)
 	}
 }

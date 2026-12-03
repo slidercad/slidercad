@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -1649,6 +1652,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	if libErrors == nil {
 		libErrors = map[string]string{}
 	}
+	s.reconcileUserPresets(models)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"libraries":      cfg.Libraries,
@@ -1709,11 +1713,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	}
 	componentBundles := s.loadComponentBundles(r.Context(), modelID, fields)
 
-	cfg := s.cfgStore.Get()
-	defaultPresetKey := ""
-	if cfg.DefaultPresets != nil {
-		defaultPresetKey = cfg.DefaultPresets[modelID]
-	}
+	defaultPresetKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
@@ -1959,11 +1959,7 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	componentBundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
-	cfg := s.cfgStore.Get()
-	defaultPresetKey := ""
-	if cfg.DefaultPresets != nil {
-		defaultPresetKey = cfg.DefaultPresets[modelID]
-	}
+	defaultPresetKey := presets.PreferredKey(modelID, schema.Model.Dir)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"presets":            presetList,
@@ -2169,15 +2165,7 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defaultPresetKey := ""
-	cfg, _ := s.cfgStore.Update(func(c *config.Config) {
-		if c.DefaultPresets != nil && c.DefaultPresets[modelID] == oldKey {
-			c.DefaultPresets[modelID] = newKey
-		}
-	})
-	if cfg.DefaultPresets != nil {
-		defaultPresetKey = cfg.DefaultPresets[modelID]
-	}
+	defaultPresetKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
 	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaDefaultPresetMeta(schema))
 	if err != nil {
@@ -2223,28 +2211,10 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
 	}
-	stillExists := false
-	for _, p := range presetList {
-		if p.Key == key {
-			stillExists = true
-			break
-		}
-	}
-
-	defaultPresetKey := ""
-	cfg, _ := s.cfgStore.Update(func(c *config.Config) {
-		if c.DefaultPresets != nil && c.DefaultPresets[modelID] == key && !stillExists {
-			delete(c.DefaultPresets, modelID)
-		}
-	})
-	if cfg.DefaultPresets != nil {
-		defaultPresetKey = cfg.DefaultPresets[modelID]
-	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"presets":            presetList,
-		"default_preset_key": defaultPresetKey,
+		"default_preset_key": presets.PreferredKey(modelID, schema.Model.Dir),
 	})
 }
 
@@ -2264,28 +2234,24 @@ func (s *Server) handleSetDefaultPreset(w http.ResponseWriter, r *http.Request) 
 		key = ""
 	}
 
-	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		if c.DefaultPresets == nil {
-			c.DefaultPresets = map[string]string{}
-		}
-		if key == "" {
-			delete(c.DefaultPresets, modelID)
-		} else {
-			c.DefaultPresets[modelID] = key
-		}
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if err := s.ensureWorkerRunning(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+		return
+	}
+	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	if err != nil || !schema.OK {
+		writeWorkerSchemaError(w, schema, err)
 		return
 	}
 
-	defaultPresetKey := ""
-	if cfg.DefaultPresets != nil {
-		defaultPresetKey = cfg.DefaultPresets[modelID]
+	if err := presets.SetUserPreferred(modelID, key); err != nil {
+		writeError(w, http.StatusInternalServerError, "preset_pin_error", err.Error())
+		return
 	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
-		"default_preset_key": defaultPresetKey,
+		"default_preset_key": presets.PreferredKey(modelID, schema.Model.Dir),
 	})
 }
 
@@ -2396,4 +2362,38 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 		_ = presets.MoveUserPresets(modelID, resp.ModelID)
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// reconcileUserPresets re-attaches user-scope preset files whose model moved on disk. The
+// discovered ID set is fingerprinted so a refresh that discovered the same models does no
+// filesystem work, which keeps this off the hot path of every model list.
+func (s *Server) reconcileUserPresets(models []worker.ModelInfo) {
+	ids := make([]string, 0, len(models))
+	for _, m := range models {
+		if id := strings.TrimSpace(m.ID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	sum := sha256.Sum256([]byte(strings.Join(ids, "\n")))
+	fingerprint := hex.EncodeToString(sum[:])
+
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	if s.reconciledSet == fingerprint {
+		return
+	}
+	s.reconciledSet = fingerprint
+
+	res, err := presets.ReconcileUserPresets(ids)
+	if err != nil {
+		log.Printf("preset reconciliation: %v", err)
+		return
+	}
+	for newID, oldID := range res.Adopted {
+		log.Printf("preset reconciliation: adopted user presets from %q as %q", oldID, newID)
+	}
+	for _, oldID := range res.Ambiguous {
+		log.Printf("preset reconciliation: %q matches more than one model; left in place", oldID)
+	}
 }

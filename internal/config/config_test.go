@@ -219,6 +219,7 @@ func TestStudioVenvDirOSPaths(t *testing.T) {
 
 func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 	setTestConfigEnv(t)
+	libPath := t.TempDir()
 
 	store, err := NewStore()
 	if err != nil {
@@ -244,7 +245,7 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 		c.EditorCommand = "code"
 		c.SlicerCommand = "orca-slicer"
 		c.ExportQuality = "fine"
-		c.DefaultPresets = map[string]string{"code-cad/lid": "pyrex_round_4_cup"}
+		c.Libraries = []Library{{ID: "code-cad", Name: "Code CAD", Path: libPath}}
 	})
 	if err != nil {
 		t.Fatalf("Update failed: %v", err)
@@ -256,15 +257,15 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 		t.Fatalf("unexpected updated config: %+v", updated)
 	}
 
-	// Mutating returned DefaultPresets must not affect Store internal state
-	updated.DefaultPresets["code-cad/lid"] = "mutated"
+	// Mutating the returned Libraries slice must not affect Store internal state
+	updated.Libraries[0].Name = "mutated"
 	reloaded, err := NewStore()
 	if err != nil {
 		t.Fatalf("reload NewStore failed: %v", err)
 	}
 	got := reloaded.Get()
-	if got.DefaultPresets["code-cad/lid"] != "pyrex_round_4_cup" {
-		t.Fatalf("expected persisted DefaultPresets intact, got %+v", got.DefaultPresets)
+	if len(got.Libraries) != 1 || got.Libraries[0].Name != "Code CAD" {
+		t.Fatalf("expected persisted Libraries intact, got %+v", got.Libraries)
 	}
 	if !got.OnboardingSkipped || got.EditorCommand != "code" || got.SlicerCommand != "orca-slicer" || got.ExportQuality != "fine" {
 		t.Fatalf("unexpected reloaded v1 fields: %+v", got)
@@ -361,6 +362,15 @@ func TestStoreConcurrentUpdateAndGetNoDataRace(t *testing.T) {
 
 	const workers = 8
 	const iters = 25
+
+	seed := make([]Library, workers)
+	for w := 0; w < workers; w++ {
+		seed[w] = Library{ID: fmt.Sprintf("lib_%d", w), Name: fmt.Sprintf("library_%d", w), Path: t.TempDir()}
+	}
+	if _, err := store.Update(func(c *Config) { c.Libraries = seed }); err != nil {
+		t.Fatalf("seeding libraries failed: %v", err)
+	}
+
 	var wg sync.WaitGroup
 	errCh := make(chan error, workers*iters)
 
@@ -369,23 +379,19 @@ func TestStoreConcurrentUpdateAndGetNoDataRace(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for i := 0; i < iters; i++ {
-				modelKey := fmt.Sprintf("lib/model_%d", id)
-				presetVal := fmt.Sprintf("preset_%d_%d", id, i)
+				name := fmt.Sprintf("library_%d_%d", id, i)
 				out, err := store.Update(func(c *Config) {
-					if c.DefaultPresets == nil {
-						c.DefaultPresets = map[string]string{}
-					}
-					c.DefaultPresets[modelKey] = presetVal
+					c.Libraries[id].Name = name
 				})
 				if err != nil {
 					errCh <- err
 					return
 				}
-				// Mutate returned map immediately to expose any shared-map race
-				out.DefaultPresets["caller_mutation"] = "bad"
+				// Mutate the returned slice immediately to expose any shared-backing-array race
+				out.Libraries[id].Name = "caller_mutation"
 				snap := store.Get()
-				if _, leaked := snap.DefaultPresets["caller_mutation"]; leaked {
-					errCh <- errors.New("returned DefaultPresets aliased internal Store map")
+				if snap.Libraries[id].Name == "caller_mutation" {
+					errCh <- errors.New("returned Libraries aliased internal Store slice")
 					return
 				}
 			}
@@ -399,10 +405,9 @@ func TestStoreConcurrentUpdateAndGetNoDataRace(t *testing.T) {
 
 	final := store.Get()
 	for w := 0; w < workers; w++ {
-		key := fmt.Sprintf("lib/model_%d", w)
-		want := fmt.Sprintf("preset_%d_%d", w, iters-1)
-		if final.DefaultPresets[key] != want {
-			t.Fatalf("DefaultPresets[%q] = %q, want %q", key, final.DefaultPresets[key], want)
+		want := fmt.Sprintf("library_%d_%d", w, iters-1)
+		if final.Libraries[w].Name != want {
+			t.Fatalf("Libraries[%d].Name = %q, want %q", w, final.Libraries[w].Name, want)
 		}
 	}
 }
