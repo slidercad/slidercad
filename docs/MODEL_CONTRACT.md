@@ -123,7 +123,7 @@ SliderCAD embeds the canonical zero-dependency `params.py` (`worker/params.py`),
 - Constrained choices (dropdowns): `typing.Literal[...]` and `enum.Enum` subclasses
 - Nullable / auto-computed parameters: `Optional[T]` or PEP 604 `T | None` (empty string `""` for numeric/boolean/list fields coerces to `None` when nullable, else falls back to the field default)
 - Collections: `list[T]`, `list[SubDataclass]`, bare `list`, and `tuple` / `tuple[T, ...]`
-- Nested groups: `@dataclass` fields (nested class docstrings provide section descriptions; nullable groups `SubParams | None` or groups with an `enabled: bool` field render a toggle switch in the collapsible section header). When a nested group's `@dataclass` is defined in another discovered parametric component or model in the same library, SliderCAD automatically links it (`component_id`, `component_name`, `group_defaults`) and renders an inline component preset picker.
+- Nested groups: `@dataclass` fields (nested class docstrings provide section descriptions; nullable groups `SubParams | None` or groups with an `enabled: bool` field render a toggle switch in the collapsible section header). When a nested group's `@dataclass` is defined in another discovered parametric component or model in any configured library, SliderCAD automatically links it (`component_id`, `component_name`, `group_defaults`) and renders an inline component preset picker.
 
 ---
 

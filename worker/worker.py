@@ -3143,34 +3143,34 @@ class WorkerState:
             self._install_import_roots(lib["import_roots"])
             return
 
-        # 1. Snapshot and pop outgoing library-local modules
-        if self._active_library_id is not None:
-            out_lib = self.libraries_by_id.get(self._active_library_id)
-            if out_lib is not None:
-                out_roots = out_lib["import_roots"]
-                snapshot = self._library_local_modules.setdefault(self._active_library_id, {})
-                for mod_name, mod in list(sys.modules.items()):
-                    if mod_name.startswith("code_cad_model_"):
-                        continue
-                    if _module_belongs_to_roots(mod, out_roots):
-                        snapshot[mod_name] = mod
-                        sys.modules.pop(mod_name, None)
-                self._remove_roots_from_sys_path(out_roots)
+        all_roots = self._all_import_roots()
 
-        # 2. Clear any stray local modules belonging to other libraries
-        other_roots: list[Path] = []
-        for other_id, other_lib in self.libraries_by_id.items():
-            if other_id != library_id:
-                other_roots.extend(other_lib["import_roots"])
-        if other_roots:
+        # 1. Snapshot and pop outgoing library-scoped modules (including any
+        #    cross-library modules imported while the outgoing library was active)
+        if self._active_library_id is not None:
+            snapshot = self._library_local_modules.setdefault(self._active_library_id, {})
             for mod_name, mod in list(sys.modules.items()):
                 if mod_name.startswith("code_cad_model_"):
                     continue
-                if _module_belongs_to_roots(mod, other_roots):
+                if _module_belongs_to_roots(mod, all_roots):
+                    snapshot[mod_name] = mod
                     sys.modules.pop(mod_name, None)
-            self._remove_roots_from_sys_path(other_roots)
+            self._remove_roots_from_sys_path(all_roots)
+        else:
+            # Clear any stray local modules belonging to other libraries before first activation
+            other_roots: list[Path] = []
+            for other_id, other_lib in self.libraries_by_id.items():
+                if other_id != library_id:
+                    other_roots.extend(other_lib["import_roots"])
+            if other_roots:
+                for mod_name, mod in list(sys.modules.items()):
+                    if mod_name.startswith("code_cad_model_"):
+                        continue
+                    if _module_belongs_to_roots(mod, other_roots):
+                        sys.modules.pop(mod_name, None)
+                self._remove_roots_from_sys_path(other_roots)
 
-        # 3. Install incoming library roots on sys.path & restore its local modules
+        # 2. Install incoming library roots on sys.path & restore its module snapshot
         self._install_import_roots(lib["import_roots"])
 
         cached_local = self._library_local_modules.get(library_id)
@@ -3516,17 +3516,24 @@ class WorkerState:
         return params_cls, func
 
     def _build_component_path_index(self, library_id: str) -> dict[Path, dict[str, Any]]:
-        """Map resolved .py file paths in `library_id` to discovered parametric model/component metadata."""
+        """Map resolved .py file paths across configured libraries to discovered parametric metadata.
+
+        Prefers entries from `library_id` if two libraries expose the same resolved file.
+        """
         index: dict[Path, dict[str, Any]] = {}
         for meta in self.models.values():
-            if meta.get("library_id") != library_id:
-                continue
             if meta.get("parametric") is not True:
                 continue
             try:
-                index[Path(meta["path"]).resolve()] = meta
+                resolved = Path(meta["path"]).resolve()
             except OSError:
                 continue
+            existing = index.get(resolved)
+            if existing is None or (
+                meta.get("library_id") == library_id
+                and existing.get("library_id") != library_id
+            ):
+                index[resolved] = meta
         return index
 
     def get_schema(self, model_id: str) -> dict[str, Any]:
