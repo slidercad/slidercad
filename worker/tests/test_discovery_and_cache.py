@@ -775,3 +775,71 @@ def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path, capsys:
         assert "unknown __role__" not in capsys.readouterr().err
     finally:
         state._evict_project_modules()
+
+
+def test_missing_module_hint_points_at_where_the_module_went(tmp_path: Path) -> None:
+    """A broken library import should name its own fix, not just its failure."""
+    lib_dir = tmp_path / "lib"
+    _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
+    _write(lib_dir / "utils" / "params.py", "def param(x):\n    return x\n")
+    _write(lib_dir / "bin.py", PARAMETRIC_SRC)
+    roots = [lib_dir]
+
+    # What still resolves is left alone, including the discovery-skipped utils package.
+    assert worker._module_resolves_under_roots("gridfinity.clip", roots)
+    assert worker._module_resolves_under_roots("utils.params", roots)
+    assert worker._missing_module_hint("gridfinity.clip", roots) == ""
+    assert worker._missing_module_hint("utils.params", roots) == ""
+
+    # The component moved out of components/, so the old import names the new location.
+    hint = worker._missing_module_hint("components.clip", roots)
+    assert "'gridfinity.clip'" in hint, hint
+    assert "update the import" in hint
+
+    # An external package is not the library's problem and gets no hint.
+    assert worker._missing_module_hint("numpy.linalg", roots) == ""
+
+    # Two candidates are reported rather than guessed between.
+    _write(lib_dir / "rack" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
+    ambiguous = worker._missing_module_hint("components.clip", roots)
+    assert "'gridfinity.clip'" in ambiguous and "'rack.clip'" in ambiguous, ambiguous
+    assert "right one" in ambiguous
+
+
+def test_missing_module_hint_skips_unimportable_folder_names(tmp_path: Path) -> None:
+    """A folder no import statement could name is never suggested as a fix."""
+    lib_dir = tmp_path / "lib"
+    _write(lib_dir / "my parts" / "clip.py", PARAMETRIC_SRC)
+    _write(lib_dir / "spare-parts" / "clip.py", PARAMETRIC_SRC)
+
+    assert worker._find_module_candidates("components.clip", [lib_dir]) == []
+    assert worker._missing_module_hint("components.clip", [lib_dir]) == ""
+
+
+def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
+    # The model still imports the component from its old home, before anything else.
+    _write(
+        lib_dir / "bin.py",
+        "from components.clip import ClipParams\n"
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    units: int = 2\n"
+        "def create_bin(params: BinParams):\n"
+        "    return None\n",
+    )
+
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        state.discover_models()
+        with pytest.raises(ModuleNotFoundError) as excinfo:
+            state._load_model_module("lib/bin")
+        message = str(excinfo.value)
+        assert "components.clip" in message
+        assert "'gridfinity.clip'" in message, message
+        # The original failure is preserved as the cause, so the traceback still points at the file.
+        assert isinstance(excinfo.value.__cause__, ModuleNotFoundError)
+    finally:
+        state._evict_project_modules()
