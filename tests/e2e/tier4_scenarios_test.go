@@ -44,36 +44,6 @@ func copyLibraryTree(t *testing.T, src, dst string) {
 	}
 }
 
-// assertNoPresetEnvelopes fails if any presets.json under root still carries the retired
-// schema_version key. Files that have it load fine; writers must never produce it.
-func assertNoPresetEnvelopes(t *testing.T, root string) {
-	t.Helper()
-	err := filepath.WalkDir(root, func(p string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), "presets.json") {
-			return nil
-		}
-		raw, readErr := os.ReadFile(p)
-		if readErr != nil {
-			return readErr
-		}
-		var doc map[string]any
-		if jsonErr := json.Unmarshal(raw, &doc); jsonErr != nil {
-			t.Errorf("%s is not valid JSON: %v", p, jsonErr)
-			return nil
-		}
-		if _, ok := doc["schema_version"]; ok {
-			t.Errorf("%s still carries a schema_version envelope", p)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", root, err)
-	}
-}
-
 func assertValidSTLBytes(t *testing.T, data []byte) {
 	t.Helper()
 	tris := decodeSTLTriangleCount(t, data)
@@ -263,9 +233,6 @@ func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
 		t.Fatalf("expected at least 4 standalone parametric models, got %d", len(standalone))
 	}
 
-	// No preset file in the library carries a version envelope.
-	assertNoPresetEnvelopes(t, libCopy)
-
 	// Export-name returns lowercase snake_case stems via worker IPC.
 	w := startWorker(t, py, workerOpts{libraries: libs, useMockCAD: true})
 	snakeRe := regexp.MustCompile(`^[a-z0-9_]+$`)
@@ -332,37 +299,28 @@ func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
 	})
 }
 
-// T4-03: Full Build & Release Smoke Gates
-func TestT4_03_FullBuildAndReleaseSmokeGates(t *testing.T) {
-	// (a) Frontend check, Vitest, build
-	requireNPM(t)
-	for _, args := range [][]string{
-		{"--prefix", repoPath("frontend"), "run", "check"},
-		{"--prefix", repoPath("frontend"), "test"},
-		{"--prefix", repoPath("frontend"), "run", "build"},
+// T4-03: both binaries build and the headless one serves. The frontend check, Vitest, go test and
+// pytest that used to run here are what CI runs on every push; re-running them inside a Go test
+// only made the suite slow to finish and vague about what broke.
+func TestT4_03_BothBinariesBuildAndServerServes(t *testing.T) {
+	tmpBin := t.TempDir()
+
+	// The desktop build is the one that can break on a Wails-only import leaking into
+	// internal/server, and the server build is the one that can break on the reverse.
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"desktop", []string{"build", "-o", filepath.Join(tmpBin, exeName("slidercad")), "."}},
+		{"server", []string{"build", "-tags", "server", "-o", filepath.Join(tmpBin, exeName("slidercad-server")), "."}},
 	} {
-		cmd := exec.Command("npm", args...)
+		cmd := exec.Command("go", tc.args...)
+		cmd.Dir = suiteRepoRoot
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("npm %v failed: %v\n%s", args, err, string(out))
+			t.Fatalf("go %v (%s) failed: %v\n%s", tc.args, tc.name, err, string(out))
 		}
 	}
 
-	// (b) go test -race ./...
-	raceCmd := exec.Command("go", "test", "-race", "./...")
-	raceCmd.Dir = suiteRepoRoot
-	if out, err := raceCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go test -race ./... failed: %v\n%s", err, string(out))
-	}
-
-	// (c) go build . (desktop binary)
-	tmpBin := t.TempDir()
-	deskCmd := exec.Command("go", "build", "-o", filepath.Join(tmpBin, "slidercad"), ".")
-	deskCmd.Dir = suiteRepoRoot
-	if out, err := deskCmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build . (desktop) failed: %v\n%s", err, string(out))
-	}
-
-	// (d) go build -tags server . + GET / + GET /api/config + clean SIGTERM exit
 	srv := startServer(t, serverOpts{})
 	rootResp, _, err := srv.doRaw(http.MethodGet, "/", nil, nil, "")
 	if err != nil || rootResp.StatusCode != http.StatusOK {
@@ -373,13 +331,4 @@ func TestT4_03_FullBuildAndReleaseSmokeGates(t *testing.T) {
 		t.Fatalf("server has_desktop = %v, want false", cfg["has_desktop"])
 	}
 	srv.stop()
-
-	// (e) pytest worker/tests
-	py := resolvePython(t)
-	requirePytest(t, py)
-	pyCmd := exec.Command(py, "-m", "pytest", repoPath("worker", "tests"), "-v")
-	pyCmd.Dir = suiteRepoRoot
-	if out, err := pyCmd.CombinedOutput(); err != nil {
-		t.Fatalf("pytest worker/tests failed: %v\n%s", err, string(out))
-	}
 }

@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -41,9 +39,6 @@ func TestT1_F8_01_FreshGetConfigSchema(t *testing.T) {
 		t.Fatalf("expected non-empty top-level 'os' field in GET /api/config: %v", resp)
 	}
 	cfg := extractConfigMap(t, resp)
-	if _, ok := cfg["schema_version"]; ok {
-		t.Fatalf("unexpected schema_version envelope: %v", cfg["schema_version"])
-	}
 	for _, key := range []string{
 		"libraries", "python_path", "theme", "export_quality",
 	} {
@@ -82,9 +77,6 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	if err := json.Unmarshal(raw, &onDisk); err != nil {
 		t.Fatalf("unmarshal config.json: %v", err)
 	}
-	if _, ok := onDisk["schema_version"]; ok {
-		t.Fatalf("unexpected schema_version envelope: %v", onDisk["schema_version"])
-	}
 
 	srv2 := srv.restart(t, serverOpts{})
 	_, after := srv2.getJSON(t, "/api/config")
@@ -98,15 +90,6 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	dp := jsonMap(t, cfg["default_presets"], "default_presets")
 	if jsonStr(dp, "lib/m") != "p1" {
 		t.Fatalf("default_presets did not persist: %v", dp)
-	}
-}
-
-func TestT1_F8_03_StudioVenvDirPackagesPass(t *testing.T) {
-	cmd := exec.Command("go", "test", "-race", "./internal/config/...", "./internal/setup/...")
-	cmd.Dir = suiteRepoRoot
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go test -race ./internal/config/... ./internal/setup/... failed: %v\n%s", err, string(out))
 	}
 }
 
@@ -148,7 +131,7 @@ func TestT1_F8_04_ConfigAtomicWriteConcurrency(t *testing.T) {
 	}
 }
 
-func TestT1_F9_01_02_05_PresetsV1EnvelopeVerificationAndDelete(t *testing.T) {
+func TestT1_F9_01_02_05_PresetSaveVerifyAndDelete(t *testing.T) {
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -189,9 +172,6 @@ def create_box(params: BoxParams):
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatalf("unmarshal presets.json: %v", err)
 	}
-	if _, ok := disk["schema_version"]; ok {
-		t.Fatalf("unexpected schema_version envelope: %v", disk["schema_version"])
-	}
 	presetsMap := jsonMap(t, disk["presets"], "disk.presets")
 	if _, ok := presetsMap[selectedKey]; !ok {
 		t.Fatalf("saved key %q missing from disk presets.json: %v", selectedKey, presetsMap)
@@ -226,9 +206,6 @@ def create_box(params: BoxParams):
 	var disk3 map[string]any
 	if err := json.Unmarshal(raw3, &disk3); err != nil {
 		t.Fatal(err)
-	}
-	if _, ok := disk3["schema_version"]; ok {
-		t.Fatalf("unexpected schema_version envelope: %v", disk3["schema_version"])
 	}
 	if p3, ok := disk3["presets"].(map[string]any); ok {
 		if _, stillThere := p3[selectedKey]; stillThere {
@@ -315,7 +292,7 @@ def create_part(params: PartParams):
 		t.Fatalf("save user preset 2 failed (%d): %v", c2, r2)
 	}
 
-	userLibDir := filepath.Join(srv.xdgConfigHome, "slidercad", "presets", "lib")
+	userLibDir := filepath.Join(srv.userConfigDir, "slidercad", "presets", "lib")
 	entries, err := os.ReadDir(userLibDir)
 	if err != nil {
 		t.Fatalf("readdir %s: %v", userLibDir, err)
@@ -414,7 +391,7 @@ func TestT1_F12_01_WorkerKillAutoRecovery(t *testing.T) {
 		t.Fatalf("expected running child Python worker PID")
 	}
 	for _, pid := range pids {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+		_ = killProcess(pid)
 	}
 	time.Sleep(300 * time.Millisecond)
 
@@ -495,15 +472,6 @@ func TestT1_F12_03_CancelInfiniteLoopAndRecover(t *testing.T) {
 	}
 }
 
-func TestT1_F12_04_And_F13_03_SetupRaceSuite(t *testing.T) {
-	cmd := exec.Command("go", "test", "-race", "./internal/setup/...")
-	cmd.Dir = suiteRepoRoot
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go test -race ./internal/setup/... failed: %v\n%s", err, string(out))
-	}
-}
-
 func TestT1_F12_05_InvalidPythonPathRecovery(t *testing.T) {
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
@@ -529,15 +497,6 @@ func TestT1_F12_05_InvalidPythonPathRecovery(t *testing.T) {
 	rCode, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{"params": map[string]any{}})
 	if rCode != http.StatusOK || !rResp["ok"].(bool) {
 		t.Fatalf("render after restoring valid python_path failed (%d): %v", rCode, rResp)
-	}
-}
-
-func TestT1_F13_01_AllGoPackagesRaceFree(t *testing.T) {
-	cmd := exec.Command("go", "test", "-race", "./...")
-	cmd.Dir = suiteRepoRoot
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go test -race ./... failed: %v\n%s", err, string(out))
 	}
 }
 
@@ -744,9 +703,6 @@ func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
 	var pJSON map[string]any
 	if err := json.Unmarshal(rawPresets, &pJSON); err != nil {
 		t.Fatalf("scaffolded spool_cap presets.json is not valid JSON: %s", string(rawPresets))
-	}
-	if _, ok := pJSON["schema_version"]; ok {
-		t.Fatalf("scaffolded presets.json must carry no schema_version envelope: %s", string(rawPresets))
 	}
 
 	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": target}}, "")

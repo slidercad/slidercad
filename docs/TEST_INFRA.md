@@ -10,9 +10,11 @@ Routine work does not run it, but it is still **everyone's job to keep it curren
 alters behaviour the suite asserts updates the affected tests in the same commit. The failure mode
 this avoids is a release gate that nobody can tell apart from accumulated drift.
 
-> **Known limitation:** the suite does not compile on Windows — `tests/e2e/harness_test.go` uses the
-> POSIX-only `syscall.SysProcAttr.Setpgid` for process-group teardown. Gate releases from Linux or
-> macOS until that is fixed. CI does not run the suite on any platform today.
+> **Platform note:** the suite compiles and runs on Windows, Linux and macOS. Process-group
+> teardown lives behind `tests/e2e/procgroup_unix_test.go` and `procgroup_windows_test.go`; the
+> handful of assertions that walk the process table (worker reaping, SIGKILL recovery) skip on
+> Windows, where the server scopes children with a Job Object instead. CI does not run the suite on
+> any platform today.
 
 ## 1. Purpose & Design Principles
 
@@ -23,9 +25,9 @@ The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating ver
   1. Compiled binaries (`go build -tags server` and `go build .`)
   2. HTTP + SSE requests against the running server process
   3. Direct subprocess execution of `worker/worker.py` (`SLIDERCAD_WORKER_TOKEN` + `READY <port>\n` + HTTP IPC)
-  4. CLI runs of `npm`, `pytest`, `go`, and filesystem inspections on isolated temporary workspaces
+  4. CLI runs of `npm` and `go`, and filesystem inspections on isolated temporary workspaces. The suite does **not** re-run `npm run check`, `npm test` or `pytest`: those are CI's frontend and worker jobs, and running them here only made the gate slow and vague about what broke.
 - **Host Isolation**: `startServer` creates a per-test `t.TempDir()` containing isolated `home/`, `xdg_config/`, `xdg_data/`, `xdg_cache/`, `appdata/`, `localappdata/`, `exports/`, and `workspace/`, overriding `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `APPDATA`, and `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) is never mutated, and no test writes into a real model library checkout — the reference-library tests copy it into a `t.TempDir()` first.
-- **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child processes with `Setpgid: true` and register `t.Cleanup` handlers that send `SIGTERM`, wait for exit, escalate to `SIGKILL` on `-pgid`, and ensure zero orphaned Python worker processes remain.
+- **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child processes through `setProcessGroup` and register `t.Cleanup` handlers that terminate, wait for exit, escalate to a kill of the whole tree, and ensure zero orphaned Python worker processes remain. The POSIX implementation uses `Setpgid` plus signals to `-pgid`; the Windows one uses `CREATE_NEW_PROCESS_GROUP` plus `taskkill /T /F`.
 - **Honest CAD Capability Gating (`E2E_REQUIRE_CAD=1`)**:
   - `hasRealCAD(pythonPath)` executes `python -c "import build123d, ocp_tessellate"` with a clean `PYTHONPATH` (no mocks).
   - **Control-plane tests** (IPC auth, AST discovery, PEP 604 typing, UTF-8 BOM, config/presets v1, watcher/SSE, cancel/respawn, security middleware) use `tests/e2e/fixtures/mock_cad/` on `PYTHONPATH` **only** when real `build123d` is unavailable.
@@ -43,7 +45,7 @@ tests/e2e/
 ├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library & demo presets, frontend check/vitest/build/CSS/chunks, viewport/HDRI/UX, packaging/Apache-2.0/CI)
 ├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, zip-bomb/symlink, Host/Origin/415/413, proto guards)
 ├── tier3_interactions_test.go # T3-01 .. T3-06 (pairwise cross-feature workflows)
-├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_project, reference-library workflow, full build & smoke gates)
+├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_project, reference-library workflow, both binaries build & server serves)
 └── fixtures/
     ├── mock_cad/              # Pure-Python build123d / ocp_tessellate / OCP stubs (control-plane IPC only)
     │   ├── OCP/

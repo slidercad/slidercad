@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,10 +19,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -91,7 +90,7 @@ func buildServerBinaryOnce(t *testing.T) string {
 	t.Helper()
 	ensureFrontendDist(t)
 	serverBuildOnce.Do(func() {
-		outPath := filepath.Join(suiteBinDir, "slidercad-server")
+		outPath := filepath.Join(suiteBinDir, exeName("slidercad-server"))
 		cmd := exec.Command("go", "build", "-tags", "server", "-o", outPath, ".")
 		cmd.Dir = suiteRepoRoot
 		out, err := cmd.CombinedOutput()
@@ -113,25 +112,75 @@ func resolvePython(t *testing.T) string {
 		if _, err := os.Stat(envPy); err != nil {
 			t.Fatalf("E2E_PYTHON_PATH=%q is invalid: %v", envPy, err)
 		}
+		if !usablePython(envPy) {
+			t.Fatalf("E2E_PYTHON_PATH=%q is not a working Python 3.10+ interpreter", envPy)
+		}
 		return envPy
 	}
 	candidates := []string{
 		repoPath(".venv", "bin", "python"),
+		repoPath(".venv", "Scripts", "python.exe"),
 		filepath.Join(homeDir(), ".local", "share", "slidercad", "venv", "bin", "python3"),
 		filepath.Join(homeDir(), "Library", "Application Support", "slidercad", "venv", "bin", "python3"),
+		filepath.Join(homeDir(), "AppData", "Local", "slidercad", "venv", "Scripts", "python.exe"),
 	}
 	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() && usablePython(c) {
 			return c
 		}
 	}
-	for _, name := range []string{"python3.14", "python3.13", "python3.12", "python3.11", "python3.10", "python3"} {
-		if p, err := exec.LookPath(name); err == nil {
+	for _, name := range []string{"python3.14", "python3.13", "python3.12", "python3.11", "python3.10", "python3", "python"} {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		// A name on PATH is not an interpreter: on Windows "python3" is commonly the Microsoft
+		// Store alias stub, which resolves, prints an advert and exits non-zero.
+		if usablePython(p) {
 			return p
 		}
 	}
-	t.Fatalf("no Python 3.10+ interpreter found on host")
+	t.Fatalf("no working Python 3.10+ interpreter found on host; set E2E_PYTHON_PATH")
 	return ""
+}
+
+// usablePython reports whether path is an interpreter that runs and is at least 3.10.
+func usablePython(path string) bool {
+	cmd := exec.Command(path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])")
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(out)), ".", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return major > 3 || (major == 3 && minor >= 10)
+}
+
+// userConfigRoot mirrors os.UserConfigDir for the harness's isolated environment.
+func userConfigRoot(homeDir, xdgConfig, appData string) string {
+	switch runtime.GOOS {
+	case "windows":
+		return appData
+	case "darwin":
+		return filepath.Join(homeDir, "Library", "Application Support")
+	default:
+		return xdgConfig
+	}
+}
+
+// exeName appends the platform's executable suffix, so a freshly built binary can be run.
+func exeName(base string) string {
+	if runtime.GOOS == "windows" {
+		return base + ".exe"
+	}
+	return base
 }
 
 func cleanPythonEnv(base []string, extraPythonPath string) []string {
@@ -233,17 +282,6 @@ func requireRealCAD(t *testing.T) string {
 	return py
 }
 
-func requirePytest(t *testing.T, py string) {
-	t.Helper()
-	cmd := exec.Command(py, "-m", "pytest", "--version")
-	if err := cmd.Run(); err != nil {
-		if os.Getenv("E2E_REQUIRE_CAD") == "1" {
-			t.Fatalf("E2E_REQUIRE_CAD=1 set, but pytest unavailable in %s: %v", py, err)
-		}
-		t.Skipf("pytest unavailable in %s: %v", py, err)
-	}
-}
-
 func requireNPM(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("npm"); err != nil {
@@ -256,18 +294,6 @@ func requireNPM(t *testing.T) {
 
 func reserveFreePort(t *testing.T) int {
 	t.Helper()
-	if fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0); err == nil {
-		sa := &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}, Port: 0}
-		if bindErr := syscall.Bind(fd, sa); bindErr == nil {
-			if name, nameErr := syscall.Getsockname(fd); nameErr == nil {
-				if inet4, ok := name.(*syscall.SockaddrInet4); ok && inet4.Port > 0 {
-					_ = syscall.Close(fd)
-					return inet4.Port
-				}
-			}
-		}
-		_ = syscall.Close(fd)
-	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen 127.0.0.1:0: %v", err)
@@ -395,7 +421,7 @@ func startWorker(t *testing.T, pythonPath string, opts workerOpts) *workerHandle
 		"PYTHONUNBUFFERED=1",
 	)
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcessGroup(cmd)
 
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -494,11 +520,11 @@ func (h *workerHandle) stop() {
 		return
 	default:
 	}
-	_ = syscall.Kill(-h.pgid, syscall.SIGTERM)
+	_ = terminateGroup(h.pgid)
 	select {
 	case <-h.exitedCh:
 	case <-time.After(3 * time.Second):
-		_ = syscall.Kill(-h.pgid, syscall.SIGKILL)
+		_ = killGroup(h.pgid)
 		select {
 		case <-h.exitedCh:
 		case <-time.After(2 * time.Second):
@@ -587,6 +613,7 @@ type serverHandle struct {
 	tempRoot      string
 	homeDir       string
 	xdgConfigHome string
+	userConfigDir string
 	xdgDataHome   string
 	xdgCacheHome  string
 	appDataDir    string
@@ -630,7 +657,10 @@ func startServerInRoot(t *testing.T, bin, root string, opts serverOpts) *serverH
 		}
 	}
 
-	cfgDir := filepath.Join(xdgConfig, "slidercad")
+	// The server resolves its config directory with os.UserConfigDir, which is %APPDATA% on
+	// Windows and ~/Library/Application Support on macOS, not XDG_CONFIG_HOME. Mirror that here
+	// against the isolated environment above, or the suite reads a path the server never writes.
+	cfgDir := filepath.Join(userConfigRoot(homeDir, xdgConfig, appData), "slidercad")
 	cfgFile := filepath.Join(cfgDir, "config.json")
 	if opts.preConfigJSON != nil {
 		if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -674,7 +704,7 @@ func startServerInRoot(t *testing.T, bin, root string, opts serverOpts) *serverH
 			fmt.Sprintf("PORT=%d", port),
 		)
 		cmd.Env = env
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		setProcessGroup(cmd)
 
 		h := &serverHandle{
 			t:             t,
@@ -684,6 +714,7 @@ func startServerInRoot(t *testing.T, bin, root string, opts serverOpts) *serverH
 			tempRoot:      root,
 			homeDir:       homeDir,
 			xdgConfigHome: xdgConfig,
+			userConfigDir: userConfigRoot(homeDir, xdgConfig, appData),
 			xdgDataHome:   xdgData,
 			xdgCacheHome:  xdgCache,
 			appDataDir:    appData,
@@ -805,26 +836,26 @@ func (h *serverHandle) stop() {
 		h.stopped = true
 		select {
 		case <-h.exitedCh:
-			if syscall.Kill(-h.pgid, 0) == nil {
-				_ = syscall.Kill(-h.pgid, syscall.SIGKILL)
+			if groupAlive(h.pgid) {
+				_ = killGroup(h.pgid)
 				time.Sleep(100 * time.Millisecond)
 			}
 			return
 		default:
 		}
-		_ = syscall.Kill(h.pid, syscall.SIGTERM)
+		_ = terminateProcess(h.pid)
 		select {
 		case <-h.exitedCh:
 		case <-time.After(5 * time.Second):
-			_ = syscall.Kill(-h.pgid, syscall.SIGKILL)
+			_ = killGroup(h.pgid)
 			select {
 			case <-h.exitedCh:
 			case <-time.After(2 * time.Second):
 			}
 		}
 		// Reap any lingering child processes in the process group.
-		if syscall.Kill(-h.pgid, 0) == nil {
-			_ = syscall.Kill(-h.pgid, syscall.SIGKILL)
+		if groupAlive(h.pgid) {
+			_ = killGroup(h.pgid)
 			time.Sleep(100 * time.Millisecond)
 		}
 	})
@@ -930,36 +961,23 @@ func (h *serverHandle) configure(t *testing.T, libraries []map[string]string, py
 
 func (h *serverHandle) findWorkerPIDs(t *testing.T) []int {
 	t.Helper()
-	out, err := exec.Command("ps", "-eo", "pid=,ppid=,pgid=,args=").Output()
+	if !supportsProcessGroups {
+		t.Skip("process-table enumeration is POSIX-only; worker reaping is asserted on Linux and macOS")
+	}
+	rows, err := listProcesses()
 	if err != nil {
-		t.Fatalf("ps failed: %v", err)
+		t.Fatalf("list processes: %v", err)
 	}
 	var pids []int
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
+	for _, row := range rows {
+		if row.ppid != h.pid && row.pgid != h.pgid {
 			continue
 		}
-		pid, err1 := strconv.Atoi(fields[0])
-		ppid, err2 := strconv.Atoi(fields[1])
-		pgid, err3 := strconv.Atoi(fields[2])
-		if err1 != nil || err2 != nil || err3 != nil {
-			continue
-		}
-		if pid == h.pid {
-			continue
-		}
-		args := strings.Join(fields[3:], " ")
-		if (ppid == h.pid || pgid == h.pgid) && (strings.Contains(args, "worker.py") || strings.Contains(args, "python")) {
-			pids = append(pids, pid)
+		if strings.Contains(row.args, "worker.py") || strings.Contains(row.args, "python") {
+			pids = append(pids, row.pid)
 		}
 	}
 	return pids
-}
-
-func isProcessAlive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // ---------- SSE Client Helper ----------
