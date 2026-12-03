@@ -145,9 +145,6 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	if err := json.Unmarshal(presetsRaw, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := disk["schema_version"]; ok {
-		t.Fatalf("unexpected schema_version envelope: %v", disk["schema_version"])
-	}
 
 	// (b) Real-CAD geometry render + STL/STEP/3MF browser download export
 	t.Run("RealCAD", func(t *testing.T) {

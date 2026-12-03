@@ -454,7 +454,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         assert by_id["lib/models/can_lid"]["role"] == "model"
         assert by_id["lib/components/pull_tab"]["role"] == "component"
         assert by_id["lib/components/pull_tab"]["folders"] == ["components"]
-        assert by_id["lib/components/pull_tab"]["presets_path"].endswith(
+        assert by_id["lib/components/pull_tab"]["presets_path"].replace(os.sep, "/").endswith(
             "components/pull_tab/presets.json"
         )
         assert by_id["lib/components/hardware/knob"]["role"] == "component"

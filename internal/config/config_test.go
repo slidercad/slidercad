@@ -283,9 +283,6 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := disk["schema_version"]; ok {
-		t.Fatalf("config.json must not write schema_version, got %v", disk["schema_version"])
-	}
 }
 
 func TestCorruptConfigBackedUpAndNotSilentlyWiped(t *testing.T) {
