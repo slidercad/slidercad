@@ -1105,13 +1105,6 @@ export class StudioState {
     }
     if (resp.default_preset_key !== undefined) {
       this.defaultPresetKey = resp.default_preset_key;
-      const nextMap = { ...(this.config.default_presets ?? {}) };
-      if (this.defaultPresetKey) {
-        nextMap[modelId] = this.defaultPresetKey;
-      } else {
-        delete nextMap[modelId];
-      }
-      this.config = { ...this.config, default_presets: nextMap };
     }
     return newKey;
   }
@@ -1125,13 +1118,6 @@ export class StudioState {
       throw new Error(resp.error || 'Failed to set default preset');
     }
     this.defaultPresetKey = resp.default_preset_key ?? '';
-    const nextMap = { ...(this.config.default_presets ?? {}) };
-    if (this.defaultPresetKey) {
-      nextMap[modelId] = this.defaultPresetKey;
-    } else {
-      delete nextMap[modelId];
-    }
-    this.config = { ...this.config, default_presets: nextMap };
   }
 
   openUpdateSourceModal(intent: 'params' | 'metadata' = 'params'): void {

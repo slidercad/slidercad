@@ -12,7 +12,6 @@ export interface Config {
   export_dir?: string;
   theme: string;
   preset_save_scope?: 'user' | 'project' | string;
-  default_presets?: Record<string, string>;
   onboarding_completed?: boolean;
   onboarding_skipped?: boolean;
   editor_command?: string;

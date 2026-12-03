@@ -29,18 +29,17 @@ type Library struct {
 
 // Config holds persisted user settings for SliderCAD.
 type Config struct {
-	Libraries           []Library         `json:"libraries"`
-	PythonPath          string            `json:"python_path"`
-	ExportDir           string            `json:"export_dir,omitempty"`
-	Theme               string            `json:"theme"`
-	PresetSaveScope     string            `json:"preset_save_scope,omitempty"` // "user" or "project"
-	DefaultPresets      map[string]string `json:"default_presets,omitempty"`   // modelID -> presetKey
-	OnboardingCompleted bool              `json:"onboarding_completed,omitempty"`
-	OnboardingSkipped   bool              `json:"onboarding_skipped,omitempty"`
-	EditorCommand       string            `json:"editor_command,omitempty"`
-	SlicerCommand       string            `json:"slicer_command,omitempty"`
-	ExportQuality       string            `json:"export_quality,omitempty"`
-	DismissedSkillHash  string            `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
+	Libraries           []Library `json:"libraries"`
+	PythonPath          string    `json:"python_path"`
+	ExportDir           string    `json:"export_dir,omitempty"`
+	Theme               string    `json:"theme"`
+	PresetSaveScope     string    `json:"preset_save_scope,omitempty"` // "user" or "project"
+	OnboardingCompleted bool      `json:"onboarding_completed,omitempty"`
+	OnboardingSkipped   bool      `json:"onboarding_skipped,omitempty"`
+	EditorCommand       string    `json:"editor_command,omitempty"`
+	SlicerCommand       string    `json:"slicer_command,omitempty"`
+	ExportQuality       string    `json:"export_quality,omitempty"`
+	DismissedSkillHash  string    `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 }
 
 // Store manages thread-safe loading and saving of Config.
@@ -76,13 +75,6 @@ func cloneConfig(src Config) Config {
 	out := src
 	out.Libraries = make([]Library, len(src.Libraries))
 	copy(out.Libraries, src.Libraries)
-	if src.DefaultPresets != nil {
-		cp := make(map[string]string, len(src.DefaultPresets))
-		for k, v := range src.DefaultPresets {
-			cp[k] = v
-		}
-		out.DefaultPresets = cp
-	}
 	return out
 }
 

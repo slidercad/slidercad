@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/watcher"
 	"github.com/slidercad/slidercad/internal/worker"
 )
@@ -81,6 +82,9 @@ type Server struct {
 
 	setupMu     sync.Mutex
 	setupCancel context.CancelFunc
+
+	reconcileMu   sync.Mutex
+	reconciledSet string
 
 	version string
 
@@ -150,6 +154,10 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		workerMgr.SetOnUnexpectedExit(func(msg string) {
 			s.broadcastSSE("worker-error", map[string]string{"error": msg})
 		})
+	}
+
+	if err := presets.MigrateLegacyDefaultPresets(); err != nil {
+		log.Printf("Preset pin migration warning: %v", err)
 	}
 
 	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)

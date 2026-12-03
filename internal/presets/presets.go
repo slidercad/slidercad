@@ -92,8 +92,15 @@ type PresetEntry struct {
 // PresetFile is the structure stored on disk in presets.json / <stem>.presets.json / user preset
 // files. Unknown keys are ignored on read; there is no version envelope.
 type PresetFile struct {
-	Default *DefaultSection        `json:"default,omitempty"`
-	Presets map[string]PresetEntry `json:"presets,omitempty"`
+	// Model records the canonical model ID this file belongs to. It is written only in
+	// user-scope files, whose filename encodes a path that stops resolving once the model
+	// moves; a project-scope file sits beside its model, so its owner is already implied.
+	Model string `json:"model,omitempty"`
+	// Preferred names the preset pinned as this model's default. A user-scope pin wins over
+	// a project-scope one, so a library can ship a recommendation that a user may override.
+	Preferred string                 `json:"preferred,omitempty"`
+	Default   *DefaultSection        `json:"default,omitempty"`
+	Presets   map[string]PresetEntry `json:"presets,omitempty"`
 }
 
 // DefaultMeta carries optional display metadata for the synthesized canonical default preset.
@@ -228,25 +235,34 @@ func ProjectPresetPathForScript(pyPath string) string {
 	return filepath.Join(dir, "presets.json")
 }
 
-func userPresetPath(modelID string) (string, error) {
+// userPresetsRoot returns the directory holding every library's user-scope preset files.
+func userPresetsRoot() (string, error) {
 	cfgDir, err := config.ConfigDir()
 	if err != nil {
 		return "", err
 	}
-	baseDir := filepath.Join(cfgDir, "presets")
+	return filepath.Join(cfgDir, "presets"), nil
+}
 
-	var libID, relLocal string
+// splitModelID separates a canonical model ID into its library slug and library-relative part.
+func splitModelID(modelID string) (libID, relLocal string) {
 	if l, r, ok := strings.Cut(modelID, "/"); ok {
-		libID = l
-		relLocal = r
-	} else if l, r, ok := strings.Cut(modelID, "::"); ok {
-		libID = l
-		relLocal = r
-	} else {
-		libID = ""
-		relLocal = modelID
+		return l, r
 	}
+	if l, r, ok := strings.Cut(modelID, "::"); ok {
+		return l, r
+	}
+	return "", modelID
+}
 
+// userPresetPath resolves a model's user-scope preset file. It creates nothing: writePresetFile
+// makes the directory on demand, so a read never leaves an empty folder behind.
+func userPresetPath(modelID string) (string, error) {
+	baseDir, err := userPresetsRoot()
+	if err != nil {
+		return "", err
+	}
+	libID, relLocal := splitModelID(modelID)
 	safeLib := "_default"
 	if strings.TrimSpace(libID) != "" {
 		safeLib = sanitizeSlugForFilename(libID, "_default")
@@ -254,12 +270,7 @@ func userPresetPath(modelID string) (string, error) {
 	safeSlug := sanitizeSlugForFilename(relLocal, "model")
 	sum := sha256.Sum256([]byte(modelID))
 	hex8 := hex.EncodeToString(sum[:4])
-
-	libDir := filepath.Join(baseDir, safeLib)
-	if err := os.MkdirAll(libDir, 0o755); err != nil {
-		return "", err
-	}
-	return filepath.Join(libDir, fmt.Sprintf("%s--%s.json", safeSlug, hex8)), nil
+	return filepath.Join(baseDir, safeLib, fmt.Sprintf("%s--%s.json", safeSlug, hex8)), nil
 }
 
 // MoveUserPresets migrates a model's user-scope preset file when its canonical model ID changes.
@@ -286,7 +297,23 @@ func MoveUserPresets(oldModelID, newModelID string) error {
 	if _, err := os.Stat(newPath); err == nil {
 		return nil
 	}
-	return os.Rename(oldPath, newPath)
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(oldPath, newPath); err != nil {
+		return err
+	}
+	// Keep provenance in step with the move, so a later reconciliation pass does not see
+	// this file as stranded by a model ID that no longer exists.
+	file, err := readPresetFile(newPath)
+	if err != nil {
+		return nil
+	}
+	if strings.TrimSpace(file.Model) == newID {
+		return nil
+	}
+	file.Model = newID
+	return writePresetFile(newPath, file)
 }
 
 func readPresetFile(path string) (PresetFile, error) {
@@ -381,7 +408,16 @@ func writePresetFile(path string, file PresetFile) error {
 	}
 	delete(file.Presets, "default")
 
-	if file.Default == nil && len(file.Presets) == 0 {
+	file.Preferred = strings.TrimSpace(file.Preferred)
+	if file.Preferred == "default" {
+		// The canonical default is the implicit state; recording it as a pin says nothing.
+		file.Preferred = ""
+	}
+
+	// A recorded model ID is provenance for the data in the file, so it never keeps an
+	// otherwise-empty file alive. A pin on its own does: it may name a preset in the
+	// opposite scope.
+	if file.Default == nil && len(file.Presets) == 0 && file.Preferred == "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -892,6 +928,7 @@ func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
 				}
 			}
 			if changed {
+				userFile.Model = strings.TrimSpace(modelID)
 				_ = writePresetFile(userPath, userFile)
 			}
 		}
@@ -900,6 +937,7 @@ func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
 			userFile.Presets = map[string]PresetEntry{}
 		}
 		userFile.Presets[key] = entry
+		userFile.Model = strings.TrimSpace(modelID)
 		if err := writePresetFile(userPath, userFile); err != nil {
 			return "", err
 		}
@@ -965,6 +1003,9 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	}
 	entry.Verification = norm
 	existing.Presets[key] = entry
+	if scope != "project" {
+		existing.Model = strings.TrimSpace(modelID)
+	}
 	return writePresetFile(targetPath, existing)
 }
 
@@ -1047,7 +1088,14 @@ func Delete(modelID, modelDir, key, scope string) error {
 		return errors.New("preset not found in target scope")
 	}
 	delete(existing.Presets, key)
-	return writePresetFile(targetPath, existing)
+	if scope != "project" {
+		existing.Model = strings.TrimSpace(modelID)
+	}
+	if err := writePresetFile(targetPath, existing); err != nil {
+		return err
+	}
+	prunePinsLocked(modelID, modelDir)
+	return nil
 }
 
 // Rename updates a preset's label (and optional description) within its scope,
@@ -1107,9 +1155,354 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 	entry.Label = trimmedLabel
 	entry.Description = strings.TrimSpace(newDescription)
 	existing.Presets[newKey] = entry
+	if scope != "project" {
+		existing.Model = strings.TrimSpace(modelID)
+	}
 
 	if err := writePresetFile(targetPath, existing); err != nil {
 		return "", err
 	}
+	repointPinsLocked(modelID, modelDir, oldKey, newKey)
+	prunePinsLocked(modelID, modelDir)
 	return newKey, nil
+}
+
+// repointPinsLocked moves any Preferred pin naming oldKey to newKey in both scopes, because a
+// pin may live in one scope and name a preset that lives in the other.
+func repointPinsLocked(modelID, modelDir, oldKey, newKey string) {
+	oldKey = strings.TrimSpace(oldKey)
+	newKey = strings.TrimSpace(newKey)
+	if oldKey == "" || oldKey == newKey {
+		return
+	}
+
+	userPath, userPathErr := userPresetPath(modelID)
+	paths := make([]string, 0, 2)
+	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+		paths = append(paths, projPath)
+	}
+	if userPathErr == nil {
+		paths = append(paths, userPath)
+	}
+
+	for _, path := range paths {
+		file, rerr := readPresetFile(path)
+		if rerr != nil || strings.TrimSpace(file.Preferred) != oldKey {
+			continue
+		}
+		file.Preferred = newKey
+		if userPathErr == nil && path == userPath {
+			file.Model = strings.TrimSpace(modelID)
+		}
+		if werr := writePresetFile(path, file); werr != nil {
+			log.Printf("presets: repointing pin in %s: %v", path, werr)
+		}
+	}
+}
+
+// prunePinsLocked clears any Preferred pin that no longer names an existing preset in either
+// scope, so deleting or renaming a preset cannot leave a model pinned to something gone.
+// A pin is kept when the key still exists in the opposite scope, since pins cross scopes.
+func prunePinsLocked(modelID, modelDir string) {
+	projPath := ProjectPresetPath(modelID, modelDir)
+	userPath, userPathErr := userPresetPath(modelID)
+
+	var projFile, userFile PresetFile
+	projOK, userOK := false, false
+	if projPath != "" {
+		if f, err := readPresetFile(projPath); err == nil {
+			projFile, projOK = f, true
+		}
+	}
+	if userPathErr == nil {
+		if f, err := readPresetFile(userPath); err == nil {
+			userFile, userOK = f, true
+		}
+	}
+
+	keyExists := func(key string) bool {
+		if key == "" {
+			return true
+		}
+		if projOK {
+			if _, ok := projFile.Presets[key]; ok {
+				return true
+			}
+		}
+		if userOK {
+			if _, ok := userFile.Presets[key]; ok {
+				return true
+			}
+		}
+		return false
+	}
+
+	if projOK && !keyExists(strings.TrimSpace(projFile.Preferred)) {
+		projFile.Preferred = ""
+		if err := writePresetFile(projPath, projFile); err != nil {
+			log.Printf("presets: clearing stale pin in %s: %v", projPath, err)
+		}
+	}
+	if userOK && !keyExists(strings.TrimSpace(userFile.Preferred)) {
+		userFile.Preferred = ""
+		userFile.Model = strings.TrimSpace(modelID)
+		if err := writePresetFile(userPath, userFile); err != nil {
+			log.Printf("presets: clearing stale pin in %s: %v", userPath, err)
+		}
+	}
+}
+
+// PreferredKey returns the preset key pinned as this model's default. A user-scope pin wins
+// over a project-scope one; an empty result means the model's canonical code defaults.
+func PreferredKey(modelID, modelDir string) string {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	if userPath, err := userPresetPath(modelID); err == nil {
+		if f, rerr := readPresetFile(userPath); rerr == nil {
+			if k := strings.TrimSpace(f.Preferred); k != "" {
+				return k
+			}
+		}
+	}
+	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+		if f, rerr := readPresetFile(projPath); rerr == nil {
+			if k := strings.TrimSpace(f.Preferred); k != "" {
+				return k
+			}
+		}
+	}
+	return ""
+}
+
+// SetUserPreferred pins the model's default preset in user scope, or clears that pin when key
+// is empty or names the canonical default. Project-scope pins are authored by a library and
+// are only ever read, never written here.
+func SetUserPreferred(modelID, key string) error {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	path, err := userPresetPath(modelID)
+	if err != nil {
+		return err
+	}
+	file, err := readPresetFile(path)
+	if err != nil {
+		return err
+	}
+	file.Preferred = strings.TrimSpace(key)
+	file.Model = strings.TrimSpace(modelID)
+	return writePresetFile(path, file)
+}
+
+// ReconcileResult reports what a reconciliation pass changed.
+type ReconcileResult struct {
+	// Adopted maps a model's current ID to the ID its preset file previously recorded.
+	Adopted map[string]string
+	// Ambiguous lists recorded IDs that matched more than one candidate and were left alone.
+	Ambiguous []string
+}
+
+// ReconcileUserPresets re-attaches user-scope preset files whose model has moved on disk.
+// A file is orphaned when the model ID it records is no longer discovered; it is adopted by a
+// discovered model in the same library with the same file stem and no user presets of its own.
+// Only an unambiguous match is adopted, and no file holding presets is ever deleted: a stranded
+// file is recoverable, so the pass errs towards leaving it in place.
+func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	res := ReconcileResult{Adopted: map[string]string{}}
+
+	root, err := userPresetsRoot()
+	if err != nil {
+		return res, err
+	}
+	libDirs, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return res, nil
+		}
+		return res, fmt.Errorf("read user preset root %s: %w", root, err)
+	}
+
+	known := make(map[string]struct{}, len(knownModelIDs))
+	for _, id := range knownModelIDs {
+		if t := strings.TrimSpace(id); t != "" {
+			known[t] = struct{}{}
+		}
+	}
+
+	type orphan struct {
+		path    string
+		modelID string
+	}
+	var orphans []orphan
+	for _, libDir := range libDirs {
+		if !libDir.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, libDir.Name())
+		files, ferr := os.ReadDir(dir)
+		if ferr != nil {
+			log.Printf("presets: skipping %s: %v", dir, ferr)
+			continue
+		}
+		for _, f := range files {
+			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
+				continue
+			}
+			path := filepath.Join(dir, f.Name())
+			file, rerr := readPresetFile(path)
+			if rerr != nil {
+				continue
+			}
+			recorded := strings.TrimSpace(file.Model)
+			if recorded == "" {
+				// Written before provenance was recorded; there is nothing to match on.
+				continue
+			}
+			if _, stillKnown := known[recorded]; stillKnown {
+				continue
+			}
+			if file.Default == nil && len(file.Presets) == 0 && strings.TrimSpace(file.Preferred) == "" {
+				continue
+			}
+			orphans = append(orphans, orphan{path: path, modelID: recorded})
+		}
+	}
+	if len(orphans) == 0 {
+		return res, nil
+	}
+
+	// Only discovered models that hold no user presets of their own can adopt an orphan.
+	type candidate struct {
+		id   string
+		lib  string
+		stem string
+	}
+	var candidates []candidate
+	for _, id := range knownModelIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		path, perr := userPresetPath(id)
+		if perr != nil {
+			continue
+		}
+		if _, serr := os.Stat(path); serr == nil {
+			continue
+		}
+		lib, _ := splitModelID(id)
+		candidates = append(candidates, candidate{id: id, lib: lib, stem: extractModelStem(id)})
+	}
+
+	claimed := make(map[string]struct{})
+	for _, o := range orphans {
+		orphanLib, _ := splitModelID(o.modelID)
+		orphanStem := extractModelStem(o.modelID)
+		if orphanStem == "" {
+			continue
+		}
+		var matches []string
+		for _, c := range candidates {
+			if c.lib != orphanLib || c.stem != orphanStem {
+				continue
+			}
+			if _, taken := claimed[c.id]; taken {
+				continue
+			}
+			matches = append(matches, c.id)
+		}
+		if len(matches) > 1 {
+			res.Ambiguous = append(res.Ambiguous, o.modelID)
+			continue
+		}
+		if len(matches) == 0 {
+			continue
+		}
+
+		newID := matches[0]
+		newPath, perr := userPresetPath(newID)
+		if perr != nil {
+			continue
+		}
+		file, rerr := readPresetFile(o.path)
+		if rerr != nil {
+			continue
+		}
+		file.Model = newID
+		if err := writePresetFile(newPath, file); err != nil {
+			log.Printf("presets: adopting %s as %s: %v", o.path, newID, err)
+			continue
+		}
+		if rmErr := os.Remove(o.path); rmErr != nil && !os.IsNotExist(rmErr) {
+			// The adopted copy is already in place, so leaving the original costs nothing.
+			log.Printf("presets: could not remove adopted file %s: %v", o.path, rmErr)
+		}
+		claimed[newID] = struct{}{}
+		res.Adopted[newID] = o.modelID
+	}
+	return res, nil
+}
+
+// MigrateLegacyDefaultPresets moves default-preset pins out of a legacy config.json
+// "default_presets" map and into the per-model user preset files that now own them. The config
+// key is no longer read into Config, so it disappears from disk the next time config is saved.
+// Safe to call on every start: a model that already carries a pin is left untouched.
+func MigrateLegacyDefaultPresets() error {
+	cfgDir, err := config.ConfigDir()
+	if err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(cfgDir, "config.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read config for preset pin migration: %w", err)
+	}
+	var legacy struct {
+		DefaultPresets map[string]string `json:"default_presets"`
+	}
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		// A malformed config is reported by the config store itself; nothing to migrate here.
+		return nil
+	}
+	if len(legacy.DefaultPresets) == 0 {
+		return nil
+	}
+
+	ids := make([]string, 0, len(legacy.DefaultPresets))
+	for id := range legacy.DefaultPresets {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	for _, modelID := range ids {
+		key := strings.TrimSpace(legacy.DefaultPresets[modelID])
+		if strings.TrimSpace(modelID) == "" || key == "" {
+			continue
+		}
+		path, perr := userPresetPath(modelID)
+		if perr != nil {
+			continue
+		}
+		file, rerr := readPresetFile(path)
+		if rerr != nil {
+			continue
+		}
+		if strings.TrimSpace(file.Preferred) != "" {
+			continue
+		}
+		file.Preferred = key
+		file.Model = strings.TrimSpace(modelID)
+		if werr := writePresetFile(path, file); werr != nil {
+			log.Printf("presets: migrating pin for %s: %v", modelID, werr)
+		}
+	}
+	return nil
 }
