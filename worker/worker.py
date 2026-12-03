@@ -2959,6 +2959,24 @@ class WorkerState:
         root_strs = {str(r) for r in roots}
         sys.path[:] = [p for p in sys.path if p not in root_strs]
 
+    def _install_import_roots(self, roots: list[Path]) -> None:
+        """Append a library's import roots to sys.path, in order, without duplicates.
+
+        Appending rather than prepending is deliberate. A library root is a folder the user
+        organises freely, so it may hold a package whose name collides with a standard library
+        or site-packages module -- a `platform/` or `socket/` part with an `__init__.py`, say.
+        Ahead of sys.path such a package shadows the real module for the whole worker process,
+        including imports build123d makes later. Behind it, the real module always wins and the
+        collision costs only that one name, which discovery reports. Only the active library's
+        roots are ever on sys.path (see _activate_library), so nothing is gained by placing them
+        first: the library's own helpers are reachable either way.
+        """
+        for r in roots:
+            r_str = str(r)
+            if r_str in sys.path:
+                sys.path.remove(r_str)
+            sys.path.append(r_str)
+
     def _activate_library(self, library_id: str) -> None:
         """Isolate sys.path and library-local modules (utils/, components/) for `library_id`."""
         lib = self.libraries_by_id.get(library_id)
@@ -2966,12 +2984,9 @@ class WorkerState:
             return
 
         if self._active_library_id == library_id:
-            # Ensure incoming import roots stay at the front of sys.path
-            for r in reversed(lib["import_roots"]):
-                r_str = str(r)
-                if r_str in sys.path:
-                    sys.path.remove(r_str)
-                sys.path.insert(0, r_str)
+            # Keep the roots present and in library order without moving them ahead of
+            # the standard library; see _install_import_roots for why order matters.
+            self._install_import_roots(lib["import_roots"])
             return
 
         # 1. Snapshot and pop outgoing library-local modules
@@ -3001,12 +3016,8 @@ class WorkerState:
                     sys.modules.pop(mod_name, None)
             self._remove_roots_from_sys_path(other_roots)
 
-        # 3. Install incoming library roots at the front of sys.path & restore its local modules
-        for r in reversed(lib["import_roots"]):
-            r_str = str(r)
-            if r_str in sys.path:
-                sys.path.remove(r_str)
-            sys.path.insert(0, r_str)
+        # 3. Install incoming library roots on sys.path & restore its local modules
+        self._install_import_roots(lib["import_roots"])
 
         cached_local = self._library_local_modules.get(library_id)
         if cached_local:
