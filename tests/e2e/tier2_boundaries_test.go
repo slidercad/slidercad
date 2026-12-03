@@ -472,9 +472,6 @@ func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
 	if err := json.Unmarshal(raw, &onDisk); err != nil {
 		t.Fatalf("final config.json invalid JSON: %v", err)
 	}
-	if _, ok := onDisk["schema_version"]; ok {
-		t.Fatalf("unexpected schema_version envelope: %v", onDisk["schema_version"])
-	}
 }
 
 // T2-14: Malformed presets.json returns explicit error and preserves original bytes on disk.

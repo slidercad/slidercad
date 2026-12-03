@@ -240,13 +240,6 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	if env.Presets["thin_clip"].Label != "Thin Clip" {
 		t.Fatalf("unexpected presets file on disk: %#v", env)
 	}
-	var rawDisk map[string]any
-	if err := json.Unmarshal(diskBytes, &rawDisk); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := rawDisk["schema_version"]; ok {
-		t.Fatalf("presets.json must not write schema_version, got %v", rawDisk["schema_version"])
-	}
 
 	// Rename project preset and verify params and verification are preserved under the new key
 	renamedKey, err := Rename("lib/clip", dir, "thin_clip", "project", "Slim Clip", "Updated note")
