@@ -20,6 +20,7 @@ import array
 import ast
 import base64
 from collections import OrderedDict
+from collections.abc import Iterator
 import dataclasses
 import enum
 import hashlib
@@ -175,8 +176,12 @@ ALWAYS_SKIP_DIRS = {
     ".ruff_cache",
     "build",
     "dist",
-    # Helper modules are never models, at any depth. Components may live beside
-    # the models that embed them, so a co-located `<domain>/utils/` is expected.
+    # The one reserved directory name. The Tier 1 heuristic no longer needs it -- a helper's
+    # build123d imports sit inside its functions, so _tree_uses_build123d skips it -- but the
+    # parametric heuristic has no equivalent refinement: a helper with a top-level `build()` or
+    # `create_*()` is indistinguishable from a model's entrypoint by static analysis alone. A
+    # helper outside `utils/` declares `__role__ = "helper"` instead. Skipped at every depth, so
+    # a helper package may sit beside the models it serves.
     "utils",
 }
 
@@ -216,26 +221,61 @@ def humanize_class_name(name: str) -> str:
     return spaced or "Item"
 
 
+_CAD_MODULES = ("ocp_vscode", "ocp_viewer")
+
+
+def _module_level_statements(tree: ast.AST) -> Iterator[ast.stmt]:
+    """Yield statements that run when the module is imported.
+
+    Descends into module-level `if`, `try`, `with` and loops, since those execute, but never
+    into a `def` or `class` body, which does not.
+    """
+    stack: list[ast.stmt] = list(getattr(tree, "body", []))
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            stack.extend(getattr(node, field, []) or [])
+        for handler in getattr(node, "handlers", []) or []:
+            stack.extend(getattr(handler, "body", []) or [])
+
+
 def _tree_uses_build123d(tree: ast.AST) -> bool:
-    """Return True if an AST imports build123d/ocp_vscode/ocp_viewer or calls show()/show_object()."""
-    for node in ast.walk(tree):
+    """Return True if importing this module would run build123d or a viewer `show()`.
+
+    Only module-level usage counts. A Tier 1 script builds its geometry on import -- that is
+    how the worker executes one and captures its `show()` calls -- so a file whose build123d
+    imports and `show()` calls all sit inside function bodies cannot be one. That is exactly
+    the shape of a helper module such as `utils/runner.py`, which imports build123d lazily
+    inside its export functions, and it is why no directory has to be named `utils` to be
+    excluded from discovery.
+    """
+    for node in _module_level_statements(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 name = alias.name
-                if name == "build123d" or name.startswith("build123d.") or name in ("ocp_vscode", "ocp_viewer"):
+                if name == "build123d" or name.startswith("build123d.") or name in _CAD_MODULES:
                     return True
         elif isinstance(node, ast.ImportFrom):
             mod = node.module or ""
-            if mod == "build123d" or mod.startswith("build123d.") or mod in ("ocp_vscode", "ocp_viewer"):
+            if mod == "build123d" or mod.startswith("build123d.") or mod in _CAD_MODULES:
                 return True
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in ("show", "show_object"):
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if isinstance(func, ast.Name) and func.id in ("show", "show_object"):
                 return True
     return False
 
 
 MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__"})
-MODEL_ROLES = ("model", "component")
+# "helper" is not a kind of model: it declares that a file is support code and must never be
+# discovered, whatever folder it sits in. It is how a helper opts out without a reserved
+# directory name, since a module that merely imports build123d or calls show() otherwise looks
+# like a Tier 1 script (utils/runner.py does both).
+MODEL_ROLES = ("model", "component", "helper")
+HELPER_ROLE = "helper"
 
 
 def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, str] | tuple[None, None]:
@@ -336,6 +376,8 @@ def _inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
 
     role = "model"
     if declared_role:
+        if declared_role == HELPER_ROLE:
+            return None
         if declared_role in MODEL_ROLES:
             role = declared_role
         else:
