@@ -161,4 +161,6 @@ When cutting a release, keep versions synchronized across:
 ## 8. Security & Licensing
 
 - Please report security vulnerabilities privately as described in [`docs/SECURITY.md`](SECURITY.md).
-- By contributing to SliderCAD, you agree that your contributions will be licensed under the **Apache License, Version 2.0** ([`LICENSE`](../LICENSE)).
+- SliderCAD is **source-available, not open source**: the app is under [PolyForm Noncommercial 1.0.0](../LICENSE), while `docs/`, `examples/` and `worker/params.py` stay Apache 2.0. See the License section of [`README.md`](../README.md).
+- By contributing, you agree that your contribution is licensed under the same terms as the part of the repository it touches, and that the maintainer may relicense and sell it — including under a commercial license — without further permission or compensation. This is what keeps commercial licensing possible; there is no CLA to sign.
+- Only contribute work you have the right to contribute. Do not paste code from a source whose license you have not checked.

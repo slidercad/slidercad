@@ -1,5 +1,5 @@
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
-SliderCAD (Apache-2.0)
+SliderCAD (PolyForm-Noncommercial-1.0.0 AND Apache-2.0; see LICENSE)
 
 This product incorporates or relies upon the following third-party software
 components. Their respective licenses and notices are listed below.

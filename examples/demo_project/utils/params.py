@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright 2026 Luke Covalt
 """Structured parameter helpers for build123d dataclass models.
 
 Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD

@@ -501,29 +501,59 @@ func TestT1_F18_04_MacOSIconConfig(t *testing.T) {
 	}
 }
 
-func TestT1_F18_05_NfpmApache20License(t *testing.T) {
+func TestT1_F18_05_NfpmLicenseMetadata(t *testing.T) {
 	raw, err := os.ReadFile(repoPath("build", "linux", "nfpm", "nfpm.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, `license: "Apache-2.0"`) && !strings.Contains(text, "license: Apache-2.0") {
-		t.Fatalf("nfpm.yaml does not declare Apache-2.0 license:\n%s", text)
+	// The packaged binary carries both licences: the app is PolyForm Noncommercial, while the model
+	// standard it embeds (params.py, the demo project, the skill) stays Apache 2.0.
+	for _, want := range []string{"PolyForm-Noncommercial-1.0.0", "Apache-2.0"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("nfpm.yaml license field does not mention %q:\n%s", want, text)
+		}
 	}
 }
 
-func TestT1_F18_06_RootApache20AndReleaseDocs(t *testing.T) {
+func TestT1_F18_06_LicensingLayoutAndReleaseDocs(t *testing.T) {
 	licRaw, err := os.ReadFile(repoPath("LICENSE"))
 	if err != nil {
 		t.Fatalf("missing LICENSE: %v", err)
 	}
-	if !strings.Contains(string(licRaw), "Apache License") || !strings.Contains(string(licRaw), "Version 2.0") {
-		t.Fatalf("LICENSE is not Apache-2.0")
+	if !strings.Contains(string(licRaw), "PolyForm Noncommercial License 1.0.0") {
+		t.Fatalf("root LICENSE is not PolyForm Noncommercial 1.0.0")
+	}
+	// The model standard must stay separately and permanently Apache 2.0, so that building a
+	// compatible tool never needs permission. These two files are that guarantee.
+	for _, dir := range []string{"docs", "examples"} {
+		b, err := os.ReadFile(repoPath(dir, "LICENSE"))
+		if err != nil {
+			t.Fatalf("missing %s/LICENSE: %v", dir, err)
+		}
+		if !strings.Contains(string(b), "Apache License") || !strings.Contains(string(b), "Version 2.0") {
+			t.Fatalf("%s/LICENSE is not Apache-2.0", dir)
+		}
+	}
+	// params.py ships to user libraries and must carry its own SPDX header, since it travels away
+	// from any LICENSE file.
+	for _, p := range []string{
+		repoPath("worker", "params.py"),
+		repoPath("examples", "demo_project", "utils", "params.py"),
+	} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(b), "# SPDX-License-Identifier: Apache-2.0") {
+			t.Fatalf("%s is missing its Apache-2.0 SPDX header", p)
+		}
 	}
 
 	for _, parts := range [][]string{
 		{"THIRD_PARTY_NOTICES.txt"},
 		{"docs", "SECURITY.md"},
+		{"LICENSE-EXCEPTIONS.md"},
 	} {
 		b, err := os.ReadFile(repoPath(parts...))
 		if err != nil || len(strings.TrimSpace(string(b))) == 0 {
