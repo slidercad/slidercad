@@ -290,11 +290,41 @@ func DownloadStarterProject(
 	}, nil
 }
 
+// mergeSkippedRootEntries names the starter archive's own repository furniture: entries that
+// belong to it as a repository rather than to the library it carries. Merging into a directory
+// the user already has content in must not overwrite their readme, licence or authoring notes.
+var mergeSkippedRootEntries = map[string]bool{
+	"AGENTS.md":  true,
+	"CODEOWNERS": true,
+	"tests":      true,
+	"test":       true,
+}
+
+// isMergeAllowedPath reports whether an archive entry is copied when merging the starter library
+// into a directory that already holds files. Everything is copied except the archive's own
+// repository furniture at its root, because no directory name identifies a library's content:
+// models may sit at the root, under models/, or inside domain folders, and all three must merge.
 func isMergeAllowedPath(relName string) bool {
-	return relName == "models" ||
-		strings.HasPrefix(relName, "models/") ||
-		relName == "utils" ||
-		strings.HasPrefix(relName, "utils/")
+	root := relName
+	if idx := strings.Index(relName, "/"); idx >= 0 {
+		root = relName[:idx]
+	}
+	if root == "" {
+		return false
+	}
+	// Dot-prefixed entries are tooling config (.github/, .gitignore, .editorconfig).
+	if strings.HasPrefix(root, ".") {
+		return false
+	}
+	if mergeSkippedRootEntries[root] {
+		return false
+	}
+	// Readme and licence files carry the archive's identity, whatever extension they use.
+	upper := strings.ToUpper(root)
+	if strings.HasPrefix(upper, "README") || strings.HasPrefix(upper, "LICENSE") || strings.HasPrefix(upper, "LICENCE") {
+		return false
+	}
+	return true
 }
 
 // ensureNoSymlink verifies via os.Lstat that neither absDest nor any intermediate
@@ -397,7 +427,7 @@ func extractZipSafe(
 			return filesAdded, filesOverwritten, err
 		}
 
-		// In merge mode, only copy models/ and utils/ so we never clutter an existing repo.
+		// In merge mode, copy the library's content but not the archive's repo furniture.
 		if mergeMode && !isMergeAllowedPath(relName) {
 			processed++
 			continue
