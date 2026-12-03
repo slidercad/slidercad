@@ -22,21 +22,24 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
 type stubDialogs struct {
-	dirPath     string
-	dirErr      error
-	filePath    string
-	fileErr     error
-	savePath    string
-	saveErr     error
-	lastSaveDir string
-	lastSave    string
+	dirPath      string
+	dirErr       error
+	lastDirStart string
+	filePath     string
+	fileErr      error
+	savePath     string
+	saveErr      error
+	lastSaveDir  string
+	lastSave     string
 }
 
 func (d *stubDialogs) ChooseDirectory(title, startDir string) (string, error) {
+	d.lastDirStart = startDir
 	if d.dirErr != nil {
 		return "", d.dirErr
 	}
@@ -3340,5 +3343,42 @@ func TestRevealFileRejectsJunctionOutsideRoots(t *testing.T) {
 	}
 	if !ran {
 		t.Fatal("desktop command did not run for a real directory")
+	}
+}
+
+func TestDialogProjectDefaultsToManagedLibrariesDir(t *testing.T) {
+	// Setup downloads and scaffolds libraries into the managed directory, so with no prior
+	// browse location and no configured library the picker must open there rather than
+	// wherever the OS last left it.
+	dialogs := &stubDialogs{dirPath: t.TempDir()}
+	srv := newTestServer(t, dialogs)
+
+	baseDir := setup.DefaultLibrariesBaseDir()
+	if strings.TrimSpace(baseDir) == "" {
+		t.Skip("no home directory available to resolve the managed libraries dir")
+	}
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
+		t.Fatalf("mkdir managed dir: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/dialogs/project", bytes.NewBufferString(`{"current":""}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/dialogs/project status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if !config.SamePath(dialogs.lastDirStart, baseDir) {
+		t.Fatalf("expected picker to start at %q, got %q", baseDir, dialogs.lastDirStart)
+	}
+
+	// An explicit location still wins, so repeat adds keep opening where the user was.
+	elsewhere := t.TempDir()
+	rec = httptest.NewRecorder()
+	body := `{"current":` + strconv.Quote(elsewhere) + `}`
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/dialogs/project", bytes.NewBufferString(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST with current status = %d", rec.Code)
+	}
+	if !config.SamePath(dialogs.lastDirStart, elsewhere) {
+		t.Fatalf("expected picker to start at %q, got %q", elsewhere, dialogs.lastDirStart)
 	}
 }
