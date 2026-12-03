@@ -99,7 +99,7 @@
   class="bg-base-100 flex flex-col w-full h-full min-h-0 min-w-0 overflow-hidden"
   {style}
 >
-  <div class="px-2.5 py-2 border-b border-base-300/70 shrink-0 space-y-2">
+  <div class="nav-pane__header border-b border-base-300/70 shrink-0 space-y-2">
     <div class="flex items-center justify-between gap-1 min-h-6">
       <span class="text-xs font-semibold uppercase tracking-wider opacity-70 truncate">
         Explorer
@@ -258,15 +258,15 @@
 
   <div class="flex-1 overflow-y-auto">
     {#if !studio.hasLibraries}
-      <div class="px-2.5 py-3 text-xs opacity-60">No model libraries configured yet.</div>
+      <div class="nav-pane__notice text-xs opacity-60">No model libraries configured yet.</div>
     {:else if studio.modelsError}
-      <div class="p-2">
+      <div class="nav-pane__notice">
         <Alert variant="error" compact>{studio.modelsError}</Alert>
       </div>
     {:else if studio.modelsLoading && studio.models.length === 0}
-      <div class="px-2.5 py-3 text-xs opacity-60">Loading models...</div>
+      <div class="nav-pane__notice text-xs opacity-60">Loading models...</div>
     {:else if studio.modelTree.length === 0}
-      <div class="px-2.5 py-3 text-xs opacity-60 space-y-2">
+      <div class="nav-pane__notice text-xs opacity-60 space-y-2">
         <div>
           No models found{#if studio.searchQuery.trim()} matching "{studio.searchQuery.trim()}"{/if}.
         </div>
