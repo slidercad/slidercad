@@ -1,0 +1,118 @@
+name: Bug report
+description: Something in SliderCAD is broken or behaves unexpectedly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        SliderCAD is in alpha, so rough edges are expected — a clear report is the fastest way to
+        get them fixed. If your issue is about a **model** rather than the app, please file it
+        against [slidercad/models](https://github.com/slidercad/models) instead.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+      placeholder: |
+        I opened a model with a `diameter` slider, dragged it past 120 mm, and the viewport went
+        blank. I expected the part to rebuild at the new size.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: >
+        Numbered steps someone else can follow. If it only happens with a particular model, a
+        minimal `.py` that still shows the problem is the single most useful thing you can attach.
+      placeholder: |
+        1. Add a library at ...
+        2. Select `models/my_part`
+        3. Drag the `diameter` slider to 150
+        4. Viewport goes blank
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: SliderCAD version
+      description: >
+        Settings shows the version with a copy button. If you built from source, paste the commit
+        instead (`git rev-parse --short HEAD`).
+      placeholder: "0.1.0-alpha"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+      multiple: false
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: "Windows 11 23H2 / macOS 15.1 / Fedora 42"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install SliderCAD?
+      options:
+        - Windows installer (.exe)
+        - Windows portable (.zip)
+        - macOS .dmg
+        - Linux .deb
+        - Linux .rpm
+        - Linux .tar.gz
+        - Built from source
+        - Headless server build (-tags server / Docker)
+      multiple: false
+    validations:
+      required: true
+
+  - type: dropdown
+    id: python
+    attributes:
+      label: Python environment
+      description: Shown in Settings under the Python environment section.
+      options:
+        - SliderCAD's managed environment (provisioned by the wizard)
+        - My own virtualenv / conda environment
+        - A system Python
+        - Not sure
+      multiple: false
+    validations:
+      required: true
+
+  - type: textarea
+    id: traceback
+    attributes:
+      label: Error message or traceback
+      description: >
+        If the viewport showed an error, expand the drawer in the status bar and paste it here. No
+        need to reformat — it goes in a code block automatically.
+      render: text
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: >
+        Screenshots, a screen recording, or the model file. Please check anything you attach for
+        information you would rather not publish.
