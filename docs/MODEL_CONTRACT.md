@@ -85,7 +85,7 @@ Every discovered model receives a collision-free, filesystem-safe canonical iden
 Examples:
 - `slidercad-models/models/can_lid` (from `models/can_lid/can_lid.py`)
 - `slidercad-models/components/pull_tab` (from `components/pull_tab/pull_tab.py`)
-- `demo/models/spool_cap` (from `models/spool_cap/spool_cap.py`)
+- `demo/gridfinity_bin` (from `gridfinity_bin/gridfinity_bin.py`, the built-in demo library)
 - `my-lib/models/brackets/wall_mount` (from `models/brackets/wall_mount.py`)
 - `my-lib/gridfinity/clip` (from `gridfinity/clip.py`, a component co-located with the models that embed it)
 

@@ -2110,15 +2110,21 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &demoResp); err != nil || !demoResp.OK {
 		t.Fatalf("unexpected demo scaffold resp: %s", rec.Body.String())
 	}
-	if demoResp.ModelID != demoResp.LibraryID+"/models/spool_cap" {
-		t.Fatalf("expected spool_cap model_id, got %+v", demoResp)
+	if demoResp.ModelID != demoResp.LibraryID+"/gridfinity_bin" {
+		t.Fatalf("expected gridfinity_bin model_id, got %+v", demoResp)
 	}
 	for _, rel := range []string{
 		"AGENTS.md",
-		"components/chamfer_base.py",
-		"models/spool_cap/spool_cap.py",
-		"models/spool_cap/presets.json",
+		"gridfinity_bin/gridfinity_bin.py",
+		"gridfinity_bin/presets.json",
+		"gridfinity_bin/README.md",
+		"components/gridfinity_base/__init__.py",
+		"components/gridfinity_base/gridfinity_base.py",
+		"components/gridfinity_base/presets.json",
+		"components/gridfinity_label_holder/gridfinity_label_holder.py",
+		"components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
 		"utils/params.py",
+		"utils/runner.py",
 	} {
 		if _, err := os.Stat(filepath.Join(demoDir, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("missing scaffolded demo file %s: %v", rel, err)
@@ -3344,6 +3350,19 @@ func TestRevealFileRejectsJunctionOutsideRoots(t *testing.T) {
 	}
 	if !ran {
 		t.Fatal("desktop command did not run for a real directory")
+	}
+}
+
+// The demo scaffold derives its opening model ID from demoEntryModelRel, so a rename inside
+// examples/demo_project would otherwise hand the frontend an ID that discovery never reports.
+func TestDemoEntryModelExistsInExamples(t *testing.T) {
+	demoRoot := filepath.Join("..", "..", "examples", "demo_project")
+	entry := filepath.Join(demoRoot, filepath.FromSlash(demoEntryModelRel))
+	if _, err := os.Stat(entry); err != nil {
+		t.Fatalf("demoEntryModelRel %q does not exist under %s: %v", demoEntryModelRel, demoRoot, err)
+	}
+	if filepath.Ext(demoEntryModelRel) != ".py" {
+		t.Fatalf("demoEntryModelRel %q is not a Python file", demoEntryModelRel)
 	}
 }
 

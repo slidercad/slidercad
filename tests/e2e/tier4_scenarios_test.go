@@ -85,59 +85,61 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	// (a) Always-runnable discovery, schema, presets v1 & persistence checks
 	_, list := srv.getJSON(t, "/api/models")
 	models := jsonSlice(t, list["models"], "models")
-	var spoolInfo map[string]any
+	var binInfo map[string]any
 	for _, item := range models {
 		im := jsonMap(t, item, "m")
-		if jsonStr(im, "id") == "demo/models/spool_cap" {
-			spoolInfo = im
+		if jsonStr(im, "id") == "demo/gridfinity_bin" {
+			binInfo = im
 			break
 		}
 	}
-	if spoolParametric, _ := jsonBool(spoolInfo, "parametric"); spoolInfo == nil || !spoolParametric {
-		t.Fatalf("demo/spool_cap not discovered as kind=parametric: %v", models)
+	if binParametric, _ := jsonBool(binInfo, "parametric"); binInfo == nil || !binParametric {
+		t.Fatalf("demo/gridfinity_bin not discovered as kind=parametric: %v", models)
 	}
 
-	_, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "demo/models/spool_cap", ""))
+	_, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", ""))
 	if ok, _ := jsonBool(detail, "ok"); !ok {
-		t.Fatalf("GET demo/spool_cap failed: %v", detail)
+		t.Fatalf("GET demo/gridfinity_bin failed: %v", detail)
 	}
 	fields := jsonSlice(t, detail["fields"], "fields")
-	for _, grpName := range []string{"core", "flutes", "base"} {
+	for _, grpName := range []string{
+		"core", "base", "stacking_lip", "label", "scoop", "dividers", "overhang",
+	} {
 		if findField(fields, grpName) == nil {
-			t.Fatalf("spool_cap schema missing group %q: %v", grpName, fields)
+			t.Fatalf("gridfinity_bin schema missing group %q: %v", grpName, fields)
 		}
 	}
 
 	presets := jsonSlice(t, detail["presets"], "presets")
-	var prusaPreset map[string]any
+	var shippedPreset map[string]any
 	for _, p := range presets {
 		pm := jsonMap(t, p, "preset")
-		if jsonStr(pm, "key") == "prusa_spool_holder" {
-			prusaPreset = pm
+		if jsonStr(pm, "key") == "gridfinity_1x1x4_bin" {
+			shippedPreset = pm
 			break
 		}
 	}
-	if prusaPreset == nil {
-		t.Fatalf("spool_cap missing prusa_spool_holder preset: %v", presets)
+	if shippedPreset == nil {
+		t.Fatalf("gridfinity_bin missing gridfinity_1x1x4_bin preset: %v", presets)
 	}
 
-	// Update flutes.enabled=false, save new project preset, and mark verified
+	// Widen the bin to 4 units, save it as a new project preset, and mark it verified
 	defaults := jsonMap(t, detail["defaults"], "defaults")
-	flutes := jsonMap(t, defaults["flutes"], "defaults.flutes")
-	flutes["enabled"] = false
+	core := jsonMap(t, defaults["core"], "defaults.core")
+	core["grid_x"] = 4
 
-	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/models/spool_cap", "/presets"), map[string]any{
-		"label":        "Smooth Sleeve",
-		"description":  "No grip flutes",
+	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", "/presets"), map[string]any{
+		"label":        "Wide Bin",
+		"description":  "Four units across",
 		"scope":        "project",
 		"params":       defaults,
 		"verification": map[string]any{"status": "verified", "note": "Printed cleanly"},
 	})
 	if pCode != http.StatusOK || !pResp["ok"].(bool) {
-		t.Fatalf("save Smooth Sleeve preset failed (%d): %v", pCode, pResp)
+		t.Fatalf("save Wide Bin preset failed (%d): %v", pCode, pResp)
 	}
 
-	presetsRaw, err := os.ReadFile(filepath.Join(demoDir, "models", "spool_cap", "presets.json"))
+	presetsRaw, err := os.ReadFile(filepath.Join(demoDir, "gridfinity_bin", "presets.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,19 +159,19 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 			params map[string]any
 		}{
 			{"default", map[string]any{}},
-			{"prusa_spool_holder", jsonMap(t, prusaPreset["params"], "prusa.params")},
+			{"gridfinity_1x1x4_bin", jsonMap(t, shippedPreset["params"], "shipped.params")},
 		} {
-			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/models/spool_cap", "/render"), map[string]any{"params": tc.params})
+			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", "/render"), map[string]any{"params": tc.params})
 			if rCode != http.StatusOK || !rResp["ok"].(bool) {
-				t.Fatalf("real CAD render spool_cap (%s) failed (%d): %v", tc.name, rCode, rResp)
+				t.Fatalf("real CAD render gridfinity_bin (%s) failed (%d): %v", tc.name, rCode, rResp)
 			}
 			shapes := jsonMap(t, rResp["shapes"], "shapes")
 			if parts := jsonSlice(t, shapes["parts"], "parts"); len(parts) == 0 {
-				t.Fatalf("spool_cap (%s) returned 0 parts", tc.name)
+				t.Fatalf("gridfinity_bin (%s) returned 0 parts", tc.name)
 			}
 		}
 
-		expRoute := encodeModelRoute("", "/api/models/", "demo/models/spool_cap", "/export")
+		expRoute := encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", "/export")
 		for _, exp := range []struct {
 			format  string
 			quality string
@@ -182,7 +184,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 			b, _ := json.Marshal(map[string]any{"params": map[string]any{}, "format": exp.format, "quality": exp.quality})
 			resp, raw, err := realSrv.doRaw(http.MethodPost, expRoute, b, nil, "")
 			if err != nil || resp.StatusCode != http.StatusOK {
-				t.Fatalf("demo/spool_cap %s export failed (%v, %v): %s", exp.format, err, resp, string(raw))
+				t.Fatalf("demo/gridfinity_bin %s export failed (%v, %v): %s", exp.format, err, resp, string(raw))
 			}
 			exp.check(t, raw)
 		}

@@ -156,7 +156,7 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     assert step_out.stat().st_size > 0
     assert threemf_out.stat().st_size > 0
 
-    # Real demo_project spool_cap render + Tier 1 script render
+    # Real demo_project gridfinity_bin render + Tier 1 script render
     demo_dir = REPO_ROOT / "examples" / "demo_project"
     tier1_dir = tmp_path / "tier1"
     (tier1_dir / "models").mkdir(parents=True)
@@ -172,9 +172,21 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
             {"id": "tier1", "name": "Tier1", "path": str(tier1_dir)},
         ]
     )
-    rendered = state.render("demo/models/spool_cap", {})
+    rendered = state.render("demo/gridfinity_bin", {})
     assert rendered["ok"] is True
-    assert rendered["bbox"]["dx"] > 0
+    # The shipped default is a 2x2 bin on the 42 mm grid, less the 0.5 mm inter-bin clearance.
+    assert rendered["bbox"]["dx"] == pytest.approx(83.5, abs=1e-3)
+    assert rendered["bbox"]["dy"] == pytest.approx(83.5, abs=1e-3)
+
+    # The components the bin embeds are discovered in their own right, which is what makes the
+    # inline component preset picker appear in its form.
+    discovered = {m["id"] for m in state.discover_models()[0]}
+    assert discovered >= {
+        "demo/gridfinity_bin",
+        "demo/components/gridfinity_base",
+        "demo/components/gridfinity_label_holder",
+        "demo/components/gridfinity_stacking_lip",
+    }
 
     rendered_t1 = state.render("tier1/models/quick_box", {})
     assert rendered_t1["ok"] is True

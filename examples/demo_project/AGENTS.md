@@ -1,21 +1,40 @@
-# SliderCAD Model Library
+# SliderCAD Demo Library
 
-This folder is a [SliderCAD](https://github.com/slidercad/slidercad) model library of parametric `build123d` models.
+This folder is a [SliderCAD](https://github.com/slidercad/slidercad) model library of parametric
+`build123d` models. It ships inside SliderCAD so there is something to open with no network.
+
+The bin and its components are the same files the reference library
+[`slidercad-models`](https://github.com/slidercad/slidercad-models) ships, not simplified copies,
+so what you learn here still applies once you add that library.
 
 ## Layout
 
-Folder names are a convention here, not a contract -- SliderCAD finds a model wherever it sits.
+No folder name carries meaning — SliderCAD finds a model wherever it sits, and a model's ID comes
+from its path. These are conventions, not rules:
 
-- `models/<model_name>/<model_name>.py`: models, with optional `presets.json` and `README.md`.
-- `components/`: reusable parts that models import.
-- `utils/params.py`: parameter helpers.
+- `<model_name>/<model_name>.py` at the root, with optional `presets.json` and `README.md` beside
+  it. Models are what a library is for, so they sit where you look first.
+- `components/<component_name>/<component_name>.py`: reusable parts that models import, with an
+  `__init__.py` re-exporting the public names.
+- `utils/params.py` and `utils/runner.py`: parameter helpers and the standalone `__main__` runner.
+
+`components/` and `utils/` earn root slots because their names appear in `import` statements. That
+is also the one rule that constrains where a file may move: **if a file's name appears in an
+import, its folder is part of its name**, so moving it means updating whatever imports it. Models
+are loaded by path and move freely.
 
 ## Rules
 
 - Declare parameters with the helpers in `utils/params.py`. Do not change that file.
-- A reusable part must declare `__role__ = "component"` at module level. Keep it in `components/` to match this library's layout.
+- A reusable part declares `__role__ = "component"` at module level. The folder it sits in does not
+  make it one.
+- A support module that would otherwise look like a model declares `__role__ = "helper"`.
+- Put geometry into a builder with `insert(...)`. `add(...)` is the same function under a name
+  `build123d` deprecated in 0.13.
 - Never commit or keep generated `.stl`, `.step` or `.3mf` files in this tree.
 
 ## Authoring guidance
 
-Use the `slidercad-modeling` skill if it is installed. Otherwise, before writing code, read `SKILL.md` and `references/model_contract.md` at <https://github.com/slidercad/slidercad/tree/main/.agents/skills/slidercad-modeling>.
+Use the `slidercad-modeling` skill if it is installed. Otherwise, before writing code, read
+`SKILL.md` and `references/model_contract.md` at
+<https://github.com/slidercad/slidercad/tree/main/.agents/skills/slidercad-modeling>.

@@ -69,8 +69,10 @@ new rather than changed.
   quality, and optional `export_filename(params)` naming.
 - Desktop actions **Open in Editor**, **Reveal in Folder** and **Open in Slicer**, each executed
   without a shell and validated against configured library and export roots.
-- Built-in offline demo project (`spool_cap` + `chamfer_base`), so the app is usable with no network
-  access once Python is provisioned.
+- Built-in offline demo library, so the app is usable with no network access once Python is
+  provisioned. It mirrors the reference library's Gridfinity bin and the three components it
+  embeds byte for byte, rather than shipping a simplified stand-in, so adding `slidercad-models`
+  later changes nothing a user has already learned.
 - Six curated daisyUI themes (`slider`, `dark`, `light`, `dracula`, `night`, `emerald`).
 
 **AI coding-agent support**
