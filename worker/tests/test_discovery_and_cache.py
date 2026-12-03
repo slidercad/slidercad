@@ -677,3 +677,61 @@ def test_role_change_does_not_change_model_id(tmp_path: Path) -> None:
         assert [(m["id"], m["role"]) for m in models] == [("lib/gridfinity/clip", "model")]
     finally:
         state._evict_project_modules()
+
+
+def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None:
+    """A root-level package whose name collides with a real module must lose, not win.
+
+    A library root is a folder the user organises freely, so a part called `platform` or
+    `socket` is a plausible name. Ahead of sys.path such a package shadows the real module for
+    the whole worker process, including imports build123d makes later; behind it the real one
+    wins and the collision costs only that name. Asserting an `import platform` would prove
+    nothing, since sys.modules already holds it -- the ordering itself is the contract.
+    """
+    import importlib.util
+
+    lib_dir = tmp_path / "lib"
+    # A regular package (it has __init__.py) named exactly like a standard library module.
+    _write(lib_dir / "platform" / "__init__.py", "from .platform import MODEL_NAME\n")
+    _write(lib_dir / "platform" / "platform.py", 'MODEL_NAME = "Platform Bracket"\n' + PARAMETRIC_SRC)
+    _write(lib_dir / "utils" / "helpers.py", "VALUE = 7\n")
+    _write(lib_dir / "bracket.py", PARAMETRIC_SRC)
+
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        state.discover_models()
+        state._activate_library("lib")
+
+        assert str(lib_dir) in sys.path, "the library root must be importable"
+
+        # The root must sit behind whatever entry carries the standard library.
+        stdlib_dir = Path(os.__file__).resolve().parent
+        stdlib_positions = [
+            i for i, entry in enumerate(sys.path)
+            if entry and Path(entry).resolve() == stdlib_dir
+        ]
+        assert stdlib_positions, "expected the standard library directory on sys.path"
+        assert sys.path.index(str(lib_dir)) > min(stdlib_positions)
+
+        # Resolving the colliding name from scratch must reach the real module, not the library.
+        saved = sys.modules.pop("platform", None)
+        try:
+            spec = importlib.util.find_spec("platform")
+            assert spec is not None
+            assert str(lib_dir) not in (spec.origin or "")
+        finally:
+            if saved is not None:
+                sys.modules["platform"] = saved
+
+        # The library's own helpers stay reachable from the appended root.
+        helpers = importlib.import_module("utils.helpers")
+        assert helpers.VALUE == 7
+
+        # Re-activating the same library must not promote the root ahead of the stdlib.
+        before = sys.path.index(str(lib_dir))
+        state._activate_library("lib")
+        assert sys.path.index(str(lib_dir)) == before
+    finally:
+        sys.modules.pop("utils.helpers", None)
+        sys.modules.pop("utils", None)
+        state._evict_project_modules()

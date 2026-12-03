@@ -10,7 +10,7 @@ A library is any folder added to SliderCAD. **No directory name carries meaning*
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
 - Helpers: `utils/`, at the library root or beside the models it serves.
 
-The library root is on `sys.path`, so sibling folders import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed.
+The library root is on `sys.path`, so sibling folders import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library always wins a name clash: do not give a root-level folder an `__init__.py` and a name like `platform` or `socket`, because nothing could import it.
 
 ## Declaring role
 
