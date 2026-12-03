@@ -793,3 +793,83 @@ func TestDownloadStarterProjectRejectsJunctions(t *testing.T) {
 		download(t, target, outside)
 	})
 }
+
+func TestDownloadStarterProjectMergesRootLevelModels(t *testing.T) {
+	// The starter library keeps its models at the root, beside components/ and utils/. No
+	// directory name identifies content, so merging must copy them all the same.
+	zipBytes := buildTestZip(t, map[string]string{
+		"models-main/README.md":                       "# starter readme\n",
+		"models-main/LICENSE":                         "Apache-2.0\n",
+		"models-main/AGENTS.md":                       "# authoring notes\n",
+		"models-main/.gitignore":                      "*.stl\n",
+		"models-main/.github/workflows/validate.yml":  "name: validate\n",
+		"models-main/tests/validate_library.py":       "# starter test harness\n",
+		"models-main/can_lid/can_lid.py":              "# starter can lid\n",
+		"models-main/can_lid/presets.json":            "{}\n",
+		"models-main/spacer/spacer.py":                "# starter spacer\n",
+		"models-main/components/pull_tab/pull_tab.py": "# starter pull tab\n",
+		"models-main/utils/params.py":                 "# starter params\n",
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(zipBytes)
+	}))
+	defer srv.Close()
+
+	target := filepath.Join(t.TempDir(), "existing-library")
+	if err := os.MkdirAll(filepath.Join(target, "my_bracket"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	for path, body := range map[string]string{
+		filepath.Join(target, "my_bracket", "my_bracket.py"): "# mine\n",
+		filepath.Join(target, "README.md"):                   "# my own readme\n",
+		filepath.Join(target, "AGENTS.md"):                   "# my own notes\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+
+	res, err := DownloadStarterProject(context.Background(), DownloadOptions{
+		ArchiveURL:     srv.URL,
+		TargetDir:      target,
+		AllowOverwrite: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("DownloadStarterProject: %v", err)
+	}
+	if !res.Merged {
+		t.Fatalf("expected a merge into a non-empty directory, got %+v", res)
+	}
+
+	// Root-level models, nested components and helpers all arrive.
+	for _, rel := range []string{
+		filepath.Join("can_lid", "can_lid.py"),
+		filepath.Join("can_lid", "presets.json"),
+		filepath.Join("spacer", "spacer.py"),
+		filepath.Join("components", "pull_tab", "pull_tab.py"),
+		filepath.Join("utils", "params.py"),
+	} {
+		if _, err := os.Stat(filepath.Join(target, rel)); err != nil {
+			t.Fatalf("expected %s to be merged in: %v", rel, err)
+		}
+	}
+
+	// The user's own work is untouched.
+	if got, _ := os.ReadFile(filepath.Join(target, "my_bracket", "my_bracket.py")); string(got) != "# mine\n" {
+		t.Fatalf("user model was modified, got %q", string(got))
+	}
+
+	// The archive's repository furniture stays out.
+	if got, _ := os.ReadFile(filepath.Join(target, "README.md")); string(got) != "# my own readme\n" {
+		t.Fatalf("user README was overwritten, got %q", string(got))
+	}
+	if got, _ := os.ReadFile(filepath.Join(target, "AGENTS.md")); string(got) != "# my own notes\n" {
+		t.Fatalf("user AGENTS.md was overwritten, got %q", string(got))
+	}
+	for _, rel := range []string{"LICENSE", ".gitignore", ".github", "tests"} {
+		if _, err := os.Stat(filepath.Join(target, rel)); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be skipped when merging, stat err = %v", rel, err)
+		}
+	}
+}
