@@ -40,7 +40,7 @@
   - Use Svelte 5 runes (`$state`, `$derived`, `$effect`, `$props`); do not use legacy Svelte 4 `$:` or `export let`.
   - Maintain strict TypeScript (`strict: true`, avoid `any`); centralize shared API/domain types in `src/lib/types.ts`.
   - Keep pure logic and API clients in `src/lib/*.ts` with co-located Vitest suites (`*.test.ts`); keep `.svelte` components focused on presentation and interaction.
-  - Use daisyUI v5 semantic tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 8 curated themes render properly. Scope `three-cad-viewer` CSS overrides under `#cad-viewer-root` in `src/styles.css`.
+  - Use daisyUI v5 semantic tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 6 curated themes render properly. Scope `three-cad-viewer` CSS overrides under `#cad-viewer-root` in `src/styles.css`.
   - Keep `CadViewport` permanently mounted and lazy-loaded (`three-cad-viewer` in its own chunk, no inline `<script>` in `index.html`) so WebGL state and CSP guarantees are preserved.
 - **Python Worker (`worker/`)**:
   - Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y` types), PEP 8 style, explicit type annotations.

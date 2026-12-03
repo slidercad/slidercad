@@ -76,7 +76,7 @@ Shared whitespace/encoding defaults are defined in [`.editorconfig`](../.editorc
 - Use **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`); avoid legacy Svelte 4 `$:` or `export let` patterns.
 - Maintain strict TypeScript (`strict: true`); avoid `any` escapes; place shared API/domain types in `frontend/src/lib/types.ts`.
 - Keep pure logic and API clients in `frontend/src/lib/*.ts` with co-located `*.test.ts` Vitest tests; keep `.svelte` components focused on UI.
-- Use daisyUI v5 semantic theme tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 8 curated themes work consistently. Scope `three-cad-viewer` overrides under `#cad-viewer-root` in `frontend/src/styles.css`.
+- Use daisyUI v5 semantic theme tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 6 curated themes work consistently. Scope `three-cad-viewer` overrides under `#cad-viewer-root` in `frontend/src/styles.css`.
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>` in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
 
 ### Python Worker (`worker/`)
