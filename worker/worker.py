@@ -176,18 +176,7 @@ ALWAYS_SKIP_DIRS = {
     ".ruff_cache",
     "build",
     "dist",
-    # The one reserved directory name. The Tier 1 heuristic no longer needs it -- a helper's
-    # build123d imports sit inside its functions, so _tree_uses_build123d skips it -- but the
-    # parametric heuristic has no equivalent refinement: a helper with a top-level `build()` or
-    # `create_*()` is indistinguishable from a model's entrypoint by static analysis alone. A
-    # helper outside `utils/` declares `__role__ = "helper"` instead. Skipped at every depth, so
-    # a helper package may sit beside the models it serves.
-    "utils",
 }
-
-# Directories to ignore when searching for where a module went. Unlike discovery, this keeps
-# `utils`: it is skipped as a source of models but is a perfectly importable package.
-MODULE_SEARCH_SKIP_DIRS = ALWAYS_SKIP_DIRS - {"utils"}
 
 ROOT_ONLY_SKIP_DIRS = {
     "exports",
@@ -2777,7 +2766,7 @@ def _find_module_candidates(dotted: str, roots: list[Path], limit: int = 3) -> l
             continue
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = sorted(
-                d for d in dirnames if d not in MODULE_SEARCH_SKIP_DIRS and not d.startswith(".")
+                d for d in dirnames if d not in ALWAYS_SKIP_DIRS and not d.startswith(".")
             )
             rel_parts = Path(dirpath).relative_to(root).parts
             if any(not part.isidentifier() for part in rel_parts):
