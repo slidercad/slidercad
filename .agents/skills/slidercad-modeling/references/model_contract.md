@@ -6,9 +6,12 @@ How to write a model that SliderCAD opens with a full parameter form. The comple
 
 A library is any folder added to SliderCAD. **No directory name carries meaning**: a model is found wherever it sits, and its role is declared in the file itself. Follow the layout the library already uses.
 
-- Models: `models/<model_name>/<model_name>.py`, with optional `presets.json` and `README.md`.
+- Models: `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md`. A `models/` wrapper is supported but no longer the default, so match whatever the library already does.
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
 - Helpers: `utils/`, at the library root or beside the models it serves.
+- Nest deeper only when several models share a vocabulary (`gridfinity/`). Any depth works.
+
+If a file's name appears in an `import`, its folder is part of its name: moving it means updating every importer, and every folder on that path must be a valid Python identifier. A model nobody imports can be moved anywhere, whatever its folders are called.
 
 The library root is on `sys.path`, so sibling folders import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library always wins a name clash: do not give a root-level folder an `__init__.py` and a name like `platform` or `socket`, because nothing could import it.
 

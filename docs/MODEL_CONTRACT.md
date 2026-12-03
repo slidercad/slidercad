@@ -15,11 +15,13 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 - **Always-skipped directories**: `utils/`, `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. `utils/` is skipped at every depth, so a helper package may sit beside the models it serves.
 - **Root-only skipped directories**: `exports/`, `tests/`, `test/`.
 - **Skipped Python files**: files starting with `_`, starting with `test_`, or named `setup.py`.
-- **Layout conventions** (conventions only, not requirements):
-  - `models/<model_name>/<model_name>.py`, with optional `presets.json` in the same folder.
-  - `components/<component_name>/<component_name>.py`, with optional `presets.json`.
+- **Layout conventions** (conventions only, not requirements). The starter library's own shape is the recommended default:
+  - `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md` beside it. Models are what the library is for, so they sit where the user looks first; a wrapper such as `models/` is not wrong, but it adds a sidebar group that contains everything and distinguishes nothing.
+  - `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). `components/` and `utils/` earn root slots because their names appear in import statements, which makes them load-bearing in source rather than organisational.
+  - Nest further only when a group of models shares a vocabulary (`gridfinity/`), not to build a taxonomy up front. Any depth is supported.
   - A standalone script anywhere, with optional `<script_name>.presets.json` beside it.
   - When a file sits at `<name>/<name>.py`, the redundant `<name>` directory wrapper is collapsed from both the canonical ID and the sidebar tree.
+- **The one rule that follows a file**: if a file's name appears in an `import` statement, its folder is part of its name, so moving it means updating its importers. Role has nothing to do with it — a component nobody imports moves freely, and a model another model imports does not. Every folder on an import path must also be a valid Python identifier, while a model's own folders may be named anything, because models are loaded by path rather than imported.
 - Non-CAD helper modules (no `create_*`/`build`/`generate`/`create` entrypoint and no `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery wherever they live.
 
 ---
