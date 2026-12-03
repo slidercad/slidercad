@@ -135,6 +135,7 @@ is allowed to break rather than being negotiated through a version number.
 
 ```json
 {
+  "preferred": "prusa_spool_holder",
   "default": {
     "verification": {
       "status": "verified",
@@ -162,10 +163,13 @@ is allowed to break rather than being negotiated through a version number.
 }
 ```
 
+- **Pinned default (`preferred`)**: Optional preset key used as the model's starting preset instead of the canonical code defaults. A library may ship one in its `presets.json` as a recommendation; a user pin, stored in the user-scope file, takes precedence over it. `"default"` is not a valid value — the canonical defaults are the implicit state, written by omitting the key. A pin may name a preset defined in the opposite scope, and a pin that no longer names an existing preset is cleared on the next rename or delete.
 - **Component preset references (`component_presets`)**: Optional map from nested group path (e.g. `"pull_tab"`) to component preset key (e.g. `"heavy_duty"`). When resolving a preset, SliderCAD layers `model defaults → referenced component preset → sparse params overrides`. Saving a parent preset stores only the component preset key plus any per-field overrides beyond that component preset (omitting unchanged component fields).
 - **File scoping**:
   - Canonical model directory (`parent.name == file.stem`): `<dir>/presets.json`.
   - Shared-directory standalone script (`parent.name != file.stem`): `<dir>/<stem>.presets.json`.
+  - User scope: `<config>/presets/<library_slug>/<model_slug>--<hash8>.json`, where the name is derived from the canonical model ID. These files additionally carry `"model": "<library_id>/<rel_local_id>"`, recording the model they belong to; project-scope files sit beside their model and so never carry it.
+- **Moving a model**: project-scope presets travel with the file. A user-scope file is keyed by a path, so when discovery no longer reports the ID it records, it is adopted by a discovered model in the same library with the same file stem and no user presets of its own. Only an unambiguous match is adopted, and a file holding presets is never deleted — an unmatched file stays on disk until its model reappears.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`, `"verified"`.
 - **Fail-closed parsing**: Malformed preset files raise an explicit error and are never silently overwritten.
 
