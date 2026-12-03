@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ancestorFolderKeysForModel,
   buildModelTree,
   collectFolderKeys,
+  externalComponentLibraries,
+  treeContainsModel,
   type TreeFolderNode,
   type TreeNode,
 } from './modelTree';
@@ -181,5 +184,55 @@ describe('filtering', () => {
     expect(search('syntaxerror line 12')).toEqual([['CAD', ['Broken Part']]]);
     expect(search('good_part.py')).toEqual([['CAD', ['Good Part']]]);
     expect(search('nothing-matches-this')).toEqual([]);
+  });
+});
+
+describe('reveal & cross-library helpers', () => {
+  const other: Library = { id: 'other', name: 'Other Models', path: '/other' };
+
+  it('returns library and ancestor directory keys for root and nested models', () => {
+    expect(ancestorFolderKeysForModel({ library_id: 'cad', folders: [] })).toEqual(['lib:cad']);
+    expect(
+      ancestorFolderKeysForModel({ library_id: 'cad', folders: ['components', 'gridfinity'] })
+    ).toEqual(['lib:cad', 'folder:cad:components', 'folder:cad:components/gridfinity']);
+  });
+
+  it('checks whether a model exists anywhere in a tree (including filtered trees)', () => {
+    const models = [...conventional, makeModel({ id: 'other/cap', name: 'Cap' })];
+    const fullTree = buildModelTree([CAD, other], models, {});
+    expect(treeContainsModel(fullTree, 'cad/components/pull_tab')).toBe(true);
+    expect(treeContainsModel(fullTree, 'other/cap')).toBe(true);
+    expect(treeContainsModel(fullTree, 'other/missing')).toBe(false);
+
+    const filtered = buildModelTree([CAD, other], models, {}, { query: 'is:component' });
+    expect(treeContainsModel(filtered, 'cad/components/pull_tab')).toBe(true);
+    expect(treeContainsModel(filtered, 'other/cap')).toBe(false);
+  });
+
+  it('maps models outside the active library to their configured library name', () => {
+    const models = [
+      makeModel({ id: 'cad/lid', name: 'Lid', library_id: 'cad', library_name: 'Old Name' }),
+      makeModel({
+        id: 'other/base',
+        name: 'Base',
+        role: 'component',
+        library_id: 'other',
+        library_name: 'Fallback Name',
+      }),
+      makeModel({
+        id: 'unlisted/tab',
+        name: 'Tab',
+        role: 'component',
+        library_id: 'unlisted',
+        library_name: 'Unlisted Lib',
+      }),
+    ];
+
+    expect(externalComponentLibraries(null, [CAD, other], models)).toEqual({});
+    expect(externalComponentLibraries('', [CAD, other], models)).toEqual({});
+    expect(externalComponentLibraries('cad', [CAD, other], models)).toEqual({
+      'other/base': 'Other Models',
+      'unlisted/tab': 'Unlisted Lib',
+    });
   });
 });

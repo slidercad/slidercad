@@ -2,8 +2,10 @@ import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
 import {
+  ancestorFolderKeysForModel,
   buildModelTree,
   collectFolderKeys,
+  treeContainsModel,
   type TreeNode,
 } from './modelTree';
 import { DEFAULT_THEME } from './themes';
@@ -149,6 +151,7 @@ export class StudioState {
   searchQuery = $state('');
   searchOpen = $state(false);
   collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
+  explorerRevealRequest = $state<{ modelId: string; seq: number } | null>(null);
 
   modelTree = $derived.by<TreeNode[]>(() =>
     buildModelTree(this.config.libraries ?? [], this.models, this.libraryErrors, {
@@ -201,6 +204,36 @@ export class StudioState {
     }
     this.collapsedFolders = next;
     this.saveCollapsedFolders();
+  }
+
+  revealModelInExplorer(modelId: string): void {
+    if (this.searchQuery.trim() !== '' && !treeContainsModel(this.modelTree, modelId)) {
+      this.searchQuery = '';
+    }
+    const model = this.models.find((m) => m.id === modelId);
+    if (model) {
+      const next = { ...this.collapsedFolders };
+      let changed = false;
+      for (const key of ancestorFolderKeysForModel(model)) {
+        if (next[key]) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      if (changed) {
+        this.collapsedFolders = next;
+        this.saveCollapsedFolders();
+      }
+    }
+    this.explorerRevealRequest = {
+      modelId,
+      seq: (this.explorerRevealRequest?.seq ?? 0) + 1,
+    };
+  }
+
+  async openComponent(componentId: string): Promise<void> {
+    this.revealModelInExplorer(componentId);
+    await this.selectModel(componentId);
   }
 
   // Active model workspace

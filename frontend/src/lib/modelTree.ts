@@ -231,3 +231,49 @@ export function collectFolderKeys(nodes: TreeNode[]): string[] {
   walk(nodes);
   return keys;
 }
+
+/** Return the library and ancestor directory collapse keys for `model` in Folder projection order. */
+export function ancestorFolderKeysForModel(
+  model: Pick<ModelInfo, 'library_id' | 'folders'>
+): string[] {
+  if (!model.library_id) return [];
+  const keys = [`lib:${model.library_id}`];
+  const folders = model.folders ?? [];
+  for (let i = 0; i < folders.length; i += 1) {
+    keys.push(`folder:${model.library_id}:${folders.slice(0, i + 1).join('/')}`);
+  }
+  return keys;
+}
+
+/** Return true if `modelId` appears anywhere in `nodes`. */
+export function treeContainsModel(nodes: TreeNode[], modelId: string): boolean {
+  for (const node of nodes) {
+    if (node.kind === 'model') {
+      if (node.model.id === modelId) return true;
+    } else if (treeContainsModel(node.children, modelId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Map `model.id -> libraryDisplayName` for models outside `activeLibraryId`. */
+export function externalComponentLibraries(
+  activeLibraryId: string | null | undefined,
+  libraries: Library[],
+  models: ModelInfo[]
+): Record<string, string> {
+  if (!activeLibraryId) return {};
+  const libNames = new Map<string, string>();
+  for (const lib of libraries) {
+    if (lib.id) {
+      libNames.set(lib.id, lib.name || lib.id);
+    }
+  }
+  const result: Record<string, string> = {};
+  for (const model of models) {
+    if (!model.library_id || model.library_id === activeLibraryId) continue;
+    result[model.id] = libNames.get(model.library_id) || model.library_name || model.library_id;
+  }
+  return result;
+}

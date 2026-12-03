@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { externalComponentLibraries } from '../lib/modelTree';
   import { splitFields } from '../lib/params';
   import { studio } from '../lib/studioState.svelte';
   import Alert from './Alert.svelte';
@@ -8,6 +9,13 @@
   let split = $derived(splitFields(studio.fields));
   let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
   let hasModelError = $derived(studio.activeModelBroken);
+  let crossLibraryComponents = $derived(
+    externalComponentLibraries(
+      studio.activeModel?.library_id,
+      studio.config.libraries ?? [],
+      studio.models
+    )
+  );
 </script>
 
 <section
@@ -114,6 +122,7 @@
               groupParams={studio.params}
               presetDefaults={studio.presetDefaults}
               components={studio.components}
+              externalComponentLibraries={crossLibraryComponents}
               selectedComponentPresets={studio.selectedComponentPresets}
               presetComponentPresets={studio.presetComponentPresets}
               onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
@@ -124,7 +133,7 @@
                 studio.selectComponentPreset(path, compId, presetKey)}
               onResetComponentGroup={(path, compId) =>
                 studio.resetComponentGroupToPreset(path, compId)}
-              onOpenComponent={(compId) => void studio.selectModel(compId)}
+              onOpenComponent={(compId) => void studio.openComponent(compId)}
             />
           {/each}
         {/if}

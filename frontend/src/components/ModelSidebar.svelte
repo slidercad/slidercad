@@ -19,6 +19,7 @@
   let newModelLibraryId = $state<string | undefined>(undefined);
   let renameModelTarget = $state<ModelInfo | null>(null);
   let searchInputEl: HTMLInputElement | undefined = $state();
+  let treeScrollEl: HTMLDivElement | undefined = $state();
   let contextMenu = $state<{
     open: boolean;
     x: number;
@@ -31,6 +32,20 @@
       studio.searchOpen = false;
       studio.searchQuery = '';
     }
+  });
+
+  $effect(() => {
+    const req = studio.explorerRevealRequest;
+    if (!req) return;
+    void tick().then(() => {
+      if (!treeScrollEl) return;
+      for (const btn of treeScrollEl.querySelectorAll<HTMLElement>('button[data-model-id]')) {
+        if (btn.dataset.modelId === req.modelId) {
+          btn.scrollIntoView({ block: 'nearest' });
+          break;
+        }
+      }
+    });
   });
 
   let hasExpandable = $derived(studio.expandableFolderKeys.length > 0);
@@ -256,7 +271,7 @@
     {/if}
   </div>
 
-  <div class="flex-1 overflow-y-auto">
+  <div class="flex-1 overflow-y-auto" bind:this={treeScrollEl}>
     {#if !studio.hasLibraries}
       <div class="nav-pane__notice text-xs opacity-60">No model libraries configured yet.</div>
     {:else if studio.modelsError}
