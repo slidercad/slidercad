@@ -2476,186 +2476,6 @@ def _compute_bbox_bounds(wrapped: Any) -> tuple[float, float, float, float, floa
     )
 
 
-def _tessellate_shape_ocp(shape: Any, linear_deflection: float = 0.1, angular_deflection: float = 0.2) -> tuple[dict[str, Any], dict[str, float]]:
-    """Pure OCP tessellator producing three-cad-viewer v5 Shape JSON + bbox."""
-    from OCP.BRep import BRep_Tool
-    from OCP.BRepAdaptor import BRepAdaptor_Curve
-    from OCP.BRepGProp import BRepGProp_Face
-    from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-    from OCP.gp import gp_Pnt, gp_Vec
-    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
-    from OCP.TopExp import TopExp, TopExp_Explorer
-    from OCP.TopLoc import TopLoc_Location
-    from OCP.TopoDS import TopoDS
-    from OCP.TopTools import TopTools_IndexedMapOfShape
-
-    wrapped = getattr(shape, "wrapped", shape)
-
-    # Bounding box
-    xmin, ymin, zmin, xmax, ymax, zmax = _compute_bbox_bounds(wrapped)
-    diag = math.sqrt((xmax - xmin) ** 2 + (ymax - ymin) ** 2 + (zmax - zmin) ** 2)
-    defl = max(0.02, min(linear_deflection, diag * 0.002 if diag > 0 else 0.1))
-
-    BRepMesh_IncrementalMesh(wrapped, defl, False, angular_deflection, True)
-
-    vertices: list[float] = []
-    normals: list[float] = []
-    triangles: list[int] = []
-    triangles_per_face: list[int] = []
-    face_types: list[int] = []
-
-    to_face = getattr(TopoDS, "Face_s", None) or TopoDS.Face
-    to_edge = getattr(TopoDS, "Edge_s", None) or TopoDS.Edge
-
-    vertex_offset = 0
-    face_exp = TopExp_Explorer(wrapped, TopAbs_FACE)
-    while face_exp.More():
-        face = to_face(face_exp.Current())
-        loc = TopLoc_Location()
-        tri = BRep_Tool.Triangulation_s(face, loc)
-        if tri is not None:
-            trsf = loc.Transformation()
-            nb_nodes = tri.NbNodes()
-            nb_tris = tri.NbTriangles()
-            is_rev = face.Orientation() == TopAbs_REVERSED
-
-            face_verts: list[tuple[float, float, float]] = []
-            face_norms: list[tuple[float, float, float]] = []
-            has_tri_normals = tri.HasNormals()
-            has_uv = (not has_tri_normals) and tri.HasUVNodes()
-            gprop = BRepGProp_Face(face) if has_uv else None
-            gp_p = gp_Pnt()
-            gp_v = gp_Vec()
-
-            for i in range(1, nb_nodes + 1):
-                p = tri.Node(i).Transformed(trsf)
-                face_verts.append((p.X(), p.Y(), p.Z()))
-                if has_tri_normals:
-                    n = tri.Normal(i).Transformed(trsf)
-                    nx, ny, nz = n.X(), n.Y(), n.Z()
-                    if is_rev:
-                        nx, ny, nz = -nx, -ny, -nz
-                    length = math.sqrt(nx * nx + ny * ny + nz * nz)
-                    if length > 1e-12:
-                        face_norms.append((nx / length, ny / length, nz / length))
-                    else:
-                        face_norms.append((0.0, 0.0, 0.0))
-                elif gprop is not None:
-                    try:
-                        uv = tri.UVNode(i)
-                        gprop.Normal(uv.X(), uv.Y(), gp_p, gp_v)
-                        nx, ny, nz = gp_v.X(), gp_v.Y(), gp_v.Z()
-                        length = math.sqrt(nx * nx + ny * ny + nz * nz)
-                        if length > 1e-12:
-                            face_norms.append((nx / length, ny / length, nz / length))
-                        else:
-                            face_norms.append((0.0, 0.0, 0.0))
-                    except Exception:
-                        face_norms.append((0.0, 0.0, 0.0))
-                else:
-                    face_norms.append((0.0, 0.0, 0.0))
-
-            face_tris: list[tuple[int, int, int]] = []
-            for i in range(1, nb_tris + 1):
-                t = tri.Triangle(i)
-                n1, n2, n3 = t.Get()
-                if is_rev:
-                    face_tris.append((n1 - 1, n3 - 1, n2 - 1))
-                else:
-                    face_tris.append((n1 - 1, n2 - 1, n3 - 1))
-
-            # Fallback: compute vertex normals from triangle cross products if any are zero
-            if not has_tri_normals and not has_uv:
-                acc = [[0.0, 0.0, 0.0] for _ in range(nb_nodes)]
-                for a, b, c in face_tris:
-                    ax, ay, az = face_verts[a]
-                    bx, by, bz = face_verts[b]
-                    cx, cy, cz = face_verts[c]
-                    ux, uy, uz = bx - ax, by - ay, bz - az
-                    vx, vy, vz = cx - ax, cy - ay, cz - az
-                    nx = uy * vz - uz * vy
-                    ny = uz * vx - ux * vz
-                    nz = ux * vy - uy * vx
-                    for idx in (a, b, c):
-                        acc[idx][0] += nx
-                        acc[idx][1] += ny
-                        acc[idx][2] += nz
-                face_norms = []
-                for nx, ny, nz in acc:
-                    length = math.sqrt(nx * nx + ny * ny + nz * nz)
-                    if length > 1e-12:
-                        face_norms.append((nx / length, ny / length, nz / length))
-                    else:
-                        face_norms.append((0.0, 0.0, 1.0))
-
-            for vx, vy, vz in face_verts:
-                vertices.extend([vx, vy, vz])
-            for nx, ny, nz in face_norms:
-                if nx == 0.0 and ny == 0.0 and nz == 0.0:
-                    normals.extend([0.0, 0.0, 1.0])
-                else:
-                    normals.extend([nx, ny, nz])
-            for a, b, c in face_tris:
-                triangles.extend([vertex_offset + a, vertex_offset + b, vertex_offset + c])
-
-            triangles_per_face.append(nb_tris)
-            face_types.append(0)
-            vertex_offset += nb_nodes
-
-        face_exp.Next()
-
-    # Discretize unique edges via TopExp.MapShapes_s to avoid duplicate shared edges
-    edges: list[float] = []
-    segments_per_edge: list[int] = []
-    edge_types: list[int] = []
-
-    edge_map = TopTools_IndexedMapOfShape()
-    map_shapes = getattr(TopExp, "MapShapes_s", None) or TopExp.MapShapes
-    map_shapes(wrapped, TopAbs_EDGE, edge_map)
-    for idx in range(1, edge_map.Extent() + 1):
-        edge = to_edge(edge_map.FindKey(idx))
-        if not BRep_Tool.Degenerated_s(edge):
-            try:
-                adaptor = BRepAdaptor_Curve(edge)
-                discr = GCPnts_QuasiUniformDeflection(adaptor, defl)
-                if discr.IsDone() and discr.NbPoints() >= 2:
-                    n_pts = discr.NbPoints()
-                    seg_count = 0
-                    prev = adaptor.Value(discr.Parameter(1))
-                    for i in range(2, n_pts + 1):
-                        curr = adaptor.Value(discr.Parameter(i))
-                        edges.extend([prev.X(), prev.Y(), prev.Z(), curr.X(), curr.Y(), curr.Z()])
-                        prev = curr
-                        seg_count += 1
-                    if seg_count > 0:
-                        segments_per_edge.append(seg_count)
-                        edge_types.append(0)
-            except Exception:
-                pass
-
-    shape_payload = {
-        "vertices": vertices,
-        "normals": normals,
-        "triangles": triangles,
-        "triangles_per_face": triangles_per_face,
-        "edges": edges,
-        "segments_per_edge": segments_per_edge,
-        "obj_vertices": [],
-        "face_types": face_types,
-        "edge_types": edge_types,
-    }
-    bbox = {
-        "xmin": xmin,
-        "xmax": xmax,
-        "ymin": ymin,
-        "ymax": ymax,
-        "zmin": zmin,
-        "zmax": zmax,
-    }
-    return shape_payload, bbox
-
-
 def _encode_b64_array(values: Any, dtype: str) -> dict[str, str]:
     """Encode a numpy array or Python sequence as a three-cad-viewer inline b64 buffer."""
     if hasattr(values, "tobytes"):
@@ -2686,49 +2506,45 @@ def _encode_shape_buffers(raw_shape: dict[str, Any]) -> dict[str, Any]:
     return encoded
 
 
-def _tessellate_shape_fast(
+def _tessellate_shape(
     shape: Any,
     cache_tag: str,
     linear_deflection: float = 0.1,
     angular_deflection: float = 0.2,
 ) -> tuple[dict[str, Any], dict[str, float]]:
-    """Use ocp_tessellate when available for fast NumPy tessellation, else fallback to pure OCP."""
-    if HAS_OCP_TESSELLATE:
-        try:
-            from ocp_tessellate.tessellator import tessellate as ocp_tess
+    """Tessellate a shape with ocp_tessellate, which SliderCAD requires to render."""
+    if not HAS_OCP_TESSELLATE:
+        raise RuntimeError(
+            "ocp_tessellate is not installed in this Python environment, so SliderCAD "
+            "cannot tessellate geometry. Install it with: "
+            "pip install 'ocp_tessellate>=3.0,<4.0'"
+        )
 
-            wrapped = getattr(shape, "wrapped", shape)
-            xmin, ymin, zmin, xmax, ymax, zmax = _compute_bbox_bounds(wrapped)
-            diag = math.sqrt((xmax - xmin) ** 2 + (ymax - ymin) ** 2 + (zmax - zmin) ** 2)
-            defl = max(0.02, min(linear_deflection, diag * 0.002 if diag > 0 else 0.1))
+    from ocp_tessellate.tessellator import tessellate as ocp_tess
 
-            mesh = ocp_tess(
-                [wrapped],
-                cache_tag,
-                quality=defl,
-                deviation=defl,
-                angular_tolerance=angular_deflection,
-                compute_edges=True,
-                compute_faces=True,
-            )
-            bbox = {
-                "xmin": xmin,
-                "xmax": xmax,
-                "ymin": ymin,
-                "ymax": ymax,
-                "zmin": zmin,
-                "zmax": zmax,
-            }
-            return _encode_shape_buffers(mesh), bbox
-        except Exception:
-            pass
+    wrapped = getattr(shape, "wrapped", shape)
+    xmin, ymin, zmin, xmax, ymax, zmax = _compute_bbox_bounds(wrapped)
+    diag = math.sqrt((xmax - xmin) ** 2 + (ymax - ymin) ** 2 + (zmax - zmin) ** 2)
+    defl = max(0.02, min(linear_deflection, diag * 0.002 if diag > 0 else 0.1))
 
-    shape_data, bbox = _tessellate_shape_ocp(
-        shape,
-        linear_deflection=linear_deflection,
-        angular_deflection=angular_deflection,
+    mesh = ocp_tess(
+        [wrapped],
+        cache_tag,
+        quality=defl,
+        deviation=defl,
+        angular_tolerance=angular_deflection,
+        compute_edges=True,
+        compute_faces=True,
     )
-    return _encode_shape_buffers(shape_data), bbox
+    bbox = {
+        "xmin": xmin,
+        "xmax": xmax,
+        "ymin": ymin,
+        "ymax": ymax,
+        "zmin": zmin,
+        "zmax": zmax,
+    }
+    return _encode_shape_buffers(mesh), bbox
 
 
 def tessellate_result(
@@ -2755,7 +2571,7 @@ def tessellate_result(
             clean_name = f"{clean_name}_{count + 1}"
 
         cache_tag = f"{cache_prefix}:{clean_name}" if cache_prefix else clean_name
-        shape_data, bb = _tessellate_shape_fast(shp, cache_tag)
+        shape_data, bb = _tessellate_shape(shp, cache_tag)
         g_xmin = min(g_xmin, bb["xmin"])
         g_xmax = max(g_xmax, bb["xmax"])
         g_ymin = min(g_ymin, bb["ymin"])

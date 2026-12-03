@@ -161,6 +161,9 @@ func InstallEnvironment(
 	if !cand.HasBuild123d {
 		return InstallResult{}, errors.New("installation completed, but build123d was not detected in the new virtual environment")
 	}
+	if !cand.HasOCPTessellate {
+		return InstallResult{}, errors.New("installation completed, but ocp_tessellate was not detected in the new virtual environment")
+	}
 
 	emit(InstallEvent{
 		Stage:   "done",

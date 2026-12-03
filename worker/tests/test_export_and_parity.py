@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT, WORKER_DIR, http_request, running_worker_server
 import worker
+
+
+def _buffer_len(buf: dict[str, str], dtype: str) -> int:
+    """Element count of a three-cad-viewer inline b64 buffer, as the viewport decodes it."""
+    assert buf["codec"] == "b64", buf.get("codec")
+    assert buf["dtype"] == dtype, buf.get("dtype")
+    return len(base64.b64decode(buf["buffer"])) // 4  # float32 and uint32 are both 4 bytes
 
 
 def test_params_py_demo_parity() -> None:
@@ -113,15 +121,18 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
 
 def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     b3d = pytest.importorskip("build123d")
+    pytest.importorskip("ocp_tessellate")
     worker._wait_for_cad_warmup()
 
+    # Faces, edges and a bbox the viewport can frame a camera on, in the b64 wire format.
     box = b3d.Box(10, 20, 30)
-    raw_ocp, bbox_ocp = worker._tessellate_shape_ocp(box)
-    assert len(raw_ocp["vertices"]) > 0
-    assert len(raw_ocp["triangles"]) > 0
-    # A box has 12 unique topological edges (TopExp.MapShapes_s deduplicates shared edges across faces)
-    assert len(raw_ocp["segments_per_edge"]) == 12
-    assert bbox_ocp["xmax"] - bbox_ocp["xmin"] == pytest.approx(10.0, abs=1e-3)
+    shape, bbox = worker._tessellate_shape(box, "parity-box")
+    assert _buffer_len(shape["vertices"], "float32") > 0
+    assert _buffer_len(shape["triangles"], "uint32") > 0
+    assert _buffer_len(shape["edges"], "float32") > 0
+    assert bbox["xmax"] - bbox["xmin"] == pytest.approx(10.0, abs=1e-3)
+    assert bbox["ymax"] - bbox["ymin"] == pytest.approx(20.0, abs=1e-3)
+    assert bbox["zmax"] - bbox["zmin"] == pytest.approx(30.0, abs=1e-3)
 
     cyl = b3d.Cylinder(radius=15.0, height=20.0)
     draft_stl = tmp_path / "draft.stl"

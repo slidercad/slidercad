@@ -64,23 +64,30 @@
     )
   );
 
-  let canInstallEnv = $derived(!isReady);
+  // build123d alone cannot render: the worker tessellates only through ocp_tessellate.
+  let canRender = $derived(
+    Boolean(isReady && selectedCandidate?.has_ocp_tessellate)
+  );
+
+  let canInstallEnv = $derived(!canRender);
   let hasReadyStudioVenv = $derived(
     Boolean(
-      probe?.candidates.some((c) => c.source === 'studio_venv' && c.has_build123d && !c.error)
+      probe?.candidates.some(
+        (c) => c.source === 'studio_venv' && c.has_build123d && c.has_ocp_tessellate && !c.error
+      )
     )
   );
   let canOfferOptionalManagedVenv = $derived(
     Boolean(
       probe &&
-        isReady &&
+        canRender &&
         selectedCandidate?.source !== 'studio_venv' &&
         !hasReadyStudioVenv
     )
   );
 
   $effect(() => {
-    envReady = isReady;
+    envReady = canRender;
   });
 
   // Auto-scroll live install log box as new SSE lines arrive
@@ -382,14 +389,16 @@
         </div>
       </div>
 
-      <!-- Check 3: Fast 3D Preview (ocp_tessellate — optional) -->
+      <!-- Check 3: 3D tessellation (ocp_tessellate — required to render) -->
       <div class="flex items-start gap-2.5 text-xs">
         <span
           class="w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5"
           class:bg-success={showTessellateOk}
           class:text-success-content={showTessellateOk}
-          class:bg-base-300={!showTessellateOk}
-          class:text-base-content={!showTessellateOk}
+          class:bg-base-300={!showTessellateOk && !(isReady && !hasTessellate && !installing)}
+          class:text-base-content={!showTessellateOk && !(isReady && !hasTessellate && !installing)}
+          class:bg-error={isReady && !hasTessellate && !installing}
+          class:text-error-content={isReady && !hasTessellate && !installing}
           aria-hidden="true"
         >
           {#if showTessellateOk}
@@ -404,18 +413,19 @@
         </span>
         <div class="min-w-0 flex-1 space-y-0.5">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-semibold">Fast 3D Tessellation</span>
+            <span class="font-semibold">3D Tessellation</span>
             <code class="text-[11px] opacity-75">ocp_tessellate</code>
-            <span class="badge badge-xs badge-ghost">Optional</span>
+            <span class="badge badge-xs badge-ghost">Required</span>
           </div>
           {#if hasTessellate}
             <div class="text-[11px] opacity-75">
-              Installed — speeds up 3D viewport mesh generation using NumPy.
+              Installed — builds the 3D viewport mesh with NumPy.
             </div>
           {:else if isReady}
             <div class="text-[11px] opacity-75">
-              Not installed — SliderCAD will use the built-in OpenCASCADE fallback. You can optionally run
-              <code>pip install ocp_tessellate</code> later for faster previews.
+              Not installed — renders will fail until it is. Run
+              <code>pip install 'ocp_tessellate&gt;=3.0,&lt;4.0'</code> in this environment, or let
+              SliderCAD install a managed one below.
             </div>
           {:else if pythonOk}
             <div class="text-[11px] opacity-75">
