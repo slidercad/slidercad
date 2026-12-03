@@ -41,8 +41,8 @@ func TestT1_F8_01_FreshGetConfigSchema(t *testing.T) {
 		t.Fatalf("expected non-empty top-level 'os' field in GET /api/config: %v", resp)
 	}
 	cfg := extractConfigMap(t, resp)
-	if sv, ok := cfg["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("expected config.schema_version == 1, got %v (%v)", cfg["schema_version"], cfg)
+	if _, ok := cfg["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", cfg["schema_version"])
 	}
 	for _, key := range []string{
 		"libraries", "python_path", "theme", "export_quality",
@@ -82,8 +82,8 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	if err := json.Unmarshal(raw, &onDisk); err != nil {
 		t.Fatalf("unmarshal config.json: %v", err)
 	}
-	if sv, ok := onDisk["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("disk config.json schema_version = %v, want 1", onDisk["schema_version"])
+	if _, ok := onDisk["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", onDisk["schema_version"])
 	}
 
 	srv2 := srv.restart(t, serverOpts{})
@@ -189,8 +189,8 @@ def create_box(params: BoxParams):
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatalf("unmarshal presets.json: %v", err)
 	}
-	if sv, ok := disk["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("presets.json schema_version = %v, want 1", disk["schema_version"])
+	if _, ok := disk["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", disk["schema_version"])
 	}
 	presetsMap := jsonMap(t, disk["presets"], "disk.presets")
 	if _, ok := presetsMap[selectedKey]; !ok {
@@ -227,8 +227,8 @@ def create_box(params: BoxParams):
 	if err := json.Unmarshal(raw3, &disk3); err != nil {
 		t.Fatal(err)
 	}
-	if sv, ok := disk3["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("schema_version lost after delete: %v", disk3)
+	if _, ok := disk3["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", disk3["schema_version"])
 	}
 	if p3, ok := disk3["presets"].(map[string]any); ok {
 		if _, stillThere := p3[selectedKey]; stillThere {
@@ -392,6 +392,8 @@ def create_box(params: BoxParams):
 	}
 
 	// T1-F10-03: presets.json and <stem>.presets.json edits emit presets-changed
+	// These fixtures deliberately keep the retired schema_version key: a preset file that still
+	// carries it must be read normally, with the unknown key ignored.
 	_ = os.WriteFile(filepath.Join(libDir, "box", "presets.json"), []byte(`{"schema_version":1,"presets":{}}`), 0o644)
 	_ = sse.waitForEvent(t, 4*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
 	_ = os.WriteFile(filepath.Join(libDir, "shared", "alpha.presets.json"), []byte(`{"schema_version":1,"presets":{}}`), 0o644)
@@ -740,8 +742,11 @@ func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
 	}
 	rawPresets, _ := os.ReadFile(filepath.Join(target, "models", "spool_cap", "presets.json"))
 	var pJSON map[string]any
-	if err := json.Unmarshal(rawPresets, &pJSON); err != nil || int(pJSON["schema_version"].(float64)) != 1 {
-		t.Fatalf("scaffolded spool_cap presets.json not schema_version 1: %s", string(rawPresets))
+	if err := json.Unmarshal(rawPresets, &pJSON); err != nil {
+		t.Fatalf("scaffolded spool_cap presets.json is not valid JSON: %s", string(rawPresets))
+	}
+	if _, ok := pJSON["schema_version"]; ok {
+		t.Fatalf("scaffolded presets.json must carry no schema_version envelope: %s", string(rawPresets))
 	}
 
 	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": target}}, "")

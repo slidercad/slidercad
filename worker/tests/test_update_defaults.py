@@ -571,7 +571,6 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     (comp_dir / "presets.json").write_text(
         json.dumps(
             {
-                "schema_version": 1,
                 "presets": {
                     "no_magnets": {
                         "label": "No Magnets",

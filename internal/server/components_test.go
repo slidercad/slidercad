@@ -225,7 +225,6 @@ def create_pull_tab(params: PullTabParams):
 		t.Fatal(err)
 	}
 	pullTabPresets := `{
-  "schema_version": 1,
   "presets": {
     "heavy_duty": {
       "label": "Heavy Duty",

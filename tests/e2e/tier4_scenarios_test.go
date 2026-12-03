@@ -145,8 +145,8 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	if err := json.Unmarshal(presetsRaw, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if sv, ok := disk["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("spool_cap presets.json schema_version = %v, want 1", disk["schema_version"])
+	if _, ok := disk["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", disk["schema_version"])
 	}
 
 	// (b) Real-CAD geometry render + STL/STEP/3MF browser download export
@@ -228,7 +228,7 @@ func TestT4_02_CodeCadAll7ModelsWorkflow(t *testing.T) {
 		}
 	}
 
-	// Verify all 6 presets.json are schema_version: 1
+	// Verify none of the 6 presets.json carries a version envelope
 	for _, name := range []string{"c_clip", "container_lid", "gridfinity_bin", "rack_bracket", "shaft_end_cap", "spacer"} {
 		raw, err := os.ReadFile(filepath.Join(codeCadCopy, "models", name, "presets.json"))
 		if err != nil {
@@ -238,8 +238,8 @@ func TestT4_02_CodeCadAll7ModelsWorkflow(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatal(err)
 		}
-		if sv, ok := doc["schema_version"].(float64); !ok || int(sv) != 1 {
-			t.Fatalf("%s presets.json schema_version = %v, want 1", name, doc["schema_version"])
+		if _, ok := doc["schema_version"]; ok {
+			t.Fatalf("unexpected schema_version envelope: %v", doc["schema_version"])
 		}
 	}
 

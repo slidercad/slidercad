@@ -244,7 +244,6 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
     (comp_dir / "presets.json").write_text(
         json.dumps(
             {
-                "schema_version": 1,
                 "presets": {
                     "heavy": {
                         "label": "Heavy",

@@ -473,8 +473,8 @@ func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
 	if err := json.Unmarshal(raw, &onDisk); err != nil {
 		t.Fatalf("final config.json invalid JSON: %v", err)
 	}
-	if sv, ok := onDisk["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("final config.json schema_version = %v, want 1", onDisk["schema_version"])
+	if _, ok := onDisk["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", onDisk["schema_version"])
 	}
 }
 
