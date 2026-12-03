@@ -30,8 +30,8 @@ func TestT1_F11_01_CodeCadPresetsV1(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatalf("parse %s: %v", p, err)
 		}
-		if sv, ok := doc["schema_version"].(float64); !ok || int(sv) != 1 {
-			t.Fatalf("%s schema_version = %v, want 1", p, doc["schema_version"])
+		if _, ok := doc["schema_version"]; ok {
+			t.Fatalf("unexpected schema_version envelope: %v", doc["schema_version"])
 		}
 		presetsMap := jsonMap(t, doc["presets"], m+".presets")
 		if len(presetsMap) == 0 {
@@ -57,8 +57,8 @@ func TestT1_F11_02_DemoProjectPresetsV1(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse %s: %v", p, err)
 	}
-	if sv, ok := doc["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("%s schema_version = %v, want 1", p, doc["schema_version"])
+	if _, ok := doc["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", doc["schema_version"])
 	}
 	presetsMap := jsonMap(t, doc["presets"], "demo.presets")
 	if _, ok := presetsMap["prusa_spool_holder"]; !ok {

@@ -79,8 +79,8 @@ def create_box(params: BoxParams):
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if sv, ok := disk["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("presets.json schema_version = %v, want 1", disk["schema_version"])
+	if _, ok := disk["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", disk["schema_version"])
 	}
 	presetsMap := jsonMap(t, disk["presets"], "disk.presets")
 	for i := 0; i < 10; i++ {
@@ -360,8 +360,8 @@ func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
 	}
 	var disk map[string]any
 	_ = json.Unmarshal(rawDisk, &disk)
-	if sv, ok := disk["schema_version"].(float64); !ok || int(sv) != 1 {
-		t.Fatalf("typing_bom.presets.json schema_version = %v, want 1", disk["schema_version"])
+	if _, ok := disk["schema_version"]; ok {
+		t.Fatalf("unexpected schema_version envelope: %v", disk["schema_version"])
 	}
 
 	// Render with opt_bool="" and opt_float=12.5 -> verify opt_bool coerced to None (not False!)

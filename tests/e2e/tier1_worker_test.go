@@ -619,12 +619,15 @@ def create_full_meta(params: FullMetaParams):
 }
 
 func TestT1_F6_01_ThreeWayParamsPyByteParity(t *testing.T) {
+	// The canonical parity set is worker/params.py, examples/demo_project/utils/params.py and the
+	// copy the app scaffolds from its embedded content (AGENTS.md). All three live in this repo, so
+	// this test must not reach for a sibling checkout on one particular machine.
 	demoParams := repoPath("examples", "demo_project", "utils", "params.py")
-	codeCadParams := "/home/luke/repos/code-cad/utils/params.py"
+	workerParams := repoPath("worker", "params.py")
 	demoHash := sha256HexFile(t, demoParams)
-	codeCadHash := sha256HexFile(t, codeCadParams)
-	if demoHash != codeCadHash {
-		t.Fatalf("params.py mismatch: demo_project (%s) != code-cad (%s)", demoHash, codeCadHash)
+	workerHash := sha256HexFile(t, workerParams)
+	if demoHash != workerHash {
+		t.Fatalf("params.py mismatch: demo_project (%s) != worker (%s)", demoHash, workerHash)
 	}
 
 	// Extract Studio's embedded params.py via POST /api/models/scaffold into an empty temp dir
@@ -659,7 +662,7 @@ func TestT1_F6_02_ModelContractDocCompleteness(t *testing.T) {
 		t.Fatalf("missing docs/MODEL_CONTRACT.md: %v", err)
 	}
 	text := string(raw)
-	for _, needle := range []string{"modelID", "presets.json", "schema_version", ".presets.json", "params.py", "default_preset", "export_filename"} {
+	for _, needle := range []string{"modelID", "presets.json", "__role__", ".presets.json", "params.py", "default_preset", "export_filename"} {
 		if !strings.Contains(text, needle) {
 			t.Fatalf("docs/MODEL_CONTRACT.md missing required topic %q", needle)
 		}

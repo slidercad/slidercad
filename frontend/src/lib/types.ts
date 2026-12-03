@@ -7,7 +7,6 @@ export interface Library {
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
 
 export interface Config {
-  schema_version?: number;
   libraries: Library[];
   python_path: string;
   export_dir?: string;

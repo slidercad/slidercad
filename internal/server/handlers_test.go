@@ -188,9 +188,6 @@ func TestConfigAndThemeHandlers(t *testing.T) {
 	if cfgResp.OS != runtime.GOOS {
 		t.Fatalf("expected os=%q, got %q", runtime.GOOS, cfgResp.OS)
 	}
-	if cfgResp.Config.SchemaVersion != config.SchemaVersion {
-		t.Fatalf("expected schema_version=%d, got %d", config.SchemaVersion, cfgResp.Config.SchemaVersion)
-	}
 	if cfgResp.Config.Theme != config.DefaultTheme {
 		t.Fatalf("expected default theme %q, got %q", config.DefaultTheme, cfgResp.Config.Theme)
 	}
@@ -1230,7 +1227,6 @@ def create_lid_demo(params: LidDemoParams):
 	}
 
 	seedPresets := `{
-  "schema_version": 1,
   "presets": {
     "anchor_round_6_cup": {
       "label": "Anchor Hocking Round 6-Cup (1.5 qt)",

@@ -88,7 +88,6 @@ func TestListSynthesizesDefaultAndReadsProjectPresetsV1(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "test_model_unique_123")
 	raw := `{
-		"schema_version": 1,
 		"presets": {
 			"prusa": {
 				"label": "Prusa Rod",
@@ -124,7 +123,6 @@ func TestListUsesCustomDefaultMetaAndSkipsDefaultKeyInPresetsMap(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "test_custom_default_model")
 	raw := `{
-		"schema_version": 1,
 		"default": {
 			"verification": {"status": "verified", "note": "Printed well"}
 		},
@@ -230,7 +228,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		t.Fatalf("expected full snapshot with both fields, got %#v", coreMap)
 	}
 
-	// Verify saved presets.json has schema_version: 1 envelope
+	// Verify the saved presets.json round-trips and carries no version envelope.
 	diskBytes, err := os.ReadFile(filepath.Join(dir, "presets.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -239,8 +237,15 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	if err := json.Unmarshal(diskBytes, &env); err != nil {
 		t.Fatal(err)
 	}
-	if env.SchemaVersion != 1 || env.Presets["thin_clip"].Label != "Thin Clip" {
-		t.Fatalf("unexpected v1 envelope on disk: %#v", env)
+	if env.Presets["thin_clip"].Label != "Thin Clip" {
+		t.Fatalf("unexpected presets file on disk: %#v", env)
+	}
+	var rawDisk map[string]any
+	if err := json.Unmarshal(diskBytes, &rawDisk); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rawDisk["schema_version"]; ok {
+		t.Fatalf("presets.json must not write schema_version, got %v", rawDisk["schema_version"])
 	}
 
 	// Rename project preset and verify params and verification are preserved under the new key
@@ -393,7 +398,6 @@ func TestSaveOverwritesHandKeyedAndCrossScopePresetsWithoutDuplicates(t *testing
 	}
 
 	initial := `{
-  "schema_version": 1,
   "presets": {
     "anchor_round_6_cup": {
       "label": "Anchor Hocking Round 6-Cup (1.5 qt)",
@@ -600,20 +604,24 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 		t.Fatalf("malformed presets.json must never be wiped or modified, got %q err=%v", afterMalformed, err)
 	}
 
-	// Wrong schema_version (v0 flat or v99) must also error and remain untouched
-	wrongSchema := []byte(`{"schema_version": 2, "presets": {"a": {"label": "A", "params": {"width": 15}}}}`)
-	if err := os.WriteFile(presetPath, wrongSchema, 0o644); err != nil {
+	// A preset file carrying keys this build does not know (including the retired
+	// schema_version envelope) is read normally: unknown keys are ignored, not rejected.
+	unknownKeys := []byte(`{"schema_version": 2, "future_key": true, "presets": {"a": {"label": "A", "params": {"width": 15}}}}`)
+	if err := os.WriteFile(presetPath, unknownKeys, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListStrict("lib/corrupt_model", dir, defaults, nil); err == nil {
-		t.Fatalf("expected ListStrict to reject schema_version 2")
+	listed, err := ListStrict("lib/corrupt_model", dir, defaults, nil)
+	if err != nil {
+		t.Fatalf("unknown keys must not be a read error: %v", err)
 	}
-	if _, err := Save("lib/corrupt_model", dir, SaveOptions{Label: "New", Scope: "project", CurrentParams: map[string]any{"width": 20.0}, Defaults: defaults}); err == nil {
-		t.Fatalf("expected Save to reject schema_version 2")
+	var foundA bool
+	for _, p := range listed {
+		if p.Key == "a" && p.Label == "A" {
+			foundA = true
+		}
 	}
-	afterWrong, err := os.ReadFile(presetPath)
-	if err != nil || string(afterWrong) != string(wrongSchema) {
-		t.Fatalf("wrong-schema presets.json must remain untouched on disk")
+	if !foundA {
+		t.Fatalf("expected preset \"a\" to load alongside unknown keys, got %#v", listed)
 	}
 }
 

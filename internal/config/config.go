@@ -16,9 +16,8 @@ import (
 )
 
 const (
-	AppDirName    = "slidercad"
-	SchemaVersion = 1
-	DefaultTheme  = "slider"
+	AppDirName   = "slidercad"
+	DefaultTheme = "slider"
 )
 
 // Library represents a configured build123d project / model library folder.
@@ -30,7 +29,6 @@ type Library struct {
 
 // Config holds persisted user settings for SliderCAD.
 type Config struct {
-	SchemaVersion       int               `json:"schema_version"`
 	Libraries           []Library         `json:"libraries"`
 	PythonPath          string            `json:"python_path"`
 	ExportDir           string            `json:"export_dir,omitempty"`
@@ -58,7 +56,6 @@ var nonLibrarySlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 func defaultConfig() Config {
 	return Config{
-		SchemaVersion: SchemaVersion,
 		Libraries:     []Library{},
 		Theme:         DefaultTheme,
 		ExportQuality: "standard",
@@ -66,7 +63,6 @@ func defaultConfig() Config {
 }
 
 func normalizeConfig(c *Config) {
-	c.SchemaVersion = SchemaVersion
 	c.Libraries = NormalizeLibraries(c.Libraries)
 	if strings.TrimSpace(c.Theme) == "" {
 		c.Theme = DefaultTheme
@@ -399,9 +395,6 @@ func parseConfigBytes(data []byte) (Config, error) {
 	loaded := defaultConfig()
 	if err := json.Unmarshal(data, &loaded); err != nil {
 		return Config{}, err
-	}
-	if loaded.SchemaVersion != 0 && loaded.SchemaVersion != SchemaVersion {
-		return Config{}, fmt.Errorf("unsupported config schema_version %d", loaded.SchemaVersion)
 	}
 	normalizeConfig(&loaded)
 	return loaded, nil

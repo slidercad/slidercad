@@ -21,9 +21,6 @@ import (
 	"github.com/slidercad/slidercad/internal/config"
 )
 
-// SchemaVersion is the current persisted presets.json envelope schema version.
-const SchemaVersion = 1
-
 var storeMu sync.Mutex
 
 // VerificationStatus describes the print-testing state of a preset.
@@ -92,11 +89,11 @@ type PresetEntry struct {
 	Params           map[string]any    `json:"params,omitempty"`
 }
 
-// PresetFile is the v1 envelope stored on disk in presets.json / <stem>.presets.json / user preset files.
+// PresetFile is the structure stored on disk in presets.json / <stem>.presets.json / user preset
+// files. Unknown keys are ignored on read; there is no version envelope.
 type PresetFile struct {
-	SchemaVersion int                    `json:"schema_version"`
-	Default       *DefaultSection        `json:"default,omitempty"`
-	Presets       map[string]PresetEntry `json:"presets,omitempty"`
+	Default *DefaultSection        `json:"default,omitempty"`
+	Presets map[string]PresetEntry `json:"presets,omitempty"`
 }
 
 // DefaultMeta carries optional display metadata for the synthesized canonical default preset.
@@ -293,10 +290,7 @@ func MoveUserPresets(oldModelID, newModelID string) error {
 }
 
 func readPresetFile(path string) (PresetFile, error) {
-	empty := PresetFile{
-		SchemaVersion: SchemaVersion,
-		Presets:       map[string]PresetEntry{},
-	}
+	empty := PresetFile{Presets: map[string]PresetEntry{}}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -318,9 +312,6 @@ func readPresetFile(path string) (PresetFile, error) {
 	var file PresetFile
 	if err := json.Unmarshal(raw, &file); err != nil {
 		return PresetFile{}, fmt.Errorf("invalid presets JSON in %s: %w", path, err)
-	}
-	if file.SchemaVersion != SchemaVersion {
-		return PresetFile{}, fmt.Errorf("unsupported presets schema_version %d in %s (expected %d)", file.SchemaVersion, path, SchemaVersion)
 	}
 	if file.Presets == nil {
 		file.Presets = map[string]PresetEntry{}
@@ -396,7 +387,6 @@ func writePresetFile(path string, file PresetFile) error {
 		}
 		return nil
 	}
-	file.SchemaVersion = SchemaVersion
 	data, err := json.MarshalIndent(file, "", "  ")
 	if err != nil {
 		return err

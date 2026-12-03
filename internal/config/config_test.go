@@ -229,9 +229,6 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 	}
 
 	cfg := store.Get()
-	if cfg.SchemaVersion != SchemaVersion {
-		t.Fatalf("SchemaVersion = %d, want %d", cfg.SchemaVersion, SchemaVersion)
-	}
 	if cfg.ExportQuality != "standard" {
 		t.Fatalf("ExportQuality = %q, want standard", cfg.ExportQuality)
 	}
@@ -255,7 +252,7 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 	if updated.NeedsOnboarding() {
 		t.Fatalf("expected NeedsOnboarding() == false when OnboardingSkipped is true")
 	}
-	if updated.SchemaVersion != 1 || updated.ExportQuality != "fine" || updated.EditorCommand != "code" || updated.SlicerCommand != "orca-slicer" {
+	if updated.ExportQuality != "fine" || updated.EditorCommand != "code" || updated.SlicerCommand != "orca-slicer" {
 		t.Fatalf("unexpected updated config: %+v", updated)
 	}
 
@@ -273,7 +270,7 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 		t.Fatalf("unexpected reloaded v1 fields: %+v", got)
 	}
 
-	// Verify config.json on disk contains schema_version: 1
+	// The persisted file carries no version envelope.
 	cfgDir, err := ConfigDir()
 	if err != nil {
 		t.Fatal(err)
@@ -286,8 +283,8 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 	if err := json.Unmarshal(raw, &disk); err != nil {
 		t.Fatal(err)
 	}
-	if disk["schema_version"] != float64(1) {
-		t.Fatalf("disk schema_version = %v, want 1", disk["schema_version"])
+	if _, ok := disk["schema_version"]; ok {
+		t.Fatalf("config.json must not write schema_version, got %v", disk["schema_version"])
 	}
 }
 
@@ -341,19 +338,20 @@ func TestCorruptConfigBackedUpAndNotSilentlyWiped(t *testing.T) {
 		t.Fatalf("corrupt backup must survive subsequent Update")
 	}
 
-	// Unsupported future schema_version must also trigger backup & LoadError
-	if err := os.WriteFile(cfgPath, []byte(`{"schema_version": 99, "theme": "dark"}`), 0o644); err != nil {
+	// A config carrying keys this build does not know (including the retired schema_version
+	// envelope) is read normally: unknown keys are ignored, never treated as corruption.
+	if err := os.WriteFile(cfgPath, []byte(`{"schema_version": 99, "future_key": true, "theme": "dark"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	store2, err := NewStore()
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
-	if store2.LoadError() == nil {
-		t.Fatalf("expected LoadError for unsupported schema_version 99")
+	if store2.LoadError() != nil {
+		t.Fatalf("unknown keys must not be a load error, got %v", store2.LoadError())
 	}
-	if store2.CorruptBackupPath() == "" {
-		t.Fatalf("expected backup path for unsupported schema_version")
+	if store2.Get().Theme != "dark" {
+		t.Fatalf("expected theme=dark to survive unknown keys, got %q", store2.Get().Theme)
 	}
 }
 

@@ -1329,7 +1329,7 @@ def _load_component_preset_dict(cls: type, preset_key: str) -> dict[str, Any]:
         data = json.loads(presets_path.read_text(encoding="utf-8-sig"))
     except Exception:
         return {}
-    if not isinstance(data, dict) or data.get("schema_version") != 1:
+    if not isinstance(data, dict):
         return {}
     presets = data.get("presets")
     if not isinstance(presets, dict):

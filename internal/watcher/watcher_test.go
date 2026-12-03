@@ -141,10 +141,10 @@ func TestWatcherRapidConcurrentWritesNoDataRace(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "part.py"), []byte(fmt.Sprintf("x = %d\n", i)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, "presets.json"), []byte(fmt.Sprintf(`{"schema_version":1,"i":%d}`, i)), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "presets.json"), []byte(fmt.Sprintf(`{"i":%d}`, i)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, "part.presets.json"), []byte(fmt.Sprintf(`{"schema_version":1,"i":%d}`, i)), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "part.presets.json"), []byte(fmt.Sprintf(`{"i":%d}`, i)), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(45 * time.Millisecond)
