@@ -8,7 +8,36 @@
 
 A local-first, model-agnostic parametric 3D CAD GUI for [`build123d`](https://github.com/gumyr/build123d) Python scripts, built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v5 + `three-cad-viewer`** and backed by a **persistent Python worker**.
 
-> **Status: Pre-Release** — Under active development toward the initial `v0.1.0-alpha` release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract.
+> **Status: Pre-Release** — Under active development toward the initial `v0.1.0-alpha` release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for what has landed, and [slidercad.com](https://slidercad.com) for the project page.
+
+---
+
+## Download & Install (Alpha)
+
+Grab the installer for your platform from the
+[**latest release**](https://github.com/slidercad/slidercad/releases/latest). You do **not** need
+Python, Go or Node — the first-launch wizard provisions an isolated Python environment for you.
+
+| Platform | Download | Notes |
+| :--- | :--- | :--- |
+| **Windows** | `SliderCAD-<ver>-windows-amd64-setup.exe` | Installs per-user, no admin needed. `...-windows-amd64-portable.zip` is also published. |
+| **macOS** | `SliderCAD-<ver>-macos-universal.dmg` | Universal (Apple Silicon + Intel). A `.app.zip` is also published. |
+| **Linux** | `SliderCAD-<ver>-linux-amd64.deb` / `.rpm` / `.tar.gz` | `sudo apt install ./SliderCAD-*-linux-amd64.deb`, or `sudo dnf install ./SliderCAD-*-linux-amd64.rpm`. |
+
+Verify your download against `SHA256SUMS.txt` from the same release if you want to.
+
+### Alpha builds are unsigned
+
+Code-signing certificates cost a few hundred dollars a year, and the alpha is for validating the
+product before spending that. So the OS will warn you on first launch. This is expected, and it will
+go away at `v0.3.0-beta` when the builds are signed and notarized.
+
+- **Windows:** SmartScreen shows "Windows protected your PC" → **More info** → **Run anyway**.
+- **macOS:** right-click the app → **Open** (plain double-click will refuse). If Gatekeeper still
+  blocks it, run `xattr -cr /Applications/SliderCAD.app`.
+- **Linux:** nothing to bypass. For the `.tar.gz`, `chmod +x` the binary first.
+
+Prefer to build it yourself? See [Quick Start](#quick-start) below.
 
 ---
 
