@@ -44,8 +44,8 @@
         <button
           type="button"
           class="nav-tree__row w-full flex items-center text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
-            ? 'nav-tree__row--library sticky top-0 z-10 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
-            : 'rounded-field hover:bg-base-200/80'}"
+            ? 'nav-tree__row--library sticky top-0 z-10 border-b border-base-300 focus-visible:-outline-offset-2'
+            : 'rounded-field'}"
           aria-expanded={!collapsed}
           title={node.error ? `${node.path || node.label}\n${node.error}` : (node.path || node.label)}
           onclick={() => studio.toggleFolder(node.key)}
@@ -155,9 +155,9 @@
       <!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
       <button
         type="button"
-        class="nav-tree__row w-full flex items-start rounded-field text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
-          ? 'bg-base-content/10 text-base-content font-semibold'
-          : 'text-base-content hover:bg-base-content/10 font-normal'}"
+        class="nav-tree__row w-full flex items-start rounded-field text-left text-base-content transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
+          ? 'nav-tree__row--active font-semibold'
+          : 'font-normal'}"
         aria-current={isActive ? 'true' : undefined}
         title={[node.model.rel_path, node.model.parse_error || node.subtitle]
           .filter(Boolean)
