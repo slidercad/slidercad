@@ -185,6 +185,10 @@ ALWAYS_SKIP_DIRS = {
     "utils",
 }
 
+# Directories to ignore when searching for where a module went. Unlike discovery, this keeps
+# `utils`: it is skipped as a source of models but is a perfectly importable package.
+MODULE_SEARCH_SKIP_DIRS = ALWAYS_SKIP_DIRS - {"utils"}
+
 ROOT_ONLY_SKIP_DIRS = {
     "exports",
     "tests",
@@ -2744,6 +2748,125 @@ def export_shape_to_file(
         mesher.write(str(out_path))
 
 
+def _module_resolves_under_roots(dotted: str, roots: list[Path]) -> bool:
+    """Return True if a dotted module name resolves to a module or package under any root."""
+    parts = [p for p in dotted.split(".") if p]
+    if not parts:
+        return False
+    for root in roots:
+        base = root.joinpath(*parts)
+        if base.with_suffix(".py").is_file() or (base / "__init__.py").is_file() or base.is_dir():
+            return True
+    return False
+
+
+def _find_module_candidates(dotted: str, roots: list[Path], limit: int = 3) -> list[str]:
+    """Find importable dotted paths under the roots whose final segment matches `dotted`'s.
+
+    Used to say where a module went after the user reorganised files, so a broken import names
+    its own fix instead of only its failure.
+    """
+    parts = [p for p in dotted.split(".") if p]
+    if not parts:
+        return []
+    target = parts[-1]
+
+    found: set[str] = set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in MODULE_SEARCH_SKIP_DIRS and not d.startswith(".")
+            )
+            rel_parts = Path(dirpath).relative_to(root).parts
+            if any(not part.isidentifier() for part in rel_parts):
+                # Not reachable by any import statement, so not worth suggesting.
+                continue
+            for name in dirnames:
+                if name == target and name.isidentifier():
+                    found.add(".".join([*rel_parts, name]))
+            for fname in filenames:
+                if not fname.endswith(".py") or fname.startswith("_"):
+                    continue
+                stem = fname[:-3]
+                if stem == target and stem.isidentifier():
+                    found.add(".".join([*rel_parts, stem]))
+
+    found.discard(dotted)
+    return sorted(found, key=lambda c: (c.count("."), c))[:limit]
+
+
+def _missing_module_hint(missing: str, roots: list[Path]) -> str:
+    """Describe where a missing library module can now be found, or return an empty string."""
+    missing = (missing or "").strip()
+    if not missing or _module_resolves_under_roots(missing, roots):
+        return ""
+    candidates = _find_module_candidates(missing, roots)
+    if not candidates:
+        return ""
+    leaf = missing.split(".")[-1]
+    if len(candidates) == 1:
+        return f"{missing!r} is now at {candidates[0]!r}; update the import."
+    joined = ", ".join(repr(c) for c in candidates)
+    return (
+        f"{missing!r} was not found; modules named {leaf!r} exist at {joined}; "
+        "update the import to the right one."
+    )
+
+
+def _module_level_import_names(tree: ast.AST) -> list[str]:
+    """Collect absolute module names imported when this module is imported.
+
+    Relative imports are left out: they resolve against the package, not the library root.
+    """
+    names: list[str] = []
+    for node in _module_level_statements(tree):
+        if isinstance(node, ast.Import):
+            names.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.append(node.module)
+    return names
+
+
+def _moved_import_hint(py_path: Path, missing: str, roots: list[Path]) -> str:
+    """Explain a missing-module failure by reading the file's own imports.
+
+    Python reports only the deepest package it could not find, so a failed
+    `from components.clip import ...` raises for `components` alone when that folder is gone.
+    The file's import statements still hold the full path, which is what can be located.
+    """
+    try:
+        tree = ast.parse(py_path.read_text(encoding="utf-8-sig"), filename=str(py_path))
+    except (OSError, SyntaxError, ValueError):
+        return ""
+
+    top = (missing or "").split(".")[0]
+    hints: list[str] = []
+    for name in _module_level_import_names(tree):
+        if top and name.split(".")[0] != top:
+            continue
+        hint = _missing_module_hint(name, roots)
+        if hint and hint not in hints:
+            hints.append(hint)
+    return " ".join(hints[:2])
+
+
+def _enrich_missing_module(
+    exc: ModuleNotFoundError,
+    roots: list[Path],
+    py_path: Path | None = None,
+) -> ModuleNotFoundError:
+    """Append a relocation hint to a missing-module error when the library still holds it."""
+    name = getattr(exc, "name", "") or ""
+    hint = _missing_module_hint(name, roots)
+    if not hint and py_path is not None:
+        hint = _moved_import_hint(py_path, name, roots)
+    if not hint:
+        return exc
+    return ModuleNotFoundError(f"{exc}. {hint}", name=name)
+
+
 def _library_import_roots(root: Path) -> list[Path]:
     """Return sys.path roots for a library (including parent if user selected models/ directly)."""
     roots = [root]
@@ -3350,15 +3473,21 @@ class WorkerState:
 
         module = importlib.util.module_from_spec(spec)
         sys.modules[mod_name] = module
-        if meta.get("parametric") is False:
-            captured = self._exec_script_with_capture(spec, module, mod_name)
-            self._script_captures[model_id] = captured
-        else:
-            try:
+        lib = self.libraries_by_id.get(meta["library_id"])
+        import_roots: list[Path] = list(lib["import_roots"]) if lib else []
+        try:
+            if meta.get("parametric") is False:
+                captured = self._exec_script_with_capture(spec, module, mod_name)
+                self._script_captures[model_id] = captured
+            else:
                 spec.loader.exec_module(module)
-            except Exception:
-                sys.modules.pop(mod_name, None)
-                raise
+        except ModuleNotFoundError as exc:
+            sys.modules.pop(mod_name, None)
+            # A moved helper or component is the common cause, so name where it went.
+            raise _enrich_missing_module(exc, import_roots, py_path) from exc
+        except Exception:
+            sys.modules.pop(mod_name, None)
+            raise
         self.loaded_modules[model_id] = module
         return meta, module
 
