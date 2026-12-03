@@ -185,7 +185,7 @@ def create_tray_lid(params: TrayLidParams) -> Part:
             align=(Align.CENTER, Align.CENTER, Align.MIN),
         )
         if params.tab is not None:
-            add(create_finger_tab(params.tab, x_attach=params.length / 2, thickness=params.thickness))
+            insert(create_finger_tab(params.tab, x_attach=params.length / 2, thickness=params.thickness))
     return lid.part
 
 

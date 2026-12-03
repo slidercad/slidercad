@@ -28,6 +28,7 @@ If SliderCAD is not installed, use the project's own Python. Do not install pack
 
 - Prefer the Builder API (`BuildPart`, `BuildSketch`, `BuildLine`) unless algebra syntax is asked for or the surrounding file already uses it.
 - Select topology with `sort_by`, `filter_by` and `group_by`. Never use hardcoded face or edge indices.
+- Put geometry into a builder with `insert(...)`, not `add(...)`: they are the same function, and `add` is a deprecated alias from `build123d` 0.13 that warns. `insert` has existed since 0.12.
 - Apply fillets and chamfers last.
 - Default to `0.2` mm clearance between mating FDM parts.
 
