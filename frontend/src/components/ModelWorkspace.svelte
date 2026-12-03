@@ -15,7 +15,7 @@
   class="bg-base-100 flex flex-col w-full h-full min-h-0 min-w-0 overflow-hidden"
 >
   <!-- Parameters Header & Presets -->
-  <div class="px-2.5 py-2 border-b border-base-300/70 shrink-0 space-y-2">
+  <div class="nav-pane__header border-b border-base-300/70 shrink-0 space-y-2">
     <div class="flex items-center justify-between gap-1 min-h-6">
       <span class="text-xs font-semibold uppercase tracking-wider opacity-70 truncate">
         Parameters
@@ -27,12 +27,12 @@
   </div>
 
   {#if studio.modelLoading && !studio.activeModel}
-    <div class="px-2.5 py-3 text-xs opacity-60 flex items-center gap-2">
+    <div class="nav-pane__notice text-xs opacity-60 flex items-center gap-2">
       <span class="loading loading-spinner loading-xs text-primary"></span>
       <span>Loading model...</span>
     </div>
   {:else if studio.modelLoadError && !studio.activeModel}
-    <div class="p-3 space-y-2 overflow-y-auto flex-1">
+    <div class="nav-pane__body space-y-2 overflow-y-auto flex-1">
       <Alert variant="error" title="Failed to load model">
         <p class="font-mono break-all">{studio.modelLoadError}</p>
       </Alert>
@@ -46,10 +46,10 @@
       {/if}
     </div>
   {:else if !studio.activeModel}
-    <div class="px-2.5 py-3 text-xs opacity-60">No model selected.</div>
+    <div class="nav-pane__notice text-xs opacity-60">No model selected.</div>
   {:else}
     <!-- Scrollable Parameters / Script / Error Body -->
-    <div class="@container flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3">
+    <div class="@container nav-pane__body flex-1 overflow-y-auto overflow-x-hidden space-y-3">
         {#if hasModelError}
           <Alert variant="error" title="Model Parse Error">
             <p class="font-mono break-all">

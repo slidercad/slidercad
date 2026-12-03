@@ -350,3 +350,81 @@ dialog.studio-dialog {
   outline-offset: 2px;
   outline-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
 }
+
+/*
+ * Navigation pane rhythm (Explorer, Parameters).
+ *
+ * One gutter governs a whole pane: its header, its rows, its notices and its
+ * body all start on the same rail, so a library or folder icon lines up with
+ * the pane title above it rather than hugging the window edge.
+ *
+ * The tree's guide line is drawn on that same rail. That is the rule it has to
+ * keep: a row sitting at a folder's own level must never begin to the right of
+ * the line, or the line reads as a bracket around the rows that follow the
+ * subtree as well. Drawing it as a ::before pinned to the gutter, rather than
+ * as the wrapper's own border, keeps the rail and the indent step independent
+ * -- neither value has to be derived from the other.
+ *
+ * Every length here is a token so a future theme can swap the whole rhythm
+ * without touching markup, and the classes sit in the components layer so a
+ * one-off Tailwind utility can still override a single node.
+ */
+@layer base {
+  :root {
+    --nav-pane-gutter: 0.75rem;
+    --nav-pane-pad-y: 0.75rem;
+    --nav-pane-header-pad-y: 0.5rem;
+    --nav-tree-row-pad-y: 0.25rem;
+    --nav-tree-row-gap: 0.375rem;
+    --nav-tree-indent: 0.75rem;
+    --nav-tree-guide-color: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+  }
+}
+
+@layer components {
+  .nav-pane__header {
+    padding-inline: var(--nav-pane-gutter);
+    padding-block: var(--nav-pane-header-pad-y);
+  }
+
+  .nav-pane__body {
+    padding-inline: var(--nav-pane-gutter);
+    padding-block: var(--nav-pane-pad-y);
+  }
+
+  .nav-pane__notice {
+    padding-inline: var(--nav-pane-gutter);
+    padding-block: var(--nav-pane-pad-y);
+  }
+
+  .nav-tree__row {
+    padding-inline: var(--nav-pane-gutter);
+    padding-block: var(--nav-tree-row-pad-y);
+    column-gap: var(--nav-tree-row-gap);
+  }
+
+  /* A library header is a section band, not a tree row: it keeps the rail and
+     the gap but takes the pane header's taller block padding. */
+  .nav-tree__row--library {
+    padding-block: var(--nav-pane-header-pad-y);
+  }
+
+  .nav-tree__message {
+    padding-inline: var(--nav-pane-gutter);
+    padding-block: var(--nav-tree-row-pad-y);
+  }
+
+  .nav-tree__subtree {
+    position: relative;
+    padding-left: var(--nav-tree-indent);
+  }
+
+  .nav-tree__subtree::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: var(--nav-pane-gutter);
+    width: 1px;
+    background-color: var(--nav-tree-guide-color);
+  }
+}

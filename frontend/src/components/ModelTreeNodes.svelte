@@ -37,15 +37,15 @@
       <div class={spaceAbove ? 'mt-4' : ''}>
         <!--
           Only library headers stick; sticky folders would stack up on deep paths.
-          Padding lives in both branches rather than once on the shared class: two
-          competing py- utilities are resolved by stylesheet order, not by the order
-          they are written in here.
+          Both branches share nav-tree__row for the gutter, gap and row padding; the
+          library header then takes the --library modifier, which swaps in the pane
+          header's taller block padding.
         -->
         <button
           type="button"
-          class="w-full flex items-center gap-1.5 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
-            ? 'sticky top-0 z-10 px-2 py-2 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
-            : 'rounded-field px-1.5 py-1 hover:bg-base-200/80'}"
+          class="nav-tree__row w-full flex items-center text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
+            ? 'nav-tree__row--library sticky top-0 z-10 bg-base-200 border-b border-base-300 hover:bg-base-300 focus-visible:-outline-offset-2'
+            : 'rounded-field hover:bg-base-200/80'}"
           aria-expanded={!collapsed}
           title={node.error ? `${node.path || node.label}\n${node.error}` : (node.path || node.label)}
           onclick={() => studio.toggleFolder(node.key)}
@@ -57,29 +57,13 @@
             : undefined}
         >
           <!--
-            Chevron, on directory rows only. A library row is a section header, not a tree
-            node: a disclosure triangle on it reads as a row that failed to indent rather
-            than as a heading, and it costs the indent the zero-indent header was meant to
-            save. The whole header stays clickable to collapse.
+            Node icon: library stack, or a directory folder. It is the row's only leading
+            glyph, and it carries the disclosure state itself by swapping between a closed
+            and an open folder. A separate chevron ahead of it would give directory rows a
+            18px lead-in that no other row has, which pushes every model's icon off the
+            glyph rail and leaves rows that sit at a folder's own level looking indented
+            under it. The whole row stays clickable to collapse.
           -->
-          {#if !isLibrary}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-3 w-3 shrink-0 opacity-60 transition-transform duration-100"
-              class:rotate-90={!collapsed}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <polyline points="9 6 15 12 9 18" />
-            </svg>
-          {/if}
-
-          <!-- Node icon: library stack, or a directory folder. -->
           {#if isLibrary}
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -144,23 +128,14 @@
         </button>
 
         {#if !collapsed}
-          <!--
-            A library's children are not indented. Every level below steps in by 18px: the
-            chevron slot (12px) plus its gap (6px), so a child's chevron starts exactly on
-            its parent's folder-icon rail. The guide line is the wrapper's left border, so
-            it hangs from the centre of the parent's chevron, 12px in. The step has to stay
-            wider than that 12px: at the old 12px step the line sat 14px left of a row's
-            icon rail, further out than one whole level of nesting, so rows that followed
-            the subtree at the parent's own level still began to the right of the line and
-            read as if the line enclosed them too.
-          -->
-          <div class={isLibrary ? '' : 'ml-3 pl-[5px] border-l border-base-content/10'}>
+          <!-- A library's children are not indented; nav-tree__subtree steps the rest. -->
+          <div class={isLibrary ? '' : 'nav-tree__subtree'}>
             {#if node.error}
-              <div class="text-[11px] text-warning/90 px-2 py-1 break-words">
+              <div class="nav-tree__message text-[11px] text-warning/90 break-words">
                 {node.error}
               </div>
             {:else if node.children.length === 0}
-              <div class="text-[11px] opacity-50 italic px-2 py-1">
+              <div class="nav-tree__message text-[11px] opacity-50 italic">
                 No models found
               </div>
             {:else}
@@ -177,10 +152,10 @@
       {@const isActive = studio.activeModelId === node.model.id}
       {@const isComponent = node.model.role === 'component'}
       {@const hasError = Boolean(node.model.parse_error)}
-      <!-- pl-6 puts the role icon on the same rail as sibling folder icons. -->
+      <!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
       <button
         type="button"
-        class="w-full flex items-start gap-1.5 rounded-field pl-6 pr-2 py-1 text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
+        class="nav-tree__row w-full flex items-start rounded-field text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
           ? 'bg-base-content/10 text-base-content font-semibold'
           : 'text-base-content hover:bg-base-content/10 font-normal'}"
         aria-current={isActive ? 'true' : undefined}
