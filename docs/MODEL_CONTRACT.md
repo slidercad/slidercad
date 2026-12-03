@@ -12,7 +12,8 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 
 - **The library root is added to `sys.path`**, so sibling packages are importable by their directory name: `from utils.params import param`, `from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`. `utils/`, `components/` and domain folders need no `__init__.py` — they resolve as PEP 420 namespace packages. (If the registered root is itself named `models/` and has a sibling `components/` or `utils/`, the parent is added as well, so a library selected one level too deep still imports cleanly.) Module eviction and hot reload are scoped to the library root, so helpers and components at any depth reload on edit.
 - **Roots are appended to `sys.path`, never prepended**, so the standard library and installed packages win any name collision. A root-level regular package (one with `__init__.py`) called `platform/` or `socket/` therefore cannot shadow the real module for the worker process; it is simply unreachable under that name, and discovery reports the clash. Folders without `__init__.py` cannot collide at all, since a namespace portion always loses to a real module. Only the active library's roots are on `sys.path` at any moment, so ordering between libraries never arises.
-- **Always-skipped directories**: `utils/`, `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. `utils/` is skipped at every depth, so a helper package may sit beside the models it serves.
+- **Always-skipped directories**: `utils/`, `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. `utils/` is skipped at every depth, so a helper package may sit beside the models it serves, and it is the single directory name SliderCAD reserves: a helper with a top-level `build()` or `create_*()` cannot be told from a model's entrypoint by static analysis. A helper that lives anywhere else declares `__role__ = "helper"` instead.
+- **Tier 1 detection is module-level**: a script is only classified as a Tier 1 script when importing it would run build123d — a module-level `build123d`/`ocp_vscode`/`ocp_viewer` import, or a module-level `show()` / `show_object()` call. Usage inside a function body does not count, because a Tier 1 script builds its geometry on import, which is how the worker executes one and captures its `show()` calls. A helper that imports build123d lazily inside its export functions is therefore never mistaken for a model.
 - **Root-only skipped directories**: `exports/`, `tests/`, `test/`.
 - **Skipped Python files**: files starting with `_`, starting with `test_`, or named `setup.py`.
 - **Layout conventions** (conventions only, not requirements). The starter library's own shape is the recommended default:
@@ -33,7 +34,7 @@ Every eligible `.py` file is inspected statically via Python's `ast` module (UTF
 | Field | Answers | Values | Source |
 |---|---|---|---|
 | `parametric` | Does it expose a parameter schema? | `true`, `false`, or absent | Derived from the AST |
-| `role` | Is it standalone, or embedded in other models? | `"model"` / `"component"` | Declared via `__role__`; defaults to `"model"` |
+| `role` | Is it standalone, or embedded in other models? | `"model"` / `"component"` | Declared via `__role__`; defaults to `"model"`. `"helper"` opts the file out of discovery entirely |
 | `parse_error` | Is the file currently valid? | `""` or a diagnostic message | Re-derived every discovery pass |
 
 ### 2.1 Parameter interface (`parametric`)
@@ -59,6 +60,8 @@ __role__ = "component"   # omit for "model", the default
 ```
 
 A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script and needs no `utils/params.py`.
+
+`__role__ = "helper"` is not a kind of model: it declares that a file is support code and is never discovered, whatever folder it sits in. The two model roles below are presentation hints; `helper` is an opt-out.
 
 Role is a presentation and composition hint. It affects the Explorer's row icon and sort order (components list last within each folder), and the `is:component` search token; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
 

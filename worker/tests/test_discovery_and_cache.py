@@ -735,3 +735,43 @@ def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None
         sys.modules.pop("utils.helpers", None)
         sys.modules.pop("utils", None)
         state._evict_project_modules()
+
+
+def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Support code stays out of discovery without needing a reserved folder name."""
+    lib_dir = tmp_path / "lib"
+
+    # A helper whose build123d imports and show() call all sit inside functions, like
+    # utils/runner.py. Importing it builds nothing, so it is not a Tier 1 script.
+    _write(
+        lib_dir / "exporting" / "runner.py",
+        '"""Export helpers for build123d models."""\n'
+        "def run_model(part, stem):\n"
+        "    from build123d import export_stl\n"
+        "    export_stl(part, stem)\n"
+        "def preview(part):\n"
+        "    from ocp_viewer import show\n"
+        "    show(part)\n",
+    )
+
+    # A helper with a top-level entrypoint name has no static tell, so it declares the role.
+    _write(lib_dir / "exporting" / "naming.py", '__role__ = "helper"\ndef build(stem):\n    return stem\n')
+
+    # A real Tier 1 script does its work on import, and is still found.
+    _write(lib_dir / "showcase.py", "from build123d import Box\nshow(Box(1, 1, 1))\n")
+    _write(lib_dir / "bin.py", PARAMETRIC_SRC)
+
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        models, _ = state.discover_models()
+        by_id = {m["id"]: m for m in models}
+
+        assert "lib/exporting/runner" not in by_id, "nested build123d use must not look like a script"
+        assert "lib/exporting/naming" not in by_id, '__role__ = "helper" must opt out of discovery'
+        assert by_id["lib/showcase"]["parametric"] is False
+        assert by_id["lib/bin"]["parametric"] is True
+
+        # Opting out is silent: a helper is not a mistake, unlike a misspelled role.
+        assert "unknown __role__" not in capsys.readouterr().err
+    finally:
+        state._evict_project_modules()
