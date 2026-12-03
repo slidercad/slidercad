@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-func copyCodeCadRepo(t *testing.T, src, dst string) {
+func copyLibraryTree(t *testing.T, src, dst string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -40,7 +40,37 @@ func copyCodeCadRepo(t *testing.T, src, dst string) {
 		return os.WriteFile(target, data, 0o644)
 	})
 	if err != nil {
-		t.Fatalf("copyCodeCadRepo(%s -> %s): %v", src, dst, err)
+		t.Fatalf("copyLibraryTree(%s -> %s): %v", src, dst, err)
+	}
+}
+
+// assertNoPresetEnvelopes fails if any presets.json under root still carries the retired
+// schema_version key. Files that have it load fine; writers must never produce it.
+func assertNoPresetEnvelopes(t *testing.T, root string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), "presets.json") {
+			return nil
+		}
+		raw, readErr := os.ReadFile(p)
+		if readErr != nil {
+			return readErr
+		}
+		var doc map[string]any
+		if jsonErr := json.Unmarshal(raw, &doc); jsonErr != nil {
+			t.Errorf("%s is not valid JSON: %v", p, jsonErr)
+			return nil
+		}
+		if _, ok := doc["schema_version"]; ok {
+			t.Errorf("%s still carries a schema_version envelope", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
 	}
 }
 
@@ -192,65 +222,54 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	})
 }
 
-// T4-02: Real-World /home/luke/repos/code-cad All-7-Models Workflow
-func TestT4_02_CodeCadAll7ModelsWorkflow(t *testing.T) {
-	codeCadCopy := filepath.Join(t.TempDir(), "code-cad")
-	copyCodeCadRepo(t, "/home/luke/repos/code-cad", codeCadCopy)
+// T4-02: Reference-library workflow — discovery, export naming, then real geometry and exports.
+// Asserts properties of whatever the reference library contains, never a fixed roster: see the
+// Area F11 comment in tier1_artifacts_test.go.
+func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
+	libCopy := filepath.Join(t.TempDir(), "reference-library")
+	copyLibraryTree(t, referenceLibraryDir(t), libCopy)
 
 	py := resolvePython(t)
+	libs := []map[string]string{{"id": "ref", "name": "Reference", "path": libCopy}}
 	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "code-cad", "name": "Code CAD", "path": codeCadCopy}}, py)
+	srv.configure(t, libs, py)
 
-	// (a) Always-runnable: all 7 models parametric, 6 presets.json v1, export_filename snake_case
-	expectedModels := []string{
-		"c_clip", "container_lid", "gridfinity_bin", "magnetic_label",
-		"rack_bracket", "shaft_end_cap", "spacer",
-	}
+	// (a) Always-runnable: every model parses, enough are parametric, details load.
 	_, list := srv.getJSON(t, "/api/models")
 	models := jsonSlice(t, list["models"], "models")
-	parametricByID := map[string]bool{}
+	if len(models) < 4 {
+		t.Fatalf("expected a realistic library of at least 4 models, got %d", len(models))
+	}
+	var standalone []string
 	for _, item := range models {
 		im := jsonMap(t, item, "m")
+		id := jsonStr(im, "id")
 		if pe := jsonStr(im, "parse_error"); pe != "" {
-			t.Fatalf("model %q failed to parse (%q)", jsonStr(im, "id"), pe)
+			t.Fatalf("model %q failed to parse (%q)", id, pe)
 		}
 		parametric, _ := jsonBool(im, "parametric")
-		parametricByID[jsonStr(im, "id")] = parametric
-	}
-	for _, name := range expectedModels {
-		id := "code-cad/models/" + name
-		if !parametricByID[id] {
-			t.Fatalf("model %s parametric = %v, want true (all=%v)", id, parametricByID[id], parametricByID)
+		if !parametric {
+			continue
 		}
 		dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", id, ""))
 		if dCode != http.StatusOK || !detail["ok"].(bool) {
 			t.Fatalf("GET %s failed (%d): %v", id, dCode, detail)
 		}
-	}
-
-	// Verify none of the 6 presets.json carries a version envelope
-	for _, name := range []string{"c_clip", "container_lid", "gridfinity_bin", "rack_bracket", "shaft_end_cap", "spacer"} {
-		raw, err := os.ReadFile(filepath.Join(codeCadCopy, "models", name, "presets.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := doc["schema_version"]; ok {
-			t.Fatalf("unexpected schema_version envelope: %v", doc["schema_version"])
+		if jsonStr(im, "role") != "component" {
+			standalone = append(standalone, id)
 		}
 	}
+	if len(standalone) < 4 {
+		t.Fatalf("expected at least 4 standalone parametric models, got %d", len(standalone))
+	}
 
-	// Check export-name returns lowercase snake_case stems via worker IPC
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "code-cad", "name": "Code CAD", "path": codeCadCopy}},
-		useMockCAD: true,
-	})
+	// No preset file in the library carries a version envelope.
+	assertNoPresetEnvelopes(t, libCopy)
+
+	// Export-name returns lowercase snake_case stems via worker IPC.
+	w := startWorker(t, py, workerOpts{libraries: libs, useMockCAD: true})
 	snakeRe := regexp.MustCompile(`^[a-z0-9_]+$`)
-	for _, name := range expectedModels {
-		id := "code-cad/" + name
+	for _, id := range standalone {
 		eCode, eResp := w.postJSON(t, encodeModelRoute("", "/models/", id, "/export-name"), map[string]any{"params": map[string]any{}})
 		if eCode != http.StatusOK || !eResp["ok"].(bool) {
 			t.Fatalf("export-name %s failed (%d): %v", id, eCode, eResp)
@@ -261,52 +280,52 @@ func TestT4_02_CodeCadAll7ModelsWorkflow(t *testing.T) {
 		}
 	}
 
-	// (b) Real-CAD geometry renders & STL/STEP exports for representative models
+	// (b) Real-CAD geometry renders and STL/STEP exports, across several real models.
 	t.Run("RealCAD", func(t *testing.T) {
 		realPy := requireRealCAD(t)
 		realSrv := startServer(t, serverOpts{})
-		realSrv.configure(t, []map[string]string{{"id": "code-cad", "name": "Code CAD", "path": codeCadCopy}}, realPy)
+		realSrv.configure(t, libs, realPy)
 
-		targets := []struct {
-			modelID   string
-			presetKey string
-		}{
-			{"code-cad/c_clip", "prusa_core_one_l_spool_clip"},
-			{"code-cad/container_lid", "anchor_round_6_cup"},
-			{"code-cad/rack_bracket", ""},
-			{"code-cad/gridfinity_bin", "gridfinity_1x1x4_bin"},
+		targets := standalone
+		if len(targets) > 4 {
+			targets = targets[:4]
 		}
-		for _, tgt := range targets {
-			params := map[string]any{}
-			if tgt.presetKey != "" {
-				_, detail := realSrv.getJSON(t, encodeModelRoute("", "/api/models/", tgt.modelID, ""))
-				for _, p := range jsonSlice(t, detail["presets"], "presets") {
-					pm := jsonMap(t, p, "preset")
-					if jsonStr(pm, "key") == tgt.presetKey {
-						params = jsonMap(t, pm["params"], "preset.params")
-						break
-					}
+		for _, modelID := range targets {
+			// Render at the model's own defaults, then at its first project preset if it has one.
+			paramSets := []map[string]any{{}}
+			_, detail := realSrv.getJSON(t, encodeModelRoute("", "/api/models/", modelID, ""))
+			for _, p := range jsonSlice(t, detail["presets"], "presets") {
+				pm := jsonMap(t, p, "preset")
+				if jsonStr(pm, "source") != "project" {
+					continue
 				}
-			}
-			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", tgt.modelID, "/render"), map[string]any{"params": params})
-			if rCode != http.StatusOK || !rResp["ok"].(bool) {
-				t.Fatalf("real CAD render %s (%s) failed (%d): %v", tgt.modelID, tgt.presetKey, rCode, rResp)
-			}
-			shapes := jsonMap(t, rResp["shapes"], "shapes")
-			if len(jsonSlice(t, shapes["parts"], "parts")) == 0 {
-				t.Fatalf("%s returned 0 parts", tgt.modelID)
+				if params, ok := pm["params"].(map[string]any); ok && len(params) > 0 {
+					paramSets = append(paramSets, params)
+				}
+				break
 			}
 
-			for _, fmtName := range []string{"stl", "step"} {
-				b, _ := json.Marshal(map[string]any{"params": params, "format": fmtName, "quality": "standard"})
-				resp, raw, err := realSrv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", tgt.modelID, "/export"), b, nil, "")
-				if err != nil || resp.StatusCode != http.StatusOK {
-					t.Fatalf("%s %s export failed (%v, %v): %s", tgt.modelID, fmtName, err, resp, string(raw))
+			for _, params := range paramSets {
+				rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", modelID, "/render"), map[string]any{"params": params})
+				if rCode != http.StatusOK || !rResp["ok"].(bool) {
+					t.Fatalf("real CAD render %s failed (%d): %v", modelID, rCode, rResp)
 				}
-				if fmtName == "stl" {
-					assertValidSTLBytes(t, raw)
-				} else {
-					assertValidSTEPBytes(t, raw)
+				shapes := jsonMap(t, rResp["shapes"], "shapes")
+				if len(jsonSlice(t, shapes["parts"], "parts")) == 0 {
+					t.Fatalf("%s returned 0 parts", modelID)
+				}
+
+				for _, fmtName := range []string{"stl", "step"} {
+					b, _ := json.Marshal(map[string]any{"params": params, "format": fmtName, "quality": "standard"})
+					resp, raw, err := realSrv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", modelID, "/export"), b, nil, "")
+					if err != nil || resp.StatusCode != http.StatusOK {
+						t.Fatalf("%s %s export failed (%v, %v): %s", modelID, fmtName, err, resp, string(raw))
+					}
+					if fmtName == "stl" {
+						assertValidSTLBytes(t, raw)
+					} else {
+						assertValidSTEPBytes(t, raw)
+					}
 				}
 			}
 		}

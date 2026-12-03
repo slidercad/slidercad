@@ -4,7 +4,6 @@ package e2e_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -16,34 +15,65 @@ import (
 	"time"
 )
 
-// ---------- Area F: Reference Repo code-cad & Demo Migration (F11) ----------
+// ---------- Area F: Reference Library & Demo Migration (F11) ----------
+//
+// "Reference library" means a checkout of the curated slidercad/models library, resolved by
+// referenceLibraryDir. These tests assert properties of whatever that library contains rather than
+// a fixed roster of model names: it grows over time, and the versions of these tests that pinned a
+// roster (in a personal sandbox repo, by absolute path) only ever passed on one machine.
 
-func TestT1_F11_01_CodeCadPresetsV1(t *testing.T) {
-	models := []string{"c_clip", "container_lid", "gridfinity_bin", "rack_bracket", "shaft_end_cap", "spacer"}
-	for _, m := range models {
-		p := filepath.Join("/home/luke/repos/code-cad/models", m, "presets.json")
-		raw, err := os.ReadFile(p)
+func TestT1_F11_01_ReferenceLibraryPresetFiles(t *testing.T) {
+	libDir := referenceLibraryDir(t)
+	var checked int
+	err := filepath.WalkDir(libDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatalf("read %s: %v", p, err)
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "__pycache__" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), "presets.json") {
+			return nil
+		}
+		raw, readErr := os.ReadFile(p)
+		if readErr != nil {
+			return readErr
 		}
 		var doc map[string]any
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			t.Fatalf("parse %s: %v", p, err)
+		if jsonErr := json.Unmarshal(raw, &doc); jsonErr != nil {
+			t.Errorf("%s is not valid JSON: %v", p, jsonErr)
+			return nil
 		}
 		if _, ok := doc["schema_version"]; ok {
-			t.Fatalf("unexpected schema_version envelope: %v", doc["schema_version"])
+			t.Errorf("%s still carries a schema_version envelope", p)
 		}
-		presetsMap := jsonMap(t, doc["presets"], m+".presets")
-		if len(presetsMap) == 0 {
-			t.Fatalf("%s presets map is empty", p)
-		}
-		if m == "container_lid" {
-			cup := jsonMap(t, presetsMap["anchor_round_6_cup"], "anchor_round_6_cup")
-			ver := jsonMap(t, cup["verification"], "anchor_round_6_cup.verification")
-			if jsonStr(ver, "status") != "usable" {
-				t.Fatalf("container_lid anchor_round_6_cup status = %q, want usable", jsonStr(ver, "status"))
+		presetsMap, ok := doc["presets"].(map[string]any)
+		if !ok || len(presetsMap) == 0 {
+			if _, hasDefault := doc["default"]; !hasDefault {
+				t.Errorf("%s has neither a presets map nor a default section", p)
 			}
 		}
+		for key, entry := range presetsMap {
+			em, ok := entry.(map[string]any)
+			if !ok {
+				t.Errorf("%s preset %q is not an object", p, key)
+				continue
+			}
+			if strings.TrimSpace(jsonStr(em, "label")) == "" {
+				t.Errorf("%s preset %q has no label", p, key)
+			}
+		}
+		checked++
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", libDir, err)
+	}
+	if checked == 0 {
+		t.Fatalf("no presets.json found anywhere under %s", libDir)
 	}
 }
 
@@ -66,19 +96,11 @@ func TestT1_F11_02_DemoProjectPresetsV1(t *testing.T) {
 	}
 }
 
-func TestT1_F11_03_LargePDFRemovedFromCodeCad(t *testing.T) {
-	pdfPath := "/home/luke/repos/code-cad/docs/build123d-readthedocs-io-en-latest.pdf"
-	if _, err := os.Stat(pdfPath); err == nil {
-		t.Fatalf("16.7 MB PDF still exists at %s", pdfPath)
-	} else if !os.IsNotExist(err) {
-		t.Fatalf("stat %s: %v", pdfPath, err)
-	}
-}
-
-func TestT1_F11_04_CodeCadAll7ModelsDiscoverCleanly(t *testing.T) {
+func TestT1_F11_04_ReferenceLibraryDiscoversCleanly(t *testing.T) {
+	libDir := referenceLibraryDir(t)
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "code-cad", "name": "Code CAD", "path": "/home/luke/repos/code-cad"}},
+		libraries:  []map[string]string{{"id": "ref", "name": "Reference", "path": libDir}},
 		useMockCAD: true,
 	})
 	code, resp := w.getJSON(t, "/models")
@@ -86,29 +108,32 @@ func TestT1_F11_04_CodeCadAll7ModelsDiscoverCleanly(t *testing.T) {
 		t.Fatalf("GET /models failed (%d): %v", code, resp)
 	}
 	models := jsonSlice(t, resp["models"], "models")
-	found := map[string]bool{}
+	if len(models) < 4 {
+		t.Fatalf("expected a realistic library of at least 4 models, got %d", len(models))
+	}
+	var parametric, components int
 	for _, item := range models {
 		im := jsonMap(t, item, "model")
 		id := jsonStr(im, "id")
 		if pe := jsonStr(im, "parse_error"); pe != "" {
-			t.Fatalf("code-cad model %q failed to parse (%q)", id, pe)
+			t.Errorf("model %q failed to parse: %s", id, pe)
+			continue
 		}
-		parametric, _ := jsonBool(im, "parametric")
-		found[id] = parametric
-	}
-	expected := []string{
-		"code-cad/models/c_clip",
-		"code-cad/models/container_lid",
-		"code-cad/models/gridfinity_bin",
-		"code-cad/models/magnetic_label",
-		"code-cad/models/rack_bracket",
-		"code-cad/models/shaft_end_cap",
-		"code-cad/models/spacer",
-	}
-	for _, id := range expected {
-		if !found[id] {
-			t.Fatalf("expected %q to be parametric, got %v (all=%v)", id, found[id], found)
+		if !strings.HasPrefix(id, "ref/") {
+			t.Errorf("model id %q is not namespaced under its library", id)
 		}
+		if p, _ := jsonBool(im, "parametric"); p {
+			parametric++
+		}
+		if jsonStr(im, "role") == "component" {
+			components++
+		}
+	}
+	if parametric < 4 {
+		t.Fatalf("expected at least 4 parametric models, got %d of %d", parametric, len(models))
+	}
+	if components == 0 {
+		t.Fatalf("expected the reference library to declare at least one __role__ = component")
 	}
 }
 
@@ -145,9 +170,12 @@ func TestT1_F15_02_FrontendSvelteCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("npm run check failed: %v\n%s", err, string(out))
 	}
-	text := string(out)
-	if !strings.Contains(text, "0 errors") || !strings.Contains(text, "0 warnings") {
-		t.Fatalf("expected svelte-check 0 errors and 0 warnings, got:\n%s", text)
+	// svelte-check switches between a human summary ("found 0 errors and 0 warnings") and a machine
+	// line ("0 ERRORS 0 WARNINGS") depending on whether stdout is a TTY, so match case-insensitively
+	// rather than pinning one of the two forms.
+	text := strings.ToUpper(string(out))
+	if !strings.Contains(text, "0 ERRORS") || !strings.Contains(text, "0 WARNINGS") {
+		t.Fatalf("expected svelte-check to report 0 errors and 0 warnings, got:\n%s", string(out))
 	}
 }
 
@@ -510,10 +538,15 @@ func TestT1_F18_07_CIWorkflowAndDockerfile(t *testing.T) {
 		t.Fatalf("missing .github/workflows/ci.yml: %v", err)
 	}
 	ci := string(ciRaw)
-	for _, needle := range []string{"ubuntu-24.04", "macos-14", "windows-latest", "pytest", "go test", "npm"} {
+	for _, needle := range []string{"ubuntu-24.04", "windows-latest", "pytest", "go test", "npm"} {
 		if !strings.Contains(ci, needle) {
 			t.Fatalf(".github/workflows/ci.yml missing %q", needle)
 		}
+	}
+	// Assert a macOS runner exists without pinning its label: this test has already broken twice
+	// chasing macos-14 -> macos-15 -> macos-latest, and the label is not what it is checking.
+	if !strings.Contains(ci, "macos-") {
+		t.Fatalf(".github/workflows/ci.yml has no macOS runner")
 	}
 
 	dfRaw, err := os.ReadFile(repoPath("build", "docker", "Dockerfile.server"))
@@ -527,5 +560,4 @@ func TestT1_F18_07_CIWorkflowAndDockerfile(t *testing.T) {
 	if strings.Contains(df, "distroless/static") && !strings.Contains(strings.ToLower(df), "python") {
 		t.Fatalf("Dockerfile.server uses distroless/static with zero Python/CAD runtime")
 	}
-	_ = fmt.Sprintf("")
 }
