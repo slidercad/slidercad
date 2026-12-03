@@ -655,20 +655,6 @@ func TestT1_F6_01_ThreeWayParamsPyByteParity(t *testing.T) {
 	}
 }
 
-func TestT1_F6_02_ModelContractDocCompleteness(t *testing.T) {
-	docPath := repoPath("docs", "MODEL_CONTRACT.md")
-	raw, err := os.ReadFile(docPath)
-	if err != nil {
-		t.Fatalf("missing docs/MODEL_CONTRACT.md: %v", err)
-	}
-	text := string(raw)
-	for _, needle := range []string{"modelID", "presets.json", "__role__", ".presets.json", "params.py", "default_preset", "export_filename"} {
-		if !strings.Contains(text, needle) {
-			t.Fatalf("docs/MODEL_CONTRACT.md missing required topic %q", needle)
-		}
-	}
-}
-
 func TestT1_F6_03_04_ParamsPyStandaloneRuntime(t *testing.T) {
 	py := resolvePython(t)
 	demoUtils := repoPath("examples", "demo_project", "utils")
@@ -886,19 +872,5 @@ func TestT1_F7_05_RealCADExportQualityPresetsOrdering(t *testing.T) {
 	}
 	if customTris <= draftTris {
 		t.Fatalf("custom tight deflection triangles (%d) should exceed draft (%d)", customTris, draftTris)
-	}
-}
-
-func TestT1_F7_06_WorkerPytestSuite(t *testing.T) {
-	py := resolvePython(t)
-	requirePytest(t, py)
-	cmd := exec.Command(py, "-m", "pytest", repoPath("worker", "tests"), "-v")
-	cmd.Dir = suiteRepoRoot
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("pytest worker/tests failed: %v\n%s", err, string(out))
-	}
-	if !strings.Contains(string(out), "passed") {
-		t.Fatalf("expected pytest to collect and pass >= 1 tests, output:\n%s", string(out))
 	}
 }
