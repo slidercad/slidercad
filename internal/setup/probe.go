@@ -615,6 +615,13 @@ func sourcePriority(source string) int {
 	}
 }
 
+// CanRender reports whether a candidate can actually serve a render: a supported Python
+// with both build123d and ocp_tessellate. The worker tessellates only through
+// ocp_tessellate, so an interpreter without it cannot produce viewport geometry.
+func (c PythonCandidate) CanRender() bool {
+	return c.Error == "" && c.VersionOK && c.HasBuild123d && c.HasOCPTessellate
+}
+
 func candidateScore(c PythonCandidate) int {
 	if c.Error != "" {
 		return -1000
@@ -629,7 +636,7 @@ func candidateScore(c PythonCandidate) int {
 	if c.VersionOK && c.HasBuild123d {
 		score += 500
 		if c.HasOCPTessellate {
-			score += 20
+			score += 300
 		}
 	}
 	score -= sourcePriority(c.Source) * 5
@@ -648,6 +655,13 @@ func rankCandidates(candidates []PythonCandidate) {
 }
 
 func pickRecommended(candidates []PythonCandidate) *PythonCandidate {
+	for i := range candidates {
+		c := candidates[i]
+		if c.CanRender() {
+			cp := c
+			return &cp
+		}
+	}
 	for i := range candidates {
 		c := candidates[i]
 		if c.Error == "" && c.VersionOK && c.HasBuild123d {
