@@ -4203,6 +4203,12 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
 class LoopbackThreadingHTTPServer(ThreadingHTTPServer):
     """ThreadingHTTPServer that skips socket.getfqdn() reverse-DNS lookup on bind."""
 
+    # socketserver's default of 5 is too small: the Go supervisor can open a burst of
+    # connections (one per concurrent render/schema/preset request) faster than
+    # serve_forever() accepts them, and a full accept backlog is refused outright
+    # (WSAECONNREFUSED on Windows) rather than queued.
+    request_queue_size = 128
+
     def server_bind(self) -> None:
         socketserver.TCPServer.server_bind(self)
         host, port = self.server_address[:2]
