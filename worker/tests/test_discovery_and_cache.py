@@ -847,3 +847,102 @@ def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
         assert isinstance(excinfo.value.__cause__, ModuleNotFoundError)
     finally:
         state._evict_project_modules()
+
+
+def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shared_dir = tmp_path / "shared"
+    user_dir = tmp_path / "user"
+    (shared_dir / "utils").mkdir(parents=True)
+    (shared_dir / "components" / "pull_tab").mkdir(parents=True)
+    (user_dir / "utils").mkdir(parents=True)
+    (user_dir / "models" / "my_lid").mkdir(parents=True)
+
+    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
+    (shared_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
+    (user_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
+
+    (shared_dir / "components" / "__init__.py").write_text("", encoding="utf-8")
+    (shared_dir / "components" / "pull_tab" / "__init__.py").write_text(
+        "from .pull_tab import PullTabParams, create_pull_tab\n",
+        encoding="utf-8",
+    )
+    (shared_dir / "components" / "pull_tab" / "pull_tab.py").write_text(
+        "from __future__ import annotations\n"
+        '__role__ = "component"\n'
+        "from dataclasses import dataclass\n"
+        "from utils.params import param\n"
+        "@dataclass\n"
+        "class PullTabParams:\n"
+        "    length: float = param(6.0, unit='mm')\n"
+        "    width: float = param(16.0, unit='mm')\n"
+        "def create_pull_tab(params: PullTabParams):\n"
+        "    return params\n",
+        encoding="utf-8",
+    )
+    (user_dir / "models" / "my_lid" / "my_lid.py").write_text(
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from utils.params import group, param\n"
+        "_shared = Path(__file__).resolve().parents[3] / 'shared'\n"
+        "if str(_shared) not in sys.path:\n"
+        "    sys.path.append(str(_shared))\n"
+        "from components.pull_tab import PullTabParams\n"
+        "@dataclass\n"
+        "class MyLidParams:\n"
+        "    diameter: float = param(54.0, unit='mm')\n"
+        "    pull_tab: PullTabParams | None = group(PullTabParams)\n"
+        "def create_my_lid(params: MyLidParams):\n"
+        "    return params\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "shared", "name": "Shared", "path": str(shared_dir)},
+            {"id": "user", "name": "User", "path": str(user_dir)},
+        ]
+    )
+    try:
+        state.discover_models()
+
+        schema = state.get_schema("user/models/my_lid")
+        fields_by_name = {f["name"]: f for f in schema["fields"]}
+        pt_field = fields_by_name["pull_tab"]
+        assert pt_field["type"] == "group"
+        assert pt_field["component_id"] == "shared/components/pull_tab"
+        assert pt_field["component_name"] == "Pull Tab"
+        assert pt_field["group_defaults"] == {"length": 6.0, "width": 16.0}
+
+        # Switching to the referenced component (as Go's loadComponentBundles does) and back keeps the link intact.
+        comp_schema = state.get_schema("shared/components/pull_tab")
+        assert comp_schema["model"]["id"] == "shared/components/pull_tab"
+        schema_again = state.get_schema("user/models/my_lid")
+        pt_again = {f["name"]: f for f in schema_again["fields"]}["pull_tab"]
+        assert pt_again["component_id"] == "shared/components/pull_tab"
+        assert {c["name"]: c["type"] for c in pt_again["children"]} == {
+            "length": "float",
+            "width": "float",
+        }
+
+        # When two libraries expose the same resolved file, _build_component_path_index prefers `library_id`.
+        shared_comp_path = (shared_dir / "components" / "pull_tab" / "pull_tab.py").resolve()
+        dup_id = "user/dup_pull_tab"
+        state.models[dup_id] = {
+            "id": dup_id,
+            "library_id": "user",
+            "name": "Pull Tab (User)",
+            "path": str(shared_comp_path),
+            "parametric": True,
+        }
+        assert state._build_component_path_index("user")[shared_comp_path]["library_id"] == "user"
+        assert state._build_component_path_index("shared")[shared_comp_path]["library_id"] == "shared"
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
