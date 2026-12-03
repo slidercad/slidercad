@@ -153,4 +153,16 @@ SliderCAD groups the libraries it downloads and scaffolds under a single workspa
 
 ## License
 
-Licensed under the **Apache License, Version 2.0**. See [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).
+SliderCAD is **source-available**, not open source. The model standard is permanently open.
+
+| What | License | What it means |
+| :--- | :--- | :--- |
+| **The app** (Go server, Svelte frontend, Python worker) | [PolyForm Noncommercial 1.0.0](LICENSE) | Read it, change it, share it, use it freely for anything noncommercial. Commercial use needs a license. |
+| **The model standard** (`docs/`, `examples/`, `worker/params.py`) | [Apache 2.0](docs/LICENSE) | Permanently open. Build compatible tools, no permission needed. |
+| **Your models and exports** | **Yours** | `.py`, `.stl`, `.step`, `.3mf`, and the parts you print. No claim, no restrictions. |
+
+**Solo makers can use SliderCAD commercially for free** below USD $5,000/yr of gross CAD and
+3D-printing revenue — a day job doesn't count toward it. The details, and how to get a commercial
+license above that, are in [`LICENSE-EXCEPTIONS.md`](LICENSE-EXCEPTIONS.md).
+
+Third-party components are listed in [`THIRD_PARTY_NOTICES.txt`](THIRD_PARTY_NOTICES.txt).

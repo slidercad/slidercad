@@ -13,7 +13,7 @@ maintainer: "Luke Covalt <ltcovalt@gmail.com>"
 description: "Model-agnostic parametric CAD for build123d"
 vendor: "SliderCAD"
 homepage: "https://slidercad.com"
-license: "See LICENSE"
+license: "PolyForm-Noncommercial-1.0.0 AND Apache-2.0"
 release: "1"
 
 contents:
