@@ -257,8 +257,9 @@ func TestWorkerSchemaNullableWhenAndExportFilename(t *testing.T) {
 	if err := os.MkdirAll(utilsDir, 0o755); err != nil {
 		t.Fatalf("mkdir utils: %v", err)
 	}
-	// Utility scripts with create_* helpers must be skipped from model discovery
-	if err := os.WriteFile(filepath.Join(utilsDir, "helper.py"), []byte("def create_helper():\n    return None\n"), 0o644); err != nil {
+	// A helper with a create_* function opts out by declaring the role, not by living in
+	// utils/: no directory name of the library's own excludes a file from discovery.
+	if err := os.WriteFile(filepath.Join(utilsDir, "helper.py"), []byte("__role__ = \"helper\"\ndef create_helper():\n    return None\n"), 0o644); err != nil {
 		t.Fatalf("write utils/helper.py: %v", err)
 	}
 

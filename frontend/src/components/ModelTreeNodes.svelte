@@ -144,8 +144,17 @@
         </button>
 
         {#if !collapsed}
-          <!-- A library's children are not indented; each level below costs 12px. -->
-          <div class={isLibrary ? '' : 'ml-2.5 pl-px border-l border-base-content/10'}>
+          <!--
+            A library's children are not indented. Every level below steps in by 18px: the
+            chevron slot (12px) plus its gap (6px), so a child's chevron starts exactly on
+            its parent's folder-icon rail. The guide line is the wrapper's left border, so
+            it hangs from the centre of the parent's chevron, 12px in. The step has to stay
+            wider than that 12px: at the old 12px step the line sat 14px left of a row's
+            icon rail, further out than one whole level of nesting, so rows that followed
+            the subtree at the parent's own level still began to the right of the line and
+            read as if the line enclosed them too.
+          -->
+          <div class={isLibrary ? '' : 'ml-3 pl-[5px] border-l border-base-content/10'}>
             {#if node.error}
               <div class="text-[11px] text-warning/90 px-2 py-1 break-words">
                 {node.error}

@@ -58,9 +58,10 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         "X = 42\n",
         encoding="utf-8",
     )
-    # utils/ should be skipped at root
+    # A helper whose function name trips the entrypoint heuristic opts out by declaring
+    # the role. The folder it sits in has nothing to do with it.
     (lib_dir / "utils" / "helper.py").write_text(
-        "def create_ignored(): pass\n",
+        '__role__ = "helper"\ndef create_ignored(): pass\n',
         encoding="utf-8",
     )
 
@@ -642,15 +643,18 @@ def test_role_declaration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     _write(lib_dir / "rc" / "mount.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
     _write(lib_dir / "rc" / "typo.py", '__role__ = "Component"\n' + PARAMETRIC_SRC)
     _write(lib_dir / "flat.py", PARAMETRIC_SRC)
-    # A helper module beside the models it serves must never be discovered
-    _write(lib_dir / "rc" / "utils" / "geometry.py", PARAMETRIC_SRC)
+    # A helper beside the models it serves opts out with the role, at any depth.
+    _write(lib_dir / "rc" / "utils" / "geometry.py", '__role__ = "helper"\n' + PARAMETRIC_SRC)
+    # Without that declaration a folder called utils/ confers nothing: this one is a model.
+    _write(lib_dir / "rc" / "utils" / "undeclared.py", PARAMETRIC_SRC)
 
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         by_id = {m["id"]: m for m in models}
 
-        assert "lib/rc/utils/geometry" not in by_id, "utils/ must be skipped at any depth"
+        assert "lib/rc/utils/geometry" not in by_id, "a declared helper is skipped at any depth"
+        assert "lib/rc/utils/undeclared" in by_id, "no directory name may exclude a model"
 
         assert by_id["lib/rc/chassis"]["role"] == "model"
         assert by_id["lib/rc/mount"]["role"] == "component"

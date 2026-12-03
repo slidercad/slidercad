@@ -8,7 +8,7 @@ A library is any folder added to SliderCAD. **No directory name carries meaning*
 
 - Models: `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md`. A `models/` wrapper is supported but no longer the default, so match whatever the library already does.
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
-- Helpers: `utils/`, at the library root or beside the models it serves. `utils/` is the one folder name SliderCAD reserves; a helper anywhere else declares `__role__ = "helper"` to stay out of the sidebar. A helper that only imports build123d inside its functions is never mistaken for a model either way.
+- Helpers: `utils/`, at the library root or beside the models it serves. No folder name hides a file, `utils/` included, so a helper that would otherwise look like a model declares `__role__ = "helper"` to stay out of the sidebar. That means a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A helper that imports build123d only inside its functions, like `utils/runner.py`, is never mistaken for a model and needs no declaration.
 - Nest deeper only when several models share a vocabulary (`gridfinity/`). Any depth works.
 
 If a file's name appears in an `import`, its folder is part of its name: moving it means updating every importer, and every folder on that path must be a valid Python identifier. A model nobody imports can be moved anywhere, whatever its folders are called.
