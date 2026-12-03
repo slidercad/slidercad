@@ -225,6 +225,7 @@ Optional keys:
 | `default.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the code defaults |
 | `verification` | Inside a preset | Same shape, for that preset |
 | `component_presets` | Inside a preset | Group path to component preset key. See [`components.md`](components.md). |
+| `preferred` | Top level, beside `presets` | Preset key to open the model with instead of the code defaults. Omit it to use the defaults; `"default"` is not a valid value. A user's own pin overrides it. |
 
 `status` is `unverified`, `unusable`, `usable` or `verified`. It records a physical print result, so do not claim one the user has not reported.
 
