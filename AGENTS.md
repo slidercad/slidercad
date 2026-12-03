@@ -41,6 +41,14 @@
   - Maintain strict TypeScript (`strict: true`, avoid `any`); centralize shared API/domain types in `src/lib/types.ts`.
   - Keep pure logic and API clients in `src/lib/*.ts` with co-located Vitest suites (`*.test.ts`); keep `.svelte` components focused on presentation and interaction.
   - Use daisyUI v5 semantic tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 6 curated themes render properly. Scope `three-cad-viewer` CSS overrides under `#cad-viewer-root` in `src/styles.css`.
+  - **Styling ladder** — reach for these in order, and drop to the next rung only when the one above genuinely cannot express it:
+    1. a daisyUI component class (`btn`, `input`, `badge`, `menu`, `collapse`);
+    2. a project token already declared in `src/styles.css` (`--nav-pane-gutter`, `--nav-tree-indent`, `--nav-tree-guide-color`, ...);
+    3. a Tailwind utility;
+    4. a new rule in `src/styles.css`.
+    Never hardcode a colour, and never hardcode a length that two separate nodes have to agree on — if two places must line up, they must read the same token, not the same number.
+  - **Promote one-offs to tokens** — before committing a bespoke value, ask whether anything else in the app ought to match it. Gutters, indent steps, guide lines and row rhythm belong to a pane rather than to one component, so they become `--<block>-<part>` custom properties under `@layer base`, with the class that consumes them under `@layer components` (that layer order is what lets a one-off Tailwind utility still override a single node). User-customisable theming, spacing included, is a planned feature: a magic number in markup is a value a future theme cannot move.
+  - **BEM for authored classes** — classes we write in `src/styles.css` follow `block__element--modifier` (`.nav-pane__header`, `.nav-tree__row`, `.nav-tree__row--library`). daisyUI and Tailwind class names stay as they are; BEM governs what we author, not what we consume.
   - Keep `CadViewport` permanently mounted and lazy-loaded (`three-cad-viewer` in its own chunk, no inline `<script>` in `index.html`) so WebGL state and CSP guarantees are preserved.
 - **Python Worker (`worker/`)**:
   - Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y` types), PEP 8 style, explicit type annotations.
