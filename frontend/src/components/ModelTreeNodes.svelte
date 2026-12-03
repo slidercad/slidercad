@@ -155,6 +155,7 @@
       <!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
       <button
         type="button"
+        data-model-id={node.model.id}
         class="nav-tree__row w-full flex items-start rounded-field text-left text-base-content transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
           ? 'nav-tree__row--active font-semibold'
           : 'font-normal'}"
