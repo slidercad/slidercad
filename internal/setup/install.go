@@ -36,8 +36,10 @@ type InstallResult struct {
 	UVPath     string          `json:"uv_path,omitempty"`
 }
 
+// The floor is 0.12 because that is where build123d added insert(), which the shipped models
+// use; add() still works but is deprecated from 0.13 and warns.
 var defaultCADPackages = []string{
-	"build123d>=0.8,<1.0",
+	"build123d>=0.12,<1.0",
 	"ocp_tessellate>=3.0,<4.0",
 }
 
