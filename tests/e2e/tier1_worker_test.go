@@ -469,23 +469,23 @@ func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 	w := startWorker(t, py, workerOpts{
 		libraries: []map[string]string{{"id": "demo", "name": "Demo", "path": demoCopy}},
 	})
-	route := encodeModelRoute("", "/models/", "demo/models/spool_cap", "/render")
+	route := encodeModelRoute("", "/models/", "demo/gridfinity_bin", "/render")
 	_, first := w.postJSON(t, route, map[string]any{"params": map[string]any{}})
 	if ok, _ := jsonBool(first, "ok"); !ok {
-		t.Fatalf("spool_cap first render failed: %v", first)
+		t.Fatalf("gridfinity_bin first render failed: %v", first)
 	}
 
 	start := time.Now()
 	_, second := w.postJSON(t, route, map[string]any{"params": map[string]any{}})
 	elapsed := time.Since(start)
 	if ok, _ := jsonBool(second, "ok"); !ok {
-		t.Fatalf("spool_cap second render failed: %v", second)
+		t.Fatalf("gridfinity_bin second render failed: %v", second)
 	}
 	if cached, _ := jsonBool(second, "cached"); !cached {
-		t.Fatalf("second spool_cap render expected cached=true, got %v", second)
+		t.Fatalf("second gridfinity_bin render expected cached=true, got %v", second)
 	}
 	if elapsed >= 500*time.Millisecond {
-		t.Fatalf("cached spool_cap render took %v, want < 500ms", elapsed)
+		t.Fatalf("cached gridfinity_bin render took %v, want < 500ms", elapsed)
 	}
 }
 

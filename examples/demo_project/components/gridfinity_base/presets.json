@@ -1,0 +1,48 @@
+{
+  "default": {
+    "verification": {
+      "status": "verified"
+    }
+  },
+  "presets": {
+    "magnets_and_m3": {
+      "label": "Magnets + M3 Screws",
+      "description": "Standard Gridfinity concentric 6×2 mm magnet/counterbore pockets with 3.0 mm M3 screw holes",
+      "params": {
+        "magnets": true,
+        "screws": true,
+        "screw_diameter": 3.0
+      }
+    },
+    "magnets_6x2": {
+      "label": "6×2 mm Magnets",
+      "description": "42 mm-pitch Gridfinity base feet with 6.1 × 2.2 mm corner magnet pockets",
+      "verification": {
+        "status": "verified"
+      },
+      "params": {
+        "magnets": true
+      }
+    },
+    "magnets_6x3": {
+      "label": "6×3 mm Magnets",
+      "description": "Deeper 3.2 mm pockets for 6×3 mm neodymium magnets",
+      "params": {
+        "magnet_depth": 3.2,
+        "magnets": true
+      }
+    },
+    "magnets_tight": {
+      "label": "Tight Press-Fit (6.0 × 2.1 mm)",
+      "description": "Snug press-fit magnet pockets for calibrated printers",
+      "verification": {
+        "status": "verified"
+      },
+      "params": {
+        "magnet_depth": 2.1,
+        "magnet_diameter": 6,
+        "magnets": true
+      }
+    }
+  }
+}

@@ -422,7 +422,7 @@ func TestT2_12_CorruptConfigBackedUpNotWiped(t *testing.T) {
 	}
 }
 
-// T2-13: 20 concurrent goroutines GET + POST /api/config updating default_presets.
+// T2-13: 20 concurrent goroutines GET + POST /api/config updating a UX field.
 func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
 	srv := startServer(t, serverOpts{})
 	var wg sync.WaitGroup
@@ -433,9 +433,9 @@ func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			payload, _ := json.Marshal(map[string]any{
-				"libraries":       []map[string]string{},
-				"export_dir":      srv.exportsDir,
-				"default_presets": map[string]string{"lib/model": fmt.Sprintf("p%d", idx)},
+				"libraries":      []map[string]string{},
+				"export_dir":     srv.exportsDir,
+				"slicer_command": fmt.Sprintf("slicer-%d", idx),
 			})
 			resp, raw, err := srv.doRaw(http.MethodPost, "/api/config", payload, nil, "")
 			if err != nil {

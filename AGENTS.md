@@ -21,6 +21,8 @@
 - **Model & Library Contract**:
   - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), the `presets.json` shape, safe AST `update-defaults`, and export quality presets.
   - `worker/params.py` and `examples/demo_project/utils/params.py` (and `slidercad-models/utils/params.py`) must remain **byte-identical** and **stdlib-only**.
+  - **The demo library is a mirror, not a fork.** `examples/demo_project` ships the same Gridfinity bin and components as `slidercad-models`, byte for byte, so a user who adds the reference library next finds what the demo taught them. Never edit a mirrored file here: change it in `slidercad-models`, validate it there, then run `python tools/sync_demo_library.py`. `tools/sync_demo_library.py --check` reports drift when that checkout is present, and `worker/tests/test_demo_library_parity.py` checks what can be checked from this repository alone. The mirrored set is listed in both. `examples/demo_project/AGENTS.md` is this repository's own file and is not mirrored.
+  - Models use `insert(...)`, not `add(...)`: `build123d` deprecated the latter in 0.13. `insert` has existed since 0.12, which is the floor in `internal/setup/install.go`.
 - **Security & Persistence Invariants** (see `docs/SECURITY.md`):
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
   - Preserve per-launch 256-bit `SLIDERCAD_WORKER_TOKEN` bearer auth on worker IPC and process-group / Job Object teardown.
@@ -88,8 +90,9 @@ Run relevant checks from the `slidercad` root before finishing changes (matching
 # Frontend (check + unit tests + production bundle)
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
-# Python worker (unit tests + canonical params.py parity)
+# Python worker (unit tests + canonical params.py parity + demo library mirror)
 pytest -v worker/tests && diff -u worker/params.py examples/demo_project/utils/params.py
+python tools/sync_demo_library.py --check
 
 # Go (vet both build tags + race-enabled unit tests)
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...

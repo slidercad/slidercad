@@ -62,11 +62,13 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("POST /api/config = %d", code)
 	}
+	// A pin is keyed to the model file now, not to config.json, so pinning an undiscovered
+	// model is refused rather than writing a stray config entry.
 	dpCode, _ := srv.postJSON(t, encodeModelRoute("", "/api/models/", "lib/m", "/presets/default"), map[string]any{
 		"key": "p1",
 	})
-	if dpCode != http.StatusOK {
-		t.Fatalf("POST /api/models/lib%%2Fm/presets/default = %d", dpCode)
+	if dpCode == http.StatusOK {
+		t.Fatalf("pinning a preset on an undiscovered model should not succeed, got %d", dpCode)
 	}
 
 	raw, err := os.ReadFile(srv.configPath)
@@ -87,9 +89,8 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	if jsonStr(cfg, "editor_command") != "code" || jsonStr(cfg, "slicer_command") != "orca-slicer" || jsonStr(cfg, "export_quality") != "fine" {
 		t.Fatalf("UX config fields did not persist: %v", cfg)
 	}
-	dp := jsonMap(t, cfg["default_presets"], "default_presets")
-	if jsonStr(dp, "lib/m") != "p1" {
-		t.Fatalf("default_presets did not persist: %v", dp)
+	if _, present := cfg["default_presets"]; present {
+		t.Fatalf("config.json still carries default_presets: %v", cfg)
 	}
 }
 
@@ -211,6 +212,34 @@ def create_box(params: BoxParams):
 		if _, stillThere := p3[selectedKey]; stillThere {
 			t.Fatalf("deleted preset %q still present on disk", selectedKey)
 		}
+	}
+
+	// A user-scope pin lives outside the library, so it has to survive a restart on its own.
+	pinKey := "tall_box"
+	if code, resp := srv.postJSON(t, saveRoute, map[string]any{
+		"label":  "Tall Box",
+		"scope":  "project",
+		"params": map[string]any{"width": 40.0},
+	}); code != http.StatusOK || !resp["ok"].(bool) {
+		t.Fatalf("save Tall Box preset failed (%d): %v", code, resp)
+	} else {
+		pinKey = jsonStr(resp, "selected_key")
+	}
+	if pinKey == "" {
+		t.Fatal("Tall Box preset returned no selected_key, so the pin check below would be vacuous")
+	}
+	pinRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/default")
+	if code, resp := srv.postJSON(t, pinRoute, map[string]any{"key": pinKey}); code != http.StatusOK {
+		t.Fatalf("pin preset %q failed (%d): %v", pinKey, code, resp)
+	} else if got := jsonStr(resp, "default_preset_key"); got != pinKey {
+		t.Fatalf("pin response default_preset_key = %q, want %q", got, pinKey)
+	}
+
+	srv2 := srv.restart(t, serverOpts{useMockCAD: true})
+	srv2.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
+	_, afterDetail := srv2.getJSON(t, encodeModelRoute("", "/api/models/", "mylib/box", ""))
+	if got := jsonStr(afterDetail, "default_preset_key"); got != pinKey {
+		t.Fatalf("pin did not survive restart: default_preset_key = %q, want %q", got, pinKey)
 	}
 }
 
@@ -690,25 +719,37 @@ func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
 	}
 
 	for _, rel := range []string{
-		"models/spool_cap/spool_cap.py",
-		"models/spool_cap/presets.json",
-		"components/chamfer_base.py",
+		"gridfinity_bin/gridfinity_bin.py",
+		"gridfinity_bin/presets.json",
+		"components/gridfinity_base/gridfinity_base.py",
+		"components/gridfinity_base/presets.json",
+		"components/gridfinity_label_holder/gridfinity_label_holder.py",
+		"components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
 		"utils/params.py",
+		"utils/runner.py",
 	} {
-		if _, err := os.Stat(filepath.Join(target, rel)); err != nil {
+		if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("demo scaffold missing %s: %v", rel, err)
 		}
 	}
-	rawPresets, _ := os.ReadFile(filepath.Join(target, "models", "spool_cap", "presets.json"))
+	rawPresets, _ := os.ReadFile(filepath.Join(target, "gridfinity_bin", "presets.json"))
 	var pJSON map[string]any
 	if err := json.Unmarshal(rawPresets, &pJSON); err != nil {
-		t.Fatalf("scaffolded spool_cap presets.json is not valid JSON: %s", string(rawPresets))
+		t.Fatalf("scaffolded gridfinity_bin presets.json is not valid JSON: %s", string(rawPresets))
 	}
 
 	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": target}}, "")
 	_, models := srv.getJSON(t, "/api/models")
-	if !strings.Contains(fmt.Sprint(models["models"]), "demo/models/spool_cap") {
-		t.Fatalf("scaffolded demo/spool_cap not discovered: %v", models)
+	// The models sit at the library root, so the ID carries no folder segment.
+	for _, want := range []string{
+		"demo/gridfinity_bin",
+		"demo/components/gridfinity_base",
+		"demo/components/gridfinity_label_holder",
+		"demo/components/gridfinity_stacking_lip",
+	} {
+		if !strings.Contains(fmt.Sprint(models["models"]), want) {
+			t.Fatalf("scaffolded %s not discovered: %v", want, models)
+		}
 	}
 }
 

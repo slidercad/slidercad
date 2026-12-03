@@ -1118,6 +1118,11 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
 }
 
+// demoEntryModelRel is the model the demo library opens on, relative to the library root and
+// slash-separated. It is the only place in Go that has to track examples/demo_project's layout;
+// TestDemoEntryModelExistsInExamples keeps the two in step.
+const demoEntryModelRel = "gridfinity_bin/gridfinity_bin.py"
+
 func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Mode      string `json:"mode"`
@@ -1228,7 +1233,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		health, healthErr := s.worker.Health(r.Context())
 		cfgResp := s.buildConfigResponse(cfg, health, workerErr, healthErr)
 
-		pyPath := filepath.Join(targetDir, "models", "spool_cap", "spool_cap.py")
+		pyPath := filepath.Join(targetDir, filepath.FromSlash(demoEntryModelRel))
 		modelID, err := modelIDForPath(libID, targetDir, pyPath)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())

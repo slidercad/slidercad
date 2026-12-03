@@ -1,0 +1,34 @@
+{
+  "presets": {
+    "pred_2u_wide": {
+      "label": "Pred 2U Wide Label",
+      "description": "Double-width 2U Pred label holder with standard FDM-friendly clearances",
+      "params": {
+        "units": 2
+      }
+    },
+    "pred_full_shelf": {
+      "label": "Full-Width Label Shelf",
+      "description": "Label shelf spanning the full compartment width",
+      "params": {
+        "shelf_full_width": true
+      }
+    },
+    "pred_tight": {
+      "label": "Pred Tight Fit (Legacy / Calibrated)",
+      "description": "Original tight Pred pocket dimensions (36.4 × 11.5 × 1.0 mm) for finely calibrated printers",
+      "verification": {
+        "status": "usable",
+        "note": "Worked 90% of the time, but was occasionally too tight when used with standard pred labels, causing the label to buckle upwards slightly."
+      },
+      "params": {
+        "height": 11.5,
+        "shelf_depth": 13.5,
+        "shelf_thickness": 2.4,
+        "tab_width": 6.5,
+        "thickness": 1,
+        "width_margin": 5.6
+      }
+    }
+  }
+}

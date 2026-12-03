@@ -71,6 +71,9 @@ jobs:
       - name: Verify canonical params.py parity
         run: diff -u worker/params.py examples/demo_project/utils/params.py
 
+      - name: Check the demo library mirror
+        run: python tools/sync_demo_library.py --check
+
   go:
     name: Go (${{ matrix.os }})
     needs: [frontend]

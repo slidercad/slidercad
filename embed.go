@@ -11,7 +11,16 @@ var workerScript []byte
 //go:embed worker/params.py
 var canonicalParamsPy []byte
 
-//go:embed examples/demo_project/AGENTS.md examples/demo_project/components/*.py examples/demo_project/models/*/*.py examples/demo_project/models/*/*.json examples/demo_project/utils/*.py
+// The demo library mirrors slidercad-models file for file, __init__.py included, so the
+// patterns name the underscore files explicitly: a glob would carry them, but `all:` on the
+// directory would also sweep in __pycache__.
+//
+//go:embed examples/demo_project/AGENTS.md
+//go:embed examples/demo_project/utils/*.py
+//go:embed examples/demo_project/gridfinity_bin/*.py examples/demo_project/gridfinity_bin/*.json examples/demo_project/gridfinity_bin/*.md
+//go:embed examples/demo_project/components/gridfinity_base/__init__.py examples/demo_project/components/gridfinity_base/*.py examples/demo_project/components/gridfinity_base/*.json
+//go:embed examples/demo_project/components/gridfinity_label_holder/__init__.py examples/demo_project/components/gridfinity_label_holder/*.py examples/demo_project/components/gridfinity_label_holder/*.json
+//go:embed examples/demo_project/components/gridfinity_stacking_lip/__init__.py examples/demo_project/components/gridfinity_stacking_lip/*.py examples/demo_project/components/gridfinity_stacking_lip/*.json
 var demoProjectFS embed.FS
 
 //go:embed .agents/skills/slidercad-modeling/SKILL.md .agents/skills/slidercad-modeling/references/*.md
