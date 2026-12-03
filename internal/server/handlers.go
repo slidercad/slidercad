@@ -453,6 +453,13 @@ func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
 	if startDir == "" {
 		startDir = firstLibraryPath(s.cfgStore.Get())
 	}
+	if startDir == "" {
+		// Libraries SliderCAD downloads or scaffolds land here, so with nothing better to
+		// go on it is where the next one most likely belongs. Without this the picker
+		// opened wherever the OS last left it, which contradicted where setup had just put
+		// the starter library.
+		startDir = setup.DefaultLibrariesBaseDir()
+	}
 	startDir = nearestExistingDir(startDir)
 	dir, err := s.dialogs.ChooseDirectory("Select Model Library Folder", startDir)
 	if err != nil {
