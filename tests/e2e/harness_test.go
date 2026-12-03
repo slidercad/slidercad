@@ -117,7 +117,8 @@ func resolvePython(t *testing.T) string {
 	}
 	candidates := []string{
 		repoPath(".venv", "bin", "python"),
-		"/home/luke/repos/code-cad/.venv/bin/python",
+		filepath.Join(homeDir(), ".local", "share", "slidercad", "venv", "bin", "python3"),
+		filepath.Join(homeDir(), "Library", "Application Support", "slidercad", "venv", "bin", "python3"),
 	}
 	for _, c := range candidates {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
@@ -176,6 +177,48 @@ func hasRealCAD(pythonPath string) bool {
 	realCADCache[pythonPath] = ok
 	realCADMu.Unlock()
 	return ok
+}
+
+// homeDir returns the host user's home directory, or "" when it cannot be determined. Used only to
+// locate a pre-provisioned interpreter or library on the developer's machine; every test still runs
+// against an isolated HOME.
+func homeDir() string {
+	h, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return h
+}
+
+// referenceLibraryDir resolves a checkout of the curated slidercad/models library, used wherever a
+// test needs a realistic multi-model library rather than the two-model demo project. Honours
+// E2E_LIBRARY_DIR, then a sibling checkout beside this repo.
+//
+// Skips when no checkout is present, and fails under E2E_REQUIRE_LIBRARY=1 so a release gate cannot
+// pass vacuously. Tests using it must assert properties of whatever they find, never a fixed roster
+// of model names: the library grows over time, and pinning a roster is what made the tests this
+// replaced pass on exactly one machine.
+func referenceLibraryDir(t *testing.T) string {
+	t.Helper()
+	candidates := []string{}
+	if env := strings.TrimSpace(os.Getenv("E2E_LIBRARY_DIR")); env != "" {
+		candidates = append(candidates, env)
+	}
+	candidates = append(candidates, repoPath("..", "slidercad-models"))
+	for _, c := range candidates {
+		if st, err := os.Stat(filepath.Join(c, "models")); err == nil && st.IsDir() {
+			abs, err := filepath.Abs(c)
+			if err != nil {
+				t.Fatalf("resolve reference library %q: %v", c, err)
+			}
+			return abs
+		}
+	}
+	if os.Getenv("E2E_REQUIRE_LIBRARY") == "1" {
+		t.Fatalf("E2E_REQUIRE_LIBRARY=1 set, but no slidercad-models checkout found (tried %v)", candidates)
+	}
+	t.Skipf("no slidercad-models checkout found (tried %v); set E2E_LIBRARY_DIR", candidates)
+	return ""
 }
 
 func requireRealCAD(t *testing.T) string {

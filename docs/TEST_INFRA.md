@@ -24,7 +24,7 @@ The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating ver
   2. HTTP + SSE requests against the running server process
   3. Direct subprocess execution of `worker/worker.py` (`SLIDERCAD_WORKER_TOKEN` + `READY <port>\n` + HTTP IPC)
   4. CLI runs of `npm`, `pytest`, `go`, and filesystem inspections on isolated temporary workspaces
-- **Host Isolation**: `startServer` creates a per-test `t.TempDir()` containing isolated `home/`, `xdg_config/`, `xdg_data/`, `xdg_cache/`, `appdata/`, `localappdata/`, `exports/`, and `workspace/`, overriding `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `APPDATA`, and `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) and `/home/luke/repos/code-cad` are never mutated.
+- **Host Isolation**: `startServer` creates a per-test `t.TempDir()` containing isolated `home/`, `xdg_config/`, `xdg_data/`, `xdg_cache/`, `appdata/`, `localappdata/`, `exports/`, and `workspace/`, overriding `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `APPDATA`, and `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) is never mutated, and no test writes into a real model library checkout — the reference-library tests copy it into a `t.TempDir()` first.
 - **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child processes with `Setpgid: true` and register `t.Cleanup` handlers that send `SIGTERM`, wait for exit, escalate to `SIGKILL` on `-pgid`, and ensure zero orphaned Python worker processes remain.
 - **Honest CAD Capability Gating (`E2E_REQUIRE_CAD=1`)**:
   - `hasRealCAD(pythonPath)` executes `python -c "import build123d, ocp_tessellate"` with a clean `PYTHONPATH` (no mocks).
@@ -40,10 +40,10 @@ tests/e2e/
 ├── harness_test.go            # TestMain, binary builder, isolated env, process-group reaper, SSE client, CAD probe
 ├── tier1_worker_test.go       # T1-F1-* .. T1-F7-*  (Worker IPC, source updates, typing/BOM, perf, discovery, params.py, modelID/export/pytest)
 ├── tier1_server_test.go       # T1-F8-* .. T1-F10-*, T1-F12-* .. T1-F14-* (Config/Presets v1, watcher, supervision, setup, security, SSE, -tags server, scaffold)
-├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (code-cad migration, frontend check/vitest/build/CSS/chunks, viewport/HDRI/UX, packaging/Apache-2.0/CI)
+├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library & demo presets, frontend check/vitest/build/CSS/chunks, viewport/HDRI/UX, packaging/Apache-2.0/CI)
 ├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, zip-bomb/symlink, Host/Origin/415/413, proto guards)
 ├── tier3_interactions_test.go # T3-01 .. T3-06 (pairwise cross-feature workflows)
-├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_project, code-cad 7 models, full build & smoke gates)
+├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_project, reference-library workflow, full build & smoke gates)
 └── fixtures/
     ├── mock_cad/              # Pure-Python build123d / ocp_tessellate / OCP stubs (control-plane IPC only)
     │   ├── OCP/
@@ -71,6 +71,8 @@ Runtime-generated security zip fixtures (`symlink.zip`, `traversal.zip`, `bomb.z
 | Variable | Default | Purpose |
 |---|---|---|
 | `E2E_PYTHON_PATH` | Auto-resolved | Explicit Python 3.10+ interpreter path for worker/pytest tests |
+| `E2E_LIBRARY_DIR` | Auto-resolved | Checkout of the curated `slidercad/models` library used by the reference-library tests |
+| `E2E_REQUIRE_LIBRARY` | `0` | When `"1"`, a missing reference-library checkout fails loudly instead of skipping |
 | `E2E_REQUIRE_CAD` | `0` | When `"1"`, missing `build123d`/`ocp_tessellate`/`pytest`/`npm` fails loudly (`t.Fatalf`) instead of skipping |
 | `E2E_SKIP_FRONTEND_BUILD` | `0` | Skip automatic `frontend/dist` build in `ensureFrontendDist` if prebuilt |
 | `E2E_SKIP_SSE_KEEPALIVE` | `0` | Skip the 15s SSE `: keepalive` wait in `TestT1_F14_04_SSEIDsAndKeepalive` during rapid iteration |
@@ -78,8 +80,21 @@ Runtime-generated security zip fixtures (`symlink.zip`, `traversal.zip`, `bomb.z
 Python resolution order in `resolvePython(t)`:
 1. `E2E_PYTHON_PATH`
 2. `<repo>/.venv/bin/python`
-3. `/home/luke/repos/code-cad/.venv/bin/python`
+3. SliderCAD's own managed venv (`~/.local/share/slidercad/venv/bin/python3`, or the macOS
+   `~/Library/Application Support` equivalent)
 4. `python3.14`, `python3.13`, `python3.12`, `python3.11`, `python3.10`, `python3` in `PATH`.
+
+Reference-library resolution order in `referenceLibraryDir(t)`:
+
+1. `E2E_LIBRARY_DIR`
+2. A sibling `../slidercad-models` checkout beside this repo.
+
+It `t.Skip`s when neither is present, and `t.Fatalf`s under `E2E_REQUIRE_LIBRARY=1`. Tests built on
+it assert **properties** of whatever the library contains — every model parses, enough are
+parametric, at least one declares `__role__ = "component"`, no `presets.json` carries a version
+envelope — and never a fixed roster of model names. The earlier versions of these tests pinned a
+roster inside a personal sandbox repo by absolute path, so they only ever passed on one machine and
+broke the moment those models graduated to `slidercad/models`.
 
 ---
 
