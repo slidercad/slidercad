@@ -9,21 +9,10 @@ export via `create_gridfinity_stacking_lip(...)`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional
 
 from build123d import *
-
-try:
-    from utils.params import default_preset, param
-except ImportError:
-    import sys
-
-    for _p in Path(__file__).resolve().parents:
-        if (_p / "utils").is_dir():
-            sys.path.insert(0, str(_p))
-            break
-    from utils.params import default_preset, param
+from slidercad import default_preset, param
 
 # ==============================================================================
 # SliderCAD Discovery
@@ -170,7 +159,7 @@ def export_filename(params: GridfinityStackingLipParams) -> str:
 
 
 if __name__ == "__main__":
-    from utils.runner import run_model
+    from slidercad import run_model
 
     params = GridfinityStackingLipParams()
     part = create_gridfinity_stacking_lip(params)

@@ -223,7 +223,11 @@ def register_libraries(
         )
 
     cfg_path = _slidercad_config_path()
-    if cfg_path.is_file():
+    try:
+        has_cfg = cfg_path.is_file()
+    except OSError:
+        has_cfg = False
+    if has_cfg:
         try:
             cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
@@ -233,11 +237,12 @@ def register_libraries(
                 if isinstance(entry, dict) and entry.get("path"):
                     _add_candidate(Path(str(entry["path"])), str(entry.get("id") or ""), is_library=True)
 
-    if current_root is not None and current_root.parent.is_dir():
+    if current_root is not None:
         try:
-            for child in sorted(current_root.parent.iterdir()):
-                if child.is_dir() and not child.name.startswith("."):
-                    _add_candidate(child, is_library=_looks_like_library(child))
+            if current_root.parent.is_dir():
+                for child in sorted(current_root.parent.iterdir()):
+                    if child.is_dir() and not child.name.startswith("."):
+                        _add_candidate(child, is_library=_looks_like_library(child))
         except OSError:
             pass
 

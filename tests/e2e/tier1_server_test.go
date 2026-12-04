@@ -725,8 +725,6 @@ func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
 		"components/gridfinity_base/presets.json",
 		"components/gridfinity_label_holder/gridfinity_label_holder.py",
 		"components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
-		"utils/params.py",
-		"utils/runner.py",
 	} {
 		if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("demo scaffold missing %s: %v", rel, err)

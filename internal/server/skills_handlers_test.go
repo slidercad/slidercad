@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/skills"
@@ -82,7 +83,9 @@ func testHomeDir(t *testing.T) string {
 // installStaleSkill leaves a clean install of an older skill in a target.
 func installStaleSkill(t *testing.T, targetID string) {
 	t.Helper()
-	old := os.DirFS(filepath.Join("..", "..", "examples", "demo_project", "utils"))
+	old := fstest.MapFS{
+		"SKILL.md": &fstest.MapFile{Data: []byte("# stale skill\n")},
+	}
 	opts := skills.InstallOptions{AppVersion: "0.0.0"}
 	if _, err := skills.InstallToTargets(old, testHomeDir(t), []string{targetID}, opts); err != nil {
 		t.Fatalf("install stale skill: %v", err)

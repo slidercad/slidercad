@@ -26,8 +26,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEMO = REPO_ROOT / "examples" / "demo_project"
 
-# Mirrored file -> path in the slidercad-models checkout. The demo carries the bin, the three
-# components it imports, and the shared helpers; the library's other models stay upstream.
+# Mirrored file -> path in the slidercad-models checkout. The demo carries the bin and the three
+# components it imports; the library's other models stay upstream.
 MIRRORED: dict[str, str] = {
     "gridfinity_bin/gridfinity_bin.py": "gridfinity_bin/gridfinity_bin.py",
     "gridfinity_bin/presets.json": "gridfinity_bin/presets.json",
@@ -41,8 +41,6 @@ MIRRORED: dict[str, str] = {
     "components/gridfinity_stacking_lip/__init__.py": "components/gridfinity_stacking_lip/__init__.py",
     "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py": "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
     "components/gridfinity_stacking_lip/presets.json": "components/gridfinity_stacking_lip/presets.json",
-    "utils/params.py": "utils/params.py",
-    "utils/runner.py": "utils/runner.py",
 }
 
 

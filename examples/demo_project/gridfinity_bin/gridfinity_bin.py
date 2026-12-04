@@ -15,10 +15,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal, Optional
 from build123d import *
 from OCP.StdFail import StdFail_NotDone
+from slidercad import group, param, register_libraries
 
 try:
     from components.gridfinity_base import (
@@ -35,14 +35,8 @@ try:
         GridfinityStackingLipParams,
         create_gridfinity_stacking_lip,
     )
-    from utils.params import group, param
 except ImportError:
-    import sys
-
-    for _p in Path(__file__).resolve().parents:
-        if (_p / "utils").is_dir():
-            sys.path.insert(0, str(_p))
-            break
+    register_libraries(__file__)
     from components.gridfinity_base import (
         GRIDFINITY_FOOT_HEIGHT,
         GridfinityBaseParams,
@@ -57,7 +51,6 @@ except ImportError:
         GridfinityStackingLipParams,
         create_gridfinity_stacking_lip,
     )
-    from utils.params import group, param
 
 # ==============================================================================
 # Standardized Export Configuration
@@ -1066,7 +1059,7 @@ def export_filename(params: GridfinityBinParams) -> str:
 # Model Execution & Export
 # ==============================================================================
 if __name__ == "__main__":
-    from utils.runner import run_model
+    from slidercad import run_model
 
     # Instantiate default parameters directly from dataclass definitions
     params = GridfinityBinParams()

@@ -16,7 +16,6 @@ var slidercadSDKFS embed.FS
 // directory would also sweep in __pycache__.
 //
 //go:embed examples/demo_project/AGENTS.md
-//go:embed examples/demo_project/utils/*.py
 //go:embed examples/demo_project/gridfinity_bin/*.py examples/demo_project/gridfinity_bin/*.json examples/demo_project/gridfinity_bin/*.md
 //go:embed examples/demo_project/components/gridfinity_base/__init__.py examples/demo_project/components/gridfinity_base/*.py examples/demo_project/components/gridfinity_base/*.json
 //go:embed examples/demo_project/components/gridfinity_label_holder/__init__.py examples/demo_project/components/gridfinity_label_holder/*.py examples/demo_project/components/gridfinity_label_holder/*.json

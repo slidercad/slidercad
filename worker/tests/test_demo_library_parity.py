@@ -36,8 +36,6 @@ MIRRORED = (
     "components/gridfinity_stacking_lip/__init__.py",
     "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
     "components/gridfinity_stacking_lip/presets.json",
-    "utils/params.py",
-    "utils/runner.py",
 )
 
 
