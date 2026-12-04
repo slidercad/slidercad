@@ -16,16 +16,17 @@ from its path. These are conventions, not rules:
   it. Models are what a library is for, so they sit where you look first.
 - `components/<component_name>/<component_name>.py`: reusable parts that models import, with an
   `__init__.py` re-exporting the public names.
-- `utils/params.py` and `utils/runner.py`: parameter helpers and the standalone `__main__` runner.
 
-`components/` and `utils/` earn root slots because their names appear in `import` statements. That
-is also the one rule that constrains where a file may move: **if a file's name appears in an
-import, its folder is part of its name**, so moving it means updating whatever imports it. Models
-are loaded by path and move freely.
+`components/` earns a root slot because its name appears in `import` statements. That is also the
+one rule that constrains where a file may move: **if a file's name appears in an import, its folder
+is part of its name**, so moving it means updating whatever imports it. Models are loaded by path
+and move freely.
 
 ## Rules
 
-- Declare parameters with the helpers in `utils/params.py`. Do not change that file.
+- Declare parameters with helpers from the `slidercad` Python package (`param`, `param_list`,
+  `group`, `default_preset`, `register_libraries`, `run_model`) — bundled in SliderCAD and
+  available on PyPI (`pip install slidercad`).
 - Import components from another library via its namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/` across libraries.
 - A reusable part declares `__role__ = "component"` at module level. The folder it sits in does not
   make it one.
