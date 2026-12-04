@@ -186,7 +186,12 @@ def register_libraries(
     resolves dependencies declared in ``library.json`` via explicit ``aliases``,
     ``SLIDERCAD_LIB_<ALIAS>`` environment variables, SliderCAD's ``config.json``,
     and sibling folders, then binds each namespace in ``sys.modules``.
+
+    Inside SliderCAD's worker process (which manages library roots and per-consumer
+    namespaces directly), this function is a safe no-op returning ``{}``.
     """
+    if getattr(sys, "_slidercad_worker", False):
+        return {}
     if caller_file is None:
         frame = inspect.currentframe()
         try:

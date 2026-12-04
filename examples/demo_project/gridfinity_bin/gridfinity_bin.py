@@ -20,37 +20,22 @@ from build123d import *
 from OCP.StdFail import StdFail_NotDone
 from slidercad import group, param, register_libraries
 
-try:
-    from components.gridfinity_base import (
-        GRIDFINITY_FOOT_HEIGHT,
-        GridfinityBaseParams,
-        create_gridfinity_base,
-    )
-    from components.gridfinity_label_holder import (
-        GridfinityLabelHolderParams,
-        create_gridfinity_label_holder,
-        create_label_slot_cutouts,
-    )
-    from components.gridfinity_stacking_lip import (
-        GridfinityStackingLipParams,
-        create_gridfinity_stacking_lip,
-    )
-except ImportError:
-    register_libraries(__file__)
-    from components.gridfinity_base import (
-        GRIDFINITY_FOOT_HEIGHT,
-        GridfinityBaseParams,
-        create_gridfinity_base,
-    )
-    from components.gridfinity_label_holder import (
-        GridfinityLabelHolderParams,
-        create_gridfinity_label_holder,
-        create_label_slot_cutouts,
-    )
-    from components.gridfinity_stacking_lip import (
-        GridfinityStackingLipParams,
-        create_gridfinity_stacking_lip,
-    )
+register_libraries(__file__)
+
+from components.gridfinity_base import (
+    GRIDFINITY_FOOT_HEIGHT,
+    GridfinityBaseParams,
+    create_gridfinity_base,
+)
+from components.gridfinity_label_holder import (
+    GridfinityLabelHolderParams,
+    create_gridfinity_label_holder,
+    create_label_slot_cutouts,
+)
+from components.gridfinity_stacking_lip import (
+    GridfinityStackingLipParams,
+    create_gridfinity_stacking_lip,
+)
 
 # ==============================================================================
 # Standardized Export Configuration
