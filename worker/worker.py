@@ -75,6 +75,33 @@ EXPORT_QUALITY_PRESETS: dict[str, tuple[float, float]] = {
 }
 
 
+def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
+    """Ensure the bundled pure-Python slidercad package is importable on sys.path."""
+    candidate: Path | None = None
+    if sdk_dir:
+        p = Path(sdk_dir).expanduser().resolve()
+        if (p / "slidercad" / "__init__.py").is_file():
+            candidate = p
+    if candidate is None:
+        repo_sdk = Path(__file__).resolve().parent.parent / "python"
+        if (repo_sdk / "slidercad" / "__init__.py").is_file():
+            candidate = repo_sdk.resolve()
+    if candidate is None:
+        return None
+    cand_str = str(candidate)
+    norm_cand = os.path.normcase(os.path.normpath(cand_str))
+    sys.path[:] = [
+        entry
+        for entry in sys.path
+        if not (entry and os.path.normcase(os.path.normpath(entry)) == norm_cand)
+    ]
+    sys.path.insert(0, cand_str)
+    return candidate
+
+
+_ensure_bundled_sdk()
+
+
 class _HttpError(Exception):
     def __init__(self, status: int, message: str, extra: dict[str, Any] | None = None) -> None:
         super().__init__(message)
@@ -2012,24 +2039,6 @@ def _plan_dataclass_default_updates(
     return raw_bytes, file_sha256, changes_out, unsupported_out, spans
 
 
-def _has_utils_params_helper(py_path: Path, library_root: Path | None = None) -> bool:
-    """Return True if utils/params.py exists in py_path's ancestors up to library_root."""
-    resolved_py = py_path.resolve()
-    resolved_root = library_root.resolve() if library_root is not None else None
-    cur = resolved_py.parent
-    while True:
-        if (cur / "utils" / "params.py").is_file():
-            return True
-        if resolved_root is not None and cur == resolved_root:
-            return False
-        if resolved_root is None:
-            return False
-        parent = cur.parent
-        if parent == cur:
-            return False
-        cur = parent
-
-
 def _find_default_preset_decorators(class_node: ast.ClassDef) -> list[tuple[ast.Call, str]]:
     """Return (decorator_call_node, callee_name) pairs for @default_preset decorators on class_node."""
     matches: list[tuple[ast.Call, str]] = []
@@ -2069,14 +2078,14 @@ def _format_default_preset_decorator(
     return f"@{callee}({nl}{indent}    {label_lit},{nl}{indent})"
 
 
-def _is_utils_params_import(node: ast.stmt) -> bool:
-    if not isinstance(node, ast.ImportFrom):
+def _is_slidercad_import(node: ast.stmt) -> bool:
+    if not isinstance(node, ast.ImportFrom) or node.level != 0:
         return False
-    return node.module == "utils.params" or (node.level > 0 and node.module == "params")
+    return node.module in ("slidercad", "slidercad.params")
 
 
-def _collect_utils_params_imports(tree: ast.Module) -> tuple[bool, list[ast.ImportFrom]]:
-    """Inspect module-level imports (including try/except ImportError blocks) for utils.params."""
+def _collect_slidercad_imports(tree: ast.Module) -> tuple[bool, list[ast.ImportFrom]]:
+    """Inspect module-level imports (including try/except blocks) for slidercad imports."""
     already_defined = False
     imports: list[ast.ImportFrom] = []
 
@@ -2092,7 +2101,7 @@ def _collect_utils_params_imports(tree: ast.Module) -> tuple[bool, list[ast.Impo
         elif isinstance(stmt, ast.AnnAssign):
             if isinstance(stmt.target, ast.Name) and stmt.target.id == "default_preset":
                 already_defined = True
-        elif _is_utils_params_import(stmt):
+        elif _is_slidercad_import(stmt):
             assert isinstance(stmt, ast.ImportFrom)
             imports.append(stmt)
             for alias in stmt.names:
@@ -2172,16 +2181,6 @@ def _inspect_default_preset_info(
             "can_edit": False,
             "unsupported_reason": "Multiple @default_preset decorators found on root Params class",
         }
-
-    if not decs:
-        already_defined, utils_imports = _collect_utils_params_imports(tree)
-        if not already_defined and not utils_imports and not _has_utils_params_helper(py_path, library_root):
-            return {
-                "label": cur_label,
-                "description": cur_desc,
-                "can_edit": False,
-                "unsupported_reason": "Library does not include utils/params.py (needed for @default_preset)",
-            }
 
     return {
         "label": cur_label,
@@ -2293,10 +2292,10 @@ def _plan_default_preset_updates(
     formatted = _format_default_preset_decorator(new_label, new_desc, indent=indent, nl=nl)
     spans.append((insert_b, insert_b, f"{indent}{formatted}{nl}".encode("utf-8")))
 
-    already_defined, utils_imports = _collect_utils_params_imports(tree)
+    already_defined, sdk_imports = _collect_slidercad_imports(tree)
     if not already_defined:
-        if utils_imports:
-            for imp in utils_imports:
+        if sdk_imports:
+            for imp in sdk_imports:
                 if (
                     imp.lineno is None
                     or imp.col_offset is None
@@ -2343,18 +2342,7 @@ def _plan_default_preset_updates(
             imp_insert_b = bom_len + line_starts[insert_after_line]
             need_leading_nl = insert_after_line > 0
             need_trailing_nl = imp_insert_b < insert_b
-            block = (
-                f"try:{nl}"
-                f"    from utils.params import default_preset{nl}"
-                f"except ImportError:{nl}"
-                f"    import sys as _sys{nl}"
-                f"    from pathlib import Path as _Path{nl}"
-                f"    for _p in _Path(__file__).resolve().parents:{nl}"
-                f"        if (_p / \"utils\").is_dir():{nl}"
-                f"            _sys.path.insert(0, str(_p)){nl}"
-                f"            break{nl}"
-                f"    from utils.params import default_preset{nl}"
-            )
+            block = f"from slidercad import default_preset{nl}"
             if need_leading_nl:
                 block = nl + block
             if need_trailing_nl and insert_after_line == 0:
@@ -4829,7 +4817,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="SliderCAD Python worker")
     parser.add_argument("--libraries-json", default="", help="JSON array of configured libraries")
     parser.add_argument("--port", type=int, default=0, help="Port to bind (0 for ephemeral)")
+    parser.add_argument("--sdk-dir", default="", help="Path containing the bundled slidercad Python package")
     args = parser.parse_args()
+
+    if args.sdk_dir:
+        _ensure_bundled_sdk(args.sdk_dir)
 
     libraries: list[dict[str, Any]] = []
     if args.libraries_json:

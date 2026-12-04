@@ -159,13 +159,12 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	if err != nil {
 		t.Fatalf("read worker.py: %v", err)
 	}
-	paramsBytes, err := os.ReadFile(filepath.Join("..", "..", "worker", "params.py"))
-	if err != nil {
-		t.Fatalf("read params.py: %v", err)
-	}
+	sdkFS := os.DirFS(filepath.Join("..", "..", "python"))
 	mgr := worker.NewManager(scriptBytes)
+	mgr.SetSDKAssets(sdkFS)
 	srv := New(cfgStore, mgr, dialogs)
-	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")), paramsBytes)
+	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")))
+	srv.SetSDKAssets(sdkFS)
 	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", ".agents", "skills", "slidercad-modeling")))
 	t.Cleanup(func() { srv.Shutdown() })
 	return srv
@@ -1001,23 +1000,12 @@ func TestPresetVerificationHandlers(t *testing.T) {
 	pyExe := findTestPython(t)
 	projectDir := t.TempDir()
 	modelDir := filepath.Join(projectDir, "models", "ver_demo")
-	utilsDir := filepath.Join(projectDir, "utils")
 	if err := os.MkdirAll(modelDir, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.MkdirAll(utilsDir, 0o755); err != nil {
-		t.Fatalf("mkdir utils: %v", err)
-	}
-	paramsSrc, err := os.ReadFile(filepath.Join("..", "..", "worker", "params.py"))
-	if err != nil {
-		t.Fatalf("read worker/params.py: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(utilsDir, "params.py"), paramsSrc, 0o644); err != nil {
-		t.Fatalf("write utils/params.py: %v", err)
-	}
 
 	modelSrc := `from dataclasses import dataclass, field
-from utils.params import default_preset
+from slidercad import default_preset
 
 @dataclass
 class CoreParams:
@@ -3057,38 +3045,26 @@ func TestLibraryInitContextWritesWithoutOverwriting(t *testing.T) {
 	if code != http.StatusOK || !resp.OK || len(resp.Results) != 2 {
 		t.Fatalf("init-context status = %d, resp = %+v", code, resp)
 	}
-	if got := resp.Results[0]; got.LibraryID != "bare" || !got.WroteAgentsMD || !got.WroteParamsPy || got.Skipped == nil || len(got.Skipped) != 0 {
+	if got := resp.Results[0]; got.LibraryID != "bare" || !got.WroteAgentsMD || got.Skipped == nil || len(got.Skipped) != 0 {
 		t.Fatalf("unexpected bare result: %+v", got)
 	}
-	if got := resp.Results[1]; got.LibraryID != "custom" || got.WroteAgentsMD || !got.WroteParamsPy || strings.Join(got.Skipped, ",") != "AGENTS.md" {
+	if got := resp.Results[1]; got.LibraryID != "custom" || got.WroteAgentsMD || strings.Join(got.Skipped, ",") != "AGENTS.md" {
 		t.Fatalf("unexpected custom result: %+v", got)
 	}
 	wantFileContent(t, filepath.Join(bare, "AGENTS.md"), agentsMD)
-	wantFileContent(t, filepath.Join(bare, "utils", "params.py"), srv.paramsPy)
 	wantFileContent(t, filepath.Join(custom, "AGENTS.md"), []byte("# mine\n"))
 
-	writeTestFile(t, filepath.Join(bare, "utils", "params.py"), "# edited\n")
 	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"bare"}})
 	if code != http.StatusOK || len(resp.Results) != 1 {
 		t.Fatalf("repeat init-context status = %d, resp = %+v", code, resp)
 	}
-	if got := resp.Results[0]; got.WroteAgentsMD || got.WroteParamsPy || strings.Join(got.Skipped, ",") != "AGENTS.md,utils/params.py" {
+	if got := resp.Results[0]; got.WroteAgentsMD || strings.Join(got.Skipped, ",") != "AGENTS.md" {
 		t.Fatalf("unexpected repeat result: %+v", got)
 	}
-	wantFileContent(t, filepath.Join(bare, "utils", "params.py"), []byte("# edited\n"))
 
-	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"flags"}, "write_params_py": false})
-	if code != http.StatusOK || !resp.Results[0].WroteAgentsMD || resp.Results[0].WroteParamsPy {
-		t.Fatalf("agents-only status = %d, resp = %+v", code, resp)
-	}
-	wantNotExist(t, filepath.Join(flags, "utils"))
-
-	if err := os.Remove(filepath.Join(flags, "AGENTS.md")); err != nil {
-		t.Fatalf("remove AGENTS.md: %v", err)
-	}
 	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"flags"}, "write_agents_md": false})
-	if code != http.StatusOK || resp.Results[0].WroteAgentsMD || !resp.Results[0].WroteParamsPy {
-		t.Fatalf("params-only status = %d, resp = %+v", code, resp)
+	if code != http.StatusOK || resp.Results[0].WroteAgentsMD {
+		t.Fatalf("write_agents_md=false status = %d, resp = %+v", code, resp)
 	}
 	wantNotExist(t, filepath.Join(flags, "AGENTS.md"))
 }
@@ -3102,10 +3078,8 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 	}
 	filePath := filepath.Join(base, "a-file")
 	writeTestFile(t, filePath, "x")
-	utilsFile := filepath.Join(base, "utils-file")
-	writeTestFile(t, filepath.Join(utilsFile, "utils"), "x")
 	missing := filepath.Join(base, "missing")
-	addTestLibraries(t, srv, map[string]string{"good": good, "file": filePath, "utilsfile": utilsFile, "missing": missing})
+	addTestLibraries(t, srv, map[string]string{"good": good, "file": filePath, "missing": missing})
 
 	cases := []struct {
 		name     string
@@ -3118,7 +3092,6 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 		{"filesystem path", []string{good}, http.StatusNotFound, "library_not_found"},
 		{"missing folder", []string{"good", "missing"}, http.StatusBadRequest, "library_missing"},
 		{"library is a file", []string{"good", "file"}, http.StatusConflict, "target_not_dir"},
-		{"utils is a file", []string{"good", "utilsfile"}, http.StatusConflict, "target_not_dir"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3127,20 +3100,13 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 				t.Fatalf("got %d %q, want %d %q", code, resp.Code, tc.status, tc.wantCode)
 			}
 			wantNotExist(t, filepath.Join(good, "AGENTS.md"))
-			wantNotExist(t, filepath.Join(good, "utils"))
 		})
 	}
 	wantNotExist(t, missing)
-	wantNotExist(t, filepath.Join(utilsFile, "AGENTS.md"))
 
-	paramsPy := srv.paramsPy
-	srv.SetScaffoldAssets(srv.demoFS, nil)
-	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusInternalServerError || resp.Code != "scaffold_unavailable" {
-		t.Fatalf("empty params.py: got %d %q", code, resp.Code)
-	}
-	srv.SetScaffoldAssets(nil, paramsPy)
-	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusOK || !resp.OK || len(resp.Results) != 1 || !resp.Results[0].WroteAgentsMD || !resp.Results[0].WroteParamsPy {
-		t.Fatalf("nil demoFS with params.py should succeed: got %d %+v", code, resp)
+	srv.SetScaffoldAssets(nil)
+	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusOK || !resp.OK || len(resp.Results) != 1 || !resp.Results[0].WroteAgentsMD {
+		t.Fatalf("nil demoFS should succeed: got %d %+v", code, resp)
 	}
 }
 
@@ -3171,20 +3137,18 @@ func TestLibraryInitContextRejectsLinks(t *testing.T) {
 			base := t.TempDir()
 			good := filepath.Join(base, "good")
 			outside := filepath.Join(base, "outside")
-			linkedUtils := filepath.Join(base, "linked-utils")
 			linkedAgents := filepath.Join(base, "linked-agents")
 			linkedRoot := filepath.Join(base, "linked-root")
-			for _, dir := range []string{good, outside, linkedUtils, linkedAgents} {
+			for _, dir := range []string{good, outside, linkedAgents} {
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					t.Fatalf("mkdir %s: %v", dir, err)
 				}
 			}
-			makeLink(t, outside, filepath.Join(linkedUtils, "utils"))
 			makeLink(t, outside, filepath.Join(linkedAgents, "AGENTS.md"))
 			makeLink(t, outside, linkedRoot)
-			addTestLibraries(t, srv, map[string]string{"good": good, "utils": linkedUtils, "agents": linkedAgents, "root": linkedRoot})
+			addTestLibraries(t, srv, map[string]string{"good": good, "agents": linkedAgents, "root": linkedRoot})
 
-			for _, id := range []string{"utils", "agents", "root"} {
+			for _, id := range []string{"agents", "root"} {
 				code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good", id}})
 				if code != http.StatusConflict || resp.Code != "symlink_not_allowed" {
 					t.Fatalf("%s: got %d %q, want 409 symlink_not_allowed", id, code, resp.Code)

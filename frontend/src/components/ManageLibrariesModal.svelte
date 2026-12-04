@@ -28,10 +28,10 @@
   let busy = $derived(saving);
   let addLibraryContext = $state(true);
 
-  // Libraries whose folders are missing AGENTS.md or utils/params.py. Undefined
-  // means not yet inspected, so those are left alone.
+  // Libraries whose folders are missing AGENTS.md. Undefined means not yet
+  // inspected, so those are left alone.
   let librariesNeedingContext = $derived(
-    libraries.filter((l) => l.hasAgentsMD === false || l.hasParamsPy === false)
+    libraries.filter((l) => l.hasAgentsMD === false)
   );
 
   // Guards against a slow inspect pass landing after the modal reopened.
@@ -53,7 +53,7 @@
   }
 
   /**
-   * Fills in hasAgentsMD / hasParamsPy for libraries that came from config,
+   * Fills in hasAgentsMD for libraries that came from config,
    * which are built synchronously and so carry no inspection data.
    */
   async function inspectConfiguredLibraries() {
@@ -71,7 +71,6 @@
       return {
         ...lib,
         hasAgentsMD: info.info.has_agents_md,
-        hasParamsPy: info.info.has_params_py,
       };
     });
   }
@@ -295,10 +294,10 @@
             bind:checked={addLibraryContext}
           />
           <span class="text-[11px]">
-            Add <code>AGENTS.md</code> &amp; <code>utils/params.py</code> to
+            Add <code>AGENTS.md</code> to
             {librariesNeedingContext.length === 1
-              ? '1 library that is missing them'
-              : `${librariesNeedingContext.length} libraries that are missing them`}, so a coding
+              ? '1 library that is missing it'
+              : `${librariesNeedingContext.length} libraries that are missing it`}, so a coding
             agent can author models there. Existing files are never overwritten.
           </span>
         </label>

@@ -51,7 +51,7 @@ jobs:
           retention-days: 1
 
   python:
-    name: Python Worker (pytest & params.py parity)
+    name: Python Worker & slidercad Package (pytest)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -65,11 +65,8 @@ jobs:
       - name: Install pytest
         run: python -m pip install --upgrade pip pytest
 
-      - name: Run worker pytest suite
-        run: pytest -v worker/tests
-
-      - name: Verify canonical params.py parity
-        run: diff -u worker/params.py examples/demo_project/utils/params.py
+      - name: Run Python pytest suites
+        run: pytest -v python/tests worker/tests
 
       - name: Check the demo library mirror
         run: python tools/sync_demo_library.py --check

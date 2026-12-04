@@ -57,11 +57,12 @@ discuss terms; nobody will be pursued for using the alpha while there is no way 
 For the avoidance of doubt, and regardless of which license applies to you:
 
 - **Models you write** are your own work. SliderCAD's license does not reach them, and neither
-  using `utils/params.py` nor following `docs/MODEL_CONTRACT.md` places any condition on them.
+  using the `slidercad` Python package nor following `docs/MODEL_CONTRACT.md` places any condition
+  on them.
 - **Files you export** — `.stl`, `.step`, `.3mf` and anything else — are yours, with no restriction
   on selling them, selling the physical parts, or licensing them as you choose.
 - **The model standard itself** is Apache 2.0 on purpose, so you can build and publish compatible
-  tools without asking anyone. See `docs/LICENSE` and `examples/LICENSE`.
+  tools without asking anyone. See `docs/LICENSE`, `examples/LICENSE`, and `python/LICENSE`.
 
 ## 4. Scope
 

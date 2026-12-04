@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import types
 from typing import Optional
 
-from params import default_preset, group, param, param_list
+from slidercad import default_preset, group, param, param_list
 import worker
 
 
@@ -260,24 +260,18 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
         from components.widget.widget import WidgetParams  # type: ignore[import-not-found]
         from dataclasses import dataclass
 
-        @dataclass
-        class ParentParams:
-            from_preset: WidgetParams = worker.params.group(
-                WidgetParams, preset="heavy"
-            ) if hasattr(worker, "params") else _OptSubGroup  # pragma: no cover
-
-        import params as params_mod
+        import slidercad as sdk_mod
 
         @dataclass
         class ParentWithGroup:
-            from_preset: WidgetParams = params_mod.group(WidgetParams, preset="heavy")
-            layered: WidgetParams = params_mod.group(
+            from_preset: WidgetParams = sdk_mod.group(WidgetParams, preset="heavy")
+            layered: WidgetParams = sdk_mod.group(
                 WidgetParams, preset="heavy", params={"count": 8}
             )
-            missing: WidgetParams = params_mod.group(
+            missing: WidgetParams = sdk_mod.group(
                 WidgetParams, preset="nonexistent", params={"size": 12.0}
             )
-            disabled: WidgetParams | None = params_mod.group(
+            disabled: WidgetParams | None = sdk_mod.group(
                 WidgetParams, enabled=False, preset="heavy"
             )
 

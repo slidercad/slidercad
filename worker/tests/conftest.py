@@ -10,8 +10,10 @@ from typing import Any, Iterator
 
 WORKER_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = WORKER_DIR.parent
-if str(WORKER_DIR) not in sys.path:
-    sys.path.insert(0, str(WORKER_DIR))
+PYTHON_PKG_DIR = REPO_ROOT / "python"
+for _p in (PYTHON_PKG_DIR, WORKER_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import worker  # noqa: E402
 

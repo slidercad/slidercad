@@ -52,10 +52,10 @@
   let installingSkills = $state(false);
   let addLibraryContext = $state(true);
 
-  // Libraries whose folders are missing AGENTS.md or utils/params.py. An
-  // undefined flag means the folder was never inspected, so it is left alone.
+  // Libraries whose folders are missing AGENTS.md. An undefined flag means
+  // the folder was never inspected, so it is left alone.
   let librariesNeedingContext = $derived(
-    libraries.filter((l) => l.hasAgentsMD === false || l.hasParamsPy === false)
+    libraries.filter((l) => l.hasAgentsMD === false)
   );
 
   // Step 2: Python environment
@@ -249,7 +249,6 @@
           path: lib.path,
           modelCount: inspected[idx]?.ok ? inspected[idx].info.model_count : undefined,
           hasAgentsMD: inspected[idx]?.ok ? inspected[idx].info.has_agents_md : undefined,
-          hasParamsPy: inspected[idx]?.ok ? inspected[idx].info.has_params_py : undefined,
         }));
         includeStarter = false;
       } else if (def.detected_projects.length > 0) {
@@ -261,7 +260,6 @@
           path: p.path,
           modelCount: p.model_count,
           hasAgentsMD: p.has_agents_md,
-          hasParamsPy: p.has_params_py,
         }));
         includeStarter = false;
       } else {
@@ -342,7 +340,6 @@
         path: proj.path,
         modelCount: proj.model_count,
         hasAgentsMD: proj.has_agents_md,
-        hasParamsPy: proj.has_params_py,
       },
     ];
   }
@@ -434,7 +431,6 @@
                 path: targetDir,
                 modelCount: 1,
                 hasAgentsMD: true,
-                hasParamsPy: true,
               },
             ];
           }
@@ -911,10 +907,10 @@
               bind:checked={addLibraryContext}
             />
             <span class="text-[11px]">
-              Add <code>AGENTS.md</code> &amp; <code>utils/params.py</code> to
+              Add <code>AGENTS.md</code> to
               {librariesNeedingContext.length === 1
-                ? '1 library that is missing them'
-                : `${librariesNeedingContext.length} libraries that are missing them`}. Existing
+                ? '1 library that is missing it'
+                : `${librariesNeedingContext.length} libraries that are missing it`}. Existing
               files are never overwritten.
             </span>
           </label>

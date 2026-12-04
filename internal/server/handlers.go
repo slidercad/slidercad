@@ -872,18 +872,8 @@ part.label = "%s"
 	return fmt.Sprintf(`"""%s — parametric build123d model."""
 %s
 from dataclasses import dataclass
-from pathlib import Path
 
-try:
-    from utils.params import default_preset, group, param
-except ImportError:
-    import sys
-
-    for _p in Path(__file__).resolve().parents:
-        if (_p / "utils").is_dir():
-            sys.path.insert(0, str(_p))
-            break
-    from utils.params import default_preset, group, param
+from slidercad import default_preset, group, param, run_model
 
 
 EXPORT_STL: bool = False
@@ -932,11 +922,9 @@ def create_%s(params: %sParams):
 
 
 if __name__ == "__main__":
-    from ocp_vscode import show
-
     params = %sParams()
     part = create_%s(params)
-    show(part)
+    run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 `, name, declarations, pascal, pascal, snake, snake, pascal, pascal, pascal, snake)
 }
 
@@ -960,7 +948,7 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
 ## Rules for agents
 
 - You may read sibling libraries, but only as geometry and style examples.
-- Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ or utils/ across libraries.
+- Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ across libraries.
 - Do not edit downloaded starter libraries unless asked.
 - Work in one library at a time and follow its AGENTS.md if it has one.
 
@@ -999,7 +987,6 @@ type libraryContextFile struct {
 type libraryContextResult struct {
 	LibraryID     string   `json:"library_id"`
 	WroteAgentsMD bool     `json:"wrote_agents_md"`
-	WroteParamsPy bool     `json:"wrote_params_py"`
 	Skipped       []string `json:"skipped"`
 }
 
@@ -1044,19 +1031,20 @@ from its path. These are conventions, not rules:
 - <model_name>/<model_name>.py at the root, with optional presets.json and README.md beside it.
 - components/<component_name>/<component_name>.py: reusable parts imported by models, with an
   __init__.py re-exporting public names.
-- utils/params.py: parameter helpers and standalone cross-library registration (register_libraries).
 - Optional library.json at the root: declares "id", optional "source", and optional "requires" for
   cross-library imports.
 
-components/ and utils/ earn root slots because their names appear in import statements. If a file's
-name appears in an import, its folder is part of its name, so moving it means updating whatever
-imports it. Models are loaded by path and move freely.
+components/ earns a root slot because its name appears in import statements. If a file's name
+appears in an import, its folder is part of its name, so moving it means updating whatever imports
+it. Models are loaded by path and move freely.
 
 ## Rules
 
-- Declare parameters with the helpers in utils/params.py. Do not modify that file.
+- Declare parameters with helpers from the slidercad Python package (param, param_list, group,
+  default_preset, register_libraries, run_model) — bundled in SliderCAD and available on PyPI
+  (pip install slidercad).
 - Import components from another library via its namespace (e.g. from slidercad_models.components.pull_tab import ...),
-  never bare components/ or utils/ across libraries.
+  never bare components/ across libraries.
 - A reusable part declares __role__ = "component" at module level.
 - A support module that would otherwise look like a model declares __role__ = "helper".
 - Put geometry into a builder with insert(...). add(...) is deprecated in build123d 0.13.
@@ -1069,14 +1057,13 @@ SKILL.md and references/model_contract.md at
 https://github.com/slidercad/slidercad/tree/main/.agents/skills/slidercad-modeling.
 `
 
-// handleLibraryInitContext adds AGENTS.md and utils/params.py to configured
-// libraries that lack them. Existing files are never overwritten, and every
-// library is validated before any file is written.
+// handleLibraryInitContext adds AGENTS.md to configured libraries that lack it.
+// Existing files are never overwritten, and every library is validated before any
+// file is written.
 func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		LibraryIDs    []string `json:"library_ids"`
 		WriteAgentsMD *bool    `json:"write_agents_md"`
-		WriteParamsPy *bool    `json:"write_params_py"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -1087,18 +1074,10 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 	}
 
 	writeAgentsMD := req.WriteAgentsMD == nil || *req.WriteAgentsMD
-	writeParamsPy := req.WriteParamsPy == nil || *req.WriteParamsPy
-	if writeParamsPy && len(s.paramsPy) == 0 {
-		writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded library context assets are not configured")
-		return
-	}
 
 	var files []libraryContextFile
 	if writeAgentsMD {
 		files = append(files, libraryContextFile{rel: "AGENTS.md", data: []byte(libraryAgentsMD)})
-	}
-	if writeParamsPy {
-		files = append(files, libraryContextFile{rel: "utils/params.py", data: s.paramsPy})
 	}
 
 	cfg := s.cfgStore.Get()
@@ -1144,8 +1123,6 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 				return
 			case file.rel == "AGENTS.md":
 				res.WroteAgentsMD = true
-			default:
-				res.WroteParamsPy = true
 			}
 		}
 		results = append(results, res)
@@ -1332,27 +1309,6 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			}
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
-		}
-
-		if tmpl == "parametric" && len(s.paramsPy) > 0 {
-			utilsDir := filepath.Join(targetLib.Path, "utils")
-			paramsPath := filepath.Join(utilsDir, "params.py")
-			if err := ensureNoSymlinkTree(targetLib.Path, paramsPath); err != nil {
-				if errors.Is(err, errSymlinkNotAllowed) {
-					writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-					return
-				}
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-				return
-			}
-			if err := os.MkdirAll(utilsDir, 0o755); err != nil {
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-				return
-			}
-			if err := writeExclusiveFile(paramsPath, s.paramsPy); err != nil && !os.IsExist(err) {
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-				return
-			}
 		}
 
 		modelDir := filepath.Join(targetLib.Path, "models", name)

@@ -8,14 +8,14 @@ A library is any folder added to SliderCAD. **No directory name carries meaning*
 
 - Models: `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md`. A `models/` wrapper is supported but no longer the default, so match whatever the library already does.
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
-- Helpers: `utils/`, at the library root or beside the models it serves. No folder name hides a file, `utils/` included, so a helper that would otherwise look like a model declares `__role__ = "helper"` to stay out of the sidebar. That means a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A helper that imports build123d only inside its functions, like `utils/runner.py`, is never mistaken for a model and needs no declaration.
+- Helpers: library-specific helpers can live anywhere (e.g. `helpers.py` or beside the models they serve). No folder name hides a file, so a helper that would otherwise look like a model declares `__role__ = "helper"` to stay out of the sidebar. That means a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A helper that imports `build123d` only inside its functions is never mistaken for a model and needs no declaration.
 - Nest deeper only when several models share a vocabulary (`gridfinity/`). Any depth works.
 
 If a file's name appears in an `import`, its folder is part of its name: moving it means updating every importer, and every folder on that path must be a valid Python identifier. A model nobody imports can be moved anywhere, whatever its folders are called.
 
-The library root is on `sys.path`, so sibling folders within the same library import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library always wins a name clash: do not give a root-level folder an `__init__.py` and a name like `platform` or `socket`, because nothing could import it.
+The library root is on `sys.path`, so sibling folders within the same library import by their directory name (`from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library and installed packages always win a name clash: do not give a root-level folder an `__init__.py` and a name like `platform`, `socket`, or `slidercad`, because nothing could import it.
 
-To import from **another** registered library, use its library namespace (`from slidercad_models.components.pull_tab import ...`) rather than bare `components.*`, and call `register_libraries(__file__)` from `utils.params` if the file also runs standalone via `python model.py`. An optional `library.json` at the library root declares `{"id": "...", "source": "...", "requires": [...]}` so imports remain independent of folder names.
+To import from **another** registered library, use its library namespace (`from slidercad_models.components.pull_tab import ...`) rather than bare `components.*`, and call `register_libraries(__file__)` from `slidercad` if the file also runs standalone via `python model.py` (it also adds the active library root to `sys.path` for intra-library `components.*` imports). An optional `library.json` at the library root declares `{"id": "...", "source": "...", "requires": [...]}` so imports remain independent of folder names.
 
 ## Declaring role
 
@@ -39,28 +39,17 @@ It does not change the model's ID, so adding or removing it is safe at any time.
 - Optional `export_filename(params) -> str` returns a lowercase `snake_case` name without extension.
 - Define top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False`, always `False` by default.
 
-## File skeleton for libraries with `utils/`
+## File skeleton
 
-Wrap library imports in this `try` / `except ImportError` block so the file also runs directly with `python models/<name>/<name>.py`. Put `components.*` imports in both import lists.
+Import parameter and runner helpers directly from the zero-dependency `slidercad` package (bundled in SliderCAD, installed automatically in its managed Python environment, and available on PyPI via `pip install slidercad`). If the model also imports local `components.*` or another library and should run standalone with `python <model>/<model>.py`, call `register_libraries(__file__)` before those imports.
 
 ```python
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from build123d import *
-
-try:
-    from utils.params import param
-except ImportError:
-    import sys
-
-    for _p in Path(__file__).resolve().parents:
-        if (_p / "utils").is_dir():
-            sys.path.insert(0, str(_p))
-            break
-    from utils.params import param
+from slidercad import param, run_model
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -82,36 +71,32 @@ def export_filename(params: BlockParams) -> str:
 
 
 if __name__ == "__main__":
-    from utils.runner import run_model
-
     params = BlockParams()
     run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 ```
 
-The `__main__` block above needs `utils/runner.py`. Its signature is `run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`; check the library's copy. Without that file, end the script as in [Example without helpers](#example-without-helpers).
+`run_model`'s signature is `run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`. It exports requested formats to `<library_root>/exports/` and previews in `ocp_viewer` / `ocp_vscode` when installed.
 
 ## Parameters
 
-Check whether the library has `utils/params.py`.
-
-**If it does,** use its helpers:
+Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`, `unit`, `min`, `max`, `step`, `item_label` and `when`.
-- `group(SubParams, ...)` nests a parameter group.
+- `group(SubParams, ...)` nests a parameter group or reusable component.
 - `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params` class only and names defaults that match a real object.
 
-**If it does not,** use plain `dataclasses.field(metadata=...)`. The help text key is `description`, not `desc`. Do not import `utils.params`.
+If you need zero third-party imports (not even `slidercad`), plain `dataclasses.field(metadata=...)` works identically — the help text key there is `description`, not `desc`. See [Example without helpers](#example-without-helpers).
 
 SliderCAD reads types and field metadata, never `#` comments.
 
 - `Literal[...]` or an `Enum` becomes a dropdown.
 - `Optional[T]` with a `None` default becomes an automatic value.
-- A nested dataclass becomes a section. Give optional features an `enabled: bool` field.
+- A nested dataclass becomes a section. Give optional features an `enabled: bool` field, or declare the group nullable (`SubParams | None = group(SubParams, enabled=False)`).
 - `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See [`when` paths](#when-paths).
 
 ## Parameter conventions
 
-These apply to the `utils/params.py` helpers.
+These apply to the `slidercad` helpers.
 
 | Item | Rule |
 | :--- | :--- |
@@ -132,7 +117,7 @@ These apply to the `utils/params.py` helpers.
 from dataclasses import dataclass
 from typing import Literal
 
-from utils.params import default_preset, group, param
+from slidercad import default_preset, group, param
 
 
 @dataclass

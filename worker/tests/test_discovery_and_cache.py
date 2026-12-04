@@ -343,14 +343,11 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
 
 def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     lib_dir = tmp_path / "lib"
-    (lib_dir / "utils").mkdir(parents=True)
     (lib_dir / "components" / "pull_tab").mkdir(parents=True)
     (lib_dir / "components" / "hardware" / "knob").mkdir(parents=True)
     (lib_dir / "models" / "can_lid").mkdir(parents=True)
     (lib_dir / "models" / "spacer").mkdir(parents=True)
 
-    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
-    (lib_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
     (lib_dir / "components" / "__init__.py").write_text("", encoding="utf-8")
     (lib_dir / "components" / "helper.py").write_text("VALUE = 42\n", encoding="utf-8")
 
@@ -361,7 +358,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
     (lib_dir / "components" / "pull_tab" / "pull_tab.py").write_text(
         '__role__ = "component"\n'
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class PullTabParams:\n"
         "    length: float = param(6.0, unit='mm')\n"
@@ -373,7 +370,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
     (lib_dir / "components" / "hardware" / "knob" / "knob.py").write_text(
         '__role__ = "component"\n'
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class KnobParams:\n"
         "    diameter: float = param(20.0, unit='mm')\n"
@@ -385,7 +382,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
     (lib_dir / "gridfinity" / "clip.py").write_text(
         '__role__ = "component"\n'
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class ClipParams:\n"
         "    tab: float = param(2.0, unit='mm')\n"
@@ -397,7 +394,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         "from __future__ import annotations\n"
         "from dataclasses import dataclass\n"
         "from gridfinity.clip import ClipParams\n"
-        "from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "@dataclass\n"
         "class BinParams:\n"
         "    units: int = param(2)\n"
@@ -408,7 +405,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
     )
     (lib_dir / "models" / "spacer" / "spacer.py").write_text(
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class SpacerParams:\n"
         "    thickness: float = param(3.0, unit='mm')\n"
@@ -421,7 +418,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         "from dataclasses import dataclass\n"
         "from components.pull_tab import PullTabParams\n"
         "from models.spacer.spacer import SpacerParams\n"
-        "from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "@dataclass\n"
         "class CoreParams:\n"
         "    diameter: float = param(54.0, unit='mm')\n"
@@ -857,14 +854,8 @@ def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
 def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     shared_dir = tmp_path / "shared"
     user_dir = tmp_path / "user"
-    (shared_dir / "utils").mkdir(parents=True)
     (shared_dir / "components" / "pull_tab").mkdir(parents=True)
-    (user_dir / "utils").mkdir(parents=True)
     (user_dir / "models" / "my_lid").mkdir(parents=True)
-
-    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
-    (shared_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
-    (user_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
 
     (shared_dir / "components" / "__init__.py").write_text("", encoding="utf-8")
     (shared_dir / "components" / "pull_tab" / "__init__.py").write_text(
@@ -875,7 +866,7 @@ def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.Mon
         "from __future__ import annotations\n"
         '__role__ = "component"\n'
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class PullTabParams:\n"
         "    length: float = param(6.0, unit='mm')\n"
@@ -889,7 +880,7 @@ def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.Mon
         "from dataclasses import dataclass\n"
         "import sys\n"
         "from pathlib import Path\n"
-        "from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "_shared = Path(__file__).resolve().parents[3] / 'shared'\n"
         "if str(_shared) not in sys.path:\n"
         "    sys.path.append(str(_shared))\n"
@@ -1118,12 +1109,6 @@ def test_namespaced_cross_library_imports_and_warm_reload(
     provider_dir = tmp_path / "official-dir"
     user_dir = tmp_path / "user"
 
-    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
-    (provider_dir / "utils").mkdir(parents=True)
-    (user_dir / "utils").mkdir(parents=True)
-    (provider_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
-    (user_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
-
     # Provider folder name ("official-dir") differs from its manifest id ("slidercad_models")
     _write(
         provider_dir / "library.json",
@@ -1138,7 +1123,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(
         provider_dir / "components" / "pull_tab" / "pull_tab.py",
         "__role__ = 'component'\n"
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class PullTabParams:\n"
         "    length: float = param(6.0, unit='mm')\n"
@@ -1150,7 +1135,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(
     _write(
         user_dir / "my_lid.py",
         "from dataclasses import dataclass\n"
-        "from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "from slidercad_models.components.pull_tab import PullTabParams\n"
         "@dataclass\n"
         "class MyLidParams:\n"
@@ -1191,7 +1176,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(
             provider_dir / "components" / "pull_tab" / "pull_tab.py",
             "__role__ = 'component'\n"
             "from dataclasses import dataclass\n"
-            "from utils.params import param\n"
+            "from slidercad import param\n"
             "@dataclass\n"
             "class PullTabParams:\n"
             "    length: float = param(9.5, unit='mm')\n"
@@ -1397,7 +1382,7 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import importlib
-    import params as params_mod
+    from slidercad import libraries as lib_mod
 
     # 1. Sibling directory resolution via library.json
     sib_dir = tmp_path / "sibling-models"
@@ -1426,7 +1411,7 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
     )
 
     monkeypatch.setenv("SLIDERCAD_LIB_ENV_LIB", str(env_dir))
-    monkeypatch.setattr(params_mod, "_slidercad_config_path", lambda: cfg_path)
+    monkeypatch.setattr(lib_mod, "_slidercad_config_path", lambda: cfg_path)
 
     _write(
         consumer_dir / "library.json",
@@ -1440,8 +1425,9 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
         ),
     )
 
+    orig_sys_path = list(sys.path)
     try:
-        resolved = params_mod.register_libraries(model_file)
+        resolved = lib_mod.register_libraries(model_file)
         assert resolved["sib_alias"] == sib_dir.resolve()
         assert resolved["env_lib"] == env_dir.resolve()
         assert resolved["cfg_lib"] == cfg_dir.resolve()
@@ -1453,6 +1439,7 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
         assert env_mod.GADGET_ID == 99
         assert cfg_mod.BOLT_ID == 7
     finally:
+        sys.path[:] = orig_sys_path
         for mod_name in list(sys.modules.keys()):
             if mod_name.startswith(("sib_alias", "env_lib", "cfg_lib", "sib_models")):
                 sys.modules.pop(mod_name, None)
@@ -1466,25 +1453,24 @@ def test_library_namespace_never_shadows_active_library_local_packages(
     comp_lib = tmp_path / "components-lib"
     user_lib = tmp_path / "user"
 
-    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
     _write(utils_lib / "library.json", json.dumps({"id": "utils"}))
     _write(utils_lib / "thing.py", "X = 1\n")
     _write(comp_lib / "library.json", json.dumps({"id": "components"}))
     _write(comp_lib / "other.py", "Y = 2\n")
 
-    (user_lib / "utils").mkdir(parents=True)
-    (user_lib / "utils" / "params.py").write_text(params_src, encoding="utf-8")
+    _write(user_lib / "utils" / "local_helper.py", "HELPER_OK = 7\n")
     _write(user_lib / "components" / "clip.py", "CLIP_OK = 42\n")
     _write(
         user_lib / "box.py",
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
+        "from utils.local_helper import HELPER_OK\n"
         "from components.clip import CLIP_OK\n"
         "@dataclass\n"
         "class BoxParams:\n"
         "    width: float = param(10.0, unit='mm')\n"
         "def create_box(params: BoxParams):\n"
-        "    return CLIP_OK\n",
+        "    return CLIP_OK + HELPER_OK\n",
     )
 
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
@@ -1504,7 +1490,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(
         state.discover_models()
         # First load: user's utils/ and components/ must win over the registered libraries.
         _meta, mod = state._load_model_module("user/box")
-        assert mod.create_box(mod.BoxParams()) == 42
+        assert mod.create_box(mod.BoxParams()) == 49
 
         # Re-activating the same library must not pop user's already-loaded utils/components.
         state._activate_library("user")
@@ -1513,7 +1499,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(
     finally:
         state._evict_project_modules()
         sys.modules.pop("utils", None)
-        sys.modules.pop("utils.params", None)
+        sys.modules.pop("utils.local_helper", None)
         sys.modules.pop("components", None)
         sys.modules.pop("components.clip", None)
         sys.path[:] = orig_sys_path
@@ -1645,7 +1631,7 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
 ) -> None:
     """No-arg register_libraries() uses caller's library.json, skips non-libraries, and prefers source."""
     import importlib.util
-    import params as params_mod
+    from slidercad import libraries as lib_mod
 
     workspace = tmp_path / "workspace"
     provider_dir = workspace / "official"
@@ -1688,12 +1674,13 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
     caller_script = consumer_dir / "models" / "caller.py"
     _write(
         caller_script,
-        "import params as _p\n"
-        "RESOLVED = _p.register_libraries()\n",
+        "from slidercad import register_libraries\n"
+        "RESOLVED = register_libraries()\n",
     )
 
-    monkeypatch.setattr(params_mod, "_slidercad_config_path", lambda: tmp_path / "missing_config.json")
+    monkeypatch.setattr(lib_mod, "_slidercad_config_path", lambda: tmp_path / "missing_config.json")
 
+    orig_sys_path = list(sys.path)
     spec = importlib.util.spec_from_file_location("test_noarg_caller", str(caller_script))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -1704,6 +1691,7 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
         assert "plain_notes" not in resolved
         assert "utils" not in resolved
     finally:
+        sys.path[:] = orig_sys_path
         for mod_name in list(sys.modules.keys()):
             if mod_name.startswith(("sibalias", "plain_notes", "shared_lib")):
                 sys.modules.pop(mod_name, None)

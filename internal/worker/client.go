@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -30,8 +31,10 @@ type Manager struct {
 	stateMu     sync.RWMutex
 
 	workerScript     []byte
+	sdkFS            fs.FS
 	scriptDir        string
 	scriptPath       string
+	sdkDir           string
 	pythonPath       string
 	libraries        []LibrarySpec
 	cmd              *exec.Cmd
@@ -57,6 +60,15 @@ func NewManager(workerScript []byte) *Manager {
 			},
 		},
 	}
+}
+
+// SetSDKAssets configures the embedded python/ filesystem (containing slidercad/)
+// extracted beside worker.py so models can always import slidercad inside the worker.
+func (m *Manager) SetSDKAssets(sdkFS fs.FS) {
+	m.lifecycleMu.Lock()
+	m.sdkFS = sdkFS
+	m.cleanupScriptDirLocked()
+	m.lifecycleMu.Unlock()
 }
 
 // SetOnUnexpectedExit registers an optional callback invoked when the worker crashes mid-session.
@@ -110,6 +122,34 @@ func (m *Manager) ensureScriptPath() (string, error) {
 		_ = os.RemoveAll(dir)
 		return "", err
 	}
+	if m.sdkFS != nil {
+		sdkDir := filepath.Join(dir, "sdk")
+		err = fs.WalkDir(m.sdkFS, "slidercad", func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				if d.Name() == "__pycache__" {
+					return fs.SkipDir
+				}
+				return os.MkdirAll(filepath.Join(sdkDir, filepath.FromSlash(p)), 0o700)
+			}
+			data, rerr := fs.ReadFile(m.sdkFS, p)
+			if rerr != nil {
+				return rerr
+			}
+			dst := filepath.Join(sdkDir, filepath.FromSlash(p))
+			if merr := os.MkdirAll(filepath.Dir(dst), 0o700); merr != nil {
+				return merr
+			}
+			return os.WriteFile(dst, data, 0o600)
+		})
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return "", fmt.Errorf("extract bundled slidercad package: %w", err)
+		}
+		m.sdkDir = sdkDir
+	}
 	m.scriptDir = dir
 	m.scriptPath = p
 	return p, nil
@@ -121,6 +161,7 @@ func (m *Manager) cleanupScriptDirLocked() {
 		m.scriptDir = ""
 	}
 	m.scriptPath = ""
+	m.sdkDir = ""
 }
 
 // Start launches the persistent Python worker subprocess and waits for READY <port>.
@@ -196,6 +237,9 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 	}
 
 	args := []string{"-u", scriptPath, "--port", "0"}
+	if m.sdkDir != "" {
+		args = append(args, "--sdk-dir", m.sdkDir)
+	}
 	if len(libsCopy) > 0 {
 		if b, merr := json.Marshal(libsCopy); merr == nil {
 			args = append(args, "--libraries-json", string(b))

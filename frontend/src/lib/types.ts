@@ -50,7 +50,6 @@ export interface DetectedProject {
   model_count: number;
   has_venv: boolean;
   has_agents_md?: boolean;
-  has_params_py?: boolean;
 }
 
 export interface ProjectDirInfo {
@@ -64,7 +63,6 @@ export interface ProjectDirInfo {
   venv_python?: string;
   has_requirements: boolean;
   has_agents_md?: boolean;
-  has_params_py?: boolean;
 }
 
 export interface SetupDefaultsResponse {
@@ -514,7 +512,6 @@ export interface SkillDismissUpdateResponse {
 export interface LibraryInitContextResult {
   library_id: string;
   wrote_agents_md: boolean;
-  wrote_params_py: boolean;
   skipped: string[];
 }
 

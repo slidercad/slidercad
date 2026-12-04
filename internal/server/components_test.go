@@ -185,7 +185,6 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 
 	libDir := filepath.Join(t.TempDir(), "my_cad")
 	for _, sub := range []string{
-		filepath.Join(libDir, "utils"),
 		filepath.Join(libDir, "components", "pull_tab"),
 		filepath.Join(libDir, "models", "can_lid"),
 	} {
@@ -194,13 +193,6 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 		}
 	}
 
-	paramsBytes, err := os.ReadFile(filepath.Join("..", "..", "worker", "params.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(libDir, "utils", "params.py"), paramsBytes, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(filepath.Join(libDir, "components", "__init__.py"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +201,7 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	}
 	pullTabSrc := `from __future__ import annotations
 from dataclasses import dataclass
-from utils.params import default_preset, param
+from slidercad import default_preset, param
 
 @default_preset("Standard Tab", desc="Default pull tab")
 @dataclass
@@ -244,7 +236,7 @@ def create_pull_tab(params: PullTabParams):
 	canLidSrc := `from __future__ import annotations
 from dataclasses import dataclass
 from components.pull_tab import PullTabParams
-from utils.params import group, param
+from slidercad import group, param
 
 @dataclass
 class CoreParams:

@@ -309,28 +309,16 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
     assert comp_path.read_text(encoding="utf-8") == comp_src
 
 
-def _write_utils_params(lib_dir: Path) -> None:
-    utils_dir = lib_dir / "utils"
-    utils_dir.mkdir(parents=True, exist_ok=True)
-    src = Path(__file__).resolve().parents[1] / "params.py"
-    (utils_dir / "params.py").write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-
-
 def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
-    _write_utils_params(lib_dir)
     model_dir = lib_dir / "models" / "caddy"
     model_dir.mkdir(parents=True)
     py_path = model_dir / "caddy.py"
 
-    # Model with try/except ImportError for utils.params, no @default_preset yet, and UTF-8 BOM
+    # Model with slidercad import, no @default_preset yet, and UTF-8 BOM
     src = (
         "from dataclasses import dataclass\n"
-        "try:\n"
-        "    from utils.params import group, param\n"
-        "except ImportError:\n"
-        "    import sys\n"
-        "    from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "\n"
         "@dataclass\n"
         "class CaddyParams:\n"
@@ -388,7 +376,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     raw_after_add = py_path.read_bytes()
     assert raw_after_add.startswith(b"\xef\xbb\xbf")
     text_after_add = raw_after_add.decode("utf-8-sig")
-    assert text_after_add.count("from utils.params import default_preset, group, param") == 2
+    assert "from slidercad import default_preset, group, param" in text_after_add
     assert '@default_preset("2S Shorty 4×1", desc="Upright pit caddy")' in text_after_add
 
     # Schema reflects newly added @default_preset
@@ -448,7 +436,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert "default_preset" not in schema3
 
 
-def test_update_defaults_default_preset_without_utils_params_fails_closed(tmp_path: Path) -> None:
+def test_update_defaults_default_preset_on_bare_dataclass_inserts_slidercad_import(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
     model_dir = lib_dir / "models" / "bare"
     model_dir.mkdir(parents=True)
@@ -464,43 +452,39 @@ def test_update_defaults_default_preset_without_utils_params_fails_closed(tmp_pa
     )
 
     state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
-    preview = state.update_defaults("demo/models/bare", {"width": 12.0}, dry_run=True)
-    assert preview["ok"] is True
-    assert preview["default_preset"]["can_edit"] is False
-    assert "utils/params.py" in preview["default_preset"]["unsupported_reason"]
-    assert len(preview["changes"]) == 1
-
-    # Adding utils/params.py enables adding @default_preset even on a bare @dataclass file
-    _write_utils_params(lib_dir)
-    preview2 = state.update_defaults(
+    preview = state.update_defaults(
         "demo/models/bare",
-        {},
+        {"width": 12.0},
         dry_run=True,
         default_preset={"label": "Standard Bare", "description": ""},
     )
-    assert preview2["ok"] is True
-    assert preview2["default_preset"]["can_edit"] is True
-    applied2 = state.update_defaults(
+    assert preview["ok"] is True
+    assert preview["default_preset"]["can_edit"] is True
+    assert len(preview["changes"]) == 1
+
+    applied = state.update_defaults(
         "demo/models/bare",
-        {},
+        {"width": 12.0},
         dry_run=False,
-        expected_sha256=preview2["sha256"],
+        expected_sha256=preview["sha256"],
         default_preset={"label": "Standard Bare", "description": ""},
     )
-    assert applied2["ok"] is True
-    assert applied2["default_preset_updated"] is True
+    assert applied["ok"] is True
+    assert applied["default_preset_updated"] is True
+    updated_src = py_path.read_text(encoding="utf-8")
+    assert "from slidercad import default_preset\n" in updated_src
+    assert '@default_preset("Standard Bare")' in updated_src
     assert state.get_schema("demo/models/bare")["default_preset"] == {"label": "Standard Bare"}
 
 
 def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
-    _write_utils_params(lib_dir)
     model_dir = lib_dir / "models" / "box"
     model_dir.mkdir(parents=True)
     py_path = model_dir / "box.py"
     py_path.write_text(
         "from dataclasses import dataclass, field\n"
-        "from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "@dataclass\n"
         "class LidParams:\n"
         "    thickness: float = param(2.0, unit='mm')\n"
@@ -552,13 +536,12 @@ def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path:
 
 def test_update_defaults_external_component_group_preset_and_params(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
-    _write_utils_params(lib_dir)
     comp_dir = lib_dir / "components" / "gridfinity_base"
     comp_dir.mkdir(parents=True)
     comp_py = comp_dir / "gridfinity_base.py"
     comp_src = (
         "from dataclasses import dataclass\n"
-        "from utils.params import param\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class GridfinityBaseParams:\n"
         "    magnets: bool = param(True)\n"
@@ -588,7 +571,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     py_src = (
         "from dataclasses import dataclass\n"
         "from components.gridfinity_base.gridfinity_base import GridfinityBaseParams\n"
-        "from utils.params import group, param\n"
+        "from slidercad import group, param\n"
         "@dataclass\n"
         "class CaddyParams:\n"
         "    slots: int = param(4)\n"

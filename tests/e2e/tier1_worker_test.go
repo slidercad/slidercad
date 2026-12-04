@@ -489,7 +489,7 @@ func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 	}
 }
 
-// ---------- Area C: Progressive Discovery, params.py Parity & Contract Doc (F5, F6) ----------
+// ---------- Area C: Progressive Discovery, slidercad Package & Contract Doc (F5, F6) ----------
 
 func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
 	py := resolvePython(t)
@@ -498,7 +498,7 @@ func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
 		"stdlib_dataclass.py": "",
 		"syntax_error.py":     "",
 		"full_meta/full_meta.py": `from dataclasses import dataclass
-from utils.params import default_preset, group, param, param_list
+from slidercad import default_preset, group, param, param_list
 import build123d as b3d
 
 @dataclass
@@ -525,14 +525,6 @@ def create_full_meta(params: FullMetaParams):
 		".venv/venv_not_model.py":               "def create_z(): pass\n",
 		"tests/test_not_model.py":               "def create_w(): pass\n",
 	})
-	// Copy canonical params.py into libDir/utils/params.py
-	paramsSrc, err := os.ReadFile(repoPath("examples", "demo_project", "utils", "params.py"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(libDir, "utils", "params.py"), paramsSrc, 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	w := startWorker(t, py, workerOpts{
 		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
@@ -618,20 +610,8 @@ def create_full_meta(params: FullMetaParams):
 	}
 }
 
-func TestT1_F6_01_ThreeWayParamsPyByteParity(t *testing.T) {
-	// The canonical parity set is worker/params.py, examples/demo_project/utils/params.py and the
-	// copy the app scaffolds from its embedded content (AGENTS.md). All three live in this repo, so
-	// this test must not reach for a sibling checkout on one particular machine.
-	demoParams := repoPath("examples", "demo_project", "utils", "params.py")
-	workerParams := repoPath("worker", "params.py")
-	demoHash := sha256HexFile(t, demoParams)
-	workerHash := sha256HexFile(t, workerParams)
-	if demoHash != workerHash {
-		t.Fatalf("params.py mismatch: demo_project (%s) != worker (%s)", demoHash, workerHash)
-	}
-
-	// Extract Studio's embedded params.py via POST /api/models/scaffold into an empty temp dir
-	srv := startServer(t, serverOpts{})
+func TestT1_F6_01_ScaffoldUsesBundledSlidercadPackage(t *testing.T) {
+	srv := startServer(t, serverOpts{useMockCAD: true})
 	targetDir := filepath.Join(t.TempDir(), "scaffolded_lib")
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -640,29 +620,36 @@ func TestT1_F6_01_ThreeWayParamsPyByteParity(t *testing.T) {
 	code, resp := srv.postJSON(t, "/api/models/scaffold", map[string]any{
 		"mode":       "new",
 		"library_id": "scaffolded",
-		"name":       "parity_check",
+		"name":       "sdk_check",
 	})
 	if code != http.StatusOK {
 		t.Fatalf("POST /api/models/scaffold status = %d: %v", code, resp)
 	}
-	if _, err := os.Stat(filepath.Join(targetDir, "models", "parity_check", "parity_check.py")); err != nil {
-		t.Fatalf("scaffolded models/parity_check/parity_check.py missing: %v", err)
+	modelPath := filepath.Join(targetDir, "models", "sdk_check", "sdk_check.py")
+	rawModel, err := os.ReadFile(modelPath)
+	if err != nil {
+		t.Fatalf("scaffolded models/sdk_check/sdk_check.py missing: %v", err)
 	}
-	embeddedParams := filepath.Join(targetDir, "utils", "params.py")
-	embeddedHash := sha256HexFile(t, embeddedParams)
-	if embeddedHash != demoHash {
-		t.Fatalf("Studio embedded params.py (%s) != demo_project (%s)", embeddedHash, demoHash)
+	if !strings.Contains(string(rawModel), "from slidercad import") {
+		t.Fatalf("scaffolded model should import from slidercad:\n%s", string(rawModel))
+	}
+	if _, err := os.Stat(filepath.Join(targetDir, "utils", "params.py")); !os.IsNotExist(err) {
+		t.Fatalf("scaffolded library should not contain vendored utils/params.py")
+	}
+	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "scaffolded/models/sdk_check", ""))
+	if dCode != http.StatusOK || !detail["ok"].(bool) {
+		t.Fatalf("GET detail on scaffolded model failed (%d): %v", dCode, detail)
 	}
 }
 
-func TestT1_F6_03_04_ParamsPyStandaloneRuntime(t *testing.T) {
+func TestT1_F6_03_04_SlidercadPackageStandaloneRuntime(t *testing.T) {
 	py := resolvePython(t)
-	demoUtils := repoPath("examples", "demo_project", "utils")
+	sdkRoot := repoPath("python")
 	script := `
-import json, sys
+import sys
 sys.path.insert(0, sys.argv[1])
 from dataclasses import dataclass, fields
-from params import default_preset, param, param_list, group
+from slidercad import default_preset, param, param_list, group, register_libraries, run_model
 
 @dataclass
 class Child:
@@ -681,12 +668,13 @@ assert r.items == [1, 2]
 fmap = {f.name: dict(f.metadata) for f in fields(Root)}
 assert fmap["child"]["label"] == "Child"
 assert fmap["items"]["unit"] == "mm"
+assert callable(register_libraries) and callable(run_model)
 print("OK")
 `
-	cmd := exec.Command(py, "-c", script, demoUtils)
+	cmd := exec.Command(py, "-c", script, sdkRoot)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("standalone params.py test failed: %v\n%s", err, string(out))
+		t.Fatalf("standalone slidercad package test failed: %v\n%s", err, string(out))
 	}
 }
 

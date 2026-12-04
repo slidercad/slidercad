@@ -8,8 +8,8 @@ var assets embed.FS
 //go:embed worker/worker.py
 var workerScript []byte
 
-//go:embed worker/params.py
-var canonicalParamsPy []byte
+//go:embed python/pyproject.toml python/slidercad/*.py python/slidercad/py.typed
+var slidercadSDKFS embed.FS
 
 // The demo library mirrors slidercad-models file for file, __init__.py included, so the
 // patterns name the underscore files explicitly: a glob would carry them, but `all:` on the

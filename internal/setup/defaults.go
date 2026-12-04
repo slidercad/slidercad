@@ -22,7 +22,6 @@ type DetectedProject struct {
 	ModelCount  int    `json:"model_count"`
 	HasVenv     bool   `json:"has_venv"`
 	HasAgentsMD bool   `json:"has_agents_md"`
-	HasParamsPy bool   `json:"has_params_py"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
@@ -37,7 +36,6 @@ type ProjectDirInfo struct {
 	VenvPython      string `json:"venv_python,omitempty"`
 	HasRequirements bool   `json:"has_requirements"`
 	HasAgentsMD     bool   `json:"has_agents_md"`
-	HasParamsPy     bool   `json:"has_params_py"`
 }
 
 // DefaultsResult holds OS-aware onboarding defaults and any auto-detected projects.
@@ -125,9 +123,6 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 	}
 	if agentsSt, err := os.Stat(filepath.Join(clean, "AGENTS.md")); err == nil && !agentsSt.IsDir() {
 		info.HasAgentsMD = true
-	}
-	if paramsSt, err := os.Stat(filepath.Join(clean, "utils", "params.py")); err == nil && !paramsSt.IsDir() {
-		info.HasParamsPy = true
 	}
 
 	info.ModelCount = countLikelyModels(clean)
@@ -275,7 +270,6 @@ func Defaults() DefaultsResult {
 			ModelCount:  info.ModelCount,
 			HasVenv:     info.HasVenv,
 			HasAgentsMD: info.HasAgentsMD,
-			HasParamsPy: info.HasParamsPy,
 		})
 	}
 

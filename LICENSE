@@ -6,7 +6,7 @@ NOT governed by the terms below:
 
   * docs/      - Apache License 2.0; see docs/LICENSE
   * examples/  - Apache License 2.0; see examples/LICENSE
-  * worker/params.py and its copies - Apache License 2.0 (SPDX header in file)
+  * python/    - Apache License 2.0; see python/LICENSE
 
 Additional permissions, including free use by solo makers below a revenue
 threshold and how to obtain a commercial license, are granted in

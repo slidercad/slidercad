@@ -199,7 +199,7 @@
           class:input-error={Boolean(formError)}
         />
         <span id="new-model-name-hint" class="text-[11px] opacity-60 mt-1 break-all">
-          Creates <code>models/{previewName}/{previewName}.py</code> (and <code>utils/params.py</code> if needed).
+          Creates <code>models/{previewName}/{previewName}.py</code>.
         </span>
       </div>
 

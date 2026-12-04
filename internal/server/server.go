@@ -17,6 +17,7 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/watcher"
 	"github.com/slidercad/slidercad/internal/worker"
 )
@@ -70,9 +71,9 @@ type Server struct {
 	windowMu sync.RWMutex
 	window   DesktopWindow
 
-	demoFS   fs.FS
-	paramsPy []byte
-	skillFS  fs.FS
+	demoFS  fs.FS
+	sdkFS   fs.FS
+	skillFS fs.FS
 
 	desktopRunner func(name string, args ...string) error
 
@@ -120,10 +121,14 @@ func (s *Server) getWindow() DesktopWindow {
 	return win
 }
 
-// SetScaffoldAssets configures the embedded offline demo project filesystem and canonical params.py bytes.
-func (s *Server) SetScaffoldAssets(demoFS fs.FS, paramsPy []byte) {
+// SetScaffoldAssets configures the embedded offline demo project filesystem.
+func (s *Server) SetScaffoldAssets(demoFS fs.FS) {
 	s.demoFS = demoFS
-	s.paramsPy = paramsPy
+}
+
+// SetSDKAssets configures the embedded python/ filesystem (pyproject.toml + slidercad/).
+func (s *Server) SetSDKAssets(sdkFS fs.FS) {
+	s.sdkFS = sdkFS
 }
 
 func defaultDesktopRunner(name string, args ...string) error {
@@ -184,6 +189,15 @@ func (s *Server) StartServices() {
 		return
 	}
 	pyPath := cfg.ResolvePython()
+	if s.sdkFS != nil {
+		go func(py string, sdk fs.FS) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := setup.EnsureManagedVenvSDK(ctx, py, sdk); err != nil {
+				log.Printf("Managed venv slidercad SDK sync warning: %v", err)
+			}
+		}(pyPath, s.sdkFS)
+	}
 	if err := s.worker.EnsureStarted(pyPath, librarySpecs(cfg)); err != nil {
 		log.Printf("Worker startup warning: %v", err)
 	}

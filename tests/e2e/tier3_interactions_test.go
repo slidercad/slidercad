@@ -184,11 +184,8 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(libDir, "models", "my_part", "my_part.py")); err != nil {
 		t.Fatalf("scaffolded models/my_part/my_part.py missing: %v", err)
 	}
-
-	demoHash := sha256HexFile(t, repoPath("examples", "demo_project", "utils", "params.py"))
-	scaffoldHash := sha256HexFile(t, filepath.Join(libDir, "utils", "params.py"))
-	if scaffoldHash != demoHash {
-		t.Fatalf("scaffolded params.py hash mismatch (%s != %s)", scaffoldHash, demoHash)
+	if _, err := os.Stat(filepath.Join(libDir, "utils", "params.py")); !os.IsNotExist(err) {
+		t.Fatalf("scaffolded library should not vendor utils/params.py")
 	}
 
 	_, list := srv.getJSON(t, "/api/models")

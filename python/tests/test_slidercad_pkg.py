@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+import importlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import types
+
+import pytest
+
+PKG_ROOT = Path(__file__).resolve().parents[1]
+if str(PKG_ROOT) not in sys.path:
+    sys.path.insert(0, str(PKG_ROOT))
+
+import slidercad  # noqa: E402
+from slidercad import (  # noqa: E402
+    default_preset,
+    get_exports_dir,
+    group,
+    param,
+    param_list,
+    register_libraries,
+    run_model,
+    show_in_viewer,
+)
+
+
+def test_version_matches_pyproject() -> None:
+    pyproject = (PKG_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject)
+    assert match is not None
+    assert slidercad.__version__ == match.group(1)
+
+
+def test_all_package_modules_carry_apache_spdx_header() -> None:
+    py_files = sorted((PKG_ROOT / "slidercad").glob("*.py"))
+    assert py_files
+    for py_file in py_files:
+        head = py_file.read_text(encoding="utf-8").splitlines()[:3]
+        assert any("SPDX-License-Identifier: Apache-2.0" in line for line in head), py_file.name
+
+
+def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
+    comp_dir = tmp_path / "components" / "lip"
+    comp_dir.mkdir(parents=True)
+    (comp_dir / "lip.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class LipParams:\n"
+        "    height: float = param(4.4, unit='mm', min=1.0, max=10.0)\n"
+        "    bevel: float = param(0.8, unit='mm')\n",
+        encoding="utf-8",
+    )
+    (comp_dir / "presets.json").write_text(
+        json.dumps({"presets": {"tall": {"label": "Tall", "params": {"height": 8.0}}}}),
+        encoding="utf-8",
+    )
+
+    spec = importlib.util.spec_from_file_location("test_lip_mod", comp_dir / "lip.py")
+    assert spec is not None and spec.loader is not None
+    lip_mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = lip_mod
+    try:
+        spec.loader.exec_module(lip_mod)
+        LipParams = lip_mod.LipParams
+
+        @default_preset("Standard", desc="Baseline box")
+        @dataclass
+        class BoxParams:
+            width: float = param(40.0, label="Width", desc="Overall width", unit="mm", min=5.0, max=200.0, step=1.0)
+            holes: list[float] = param_list(lambda: [10.0, 20.0], item_label="Hole", unit="mm")
+            lip: LipParams = group(LipParams, preset="tall", params={"bevel": 1.2})
+            optional_lip: LipParams | None = group(LipParams, enabled=False)
+
+        assert getattr(BoxParams, "__default_preset__") == {"label": "Standard", "description": "Baseline box"}
+        meta_by_name = {f.name: dict(f.metadata) for f in fields(BoxParams)}
+        assert meta_by_name["width"] == {
+            "label": "Width",
+            "description": "Overall width",
+            "unit": "mm",
+            "min": 5.0,
+            "max": 200.0,
+            "step": 1.0,
+        }
+        assert meta_by_name["holes"] == {"item_label": "Hole", "unit": "mm"}
+        assert meta_by_name["lip"] == {"component_preset": "tall"}
+
+        inst = BoxParams()
+        assert inst.width == 40.0
+        assert inst.holes == [10.0, 20.0]
+        assert inst.lip.height == 8.0
+        assert inst.lip.bevel == 1.2
+        assert inst.optional_lip is None
+    finally:
+        sys.modules.pop(spec.name, None)
+
+
+def test_register_libraries_adds_active_root_and_resolves_siblings(tmp_path: Path) -> None:
+    provider = tmp_path / "shared-parts"
+    (provider / "components" / "tab").mkdir(parents=True)
+    (provider / "library.json").write_text(
+        json.dumps({"id": "shared_parts", "source": "github.com/example/shared-parts"}),
+        encoding="utf-8",
+    )
+    (provider / "components" / "tab" / "__init__.py").write_text("TAB_W = 12.5\n", encoding="utf-8")
+
+    consumer = tmp_path / "my-lib"
+    (consumer / "components" / "local_foot").mkdir(parents=True)
+    (consumer / "components" / "local_foot" / "__init__.py").write_text("FOOT_H = 5.0\n", encoding="utf-8")
+    (consumer / "library.json").write_text(
+        json.dumps({"id": "my_lib", "requires": [{"id": "shared_parts", "source": "github.com/example/shared-parts"}]}),
+        encoding="utf-8",
+    )
+    model_file = consumer / "box" / "box.py"
+    model_file.parent.mkdir(parents=True)
+    model_file.write_text(
+        "from slidercad import register_libraries\n"
+        "resolved = register_libraries()\n"
+        "from components.local_foot import FOOT_H\n"
+        "from shared_parts.components.tab import TAB_W\n"
+        "print(f'{FOOT_H}|{TAB_W}|{sorted(resolved.keys())}')\n",
+        encoding="utf-8",
+    )
+
+    env = dict(**{k: v for k, v in __import__("os").environ.items() if not k.startswith("SLIDERCAD_LIB_")})
+    env["PYTHONPATH"] = str(PKG_ROOT)
+    env["APPDATA"] = str(tmp_path / "isolated-cfg")
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "isolated-cfg")
+    proc = subprocess.run(
+        [sys.executable, str(model_file)],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+    assert proc.stdout.strip() == "5.0|12.5|['shared_parts']"
+
+
+def test_register_libraries_never_shadows_slidercad_or_local_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    consumer = tmp_path / "consumer"
+    consumer.mkdir(parents=True)
+    (consumer / "library.json").write_text(json.dumps({"id": "consumer"}), encoding="utf-8")
+    (consumer / "helpers").mkdir(parents=True)
+    (consumer / "helpers" / "util.py").write_text("X = 1\n", encoding="utf-8")
+    model_file = consumer / "part" / "part.py"
+    model_file.parent.mkdir(parents=True)
+    model_file.write_text("# model\n", encoding="utf-8")
+
+    collision = tmp_path / "slidercad"
+    collision.mkdir(parents=True)
+    (collision / "library.json").write_text(json.dumps({"id": "slidercad"}), encoding="utf-8")
+    local_collision = tmp_path / "helpers"
+    local_collision.mkdir(parents=True)
+    (local_collision / "library.json").write_text(json.dumps({"id": "helpers"}), encoding="utf-8")
+
+    monkeypatch.setattr("slidercad.libraries._slidercad_config_path", lambda: tmp_path / "missing-config.json")
+    orig_path = list(sys.path)
+    try:
+        resolved = register_libraries(model_file)
+        assert "slidercad" not in resolved
+        assert "helpers" not in resolved
+        assert str(consumer.resolve()) in sys.path
+    finally:
+        sys.path[:] = orig_path
+
+
+def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lib_root = tmp_path / "my-lib"
+    lib_root.mkdir(parents=True)
+    (lib_root / "library.json").write_text(json.dumps({"id": "my_lib"}), encoding="utf-8")
+    model_file = lib_root / "widget" / "widget.py"
+    model_file.parent.mkdir(parents=True)
+    model_file.write_text("# widget\n", encoding="utf-8")
+
+    assert get_exports_dir(caller_file=model_file) == lib_root.resolve() / "exports"
+    assert get_exports_dir("custom_out", caller_file=model_file) == lib_root.resolve() / "custom_out"
+    abs_out = tmp_path / "abs_exports"
+    assert get_exports_dir(abs_out, caller_file=model_file) == abs_out
+
+    # show_in_viewer is a safe no-op when neither viewer is installed
+    monkeypatch.setitem(sys.modules, "ocp_viewer", None)
+    monkeypatch.setitem(sys.modules, "ocp_vscode", None)
+    show_in_viewer(object())
+
+    # show_in_viewer delegates to ocp_viewer when present
+    shown: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    defaults_set: list[dict[str, object]] = []
+    fake_viewer = types.ModuleType("ocp_viewer")
+    setattr(fake_viewer, "set_defaults", lambda **kw: defaults_set.append(kw))
+    setattr(fake_viewer, "show", lambda *a, **kw: shown.append((a, kw)))
+    monkeypatch.setitem(sys.modules, "ocp_viewer", fake_viewer)
+    sentinel = object()
+    show_in_viewer(sentinel, names=["part"])
+    assert defaults_set == [{"orbit_control": True}]
+    assert shown == [((sentinel,), {"names": ["part"]})]
+
+    # Fake build123d module to exercise export paths without requiring OpenCASCADE
+    fake_b3d = types.ModuleType("build123d")
+    exported_calls: list[tuple[str, str]] = []
+
+    def _export_stl(_part: object, path: str) -> None:
+        Path(path).write_text("solid fake\nendsolid fake\n", encoding="utf-8")
+        exported_calls.append(("stl", path))
+
+    def _export_step(_part: object, path: str) -> None:
+        Path(path).write_text("ISO-10303-21;\n", encoding="utf-8")
+        exported_calls.append(("step", path))
+
+    class _FakeMesher:
+        def add_shape(self, _part: object) -> None:
+            pass
+
+        def write(self, path: str) -> None:
+            Path(path).write_bytes(b"PK\x03\x04")
+            exported_calls.append(("3mf", path))
+
+    setattr(fake_b3d, "export_stl", _export_stl)
+    setattr(fake_b3d, "export_step", _export_step)
+    setattr(fake_b3d, "Mesher", _FakeMesher)
+    monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
+
+    out_files = run_model(
+        object(),
+        "widget_40mm",
+        stl=True,
+        step=True,
+        threemf=True,
+        show_part=False,
+        caller_file=model_file,
+    )
+    assert out_files == [
+        lib_root.resolve() / "exports" / "widget_40mm.stl",
+        lib_root.resolve() / "exports" / "widget_40mm.step",
+        lib_root.resolve() / "exports" / "widget_40mm.3mf",
+    ]
+    assert all(p.is_file() for p in out_files)
+    assert [kind for kind, _ in exported_calls] == ["stl", "step", "3mf"]
