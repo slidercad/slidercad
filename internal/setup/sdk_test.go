@@ -2,11 +2,13 @@ package setup
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -104,5 +106,20 @@ func TestBuildSDKWheelCreatesValidPEP427Archive(t *testing.T) {
 		if sizeCol != strconv.Itoa(len(data)) {
 			t.Fatalf("RECORD size mismatch for %s: got %q, want %d", name, sizeCol, len(data))
 		}
+	}
+}
+
+func TestRunStreamingCmdAllowsNilEmit(t *testing.T) {
+	var bin string
+	var args []string
+	if runtime.GOOS == "windows" {
+		bin = "cmd"
+		args = []string{"/c", "echo hello-from-streaming-cmd"}
+	} else {
+		bin = "sh"
+		args = []string{"-c", "echo hello-from-streaming-cmd"}
+	}
+	if err := runStreamingCmd(context.Background(), t.TempDir(), bin, args, "installing_packages", nil); err != nil {
+		t.Fatalf("runStreamingCmd with nil emit failed: %v", err)
 	}
 }
