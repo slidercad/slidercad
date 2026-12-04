@@ -770,10 +770,16 @@ func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
 		t.Fatalf("POST /api/models/scaffold (new) = %d: %v", code, resp)
 	}
 
-	for _, rel := range []string{"models/my_bracket/my_bracket.py", "utils/params.py"} {
-		if _, err := os.Stat(filepath.Join(target, rel)); err != nil {
-			t.Fatalf("new model scaffold missing %s: %v", rel, err)
-		}
+	bracketPath := filepath.Join(target, "models", "my_bracket", "my_bracket.py")
+	rawBracket, err := os.ReadFile(bracketPath)
+	if err != nil {
+		t.Fatalf("new model scaffold missing models/my_bracket/my_bracket.py: %v", err)
+	}
+	if !strings.Contains(string(rawBracket), "from slidercad import") {
+		t.Fatalf("scaffolded my_bracket.py does not import from slidercad:\n%s", string(rawBracket))
+	}
+	if _, err := os.Stat(filepath.Join(target, "utils", "params.py")); !os.IsNotExist(err) {
+		t.Fatalf("new model scaffold should not vendor utils/params.py (err=%v)", err)
 	}
 
 	_, mResp := srv.getJSON(t, "/api/models")

@@ -40,7 +40,7 @@ The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating ver
 ```text
 tests/e2e/
 ├── harness_test.go            # TestMain, binary builder, isolated env, process-group reaper, SSE client, CAD probe
-├── tier1_worker_test.go       # T1-F1-* .. T1-F7-*  (Worker IPC, source updates, typing/BOM, perf, discovery, params.py, modelID/export/pytest)
+├── tier1_worker_test.go       # T1-F1-* .. T1-F7-*  (Worker IPC, source updates, typing/BOM, perf, discovery, slidercad package, modelID/export)
 ├── tier1_server_test.go       # T1-F8-* .. T1-F10-*, T1-F12-* .. T1-F14-* (Config/Presets v1, watcher, supervision, setup, security, SSE, -tags server, scaffold)
 ├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library & demo presets, frontend check/vitest/build/CSS/chunks, viewport/HDRI/UX, packaging/Apache-2.0/CI)
 ├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, zip-bomb/symlink, Host/Origin/415/413, proto guards)

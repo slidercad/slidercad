@@ -34,7 +34,7 @@ If SliderCAD is not installed, use the project's own Python. Do not install pack
 
 ## Reference examples
 
-If sibling libraries exist in the workspace (for example under `<Documents>/slidercad/`), or SliderCAD's `config.json` is accessible and lists others, you may read them for geometry and style patterns or import their components via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`). Never import bare `components/` or `utils/` across libraries, and never modify downloaded starter libraries unless asked.
+If sibling libraries exist in the workspace (for example under `<Documents>/slidercad/`), or SliderCAD's `config.json` is accessible and lists others, you may read them for geometry and style patterns or import their components via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`). Never import bare `components/` across libraries, and never modify downloaded starter libraries unless asked.
 
 ## Check your work
 

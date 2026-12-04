@@ -1,16 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright 2026 Luke Covalt
-"""Structured parameter helpers for build123d dataclass models.
-
-Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD
-(``label``, ``description``, ``unit``, ``min``, ``max``, ``step``, ``when``,
-``component_preset``) and optional root-class ``__default_preset__`` metadata
-with zero external dependencies.
-"""
+"""Cross-library namespace resolution for standalone SliderCAD model execution."""
 
 from __future__ import annotations
 
-from dataclasses import field, fields, is_dataclass, replace
 import importlib.machinery
 import importlib.util
 import inspect
@@ -20,251 +13,7 @@ import os
 from pathlib import Path
 import re
 import sys
-import types
-from typing import Any, Callable, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
-
-T = TypeVar("T")
-
-
-def default_preset(
-    label: str,
-    *,
-    desc: str | None = None,
-) -> Callable[[type[T]], type[T]]:
-    """Attach a friendly preset label and description to a root Params dataclass."""
-
-    def _decorator(cls: type[T]) -> type[T]:
-        meta: dict[str, str] = {"label": label.strip()}
-        if desc is not None and desc.strip():
-            meta["description"] = desc.strip()
-        setattr(cls, "__default_preset__", meta)
-        return cls
-
-    return _decorator
-
-
-def param(
-    default: T,
-    *,
-    label: str | None = None,
-    desc: str | None = None,
-    item_label: str | None = None,
-    unit: str | None = None,
-    min: int | float | None = None,
-    max: int | float | None = None,
-    step: int | float | None = None,
-    when: dict[str, Any] | None = None,
-) -> T:
-    """Define a parametric dataclass field with structured UI metadata."""
-    meta: dict[str, Any] = {}
-    if label is not None:
-        meta["label"] = label
-    if desc is not None:
-        meta["description"] = desc
-    if item_label is not None:
-        meta["item_label"] = item_label
-    if unit is not None:
-        meta["unit"] = unit
-    if min is not None:
-        meta["min"] = min
-    if max is not None:
-        meta["max"] = max
-    if step is not None:
-        meta["step"] = step
-    if when is not None:
-        meta["when"] = when
-    return cast(T, field(default=default, metadata=meta))
-
-
-def param_list(
-    factory: Callable[[], list[T]],
-    *,
-    label: str | None = None,
-    desc: str | None = None,
-    item_label: str | None = None,
-    unit: str | None = None,
-    min: int | float | None = None,
-    max: int | float | None = None,
-    step: int | float | None = None,
-    when: dict[str, Any] | None = None,
-) -> list[T]:
-    """Define a list-of-items parameter field with structured UI metadata."""
-    meta: dict[str, Any] = {}
-    if label is not None:
-        meta["label"] = label
-    if desc is not None:
-        meta["description"] = desc
-    if item_label is not None:
-        meta["item_label"] = item_label
-    if unit is not None:
-        meta["unit"] = unit
-    if min is not None:
-        meta["min"] = min
-    if max is not None:
-        meta["max"] = max
-    if step is not None:
-        meta["step"] = step
-    if when is not None:
-        meta["when"] = when
-    return cast(list[T], field(default_factory=factory, metadata=meta))
-
-
-def _load_component_preset_params(factory: Callable[[], Any], preset_key: str) -> dict[str, Any]:
-    """Load sparse ``params`` for ``preset_key`` from the component's presets.json, or {}."""
-    try:
-        src = inspect.getsourcefile(factory)
-    except Exception:
-        src = None
-    if not src:
-        return {}
-    src_path = Path(src).resolve()
-    parent = src_path.parent
-    presets_path = (
-        parent / "presets.json"
-        if parent.name == src_path.stem
-        else parent / f"{src_path.stem}.presets.json"
-    )
-    if not presets_path.is_file():
-        return {}
-    try:
-        data = json.loads(presets_path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    presets = data.get("presets")
-    if not isinstance(presets, dict):
-        return {}
-    entry = presets.get(preset_key)
-    if not isinstance(entry, dict):
-        return {}
-    raw_params = entry.get("params")
-    return dict(raw_params) if isinstance(raw_params, dict) else {}
-
-
-def _unwrap_optional_type(tp: Any) -> Any:
-    origin = get_origin(tp)
-    if origin is Union or origin is types.UnionType:
-        non_none = [a for a in get_args(tp) if a is not type(None)]
-        if len(non_none) == 1:
-            return non_none[0]
-    return tp
-
-
-def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
-    """Return a copy of ``instance`` with sparse ``overrides`` applied recursively."""
-    if not is_dataclass(instance) or not isinstance(overrides, dict) or not overrides:
-        return instance
-    try:
-        hints = get_type_hints(type(instance))
-    except Exception:
-        hints = {}
-
-    updates: dict[str, Any] = {}
-    for f in fields(instance):
-        if f.name not in overrides:
-            continue
-        val = overrides[f.name]
-        cur = getattr(instance, f.name)
-        if is_dataclass(cur):
-            if val is None:
-                updates[f.name] = None
-            elif isinstance(val, dict):
-                updates[f.name] = _apply_group_overrides(cur, val)
-        elif cur is None and isinstance(val, dict):
-            unwrapped = _unwrap_optional_type(hints.get(f.name, f.type))
-            if is_dataclass(unwrapped) and isinstance(unwrapped, type):
-                updates[f.name] = _apply_group_overrides(unwrapped(), val)
-        elif isinstance(cur, tuple) and isinstance(val, list):
-            updates[f.name] = tuple(val)
-        elif isinstance(cur, float) and isinstance(val, int) and not isinstance(val, bool):
-            updates[f.name] = float(val)
-        else:
-            updates[f.name] = val
-
-    return replace(instance, **updates) if updates else instance
-
-
-def _build_group_instance(
-    factory: Callable[[], T],
-    preset_key: str,
-    overrides: dict[str, Any] | None,
-) -> T:
-    """Instantiate ``factory()`` layered with optional ``preset_key`` and ``overrides``."""
-    instance = factory()
-    if preset_key:
-        preset_params = _load_component_preset_params(factory, preset_key)
-        if preset_params:
-            instance = _apply_group_overrides(instance, preset_params)
-    if overrides:
-        instance = _apply_group_overrides(instance, overrides)
-    return instance
-
-
-@overload
-def group(
-    factory: Callable[[], T],
-    *,
-    enabled: Literal[True] = True,
-    preset: str | None = None,
-    params: dict[str, Any] | None = None,
-    label: str | None = None,
-    desc: str | None = None,
-    when: dict[str, Any] | None = None,
-) -> T: ...
-
-
-@overload
-def group(
-    factory: Callable[[], T],
-    *,
-    enabled: Literal[False],
-    preset: str | None = None,
-    params: dict[str, Any] | None = None,
-    label: str | None = None,
-    desc: str | None = None,
-    when: dict[str, Any] | None = None,
-) -> T | None: ...
-
-
-def group(
-    factory: Callable[[], T],
-    *,
-    enabled: bool = True,
-    preset: str | None = None,
-    params: dict[str, Any] | None = None,
-    label: str | None = None,
-    desc: str | None = None,
-    when: dict[str, Any] | None = None,
-) -> Any:
-    """Define a nested parameter-group dataclass field with optional UI metadata.
-
-    Pass ``enabled=False`` on a nullable group (``T | None``) to make the section
-    optional and disabled by default (``None``). Optionally pass ``preset`` (a
-    component preset key from the component's ``presets.json``) and/or ``params``
-    (sparse per-model overrides) to customize a shared component's defaults.
-    """
-    meta: dict[str, Any] = {}
-    if label is not None:
-        meta["label"] = label
-    if desc is not None:
-        meta["description"] = desc
-    if when is not None:
-        meta["when"] = when
-    clean_preset = preset.strip() if isinstance(preset, str) else ""
-    if clean_preset == "default":
-        clean_preset = ""
-    if clean_preset:
-        meta["component_preset"] = clean_preset
-    if not enabled:
-        return field(default=None, metadata=meta)
-    if not clean_preset and not params:
-        return field(default_factory=factory, metadata=meta)
-    overrides = dict(params) if params else None
-    return field(
-        default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
-        metadata=meta,
-    )
+from typing import Any
 
 
 def _norm_ns_id(raw: Any) -> str:
@@ -355,12 +104,16 @@ def _looks_like_library(directory: Path) -> bool:
     if (directory / "components").is_dir() or (directory / "models").is_dir():
         return True
     try:
-        return any(
-            child.is_file() and child.suffix == ".py" and not child.name.startswith("_")
-            for child in directory.iterdir()
-        )
+        for child in directory.iterdir():
+            if child.name.startswith(".") or child.name.startswith("_"):
+                continue
+            if child.is_file() and child.suffix == ".py":
+                return True
+            if child.is_dir() and (child / f"{child.name}.py").is_file():
+                return True
     except OSError:
         return False
+    return False
 
 
 def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
@@ -373,13 +126,30 @@ def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
             del frame
     if not caller_file:
         return None
-    start = Path(caller_file).expanduser().resolve()
+    raw_str = str(caller_file)
+    if raw_str.startswith("<") and raw_str.endswith(">"):
+        return None
+    start = Path(raw_str).expanduser().resolve()
     if start.is_file():
         start = start.parent
     for candidate in (start, *start.parents):
-        if (candidate / "library.json").is_file() or (candidate / "utils").is_dir() or (candidate / ".git").exists():
+        if (
+            (candidate / "library.json").is_file()
+            or (candidate / "components").is_dir()
+            or (candidate / "utils").is_dir()
+            or (candidate / ".git").exists()
+        ):
             return candidate
     return start
+
+
+def _ensure_on_sys_path(root: Path) -> None:
+    root_str = str(root)
+    norm_root = os.path.normcase(os.path.normpath(root_str))
+    for existing in sys.path:
+        if existing and os.path.normcase(os.path.normpath(existing)) == norm_root:
+            return
+    sys.path.append(root_str)
 
 
 def _install_namespace_pkg(alias: str, root: Path, *, active_root: Path | None = None) -> bool:
@@ -409,9 +179,11 @@ def register_libraries(
     *,
     aliases: dict[str, str | Path] | None = None,
 ) -> dict[str, Path]:
-    """Register sibling or configured SliderCAD libraries for standalone CLI execution.
+    """Register the current library root and sibling/configured SliderCAD libraries.
 
-    Resolves dependencies declared in ``library.json`` via explicit ``aliases``,
+    Appends the active library root to ``sys.path`` (so intra-library imports such as
+    ``from components.foo import ...`` work during standalone ``python model.py`` runs),
+    resolves dependencies declared in ``library.json`` via explicit ``aliases``,
     ``SLIDERCAD_LIB_<ALIAS>`` environment variables, SliderCAD's ``config.json``,
     and sibling folders, then binds each namespace in ``sys.modules``.
     """
@@ -423,6 +195,9 @@ def register_libraries(
         finally:
             del frame
     current_root = _find_current_library_root(caller_file)
+    if current_root is not None and current_root.is_dir():
+        _ensure_on_sys_path(current_root)
+
     candidates: list[dict[str, Any]] = []
     seen_roots: set[Path] = set()
 

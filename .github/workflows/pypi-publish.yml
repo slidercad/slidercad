@@ -1,0 +1,78 @@
+name: Publish Python Package (PyPI)
+
+on:
+  push:
+    tags:
+      - "py-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test & Build slidercad wheel/sdist
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install build and test tools
+        run: python -m pip install --upgrade pip pytest build twine
+
+      - name: Run slidercad package tests
+        run: pytest -v python/tests
+
+      - name: Verify tag matches python/pyproject.toml version
+        if: startsWith(github.ref, 'refs/tags/py-v')
+        run: |
+          python - <<'EOF'
+          import os, re, sys
+          tag = os.environ["GITHUB_REF_NAME"]
+          expected = tag.removeprefix("py-v")
+          text = open("python/pyproject.toml", encoding="utf-8").read()
+          m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+          if not m:
+              sys.exit("Could not find version in python/pyproject.toml")
+          actual = m.group(1)
+          if actual != expected:
+              sys.exit(f"Tag {tag!r} expects version {expected!r}, but python/pyproject.toml has {actual!r}")
+          print(f"Verified slidercad package version: {actual}")
+          EOF
+
+      - name: Build sdist and wheel
+        run: python -m build python/
+
+      - name: Validate package metadata with twine
+        run: twine check python/dist/*
+
+      - name: Upload built distributions
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-package-distributions
+          path: python/dist/
+          retention-days: 1
+
+  publish:
+    name: Publish slidercad to PyPI
+    needs: [build]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/slidercad
+    permissions:
+      id-token: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v8
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Publish to PyPI via Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@release/v1

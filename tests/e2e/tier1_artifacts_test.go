@@ -301,10 +301,10 @@ func TestT1_F18_03_PackagingVersionsAgree(t *testing.T) {
 	}
 }
 
-// The app is PolyForm Noncommercial while the model standard stays permanently Apache 2.0. Nothing
-// else enforces that split, and losing it by accident relicenses the standard, so these files and
-// the SPDX header that travels with params.py into user libraries are checked by licence family
-// rather than by prose, which is free to change.
+// The app is PolyForm Noncommercial while the model standard and Python helper package stay
+// permanently Apache 2.0. Nothing else enforces that split, and losing it by accident relicenses
+// the standard, so these files and the SPDX headers on python/slidercad/*.py are checked by
+// licence family rather than by prose, which is free to change.
 func TestT1_F18_06_LicensingLayout(t *testing.T) {
 	licRaw, err := os.ReadFile(repoPath("LICENSE"))
 	if err != nil {
@@ -313,7 +313,7 @@ func TestT1_F18_06_LicensingLayout(t *testing.T) {
 	if !strings.Contains(string(licRaw), "PolyForm Noncommercial License 1.0.0") {
 		t.Errorf("root LICENSE is not PolyForm Noncommercial 1.0.0")
 	}
-	for _, dir := range []string{"docs", "examples"} {
+	for _, dir := range []string{"docs", "examples", "python"} {
 		b, err := os.ReadFile(repoPath(dir, "LICENSE"))
 		if err != nil {
 			t.Errorf("missing %s/LICENSE, which keeps the model standard Apache-2.0: %v", dir, err)
@@ -323,18 +323,18 @@ func TestT1_F18_06_LicensingLayout(t *testing.T) {
 			t.Errorf("%s/LICENSE is not Apache-2.0", dir)
 		}
 	}
-	// params.py ships into user libraries, away from any LICENSE file, so it carries its own header.
-	for _, parts := range [][]string{
-		{"worker", "params.py"},
-		{"examples", "demo_project", "utils", "params.py"},
-	} {
-		b, err := os.ReadFile(repoPath(parts...))
+	sdkFiles, err := filepath.Glob(repoPath("python", "slidercad", "*.py"))
+	if err != nil || len(sdkFiles) == 0 {
+		t.Fatalf("missing python/slidercad/*.py files: err=%v count=%d", err, len(sdkFiles))
+	}
+	for _, p := range sdkFiles {
+		b, err := os.ReadFile(p)
 		if err != nil {
-			t.Errorf("missing %s: %v", filepath.Join(parts...), err)
+			t.Errorf("read %s: %v", p, err)
 			continue
 		}
 		if !strings.HasPrefix(string(b), "# SPDX-License-Identifier: Apache-2.0") {
-			t.Errorf("%s is missing its Apache-2.0 SPDX header", filepath.Join(parts...))
+			t.Errorf("%s is missing its Apache-2.0 SPDX header", p)
 		}
 	}
 	// The commercial-use grant is referenced from LICENSE and is not boilerplate anyone can restate.

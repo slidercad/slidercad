@@ -37,7 +37,7 @@ slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
 ├── desktop_wails.go         # Wails v3 desktop bindings (//go:build !server)
 ├── desktop_server.go        # Headless HTTP/SSE server mode (//go:build server)
-├── embed.go                 # Embedded frontend/dist, worker.py, params.py, demo project
+├── embed.go                 # Embedded frontend/dist, worker.py, python/ slidercad SDK, demo project
 ├── internal/
 │   ├── config/              # Atomic config.json persistence
 │   ├── presets/             # presets.json storage & sparse diffs
@@ -45,9 +45,12 @@ slidercad/
 │   ├── setup/               # Python/uv detection, provisioning, starter downloads
 │   ├── watcher/             # Recursive fsnotify hot-reload watcher
 │   └── worker/              # Persistent Python worker supervisor & bearer-token IPC
+├── python/
+│   ├── pyproject.toml       # Apache-2.0 zero-dependency slidercad Python package (PyPI + bundled)
+│   ├── slidercad/           # param, param_list, group, default_preset, register_libraries, run_model
+│   └── tests/               # Stdlib-only package unit tests
 ├── worker/
 │   ├── worker.py            # Persistent Python AST discovery, render, export & update-defaults
-│   ├── params.py            # Canonical zero-dependency parameter metadata helper
 │   └── tests/               # Pytest unit suite (runs without build123d)
 ├── frontend/                # Svelte 5 + TypeScript + Tailwind v4 + daisyUI v5 SPA
 ├── tests/e2e/               # Opaque-box E2E suite (//go:build e2e; see docs/TEST_INFRA.md)
@@ -56,7 +59,7 @@ slidercad/
 
 **Key architectural rules:**
 - Keep `internal/server` free of Wails imports. Both default desktop and `-tags server` builds must compile and pass `go vet`.
-- Keep `worker/params.py` and `examples/demo_project/utils/params.py` **byte-identical** and stdlib-only.
+- Keep `python/slidercad/` zero-dependency, stdlib-only, and Apache-2.0 licensed.
 - Preserve all security invariants documented in [`docs/SECURITY.md`](SECURITY.md) (loopback/Origin/CSP middleware, bearer-token worker IPC, shell-free desktop actions with symlink-resolved path checks, atomic file writes).
 
 ---
@@ -123,8 +126,8 @@ Run the full local suite matching [`.github/workflows/ci.yml`](../.github/workfl
 # Frontend
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
-# Python worker & params.py parity
-pytest -v worker/tests && diff -u worker/params.py examples/demo_project/utils/params.py
+# Python worker & slidercad package
+pytest -v python/tests worker/tests
 
 # Go (both build tags + race detector)
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
@@ -161,6 +164,6 @@ When cutting a release, keep versions synchronized across:
 ## 8. Security & Licensing
 
 - Please report security vulnerabilities privately as described in [`docs/SECURITY.md`](SECURITY.md).
-- SliderCAD is **source-available, not open source**: the app is under [PolyForm Noncommercial 1.0.0](../LICENSE), while `docs/`, `examples/` and `worker/params.py` stay Apache 2.0. See the License section of [`README.md`](../README.md).
+- SliderCAD is **source-available, not open source**: the app is under [PolyForm Noncommercial 1.0.0](../LICENSE), while `docs/`, `examples/` and `python/` stay Apache 2.0. See the License section of [`README.md`](../README.md).
 - By contributing, you agree that your contribution is licensed under the same terms as the part of the repository it touches, and that the maintainer may relicense and sell it — including under a commercial license — without further permission or compensation. This is what keeps commercial licensing possible; there is no CLA to sign.
 - Only contribute work you have the right to contribute. Do not paste code from a source whose license you have not checked.

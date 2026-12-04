@@ -17,7 +17,13 @@ func main() {
 		log.Fatalf("Failed to initialize config store: %v", err)
 	}
 
+	subSDK, err := fs.Sub(slidercadSDKFS, "python")
+	if err != nil {
+		log.Fatalf("Failed to mount embedded slidercad Python package: %v", err)
+	}
+
 	workerMgr := worker.NewManager(workerScript)
+	workerMgr.SetSDKAssets(subSDK)
 	dialogs := newDesktopDialogs()
 
 	srv := server.New(cfgStore, workerMgr, dialogs)
@@ -26,7 +32,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to mount embedded demo project: %v", err)
 	}
-	srv.SetScaffoldAssets(subDemo, canonicalParamsPy)
+	srv.SetScaffoldAssets(subDemo)
+	srv.SetSDKAssets(subSDK)
 	subSkill, err := fs.Sub(modelingSkillFS, ".agents/skills/slidercad-modeling")
 	if err != nil {
 		log.Fatalf("Failed to mount embedded modeling skill: %v", err)

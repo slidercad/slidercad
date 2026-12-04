@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,7 @@ type InstallOptions struct {
 	LibraryRoots  []string
 	TargetVenvDir string // defaults to config.StudioVenvDir()
 	UVPath        string // optional override (primarily for tests); defaults to EnsureUV
+	SDKFS         fs.FS  // optional embedded python/ FS for installing the bundled slidercad package
 }
 
 // InstallEvent reports stage updates and streaming stdout/stderr lines during installation.
@@ -135,6 +137,12 @@ func InstallEnvironment(
 	installArgs := append([]string{"pip", "install", "--python", venvPython}, defaultCADPackages...)
 	if err := runStreamingCmd(ctx, workDir, uvPath, installArgs, "installing_packages", emit); err != nil {
 		return InstallResult{}, fmt.Errorf("install packages with uv: %w", err)
+	}
+
+	if opts.SDKFS != nil {
+		if err := InstallSDKPackage(ctx, uvPath, venvPython, opts.SDKFS, emit); err != nil {
+			return InstallResult{}, err
+		}
 	}
 
 	// Optional: install requirements.txt from any configured library

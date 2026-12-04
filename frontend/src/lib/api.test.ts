@@ -291,8 +291,8 @@ describe('agent skill & library context api', () => {
       .toEqual({ library_ids: ['lib-a', 'lib-b'] });
 
     const mock2 = jsonMock({ ok: true, results: [] });
-    await initLibraryContext(['lib-a'], { writeAgentsMD: false, writeParamsPy: true });
+    await initLibraryContext(['lib-a'], { writeAgentsMD: false });
     expect(JSON.parse((mock2.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))
-      .toEqual({ library_ids: ['lib-a'], write_agents_md: false, write_params_py: true });
+      .toEqual({ library_ids: ['lib-a'], write_agents_md: false });
   });
 });

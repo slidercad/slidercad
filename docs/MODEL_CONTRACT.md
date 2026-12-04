@@ -1,6 +1,6 @@
 # SliderCAD — Model & Library Contract
 
-This document defines the open contract between `build123d` model repositories and **SliderCAD**. It requires **no external PyPI package**—models may use plain Python `@dataclass` + `dataclasses.field(metadata=...)` directly, or copy SliderCAD's zero-dependency `utils/params.py` helper (`worker/params.py`) for convenience.
+This document defines the open contract between `build123d` model repositories and **SliderCAD**. Models may use plain Python `@dataclass` + `dataclasses.field(metadata=...)` directly with zero imports, or use the lightweight, zero-dependency, Apache-2.0 [`slidercad`](../python/) Python package (bundled inside SliderCAD, auto-installed into SliderCAD's managed venv, and available on PyPI via `pip install slidercad`).
 
 ---
 
@@ -10,7 +10,7 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 
 **No directory name carries meaning.** A model's identity and role come from its path and its own source, never from sitting in a folder called `models/` or `components/`. Libraries are free to organise by domain (`gridfinity/bin.py`, `gridfinity/clip.py`) or by type (`models/`, `components/`); both are fully supported and neither is privileged.
 
-- **The library root is added to `sys.path`**, so sibling packages are importable by their directory name: `from utils.params import param`, `from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`. `utils/`, `components/` and domain folders need no `__init__.py` — they resolve as PEP 420 namespace packages. (If the registered root is itself named `models/` and has a sibling `components/` or `utils/`, the parent is added as well, so a library selected one level too deep still imports cleanly.) Module eviction and hot reload are scoped to the library root, so helpers and components at any depth reload on edit.
+- **The library root is added to `sys.path`**, so sibling packages are importable by their directory name: `from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`. `components/` and domain folders need no `__init__.py` — they resolve as PEP 420 namespace packages. (If the registered root is itself named `models/` and has a sibling `components/` or `utils/`, the parent is added as well, so a library selected one level too deep still imports cleanly.) Module eviction and hot reload are scoped to the library root, so helpers and components at any depth reload on edit.
 - **Roots are appended to `sys.path`, never prepended**, so the standard library and installed packages win any name collision. A root-level regular package (one with `__init__.py`) called `platform/` or `socket/` therefore cannot shadow the real module for the worker process; it is simply unreachable under that name, and discovery reports the clash. Folders without `__init__.py` cannot collide at all, since a namespace portion always loses to a real module. Only the active library's roots are on `sys.path` at any moment, so ordering between libraries never arises.
 - **Always-skipped directories**: `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. All of these are tool output or environments, never hand-authored models; **no directory name of the library's own carries meaning**, `utils/` included. A helper is excluded by declaring `__role__ = "helper"`, not by where it sits.
 - **Tier 1 detection is module-level**: a script is only classified as a Tier 1 script when importing it would run build123d — a module-level `build123d`/`ocp_vscode`/`ocp_viewer` import, or a module-level `show()` / `show_object()` call. Usage inside a function body does not count, because a Tier 1 script builds its geometry on import, which is how the worker executes one and captures its `show()` calls. A helper that imports build123d lazily inside its export functions is therefore never mistaken for a model.
@@ -18,7 +18,7 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 - **Skipped Python files**: files starting with `_`, starting with `test_`, or named `setup.py`.
 - **Layout conventions** (conventions only, not requirements). The starter library's own shape is the recommended default:
   - `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md` beside it. Models are what the library is for, so they sit where the user looks first; a wrapper such as `models/` is not wrong, but it adds a sidebar group that contains everything and distinguishes nothing.
-  - `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). `components/` and `utils/` earn root slots because their names appear in import statements, which makes them load-bearing in source rather than organisational.
+  - `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). `components/` earns a root slot because its name appears in import statements, which makes it load-bearing in source rather than organisational.
   - Nest further only when a group of models shares a vocabulary (`gridfinity/`), not to build a taxonomy up front. Any depth is supported.
   - A standalone script anywhere, with optional `<script_name>.presets.json` beside it.
   - When a file sits at `<name>/<name>.py`, the redundant `<name>` directory wrapper is collapsed from both the canonical ID and the sidebar tree.
@@ -28,7 +28,7 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 
 ### 1.1 Cross-Library Namespaced Imports & `library.json`
 
-While intra-library imports stay bare (`from components.pull_tab import ...`, `from utils.params import ...`), a model may import components or helpers from **another** registered library using that library's namespace:
+While intra-library imports stay bare (`from components.pull_tab import ...`), a model may import components or helpers from **another** registered library using that library's namespace:
 
 ```python
 from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
@@ -47,7 +47,7 @@ from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
   ```
   - `"id"` / `"source"` identify the provider library regardless of what its folder is named on disk.
   - `"requires"` is optional on consumer libraries; it supports consumer-scoped `"as"` aliases and surfaces an actionable error naming the missing dependency when an imported library is not registered in SliderCAD.
-- **Standalone CLI execution (`python model.py`)**: Call `register_libraries(__file__)` from `utils.params` before cross-library imports (or set `SLIDERCAD_LIB_<ALIAS>=/path/to/lib`); it resolves `library.json` dependencies via env vars, SliderCAD's `config.json`, or sibling folders.
+- **Standalone CLI execution (`python model.py`)**: Call `register_libraries(__file__)` from `slidercad` before local `components.*` or cross-library imports (or set `SLIDERCAD_LIB_<ALIAS>=/path/to/lib`); it appends the active library root to `sys.path` and resolves `library.json` dependencies via env vars, SliderCAD's `config.json`, or sibling folders.
 
 ---
 
@@ -83,11 +83,11 @@ A file under a watched library is syntactically broken for most of the time some
 __role__ = "component"   # omit for "model", the default
 ```
 
-A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script and needs no `utils/params.py`.
+A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script with no extra boilerplate.
 
 `__role__ = "helper"` is not a kind of model: it declares that a file is support code and is never discovered, whatever folder it sits in. The two model roles below are presentation hints; `helper` is an opt-out, and it is the only way to exclude a file, since no directory name does.
 
-A helper needs it only when it would otherwise look like a model — a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level function named `build`, `generate` or `create`. Helpers that export nothing shaped like an entrypoint, such as the canonical `utils/params.py` and `utils/runner.py`, are never discovered and need no declaration.
+A helper needs it only when it would otherwise look like a model — a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level function named `build`, `generate` or `create`. Helpers that export nothing shaped like an entrypoint are never discovered and need no declaration.
 
 Role is a presentation and composition hint. It affects the Explorer's row icon and sort order (components list last within each folder), and the `is:component` search token; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
 
@@ -125,9 +125,9 @@ Moving a file renames it. Editing `__role__` does not.
 
 SliderCAD introspects `<Model>Params` strictly from **runtime Python types** and `dataclasses.Field.metadata` (never scraping `#` comments):
 
-### 4.1 `utils/params.py` Helpers
+### 4.1 `slidercad` Package Helpers
 
-SliderCAD embeds the canonical zero-dependency `params.py` (`worker/params.py`), identical to `examples/demo_project/utils/params.py` and `slidercad-models/utils/params.py`:
+SliderCAD bundles the Apache-2.0, zero-dependency `slidercad` Python package (`python/slidercad/`, also published on PyPI as `pip install slidercad`) and automatically installs it into its managed Python environment:
 
 - **`@default_preset(label, *, desc=None)`**: Class decorator on the root `<Model>Params` dataclass setting `__default_preset__ = {"label": ..., "description": ...}` so the canonical code defaults display a meaningful label instead of `"Default"`.
 - **`param(default, *, label=None, desc=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**: Attaches standard `dataclasses.Field.metadata` keys:
@@ -139,6 +139,8 @@ SliderCAD embeds the canonical zero-dependency `params.py` (`worker/params.py`),
   - `when` (`dict[str, Any]`): Conditional visibility rules (`{"mode": "beaded"}`, `{"core.shape": ["round", "oval"]}`). Bare keys resolve relative to the current nested dataclass group; dotted keys resolve from root `<Model>Params`.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with the same UI metadata.
 - **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None)`**: Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a nullable group (`SubParams | None`) to make the section optional and disabled (`None`) by default. Optionally pass `preset="<key>"` (a component preset key from the component's `presets.json`) and/or `params={...}` (sparse per-model overrides) to customize a shared component's defaults.
+- **`register_libraries(caller_file=None, *, aliases=None)`**: Appends the active library root to `sys.path` and binds cross-library namespaces declared in `library.json` for standalone CLI runs.
+- **`run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`**, **`show_in_viewer(*args, **kwargs)`**, and **`get_exports_dir(output_dir=None)`**: Standalone `__main__` export and viewer helpers that default to `<library_root>/exports/`.
 
 ### 4.2 Supported Runtime Types
 
@@ -216,7 +218,7 @@ SliderCAD can write modified parameter defaults and Base preset metadata (`@defa
   - Nullable local groups using `group(...)` can toggle `enabled=True` ↔ `enabled=False` alongside local subfield default updates in the same pass.
   - External shared component groups using `group(...)` can update `enabled=True`/`False`, `preset="<key>"`, and sparse `params={...}` overrides directly in the model's `.py` file without mutating the shared component file.
   - Non-`group(...)` external shared component dataclasses, computed expressions (`a + b`), `Enum` defaults, and `param_list` factories are reported under `unsupported` with structured metadata (`reason_code`, `owner_class`, `in_library`, and optional `source_rel_path` / `source_file` for in-library components). When both local and unsupported fields are changed, applying updates writes only the local literals and leaves external/unsupported fields untouched; when zero local fields (and no `@default_preset` change) can be updated, apply fails closed without touching disk.
-- **Optional `@default_preset` metadata**: Passing `default_preset: { "label": "...", "description": "..." }` safely adds, updates, or removes `@default_preset(...)` on the root `<Model>Params` dataclass (inserting `default_preset` into `utils.params` imports when needed). Metadata-only updates (`updated == 0`) preserve Base's print verification status.
+- **Optional `@default_preset` metadata**: Passing `default_preset: { "label": "...", "description": "..." }` safely adds, updates, or removes `@default_preset(...)` on the root `<Model>Params` dataclass (inserting `default_preset` into `slidercad` imports — or adding `from slidercad import default_preset` — when needed). Metadata-only updates (`updated == 0`) preserve Base's print verification status.
 - **Optimistic locking**: Non-dry-run applies (`dry_run: false`) require a non-empty `expected_sha256` matching the current file SHA-256 on disk; otherwise HTTP `400` or stale-file conflict is returned.
 - **In-memory syntax verification & atomic replace**: Re-parses the patched Python source in memory before writing via temporary file + `os.replace` retry.
 

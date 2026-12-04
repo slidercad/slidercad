@@ -632,14 +632,13 @@ export function skillDownloadUrl(): string {
 
 export function initLibraryContext(
   libraryIds: string[],
-  options?: { writeAgentsMD?: boolean; writeParamsPy?: boolean }
+  options?: { writeAgentsMD?: boolean }
 ): Promise<LibraryInitContextResponse> {
   return fetchJSON<LibraryInitContextResponse>('/api/libraries/init-context', {
     method: 'POST',
     body: JSON.stringify({
       library_ids: libraryIds,
       ...(options?.writeAgentsMD !== undefined ? { write_agents_md: options.writeAgentsMD } : {}),
-      ...(options?.writeParamsPy !== undefined ? { write_params_py: options.writeParamsPy } : {}),
     }),
   });
 }

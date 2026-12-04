@@ -16,10 +16,13 @@ def _buffer_len(buf: dict[str, str], dtype: str) -> int:
     return len(base64.b64decode(buf["buffer"])) // 4  # float32 and uint32 are both 4 bytes
 
 
-def test_params_py_demo_parity() -> None:
-    worker_params = (WORKER_DIR / "params.py").read_bytes()
-    demo_params = (REPO_ROOT / "examples" / "demo_project" / "utils" / "params.py").read_bytes()
-    assert worker_params == demo_params, "worker/params.py and examples/demo_project/utils/params.py differ"
+def test_bundled_slidercad_package_importable() -> None:
+    import slidercad
+
+    sdk_root = (REPO_ROOT / "python" / "slidercad").resolve()
+    assert Path(slidercad.__file__).resolve().parent == sdk_root
+    for name in ("param", "param_list", "group", "default_preset", "register_libraries", "run_model"):
+        assert hasattr(slidercad, name), f"slidercad missing {name}"
 
 
 def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

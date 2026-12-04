@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "slidercad"
+version = "0.1.0"
+description = "Parameter metadata, cross-library imports, and standalone export helpers for SliderCAD build123d models."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+  { name = "Luke Covalt" },
+]
+keywords = ["build123d", "cad", "parametric", "3d-printing", "slidercad"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Manufacturing",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Multimedia :: Graphics :: 3D Modeling",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://slidercad.com"
+Repository = "https://github.com/slidercad/slidercad"
+Documentation = "https://github.com/slidercad/slidercad/blob/main/docs/MODEL_CONTRACT.md"
+Issues = "https://github.com/slidercad/slidercad/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["slidercad"]

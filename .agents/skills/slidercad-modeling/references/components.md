@@ -14,7 +14,7 @@ To promote a component to a standalone model, delete its `__role__` line. Do not
 
 ## Using a component in a model
 
-The `group` helper comes from `utils/params.py`.
+The `group` helper comes from `slidercad`.
 
 | Need | Declaration |
 | :--- | :--- |
@@ -58,21 +58,12 @@ A component that attaches to a host has two modes, chosen by whether host-attach
 ```python
 from __future__ import annotations
 
+__role__ = "component"
+
 from dataclasses import dataclass
-from pathlib import Path
 
 from build123d import *
-
-try:
-    from utils.params import param
-except ImportError:
-    import sys
-
-    for _p in Path(__file__).resolve().parents:
-        if (_p / "utils").is_dir():
-            sys.path.insert(0, str(_p))
-            break
-    from utils.params import param
+from slidercad import param
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -141,28 +132,18 @@ __all__ = ["FingerTabParams", "create_finger_tab"]
 }
 ```
 
-`models/tray_lid/tray_lid.py`:
+`tray_lid/tray_lid.py`:
 
 ```python
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from build123d import *
+from slidercad import group, param, register_libraries
 
-try:
-    from components.finger_tab import FingerTabParams, create_finger_tab
-    from utils.params import group, param
-except ImportError:
-    import sys
-
-    for _p in Path(__file__).resolve().parents:
-        if (_p / "utils").is_dir():
-            sys.path.insert(0, str(_p))
-            break
-    from components.finger_tab import FingerTabParams, create_finger_tab
-    from utils.params import group, param
+register_libraries(__file__)
+from components.finger_tab import FingerTabParams, create_finger_tab
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -193,7 +174,7 @@ def export_filename(params: TrayLidParams) -> str:
     return f"tray_lid_{params.length:g}x{params.width:g}mm"
 ```
 
-`models/tray_lid/presets.json`:
+`tray_lid/presets.json`:
 
 ```json
 {

@@ -10,7 +10,17 @@ Save this snippet outside the library (for example in a temp folder) and run it 
 import contextlib, dataclasses, enum, importlib.util, io, json, sys
 from pathlib import Path
 path = Path(sys.argv[1]).resolve()
-root = next((p for p in path.parents if (p / "utils").is_dir()), path.parent)
+root = next(
+    (
+        p
+        for p in path.parents
+        if (p / "library.json").is_file()
+        or (p / "components").is_dir()
+        or (p / "utils").is_dir()
+        or (p / ".git").exists()
+    ),
+    path.parent,
+)
 sys.path.insert(0, str(root))
 sys.dont_write_bytecode, failed = True, False
 def check(name, test):

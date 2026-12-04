@@ -92,8 +92,8 @@ go build -tags server -o bin/slidercad-server .
 # Frontend typecheck, unit tests, and production bundle
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
-# Python worker unit tests and canonical params.py parity
-pytest -v worker/tests && diff -u worker/params.py examples/demo_project/utils/params.py
+# Python worker & slidercad package unit tests
+pytest -v python/tests worker/tests
 
 # Go vet (both build tags) and race-checked unit tests
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
@@ -138,13 +138,13 @@ Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read `~/.agents/skil
 
 ### Recommended AI Workspace
 
-SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `models/` and `demo/` as worked examples while it writes in your own library. Each subfolder is an independent library — import across libraries only via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/` or `utils/`, as the `AGENTS.md` SliderCAD writes there explains.
+SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `models/` and `demo/` as worked examples while it writes in your own library. Each subfolder is an independent library — import across libraries only via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/`, as the `AGENTS.md` SliderCAD writes there explains.
 
 ---
 
 ## Documentation
 
-- [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules, `<Model>Params` metadata helpers (`utils/params.py`), `presets.json` v1 schema, safe `update-defaults`, and export formats.
+- [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules, `<Model>Params` metadata helpers (`slidercad` Python package), `presets.json` schema, safe `update-defaults`, and export formats.
 - [**Contributing Guide**](docs/CONTRIBUTING.md) — Development workflow, code conventions, Conventional Commits, SemVer, and pull request checklist.
 - [**E2E Test Infrastructure**](docs/TEST_INFRA.md) — Opaque-box E2E test suite architecture and strict CAD release gates.
 - [**Security Policy**](docs/SECURITY.md) — Trust & threat model, HTTP/IPC hardening, server-mode caveats, and vulnerability reporting.
@@ -158,7 +158,7 @@ SliderCAD is **source-available**, not open source. The model standard is perman
 | What | License | What it means |
 | :--- | :--- | :--- |
 | **The app** (Go server, Svelte frontend, Python worker) | [PolyForm Noncommercial 1.0.0](LICENSE) | Read it, change it, share it, use it freely for anything noncommercial. Commercial use needs a license. |
-| **The model standard** (`docs/`, `examples/`, `worker/params.py`) | [Apache 2.0](docs/LICENSE) | Permanently open. Build compatible tools, no permission needed. |
+| **The model standard** (`docs/`, `examples/`, `python/`) | [Apache 2.0](docs/LICENSE) | Permanently open. Build compatible tools, no permission needed. |
 | **Your models and exports** | **Yours** | `.py`, `.stl`, `.step`, `.3mf`, and the parts you print. No claim, no restrictions. |
 
 **Solo makers can use SliderCAD commercially for free** below USD $5,000/yr of gross CAD and

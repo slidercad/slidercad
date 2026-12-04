@@ -140,6 +140,7 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 
 	res, err := setup.InstallEnvironment(ctx, setup.InstallOptions{
 		LibraryRoots: req.LibraryRoots,
+		SDKFS:        s.sdkFS,
 	}, func(ev setup.InstallEvent) {
 		if ev.Message != "" {
 			s.broadcastSSE("setup-progress", map[string]any{
