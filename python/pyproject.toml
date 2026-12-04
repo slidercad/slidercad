@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slidercad"
-version = "0.1.0"
+version = "0.1.1"
 description = "Parameter metadata, cross-library imports, and standalone export helpers for SliderCAD build123d models."
 readme = "README.md"
 license = "Apache-2.0"
@@ -31,7 +31,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://slidercad.com"
+Homepage = "https://github.com/slidercad/slidercad"
 Repository = "https://github.com/slidercad/slidercad"
 Documentation = "https://github.com/slidercad/slidercad/blob/main/docs/MODEL_CONTRACT.md"
 Issues = "https://github.com/slidercad/slidercad/issues"
