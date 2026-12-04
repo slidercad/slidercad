@@ -2874,6 +2874,34 @@ def _moved_import_hint(py_path: Path, missing: str, roots: list[Path]) -> str:
     return " ".join(hints[:2])
 
 
+def _cross_library_namespace_hint(
+    missing: str,
+    resolved_namespaces: dict[str, dict[str, Any]] | None,
+) -> str:
+    """Suggest a namespaced import when a missing bare module exists in another library."""
+    if not missing or not resolved_namespaces:
+        return ""
+    suggestions: list[str] = []
+    for alias, target_lib in sorted(resolved_namespaces.items()):
+        roots = target_lib.get("import_roots") or []
+        if _module_resolves_under_roots(missing, roots):
+            suggestions.append(f"'{alias}.{missing}'")
+            if len(suggestions) >= 3:
+                break
+    if not suggestions:
+        return ""
+    if len(suggestions) == 1:
+        return (
+            f"'{missing}' exists in another registered library; "
+            f"import it via its namespace ({suggestions[0]})."
+        )
+    joined = ", ".join(suggestions)
+    return (
+        f"'{missing}' exists in other registered libraries; "
+        f"import it via a library namespace (e.g. {joined})."
+    )
+
+
 def _enrich_missing_module(
     exc: ModuleNotFoundError,
     roots: list[Path],
@@ -2881,9 +2909,10 @@ def _enrich_missing_module(
     *,
     missing_requires: dict[str, dict[str, Any]] | None = None,
     ambiguous_aliases: dict[str, list[str]] | None = None,
+    resolved_namespaces: dict[str, dict[str, Any]] | None = None,
     library_name: str = "",
 ) -> ModuleNotFoundError:
-    """Append a dependency, ambiguity, or relocation hint to a missing-module error."""
+    """Append a dependency, ambiguity, relocation, or cross-library namespace hint."""
     name = getattr(exc, "name", "") or ""
     top = name.split(".")[0] if name else ""
 
@@ -2913,6 +2942,8 @@ def _enrich_missing_module(
     hint = _missing_module_hint(name, roots)
     if not hint and py_path is not None:
         hint = _moved_import_hint(py_path, name, roots)
+    if not hint and resolved_namespaces:
+        hint = _cross_library_namespace_hint(name, resolved_namespaces)
     if not hint:
         return exc
     return ModuleNotFoundError(f"{exc}. {hint}", name=name)
@@ -2961,7 +2992,7 @@ def _enrich_import_error(
     stale_dirs = _stale_namespace_dirs(sys.modules.get(name), roots)
     if not stale_dirs:
         return exc
-    paths_str = ", ".join(repr(str(d)) for d in stale_dirs)
+    paths_str = ", ".join(f"'{d}'" for d in stale_dirs)
     if any(_dir_has_pycache(d) for d in stale_dirs):
         detail = (
             f"Directory {paths_str} contains only leftover '__pycache__' files "
@@ -3384,19 +3415,21 @@ class WorkerState:
             alias = req["alias"]
             req_source = req.get("source", "")
             req_id = req.get("id", "")
-            matches: list[dict[str, Any]] = []
+            source_matches: list[dict[str, Any]] = []
+            id_matches: list[dict[str, Any]] = []
             for other in others:
                 other_source = other.get("source", "")
                 if req_source and other_source:
                     if req_source == other_source:
-                        matches.append(other)
+                        source_matches.append(other)
                     continue
                 if req_id and req_id in {
                     other.get("manifest_id", ""),
                     other.get("default_namespace", ""),
                     _normalize_namespace_id(other.get("id", "")),
                 }:
-                    matches.append(other)
+                    id_matches.append(other)
+            matches = source_matches if source_matches else id_matches
             if len(matches) == 1:
                 resolved[alias] = matches[0]
             elif len(matches) == 0:
@@ -3425,10 +3458,17 @@ class WorkerState:
         return resolved, missing_requires, ambiguous
 
     def _install_library_namespaces(self, library_id: str) -> None:
+        lib = self.libraries_by_id.get(library_id)
+        active_roots: list[Path] = list(lib["import_roots"]) if lib else []
         resolved, _missing, _ambiguous = self._resolve_library_namespaces(library_id)
         all_roots = self._all_import_roots()
+        other_roots = [r for r in all_roots if r not in active_roots]
         for alias, target_lib in resolved.items():
             if alias in sys.stdlib_module_names:
+                continue
+            # Never shadow a top-level module or package defined in the active library
+            # (e.g., utils/, components/, or a local domain package).
+            if _module_resolves_under_roots(alias, active_roots):
                 continue
             existing = sys.modules.get(alias)
             if existing is not None:
@@ -3436,7 +3476,10 @@ class WorkerState:
                     if _module_belongs_to_roots(existing, target_lib["import_roots"]):
                         continue
                     sys.modules.pop(alias, None)
-                elif _module_belongs_to_roots(existing, all_roots):
+                elif _module_belongs_to_roots(existing, active_roots):
+                    # Preserve an already-imported local module/package of the active library
+                    continue
+                elif _module_belongs_to_roots(existing, other_roots):
                     sys.modules.pop(alias, None)
                 else:
                     # Do not shadow an already-imported stdlib or third-party package
@@ -3804,7 +3847,7 @@ class WorkerState:
             else:
                 spec.loader.exec_module(module)
         except ModuleNotFoundError as exc:
-            _res, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
+            resolved_ns, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
                 meta["library_id"]
             )
             enriched = _enrich_missing_module(
@@ -3813,6 +3856,7 @@ class WorkerState:
                 py_path,
                 missing_requires=missing_requires,
                 ambiguous_aliases=ambiguous_aliases,
+                resolved_namespaces=resolved_ns,
                 library_name=str(lib.get("name", "")) if lib else "",
             )
             sys.modules.pop(mod_name, None)
@@ -4289,21 +4333,52 @@ class WorkerState:
             return meta, result, build_ms, export_stem
 
         params_cls, func = self._resolve_entrypoints(meta, module)
+        lib = self.libraries_by_id.get(meta["library_id"])
+        import_roots: list[Path] = list(lib["import_roots"]) if lib else []
+        py_path = Path(meta["path"])
+        before_modules = set(sys.modules.keys())
 
         t0 = time.perf_counter()
         params_obj = None
-        if params_cls is not None:
-            params_obj = _instantiate_dataclass(params_cls, params_dict)
-            result = func(params_obj)
-        else:
-            sig = inspect.signature(func)
-            hints = _safe_get_type_hints(func)
-            kwargs = {}
-            for name, p in sig.parameters.items():
-                if name in params_dict:
-                    default_val = None if p.default is inspect.Parameter.empty else p.default
-                    kwargs[name] = _coerce_value(params_dict[name], hints.get(name, p.annotation), default_val)
-            result = func(**kwargs)
+        try:
+            if params_cls is not None:
+                params_obj = _instantiate_dataclass(params_cls, params_dict)
+                result = func(params_obj)
+            else:
+                sig = inspect.signature(func)
+                hints = _safe_get_type_hints(func)
+                kwargs = {}
+                for name, p in sig.parameters.items():
+                    if name in params_dict:
+                        default_val = None if p.default is inspect.Parameter.empty else p.default
+                        kwargs[name] = _coerce_value(params_dict[name], hints.get(name, p.annotation), default_val)
+                result = func(**kwargs)
+        except ModuleNotFoundError as exc:
+            resolved_ns, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
+                meta["library_id"]
+            )
+            enriched = _enrich_missing_module(
+                exc,
+                import_roots,
+                py_path,
+                missing_requires=missing_requires,
+                ambiguous_aliases=ambiguous_aliases,
+                resolved_namespaces=resolved_ns,
+                library_name=str(lib.get("name", "")) if lib else "",
+            )
+            _evict_stale_namespace_modules(before_modules, import_roots)
+            raise enriched from exc
+        except ImportError as exc:
+            enriched = _enrich_import_error(exc, import_roots, py_path)
+            _evict_stale_namespace_modules(before_modules, import_roots)
+            raise enriched from exc
+        except Exception:
+            _evict_stale_namespace_modules(before_modules, import_roots)
+            raise
+        finally:
+            other_roots = [r for r in self._all_import_roots() if r not in import_roots]
+            if other_roots:
+                self._remove_roots_from_sys_path(other_roots)
 
         build_ms = (time.perf_counter() - t0) * 1000.0
         export_stem = self._resolve_export_filename(meta, module, params_cls, params_dict, params_obj)
