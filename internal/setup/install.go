@@ -232,10 +232,12 @@ func runStreamingCmd(
 			if len(lastLines) > 12 {
 				lastLines = lastLines[len(lastLines)-12:]
 			}
-			emit(InstallEvent{
-				Stage:   stage,
-				LogLine: line,
-			})
+			if emit != nil {
+				emit(InstallEvent{
+					Stage:   stage,
+					LogLine: line,
+				})
+			}
 		}
 		_, _ = io.Copy(io.Discard, pr)
 	}()
