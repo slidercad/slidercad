@@ -35,6 +35,14 @@ def test_version_matches_pyproject() -> None:
     assert slidercad.__version__ == match.group(1)
 
 
+def test_readme_links_are_absolute_for_pypi() -> None:
+    readme = (PKG_ROOT / "README.md").read_text(encoding="utf-8")
+    links = re.findall(r"\[[^\]]+\]\(([^)]+)\)", readme)
+    assert links
+    for url in links:
+        assert url.startswith("https://"), f"PyPI README link must be absolute https:// URL, got {url!r}"
+
+
 def test_all_package_modules_carry_apache_spdx_header() -> None:
     py_files = sorted((PKG_ROOT / "slidercad").glob("*.py"))
     assert py_files

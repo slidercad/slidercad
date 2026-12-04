@@ -1,6 +1,6 @@
 # slidercad
 
-Zero-dependency Python helpers for writing parametric [`build123d`](https://build123d.readthedocs.io/) models compatible with [SliderCAD](https://slidercad.com).
+Zero-dependency Python helpers for writing parametric [`build123d`](https://build123d.readthedocs.io/) models compatible with [SliderCAD](https://github.com/slidercad/slidercad).
 
 Models remain plain Python `@dataclass` files that run standalone with or without the SliderCAD desktop app.
 
@@ -58,4 +58,4 @@ if __name__ == "__main__":
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE).
+Apache License 2.0 — see [LICENSE](https://github.com/slidercad/slidercad/blob/main/python/LICENSE).

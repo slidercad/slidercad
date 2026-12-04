@@ -8,7 +8,7 @@ from .libraries import register_libraries
 from .params import default_preset, group, param, param_list
 from .runner import get_exports_dir, run_model, show_in_viewer
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "__version__",
