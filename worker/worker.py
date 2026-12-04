@@ -21,6 +21,7 @@ import ast
 import base64
 from collections import OrderedDict
 from collections.abc import Iterator
+from contextlib import contextmanager
 import dataclasses
 import enum
 import hashlib
@@ -97,6 +98,17 @@ def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
     ]
     sys.path.insert(0, cand_str)
     return candidate
+
+
+@contextmanager
+def _worker_exec_context() -> Iterator[None]:
+    """Mark model execution as inside SliderCAD's worker so register_libraries() no-ops."""
+    prev = getattr(sys, "_slidercad_worker", False)
+    setattr(sys, "_slidercad_worker", True)
+    try:
+        yield
+    finally:
+        setattr(sys, "_slidercad_worker", prev)
 
 
 _ensure_bundled_sdk()
@@ -3829,11 +3841,12 @@ class WorkerState:
         import_roots: list[Path] = list(lib["import_roots"]) if lib else []
         before_modules = set(sys.modules.keys())
         try:
-            if meta.get("parametric") is False:
-                captured = self._exec_script_with_capture(spec, module, mod_name)
-                self._script_captures[model_id] = captured
-            else:
-                spec.loader.exec_module(module)
+            with _worker_exec_context():
+                if meta.get("parametric") is False:
+                    captured = self._exec_script_with_capture(spec, module, mod_name)
+                    self._script_captures[model_id] = captured
+                else:
+                    spec.loader.exec_module(module)
         except ModuleNotFoundError as exc:
             resolved_ns, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
                 meta["library_id"]
@@ -4329,18 +4342,19 @@ class WorkerState:
         t0 = time.perf_counter()
         params_obj = None
         try:
-            if params_cls is not None:
-                params_obj = _instantiate_dataclass(params_cls, params_dict)
-                result = func(params_obj)
-            else:
-                sig = inspect.signature(func)
-                hints = _safe_get_type_hints(func)
-                kwargs = {}
-                for name, p in sig.parameters.items():
-                    if name in params_dict:
-                        default_val = None if p.default is inspect.Parameter.empty else p.default
-                        kwargs[name] = _coerce_value(params_dict[name], hints.get(name, p.annotation), default_val)
-                result = func(**kwargs)
+            with _worker_exec_context():
+                if params_cls is not None:
+                    params_obj = _instantiate_dataclass(params_cls, params_dict)
+                    result = func(params_obj)
+                else:
+                    sig = inspect.signature(func)
+                    hints = _safe_get_type_hints(func)
+                    kwargs = {}
+                    for name, p in sig.parameters.items():
+                        if name in params_dict:
+                            default_val = None if p.default is inspect.Parameter.empty else p.default
+                            kwargs[name] = _coerce_value(params_dict[name], hints.get(name, p.annotation), default_val)
+                    result = func(**kwargs)
         except ModuleNotFoundError as exc:
             resolved_ns, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
                 meta["library_id"]

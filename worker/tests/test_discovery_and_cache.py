@@ -1695,3 +1695,48 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
         for mod_name in list(sys.modules.keys()):
             if mod_name.startswith(("sibalias", "plain_notes", "shared_lib")):
                 sys.modules.pop(mod_name, None)
+
+
+def test_worker_suppresses_top_level_register_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Calling register_libraries(__file__) in a model is a no-op inside WorkerState."""
+    unregistered = tmp_path / "unregistered_sib"
+    user_dir = tmp_path / "user"
+
+    _write(unregistered / "library.json", json.dumps({"id": "unregistered_sib"}))
+    _write(unregistered / "part.py", "VAL = 1\n")
+    _write(user_dir / "components" / "clip.py", "CLIP = 99\n")
+    _write(
+        user_dir / "box" / "box.py",
+        "from dataclasses import dataclass\n"
+        "from slidercad import param, register_libraries\n"
+        "RESOLVED = register_libraries(__file__)\n"
+        "from components.clip import CLIP\n"
+        "@dataclass\n"
+        "class BoxParams:\n"
+        "    w: float = param(10.0, unit='mm')\n"
+        "def create_box(params: BoxParams):\n"
+        "    return CLIP\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
+    try:
+        state.discover_models()
+        _meta, mod = state._load_model_module("user/box")
+        assert mod.RESOLVED == {}
+        assert mod.create_box(mod.BoxParams()) == 99
+        assert "unregistered_sib" not in sys.modules
+        assert getattr(sys, "_slidercad_worker", False) is False
+    finally:
+        state._evict_project_modules()
+        sys.modules.pop("components", None)
+        sys.modules.pop("components.clip", None)
+        sys.modules.pop("unregistered_sib", None)
+        sys.path[:] = orig_sys_path

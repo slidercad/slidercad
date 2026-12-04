@@ -178,6 +178,27 @@ def test_register_libraries_never_shadows_slidercad_or_local_modules(
         sys.path[:] = orig_path
 
 
+def test_register_libraries_is_noop_inside_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lib = tmp_path / "my-lib"
+    sib = tmp_path / "other-lib"
+    lib.mkdir(parents=True)
+    sib.mkdir(parents=True)
+    (lib / "library.json").write_text(json.dumps({"id": "my_lib"}), encoding="utf-8")
+    (sib / "library.json").write_text(json.dumps({"id": "other_lib"}), encoding="utf-8")
+    model = lib / "box" / "box.py"
+    model.parent.mkdir(parents=True)
+    model.write_text("# box\n", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "_slidercad_worker", True, raising=False)
+    orig_path = list(sys.path)
+    try:
+        assert register_libraries(model) == {}
+        assert str(lib.resolve()) not in sys.path
+        assert "other_lib" not in sys.modules
+    finally:
+        sys.path[:] = orig_path
+
+
 def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     lib_root = tmp_path / "my-lib"
     lib_root.mkdir(parents=True)
