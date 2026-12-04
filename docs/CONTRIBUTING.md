@@ -148,16 +148,16 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 SliderCAD adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
 
-- **`0.y.z` (Pre-Release)**: Minor bumps (`0.2.0`) may include breaking changes. Pre-releases use `-alpha[.N]`, `-beta[.N]`, or `-rc[.N]` tags (e.g., `v0.1.0-alpha`).
+- **`0.y.z` (Pre-Release)**: Minor bumps (`0.2.0`) may include breaking changes. Use plain `v0.Y.Z` tags so GitHub's `/releases/latest` works (note `(Alpha)` / `(Beta)` in the release title; reserve `-rc.N` / `-beta.N` for opt-in test builds). The `python/` PyPI package versions independently via `py-vX.Y.Z` tags.
 - **`1.0.0+`**: `MAJOR` for breaking API/contract changes, `MINOR` for backward-compatible features, `PATCH` for fixes.
 - **On-disk schemas** (`config.json`, `presets.json`) carry no version envelope. Readers take the keys they know and ignore the rest; incompatible changes are allowed to break during the `0.y.z` alpha rather than being negotiated through a version number.
 
 When cutting a release, keep versions synchronized across:
 1. `build/config.yml` (`info.version`) and platform packaging manifests (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
 2. `frontend/package.json` (`version`)
-3. `CHANGELOG.md` (using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), starting with the initial `v0.1.0-alpha` release)
+3. `CHANGELOG.md` (using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), starting with the initial `v0.1.0` release)
 4. `docs/SECURITY.md` (update Supported Versions if a minor/major line changes)
-5. Annotated git tag `vX.Y.Z[-prerelease]`
+5. Annotated git tag `vX.Y.Z`
 
 ---
 
