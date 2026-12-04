@@ -1,18 +1,14 @@
 //go:build !server
 
-package main
+package desktop
 
 import (
-	_ "embed"
 	"runtime"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/server"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
-
-//go:embed build/appicon.png
-var appIcon []byte
 
 func isDialogCancelled(err error) bool {
 	if err == nil {
@@ -115,19 +111,21 @@ func (w *wailsWindow) Close() {
 	}
 }
 
-func newDesktopDialogs() server.DesktopDialogs {
+// NewDialogs returns the native OS dialog bridge for desktop builds.
+func NewDialogs() server.DesktopDialogs {
 	return &wailsDialogs{}
 }
 
-func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *application.App {
-	ensureDesktopIcon(appIcon)
-	opts := application.Options{
+// New builds the Wails desktop application hosting the server core.
+func New(opts Options) *application.App {
+	ensureDesktopIcon(opts.Icon)
+	appOpts := application.Options{
 		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
-		Icon:        appIcon,
+		Icon:        opts.Icon,
 		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(assets),
-			Middleware: srv.DesktopMiddleware,
+			Handler:    application.AssetFileServerFS(opts.Assets),
+			Middleware: opts.Server.DesktopMiddleware,
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -136,15 +134,17 @@ func newApplication(srv *server.Server, dialogs server.DesktopDialogs) *applicat
 			ProgramName: "slidercad",
 		},
 	}
-	configureWindowsOptions(&opts)
-	app := application.New(opts)
-	if wd, ok := dialogs.(*wailsDialogs); ok {
+	configureWindowsOptions(&appOpts)
+	app := application.New(appOpts)
+	if wd, ok := opts.Dialogs.(*wailsDialogs); ok {
 		wd.app = app
 	}
 	return app
 }
 
-func attachDesktopWindow(app *application.App, srv *server.Server) {
+// AttachWindow creates the main frameless window and registers its controls
+// with the server so the custom titlebar can drive them.
+func AttachWindow(app *application.App, srv *server.Server) {
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "SliderCAD",
 		Width:            1400,

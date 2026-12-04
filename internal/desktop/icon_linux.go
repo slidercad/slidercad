@@ -1,6 +1,6 @@
 //go:build linux && !server
 
-package main
+package desktop
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
@@ -62,7 +64,7 @@ func ensureDesktopIconIn(iconPNG []byte, exePath, dataHome, dataDirs string) err
 	}
 
 	iconPath := filepath.Join(cleanDataHome, "icons", "hicolor", "512x512", "apps", desktopAppName+".png")
-	if err := atomicWriteFileIfChanged(iconPath, iconPNG, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicIfChanged(iconPath, iconPNG, 0o644); err != nil {
 		return fmt.Errorf("write desktop icon: %w", err)
 	}
 
@@ -80,7 +82,7 @@ func ensureDesktopIconIn(iconPNG []byte, exePath, dataHome, dataDirs string) err
 		desktopAppName,
 	)
 
-	if err := atomicWriteFileIfChanged(userDesktopPath, []byte(desktopContent), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomicIfChanged(userDesktopPath, []byte(desktopContent), 0o644); err != nil {
 		return fmt.Errorf("write desktop file: %w", err)
 	}
 	return nil
@@ -121,43 +123,4 @@ func formatDesktopExec(exe string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
-}
-
-func atomicWriteFileIfChanged(path string, data []byte, perm os.FileMode) error {
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
-		return nil
-	}
-
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create directory %s: %w", dir, err)
-	}
-
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}
-
-	if _, err := tmp.Write(data); err != nil {
-		cleanup()
-		return fmt.Errorf("write temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("close temp file: %w", err)
-	}
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("chmod temp file: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("rename temp file: %w", err)
-	}
-	return nil
 }

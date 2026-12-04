@@ -14,7 +14,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -507,7 +506,7 @@ func backUp(destDir, backupDir, label string, now time.Time) (string, error) {
 // restored if the swap fails, and deleted once it succeeds.
 func swapInto(staged, destDir string, exists bool) error {
 	if !exists {
-		if err := renameWithRetry(staged, destDir); err != nil {
+		if err := fsutil.RenameWithRetry(staged, destDir); err != nil {
 			return fmt.Errorf("install skill: %w", err)
 		}
 		return nil
@@ -518,12 +517,12 @@ func swapInto(staged, destDir string, exists bool) error {
 		return fmt.Errorf("create folder for the previous copy: %w", err)
 	}
 	aside := filepath.Join(discard, SkillName)
-	if err := renameWithRetry(destDir, aside); err != nil {
+	if err := fsutil.RenameWithRetry(destDir, aside); err != nil {
 		_ = os.Remove(discard)
 		return fmt.Errorf("move existing skill aside: %w", err)
 	}
-	if err := renameWithRetry(staged, destDir); err != nil {
-		if restoreErr := renameWithRetry(aside, destDir); restoreErr != nil {
+	if err := fsutil.RenameWithRetry(staged, destDir); err != nil {
+		if restoreErr := fsutil.RenameWithRetry(aside, destDir); restoreErr != nil {
 			return fmt.Errorf("install skill (previous copy left at %s): %w", aside, errors.Join(err, restoreErr))
 		}
 		_ = os.Remove(discard)
@@ -532,22 +531,6 @@ func swapInto(staged, destDir string, exists bool) error {
 	// The new copy is in place; a leftover old copy is only clutter.
 	_ = os.RemoveAll(discard)
 	return nil
-}
-
-// renameWithRetry rides out transient locks held by scanners and indexers.
-func renameWithRetry(src, dst string) error {
-	var err error
-	for attempt := 0; attempt < 5; attempt++ {
-		err = os.Rename(src, dst)
-		if err == nil {
-			return nil
-		}
-		if runtime.GOOS != "windows" && !os.IsPermission(err) {
-			return err
-		}
-		time.Sleep(time.Duration(attempt+1) * 15 * time.Millisecond)
-	}
-	return err
 }
 
 // BuildZip packages the skill as a zip archive holding a single SkillName folder.

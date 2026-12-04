@@ -1,5 +1,5 @@
 //go:build !linux && !server
 
-package main
+package desktop
 
 func ensureDesktopIcon(_ []byte) {}

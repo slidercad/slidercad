@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
@@ -402,65 +404,10 @@ func backupCorruptConfig(origPath string, data []byte) string {
 		}
 		candidate = fmt.Sprintf("%s.%d", base, i)
 	}
-	if err := WriteFileAtomic(candidate, data, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(candidate, data, 0o600); err != nil {
 		return ""
 	}
 	return candidate
-}
-
-// WriteFileAtomic writes data to path through a temporary file and a rename,
-// creating parent directories as needed.
-func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		return err
-	}
-	if err := renameWithRetry(tmpName, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
-}
-
-func renameWithRetry(src, dst string) error {
-	var err error
-	for attempt := 0; attempt < 5; attempt++ {
-		err = os.Rename(src, dst)
-		if err == nil {
-			return nil
-		}
-		if runtime.GOOS != "windows" && !os.IsPermission(err) {
-			return err
-		}
-		time.Sleep(time.Duration(attempt+1) * 15 * time.Millisecond)
-	}
-	return err
 }
 
 // NewStore loads existing config from disk or initializes defaults.
@@ -529,7 +476,7 @@ func (s *Store) Update(fn func(*Config)) (Config, error) {
 	if err != nil {
 		return cloneConfig(s.cfg), err
 	}
-	if err := WriteFileAtomic(s.path, append(data, '\n'), 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(s.path, append(data, '\n'), 0o644); err != nil {
 		return cloneConfig(s.cfg), err
 	}
 	s.cfg = next

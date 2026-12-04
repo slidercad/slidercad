@@ -1,6 +1,6 @@
 //go:build server
 
-package main
+package desktop
 
 import (
 	"log"
@@ -13,7 +13,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func newDesktopDialogs() server.DesktopDialogs {
+// NewDialogs reports that no native dialogs exist in headless server builds.
+func NewDialogs() server.DesktopDialogs {
 	return nil
 }
 
@@ -28,7 +29,8 @@ func resolveServerPort() int {
 	return 8080
 }
 
-func newApplication(srv *server.Server, _ server.DesktopDialogs) *application.App {
+// New builds the headless HTTP/SSE application hosting the server core.
+func New(opts Options) *application.App {
 	host := strings.TrimSpace(os.Getenv("WAILS_SERVER_HOST"))
 	if host == "" {
 		host = "localhost"
@@ -41,8 +43,8 @@ func newApplication(srv *server.Server, _ server.DesktopDialogs) *application.Ap
 		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
 		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(assets),
-			Middleware: srv.ServerMiddleware,
+			Handler:    application.AssetFileServerFS(opts.Assets),
+			Middleware: opts.Server.ServerMiddleware,
 		},
 		Server: application.ServerOptions{
 			Host:         host,
@@ -52,4 +54,5 @@ func newApplication(srv *server.Server, _ server.DesktopDialogs) *application.Ap
 	})
 }
 
-func attachDesktopWindow(_ *application.App, _ *server.Server) {}
+// AttachWindow is a no-op in headless server builds.
+func AttachWindow(_ *application.App, _ *server.Server) {}

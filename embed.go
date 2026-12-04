@@ -5,6 +5,13 @@ import "embed"
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// The app icon is also the source for the generated platform icons in build/,
+// so it stays there; `//go:embed` cannot reach a parent directory, which is why
+// internal/desktop receives these bytes instead of embedding them itself.
+//
+//go:embed build/appicon.png
+var appIcon []byte
+
 //go:embed worker/worker.py
 var workerScript []byte
 
