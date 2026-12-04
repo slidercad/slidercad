@@ -35,14 +35,19 @@ go run -tags server .
 ```text
 slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
-├── desktop_wails.go         # Wails v3 desktop bindings (//go:build !server)
-├── desktop_server.go        # Headless HTTP/SSE server mode (//go:build server)
-├── embed.go                 # Embedded frontend/dist, worker.py, python/ slidercad SDK, demo project
+├── embed.go                 # Embedded frontend/dist, app icon, worker.py, python/ slidercad SDK, demo project
 ├── internal/
 │   ├── config/              # Atomic config.json persistence
+│   ├── desktop/             # Platform shells; the only package importing Wails
+│   │   ├── app_wails.go     #   Wails v3 desktop bindings (//go:build !server)
+│   │   ├── app_server.go    #   Headless HTTP/SSE server mode (//go:build server)
+│   │   ├── window_*.go      #   Frameless window chrome & Windows WndProc guard
+│   │   └── icon_*.go        #   Linux .desktop entry & icon provisioning
+│   ├── fsutil/              # Shared filesystem helpers (atomic writes, link detection)
 │   ├── presets/             # presets.json storage & sparse diffs
 │   ├── server/              # Web-portable Go net/http REST API + SSE (zero Wails imports)
 │   ├── setup/               # Python/uv detection, provisioning, starter downloads
+│   ├── skills/              # Bundled modeling-skill install & packaging
 │   ├── watcher/             # Recursive fsnotify hot-reload watcher
 │   └── worker/              # Persistent Python worker supervisor & bearer-token IPC
 ├── python/
@@ -58,7 +63,7 @@ slidercad/
 ```
 
 **Key architectural rules:**
-- Keep `internal/server` free of Wails imports. Both default desktop and `-tags server` builds must compile and pass `go vet`.
+- Keep `internal/server` free of Wails imports; `internal/desktop` is the only package that may import Wails. Both default desktop and `-tags server` builds must compile and pass `go vet`.
 - Keep `python/slidercad/` zero-dependency, stdlib-only, and Apache-2.0 licensed.
 - Preserve all security invariants documented in [`docs/SECURITY.md`](SECURITY.md) (loopback/Origin/CSP middleware, bearer-token worker IPC, shell-free desktop actions with symlink-resolved path checks, atomic file writes).
 

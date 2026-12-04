@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/skills"
 )
 
@@ -293,7 +294,7 @@ func (s *Server) handleSkillsSaveZip(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
 		return
 	}
-	if err := config.WriteFileAtomic(absPath, data, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(absPath, data, 0o644); err != nil {
 		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
 		return
 	}

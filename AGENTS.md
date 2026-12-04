@@ -12,11 +12,11 @@
 ## Architecture & Invariants
 
 - **Web-Portable Core & Build Tags**:
-  - Keep `internal/server` completely free of Wails imports (standard Go `net/http` JSON REST API + SSE).
-  - Desktop-only Wails v3 bindings (`wailsDialogs`, `wailsWindow`, window chrome) live in `desktop_wails.go` (`//go:build !server`), with Windows-specific hooks in `desktop_windows.go` (`//go:build windows && !server`) and a stub in `desktop_windows_other.go`.
-  - Windows frameless titlebar dragging uses WebView2 native `NonClientRegionSupport` (`app-region: drag`) exclusively—keep Wails' JS `--wails-draggable: drag` scoped to non-Windows (`.titlebar-wails-drag`) and preserve the `desktop_windows.go` `WndProcInterceptor` guard dropping synthetic `WM_NCLBUTTONDOWN` (`lParam == 0`) on non-foreground windows so inactive hover never triggers Windows taskbar flashes.
-  - Headless HTTP/SSE server wiring lives in `desktop_server.go` (`//go:build server`).
-  - `main.go` and `embed.go` remain build-tag agnostic. Both default desktop and `-tags server` builds must always compile and pass `go vet`.
+  - Keep `internal/server` completely free of Wails imports (standard Go `net/http` JSON REST API + SSE). `internal/desktop` is the only package permitted to import Wails.
+  - Desktop-only Wails v3 bindings (`wailsDialogs`, `wailsWindow`, window chrome) live in `internal/desktop/app_wails.go` (`//go:build !server`), with Windows-specific hooks in `internal/desktop/window_windows.go` (`//go:build windows && !server`) and a stub in `internal/desktop/window_other.go`.
+  - Windows frameless titlebar dragging uses WebView2 native `NonClientRegionSupport` (`app-region: drag`) exclusively—keep Wails' JS `--wails-draggable: drag` scoped to non-Windows (`.titlebar-wails-drag`) and preserve the `internal/desktop/window_windows.go` `WndProcInterceptor` guard dropping synthetic `WM_NCLBUTTONDOWN` (`lParam == 0`) on non-foreground windows so inactive hover never triggers Windows taskbar flashes.
+  - Headless HTTP/SSE server wiring lives in `internal/desktop/app_server.go` (`//go:build server`).
+  - The repository root holds exactly two Go files, `main.go` and `embed.go`, and both remain build-tag agnostic. `internal/desktop` exposes `NewDialogs`, `New(Options)` and `AttachWindow` identically under both tags, so `main.go` never names a Wails type. `//go:embed` cannot reach a parent directory, so `frontend/dist` and `build/appicon.png` are embedded at the root and handed to `internal/desktop` through `Options`; the icon stays in `build/` because the packaging tasks generate the platform icons from it. Both default desktop and `-tags server` builds must always compile and pass `go vet`.
 - **Agent Skills** (`.agents/skills/`): `slidercad-modeling` is shipped to end users and is the only copy of the model-authoring guidance. Keep it self-contained (no paths outside its folder, no assumed library layout) and in step with `docs/MODEL_CONTRACT.md`. Any skill for developing SliderCAD itself is not shipped.
 - **Model & Library Contract**:
   - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), the `presets.json` shape, safe AST `update-defaults`, and export quality presets.
@@ -27,7 +27,7 @@
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
   - Preserve per-launch 256-bit `SLIDERCAD_WORKER_TOKEN` bearer auth on worker IPC and process-group / Job Object teardown.
   - Desktop helper actions (`open-editor`, `reveal-file`, `open-slicer`) must execute directly without a shell and validate symlink-resolved paths against configured library/export roots.
-  - Use atomic file writes (`tmp` + `rename`) and preserve corrupt-file backups rather than silently overwriting user configs or presets.
+  - Use atomic file writes (`tmp` + `rename`) and preserve corrupt-file backups rather than silently overwriting user configs or presets. `internal/fsutil` is the single implementation (`WriteFileAtomic`, `WriteFileAtomicIfChanged`, `RenameWithRetry`); call it rather than adding another copy.
 
 ---
 
@@ -98,7 +98,7 @@ python tools/sync_demo_library.py --check
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 ```
 
-- When modifying `main.go`, `desktop_*.go`, `embed.go`, or packaging: verify both binaries build (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
+- When modifying `main.go`, `embed.go`, `internal/desktop/`, or packaging: verify both binaries build (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
 - **The opaque-box E2E suite is a release gate, not a per-change gate.** Run it **before pushing a release** (`go test -tags e2e -v -count=1 ./tests/e2e/...`; set `E2E_REQUIRE_CAD=1` for strict release gating—see `docs/TEST_INFRA.md`). Routine changes to worker IPC, the HTTP/SSE server, storage schemas, the watcher or security middleware do **not** have to run it, but they must still **keep it up to date**: when a change alters behaviour the suite asserts, update the affected tests in the same commit rather than leaving them to fail at release time. It compiles and runs on Windows, Linux and macOS; the few assertions that walk the process table skip on Windows. Keep it free of checks that only restate what a file says, and free of re-runs of `npm run check`, `npm test` or `pytest`, which are CI's jobs.
 
 ---

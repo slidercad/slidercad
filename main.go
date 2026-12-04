@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/desktop"
 	"github.com/slidercad/slidercad/internal/server"
 	"github.com/slidercad/slidercad/internal/worker"
 )
@@ -24,7 +25,7 @@ func main() {
 
 	workerMgr := worker.NewManager(workerScript)
 	workerMgr.SetSDKAssets(subSDK)
-	dialogs := newDesktopDialogs()
+	dialogs := desktop.NewDialogs()
 
 	srv := server.New(cfgStore, workerMgr, dialogs)
 	srv.SetVersion(appVersion)
@@ -40,13 +41,18 @@ func main() {
 	}
 	srv.SetSkillAssets(subSkill)
 
-	app := newApplication(srv, dialogs)
+	app := desktop.New(desktop.Options{
+		Server:  srv,
+		Dialogs: dialogs,
+		Assets:  assets,
+		Icon:    appIcon,
+	})
 
 	// Start persistent Python worker & fsnotify watcher in background
 	go srv.StartServices()
 	defer srv.Shutdown()
 
-	attachDesktopWindow(app, srv)
+	desktop.AttachWindow(app, srv)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

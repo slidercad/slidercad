@@ -1,6 +1,6 @@
 //go:build linux && !server
 
-package main
+package desktop
 
 import (
 	"os"

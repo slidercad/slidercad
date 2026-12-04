@@ -12,13 +12,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 var storeMu sync.Mutex
@@ -346,59 +345,6 @@ func readPresetFile(path string) (PresetFile, error) {
 	return file, nil
 }
 
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		return err
-	}
-	if err := renameWithRetry(tmpName, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
-}
-
-func renameWithRetry(src, dst string) error {
-	var err error
-	for attempt := 0; attempt < 5; attempt++ {
-		err = os.Rename(src, dst)
-		if err == nil {
-			return nil
-		}
-		if runtime.GOOS != "windows" && !os.IsPermission(err) {
-			return err
-		}
-		time.Sleep(time.Duration(attempt+1) * 15 * time.Millisecond)
-	}
-	return err
-}
-
 func writePresetFile(path string, file PresetFile) error {
 	if file.Default != nil {
 		file.Default.Verification = NormalizeVerification(file.Default.Verification)
@@ -427,7 +373,7 @@ func writePresetFile(path string, file PresetFile) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, append(data, '\n'), 0o644)
+	return fsutil.WriteFileAtomic(path, append(data, '\n'), 0o644)
 }
 
 // FilterParams removes keys not present in canonical defaults/shape (recursively for nested maps).
