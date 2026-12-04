@@ -43,7 +43,7 @@
         -->
         <button
           type="button"
-          class="nav-tree__row w-full flex items-center text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
+          class="nav-tree__row flex items-center text-left transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
             ? 'nav-tree__row--library sticky top-0 z-10 border-b border-base-300 focus-visible:-outline-offset-2'
             : 'rounded-field'}"
           aria-expanded={!collapsed}
@@ -156,7 +156,7 @@
       <button
         type="button"
         data-model-id={node.model.id}
-        class="nav-tree__row w-full flex items-start rounded-field text-left text-base-content transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
+        class="nav-tree__row flex items-start rounded-field text-left text-base-content transition-colors cursor-pointer select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
           ? 'nav-tree__row--active font-semibold'
           : 'font-normal'}"
         aria-current={isActive ? 'true' : undefined}

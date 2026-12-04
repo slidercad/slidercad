@@ -159,9 +159,9 @@
         <li>
           <button
             type="button"
-            class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs transition-colors cursor-pointer text-left {layoutMode === 'stacked'
-              ? 'bg-base-content/10 text-base-content font-semibold'
-              : 'text-base-content hover:bg-base-content/10 font-normal'}"
+            class="menu-list__item w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs text-base-content transition-colors cursor-pointer text-left focus:outline-none {layoutMode === 'stacked'
+              ? 'menu-list__item--active font-semibold'
+              : 'font-normal'}"
             aria-current={layoutMode === 'stacked' ? 'true' : undefined}
             onclick={() => selectLayout('stacked')}
           >
@@ -203,9 +203,9 @@
         <li>
           <button
             type="button"
-            class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs transition-colors cursor-pointer text-left {layoutMode === 'side-by-side'
-              ? 'bg-base-content/10 text-base-content font-semibold'
-              : 'text-base-content hover:bg-base-content/10 font-normal'}"
+            class="menu-list__item w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs text-base-content transition-colors cursor-pointer text-left focus:outline-none {layoutMode === 'side-by-side'
+              ? 'menu-list__item--active font-semibold'
+              : 'font-normal'}"
             aria-current={layoutMode === 'side-by-side' ? 'true' : undefined}
             onclick={() => selectLayout('side-by-side')}
           >
@@ -247,9 +247,9 @@
         <li>
           <button
             type="button"
-            class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs transition-colors cursor-pointer text-left {layoutMode === 'right'
-              ? 'bg-base-content/10 text-base-content font-semibold'
-              : 'text-base-content hover:bg-base-content/10 font-normal'}"
+            class="menu-list__item w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs text-base-content transition-colors cursor-pointer text-left focus:outline-none {layoutMode === 'right'
+              ? 'menu-list__item--active font-semibold'
+              : 'font-normal'}"
             aria-current={layoutMode === 'right' ? 'true' : undefined}
             onclick={() => selectLayout('right')}
           >
@@ -328,9 +328,9 @@
           <li>
             <button
               type="button"
-              class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs transition-colors cursor-pointer text-left {isSelected
-                ? 'bg-base-content/10 text-base-content font-semibold'
-                : 'text-base-content hover:bg-base-content/10 font-normal'}"
+              class="menu-list__item w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-field text-xs text-base-content transition-colors cursor-pointer text-left focus:outline-none {isSelected
+                ? 'menu-list__item--active font-semibold'
+                : 'font-normal'}"
               aria-current={isSelected ? 'true' : undefined}
               onclick={() => selectTheme(themeOption.id)}
             >

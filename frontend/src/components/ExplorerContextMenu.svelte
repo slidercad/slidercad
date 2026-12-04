@@ -215,7 +215,7 @@
         <button
           type="button"
           role="menuitem"
-          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+          class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
           onclick={() => handleOpenInEditor(filePath)}
         >
           <svg
@@ -238,7 +238,7 @@
         <button
           type="button"
           role="menuitem"
-          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+          class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
           onclick={() => handleRevealPath(filePath)}
         >
           <svg
@@ -261,7 +261,7 @@
       <button
         type="button"
         role="menuitem"
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
         onclick={() => handleCopyRelativePath(model.rel_path)}
       >
         <svg
@@ -284,7 +284,7 @@
       <button
         type="button"
         role="menuitem"
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
         onclick={() => handleRenameModel(model)}
       >
         <svg
@@ -310,7 +310,7 @@
         type="button"
         role="menuitem"
         disabled={isError}
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
         onclick={() => void handleExportModel(model)}
       >
         <svg
@@ -335,7 +335,7 @@
         <button
           type="button"
           role="menuitem"
-          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+          class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
           onclick={handleRebuild}
         >
           <svg
@@ -361,7 +361,7 @@
       <button
         type="button"
         role="menuitem"
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
         onclick={() => handleNewModel(node.libraryId)}
       >
         <svg
@@ -387,7 +387,7 @@
         <button
           type="button"
           role="menuitem"
-          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+          class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
           onclick={() => handleRevealPath(node.path ?? '')}
         >
           <svg
@@ -410,7 +410,7 @@
       <button
         type="button"
         role="menuitem"
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content hover:bg-base-content/10 transition-colors cursor-pointer"
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
         onclick={handleRefreshLibraries}
       >
         <svg
