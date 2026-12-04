@@ -1456,3 +1456,254 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
         for mod_name in list(sys.modules.keys()):
             if mod_name.startswith(("sib_alias", "env_lib", "cfg_lib", "sib_models")):
                 sys.modules.pop(mod_name, None)
+
+
+def test_library_namespace_never_shadows_active_library_local_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A registered library named `utils` or `components` must not shadow another library's own."""
+    utils_lib = tmp_path / "utils-lib"
+    comp_lib = tmp_path / "components-lib"
+    user_lib = tmp_path / "user"
+
+    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
+    _write(utils_lib / "library.json", json.dumps({"id": "utils"}))
+    _write(utils_lib / "thing.py", "X = 1\n")
+    _write(comp_lib / "library.json", json.dumps({"id": "components"}))
+    _write(comp_lib / "other.py", "Y = 2\n")
+
+    (user_lib / "utils").mkdir(parents=True)
+    (user_lib / "utils" / "params.py").write_text(params_src, encoding="utf-8")
+    _write(user_lib / "components" / "clip.py", "CLIP_OK = 42\n")
+    _write(
+        user_lib / "box.py",
+        "from dataclasses import dataclass\n"
+        "from utils.params import param\n"
+        "from components.clip import CLIP_OK\n"
+        "@dataclass\n"
+        "class BoxParams:\n"
+        "    width: float = param(10.0, unit='mm')\n"
+        "def create_box(params: BoxParams):\n"
+        "    return CLIP_OK\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "utils", "name": "Utils Repo", "path": str(utils_lib)},
+            {"id": "components", "name": "Components Repo", "path": str(comp_lib)},
+            {"id": "user", "name": "User", "path": str(user_lib)},
+        ]
+    )
+    try:
+        state.discover_models()
+        # First load: user's utils/ and components/ must win over the registered libraries.
+        _meta, mod = state._load_model_module("user/box")
+        assert mod.create_box(mod.BoxParams()) == 42
+
+        # Re-activating the same library must not pop user's already-loaded utils/components.
+        state._activate_library("user")
+        assert not getattr(sys.modules["utils"], "__slidercad_library_namespace__", False)
+        assert not getattr(sys.modules["components"], "__slidercad_library_namespace__", False)
+    finally:
+        state._evict_project_modules()
+        sys.modules.pop("utils", None)
+        sys.modules.pop("utils.params", None)
+        sys.modules.pop("components", None)
+        sys.modules.pop("components.clip", None)
+        sys.path[:] = orig_sys_path
+
+
+def test_requires_source_takes_precedence_over_sourceless_id_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `requires` entry with both `id` and `source` resolves to the exact source match."""
+    official_dir = tmp_path / "official"
+    fork_dir = tmp_path / "fork"
+    consumer_dir = tmp_path / "consumer"
+
+    _write(
+        official_dir / "library.json",
+        json.dumps({"id": "slidercad_models", "source": "github.com/slidercad/models"}),
+    )
+    _write(official_dir / "part.py", "ORIGIN = 'official'\n")
+
+    # Fork shares the same id/slug but omits `source`
+    _write(fork_dir / "library.json", json.dumps({"id": "slidercad_models"}))
+    _write(fork_dir / "part.py", "ORIGIN = 'fork'\n")
+
+    _write(
+        consumer_dir / "library.json",
+        json.dumps(
+            {
+                "requires": [
+                    {
+                        "id": "slidercad_models",
+                        "source": "github.com/slidercad/models",
+                        "as": "off",
+                    }
+                ]
+            }
+        ),
+    )
+    _write(
+        consumer_dir / "model.py",
+        "from dataclasses import dataclass\n"
+        "from off.part import ORIGIN\n"
+        "@dataclass\n"
+        "class ModelParams:\n"
+        "    x: float = 1.0\n"
+        "def create_model(params: ModelParams):\n"
+        "    return ORIGIN\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "prov", "name": "Provider", "path": str(official_dir)},
+            {"id": "fork", "name": "Fork", "path": str(fork_dir)},
+            {"id": "consumer", "name": "Consumer", "path": str(consumer_dir)},
+        ]
+    )
+    try:
+        state.discover_models()
+        resolved, missing, ambiguous = state._resolve_library_namespaces("consumer")
+        assert "off" in resolved
+        assert resolved["off"]["name"] == "Provider"
+        assert "off" not in missing
+        assert "off" not in ambiguous
+
+        _meta, mod = state._load_model_module("consumer/model")
+        assert mod.ORIGIN == "official"
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
+def test_build_shape_enriches_lazy_cross_library_import_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lazy bare import inside create_*() fails cleanly with a namespaced import hint."""
+    shared_dir = tmp_path / "shared"
+    user_dir = tmp_path / "user"
+
+    _write(shared_dir / "components" / "__init__.py", "")
+    _write(shared_dir / "components" / "clip.py", "VAL = 99\n")
+    _write(
+        user_dir / "lazy_box.py",
+        "from dataclasses import dataclass\n"
+        "from pathlib import Path\n"
+        "import sys\n"
+        "_shared = Path(__file__).resolve().parents[1] / 'shared'\n"
+        "if str(_shared) not in sys.path:\n"
+        "    sys.path.append(str(_shared))\n"
+        "@dataclass\n"
+        "class LazyBoxParams:\n"
+        "    width: float = 10.0\n"
+        "def create_lazy_box(params: LazyBoxParams):\n"
+        "    from components.clip import VAL\n"
+        "    return VAL\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "shared", "name": "Shared", "path": str(shared_dir)},
+            {"id": "user", "name": "User", "path": str(user_dir)},
+        ]
+    )
+    try:
+        state.discover_models()
+        with pytest.raises(ModuleNotFoundError) as excinfo:
+            state._build_shape("user/lazy_box", {})
+        msg = str(excinfo.value)
+        assert "shared.components" in msg, msg
+        assert str(shared_dir.resolve()) not in sys.path
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
+def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No-arg register_libraries() uses caller's library.json, skips non-libraries, and prefers source."""
+    import importlib.util
+    import params as params_mod
+
+    workspace = tmp_path / "workspace"
+    provider_dir = workspace / "official"
+    fork_dir = workspace / "fork"
+    plain_dir = workspace / "plain_notes"
+    utils_sib = workspace / "utils"
+    consumer_dir = workspace / "consumer"
+
+    _write(
+        provider_dir / "library.json",
+        json.dumps({"id": "shared_lib", "source": "github.com/acme/shared"}),
+    )
+    _write(provider_dir / "part.py", "WHO = 'official'\n")
+    _write(fork_dir / "library.json", json.dumps({"id": "shared_lib"}))
+    _write(fork_dir / "part.py", "WHO = 'fork'\n")
+
+    # Plain sibling directory without any library markers should not be auto-registered
+    (plain_dir / "docs").mkdir(parents=True)
+    (plain_dir / "docs" / "readme.txt").write_text("not a library\n", encoding="utf-8")
+
+    # Sibling library named `utils` must not shadow consumer's own `utils/`
+    _write(utils_sib / "library.json", json.dumps({"id": "utils"}))
+    _write(utils_sib / "mod.py", "X = 1\n")
+
+    _write(
+        consumer_dir / "library.json",
+        json.dumps(
+            {
+                "requires": [
+                    {
+                        "id": "shared_lib",
+                        "source": "github.com/acme/shared",
+                        "as": "sibalias",
+                    }
+                ]
+            }
+        ),
+    )
+    _write(consumer_dir / "utils" / "helper.py", "LOCAL = True\n")
+    caller_script = consumer_dir / "models" / "caller.py"
+    _write(
+        caller_script,
+        "import params as _p\n"
+        "RESOLVED = _p.register_libraries()\n",
+    )
+
+    monkeypatch.setattr(params_mod, "_slidercad_config_path", lambda: tmp_path / "missing_config.json")
+
+    spec = importlib.util.spec_from_file_location("test_noarg_caller", str(caller_script))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+        resolved = mod.RESOLVED
+        assert resolved.get("sibalias") == provider_dir.resolve()
+        assert "plain_notes" not in resolved
+        assert "utils" not in resolved
+    finally:
+        for mod_name in list(sys.modules.keys()):
+            if mod_name.startswith(("sibalias", "plain_notes", "shared_lib")):
+                sys.modules.pop(mod_name, None)

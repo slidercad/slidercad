@@ -330,11 +330,47 @@ def _read_lib_manifest(root: Path) -> dict[str, Any]:
     return {"id": manifest_id, "source": source, "requires": requires}
 
 
+def _dir_has_py(directory: Path) -> bool:
+    if not directory.is_dir():
+        return False
+    for _dirpath, dirnames, filenames in os.walk(directory):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != "__pycache__"]
+        if any(f.lower().endswith((".py", ".pyi", ".so", ".pyd")) for f in filenames):
+            return True
+    return False
+
+
+def _has_local_module(root: Path | None, alias: str) -> bool:
+    if root is None or not alias:
+        return False
+    base = root / alias
+    return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file() or _dir_has_py(base)
+
+
+def _looks_like_library(directory: Path) -> bool:
+    if (directory / "library.json").is_file():
+        return True
+    if (directory / "utils" / "params.py").is_file():
+        return True
+    if (directory / "components").is_dir() or (directory / "models").is_dir():
+        return True
+    try:
+        return any(
+            child.is_file() and child.suffix == ".py" and not child.name.startswith("_")
+            for child in directory.iterdir()
+        )
+    except OSError:
+        return False
+
+
 def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
     if caller_file is None:
         frame = inspect.currentframe()
-        caller = frame.f_back if frame is not None else None
-        caller_file = caller.f_code.co_filename if caller is not None else ""
+        try:
+            caller = frame.f_back if frame is not None else None
+            caller_file = caller.f_code.co_filename if caller is not None else ""
+        finally:
+            del frame
     if not caller_file:
         return None
     start = Path(caller_file).expanduser().resolve()
@@ -346,9 +382,11 @@ def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
     return start
 
 
-def _install_namespace_pkg(alias: str, root: Path) -> bool:
+def _install_namespace_pkg(alias: str, root: Path, *, active_root: Path | None = None) -> bool:
     stdlib_names = getattr(sys, "stdlib_module_names", frozenset())
     if not alias or alias in stdlib_names:
+        return False
+    if _has_local_module(active_root, alias):
         return False
     existing = sys.modules.get(alias)
     if existing is not None:
@@ -377,11 +415,18 @@ def register_libraries(
     ``SLIDERCAD_LIB_<ALIAS>`` environment variables, SliderCAD's ``config.json``,
     and sibling folders, then binds each namespace in ``sys.modules``.
     """
+    if caller_file is None:
+        frame = inspect.currentframe()
+        try:
+            caller = frame.f_back if frame is not None else None
+            caller_file = caller.f_code.co_filename if caller is not None else ""
+        finally:
+            del frame
     current_root = _find_current_library_root(caller_file)
     candidates: list[dict[str, Any]] = []
     seen_roots: set[Path] = set()
 
-    def _add_candidate(path: Path, cfg_id: str = "") -> None:
+    def _add_candidate(path: Path, cfg_id: str = "", *, is_library: bool = True) -> None:
         try:
             resolved = path.expanduser().resolve()
         except OSError:
@@ -398,6 +443,7 @@ def register_libraries(
                 "manifest_id": manifest["id"],
                 "source": manifest["source"],
                 "default_ns": ns,
+                "is_library": is_library,
             }
         )
 
@@ -410,13 +456,13 @@ def register_libraries(
         if isinstance(cfg, dict):
             for entry in cfg.get("libraries") or []:
                 if isinstance(entry, dict) and entry.get("path"):
-                    _add_candidate(Path(str(entry["path"])), str(entry.get("id") or ""))
+                    _add_candidate(Path(str(entry["path"])), str(entry.get("id") or ""), is_library=True)
 
     if current_root is not None and current_root.parent.is_dir():
         try:
             for child in sorted(current_root.parent.iterdir()):
                 if child.is_dir() and not child.name.startswith("."):
-                    _add_candidate(child)
+                    _add_candidate(child, is_library=_looks_like_library(child))
         except OSError:
             pass
 
@@ -428,7 +474,7 @@ def register_libraries(
             if not alias:
                 continue
             target = Path(raw_path).expanduser().resolve()
-            if target.is_dir() and _install_namespace_pkg(alias, target):
+            if target.is_dir() and _install_namespace_pkg(alias, target, active_root=current_root):
                 resolved_aliases[alias] = target
 
     if current_root is not None:
@@ -442,33 +488,37 @@ def register_libraries(
             )
             if env_path:
                 target = Path(env_path).expanduser().resolve()
-                if target.is_dir() and _install_namespace_pkg(alias, target):
+                if target.is_dir() and _install_namespace_pkg(alias, target, active_root=current_root):
                     resolved_aliases[alias] = target
                     continue
             req_source = req["source"]
             req_id = req["id"]
-            matches = [
-                c
-                for c in candidates
-                if (req_source and c["source"] and req_source == c["source"])
-                or (
-                    not (req_source and c["source"])
-                    and req_id
-                    and req_id in {c["manifest_id"], c["default_ns"], c["cfg_id"]}
-                )
-            ]
-            if len(matches) == 1 and _install_namespace_pkg(alias, matches[0]["root"]):
+            source_matches: list[dict[str, Any]] = []
+            id_matches: list[dict[str, Any]] = []
+            for c in candidates:
+                if req_source and c["source"]:
+                    if req_source == c["source"]:
+                        source_matches.append(c)
+                    continue
+                if req_id and req_id in {c["manifest_id"], c["default_ns"], c["cfg_id"]}:
+                    id_matches.append(c)
+            matches = source_matches if source_matches else id_matches
+            if len(matches) == 1 and _install_namespace_pkg(
+                alias, matches[0]["root"], active_root=current_root
+            ):
                 resolved_aliases[alias] = matches[0]["root"]
 
     by_ns: dict[str, list[dict[str, Any]]] = {}
     for cand in candidates:
+        if not cand["is_library"]:
+            continue
         ns = cand["default_ns"]
         if ns:
             by_ns.setdefault(ns, []).append(cand)
     for ns, group in by_ns.items():
         if ns in resolved_aliases or len(group) != 1:
             continue
-        if _install_namespace_pkg(ns, group[0]["root"]):
+        if _install_namespace_pkg(ns, group[0]["root"], active_root=current_root):
             resolved_aliases[ns] = group[0]["root"]
 
     return resolved_aliases
