@@ -433,7 +433,7 @@
                 <span class="shrink-0 inline-flex items-center" onclick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer"
+                    class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer"
                     title={componentActionTitle}
                     aria-label={componentActionTitle}
                     onclick={() => onOpenComponent(componentId)}
@@ -454,23 +454,7 @@
                       <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
                       <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
                     </svg>
-                    <span>Component</span>
-                    {#if componentExternalLibrary}
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        class="h-2.5 w-2.5 shrink-0 opacity-80"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2.25"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 17 17 7" />
-                        <path d="M7 7h10v10" />
-                      </svg>
-                    {/if}
+                    <span class="truncate max-w-28">{componentExternalLibrary || 'Component'}</span>
                   </button>
                 </span>
               {/if}

@@ -324,9 +324,9 @@
         tabindex="-1"
         aria-selected={isSelected}
         title={preset.description || undefined}
-        class="flex items-start gap-2 rounded-field pl-2 pr-3 py-1.5 cursor-pointer select-none {isHighlighted
-          ? 'bg-base-200'
-          : ''}"
+        class="flex items-start gap-2 rounded-field pl-2 pr-3 py-1.5 cursor-pointer select-none transition-colors"
+        class:menu-list__option--active={isSelected}
+        class:menu-list__option--highlighted={isHighlighted}
         onpointermove={() => {
           if (highlightedIndex !== index) highlightedIndex = index;
         }}

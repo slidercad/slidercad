@@ -368,6 +368,10 @@ dialog.studio-dialog {
  * Every length here is a token so a future theme can swap the whole rhythm
  * without touching markup, and the classes sit in the components layer so a
  * one-off Tailwind utility can still override a single node.
+ *
+ * --nav-tree-row-inset insets non-library tree rows horizontally so their
+ * hover/active highlight pill stays clear of subtree guide lines and pane
+ * borders while keeping every icon and text rail pinned to --nav-pane-gutter.
  */
 @layer base {
   :root {
@@ -376,11 +380,14 @@ dialog.studio-dialog {
     --nav-pane-header-pad-y: 0.5rem;
     --nav-tree-row-pad-y: 0.25rem;
     --nav-tree-row-gap: 0.375rem;
+    --nav-tree-row-inset: 0.25rem;
     --nav-tree-indent: 0.75rem;
     --nav-tree-guide-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
-    --nav-tree-row-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
-    --nav-tree-row-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
-    --nav-tree-row-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
+    --list-item-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    --list-item-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
+    --list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
+    --window-resize-edge-size: 5px;
+    --window-resize-corner-size: 1rem;
   }
 }
 
@@ -401,7 +408,9 @@ dialog.studio-dialog {
   }
 
   .nav-tree__row {
-    padding-inline: var(--nav-pane-gutter);
+    margin-inline: var(--nav-tree-row-inset);
+    width: calc(100% - 2 * var(--nav-tree-row-inset));
+    padding-inline: calc(var(--nav-pane-gutter) - var(--nav-tree-row-inset));
     padding-block: var(--nav-tree-row-pad-y);
     column-gap: var(--nav-tree-row-gap);
   }
@@ -414,24 +423,28 @@ dialog.studio-dialog {
    * and in every theme, without spacing the rows further apart.
    */
   .nav-tree__row:hover {
-    background-color: var(--nav-tree-row-hover-bg);
+    background-color: var(--list-item-hover-bg);
   }
 
   .nav-tree__row--active {
-    background-color: var(--nav-tree-row-active-bg);
+    background-color: var(--list-item-active-bg);
   }
 
   .nav-tree__row--active:hover {
-    background-color: var(--nav-tree-row-active-hover-bg);
+    background-color: var(--list-item-active-hover-bg);
   }
 
   /*
    * A library header is a section band, not a tree row: it keeps the rail and
-   * the gap but takes the pane header's taller block padding, and an opaque
-   * surface of its own because it is sticky and rows scroll beneath it. Its
-   * rules follow the generic row's so they win the tie on equal specificity.
+   * the gap but stays full-bleed edge-to-edge, takes the pane header's taller
+   * block padding, and has an opaque surface of its own because it is sticky
+   * and rows scroll beneath it. Its rules follow the generic row's so they
+   * win the tie on equal specificity.
    */
   .nav-tree__row--library {
+    margin-inline: 0;
+    width: 100%;
+    padding-inline: var(--nav-pane-gutter);
     padding-block: var(--nav-pane-header-pad-y);
     background-color: var(--color-base-200);
   }
@@ -457,5 +470,64 @@ dialog.studio-dialog {
     left: var(--nav-pane-gutter);
     width: 1px;
     background-color: var(--nav-tree-guide-color);
+  }
+
+  .menu-list__item:hover:not(:disabled),
+  .menu-list__item:focus-visible:not(:disabled) {
+    background-color: var(--list-item-hover-bg);
+  }
+
+  .menu-list__item--active {
+    background-color: var(--list-item-active-bg);
+  }
+
+  .menu-list__item--active:hover:not(:disabled),
+  .menu-list__item--active:focus-visible:not(:disabled) {
+    background-color: var(--list-item-active-hover-bg);
+  }
+
+  .menu-list__option--highlighted {
+    background-color: var(--list-item-hover-bg);
+  }
+
+  .menu-list__option--active {
+    background-color: var(--list-item-active-bg);
+  }
+
+  .menu-list__option--active.menu-list__option--highlighted {
+    background-color: var(--list-item-active-hover-bg);
+  }
+
+  .window-resize__edge--right {
+    top: 2.5rem;
+    bottom: var(--window-resize-corner-size);
+    right: 0;
+    width: var(--window-resize-edge-size);
+  }
+
+  .window-resize__edge--bottom {
+    bottom: 0;
+    left: 0.75rem;
+    right: var(--window-resize-corner-size);
+    height: var(--window-resize-edge-size);
+  }
+
+  .window-resize__corner {
+    bottom: 0;
+    right: 0;
+    width: var(--window-resize-corner-size);
+    height: var(--window-resize-corner-size);
+  }
+
+  .viewport-status-bar {
+    padding-inline: 0.75rem;
+  }
+
+  #workspace-root[data-layout='right'][data-window-resize-handles='true'] > #model-workspace {
+    padding-bottom: var(--window-resize-corner-size);
+  }
+
+  #workspace-root[data-window-resize-handles='true']:not([data-layout='right']) .viewport-status-bar {
+    padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
   }
 }

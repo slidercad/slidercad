@@ -86,7 +86,7 @@
 </script>
 
 <div
-  class="@container border-t border-base-300 bg-base-200/60 px-3 py-1 min-h-9 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @[520px]:gap-3 shrink-0 text-xs relative"
+  class="@container viewport-status-bar border-t border-base-300 bg-base-200/60 py-1 min-h-9 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 @[520px]:gap-3 shrink-0 text-xs relative"
 >
   {#if studio.status.kind === 'error' && errorDrawerOpen}
     <div

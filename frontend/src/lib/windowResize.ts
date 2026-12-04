@@ -23,6 +23,14 @@ interface WailsWebviewBridge {
   };
 }
 
+export function shouldShowWindowResizeHandles(
+  hasDesktop: boolean,
+  os: string,
+  windowMaximized: boolean
+): boolean {
+  return hasDesktop && os !== 'darwin' && !windowMaximized;
+}
+
 /**
  * Ask the Wails v3 desktop host to begin a native OS window resize drag from
  * the given edge or corner (`gtk_window_begin_resize_drag` on Linux,

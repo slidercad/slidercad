@@ -16,6 +16,7 @@
   import WindowResizeHandles from './components/WindowResizeHandles.svelte';
   import { studio } from './lib/studioState.svelte';
   import type { LayoutMode, LayoutState } from './lib/types';
+  import { shouldShowWindowResizeHandles } from './lib/windowResize';
 
   const LAYOUT_STORAGE_KEY = 'slidercad-layout';
   const VALID_LAYOUTS = new Set<LayoutMode>(['stacked', 'side-by-side', 'right']);
@@ -47,6 +48,9 @@
   let wsWidth = $state(1200);
   let wsHeight = $state(760);
   let draggingSplitter = $state<'outer' | 'inner' | 'right' | null>(null);
+  let showWindowResizeHandles = $derived(
+    shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized)
+  );
 
   function saveLayout() {
     try {
@@ -360,6 +364,7 @@
   id="workspace-root"
   bind:this={workspaceEl}
   data-layout={layout.mode}
+  data-window-resize-handles={showWindowResizeHandles ? 'true' : undefined}
   class="flex-1 grid min-h-0 overflow-hidden"
   style="grid-template-columns: {clamped.gridTemplateColumns}; grid-template-rows: {clamped.gridTemplateRows};"
 >
