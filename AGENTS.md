@@ -71,12 +71,12 @@
   - Local commits do not require prior approval once validation passes.
   - Never push to a remote without presenting a summary and receiving explicit user approval (invoking `/ship` counts as approval).
 - **Semantic Versioning & Releases**:
-  - Follow SemVer 2.0.0. Pre-release tags use `v0.Y.Z-alpha[.N]` / `-beta[.N]` / `-rc[.N]`. On release, sync version across:
+  - Follow SemVer 2.0.0. Pre-`1.0.0` releases use plain `v0.Y.Z` tags (reserving `-rc.N` / `-beta.N` only for opt-in test builds that should not replace GitHub's `/releases/latest`; note `(Alpha)` / `(Beta)` in the GitHub Release title instead). The `python/` PyPI package versions independently via `py-vX.Y.Z` tags. On app release, sync version across:
     1. `build/config.yml` (`info.version`) and generated build assets (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
     2. `frontend/package.json` (`version`)
-    3. `CHANGELOG.md` (Keep a Changelog 1.1.0, starting with the initial `v0.1.0-alpha` release)
+    3. `CHANGELOG.md` (Keep a Changelog 1.1.0, starting with the initial `v0.1.0` release)
     4. `docs/SECURITY.md` (Supported Versions, when a minor/major line changes)
-    5. Annotated git tag (`vX.Y.Z[-prerelease]`)
+    5. Annotated git tag (`vX.Y.Z`)
 - **Branching & Pull Requests**:
   - Direct commits on `main` are fine for solo pre-release work. When using branches/PRs (see `docs/CONTRIBUTING.md`): branch as `<type>/<short-slug>`, use a Conventional Commit PR title, keep scope focused, and ensure CI passes before merge.
 
