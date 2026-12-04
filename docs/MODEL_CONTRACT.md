@@ -26,6 +26,29 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 - **The one rule that follows a file**: if a file's name appears in an `import` statement, its folder is part of its name, so moving it means updating its importers. Role has nothing to do with it — a component nobody imports moves freely, and a model another model imports does not. Every folder on an import path must also be a valid Python identifier, while a model's own folders may be named anything, because models are loaded by path rather than imported.
 - Non-CAD helper modules (no `create_*`/`build`/`generate`/`create` entrypoint and no `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery wherever they live.
 
+### 1.1 Cross-Library Namespaced Imports & `library.json`
+
+While intra-library imports stay bare (`from components.pull_tab import ...`, `from utils.params import ...`), a model may import components or helpers from **another** registered library using that library's namespace:
+
+```python
+from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
+```
+
+- **Default namespace**: Each registered library is exposed under its `library.json` `"id"` if present, or its sanitized registered library slug (`-` → `_`) otherwise.
+- **Optional `library.json` at the library root**:
+  ```json
+  {
+    "id": "slidercad_models",
+    "source": "github.com/slidercad/models",
+    "requires": [
+      { "id": "slidercad_models", "source": "github.com/slidercad/models" }
+    ]
+  }
+  ```
+  - `"id"` / `"source"` identify the provider library regardless of what its folder is named on disk.
+  - `"requires"` is optional on consumer libraries; it supports consumer-scoped `"as"` aliases and surfaces an actionable error naming the missing dependency when an imported library is not registered in SliderCAD.
+- **Standalone CLI execution (`python model.py`)**: Call `register_libraries(__file__)` from `utils.params` before cross-library imports (or set `SLIDERCAD_LIB_<ALIAS>=/path/to/lib`); it resolves `library.json` dependencies via env vars, SliderCAD's `config.json`, or sibling folders.
+
 ---
 
 ## 2. Progressive Model Discovery

@@ -960,7 +960,7 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
 ## Rules for agents
 
 - You may read sibling libraries, but only as geometry and style examples.
-- Never import components/ or utils/ from another library.
+- Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ or utils/ across libraries.
 - Do not edit downloaded starter libraries unless asked.
 - Work in one library at a time and follow its AGENTS.md if it has one.
 
@@ -1031,6 +1031,44 @@ func writeLibraryContextError(w http.ResponseWriter, err error) {
 	}
 }
 
+const libraryAgentsMD = `# SliderCAD Model Library
+
+This folder is a [SliderCAD](https://github.com/slidercad/slidercad) model library of parametric
+build123d models.
+
+## Layout
+
+No folder name carries meaning — SliderCAD finds a model wherever it sits, and a model's ID comes
+from its path. These are conventions, not rules:
+
+- <model_name>/<model_name>.py at the root, with optional presets.json and README.md beside it.
+- components/<component_name>/<component_name>.py: reusable parts imported by models, with an
+  __init__.py re-exporting public names.
+- utils/params.py: parameter helpers and standalone cross-library registration (register_libraries).
+- Optional library.json at the root: declares "id", optional "source", and optional "requires" for
+  cross-library imports.
+
+components/ and utils/ earn root slots because their names appear in import statements. If a file's
+name appears in an import, its folder is part of its name, so moving it means updating whatever
+imports it. Models are loaded by path and move freely.
+
+## Rules
+
+- Declare parameters with the helpers in utils/params.py. Do not modify that file.
+- Import components from another library via its namespace (e.g. from slidercad_models.components.pull_tab import ...),
+  never bare components/ or utils/ across libraries.
+- A reusable part declares __role__ = "component" at module level.
+- A support module that would otherwise look like a model declares __role__ = "helper".
+- Put geometry into a builder with insert(...). add(...) is deprecated in build123d 0.13.
+- Never commit or keep generated .stl, .step or .3mf files in this tree.
+
+## Authoring guidance
+
+Use the slidercad-modeling skill if it is installed. Otherwise, before writing code, read
+SKILL.md and references/model_contract.md at
+https://github.com/slidercad/slidercad/tree/main/.agents/skills/slidercad-modeling.
+`
+
 // handleLibraryInitContext adds AGENTS.md and utils/params.py to configured
 // libraries that lack them. Existing files are never overwritten, and every
 // library is validated before any file is written.
@@ -1054,12 +1092,7 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 
 	var files []libraryContextFile
 	if req.WriteAgentsMD == nil || *req.WriteAgentsMD {
-		agentsMD, err := fs.ReadFile(s.demoFS, "AGENTS.md")
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", fmt.Sprintf("read embedded AGENTS.md: %v", err))
-			return
-		}
-		files = append(files, libraryContextFile{rel: "AGENTS.md", data: agentsMD})
+		files = append(files, libraryContextFile{rel: "AGENTS.md", data: []byte(libraryAgentsMD)})
 	}
 	if req.WriteParamsPy == nil || *req.WriteParamsPy {
 		files = append(files, libraryContextFile{rel: "utils/params.py", data: s.paramsPy})

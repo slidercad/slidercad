@@ -27,9 +27,11 @@ import hashlib
 import hmac
 import importlib
 from importlib import metadata as importlib_metadata
+import importlib.machinery
 import importlib.util
 import inspect
 import json
+import keyword
 import math
 import os
 import re
@@ -2737,6 +2739,33 @@ def export_shape_to_file(
         mesher.write(str(out_path))
 
 
+_PYTHON_MODULE_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
+
+
+def _dir_has_python_code(directory: Path) -> bool:
+    """Return True if `directory` contains at least one importable Python source or extension file."""
+    if not directory.is_dir():
+        return False
+    for _dirpath, dirnames, filenames in os.walk(directory):
+        dirnames[:] = [
+            d for d in dirnames if d not in ALWAYS_SKIP_DIRS and not d.startswith(".")
+        ]
+        for fname in filenames:
+            if fname.lower().endswith(_PYTHON_MODULE_SUFFIXES):
+                return True
+    return False
+
+
+def _dir_has_pycache(directory: Path) -> bool:
+    """Return True if `directory` or any subdirectory contains a `__pycache__` folder."""
+    if not directory.is_dir():
+        return False
+    for _dirpath, dirnames, _filenames in os.walk(directory):
+        if "__pycache__" in dirnames:
+            return True
+    return False
+
+
 def _module_resolves_under_roots(dotted: str, roots: list[Path]) -> bool:
     """Return True if a dotted module name resolves to a module or package under any root."""
     parts = [p for p in dotted.split(".") if p]
@@ -2744,7 +2773,11 @@ def _module_resolves_under_roots(dotted: str, roots: list[Path]) -> bool:
         return False
     for root in roots:
         base = root.joinpath(*parts)
-        if base.with_suffix(".py").is_file() or (base / "__init__.py").is_file() or base.is_dir():
+        if (
+            base.with_suffix(".py").is_file()
+            or (base / "__init__.py").is_file()
+            or (base.is_dir() and _dir_has_python_code(base))
+        ):
             return True
     return False
 
@@ -2773,7 +2806,7 @@ def _find_module_candidates(dotted: str, roots: list[Path], limit: int = 3) -> l
                 # Not reachable by any import statement, so not worth suggesting.
                 continue
             for name in dirnames:
-                if name == target and name.isidentifier():
+                if name == target and name.isidentifier() and _dir_has_python_code(Path(dirpath) / name):
                     found.add(".".join([*rel_parts, name]))
             for fname in filenames:
                 if not fname.endswith(".py") or fname.startswith("_"):
@@ -2845,15 +2878,122 @@ def _enrich_missing_module(
     exc: ModuleNotFoundError,
     roots: list[Path],
     py_path: Path | None = None,
+    *,
+    missing_requires: dict[str, dict[str, Any]] | None = None,
+    ambiguous_aliases: dict[str, list[str]] | None = None,
+    library_name: str = "",
 ) -> ModuleNotFoundError:
-    """Append a relocation hint to a missing-module error when the library still holds it."""
+    """Append a dependency, ambiguity, or relocation hint to a missing-module error."""
     name = getattr(exc, "name", "") or ""
+    top = name.split(".")[0] if name else ""
+
+    if top and missing_requires and top in missing_requires:
+        req = missing_requires[top]
+        req_parts: list[str] = []
+        if req.get("id"):
+            req_parts.append(f"id={req['id']!r}")
+        if req.get("source"):
+            req_parts.append(f"source={req['source']!r}")
+        req_desc = " ".join(req_parts) or repr(top)
+        lib_label = f"Library {library_name!r}" if library_name else "This library"
+        hint = (
+            f"{lib_label} requires library {req_desc} (alias {top!r}), "
+            "which is not registered in SliderCAD. Add it in Manage Libraries."
+        )
+        return ModuleNotFoundError(f"{exc}. {hint}", name=name)
+
+    if top and ambiguous_aliases and top in ambiguous_aliases:
+        names = ", ".join(repr(n) for n in ambiguous_aliases[top])
+        hint = (
+            f"Multiple registered libraries share namespace {top!r} ({names}). "
+            "Set a distinct \"id\" in library.json or an \"as\" alias in \"requires\"."
+        )
+        return ModuleNotFoundError(f"{exc}. {hint}", name=name)
+
     hint = _missing_module_hint(name, roots)
     if not hint and py_path is not None:
         hint = _moved_import_hint(py_path, name, roots)
     if not hint:
         return exc
     return ModuleNotFoundError(f"{exc}. {hint}", name=name)
+
+
+def _namespace_package_dirs(mod: Any) -> list[Path]:
+    """Return resolved existing directories for a PEP 420 namespace package, or empty list."""
+    if mod is None or getattr(mod, "__file__", None) is not None:
+        return []
+    raw_locs = getattr(mod, "__path__", None)
+    if raw_locs is None:
+        spec = getattr(mod, "__spec__", None)
+        raw_locs = getattr(spec, "submodule_search_locations", None) if spec is not None else None
+    if raw_locs is None:
+        return []
+    dirs: list[Path] = []
+    for entry in list(raw_locs):
+        try:
+            resolved = Path(str(entry)).resolve()
+        except OSError:
+            continue
+        if resolved.is_dir() and resolved not in dirs:
+            dirs.append(resolved)
+    return dirs
+
+
+def _stale_namespace_dirs(mod: Any, roots: list[Path]) -> list[Path]:
+    """Return namespace-package directories under `roots` when none contain Python code."""
+    if getattr(mod, "__slidercad_library_namespace__", False):
+        return []
+    dirs = _namespace_package_dirs(mod)
+    if not dirs or any(_dir_has_python_code(d) for d in dirs):
+        return []
+    return [d for d in dirs if _path_is_within(d, roots)]
+
+
+def _enrich_import_error(
+    exc: ImportError,
+    roots: list[Path],
+    py_path: Path | None = None,
+) -> ImportError:
+    """Explain ImportErrors caused by leftover __pycache__-only or empty namespace-package dirs."""
+    name = getattr(exc, "name", "") or ""
+    if not name:
+        return exc
+    stale_dirs = _stale_namespace_dirs(sys.modules.get(name), roots)
+    if not stale_dirs:
+        return exc
+    paths_str = ", ".join(repr(str(d)) for d in stale_dirs)
+    if any(_dir_has_pycache(d) for d in stale_dirs):
+        detail = (
+            f"Directory {paths_str} contains only leftover '__pycache__' files "
+            "(no Python source), so Python imported it as an empty namespace package. "
+            "Remove that stale directory if the package was moved or deleted."
+        )
+    else:
+        detail = (
+            f"Directory {paths_str} contains no Python source files, so Python imported "
+            "it as an empty namespace package. Remove that stale directory if the "
+            "package was moved or deleted."
+        )
+    reloc = _missing_module_hint(name, roots)
+    if not reloc and py_path is not None:
+        reloc = _moved_import_hint(py_path, name, roots)
+    if reloc:
+        detail = f"{detail} {reloc}"
+    return ImportError(f"{exc}. {detail}", name=name, path=getattr(exc, "path", None))
+
+
+def _evict_stale_namespace_modules(before_modules: set[str], roots: list[Path]) -> None:
+    """Evict newly imported empty namespace packages under `roots` so fixes work without restart."""
+    to_evict = [
+        m_name
+        for m_name in list(sys.modules.keys())
+        if m_name not in before_modules
+        and _stale_namespace_dirs(sys.modules.get(m_name), roots)
+    ]
+    for m_name in to_evict:
+        sys.modules.pop(m_name, None)
+    if to_evict:
+        importlib.invalidate_caches()
 
 
 def _library_import_roots(root: Path) -> list[Path]:
@@ -2864,6 +3004,88 @@ def _library_import_roots(root: Path) -> list[Path]:
     ):
         roots.append(root.parent)
     return roots
+
+
+def _normalize_namespace_id(raw: Any) -> str:
+    """Normalize a string into a valid lowercase Python identifier, or empty string."""
+    if not isinstance(raw, str):
+        return ""
+    s = re.sub(r"[^a-z0-9_]+", "_", raw.strip().lower()).strip("_")
+    if not s or not s.isidentifier() or keyword.iskeyword(s):
+        return ""
+    return s
+
+
+def _normalize_source(raw: Any) -> str:
+    """Normalize a repository source URL/slug for matching (e.g. github.com/owner/repo)."""
+    if not isinstance(raw, str):
+        return ""
+    s = raw.strip()
+    if not s:
+        return ""
+    for prefix in ("https://", "http://", "ssh://", "git://"):
+        if s.lower().startswith(prefix):
+            s = s[len(prefix):]
+            break
+    if s.startswith("git@") and ":" in s:
+        host, rest = s[4:].split(":", 1)
+        s = f"{host}/{rest}"
+    s = s.rstrip("/")
+    if s.lower().endswith(".git"):
+        s = s[:-4]
+    return s.rstrip("/").lower()
+
+
+def _repo_name_from_source(source: str) -> str:
+    if not source:
+        return ""
+    return _normalize_namespace_id(source.rsplit("/", 1)[-1])
+
+
+def _parse_library_manifest(root: Path) -> tuple[dict[str, Any], str]:
+    """Read optional `library.json` at `root`, returning (manifest_dict, error_message)."""
+    empty: dict[str, Any] = {"id": "", "source": "", "requires": []}
+    manifest_path = root / "library.json"
+    if not manifest_path.is_file():
+        return empty, ""
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return empty, f"Invalid library.json: {exc}"
+    if not isinstance(raw, dict):
+        return empty, "Invalid library.json: root must be a JSON object"
+
+    manifest_id = _normalize_namespace_id(raw.get("id"))
+    source = _normalize_source(raw.get("source"))
+    requires: list[dict[str, str]] = []
+    raw_reqs = raw.get("requires")
+    if isinstance(raw_reqs, list):
+        for item in raw_reqs:
+            if not isinstance(item, dict):
+                continue
+            req_id = _normalize_namespace_id(item.get("id"))
+            req_source = _normalize_source(item.get("source"))
+            alias = (
+                _normalize_namespace_id(item.get("as"))
+                or req_id
+                or _repo_name_from_source(req_source)
+            )
+            if not alias or (not req_id and not req_source):
+                continue
+            requires.append({"id": req_id, "source": req_source, "alias": alias})
+
+    return {"id": manifest_id, "source": source, "requires": requires}, ""
+
+
+def _make_library_namespace_module(alias: str, import_roots: list[Path]) -> types.ModuleType:
+    """Create a synthetic PEP 420 namespace package mapping `alias` to `import_roots`."""
+    locs = [str(r) for r in import_roots]
+    spec = importlib.machinery.ModuleSpec(alias, loader=None, is_package=True)
+    spec.submodule_search_locations = locs
+    mod = importlib.util.module_from_spec(spec)
+    mod.__path__ = list(locs)
+    setattr(mod, "__slidercad_library_namespace__", True)
+    return mod
 
 
 def _path_is_within(candidate: Path, roots: list[Path]) -> bool:
@@ -3131,6 +3353,106 @@ class WorkerState:
                 sys.path.remove(r_str)
             sys.path.append(r_str)
 
+    def _refresh_library_manifests(self) -> None:
+        for lib in self.libraries:
+            manifest, err = _parse_library_manifest(lib["root"])
+            manifest_id = manifest["id"]
+            lib["manifest_id"] = manifest_id
+            lib["default_namespace"] = manifest_id or _normalize_namespace_id(lib["id"])
+            lib["source"] = manifest["source"]
+            lib["requires"] = manifest["requires"]
+            lib["manifest_error"] = err
+
+    def _resolve_library_namespaces(
+        self, library_id: str
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, list[str]]]:
+        """Resolve cross-library namespace aliases for `library_id`.
+
+        Returns (resolved_by_alias, missing_requires, ambiguous_aliases).
+        """
+        lib = self.libraries_by_id.get(library_id)
+        if lib is None:
+            return {}, {}, {}
+
+        others = [other for other in self.libraries if other["id"] != library_id]
+        resolved: dict[str, dict[str, Any]] = {}
+        missing_requires: dict[str, dict[str, Any]] = {}
+        ambiguous: dict[str, list[str]] = {}
+
+        # 1. Explicit `requires` entries in library.json (consumer-scoped aliases)
+        for req in lib.get("requires") or []:
+            alias = req["alias"]
+            req_source = req.get("source", "")
+            req_id = req.get("id", "")
+            matches: list[dict[str, Any]] = []
+            for other in others:
+                other_source = other.get("source", "")
+                if req_source and other_source:
+                    if req_source == other_source:
+                        matches.append(other)
+                    continue
+                if req_id and req_id in {
+                    other.get("manifest_id", ""),
+                    other.get("default_namespace", ""),
+                    _normalize_namespace_id(other.get("id", "")),
+                }:
+                    matches.append(other)
+            if len(matches) == 1:
+                resolved[alias] = matches[0]
+            elif len(matches) == 0:
+                missing_requires[alias] = req
+            else:
+                ambiguous[alias] = [m["name"] for m in matches]
+
+        # 2. Default namespaces for all other registered libraries
+        by_ns: dict[str, list[dict[str, Any]]] = {}
+        for other in others:
+            ns = other.get("default_namespace", "")
+            if not ns:
+                continue
+            by_ns.setdefault(ns, []).append(other)
+
+        for ns, group in by_ns.items():
+            if ns in resolved or ns in missing_requires or ns in ambiguous:
+                continue
+            if ns in sys.stdlib_module_names:
+                continue
+            if len(group) == 1:
+                resolved[ns] = group[0]
+            else:
+                ambiguous[ns] = [m["name"] for m in group]
+
+        return resolved, missing_requires, ambiguous
+
+    def _install_library_namespaces(self, library_id: str) -> None:
+        resolved, _missing, _ambiguous = self._resolve_library_namespaces(library_id)
+        all_roots = self._all_import_roots()
+        for alias, target_lib in resolved.items():
+            if alias in sys.stdlib_module_names:
+                continue
+            existing = sys.modules.get(alias)
+            if existing is not None:
+                if getattr(existing, "__slidercad_library_namespace__", False):
+                    if _module_belongs_to_roots(existing, target_lib["import_roots"]):
+                        continue
+                    sys.modules.pop(alias, None)
+                elif _module_belongs_to_roots(existing, all_roots):
+                    sys.modules.pop(alias, None)
+                else:
+                    # Do not shadow an already-imported stdlib or third-party package
+                    continue
+            else:
+                saved_path = list(sys.path)
+                try:
+                    self._remove_roots_from_sys_path(all_roots)
+                    if importlib.util.find_spec(alias) is not None:
+                        continue
+                except Exception:
+                    pass
+                finally:
+                    sys.path[:] = saved_path
+            sys.modules[alias] = _make_library_namespace_module(alias, target_lib["import_roots"])
+
     def _activate_library(self, library_id: str) -> None:
         """Isolate sys.path and library-local modules (utils/, components/) for `library_id`."""
         lib = self.libraries_by_id.get(library_id)
@@ -3141,6 +3463,7 @@ class WorkerState:
             # Keep the roots present and in library order without moving them ahead of
             # the standard library; see _install_import_roots for why order matters.
             self._install_import_roots(lib["import_roots"])
+            self._install_library_namespaces(library_id)
             return
 
         all_roots = self._all_import_roots()
@@ -3152,7 +3475,9 @@ class WorkerState:
             for mod_name, mod in list(sys.modules.items()):
                 if mod_name.startswith("code_cad_model_"):
                     continue
-                if _module_belongs_to_roots(mod, all_roots):
+                if getattr(mod, "__slidercad_library_namespace__", False) or _module_belongs_to_roots(
+                    mod, all_roots
+                ):
                     snapshot[mod_name] = mod
                     sys.modules.pop(mod_name, None)
             self._remove_roots_from_sys_path(all_roots)
@@ -3166,7 +3491,9 @@ class WorkerState:
                 for mod_name, mod in list(sys.modules.items()):
                     if mod_name.startswith("code_cad_model_"):
                         continue
-                    if _module_belongs_to_roots(mod, other_roots):
+                    if getattr(mod, "__slidercad_library_namespace__", False) or _module_belongs_to_roots(
+                        mod, other_roots
+                    ):
                         sys.modules.pop(mod_name, None)
                 self._remove_roots_from_sys_path(other_roots)
 
@@ -3178,6 +3505,7 @@ class WorkerState:
             for mod_name, mod in cached_local.items():
                 sys.modules[mod_name] = mod
 
+        self._install_library_namespaces(library_id)
         importlib.invalidate_caches()
         self._active_library_id = library_id
 
@@ -3190,7 +3518,9 @@ class WorkerState:
             if mod_name.startswith("code_cad_model_"):
                 to_delete.append(mod_name)
                 continue
-            if _module_belongs_to_roots(mod, roots):
+            if getattr(mod, "__slidercad_library_namespace__", False) or _module_belongs_to_roots(
+                mod, roots
+            ):
                 to_delete.append(mod_name)
 
         for mod_name in to_delete:
@@ -3218,6 +3548,7 @@ class WorkerState:
         """Warm-reload project scripts without restarting Python or re-importing build123d."""
         with self.lock:
             self._evict_project_modules()
+            self._refresh_library_manifests()
             return self.discover_models()
 
     def configure(self, libraries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -3255,6 +3586,7 @@ class WorkerState:
 
             self.libraries = next_libs
             self.libraries_by_id = next_by_id
+            self._refresh_library_manifests()
             return self.discover_models()
 
     def _merge_last_good_ast(self, cache_key: str, broken: dict[str, Any]) -> dict[str, Any]:
@@ -3464,6 +3796,7 @@ class WorkerState:
         sys.modules[mod_name] = module
         lib = self.libraries_by_id.get(meta["library_id"])
         import_roots: list[Path] = list(lib["import_roots"]) if lib else []
+        before_modules = set(sys.modules.keys())
         try:
             if meta.get("parametric") is False:
                 captured = self._exec_script_with_capture(spec, module, mod_name)
@@ -3471,12 +3804,34 @@ class WorkerState:
             else:
                 spec.loader.exec_module(module)
         except ModuleNotFoundError as exc:
+            _res, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
+                meta["library_id"]
+            )
+            enriched = _enrich_missing_module(
+                exc,
+                import_roots,
+                py_path,
+                missing_requires=missing_requires,
+                ambiguous_aliases=ambiguous_aliases,
+                library_name=str(lib.get("name", "")) if lib else "",
+            )
             sys.modules.pop(mod_name, None)
+            _evict_stale_namespace_modules(before_modules, import_roots)
             # A moved helper or component is the common cause, so name where it went.
-            raise _enrich_missing_module(exc, import_roots, py_path) from exc
+            raise enriched from exc
+        except ImportError as exc:
+            enriched = _enrich_import_error(exc, import_roots, py_path)
+            sys.modules.pop(mod_name, None)
+            _evict_stale_namespace_modules(before_modules, import_roots)
+            raise enriched from exc
         except Exception:
             sys.modules.pop(mod_name, None)
+            _evict_stale_namespace_modules(before_modules, import_roots)
             raise
+        finally:
+            other_roots = [r for r in self._all_import_roots() if r not in import_roots]
+            if other_roots:
+                self._remove_roots_from_sys_path(other_roots)
         self.loaded_modules[model_id] = module
         return meta, module
 

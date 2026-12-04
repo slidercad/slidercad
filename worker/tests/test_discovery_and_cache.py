@@ -4,6 +4,7 @@ import ast
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import types
 import pytest
@@ -141,6 +142,7 @@ def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeyp
     fake_b3d.Box = lambda *a, **kw: _DummyShape("Box")  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
     monkeypatch.setattr(worker, "HAS_BUILD123D", True)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
     worker._CAD_WARMUP_DONE.set()
     monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
@@ -211,6 +213,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     )
 
     monkeypatch.setattr(worker, "HAS_BUILD123D", True)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
     worker._CAD_WARMUP_DONE.set()
     monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
@@ -310,6 +313,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
 
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
     monkeypatch.setattr(worker, "HAS_BUILD123D", True)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
     worker._CAD_WARMUP_DONE.set()
     monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
@@ -431,6 +435,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         encoding="utf-8",
     )
 
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
     worker._CAD_WARMUP_DONE.set()
     monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
@@ -898,6 +903,7 @@ def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.Mon
         encoding="utf-8",
     )
 
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
     worker._CAD_WARMUP_DONE.set()
     monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
@@ -946,3 +952,507 @@ def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.Mon
     finally:
         state._evict_project_modules()
         sys.path[:] = orig_sys_path
+
+
+def test_stale_pycache_namespace_package_diagnostic_and_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared_dir = tmp_path / "shared"
+    user_dir = tmp_path / "user"
+
+    # Real component lives in sibling `shared` library
+    _write(shared_dir / "components" / "__init__.py", "")
+    _write(shared_dir / "components" / "clip" / "__init__.py", "from .clip import ClipParams\n")
+    _write(
+        shared_dir / "components" / "clip" / "clip.py",
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class ClipParams:\n"
+        "    width: float = 10.0\n"
+        "def create_clip(params: ClipParams):\n"
+        "    return params\n",
+    )
+
+    # Stale __pycache__-only directory left behind in `user` library after git deleted sources
+    stale_dir = user_dir / "components" / "clip"
+    (stale_dir / "__pycache__").mkdir(parents=True)
+    (stale_dir / "__pycache__" / "clip.cpython-314.pyc").write_bytes(b"stale")
+
+    _write(
+        user_dir / "bin.py",
+        "from pathlib import Path\n"
+        "import sys\n"
+        "try:\n"
+        "    from components.clip import ClipParams\n"
+        "except ImportError:\n"
+        "    _shared = Path(__file__).resolve().parents[1] / 'shared'\n"
+        "    if _shared.is_dir() and str(_shared) not in sys.path:\n"
+        "        sys.path.append(str(_shared))\n"
+        "    from components.clip import ClipParams\n"
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    width: float = 20.0\n"
+        "def create_bin(params: BinParams):\n"
+        "    return params\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "shared", "name": "Shared", "path": str(shared_dir)},
+            {"id": "user", "name": "User", "path": str(user_dir)},
+        ]
+    )
+    try:
+        state.discover_models()
+        with pytest.raises(ImportError) as excinfo:
+            state._load_model_module("user/bin")
+        message = str(excinfo.value)
+        assert str(stale_dir.resolve()) in message, message
+        assert "__pycache__" in message, message
+        assert "empty namespace package" in message, message
+        assert isinstance(excinfo.value.__cause__, ImportError)
+
+        # Poisoned namespace packages must be evicted so deleting the folder recovers in-place.
+        assert "components" not in sys.modules
+        assert "components.clip" not in sys.modules
+
+        shutil.rmtree(user_dir / "components")
+        _meta, mod = state._load_model_module("user/bin")
+        assert hasattr(mod, "BinParams")
+    finally:
+        state._evict_project_modules()
+        sys.modules.pop("components", None)
+        sys.modules.pop("components.clip", None)
+        sys.path[:] = orig_sys_path
+
+
+def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib_dir = tmp_path / "lib"
+    _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
+    stale_dir = lib_dir / "components" / "clip"
+    stale_dir.mkdir(parents=True)
+    _write(
+        lib_dir / "bin.py",
+        "from components.clip import ClipParams\n"
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    units: int = 2\n"
+        "def create_bin(params: BinParams):\n"
+        "    return None\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        state.discover_models()
+        with pytest.raises(ImportError) as excinfo:
+            state._load_model_module("lib/bin")
+        message = str(excinfo.value)
+        assert str(stale_dir.resolve()) in message, message
+        assert "empty namespace package" in message, message
+        assert "'gridfinity.clip'" in message, message
+    finally:
+        state._evict_project_modules()
+        sys.modules.pop("components", None)
+        sys.modules.pop("components.clip", None)
+        sys.path[:] = orig_sys_path
+
+
+def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib_dir = tmp_path / "lib"
+    _write(lib_dir / "components" / "__init__.py", "")
+    _write(lib_dir / "components" / "clip.py", "EXISTING = 1\n")
+    _write(
+        lib_dir / "bin.py",
+        "from components.clip import MissingSymbol\n"
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    units: int = 2\n"
+        "def create_bin(params: BinParams):\n"
+        "    return None\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        state.discover_models()
+        with pytest.raises(ImportError) as excinfo:
+            state._load_model_module("lib/bin")
+        message = str(excinfo.value)
+        assert "MissingSymbol" in message
+        assert "empty namespace package" not in message
+        assert "__pycache__" not in message
+    finally:
+        state._evict_project_modules()
+        sys.modules.pop("components", None)
+        sys.modules.pop("components.clip", None)
+        sys.path[:] = orig_sys_path
+
+
+def test_namespaced_cross_library_imports_and_warm_reload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider_dir = tmp_path / "official-dir"
+    user_dir = tmp_path / "user"
+
+    params_src = (Path(__file__).resolve().parents[1] / "params.py").read_text(encoding="utf-8")
+    (provider_dir / "utils").mkdir(parents=True)
+    (user_dir / "utils").mkdir(parents=True)
+    (provider_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
+    (user_dir / "utils" / "params.py").write_text(params_src, encoding="utf-8")
+
+    # Provider folder name ("official-dir") differs from its manifest id ("slidercad_models")
+    _write(
+        provider_dir / "library.json",
+        json.dumps({"id": "slidercad_models", "source": "github.com/slidercad/models"}),
+    )
+    _write(provider_dir / "components" / "__init__.py", "")
+    _write(
+        provider_dir / "components" / "pull_tab" / "__init__.py",
+        "from .pull_tab import PullTabParams\n",
+    )
+    _write(
+        provider_dir / "components" / "pull_tab" / "pull_tab.py",
+        "__role__ = 'component'\n"
+        "from dataclasses import dataclass\n"
+        "from utils.params import param\n"
+        "@dataclass\n"
+        "class PullTabParams:\n"
+        "    length: float = param(6.0, unit='mm')\n"
+        "    width: float = param(16.0, unit='mm')\n"
+        "def create_pull_tab(params: PullTabParams):\n"
+        "    return params\n",
+    )
+
+    _write(
+        user_dir / "my_lid.py",
+        "from dataclasses import dataclass\n"
+        "from utils.params import group, param\n"
+        "from slidercad_models.components.pull_tab import PullTabParams\n"
+        "@dataclass\n"
+        "class MyLidParams:\n"
+        "    diameter: float = param(54.0, unit='mm')\n"
+        "    pull_tab: PullTabParams | None = group(PullTabParams)\n"
+        "def create_my_lid(params: MyLidParams):\n"
+        "    return params\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "official", "name": "Official", "path": str(provider_dir)},
+            {"id": "user", "name": "User", "path": str(user_dir)},
+        ]
+    )
+    try:
+        state.discover_models()
+        schema = state.get_schema("user/my_lid")
+        pt_field = {f["name"]: f for f in schema["fields"]}["pull_tab"]
+        assert pt_field["component_id"] == "official/components/pull_tab"
+        assert pt_field["group_defaults"] == {"length": 6.0, "width": 16.0}
+
+        # Switching to the component and back preserves linking
+        comp_schema = state.get_schema("official/components/pull_tab")
+        assert comp_schema["model"]["id"] == "official/components/pull_tab"
+        schema_again = state.get_schema("user/my_lid")
+        pt_again = {f["name"]: f for f in schema_again["fields"]}["pull_tab"]
+        assert pt_again["component_id"] == "official/components/pull_tab"
+
+        # Editing the provider component + warm reload picks up the updated default
+        _write(
+            provider_dir / "components" / "pull_tab" / "pull_tab.py",
+            "__role__ = 'component'\n"
+            "from dataclasses import dataclass\n"
+            "from utils.params import param\n"
+            "@dataclass\n"
+            "class PullTabParams:\n"
+            "    length: float = param(9.5, unit='mm')\n"
+            "    width: float = param(16.0, unit='mm')\n"
+            "def create_pull_tab(params: PullTabParams):\n"
+            "    return params\n",
+        )
+        state.reload_project()
+        reloaded = state.get_schema("user/my_lid")
+        pt_reloaded = {f["name"]: f for f in reloaded["fields"]}["pull_tab"]
+        assert pt_reloaded["group_defaults"] == {"length": 9.5, "width": 16.0}
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
+def test_consumer_scoped_requires_alias_is_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider_dir = tmp_path / "provider"
+    user_a = tmp_path / "user_a"
+    user_b = tmp_path / "user_b"
+
+    _write(
+        provider_dir / "library.json",
+        json.dumps({"id": "slidercad_models", "source": "github.com/slidercad/models"}),
+    )
+    _write(provider_dir / "components" / "__init__.py", "")
+    _write(
+        provider_dir / "components" / "pull_tab" / "__init__.py",
+        "from .pull_tab import PullTabParams\n",
+    )
+    _write(
+        provider_dir / "components" / "pull_tab" / "pull_tab.py",
+        "__role__ = 'component'\n"
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class PullTabParams:\n"
+        "    length: float = 6.0\n"
+        "def create_pull_tab(params: PullTabParams):\n"
+        "    return params\n",
+    )
+
+    _write(
+        user_a / "library.json",
+        json.dumps(
+            {
+                "requires": [
+                    {
+                        "id": "slidercad_models",
+                        "source": "github.com/slidercad/models",
+                        "as": "official",
+                    }
+                ]
+            }
+        ),
+    )
+    _write(
+        user_a / "lid_a.py",
+        "from dataclasses import dataclass\n"
+        "from official.components.pull_tab import PullTabParams\n"
+        "@dataclass\n"
+        "class LidAParams:\n"
+        "    x: float = 1.0\n"
+        "def create_lid_a(params: LidAParams):\n"
+        "    return params\n",
+    )
+    _write(
+        user_b / "lid_b.py",
+        "from dataclasses import dataclass\n"
+        "from official.components.pull_tab import PullTabParams\n"
+        "@dataclass\n"
+        "class LidBParams:\n"
+        "    x: float = 1.0\n"
+        "def create_lid_b(params: LidBParams):\n"
+        "    return params\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "prov", "name": "Provider", "path": str(provider_dir)},
+            {"id": "user-a", "name": "User A", "path": str(user_a)},
+            {"id": "user-b", "name": "User B", "path": str(user_b)},
+        ]
+    )
+    try:
+        state.discover_models()
+        # user_a declared "as": "official" so it succeeds
+        _meta, mod_a = state._load_model_module("user-a/lid_a")
+        assert hasattr(mod_a, "LidAParams")
+
+        # user_b did NOT declare "official", so consumer alias must not leak
+        with pytest.raises(ModuleNotFoundError):
+            state._load_model_module("user-b/lid_b")
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
+def test_missing_required_library_reports_actionable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user_dir = tmp_path / "user"
+    _write(
+        user_dir / "library.json",
+        json.dumps(
+            {
+                "requires": [
+                    {
+                        "id": "slidercad_models",
+                        "source": "github.com/slidercad/models",
+                        "as": "slidercad_models",
+                    }
+                ]
+            }
+        ),
+    )
+    _write(
+        user_dir / "bin.py",
+        "from dataclasses import dataclass\n"
+        "from slidercad_models.components.pull_tab import PullTabParams\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    x: float = 1.0\n"
+        "def create_bin(params: BinParams):\n"
+        "    return params\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
+    try:
+        state.discover_models()
+        with pytest.raises(ModuleNotFoundError) as excinfo:
+            state._load_model_module("user/bin")
+        msg = str(excinfo.value)
+        assert "slidercad_models" in msg
+        assert "github.com/slidercad/models" in msg
+        assert "Manage Libraries" in msg
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
+def test_ambiguous_default_namespace_reports_both_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib_one = tmp_path / "one"
+    lib_two = tmp_path / "two"
+    user_dir = tmp_path / "user"
+
+    _write(lib_one / "library.json", json.dumps({"id": "shared_parts"}))
+    _write(lib_two / "library.json", json.dumps({"id": "shared_parts"}))
+    _write(lib_one / "part.py", "X = 1\n")
+    _write(lib_two / "part.py", "X = 2\n")
+    _write(
+        user_dir / "bin.py",
+        "from dataclasses import dataclass\n"
+        "from shared_parts.part import X\n"
+        "@dataclass\n"
+        "class BinParams:\n"
+        "    x: float = 1.0\n"
+        "def create_bin(params: BinParams):\n"
+        "    return params\n",
+    )
+
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
+    worker._CAD_WARMUP_DONE.set()
+    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+
+    orig_sys_path = list(sys.path)
+    state = worker.WorkerState(
+        [
+            {"id": "one", "name": "Parts One", "path": str(lib_one)},
+            {"id": "two", "name": "Parts Two", "path": str(lib_two)},
+            {"id": "user", "name": "User", "path": str(user_dir)},
+        ]
+    )
+    try:
+        state.discover_models()
+        with pytest.raises(ModuleNotFoundError) as excinfo:
+            state._load_model_module("user/bin")
+        msg = str(excinfo.value)
+        assert "shared_parts" in msg
+        assert "Parts One" in msg and "Parts Two" in msg
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
+def test_standalone_register_libraries_resolves_env_sibling_and_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+    import params as params_mod
+
+    # 1. Sibling directory resolution via library.json
+    sib_dir = tmp_path / "sibling-models"
+    consumer_dir = tmp_path / "consumer"
+    _write(sib_dir / "library.json", json.dumps({"id": "sib_models", "source": "github.com/acme/sib"}))
+    _write(sib_dir / "widget.py", "WIDGET_ID = 42\n")
+    _write(
+        consumer_dir / "library.json",
+        json.dumps({"requires": [{"id": "sib_models", "as": "sib_alias"}]}),
+    )
+    model_file = consumer_dir / "models" / "my_model.py"
+    _write(model_file, "# model\n")
+
+    # 2. SLIDERCAD_LIB_<ALIAS> env var resolution
+    env_dir = tmp_path / "elsewhere" / "custom-lib"
+    _write(env_dir / "gadget.py", "GADGET_ID = 99\n")
+
+    # 3. SliderCAD config.json resolution
+    cfg_dir = tmp_path / "elsewhere" / "cfg-lib"
+    _write(cfg_dir / "library.json", json.dumps({"id": "cfg_lib"}))
+    _write(cfg_dir / "bolt.py", "BOLT_ID = 7\n")
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(
+        json.dumps({"libraries": [{"id": "cfg-lib", "name": "Cfg", "path": str(cfg_dir)}]}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("SLIDERCAD_LIB_ENV_LIB", str(env_dir))
+    monkeypatch.setattr(params_mod, "_slidercad_config_path", lambda: cfg_path)
+
+    _write(
+        consumer_dir / "library.json",
+        json.dumps(
+            {
+                "requires": [
+                    {"id": "sib_models", "as": "sib_alias"},
+                    {"id": "env_lib", "as": "env_lib"},
+                ]
+            }
+        ),
+    )
+
+    try:
+        resolved = params_mod.register_libraries(model_file)
+        assert resolved["sib_alias"] == sib_dir.resolve()
+        assert resolved["env_lib"] == env_dir.resolve()
+        assert resolved["cfg_lib"] == cfg_dir.resolve()
+
+        sib_mod = importlib.import_module("sib_alias.widget")
+        env_mod = importlib.import_module("env_lib.gadget")
+        cfg_mod = importlib.import_module("cfg_lib.bolt")
+        assert sib_mod.WIDGET_ID == 42
+        assert env_mod.GADGET_ID == 99
+        assert cfg_mod.BOLT_ID == 7
+    finally:
+        for mod_name in list(sys.modules.keys()):
+            if mod_name.startswith(("sib_alias", "env_lib", "cfg_lib", "sib_models")):
+                sys.modules.pop(mod_name, None)

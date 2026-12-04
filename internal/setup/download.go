@@ -294,10 +294,11 @@ func DownloadStarterProject(
 // belong to it as a repository rather than to the library it carries. Merging into a directory
 // the user already has content in must not overwrite their readme, licence or authoring notes.
 var mergeSkippedRootEntries = map[string]bool{
-	"AGENTS.md":  true,
-	"CODEOWNERS": true,
-	"tests":      true,
-	"test":       true,
+	"AGENTS.md":    true,
+	"CODEOWNERS":   true,
+	"library.json": true,
+	"tests":        true,
+	"test":         true,
 }
 
 // isMergeAllowedPath reports whether an archive entry is copied when merging the starter library

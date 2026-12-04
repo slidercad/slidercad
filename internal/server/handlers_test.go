@@ -3051,10 +3051,7 @@ func TestLibraryInitContextWritesWithoutOverwriting(t *testing.T) {
 	writeTestFile(t, filepath.Join(custom, "AGENTS.md"), "# mine\n")
 	addTestLibraries(t, srv, map[string]string{"bare": bare, "custom": custom, "flags": flags})
 
-	agentsMD, err := os.ReadFile(filepath.Join("..", "..", "examples", "demo_project", "AGENTS.md"))
-	if err != nil {
-		t.Fatalf("read demo AGENTS.md: %v", err)
-	}
+	agentsMD := []byte(libraryAgentsMD)
 
 	code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"bare", "custom"}})
 	if code != http.StatusOK || !resp.OK || len(resp.Results) != 2 {

@@ -60,6 +60,10 @@ func isPresetFilename(name string) bool {
 	return strings.HasSuffix(name, ".presets.json") && len(name) > len(".presets.json") && !strings.HasPrefix(name, ".")
 }
 
+func isManifestFilename(name string) bool {
+	return name == "library.json"
+}
+
 func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDirs map[string]bool) (hasPy bool, hasPreset bool) {
 	_ = filepath.WalkDir(targetDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -79,7 +83,7 @@ func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDi
 			return nil
 		}
 		name := d.Name()
-		if strings.HasSuffix(name, ".py") {
+		if strings.HasSuffix(name, ".py") || isManifestFilename(name) {
 			hasPy = true
 		} else if isPresetFilename(name) {
 			hasPreset = true
@@ -273,7 +277,7 @@ func (w *Watcher) loop(sess *watchSession, fsw *fsnotify.Watcher, stopCh chan st
 			}
 
 			name := filepath.Base(cleanName)
-			if strings.HasSuffix(name, ".py") {
+			if strings.HasSuffix(name, ".py") || isManifestFilename(name) {
 				schedulePy(cleanName)
 			} else if isPresetFilename(name) {
 				schedulePreset(cleanName)

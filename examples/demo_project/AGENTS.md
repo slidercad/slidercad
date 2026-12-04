@@ -4,7 +4,7 @@ This folder is a [SliderCAD](https://github.com/slidercad/slidercad) model libra
 `build123d` models. It ships inside SliderCAD so there is something to open with no network.
 
 The bin and its components are the same files the reference library
-[`slidercad-models`](https://github.com/slidercad/slidercad-models) ships, not simplified copies,
+[`slidercad-models`](https://github.com/slidercad/models) ships, not simplified copies,
 so what you learn here still applies once you add that library.
 
 ## Layout
@@ -26,6 +26,7 @@ are loaded by path and move freely.
 ## Rules
 
 - Declare parameters with the helpers in `utils/params.py`. Do not change that file.
+- Import components from another library via its namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/` across libraries.
 - A reusable part declares `__role__ = "component"` at module level. The folder it sits in does not
   make it one.
 - A support module that would otherwise look like a model declares `__role__ = "helper"`.
