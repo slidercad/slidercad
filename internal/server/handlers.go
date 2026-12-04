@@ -1081,20 +1081,23 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	if s.demoFS == nil || len(s.paramsPy) == 0 {
-		writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded library context assets are not configured")
-		return
-	}
 	if len(req.LibraryIDs) == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_request", "library_ids is required")
 		return
 	}
 
+	writeAgentsMD := req.WriteAgentsMD == nil || *req.WriteAgentsMD
+	writeParamsPy := req.WriteParamsPy == nil || *req.WriteParamsPy
+	if writeParamsPy && len(s.paramsPy) == 0 {
+		writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded library context assets are not configured")
+		return
+	}
+
 	var files []libraryContextFile
-	if req.WriteAgentsMD == nil || *req.WriteAgentsMD {
+	if writeAgentsMD {
 		files = append(files, libraryContextFile{rel: "AGENTS.md", data: []byte(libraryAgentsMD)})
 	}
-	if req.WriteParamsPy == nil || *req.WriteParamsPy {
+	if writeParamsPy {
 		files = append(files, libraryContextFile{rel: "utils/params.py", data: s.paramsPy})
 	}
 

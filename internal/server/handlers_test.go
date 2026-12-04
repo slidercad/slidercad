@@ -3139,8 +3139,8 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 		t.Fatalf("empty params.py: got %d %q", code, resp.Code)
 	}
 	srv.SetScaffoldAssets(nil, paramsPy)
-	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusInternalServerError || resp.Code != "scaffold_unavailable" {
-		t.Fatalf("nil demoFS: got %d %q", code, resp.Code)
+	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusOK || !resp.OK || len(resp.Results) != 1 || !resp.Results[0].WroteAgentsMD || !resp.Results[0].WroteParamsPy {
+		t.Fatalf("nil demoFS with params.py should succeed: got %d %+v", code, resp)
 	}
 }
 
