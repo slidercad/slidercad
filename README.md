@@ -6,7 +6,17 @@
   </picture>
 </p>
 
-A local-first, model-agnostic parametric 3D CAD GUI for [`build123d`](https://github.com/gumyr/build123d) Python scripts, built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v5 + `three-cad-viewer`** and backed by a **persistent Python worker**.
+**Your [`build123d`](https://github.com/gumyr/build123d) models, on sliders.**
+
+SliderCAD is a local-first desktop app for *driving* parametric `build123d` models: browse a
+library, dial in the exact millimeters, and export `.3mf`, `.stl` or `.step` straight into your
+slicer — then save the parameter set, with a note saying whether the part actually printed.
+
+It is not an editor. Keep writing models in VS Code, Cursor or your coding agent of choice —
+SliderCAD watches the files and re-renders on save. It ships an agent skill
+([`slidercad-modeling`](#ai-agent-skill)) so your agent writes real, dimensioned geometry that
+SliderCAD can open, and the model standard is permanently Apache-2.0, so nothing you author is
+locked to this app.
 
 > **Status: Pre-Release** — Under active development toward the initial `v0.1.0-alpha` release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for what has landed, and [slidercad.com](https://slidercad.com) for the project page.
 
@@ -57,6 +67,8 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
 ---
 
 ## Quick Start
+
+Built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v5 + `three-cad-viewer`**, backed by a **persistent supervised Python worker**.
 
 ### Prerequisites
 
