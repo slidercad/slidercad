@@ -13,7 +13,9 @@ A library is any folder added to SliderCAD. **No directory name carries meaning*
 
 If a file's name appears in an `import`, its folder is part of its name: moving it means updating every importer, and every folder on that path must be a valid Python identifier. A model nobody imports can be moved anywhere, whatever its folders are called.
 
-The library root is on `sys.path`, so sibling folders import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library always wins a name clash: do not give a root-level folder an `__init__.py` and a name like `platform` or `socket`, because nothing could import it.
+The library root is on `sys.path`, so sibling folders within the same library import by their directory name (`from utils.params import param`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library always wins a name clash: do not give a root-level folder an `__init__.py` and a name like `platform` or `socket`, because nothing could import it.
+
+To import from **another** registered library, use its library namespace (`from slidercad_models.components.pull_tab import ...`) rather than bare `components.*`, and call `register_libraries(__file__)` from `utils.params` if the file also runs standalone via `python model.py`. An optional `library.json` at the library root declares `{"id": "...", "source": "...", "requires": [...]}` so imports remain independent of folder names.
 
 ## Declaring role
 

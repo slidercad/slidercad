@@ -8,21 +8,21 @@ A modular, component-based 3D CAD generator written in Python using `build123d`.
 
 Each geometric feature is implemented as an independent, standalone component function in [`gridfinity_bin.py`](gridfinity_bin.py) and composed cleanly in [`create_gridfinity_bin()`](gridfinity_bin.py):
 
-1. **[`create_base_feet(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_base`](../../components/gridfinity_base/))*:
+1. **[`create_base_feet(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_base`](../components/gridfinity_base/))*:
    - Builds the $N \times M$ array of 3-stage Gridfinity stacking feet ($0.8\,\text{mm}$ $45^\circ$ bottom chamfer, $1.8\,\text{mm}$ vertical step, $2.15\,\text{mm}$ $45^\circ$ upper chamfer).
    - Cuts optional corner magnet pockets ($\varnothing 6.1 \times 2.2\,\text{mm}$ at $26\,\text{mm}$ spacing) and mounting screw through-holes (or disable `base` for a flat-bottom bin starting at $z = 0$).
 2. **[`create_bin_body(params)`](gridfinity_bin.py)**:
    - Generates the outer bin shell from $z = 4.75\,\text{mm}$ up to $z = \text{grid\_z} \times \text{unit\_z}$.
    - Incorporates optional asymmetric drawer-spacer overhangs (`overhang.front`, `overhang.back`, `overhang.left`, `overhang.right`) with print-safe $45^\circ$ underside chamfers.
    - Cuts the $C_x \times C_y$ interior compartments and dividing walls.
-3. **[`create_stacking_lip(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_stacking_lip`](../../components/gridfinity_stacking_lip/))*:
+3. **[`create_stacking_lip(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_stacking_lip`](../components/gridfinity_stacking_lip/))*:
    - Generates a complete, unbroken concentric top stacking rim around all 4 straight walls and all 4 rounded corners.
    - Includes the internal $45^\circ$ support step below $z = \text{body\_h}$ (transitioning from `wall_thickness` to the $2.6\,\text{mm}$ lip depth) and the standard $0.7\,\text{mm} / 1.8\,\text{mm} / 1.9\,\text{mm}$ stacking profile above $z = \text{body\_h}$.
 4. **[`create_compartment_scoops(params)`](gridfinity_bin.py)**:
    - Supports two scoop modes via `scoop_style`:
      - `"directional"` *(default)*: Generates true circular tangent finger-scoop ramps along any combination of `scoop_front_radius`, `scoop_back_radius`, `scoop_left_radius`, and `scoop_right_radius` (set any radius to `0.0` to disable that wall), adapting automatically to both vertical walls and angled overhang walls.
      - `"bowl"`: Generates a 360° all-around floor fillet of radius `scoop_bowl_radius` with cylindrical wall ramps and smooth spherical/toroidal corners around all 4 sides of every compartment so small parts slide out from any direction.
-5. **[`create_label_holders(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_label_holder`](../../components/gridfinity_label_holder/))*:
+5. **[`create_label_holders(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_label_holder`](../components/gridfinity_label_holder/))*:
    - Generates a continuous horizontal Pred-style label shelf deck at $z = \text{body\_h}$ supported by evenly spaced diagonal support fins (`fin_count`, `fin_max_span`, `fin_thickness`, `overhang_angle`) that bridge cleanly while preserving interior bin space underneath.
    - Cuts a two-tier recessed snap-in label socket into the top of the shelf matching standard 3D-printable Pred labels ($11.8\,\text{mm}$ deep, $36.8\,\text{mm}$ wide per 1U) with self-contained undercut side-tab slots ($1.2\,\text{mm}$ tall beneath a $0.6\,\text{mm}$ top retention roof flush with $z = \text{body\_h}$), locking down both outer and inner label tabs without interfering with upper bin stacking.
    - Supports flexible label placement and sizing:

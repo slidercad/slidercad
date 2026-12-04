@@ -138,7 +138,7 @@ Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read `~/.agents/skil
 
 ### Recommended AI Workspace
 
-SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `models/` and `demo/` as worked examples while it writes in your own library. Each subfolder is an independent library, so an agent should never import `components/` or `utils/` across them — the `AGENTS.md` SliderCAD writes there says so.
+SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `models/` and `demo/` as worked examples while it writes in your own library. Each subfolder is an independent library — import across libraries only via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/` or `utils/`, as the `AGENTS.md` SliderCAD writes there explains.
 
 ---
 

@@ -110,6 +110,20 @@ func TestWatcherMultiRootAndNestedDirCreation(t *testing.T) {
 		t.Fatalf("unexpected preset event for ignored temp/corrupt file: %q", unexpected)
 	case <-time.After(400 * time.Millisecond):
 	}
+
+	// 5. Writing library.json triggers onPyChange so worker refreshes manifests & namespaces
+	manifestPath := filepath.Join(rootB, "library.json")
+	if err := os.WriteFile(manifestPath, []byte(`{"id":"root_b"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-pyEvents:
+		if got != manifestPath {
+			t.Fatalf("expected library.json py event %q, got %q", manifestPath, got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for library.json change event")
+	}
 }
 
 func TestWatcherRapidConcurrentWritesNoDataRace(t *testing.T) {

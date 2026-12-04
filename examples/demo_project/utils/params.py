@@ -11,9 +11,15 @@ with zero external dependencies.
 from __future__ import annotations
 
 from dataclasses import field, fields, is_dataclass, replace
+import importlib.machinery
+import importlib.util
 import inspect
 import json
+import keyword
+import os
 from pathlib import Path
+import re
+import sys
 import types
 from typing import Any, Callable, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
 
@@ -259,3 +265,210 @@ def group(
         default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
         metadata=meta,
     )
+
+
+def _norm_ns_id(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return ""
+    s = re.sub(r"[^a-z0-9_]+", "_", raw.strip().lower()).strip("_")
+    if not s or not s.isidentifier() or keyword.iskeyword(s):
+        return ""
+    return s
+
+
+def _norm_lib_source(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return ""
+    s = raw.strip()
+    if not s:
+        return ""
+    for prefix in ("https://", "http://", "ssh://", "git://"):
+        if s.lower().startswith(prefix):
+            s = s[len(prefix):]
+            break
+    if s.startswith("git@") and ":" in s:
+        host, rest = s[4:].split(":", 1)
+        s = f"{host}/{rest}"
+    s = s.rstrip("/")
+    if s.lower().endswith(".git"):
+        s = s[:-4]
+    return s.rstrip("/").lower()
+
+
+def _slidercad_config_path() -> Path:
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(base) / "slidercad" / "config.json"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "slidercad" / "config.json"
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "slidercad" / "config.json"
+
+
+def _read_lib_manifest(root: Path) -> dict[str, Any]:
+    manifest_path = root / "library.json"
+    if not manifest_path.is_file():
+        return {"id": "", "source": "", "requires": []}
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {"id": "", "source": "", "requires": []}
+    if not isinstance(raw, dict):
+        return {"id": "", "source": "", "requires": []}
+    manifest_id = _norm_ns_id(raw.get("id"))
+    source = _norm_lib_source(raw.get("source"))
+    requires: list[dict[str, str]] = []
+    for item in raw.get("requires") or []:
+        if not isinstance(item, dict):
+            continue
+        req_id = _norm_ns_id(item.get("id"))
+        req_source = _norm_lib_source(item.get("source"))
+        repo_alias = _norm_ns_id(req_source.rsplit("/", 1)[-1]) if req_source else ""
+        alias = _norm_ns_id(item.get("as")) or req_id or repo_alias
+        if alias and (req_id or req_source):
+            requires.append({"id": req_id, "source": req_source, "alias": alias})
+    return {"id": manifest_id, "source": source, "requires": requires}
+
+
+def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
+    if caller_file is None:
+        frame = inspect.currentframe()
+        caller = frame.f_back if frame is not None else None
+        caller_file = caller.f_code.co_filename if caller is not None else ""
+    if not caller_file:
+        return None
+    start = Path(caller_file).expanduser().resolve()
+    if start.is_file():
+        start = start.parent
+    for candidate in (start, *start.parents):
+        if (candidate / "library.json").is_file() or (candidate / "utils").is_dir() or (candidate / ".git").exists():
+            return candidate
+    return start
+
+
+def _install_namespace_pkg(alias: str, root: Path) -> bool:
+    stdlib_names = getattr(sys, "stdlib_module_names", frozenset())
+    if not alias or alias in stdlib_names:
+        return False
+    existing = sys.modules.get(alias)
+    if existing is not None:
+        if not getattr(existing, "__slidercad_library_namespace__", False):
+            return False
+    elif importlib.util.find_spec(alias) is not None:
+        return False
+    loc = str(root)
+    spec = importlib.machinery.ModuleSpec(alias, loader=None, is_package=True)
+    spec.submodule_search_locations = [loc]
+    mod = importlib.util.module_from_spec(spec)
+    mod.__path__ = [loc]
+    setattr(mod, "__slidercad_library_namespace__", True)
+    sys.modules[alias] = mod
+    return True
+
+
+def register_libraries(
+    caller_file: str | Path | None = None,
+    *,
+    aliases: dict[str, str | Path] | None = None,
+) -> dict[str, Path]:
+    """Register sibling or configured SliderCAD libraries for standalone CLI execution.
+
+    Resolves dependencies declared in ``library.json`` via explicit ``aliases``,
+    ``SLIDERCAD_LIB_<ALIAS>`` environment variables, SliderCAD's ``config.json``,
+    and sibling folders, then binds each namespace in ``sys.modules``.
+    """
+    current_root = _find_current_library_root(caller_file)
+    candidates: list[dict[str, Any]] = []
+    seen_roots: set[Path] = set()
+
+    def _add_candidate(path: Path, cfg_id: str = "") -> None:
+        try:
+            resolved = path.expanduser().resolve()
+        except OSError:
+            return
+        if not resolved.is_dir() or resolved == current_root or resolved in seen_roots:
+            return
+        seen_roots.add(resolved)
+        manifest = _read_lib_manifest(resolved)
+        ns = manifest["id"] or _norm_ns_id(cfg_id) or _norm_ns_id(resolved.name)
+        candidates.append(
+            {
+                "root": resolved,
+                "cfg_id": _norm_ns_id(cfg_id),
+                "manifest_id": manifest["id"],
+                "source": manifest["source"],
+                "default_ns": ns,
+            }
+        )
+
+    cfg_path = _slidercad_config_path()
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            cfg = {}
+        if isinstance(cfg, dict):
+            for entry in cfg.get("libraries") or []:
+                if isinstance(entry, dict) and entry.get("path"):
+                    _add_candidate(Path(str(entry["path"])), str(entry.get("id") or ""))
+
+    if current_root is not None and current_root.parent.is_dir():
+        try:
+            for child in sorted(current_root.parent.iterdir()):
+                if child.is_dir() and not child.name.startswith("."):
+                    _add_candidate(child)
+        except OSError:
+            pass
+
+    resolved_aliases: dict[str, Path] = {}
+
+    if aliases:
+        for raw_alias, raw_path in aliases.items():
+            alias = _norm_ns_id(raw_alias)
+            if not alias:
+                continue
+            target = Path(raw_path).expanduser().resolve()
+            if target.is_dir() and _install_namespace_pkg(alias, target):
+                resolved_aliases[alias] = target
+
+    if current_root is not None:
+        manifest = _read_lib_manifest(current_root)
+        for req in manifest["requires"]:
+            alias = req["alias"]
+            if alias in resolved_aliases:
+                continue
+            env_path = os.environ.get(f"SLIDERCAD_LIB_{alias.upper()}") or (
+                os.environ.get(f"SLIDERCAD_LIB_{req['id'].upper()}") if req["id"] else ""
+            )
+            if env_path:
+                target = Path(env_path).expanduser().resolve()
+                if target.is_dir() and _install_namespace_pkg(alias, target):
+                    resolved_aliases[alias] = target
+                    continue
+            req_source = req["source"]
+            req_id = req["id"]
+            matches = [
+                c
+                for c in candidates
+                if (req_source and c["source"] and req_source == c["source"])
+                or (
+                    not (req_source and c["source"])
+                    and req_id
+                    and req_id in {c["manifest_id"], c["default_ns"], c["cfg_id"]}
+                )
+            ]
+            if len(matches) == 1 and _install_namespace_pkg(alias, matches[0]["root"]):
+                resolved_aliases[alias] = matches[0]["root"]
+
+    by_ns: dict[str, list[dict[str, Any]]] = {}
+    for cand in candidates:
+        ns = cand["default_ns"]
+        if ns:
+            by_ns.setdefault(ns, []).append(cand)
+    for ns, group in by_ns.items():
+        if ns in resolved_aliases or len(group) != 1:
+            continue
+        if _install_namespace_pkg(ns, group[0]["root"]):
+            resolved_aliases[ns] = group[0]["root"]
+
+    return resolved_aliases

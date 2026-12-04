@@ -23,7 +23,7 @@ The `group` helper comes from `utils/params.py`.
 | Optional, off by default | `tab: TabParams \| None = group(TabParams, enabled=False)` |
 
 - Import the component's params class and `create_` function.
-- When the params class is defined in a discovered component of the same library, SliderCAD links the group and shows a component preset picker.
+- When the params class is defined in a discovered component of the same library or another registered library (imported via its library namespace, e.g. `from slidercad_models.components.pull_tab import PullTabParams`), SliderCAD links the group and shows a component preset picker.
 - Never edit a shared component file to suit one model. Override through `group(..., params={...})` or the model's presets.
 
 ## Model presets that use component presets
