@@ -33,7 +33,7 @@ const UPPERCASE_TOKENS: Record<string, string> = {
   cad: 'CAD',
 };
 
-const DIMENSION_RE = /^\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)*(?:mm|cm|in|deg|mil)$/i;
+const DIMENSION_RE = /^(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)*)(mm|cm|in|deg|mil)$/i;
 const RACK_UNIT_RE = /^(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)*)u$/i;
 const METRIC_FASTENER_RE = /^m(\d+(?:\.\d+)?)$/i;
 
@@ -65,8 +65,9 @@ function formatToken(raw: string): string {
   if (UPPERCASE_TOKENS[lower]) {
     return UPPERCASE_TOKENS[lower];
   }
-  if (DIMENSION_RE.test(lower)) {
-    return lower;
+  const dimMatch = DIMENSION_RE.exec(lower);
+  if (dimMatch) {
+    return `${dimMatch[1]} ${dimMatch[2]}`;
   }
   const rackMatch = RACK_UNIT_RE.exec(lower);
   if (rackMatch) {
@@ -85,7 +86,7 @@ function formatToken(raw: string): string {
 /**
  * Derive a concise, human-friendly preset name from a model's dynamic
  * `export_filename(params)` stem by stripping the model prefix and formatting
- * CAD/material/dimension tokens (e.g. `can_lid_54mm_tpu` -> `54mm TPU`).
+ * CAD/material/dimension tokens (e.g. `can_lid_54mm_tpu` -> `54 mm TPU`).
  *
  * Returns `''` when the filename carries no model-specific suffix.
  */
@@ -181,7 +182,7 @@ export function resolveUniquePresetName(
 /**
  * Compute a smart collision-free starting name when saving a new preset from
  * the Base model configuration:
- * 1. Humanized dynamic suffix from `export_filename(params)` (e.g. `54mm TPU`)
+ * 1. Humanized dynamic suffix from `export_filename(params)` (e.g. `54 mm TPU`)
  * 2. Custom `@default_preset(...)` label if non-generic
  * 3. Model display name (e.g. `Spool Cap`)
  * 4. `'Custom Preset'`
