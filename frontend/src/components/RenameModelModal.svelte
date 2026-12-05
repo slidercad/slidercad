@@ -4,6 +4,7 @@
   import { studio } from '../lib/studioState.svelte';
   import type { ModelInfo } from '../lib/types';
   import Alert from './Alert.svelte';
+  import DialogShell from './DialogShell.svelte';
 
   interface Props {
     open: boolean;
@@ -13,14 +14,14 @@
 
   let { open, model, onClose }: Props = $props();
 
-  let dialogEl: HTMLDialogElement | undefined = $state();
+  const formId = $props.id();
+
   let nameInputEl: HTMLInputElement | undefined = $state();
 
   let modelName = $state('');
   let fileStem = $state('');
   let saving = $state(false);
   let formError = $state('');
-  let pressedOutside = false;
 
   const VALID_STEM_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -83,64 +84,21 @@
 
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
-    if (!el) return;
     if (open && !wasOpen) {
       wasOpen = true;
       untrack(() => initializeForm());
-      if (!el.open) {
-        el.showModal();
-      }
       queueMicrotask(() => {
         nameInputEl?.focus();
         nameInputEl?.select();
       });
     } else if (!open && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
   function closeModal() {
     if (saving) return;
     onClose();
-  }
-
-  function handleDialogCancel(e: Event) {
-    if (saving) {
-      e.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    if (dialogEl) {
-      dialogEl.returnValue = '';
-    }
-    wasOpen = false;
-    pressedOutside = false;
-    if (open) {
-      onClose();
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
   }
 
   async function handleSubmit(e: SubmitEvent) {
@@ -163,47 +121,15 @@
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="rename-model-modal-title"
-  {...({ closedby: saving ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+<DialogShell
+  {open}
+  title="Rename Model"
+  busy={saving}
+  width="w-[28rem]"
+  draggable
+  onclose={closeModal}
 >
-  <div
-    class="bg-base-100 border border-base-300 rounded-box shadow-md w-[28rem] max-w-[calc(100vw-2rem)] p-6 space-y-4"
-  >
-    <div class="flex items-center justify-between">
-      <h2 id="rename-model-modal-title" class="font-bold text-base">Rename Model</h2>
-      <button
-        type="button"
-        class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-        title="Close"
-        aria-label="Close"
-        disabled={saving}
-        onclick={closeModal}
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          class="h-4 w-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <line x1="6" y1="6" x2="18" y2="18" />
-          <line x1="18" y1="6" x2="6" y2="18" />
-        </svg>
-      </button>
-    </div>
-
-    <form class="space-y-4" onsubmit={handleSubmit}>
+  <form id={formId} class="space-y-4" onsubmit={handleSubmit}>
       <div class="form-control">
         <label class="label py-1" for="rename-model-display-name">
           <span class="label-text text-xs font-semibold">Model Name</span>
@@ -252,20 +178,21 @@
       {#if formError}
         <Alert variant="error">{formError}</Alert>
       {/if}
+  </form>
 
-      <div class="flex justify-end gap-2 pt-2">
-        <button
-          type="button"
-          class="btn btn-sm btn-ghost"
-          disabled={saving}
-          onclick={closeModal}
-        >
-          Cancel
-        </button>
-        <button type="submit" class="btn btn-sm btn-primary" disabled={!canSubmit}>
-          {saving ? 'Renaming…' : 'Rename'}
-        </button>
-      </div>
-    </form>
-  </div>
-</dialog>
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        disabled={saving}
+        onclick={closeModal}
+      >
+        Cancel
+      </button>
+      <button type="submit" form={formId} class="btn btn-sm btn-primary" disabled={!canSubmit}>
+        {saving ? 'Renaming…' : 'Rename'}
+      </button>
+    </div>
+  {/snippet}
+</DialogShell>

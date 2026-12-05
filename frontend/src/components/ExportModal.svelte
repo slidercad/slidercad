@@ -4,6 +4,9 @@
   import { studio } from '../lib/studioState.svelte';
   import type { ExportFormat, ExportQuality } from '../lib/types';
   import Alert from './Alert.svelte';
+  import DialogShell from './DialogShell.svelte';
+
+  const formId = $props.id();
 
   const FORMAT_STORAGE_KEY = 'slidercad-export-format';
   const VALID_FORMATS = new Set<ExportFormat>(['step', 'stl', '3mf']);
@@ -53,10 +56,6 @@
     { value: 'custom', label: 'Custom', detail: 'Set linear & angular deflection' },
   ];
 
-  let dialogEl: HTMLDialogElement | undefined = $state();
-  let dialogBodyEl: HTMLDivElement | undefined = $state();
-  let pressedOutside = false;
-
   let format = $state<ExportFormat>(loadExportFormat());
   let quality = $state<ExportQuality>('standard');
   let linearDeflection = $state(0.001);
@@ -91,66 +90,21 @@
     exportSuccess = null;
   }
 
+  let isOpen = $derived(studio.exportModalOpen && Boolean(studio.activeModel));
+
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
-    const isOpen = studio.exportModalOpen && Boolean(studio.activeModel);
-    if (!el) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
       untrack(() => initializeForm());
-      if (!el.open) {
-        el.showModal();
-      }
-      queueMicrotask(() => {
-        dialogBodyEl?.focus({ preventScroll: true });
-      });
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
   function closeModal() {
     if (studio.exporting) return;
     studio.exportModalOpen = false;
-  }
-
-  function handleDialogCancel(e: Event) {
-    if (studio.exporting) {
-      e.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    if (dialogEl) {
-      dialogEl.returnValue = '';
-    }
-    wasOpen = false;
-    pressedOutside = false;
-    if (studio.exportModalOpen) {
-      studio.exportModalOpen = false;
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
   }
 
   function handleFormatChange(next: ExportFormat) {
@@ -215,58 +169,25 @@
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="export-modal-title"
-  {...({ closedby: studio.exporting ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+<DialogShell
+  open={isOpen}
+  title="Export Model"
+  subtitle={studio.activeModel?.name ?? ''}
+  busy={studio.exporting}
+  width="w-[34rem]"
+  draggable
+  resizable
+  storageKey="export"
+  onclose={closeModal}
 >
   {#if studio.activeModel}
-    <div
-      bind:this={dialogBodyEl}
-      tabindex="-1"
-      class="bg-base-100 border border-base-300 rounded-box shadow-md w-[34rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-4 outline-none"
+    <form
+      id={formId}
+      class="space-y-4"
+      aria-label="Export Model"
+      onsubmit={handleSubmit}
+      novalidate
     >
-      <div class="flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h2 id="export-modal-title" class="font-bold text-base">Export Model</h2>
-          <p class="text-[11px] opacity-60 truncate">{studio.activeModel.name}</p>
-        </div>
-        <button
-          type="button"
-          class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-          title="Close"
-          aria-label="Close export dialog"
-          disabled={studio.exporting}
-          onclick={closeModal}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <line x1="6" y1="6" x2="18" y2="18" />
-            <line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
-        </button>
-      </div>
-
-      <form
-        class="space-y-4"
-        aria-labelledby="export-modal-title"
-        onsubmit={handleSubmit}
-        novalidate
-      >
         <!-- Format -->
         <fieldset class="space-y-1.5" disabled={studio.exporting}>
           <legend class="text-xs font-semibold">Format</legend>
@@ -466,26 +387,27 @@
             {/if}
           </Alert>
         {/if}
-
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            disabled={studio.exporting}
-            onclick={closeModal}
-          >
-            {exportSuccess ? 'Done' : 'Cancel'}
-          </button>
-          <button type="submit" class="btn btn-sm btn-primary" disabled={studio.exporting}>
-            {#if studio.exporting}
-              <span class="loading loading-spinner loading-xs"></span>
-              <span>Exporting…</span>
-            {:else}
-              Export .{format.toUpperCase()}
-            {/if}
-          </button>
-        </div>
-      </form>
-    </div>
+    </form>
   {/if}
-</dialog>
+
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        disabled={studio.exporting}
+        onclick={closeModal}
+      >
+        {exportSuccess ? 'Done' : 'Cancel'}
+      </button>
+      <button type="submit" form={formId} class="btn btn-sm btn-primary" disabled={studio.exporting}>
+        {#if studio.exporting}
+          <span class="loading loading-spinner loading-xs"></span>
+          <span>Exporting…</span>
+        {:else}
+          Export .{format.toUpperCase()}
+        {/if}
+      </button>
+    </div>
+  {/snippet}
+</DialogShell>

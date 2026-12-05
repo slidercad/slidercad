@@ -9,10 +9,8 @@
     getVerificationMeta,
   } from '../lib/verification';
   import Alert from './Alert.svelte';
+  import DialogShell from './DialogShell.svelte';
   import VerificationIcon from './VerificationIcon.svelte';
-
-  let dialogEl: HTMLDialogElement | undefined = $state();
-  let pressedOutside = false;
 
   let actionBusy = $state(false);
   let manageError = $state('');
@@ -47,24 +45,15 @@
     manageSuccess = '';
   }
 
-  let dialogBodyEl: HTMLDivElement | undefined = $state();
+  let isOpen = $derived(studio.managePresetsModalOpen && Boolean(studio.activeModel));
+
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
-    const isOpen = studio.managePresetsModalOpen && Boolean(studio.activeModel);
-    if (!el) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
       untrack(() => initializeState());
-      if (!el.open) {
-        el.showModal();
-      }
-      dialogBodyEl?.focus({ preventScroll: true });
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
@@ -95,54 +84,21 @@
     }
   }
 
-  function handleDialogCancel(e: Event) {
-    if (actionBusy) {
-      e.preventDefault();
-      return;
-    }
+  function handleDialogCancel() {
+    if (actionBusy) return;
     if (editingKey) {
-      e.preventDefault();
       editingKey = null;
       return;
     }
     if (verifyingKey) {
-      e.preventDefault();
       verifyingKey = null;
       return;
     }
     if (deletingKey) {
-      e.preventDefault();
       deletingKey = null;
+      return;
     }
-  }
-
-  function handleDialogClose() {
-    if (dialogEl) {
-      dialogEl.returnValue = '';
-    }
-    wasOpen = false;
-    pressedOutside = false;
-    if (studio.managePresetsModalOpen) {
-      studio.managePresetsModalOpen = false;
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
+    closeModal();
   }
 
   function startRename(preset: Preset) {
@@ -246,53 +202,20 @@
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="manage-presets-modal-title"
-  {...({ closedby: actionBusy ? 'none' : 'any' } as Record<string, unknown>)}
-  onkeydown={handleDialogKeydown}
+<DialogShell
+  open={isOpen}
+  title="Manage Presets"
+  subtitle={studio.activeModel?.name ?? ''}
+  busy={actionBusy}
+  width="w-[34rem]"
+  draggable
+  resizable
+  storageKey="manage-presets"
+  onclose={closeModal}
   oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+  onkeydown={handleDialogKeydown}
 >
-  {#if studio.activeModel}
-    <div
-      bind:this={dialogBodyEl}
-      tabindex="-1"
-      class="bg-base-100 border border-base-300 rounded-box shadow-md w-[32rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-4 outline-none"
-    >
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 id="manage-presets-modal-title" class="font-bold text-base">Manage Presets</h2>
-          <p class="text-[11px] opacity-60">{studio.activeModel.name}</p>
-        </div>
-        <button
-          type="button"
-          class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-          title="Close"
-          aria-label="Close manage presets dialog"
-          onclick={closeModal}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <line x1="6" y1="6" x2="18" y2="18" />
-            <line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
-        </button>
-      </div>
-
-      <div class="space-y-2.5">
+  <div class="space-y-2.5">
         {#if canonicalDefault}
             {@const isDefaultActive = studio.defaultPresetKey === ''}
             {@const defaultVer = getPresetVerification(canonicalDefault)}
@@ -340,7 +263,7 @@
                     bind:value={verifyNote}
                     rows="2"
                     placeholder="Optional print notes (material, tolerances, fit feedback...)"
-                    class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100"
+                    class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100 resize-none"
                   ></textarea>
                   <div class="flex justify-end gap-1.5">
                     <button
@@ -459,24 +382,24 @@
                         void submitRename(preset);
                       }}
                     >
-                      <textarea
-                        bind:value={editLabel}
-                        rows="2"
-                        placeholder="Preset name"
-                        class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100"
-                        onkeydown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            void submitRename(preset);
-                          }
-                        }}
-                      ></textarea>
-                      <textarea
-                        bind:value={editDescription}
-                        rows="2"
-                        placeholder="Optional short note shown on hover"
-                        class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100"
-                      ></textarea>
+                      <label class="block space-y-1">
+                        <span class="block text-[11px] font-medium opacity-75">Preset Name</span>
+                        <input
+                          type="text"
+                          bind:value={editLabel}
+                          placeholder="Preset name"
+                          class="input input-bordered input-xs w-full text-xs bg-base-100"
+                        />
+                      </label>
+                      <label class="block space-y-1">
+                        <span class="block text-[11px] font-medium opacity-75">Description</span>
+                        <textarea
+                          bind:value={editDescription}
+                          rows="2"
+                          placeholder="Optional short note shown on hover"
+                          class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100 resize-none"
+                        ></textarea>
+                      </label>
                       <div class="flex justify-end gap-1.5">
                         <button
                           type="button"
@@ -530,7 +453,7 @@
                         bind:value={verifyNote}
                         rows="2"
                         placeholder="Optional print notes (material, tolerances, fit feedback...)"
-                        class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100"
+                        class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100 resize-none"
                       ></textarea>
                       <div class="flex justify-end gap-1.5">
                         <button
@@ -718,11 +641,5 @@
           {#if manageSuccess}
             <Alert variant="success">{manageSuccess}</Alert>
           {/if}
-
-          <div class="flex justify-end pt-2">
-            <button type="button" class="btn btn-sm btn-ghost" onclick={closeModal}>Close</button>
-          </div>
-        </div>
-    </div>
-  {/if}
-</dialog>
+  </div>
+</DialogShell>
