@@ -236,7 +236,7 @@ jobs:
           APP_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path bin/slidercad.exe -DestinationPath "dist/SliderCAD-$env:APP_VERSION-windows-amd64-portable.zip" -Force
+          Compress-Archive -Path bin/slidercad.exe, LICENSE, LICENSE-EXCEPTIONS.md, THIRD_PARTY_NOTICES.txt -DestinationPath "dist/SliderCAD-$env:APP_VERSION-windows-amd64-portable.zip" -Force
 
       - name: Generate WebView2 bootstrapper
         shell: pwsh
@@ -402,7 +402,7 @@ jobs:
           wails3 task linux:generate:dotdesktop
           wails3 task linux:generate:deb
           wails3 task linux:generate:rpm
-          tar -czf "dist/SliderCAD-${APP_VERSION}-linux-amd64.tar.gz" -C bin slidercad
+          tar -czf "dist/SliderCAD-${APP_VERSION}-linux-amd64.tar.gz" -C bin slidercad -C .. LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt
           cp bin/*.deb "dist/SliderCAD-${APP_VERSION}-linux-amd64.deb"
           cp bin/*.rpm "dist/SliderCAD-${APP_VERSION}-linux-amd64.rpm"
 
