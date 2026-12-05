@@ -99,6 +99,18 @@ export function mergeWithDefaults(
   return merged;
 }
 
+/** Sparse copy of the values in `current` that differ from `baseline`. */
+export function changedParams(current: ParamsRecord, baseline: ParamsRecord): ParamsRecord {
+  const out: ParamsRecord = {};
+  for (const [key, val] of Object.entries(current)) {
+    if (DANGEROUS_KEYS.has(key)) continue;
+    const base = hasOwn(baseline, key) ? baseline[key] : undefined;
+    if (paramsEqual(val, base)) continue;
+    out[key] = isPlainObject(val) && isPlainObject(base) ? changedParams(val, base) : deepClone(val);
+  }
+  return out;
+}
+
 export function resolveComponentPresetParams(
   componentId: string,
   presetKey: string,

@@ -267,6 +267,45 @@ describe('StudioState', () => {
     expect(state.defaults).toEqual({ width: 75 });
   });
 
+  it('hot reload applies edited source defaults but keeps values the user changed', async () => {
+    const box = makeModel('lib/box', '/lib/box/box.py');
+    state.models = [box];
+    mockApi.listModels.mockResolvedValue({ ok: true, libraries: state.config.libraries, models: [box] });
+    mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
+    await state.selectModel('lib/box');
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 20));
+    await state.handleFileChanged('/lib/box/box.py');
+    expect(state.params).toEqual({ width: 20 });
+    expect(state.paramsModified).toBe(false);
+
+    state.params = { width: 33 };
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 40));
+    await state.handleFileChanged('/lib/box/box.py');
+    expect(state.params).toEqual({ width: 33 });
+  });
+
+  it('does not save one model\'s params under a model that is still loading', async () => {
+    const box = makeModel('lib/box', '/lib/box/box.py');
+    const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+    const lid = makeModel('lib/lid', '/lib/lid/lid.py');
+    mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/shape' } });
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
+    await state.selectModel('lib/box');
+    state.params = { width: 33 };
+
+    mockApi.getModel
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(makeDetail(lid, 5))
+      .mockResolvedValueOnce(makeDetail(cap, 20));
+    void state.selectModel('lib/cap');
+    await state.selectModel('lib/lid');
+    await state.selectModel('lib/cap');
+    expect(state.params).toEqual({ width: 20 });
+  });
+
   it('applyUpdateDefaults refreshes defaultPresetKey and clears param memory when params updated', async () => {
     state.attachViewport(fakeViewport as unknown as CadViewportController);
     const box = makeModel('lib/box', '/lib/box/box.py');

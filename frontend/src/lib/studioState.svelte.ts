@@ -10,6 +10,7 @@ import {
 } from './modelTree';
 import { DEFAULT_THEME } from './themes';
 import {
+  changedParams,
   deepClone,
   extractComponentPresetSelections,
   getGroupDefaultsForField,
@@ -648,7 +649,9 @@ export class StudioState {
     if (
       this.activeModelId &&
       this.activeModelId !== modelId &&
-      this.activeModel &&
+      // While a model is still loading, `activeModel` and `params` belong to the previous one.
+      this.activeModel?.id === this.activeModelId &&
+      !this.modelLoading &&
       !this.modelLoadError
     ) {
       if (this.paramsModified) {
@@ -1469,7 +1472,6 @@ export class StudioState {
 
       const modelId = this.activeModelId;
       if (modelId && shouldReloadActiveModel(currentPath, this.activeModel, this.models)) {
-        const previousParams = deepClone(this.params);
         try {
           const resp = await api.getModel(modelId);
           if (this.activeModelId === modelId && seq === this.fileReloadSeq) {
@@ -1487,15 +1489,21 @@ export class StudioState {
                 traceback: resp.traceback,
               };
             } else {
+              // Carry over only what the user changed, so edited source defaults take effect.
+              // `params` may still belong to the previous model if this one is loading.
+              const ownsParams = this.activeModel?.id === modelId;
+              const edits = ownsParams ? changedParams(this.params, this.presetDefaults) : {};
+              const componentEdits: Record<string, string> = {};
+              if (ownsParams) {
+                for (const [path, key] of Object.entries(this.selectedComponentPresets)) {
+                  if (this.presetComponentPresets[path] !== key) componentEdits[path] = key;
+                }
+              }
               this.activeModel = resp.model;
               this.modelDescription = resp.description ?? '';
               this.fields = resp.fields ?? [];
               this.defaults = deepClone(resp.defaults ?? {});
               this.components = resp.components ?? {};
-              this.params = normalizeParamsWithFields(
-                mergeWithDefaults(this.defaults, previousParams, this.fields),
-                this.fields
-              );
               this.presets = resp.presets ?? [];
               this.defaultPresetKey = resp.default_preset_key ?? '';
               if (
@@ -1508,8 +1516,18 @@ export class StudioState {
                 this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
               this.selectedComponentPresets = {
                 ...extractComponentPresetSelections(activePreset, this.fields),
-                ...this.selectedComponentPresets,
+                ...componentEdits,
               };
+              const base = resolvePresetParams(
+                this.defaults,
+                this.fields,
+                activePreset,
+                this.components
+              );
+              this.params = normalizeParamsWithFields(
+                mergeWithDefaults(base, edits, this.fields),
+                this.fields
+              );
               this.modelLoadError = '';
               this.modelLoadTraceback = '';
               this.lastRenderedKey = '';
