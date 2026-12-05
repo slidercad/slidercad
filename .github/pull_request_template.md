@@ -20,7 +20,7 @@
 <!-- Summarize the checks/tests you ran locally. -->
 
 - [ ] `npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build`
-- [ ] `pytest -v worker/tests && diff -u worker/params.py examples/demo_project/utils/params.py`
+- [ ] `pytest -v python/tests worker/tests && python tools/sync_demo_library.py --check`
 - [ ] `go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...`
 - [ ] `go test -tags e2e -v -count=1 ./tests/e2e/...` *(when touching IPC, server, storage, watcher, security, or packaging)*
 
