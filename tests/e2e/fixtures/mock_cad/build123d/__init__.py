@@ -144,6 +144,9 @@ def add(shape: Any) -> None:
         _BUILD_STACK[-1]._shapes.append(shape)
 
 
+insert = add
+
+
 def chamfer(*_: Any, **__: Any) -> None:
     pass
 
