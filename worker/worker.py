@@ -2584,24 +2584,33 @@ def _tessellate_shape(
     return _encode_shape_buffers(mesh), bbox
 
 
+def _sanitize_viewer_node_name(raw: str, fallback: str = "Model") -> str:
+    """Return a node label safe for three-cad-viewer's '/' paths and [data-path="..."] selectors."""
+    cleaned = str(raw or "").replace('"', "\u2033")
+    cleaned = re.sub(r"[\x00-\x1f\x7f\\/]+", "_", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or fallback
+
+
 def tessellate_result(
     result: Any,
     model_name: str,
     cache_prefix: str = "",
 ) -> tuple[dict[str, Any], dict[str, float]]:
     """Tessellate a model's returned shape(s) into three-cad-viewer v5 Shapes JSON."""
-    named_parts = _collect_named_parts(result, model_name)
+    root_name = _sanitize_viewer_node_name(model_name, "Model")
+    named_parts = _collect_named_parts(result, root_name)
     if not named_parts:
         raise ValueError("Model returned no geometry.")
 
-    root_id = f"/{model_name}"
+    root_id = f"/{root_name}"
     viewer_parts: list[dict[str, Any]] = []
     g_xmin = g_ymin = g_zmin = float("inf")
     g_xmax = g_ymax = g_zmax = float("-inf")
 
     seen_names: dict[str, int] = {}
     for name, shp, hex_color, alpha in named_parts:
-        clean_name = re.sub(r"[^A-Za-z0-9_\- ]+", "_", name).strip() or "Part"
+        clean_name = _sanitize_viewer_node_name(name, "Part")
         count = seen_names.get(clean_name, 0)
         seen_names[clean_name] = count + 1
         if count > 0:
@@ -2641,7 +2650,7 @@ def tessellate_result(
     }
     shapes_root = {
         "version": 3,
-        "name": model_name,
+        "name": root_name,
         "id": root_id,
         "loc": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
         "bb": overall_bb,

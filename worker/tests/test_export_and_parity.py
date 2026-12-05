@@ -197,3 +197,42 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
         assert rendered_t1["bbox"]["dx"] == pytest.approx(5.0, abs=1e-3)
     finally:
         state.configure([])
+
+
+def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_shape_data = {"vertices": "", "triangles": "", "normals": "", "edges": ""}
+    fake_bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0}
+    monkeypatch.setattr(worker, "_tessellate_shape", lambda shp, tag: (dict(fake_shape_data), dict(fake_bbox)))
+
+    class _FakeShape:
+        def __init__(self, label: str = "") -> None:
+            self.label = label
+            self.color = None
+
+    shapes, _ = worker.tessellate_result(_FakeShape(), '19" Rack Mount Bracket')
+    assert shapes["name"] == "19\u2033 Rack Mount Bracket"
+    assert shapes["id"] == "/19\u2033 Rack Mount Bracket"
+    assert shapes["parts"][0]["name"] == "19\u2033 Rack Mount Bracket"
+    assert shapes["parts"][0]["id"] == "/19\u2033 Rack Mount Bracket/19\u2033 Rack Mount Bracket"
+
+    bad_chars = {'"', "\\", "\n", "\r", "\f"}
+    shapes2, _ = worker.tessellate_result(
+        {
+            '1/2" Clamp\\Bracket\nA': _FakeShape(),
+            "   ": _FakeShape(),
+        },
+        'Root\\Path/Name\n"Test"',
+    )
+    root_name = shapes2["name"]
+    assert not any(ch in root_name for ch in bad_chars)
+    assert "/" not in root_name
+    assert shapes2["id"] == f"/{root_name}"
+    assert [p["name"] for p in shapes2["parts"]] == ["1_2\u2033 Clamp_Bracket_A", "Part"]
+    for part in shapes2["parts"]:
+        assert not any(ch in part["name"] for ch in bad_chars)
+        assert "/" not in part["name"]
+        assert part["id"] == f"/{root_name}/{part['name']}"
+
+    empty_root, _ = worker.tessellate_result(_FakeShape(), "   ")
+    assert empty_root["name"] == "Model"
+    assert empty_root["id"] == "/Model"
