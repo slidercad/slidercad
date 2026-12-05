@@ -338,9 +338,11 @@ describe('StudioState', () => {
   it('openUpdateSourceModal closes preset modals and records intent', () => {
     state.savePresetModalOpen = true;
     state.presetDetailsModalOpen = true;
+    state.managePresetsModalOpen = true;
     state.openUpdateSourceModal('metadata');
     expect(state.savePresetModalOpen).toBe(false);
     expect(state.presetDetailsModalOpen).toBe(false);
+    expect(state.managePresetsModalOpen).toBe(false);
     expect(state.updateSourceIntent).toBe('metadata');
     expect(state.updateSourceModalOpen).toBe(true);
   });
