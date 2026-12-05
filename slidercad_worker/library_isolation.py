@@ -11,8 +11,6 @@ import re
 import types
 from typing import Any
 
-from . import fs_util
-
 
 def library_import_roots(root: Path) -> list[Path]:
     """Return sys.path roots for a library (including parent if user selected models/ directly)."""
@@ -113,7 +111,7 @@ def module_belongs_to_roots(mod: Any, roots: list[Path]) -> bool:
     mod_file = getattr(mod, "__file__", None)
     if mod_file:
         try:
-            if fs_util.path_is_within(Path(mod_file).resolve(), roots):
+            if path_is_within(Path(mod_file).resolve(), roots):
                 return True
         except Exception:
             pass
@@ -123,7 +121,7 @@ def module_belongs_to_roots(mod: Any, roots: list[Path]) -> bool:
     if mod_path is not None:
         try:
             for entry in list(mod_path):
-                if fs_util.path_is_within(Path(str(entry)).resolve(), roots):
+                if path_is_within(Path(str(entry)).resolve(), roots):
                     return True
         except Exception:
             pass
@@ -133,9 +131,19 @@ def module_belongs_to_roots(mod: Any, roots: list[Path]) -> bool:
     if locs is not None:
         try:
             for entry in list(locs):
-                if fs_util.path_is_within(Path(str(entry)).resolve(), roots):
+                if path_is_within(Path(str(entry)).resolve(), roots):
                     return True
         except Exception:
             pass
 
+    return False
+
+
+def path_is_within(candidate: Path, roots: list[Path]) -> bool:
+    for root in roots:
+        try:
+            candidate.relative_to(root)
+            return True
+        except ValueError:
+            continue
     return False

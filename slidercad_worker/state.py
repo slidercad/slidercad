@@ -21,23 +21,47 @@ import types
 from typing import Any
 
 from . import (
-    cad_runtime,
+    cad_warmup,
     coercion,
-    defaults_fields,
-    defaults_preset,
+    default_preset,
     discovery,
     errors,
     export,
-    fs_util,
     import_diagnostics,
-    introspect,
     library_isolation,
+    model_loader,
+    presets,
     rename,
-    render_cache,
-    script_mode,
-    sdk_bootstrap,
+    schema,
+    source_edit,
     tessellate,
+    update_defaults,
 )
+
+MAX_RENDER_CACHE = 24
+
+MAX_RENDER_CACHE_BYTES = 128 * 1024 * 1024
+
+
+def _estimate_render_payload_bytes(payload: dict[str, Any]) -> int:
+    """Estimate serialized payload size in O(#parts) without full JSON traversal."""
+    total = 4096
+    shapes = payload.get("shapes")
+    if not isinstance(shapes, dict):
+        return total
+    parts = shapes.get("parts")
+    if not isinstance(parts, list):
+        return total
+    for part in parts:
+        total += 256
+        shape = part.get("shape") if isinstance(part, dict) else None
+        if isinstance(shape, dict):
+            for buf in shape.values():
+                if isinstance(buf, dict):
+                    raw_buf = buf.get("buffer")
+                    if isinstance(raw_buf, str):
+                        total += len(raw_buf)
+    return total
 
 
 def _validate_model_id(model_id: str) -> None:
@@ -564,7 +588,7 @@ class WorkerState:
             return meta, self.loaded_modules[model_id]
 
         py_path = Path(meta["path"])
-        cad_runtime.wait_for_cad_warmup()
+        cad_warmup.wait()
         mod_hash = hashlib.sha1(model_id.encode("utf-8")).hexdigest()[:8]
         mod_name = f"code_cad_model_{re.sub(r'[^a-zA-Z0-9_]', '_', model_id)}_{mod_hash}"
         spec = importlib.util.spec_from_file_location(mod_name, str(py_path))
@@ -577,7 +601,7 @@ class WorkerState:
         import_roots: list[Path] = list(lib["import_roots"]) if lib else []
         before_modules = set(sys.modules.keys())
         try:
-            with sdk_bootstrap.worker_exec_context():
+            with model_loader.worker_exec_context():
                 if meta.get("parametric") is False:
                     captured = self._exec_script_with_capture(spec, module, mod_name)
                     self._script_captures[model_id] = captured
@@ -625,7 +649,7 @@ class WorkerState:
         # 1. Explicit type annotation on the first parameter of create_<model>(params: <Model>Params)
         try:
             sig = inspect.signature(func)
-            hints = introspect.safe_get_type_hints(func)
+            hints = schema.safe_get_type_hints(func)
             first_param = next(iter(sig.parameters.values()), None)
             if first_param is not None:
                 ann = hints.get(first_param.name, first_param.annotation)
@@ -691,26 +715,15 @@ class WorkerState:
 
             if params_cls is not None:
                 comp_index = self._build_component_path_index(meta["library_id"])
-                fields, defaults = introspect.introspect_dataclass(
+                fields, defaults = schema.introspect_dataclass(
                     params_cls,
                     current_py_path=Path(meta["path"]).resolve(),
                     component_index=comp_index,
                 )
             else:
-                fields, defaults = introspect.introspect_function_signature(func)
+                fields, defaults = schema.introspect_function_signature(func)
 
-            default_preset: dict[str, str] | None = None
-            if params_cls is not None:
-                raw_dp = getattr(params_cls, "__default_preset__", None)
-                if isinstance(raw_dp, dict):
-                    dp_label = str(raw_dp.get("label") or "").strip()
-                    dp_desc = str(raw_dp.get("description") or "").strip()
-                    if dp_label or dp_desc:
-                        default_preset = {}
-                        if dp_label:
-                            default_preset["label"] = dp_label
-                        if dp_desc:
-                            default_preset["description"] = dp_desc
+            declared_preset = default_preset.declared(params_cls) if params_cls is not None else None
 
             doc = meta.get("description") or inspect.getdoc(module) or inspect.getdoc(func) or ""
             resp: dict[str, Any] = {
@@ -720,8 +733,8 @@ class WorkerState:
                 "fields": fields,
                 "defaults": defaults,
             }
-            if default_preset is not None:
-                resp["default_preset"] = default_preset
+            if declared_preset is not None:
+                resp["default_preset"] = declared_preset
             return resp
 
     def rename_model(
@@ -806,13 +819,13 @@ class WorkerState:
                     os.replace(py_file.parent, target_dir)
                     new_py_file = target_dir / f"{target_stem}.py"
                 else:
-                    old_sidecar = rename.preset_sidecar(py_file.parent, old_stem)
-                    new_sidecar = rename.preset_sidecar(py_file.parent, target_stem)
+                    old_sidecar = presets.sidecar_path(py_file.parent, old_stem)
+                    new_sidecar = presets.sidecar_path(py_file.parent, target_stem)
                     if old_sidecar.exists() and not new_sidecar.exists():
                         os.replace(old_sidecar, new_sidecar)
 
             if new_source is not None:
-                fs_util.atomic_write_bytes(new_py_file, new_source)
+                source_edit.atomic_write_bytes(new_py_file, new_source)
 
             self.loaded_modules.pop(model_id, None)
             self._script_captures.pop(model_id, None)
@@ -847,7 +860,7 @@ class WorkerState:
         params_dict: dict[str, Any],
         dry_run: bool = True,
         expected_sha256: str = "",
-        default_preset: dict[str, Any] | None = None,
+        new_default_preset: dict[str, Any] | None = None,
         component_presets: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self.lock:
@@ -871,19 +884,19 @@ class WorkerState:
             py_path = Path(meta["path"])
             lib_entry = self.libraries_by_id.get(meta.get("library_id", ""))
             lib_root = lib_entry.get("root") if isinstance(lib_entry, dict) else None
-            raw_bytes, file_sha256, changes, unsupported, spans = defaults_fields.plan_dataclass_default_updates(
+            raw_bytes, file_sha256, changes, unsupported, spans = update_defaults.plan_dataclass_default_updates(
                 py_path,
                 params_cls,
                 params_dict if isinstance(params_dict, dict) else {},
                 library_root=lib_root,
                 component_presets=component_presets if isinstance(component_presets, dict) else None,
             )
-            dp_info, dp_change, dp_spans, dp_error = defaults_preset.plan_default_preset_updates(
+            dp_info, dp_change, dp_spans, dp_error = default_preset.plan_default_preset_updates(
                 py_path,
                 raw_bytes,
                 params_cls,
                 lib_root,
-                default_preset,
+                new_default_preset,
             )
 
             all_spans = [*spans, *dp_spans]
@@ -956,7 +969,7 @@ class WorkerState:
                 }
 
             try:
-                fs_util.atomic_write_bytes(py_path, new_bytes)
+                source_edit.atomic_write_bytes(py_path, new_bytes)
             except Exception as exc:
                 return {
                     **base_resp,
@@ -1042,15 +1055,15 @@ class WorkerState:
         if meta.get("parse_error"):
             raise errors.HttpError(422, meta["parse_error"])
 
-        cad_runtime.wait_for_cad_warmup()
-        if not cad_runtime.HAS_BUILD123D:
-            raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_runtime.BUILD123D_ERROR}")
+        cad_warmup.wait()
+        if not cad_warmup.HAS_BUILD123D:
+            raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
         meta, module = self._load_model_module(model_id)
 
         if meta.get("parametric") is False:
             t0 = time.perf_counter()
-            result = script_mode.extract_script_geometry(module, self._script_captures.get(model_id, []))
+            result = model_loader.extract_script_geometry(module, self._script_captures.get(model_id, []))
             build_ms = (time.perf_counter() - t0) * 1000.0
             export_stem = self._resolve_export_filename(meta, module, None, params_dict)
             self.last_build = {
@@ -1071,13 +1084,13 @@ class WorkerState:
         t0 = time.perf_counter()
         params_obj = None
         try:
-            with sdk_bootstrap.worker_exec_context():
+            with model_loader.worker_exec_context():
                 if params_cls is not None:
                     params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
                     result = func(params_obj)
                 else:
                     sig = inspect.signature(func)
-                    hints = introspect.safe_get_type_hints(func)
+                    hints = schema.safe_get_type_hints(func)
                     kwargs = {}
                     for name, p in sig.parameters.items():
                         if name in params_dict:
@@ -1171,8 +1184,8 @@ class WorkerState:
                 "shapes": shapes,
                 "export_filename": export_stem,
             }
-            entry_bytes = render_cache.estimate_render_payload_bytes(payload)
-            if entry_bytes <= render_cache.MAX_RENDER_CACHE_BYTES:
+            entry_bytes = _estimate_render_payload_bytes(payload)
+            if entry_bytes <= MAX_RENDER_CACHE_BYTES:
                 if cache_key in self._render_cache:
                     old_bytes, _ = self._render_cache.pop(cache_key)
                     self._render_cache_bytes = max(0, self._render_cache_bytes - old_bytes)
@@ -1180,8 +1193,8 @@ class WorkerState:
                 self._render_cache_bytes += entry_bytes
                 self._render_cache.move_to_end(cache_key)
                 while (
-                    len(self._render_cache) > render_cache.MAX_RENDER_CACHE
-                    or self._render_cache_bytes > render_cache.MAX_RENDER_CACHE_BYTES
+                    len(self._render_cache) > MAX_RENDER_CACHE
+                    or self._render_cache_bytes > MAX_RENDER_CACHE_BYTES
                 ):
                     _, (evicted_bytes, _) = self._render_cache.popitem(last=False)
                     self._render_cache_bytes = max(0, self._render_cache_bytes - evicted_bytes)

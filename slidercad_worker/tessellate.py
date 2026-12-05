@@ -10,7 +10,7 @@ import re
 import sys
 from typing import Any
 
-from . import cad_runtime
+from . import cad_warmup
 
 
 DEFAULT_COLORS = [
@@ -190,7 +190,7 @@ def _tessellate_shape(
     angular_deflection: float = 0.2,
 ) -> tuple[dict[str, Any], dict[str, float]]:
     """Tessellate a shape with ocp_tessellate, which SliderCAD requires to render."""
-    if not cad_runtime.HAS_OCP_TESSELLATE:
+    if not cad_warmup.HAS_OCP_TESSELLATE:
         raise RuntimeError(
             "ocp_tessellate is not installed in this Python environment, so SliderCAD "
             "cannot tessellate geometry. Install it with: "

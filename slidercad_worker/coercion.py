@@ -8,7 +8,7 @@ import inspect
 import json
 from typing import Any, Literal, get_args, get_origin
 
-from . import introspect
+from . import schema
 
 
 def _coerce_union_value(
@@ -92,11 +92,11 @@ def _coerce_union_value(
 
 
 def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
-    unwrapped, is_nullable = introspect.unwrap_optional(target_type)
+    unwrapped, is_nullable = schema.unwrap_optional(target_type)
     if val is None:
         return None if is_nullable else default_val
 
-    if introspect.is_union_type(unwrapped):
+    if schema.is_union_type(unwrapped):
         return _coerce_union_value(val, get_args(unwrapped), is_nullable, default_val)
 
     if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(default_val):
@@ -174,7 +174,7 @@ def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
 
 def instantiate_dataclass(cls: type, overrides: dict[str, Any]) -> Any:
     """Instantiate a dataclass safely, filtering unknown keys and coercing types."""
-    hints = introspect.safe_get_type_hints(cls)
+    hints = schema.safe_get_type_hints(cls)
     default_instance = cls()
     valid_fields = {f.name: f for f in dataclasses.fields(cls)}
     kwargs: dict[str, Any] = {}

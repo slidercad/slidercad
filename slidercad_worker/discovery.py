@@ -12,6 +12,8 @@ import re
 import sys
 from typing import Any
 
+from . import presets
+
 
 ALWAYS_SKIP_DIRS = {
     ".git",
@@ -284,11 +286,7 @@ def build_model_info(
 
     local_id = "/".join([*folders, stem])
     model_id = f"{library_id}/{local_id}"
-    presets_path = (
-        py_file.parent / "presets.json"
-        if py_file.parent.name == stem
-        else py_file.parent / f"{stem}.presets.json"
-    )
+    presets_path = presets.sidecar_path(py_file.parent, stem)
 
     info = {
         "id": model_id,

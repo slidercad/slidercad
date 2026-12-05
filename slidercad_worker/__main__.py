@@ -11,11 +11,36 @@ sys.dont_write_bytecode = True
 import argparse  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+from pathlib import Path  # noqa: E402
 import secrets  # noqa: E402
 from typing import Any  # noqa: E402
 
-from . import cad_runtime, http_api, sdk_bootstrap  # noqa: E402
+from . import cad_warmup, http_api  # noqa: E402
 from .state import WorkerState  # noqa: E402
+
+
+def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
+    """Ensure the bundled pure-Python slidercad package is importable on sys.path."""
+    candidate: Path | None = None
+    if sdk_dir:
+        p = Path(sdk_dir).expanduser().resolve()
+        if (p / "slidercad" / "__init__.py").is_file():
+            candidate = p
+    if candidate is None:
+        repo_sdk = Path(__file__).resolve().parent.parent / "python"
+        if (repo_sdk / "slidercad" / "__init__.py").is_file():
+            candidate = repo_sdk.resolve()
+    if candidate is None:
+        return None
+    cand_str = str(candidate)
+    norm_cand = os.path.normcase(os.path.normpath(cand_str))
+    sys.path[:] = [
+        entry
+        for entry in sys.path
+        if not (entry and os.path.normcase(os.path.normpath(entry)) == norm_cand)
+    ]
+    sys.path.insert(0, cand_str)
+    return candidate
 
 
 def main() -> None:
@@ -27,7 +52,7 @@ def main() -> None:
 
     # Models import slidercad; prefer the copy Go extracted beside the worker (or, when run
     # from a checkout, the repository's python/ folder) over whatever the venv has installed.
-    sdk_bootstrap.ensure_bundled_sdk(args.sdk_dir or None)
+    _ensure_bundled_sdk(args.sdk_dir or None)
 
     libraries: list[dict[str, Any]] = []
     if args.libraries_json:
@@ -46,7 +71,7 @@ def main() -> None:
     # Signal readiness to the Go supervisor immediately, then warm up CAD imports
     # in the background so GET /models returns without waiting on build123d/OCP.
     print(f"READY {actual_port}", flush=True)
-    cad_runtime.start_cad_warmup()
+    cad_warmup.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

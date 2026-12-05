@@ -14,7 +14,7 @@ import traceback
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from . import cad_runtime, errors
+from . import cad_warmup, errors
 from .state import WorkerState
 
 
@@ -145,7 +145,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             path = parsed.path
             try:
                 if path == "/health":
-                    cad_runtime.wait_for_cad_warmup()
+                    cad_warmup.wait()
                     with state.lock:
                         libs = [
                             {"id": lib["id"], "name": lib["name"], "path": lib["path"]}
@@ -156,11 +156,11 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                             "ok": True,
                             "python": sys.executable,
                             "python_version": sys.version.split()[0],
-                            "build123d": cad_runtime.HAS_BUILD123D,
-                            "build123d_version": cad_runtime.package_version("build123d") if cad_runtime.HAS_BUILD123D else "",
-                            "build123d_error": cad_runtime.BUILD123D_ERROR,
-                            "ocp_tessellate": cad_runtime.HAS_OCP_TESSELLATE,
-                            "ocp_tessellate_version": cad_runtime.package_version("ocp_tessellate") if cad_runtime.HAS_OCP_TESSELLATE else "",
+                            "build123d": cad_warmup.HAS_BUILD123D,
+                            "build123d_version": cad_warmup.package_version("build123d") if cad_warmup.HAS_BUILD123D else "",
+                            "build123d_error": cad_warmup.BUILD123D_ERROR,
+                            "ocp_tessellate": cad_warmup.HAS_OCP_TESSELLATE,
+                            "ocp_tessellate_version": cad_warmup.package_version("ocp_tessellate") if cad_warmup.HAS_OCP_TESSELLATE else "",
                             "libraries": libs,
                         }
                     )
@@ -233,8 +233,8 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                     params = body.get("params", {})
                     if not isinstance(params, dict):
                         raise errors.HttpError(400, "params must be a JSON object")
-                    default_preset = body.get("default_preset")
-                    if default_preset is not None and not isinstance(default_preset, dict):
+                    new_default_preset = body.get("default_preset")
+                    if new_default_preset is not None and not isinstance(new_default_preset, dict):
                         raise errors.HttpError(400, "default_preset must be a JSON object")
                     component_presets = body.get("component_presets")
                     if component_presets is not None and not isinstance(component_presets, dict):
@@ -247,7 +247,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                             params,
                             dry_run=dry_run,
                             expected_sha256=expected_sha256,
-                            default_preset=default_preset,
+                            new_default_preset=new_default_preset,
                             component_presets=component_presets,
                         )
                     )

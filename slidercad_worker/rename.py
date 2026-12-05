@@ -99,8 +99,3 @@ def plan_model_name_update(py_file: Path, display_name: str, target_stem: str) -
     except (SyntaxError, ValueError) as exc:
         raise errors.HttpError(422, f"Cannot set the model name in {py_file.name}: {exc}") from exc
     return bom + updated.encode("utf-8")
-
-
-def preset_sidecar(model_dir: Path, stem: str) -> Path:
-    """Project preset file for a model (docs/MODEL_CONTRACT.md, file scoping)."""
-    return model_dir / ("presets.json" if model_dir.name == stem else f"{stem}.presets.json")

@@ -18,7 +18,7 @@ for _p in (PYTHON_PKG_DIR, REPO_ROOT):
 
 import pytest  # noqa: E402
 
-from slidercad_worker import cad_runtime, http_api  # noqa: E402
+from slidercad_worker import cad_warmup, http_api  # noqa: E402
 from slidercad_worker.state import WorkerState  # noqa: E402
 
 
@@ -32,8 +32,8 @@ def cad_warmup_done(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     done = threading.Event()
     done.set()
-    monkeypatch.setattr(cad_runtime, "_CAD_WARMUP_DONE", done)
-    monkeypatch.setattr(cad_runtime, "_CAD_WARMUP_STARTED", True)
+    monkeypatch.setattr(cad_warmup, "_DONE", done)
+    monkeypatch.setattr(cad_warmup, "_STARTED", True)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
 
 
@@ -44,7 +44,7 @@ def cad_available(cad_warmup_done: None, monkeypatch: pytest.MonkeyPatch) -> Non
     Render and export refuse to run without build123d, so tests of those paths use this and
     stub out whatever CAD calls they reach (tessellation, file export, a fake build123d).
     """
-    monkeypatch.setattr(cad_runtime, "HAS_BUILD123D", True)
+    monkeypatch.setattr(cad_warmup, "HAS_BUILD123D", True)
 
 
 @contextmanager

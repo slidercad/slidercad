@@ -1,7 +1,7 @@
 """Background import of build123d / OCP, and what it found.
 
 The CAD stack takes seconds to import, so the worker prints READY first and imports it
-on a background thread. Anything that needs CAD calls wait_for_cad_warmup() first.
+on a background thread. Anything that needs CAD calls wait() first.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ import threading
 HAS_BUILD123D = False
 BUILD123D_ERROR = ""
 HAS_OCP_TESSELLATE = False
-_CAD_WARMUP_DONE = threading.Event()
-_CAD_WARMUP_STARTED = False
-_CAD_WARMUP_LOCK = threading.Lock()
+_DONE = threading.Event()
+_STARTED = False
+_LOCK = threading.Lock()
 
 
 def package_version(dist_name: str) -> str:
@@ -28,7 +28,7 @@ def package_version(dist_name: str) -> str:
         return ""
 
 
-def _warmup_cad_imports() -> None:
+def _import_cad_stack() -> None:
     global HAS_BUILD123D, BUILD123D_ERROR, HAS_OCP_TESSELLATE
     try:
         import build123d as b3d  # noqa: F401
@@ -46,19 +46,19 @@ def _warmup_cad_imports() -> None:
     except Exception:
         HAS_OCP_TESSELLATE = False
 
-    _CAD_WARMUP_DONE.set()
+    _DONE.set()
 
 
-def start_cad_warmup() -> None:
-    global _CAD_WARMUP_STARTED
-    with _CAD_WARMUP_LOCK:
-        if _CAD_WARMUP_STARTED:
+def start() -> None:
+    global _STARTED
+    with _LOCK:
+        if _STARTED:
             return
-        _CAD_WARMUP_STARTED = True
-        t = threading.Thread(target=_warmup_cad_imports, name="cad-warmup", daemon=True)
+        _STARTED = True
+        t = threading.Thread(target=_import_cad_stack, name="cad-warmup", daemon=True)
         t.start()
 
 
-def wait_for_cad_warmup() -> None:
-    start_cad_warmup()
-    _CAD_WARMUP_DONE.wait()
+def wait() -> None:
+    start()
+    _DONE.wait()

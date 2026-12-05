@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from . import discovery, fs_util
+from . import discovery, library_isolation
 
 
 _PYTHON_MODULE_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
@@ -250,7 +250,7 @@ def _stale_namespace_dirs(mod: Any, roots: list[Path]) -> list[Path]:
     dirs = _namespace_package_dirs(mod)
     if not dirs or any(_dir_has_python_code(d) for d in dirs):
         return []
-    return [d for d in dirs if fs_util.path_is_within(d, roots)]
+    return [d for d in dirs if library_isolation.path_is_within(d, roots)]
 
 
 def enrich_import_error(

@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import inspect
+import sys
 from typing import Any
 
-from . import cad_runtime
+from . import cad_warmup
+
+
+@contextmanager
+def worker_exec_context() -> Iterator[None]:
+    """Mark model execution as inside SliderCAD's worker so register_libraries() no-ops."""
+    prev = getattr(sys, "_slidercad_worker", False)
+    setattr(sys, "_slidercad_worker", True)
+    try:
+        yield
+    finally:
+        setattr(sys, "_slidercad_worker", prev)
 
 
 def _is_script_shape(val: Any) -> bool:
     """Return True if val looks like a build123d Shape or builder instance."""
     if val is None or isinstance(val, type) or inspect.ismodule(val) or callable(val):
         return False
-    if cad_runtime.HAS_BUILD123D:
+    if cad_warmup.HAS_BUILD123D:
         try:
             import build123d as b3d
 

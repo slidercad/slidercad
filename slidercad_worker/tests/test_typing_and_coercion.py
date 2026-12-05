@@ -2,26 +2,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import types
+from pathlib import Path
 from typing import Optional, get_args
 
 from slidercad import default_preset, group, param, param_list
-from slidercad_worker import coercion, introspect
+from slidercad_worker import coercion, schema
 
 
 def test_unwrap_optional_supports_pep604_types_union_type() -> None:
     pep604_float = float | None
     assert isinstance(pep604_float, types.UnionType)
-    assert introspect.unwrap_optional(pep604_float) == (float, True)
+    assert schema.unwrap_optional(pep604_float) == (float, True)
 
     pep604_bool = bool | None
     assert isinstance(pep604_bool, types.UnionType)
-    assert introspect.unwrap_optional(pep604_bool) == (bool, True)
+    assert schema.unwrap_optional(pep604_bool) == (bool, True)
 
     pep604_multi = int | str
     assert isinstance(pep604_multi, types.UnionType)
-    assert introspect.unwrap_optional(pep604_multi) == (pep604_multi, False)
+    assert schema.unwrap_optional(pep604_multi) == (pep604_multi, False)
 
-    assert introspect.unwrap_optional(Optional[str]) == (str, True)
+    assert schema.unwrap_optional(Optional[str]) == (str, True)
 
 
 def test_bare_list_tuple_and_optional_bool_coercion() -> None:
@@ -59,7 +60,7 @@ class _WidgetParams:
 
 
 def test_introspect_dataclass_with_pep604_and_default_preset() -> None:
-    fields, defaults = introspect.introspect_dataclass(_WidgetParams)
+    fields, defaults = schema.introspect_dataclass(_WidgetParams)
     by_name = {f["name"]: f for f in fields}
 
     assert by_name["override_diameter"]["type"] == "float"
@@ -90,12 +91,12 @@ def test_introspect_dataclass_with_pep604_and_default_preset() -> None:
 
 def test_multitype_nullable_unions_schema_and_coercion() -> None:
     str_float_opt = str | float | None
-    unwrapped, is_nullable = introspect.unwrap_optional(str_float_opt)
+    unwrapped, is_nullable = schema.unwrap_optional(str_float_opt)
     assert is_nullable is True
     assert set(get_args(unwrapped)) == {str, float}
 
     int_float_opt = int | float | None
-    unwrapped_num, is_nullable_num = introspect.unwrap_optional(int_float_opt)
+    unwrapped_num, is_nullable_num = schema.unwrap_optional(int_float_opt)
     assert is_nullable_num is True
     assert set(get_args(unwrapped_num)) == {int, float}
 
@@ -126,7 +127,7 @@ class _MultiUnionParams:
 
 
 def test_introspect_multitype_nullable_unions() -> None:
-    fields, defaults = introspect.introspect_dataclass(_MultiUnionParams)
+    fields, defaults = schema.introspect_dataclass(_MultiUnionParams)
     by_name = {f["name"]: f for f in fields}
 
     assert by_name["multi_str_float"]["type"] == "str"
@@ -163,7 +164,7 @@ class _TypeCheckingSiblingParams(_TypeCheckingBaseParams):
 
 
 def test_safe_get_type_hints_preserves_siblings_with_type_checking_field() -> None:
-    fields, defaults = introspect.introspect_dataclass(_TypeCheckingSiblingParams)
+    fields, defaults = schema.introspect_dataclass(_TypeCheckingSiblingParams)
     by_name = {f["name"]: f for f in fields}
 
     assert by_name["x"]["type"] == "int"
@@ -180,7 +181,7 @@ def test_safe_get_type_hints_preserves_siblings_with_type_checking_field() -> No
     def _fn(a: int | None = None, tc: "OnlyTypeCheckingSymbol | None" = None) -> None:  # type: ignore[name-defined]
         return None
 
-    fn_fields, _ = introspect.introspect_function_signature(_fn)
+    fn_fields, _ = schema.introspect_function_signature(_fn)
     fn_by_name = {f["name"]: f for f in fn_fields}
     assert fn_by_name["a"]["type"] == "int"
     assert fn_by_name["a"]["nullable"] is True
@@ -200,7 +201,7 @@ class _NullableGroupParent:
 
 
 def test_nullable_group_introspection_and_coercion() -> None:
-    fields, defaults = introspect.introspect_dataclass(_NullableGroupParent)
+    fields, defaults = schema.introspect_dataclass(_NullableGroupParent)
     by_name = {f["name"]: f for f in fields}
 
     assert defaults["enabled_by_default"] == {"length": 10.0, "ribs": True}
@@ -281,7 +282,7 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
         assert p.missing == WidgetParams(enabled_feature=True, size=12.0, count=2)
         assert p.disabled is None
 
-        fields, _ = introspect.introspect_dataclass(ParentWithGroup)
+        fields, _ = schema.introspect_dataclass(ParentWithGroup)
         by_name = {f["name"]: f for f in fields}
         assert by_name["from_preset"]["component_preset"] == "heavy"
         assert by_name["layered"]["component_preset"] == "heavy"

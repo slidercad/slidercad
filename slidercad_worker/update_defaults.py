@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from . import coercion, introspect, source_edit
+from . import coercion, presets, schema, source_edit
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -98,47 +98,12 @@ def _rewrite_group_call_source(
     return f"{callee_src}(\n{joined},\n{stmt_indent})"
 
 
-def _load_component_preset_dict(cls: type, preset_key: str) -> dict[str, Any]:
-    """Load sparse ``params`` for ``preset_key`` from ``cls``'s component presets.json."""
-    if not preset_key or preset_key == "default":
-        return {}
-    try:
-        src = inspect.getsourcefile(cls)
-    except Exception:
-        src = None
-    if not src:
-        return {}
-    src_path = Path(src).resolve()
-    parent = src_path.parent
-    presets_path = (
-        parent / "presets.json"
-        if parent.name == src_path.stem
-        else parent / f"{src_path.stem}.presets.json"
-    )
-    if not presets_path.is_file():
-        return {}
-    try:
-        data = json.loads(presets_path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    presets = data.get("presets")
-    if not isinstance(presets, dict):
-        return {}
-    entry = presets.get(preset_key)
-    if not isinstance(entry, dict):
-        return {}
-    raw_params = entry.get("params")
-    return dict(raw_params) if isinstance(raw_params, dict) else {}
-
-
 def _apply_component_preset_to_instance(instance: Any, overrides: dict[str, Any]) -> Any:
     """Apply sparse preset overrides to a dataclass instance using coercion.coerce_value."""
     if not dataclasses.is_dataclass(instance) or not isinstance(overrides, dict) or not overrides:
         return instance
     cls = type(instance)
-    hints = introspect.safe_get_type_hints(cls)
+    hints = schema.safe_get_type_hints(cls)
     updates: dict[str, Any] = {}
     for f in dataclasses.fields(cls):
         if f.name not in overrides:
@@ -146,7 +111,7 @@ def _apply_component_preset_to_instance(instance: Any, overrides: dict[str, Any]
         raw_val = overrides[f.name]
         cur_val = getattr(instance, f.name)
         target_type = hints.get(f.name, f.type)
-        unwrapped, is_nullable = introspect.unwrap_optional(target_type)
+        unwrapped, is_nullable = schema.unwrap_optional(target_type)
         if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(cur_val):
             nested_cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(cur_val)
             if raw_val is None and is_nullable:
@@ -166,7 +131,7 @@ def _collect_sparse_component_overrides(
     prefix: str = "",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance."""
-    hints = introspect.safe_get_type_hints(cls)
+    hints = schema.safe_get_type_hints(cls)
     sparse: dict[str, Any] = {}
     unsupported: list[dict[str, Any]] = []
 
@@ -175,7 +140,7 @@ def _collect_sparse_component_overrides(
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
         target_type = hints.get(f.name, f.type)
-        unwrapped, _ = introspect.unwrap_optional(target_type)
+        unwrapped, _ = schema.unwrap_optional(target_type)
         base_val = getattr(base_instance, f.name)
         val_override = raw_override[f.name]
 
@@ -280,7 +245,7 @@ def _collect_default_changes(
     resolved_py: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Return leaf parameter changes comparing overrides against canonical dataclass defaults."""
-    hints = introspect.safe_get_type_hints(cls)
+    hints = schema.safe_get_type_hints(cls)
 
     default_instance = cls()
     changes: list[dict[str, Any]] = []
@@ -290,7 +255,7 @@ def _collect_default_changes(
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
         target_type = hints.get(f.name, f.type)
-        unwrapped, is_nullable = introspect.unwrap_optional(target_type)
+        unwrapped, is_nullable = schema.unwrap_optional(target_type)
         default_val = getattr(default_instance, f.name)
         raw_override = overrides[f.name]
 
@@ -317,7 +282,7 @@ def _collect_default_changes(
                         "path": field_path,
                         "owner_cls": cls,
                         "field_name": f.name,
-                        "old_value": introspect.serialize_default(default_val),
+                        "old_value": schema.serialize_default(default_val),
                         "new_value": raw_override,
                         "typed_value": None,
                         "nullable_group_toggle": True,
@@ -341,8 +306,8 @@ def _collect_default_changes(
                     "path": field_path,
                     "owner_cls": cls,
                     "field_name": f.name,
-                    "old_value": introspect.serialize_default(default_val),
-                    "new_value": introspect.serialize_default(coerced),
+                    "old_value": schema.serialize_default(default_val),
+                    "new_value": schema.serialize_default(coerced),
                     "typed_value": coerced,
                 }
             )
@@ -518,14 +483,14 @@ def plan_dataclass_default_updates(
 
             cur_enabled = default_val is not None
             cur_preset = str(f_obj.metadata.get("component_preset") or "").strip() if cur_enabled else ""
-            cur_serialized = introspect.serialize_default(default_val) if cur_enabled else None
+            cur_serialized = schema.serialize_default(default_val) if cur_enabled else None
 
             new_enabled = raw_override is not None
             req_preset = str((component_presets or {}).get(path, "") or "").strip()
             new_preset = "" if (not new_enabled or req_preset in ("", "default")) else req_preset
 
             if new_enabled:
-                preset_base_dict = _load_component_preset_dict(nested_cls, new_preset)
+                preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
                 preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
                 raw_dict = raw_override if isinstance(raw_override, dict) else {}
                 new_params_dict, comp_unsup = _collect_sparse_component_overrides(
@@ -539,7 +504,7 @@ def plan_dataclass_default_updates(
                         u["owner_class"],
                     )
                 new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)
-                new_serialized = introspect.serialize_default(new_inst)
+                new_serialized = schema.serialize_default(new_inst)
             else:
                 preset_base_inst = None
                 new_params_dict = {}
@@ -616,7 +581,7 @@ def plan_dataclass_default_updates(
                             }
                         )
                 elif not cur_enabled and new_params_dict and preset_base_inst is not None:
-                    preset_base_ser = introspect.serialize_default(preset_base_inst)
+                    preset_base_ser = schema.serialize_default(preset_base_inst)
                     if isinstance(preset_base_ser, dict):
                         for sub_path, old_v, new_v in _collect_leaf_diffs(preset_base_ser, new_serialized, ""):
                             changes_out.append(

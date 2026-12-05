@@ -10,7 +10,7 @@ import types
 import pytest
 
 from conftest import http_request, running_worker_server
-from slidercad_worker import errors, import_diagnostics, render_cache, script_mode, tessellate
+from slidercad_worker import errors, import_diagnostics, model_loader, tessellate
 from slidercad_worker.state import WorkerState
 
 
@@ -209,7 +209,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     )
 
     # Keep a small byte cap to verify LRU byte eviction deterministically
-    monkeypatch.setattr(render_cache, "MAX_RENDER_CACHE_BYTES", 15000)
+    monkeypatch.setattr("slidercad_worker.state.MAX_RENDER_CACHE_BYTES", 15000)
 
     seen_prefixes: list[str] = []
 
@@ -304,8 +304,8 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
 
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
-    assert script_mode._is_script_shape(_FakePos(1, 2, 3)) is False
-    assert script_mode._is_script_shape(_FakeShape("Box")) is True
+    assert model_loader._is_script_shape(_FakePos(1, 2, 3)) is False
+    assert model_loader._is_script_shape(_FakeShape("Box")) is True
 
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     models, _ = state.discover_models()

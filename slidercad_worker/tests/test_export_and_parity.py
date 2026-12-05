@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT, http_request, running_worker_server
-from slidercad_worker import cad_runtime, errors, export, tessellate
+from slidercad_worker import cad_warmup, errors, export, tessellate
 from slidercad_worker.state import WorkerState
 
 
@@ -122,7 +122,7 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
 def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     b3d = pytest.importorskip("build123d")
     pytest.importorskip("ocp_tessellate")
-    cad_runtime.wait_for_cad_warmup()
+    cad_warmup.wait()
 
     # Faces, edges and a bbox the viewport can frame a camera on, in the b64 wire format.
     box = b3d.Box(10, 20, 30)

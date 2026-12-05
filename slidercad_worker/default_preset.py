@@ -10,6 +10,23 @@ from typing import Any
 from . import errors, source_edit
 
 
+def declared(params_cls: type) -> dict[str, str] | None:
+    """The label and description a Params class declares with @default_preset, if any."""
+    raw_dp = getattr(params_cls, "__default_preset__", None)
+    if not isinstance(raw_dp, dict):
+        return None
+    dp_label = str(raw_dp.get("label") or "").strip()
+    dp_desc = str(raw_dp.get("description") or "").strip()
+    if not (dp_label or dp_desc):
+        return None
+    out: dict[str, str] = {}
+    if dp_label:
+        out["label"] = dp_label
+    if dp_desc:
+        out["description"] = dp_desc
+    return out
+
+
 def _find_default_preset_decorators(class_node: ast.ClassDef) -> list[tuple[ast.Call, str]]:
     """Return (decorator_call_node, callee_name) pairs for @default_preset decorators on class_node."""
     matches: list[tuple[ast.Call, str]] = []

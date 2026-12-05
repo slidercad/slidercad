@@ -8,7 +8,7 @@ import time
 import pytest
 
 from conftest import http_request, running_worker_server
-from slidercad_worker import errors, fs_util, source_edit
+from slidercad_worker import errors, source_edit
 from slidercad_worker.state import WorkerState
 
 
@@ -167,7 +167,7 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(tmp_path: 
     monkeypatch.setattr(os, "replace", flaky_replace)
     monkeypatch.setattr(time, "sleep", lambda _s: None)
 
-    fs_util._replace_with_retry(src, dst, attempts=5, initial_delay=0.001)
+    source_edit._replace_with_retry(src, dst, attempts=5, initial_delay=0.001)
     assert attempts["count"] == 3
     assert dst.read_text(encoding="utf-8") == "new"
 
@@ -180,7 +180,7 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(tmp_path: 
 
     monkeypatch.setattr(os, "replace", always_fail)
     with pytest.raises(PermissionError):
-        fs_util._replace_with_retry(src2, dst, attempts=3, initial_delay=0.001)
+        source_edit._replace_with_retry(src2, dst, attempts=3, initial_delay=0.001)
 
 
 def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:
@@ -346,7 +346,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
             "demo/models/caddy",
             {},
             dry_run=True,
-            default_preset={"label": "   ", "description": "Some desc"},
+            new_default_preset={"label": "   ", "description": "Some desc"},
         )
     assert exc_info.value.status == 400
 
@@ -355,7 +355,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
         "demo/models/caddy",
         {"slots": 6},
         dry_run=True,
-        default_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
+        new_default_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
     )
     assert preview_add["ok"] is True
     assert preview_add["default_preset_change"]["action"] == "add"
@@ -366,7 +366,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
         {"slots": 6},
         dry_run=False,
         expected_sha256=preview_add["sha256"],
-        default_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
+        new_default_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
     )
     assert applied_add["ok"] is True
     assert applied_add["updated"] == 1
@@ -395,7 +395,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
         "demo/models/caddy",
         {},
         dry_run=True,
-        default_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
+        new_default_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
     )
     assert preview_upd["ok"] is True
     assert preview_upd["default_preset_change"]["action"] == "update"
@@ -406,7 +406,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
         {},
         dry_run=False,
         expected_sha256=preview_upd["sha256"],
-        default_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
+        new_default_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
     )
     assert applied_upd["ok"] is True
     assert applied_upd["updated"] == 0
@@ -422,7 +422,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
         "demo/models/caddy",
         {},
         dry_run=True,
-        default_preset={"label": "", "description": ""},
+        new_default_preset={"label": "", "description": ""},
     )
     assert preview_rem["default_preset_change"]["action"] == "remove"
     applied_rem = state.update_defaults(
@@ -430,7 +430,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
         {},
         dry_run=False,
         expected_sha256=preview_rem["sha256"],
-        default_preset={"label": "", "description": ""},
+        new_default_preset={"label": "", "description": ""},
     )
     assert applied_rem["ok"] is True
     assert applied_rem["default_preset_updated"] is True
@@ -459,7 +459,7 @@ def test_update_defaults_default_preset_on_bare_dataclass_inserts_slidercad_impo
         "demo/models/bare",
         {"width": 12.0},
         dry_run=True,
-        default_preset={"label": "Standard Bare", "description": ""},
+        new_default_preset={"label": "Standard Bare", "description": ""},
     )
     assert preview["ok"] is True
     assert preview["default_preset"]["can_edit"] is True
@@ -470,7 +470,7 @@ def test_update_defaults_default_preset_on_bare_dataclass_inserts_slidercad_impo
         {"width": 12.0},
         dry_run=False,
         expected_sha256=preview["sha256"],
-        default_preset={"label": "Standard Bare", "description": ""},
+        new_default_preset={"label": "Standard Bare", "description": ""},
     )
     assert applied["ok"] is True
     assert applied["default_preset_updated"] is True
