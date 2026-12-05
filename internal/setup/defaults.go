@@ -169,22 +169,6 @@ func countLikelyModels(root string) int {
 	return count
 }
 
-// DefaultLibrariesBaseDir returns the consolidated managed parent directory for
-// SliderCAD-downloaded and scaffolded model libraries: <Documents>/slidercad
-// when ~/Documents exists, or <home>/slidercad otherwise.
-func DefaultLibrariesBaseDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return ""
-	}
-	baseDir := home
-	docsDir := filepath.Join(home, "Documents")
-	if st, err := os.Stat(docsDir); err == nil && st.IsDir() {
-		baseDir = docsDir
-	}
-	return filepath.Join(baseDir, config.AppDirName)
-}
-
 // Defaults computes OS-aware suggested download/venv locations and scans
 // common directories for existing build123d repositories.
 func Defaults() DefaultsResult {
@@ -202,7 +186,7 @@ func Defaults() DefaultsResult {
 		return res
 	}
 
-	baseDir := DefaultLibrariesBaseDir()
+	baseDir := config.DefaultWorkspaceDir()
 
 	// Scan managed libraries directory and common directories for existing projects.
 	searchCandidates := []string{}

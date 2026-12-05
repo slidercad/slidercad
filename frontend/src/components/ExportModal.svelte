@@ -68,20 +68,6 @@
   let revealLabel = $derived(revealActionLabel(studio.os));
   let isMeshFormat = $derived(format === 'stl' || format === '3mf');
 
-  let defaultExportDir = $derived.by(() => {
-    if (studio.config.export_dir?.trim()) {
-      return studio.resolvedExportDir || studio.config.export_dir.trim();
-    }
-    const libId = studio.activeModel?.library_id;
-    const lib = libId ? (studio.config.libraries ?? []).find((l) => l.id === libId) : undefined;
-    if (lib?.path) {
-      const sep = lib.path.includes('\\') && !lib.path.includes('/') ? '\\' : '/';
-      const trimmed = lib.path.replace(/[\\/]+$/, '');
-      return `${trimmed}${sep}exports`;
-    }
-    return studio.resolvedExportDir;
-  });
-
   function initializeForm() {
     format = loadExportFormat();
     quality = studio.exportQuality ?? studio.config.export_quality ?? 'standard';
@@ -332,8 +318,9 @@
           {#if studio.hasDesktop}
             <span class="shrink-0">Destination:</span>
             <span class="min-w-0">
-              {#if defaultExportDir}
-                <span class="font-mono break-all" title={defaultExportDir}>{defaultExportDir}</span>
+              {#if studio.resolvedExportDir}
+                <span class="font-mono break-all" title={studio.resolvedExportDir}
+                  >{studio.resolvedExportDir}</span>
                 <span class="opacity-80"> (a Save dialog will open)</span>
               {:else}
                 A Save dialog will open to choose the export location.

@@ -369,7 +369,7 @@
 
   async function handleBrowseExportDir() {
     try {
-      const resp = await api.browseExportDir(exportDir || libraries[0]?.path || starterDir);
+      const resp = await api.browseExportDir(exportDir || studio.defaultExportDir);
       if (!resp.cancelled && resp.path) {
         exportDir = resp.path;
       }
@@ -785,10 +785,10 @@
             onError={(msg) => (step1Error = msg)}
           />
 
-          <!-- Optional Global Export Folder -->
+          <!-- Optional Export Folder -->
           <div class="form-control">
             <label class="label py-1" for="onboarding-export-dir">
-              <span class="label-text text-xs font-semibold">Global Export Folder (optional)</span>
+              <span class="label-text text-xs font-semibold">Export Folder (optional)</span>
             </label>
             <div class="join w-full">
               <input
@@ -797,7 +797,7 @@
                 bind:value={exportDir}
                 disabled={busy}
                 class="input input-bordered input-sm join-item w-full font-mono text-xs"
-                placeholder="Per-library default (<library>/exports)"
+                placeholder={studio.defaultExportDir}
               />
               {#if studio.hasDesktop}
                 <button

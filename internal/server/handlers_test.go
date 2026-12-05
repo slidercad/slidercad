@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
-	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/worker"
 	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
@@ -395,7 +394,7 @@ def create_demo_box(params: DemoBoxParams):
 		t.Fatalf("expected extra.enabled nullable=true, got %+v", extraGroup.Children)
 	}
 
-	// Verify export_filename & default export dir (<library>/exports) via SaveFile
+	// Verify export_filename & default export dir via SaveFile
 	rec = httptest.NewRecorder()
 	exportBody := bytes.NewBufferString(`{"format":"stl","params":{"core":{"mode":"rect"}}}`)
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/demo_box", "/export"), exportBody))
@@ -405,7 +404,7 @@ def create_demo_box(params: DemoBoxParams):
 	if dialogs.lastSave != "demo_box_rect.stl" {
 		t.Fatalf("expected SaveFile default filename 'demo_box_rect.stl', got %q", dialogs.lastSave)
 	}
-	wantDefaultExportDir := filepath.Join(projectDir, "exports")
+	wantDefaultExportDir := config.DefaultExportDir()
 	if dialogs.lastSaveDir != wantDefaultExportDir {
 		t.Fatalf("expected SaveFile defaultDir %q, got %q", wantDefaultExportDir, dialogs.lastSaveDir)
 	}
@@ -988,7 +987,7 @@ func TestSetupOnboardingHandlers(t *testing.T) {
 	if len(cfgResp.Config.Libraries) != 1 || cfgResp.Config.Libraries[0].Path != projDir {
 		t.Fatalf("expected persisted library %q, got %+v", projDir, cfgResp.Config.Libraries)
 	}
-	if cfgResp.Config.ExportDir != "" || cfgResp.ResolvedExportDir != filepath.Join(projDir, "exports") {
+	if cfgResp.Config.ExportDir != "" || cfgResp.ResolvedExportDir != config.DefaultExportDir() {
 		t.Fatalf("unexpected export dir config=%q resolved=%q", cfgResp.Config.ExportDir, cfgResp.ResolvedExportDir)
 	}
 }
@@ -1439,22 +1438,22 @@ def create_c_clip(params: CClipParams):
 		t.Fatalf("GET nested %%2F model status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// Verify per-library components/ import isolation AND per-library default export folders
+	// Verify per-library components/ import isolation AND the shared default export folder
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":12}}`)))
-	if dialogs.lastSave != "c_clip_lib_a_12.stl" || dialogs.lastSaveDir != filepath.Join(libA, "exports") {
+	if dialogs.lastSave != "c_clip_lib_a_12.stl" || dialogs.lastSaveDir != config.DefaultExportDir() {
 		t.Fatalf("lib A export mismatch: file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libBID+"/models/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":14}}`)))
-	if dialogs.lastSave != "c_clip_lib_b_14.stl" || dialogs.lastSaveDir != filepath.Join(libB, "exports") {
+	if dialogs.lastSave != "c_clip_lib_b_14.stl" || dialogs.lastSaveDir != config.DefaultExportDir() {
 		t.Fatalf("lib B export mismatch (components isolation failed?): file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), bytes.NewBufferString(`{"format":"stl","params":{"width":16}}`)))
-	if dialogs.lastSave != "c_clip_lib_a_16.stl" || dialogs.lastSaveDir != filepath.Join(libA, "exports") {
+	if dialogs.lastSave != "c_clip_lib_a_16.stl" || dialogs.lastSaveDir != config.DefaultExportDir() {
 		t.Fatalf("lib A second export mismatch: file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 }
@@ -2432,6 +2431,24 @@ func TestDesktopActionsContainmentAndServerMode(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reveal-file status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+
+	// With no export_dir configured, the default export folder is an allowed root
+	if _, err := srv.cfgStore.Update(func(c *config.Config) { c.ExportDir = "" }); err != nil {
+		t.Fatal(err)
+	}
+	defaultStl := filepath.Join(config.DefaultExportDir(), "box.stl")
+	if err := os.MkdirAll(filepath.Dir(defaultStl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(defaultStl, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaultBody, _ := json.Marshal(map[string]string{"path": defaultStl})
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/desktop/reveal-file", bytes.NewReader(defaultBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reveal-file in default export dir status = %d, body = %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestSaveConfigAndSetupCompleteBroadcastWorkerErrorSSE(t *testing.T) {
@@ -3328,7 +3345,7 @@ func TestDialogProjectDefaultsToManagedLibrariesDir(t *testing.T) {
 	dialogs := &stubDialogs{dirPath: t.TempDir()}
 	srv := newTestServer(t, dialogs)
 
-	baseDir := setup.DefaultLibrariesBaseDir()
+	baseDir := config.DefaultWorkspaceDir()
 	if strings.TrimSpace(baseDir) == "" {
 		t.Skip("no home directory available to resolve the managed libraries dir")
 	}

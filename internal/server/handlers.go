@@ -40,6 +40,7 @@ type configResponse struct {
 	Config            config.Config          `json:"config"`
 	ResolvedPython    string                 `json:"resolved_python"`
 	ResolvedExportDir string                 `json:"resolved_export_dir"`
+	DefaultExportDir  string                 `json:"default_export_dir"`
 	NeedsOnboarding   bool                   `json:"needs_onboarding"`
 	HasDesktop        bool                   `json:"has_desktop"`
 	OS                string                 `json:"os"`
@@ -72,7 +73,8 @@ func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthRes
 	return configResponse{
 		Config:            cfg,
 		ResolvedPython:    cfg.ResolvePython(),
-		ResolvedExportDir: cfg.ResolveExportDir(""),
+		ResolvedExportDir: cfg.ResolveExportDir(),
+		DefaultExportDir:  config.DefaultExportDir(),
 		NeedsOnboarding:   cfg.NeedsOnboarding(),
 		HasDesktop:        s.dialogs != nil,
 		OS:                runtime.GOOS,
@@ -458,7 +460,7 @@ func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
 		// go on it is where the next one most likely belongs. Without this the picker
 		// opened wherever the OS last left it, which contradicted where setup had just put
 		// the starter library.
-		startDir = setup.DefaultLibrariesBaseDir()
+		startDir = config.DefaultWorkspaceDir()
 	}
 	startDir = nearestExistingDir(startDir)
 	dir, err := s.dialogs.ChooseDirectory("Select Model Library Folder", startDir)
@@ -527,7 +529,7 @@ func (s *Server) handleDialogExportDir(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
 	startDir := strings.TrimSpace(req.Current)
 	if startDir == "" {
-		startDir = cfg.ResolveExportDir("")
+		startDir = cfg.ResolveExportDir()
 	}
 	startDir = nearestExistingDir(startDir)
 	dir, err := s.dialogs.ChooseDirectory("Select Default Export Folder", startDir)
@@ -597,7 +599,7 @@ func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
 }
 
 func defaultDemoTargetDir() (string, error) {
-	baseDir := setup.DefaultLibrariesBaseDir()
+	baseDir := config.DefaultWorkspaceDir()
 	if strings.TrimSpace(baseDir) == "" {
 		return "", fmt.Errorf("cannot determine home directory for demo project")
 	}
@@ -960,7 +962,7 @@ Use the slidercad-modeling skill.
 // ensureWorkspaceContext adds the workspace AGENTS.md when libraryDir is a
 // direct child of SliderCAD's managed libraries folder.
 func ensureWorkspaceContext(libraryDir string) {
-	baseDir := setup.DefaultLibrariesBaseDir()
+	baseDir := config.DefaultWorkspaceDir()
 	if config.SamePath(filepath.Dir(libraryDir), baseDir) {
 		ensureWorkspaceAgentsMD(baseDir)
 	}
@@ -1417,13 +1419,8 @@ func resolveContainmentRoots(cfg config.Config, includeExports bool) []string {
 	var rawRoots []string
 	rawRoots = append(rawRoots, cfg.LibraryRoots()...)
 	if includeExports {
-		if exp := strings.TrimSpace(cfg.ExportDir); exp != "" {
-			rawRoots = append(rawRoots, config.ExpandPath(exp))
-		}
-		for _, lib := range cfg.Libraries {
-			if lib.Path != "" {
-				rawRoots = append(rawRoots, filepath.Join(lib.Path, "exports"))
-			}
+		if exp := cfg.ResolveExportDir(); exp != "" {
+			rawRoots = append(rawRoots, exp)
 		}
 	}
 	var resolved []string
@@ -1891,7 +1888,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	filterName := strings.ToUpper(fmtName) + " Files"
 	filterPattern := "*." + fmtName
 
-	exportDir := cfg.ResolveExportDir(libraryID)
+	exportDir := cfg.ResolveExportDir()
 	if exportDir != "" {
 		_ = os.MkdirAll(exportDir, 0o755)
 	}

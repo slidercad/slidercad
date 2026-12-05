@@ -540,22 +540,36 @@ func (c Config) NeedsOnboarding() bool {
 	return !c.OnboardingCompleted && !c.OnboardingSkipped && len(c.Libraries) == 0
 }
 
-// ResolveExportDir determines the default directory for model exports:
-// 1. Explicit global ExportDir if set
-// 2. <library.Path>/exports for the specified libraryID (when found)
-// 3. <Libraries[0].Path>/exports if at least one library is configured
-// 4. Empty string otherwise
-func (c Config) ResolveExportDir(libraryID string) string {
+// DefaultWorkspaceDir returns the managed parent directory for what SliderCAD
+// creates on the user's behalf: <Documents>/slidercad when ~/Documents exists, or
+// <home>/slidercad otherwise. Empty when there is no home directory.
+func DefaultWorkspaceDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	baseDir := home
+	docsDir := filepath.Join(home, "Documents")
+	if st, err := os.Stat(docsDir); err == nil && st.IsDir() {
+		baseDir = docsDir
+	}
+	return filepath.Join(baseDir, AppDirName)
+}
+
+// DefaultExportDir is where exports go unless the user configures a folder. It is
+// deliberately outside every model library.
+func DefaultExportDir() string {
+	base := DefaultWorkspaceDir()
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "exports")
+}
+
+// ResolveExportDir returns the configured export folder, or DefaultExportDir.
+func (c Config) ResolveExportDir() string {
 	if dir := strings.TrimSpace(c.ExportDir); dir != "" {
 		return ExpandPath(dir)
 	}
-	if libraryID != "" {
-		if lib, ok := c.FindLibrary(libraryID); ok && lib.Path != "" {
-			return filepath.Join(lib.Path, "exports")
-		}
-	}
-	if len(c.Libraries) > 0 && c.Libraries[0].Path != "" {
-		return filepath.Join(c.Libraries[0].Path, "exports")
-	}
-	return ""
+	return DefaultExportDir()
 }

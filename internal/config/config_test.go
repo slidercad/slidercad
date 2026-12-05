@@ -78,18 +78,16 @@ func TestResolvePythonAndExportDirPriority(t *testing.T) {
 		}),
 	}
 
-	// Per-library export dir resolution
-	if got := cfg.ResolveExportDir("lib-b"); got != filepath.Join(libB, "exports") {
-		t.Fatalf("ResolveExportDir(lib-b) = %q, want %q", got, filepath.Join(libB, "exports"))
-	}
-	if got := cfg.ResolveExportDir(""); got != filepath.Join(libA, "exports") {
-		t.Fatalf("ResolveExportDir('') = %q, want %q", got, filepath.Join(libA, "exports"))
+	// The default is outside every library
+	want := filepath.Join(os.Getenv("HOME"), AppDirName, "exports")
+	if got := cfg.ResolveExportDir(); got != want {
+		t.Fatalf("ResolveExportDir() = %q, want %q", got, want)
 	}
 
-	// Global export_dir overrides per-library default
+	// A configured export_dir overrides the default
 	globalExports := filepath.Join(t.TempDir(), "global-exports")
 	cfg.ExportDir = globalExports
-	if got := cfg.ResolveExportDir("lib-b"); got != globalExports {
+	if got := cfg.ResolveExportDir(); got != globalExports {
 		t.Fatalf("ResolveExportDir with override = %q, want %q", got, globalExports)
 	}
 

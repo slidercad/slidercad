@@ -78,6 +78,8 @@ new rather than changed.
 
 - Export `.stl`, `.step` and `.3mf` with `draft` / `standard` / `fine` / `custom` tessellation
   quality, and optional `export_filename(params)` naming.
+- Exports default to `<Documents>/slidercad/exports`, outside every model library, with a
+  configurable export folder.
 - Desktop actions **Open in Editor**, **Reveal in Folder** and **Open in Slicer**, each executed
   without a shell and validated against configured library and export roots.
 - Built-in offline demo library, so the app is usable with no network access once Python is

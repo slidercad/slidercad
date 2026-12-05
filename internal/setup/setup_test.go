@@ -16,6 +16,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 func setTestHomeEnv(t *testing.T, home string) {
@@ -176,14 +178,14 @@ func TestInspectProjectDirContextFilesMustBeRegularFiles(t *testing.T) {
 	}
 }
 
-func TestDefaultLibrariesBaseDirAndDefaultsDetection(t *testing.T) {
+func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 	home := t.TempDir()
 	setTestHomeEnv(t, home)
 
 	// Without Documents folder -> falls back to <home>/slidercad
 	wantFallbackBase := filepath.Join(home, "slidercad")
-	if got := DefaultLibrariesBaseDir(); got != wantFallbackBase {
-		t.Fatalf("DefaultLibrariesBaseDir() without Documents = %q, want %q", got, wantFallbackBase)
+	if got := config.DefaultWorkspaceDir(); got != wantFallbackBase {
+		t.Fatalf("config.DefaultWorkspaceDir() without Documents = %q, want %q", got, wantFallbackBase)
 	}
 	defNoDocs := Defaults()
 	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "models") {
@@ -196,8 +198,8 @@ func TestDefaultLibrariesBaseDirAndDefaultsDetection(t *testing.T) {
 		t.Fatalf("mkdir Documents: %v", err)
 	}
 	wantDocsBase := filepath.Join(docsDir, "slidercad")
-	if got := DefaultLibrariesBaseDir(); got != wantDocsBase {
-		t.Fatalf("DefaultLibrariesBaseDir() with Documents = %q, want %q", got, wantDocsBase)
+	if got := config.DefaultWorkspaceDir(); got != wantDocsBase {
+		t.Fatalf("config.DefaultWorkspaceDir() with Documents = %q, want %q", got, wantDocsBase)
 	}
 	defDocs := Defaults()
 	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "models") {
@@ -212,7 +214,7 @@ func TestDefaultLibrariesBaseDirAndDefaultsDetection(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(managedStarter, "models", "box", "box.py"), []byte("# box\n"), 0o644); err != nil {
 		t.Fatalf("write box.py: %v", err)
 	}
-	// Add a second managed subdir (demo) inside DefaultLibrariesBaseDir
+	// Add a second managed subdir (demo) inside DefaultWorkspaceDir
 	managedDemo := filepath.Join(wantDocsBase, "demo")
 	if err := os.MkdirAll(filepath.Join(managedDemo, "models", "spool"), 0o755); err != nil {
 		t.Fatalf("mkdir managed demo: %v", err)

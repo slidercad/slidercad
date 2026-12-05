@@ -33,6 +33,7 @@ export interface ConfigResponse {
   config: Config;
   resolved_python: string;
   resolved_export_dir: string;
+  default_export_dir: string;
   needs_onboarding?: boolean;
   has_desktop: boolean;
   os?: string;

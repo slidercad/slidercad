@@ -436,6 +436,7 @@ describe('StudioState', () => {
       config: { ...state.config, onboarding_skipped: true },
       resolved_python: '/usr/bin/python3',
       resolved_export_dir: '/exports',
+      default_export_dir: '/exports',
       needs_onboarding: false,
       has_desktop: true,
       worker_running: true,

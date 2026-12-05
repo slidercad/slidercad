@@ -110,6 +110,7 @@ export class StudioState {
   hasLibraries = $derived((this.config.libraries?.length ?? 0) > 0);
   resolvedPython = $state('');
   resolvedExportDir = $state('');
+  defaultExportDir = $state('');
   hasDesktop = $state(false);
   os = $state('');
   appVersion = $state('dev');
@@ -474,6 +475,7 @@ export class StudioState {
       };
       this.resolvedPython = resp.resolved_python;
       this.resolvedExportDir = resp.resolved_export_dir;
+      this.defaultExportDir = resp.default_export_dir;
       this.needsOnboarding = Boolean(resp.needs_onboarding);
       this.hasDesktop = resp.has_desktop;
       this.os = resp.os ?? '';
@@ -568,6 +570,7 @@ export class StudioState {
     this.config = { ...resp.config, libraries: nextLibs };
     this.resolvedPython = resp.resolved_python;
     this.resolvedExportDir = resp.resolved_export_dir;
+    this.defaultExportDir = resp.default_export_dir;
     if (typeof resp.needs_onboarding === 'boolean') {
       this.needsOnboarding = resp.needs_onboarding;
     }
