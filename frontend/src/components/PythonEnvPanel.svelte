@@ -42,6 +42,8 @@
   let installError = $state('');
   let showInstallLogs = $state(true);
   let showManagedVenvOption = $state(false);
+  let interpreterPickerOpen = $state(false);
+  let interpreterPickerInitialized = $state(false);
   let logContainerEl: HTMLPreElement | undefined = $state();
 
   let selectedCandidate = $derived.by<PythonCandidate | null>(() => {
@@ -144,6 +146,15 @@
       } else if (resp.candidates.length > 0) {
         selectedPythonPath = resp.candidates[0].path;
       }
+      if (!interpreterPickerInitialized) {
+        const active =
+          resp.candidates.find((c) => pathsEqual(c.path, selectedPythonPath, os)) ??
+          resp.recommended ??
+          resp.candidates[0] ??
+          null;
+        interpreterPickerOpen = !isBuild123dOk(active);
+        interpreterPickerInitialized = true;
+      }
     } catch (err) {
       probeError = err instanceof Error ? err.message : String(err);
     } finally {
@@ -192,6 +203,7 @@
       await runProbe(resp.python_path || '');
       showManagedVenvOption = false;
       justInstalledVenv = true;
+      interpreterPickerOpen = false;
       showInstallLogs = false;
       onSelectionChange?.();
     } catch (err) {
@@ -515,22 +527,17 @@
         {/snippet}
 
         <div class="pt-2 border-t border-base-300/70">
-          {#if isReady}
-            <!-- The common case is one healthy interpreter: keep the picker out of the way. -->
-            <div class="flex items-start justify-between gap-2">
-              <details class="min-w-0 flex-1">
-                <summary class="text-[11px] opacity-75 cursor-pointer select-none py-1">
-                  Change interpreter
-                </summary>
-                <div class="pt-1">
-                  {@render interpreterSelect()}
-                </div>
-              </details>
-              {@render createIsolatedButton()}
-            </div>
-          {:else}
-            {@render interpreterSelect()}
-          {/if}
+          <div class="flex items-start justify-between gap-2">
+            <details class="min-w-0 flex-1" bind:open={interpreterPickerOpen}>
+              <summary class="text-[11px] opacity-75 cursor-pointer select-none py-1">
+                Change interpreter
+              </summary>
+              <div class="pt-1">
+                {@render interpreterSelect()}
+              </div>
+            </details>
+            {@render createIsolatedButton()}
+          </div>
         </div>
       {:else if studio.hasDesktop}
         <div class="flex items-center justify-end -mt-1">
