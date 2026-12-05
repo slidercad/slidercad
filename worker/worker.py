@@ -22,6 +22,7 @@ import base64
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
+import codecs
 import dataclasses
 import enum
 import hashlib
@@ -31,6 +32,7 @@ from importlib import metadata as importlib_metadata
 import importlib.machinery
 import importlib.util
 import inspect
+import io
 import json
 import keyword
 import math
@@ -3249,13 +3251,16 @@ _VALID_MODEL_STEM_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 
 def _line_col_to_offset(lines: list[str], lineno: int, col: int) -> int:
-    return sum(len(lines[i]) for i in range(lineno - 1)) + col
+    """Convert an ``ast`` position (``col`` counts UTF-8 bytes) to a character index."""
+    line_head = lines[lineno - 1].encode("utf-8")[:col].decode("utf-8")
+    return sum(len(lines[i]) for i in range(lineno - 1)) + len(line_head)
 
 
 def _update_model_name_in_source(source: str, display_name: str, target_stem: str) -> str:
     """Set or insert top-level ``MODEL_NAME`` in a model script."""
     tree = ast.parse(source)
-    lines = source.splitlines(keepends=True)
+    # Split only where ``ast`` does; str.splitlines() also breaks on form feeds and U+2028.
+    lines = io.StringIO(source, newline="").readlines()
     nl = "\r\n" if "\r\n" in source else "\n"
     literal = json.dumps(display_name)
 
@@ -3316,17 +3321,41 @@ def _update_model_name_in_source(source: str, display_name: str, target_stem: st
     return prefix + nl + stmt + suffix
 
 
-def _atomic_write_text(path: Path, content: str) -> None:
-    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Atomically replace an existing file's contents, preserving its mode."""
+    st_mode = path.stat().st_mode
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
     try:
-        tmp_path.write_text(content, encoding="utf-8")
-        os.replace(tmp_path, path)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.chmod(tmp_path, st_mode)
+        _replace_with_retry(tmp_path, path)
     finally:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _plan_model_name_update(py_file: Path, display_name: str, target_stem: str) -> bytes | None:
+    """Return new file bytes carrying ``display_name``, or None if nothing changes."""
+    raw = py_file.read_bytes()
+    bom = codecs.BOM_UTF8 if raw.startswith(codecs.BOM_UTF8) else b""
+    try:
+        source = raw[len(bom) :].decode("utf-8")
+        updated = _update_model_name_in_source(source, display_name, target_stem)
+        if updated == source:
+            return None
+        ast.parse(updated, filename=str(py_file))
+    except (SyntaxError, ValueError) as exc:
+        raise _HttpError(422, f"Cannot set the model name in {py_file.name}: {exc}") from exc
+    return bom + updated.encode("utf-8")
+
+
+def _preset_sidecar(model_dir: Path, stem: str) -> Path:
+    """Project preset file for a model (docs/MODEL_CONTRACT.md, file scoping)."""
+    return model_dir / ("presets.json" if model_dir.name == stem else f"{stem}.presets.json")
 
 
 class WorkerState:
@@ -4052,32 +4081,40 @@ class WorkerState:
                     "changed": False,
                 }
 
+            # Plan and validate everything before touching disk, so a refusal changes nothing.
+            moves_folder = stem_changed and py_file.parent.name == old_stem and py_file.parent != lib_root
+            target_dir = py_file.parent.parent / target_stem if moves_folder else py_file.parent
+            if stem_changed:
+                skipped_dirs = set(ALWAYS_SKIP_DIRS)
+                if target_dir.parent == lib_root:
+                    skipped_dirs |= ROOT_ONLY_SKIP_DIRS
+                if target_stem.startswith("_") or target_stem == "setup" or (moves_folder and target_stem in skipped_dirs):
+                    raise _HttpError(400, f"'{target_stem}' is reserved; SliderCAD would not list a model with that name")
+                if moves_folder and target_dir.exists() and not target_dir.samefile(py_file.parent):
+                    raise _HttpError(409, f"A model folder named '{target_stem}' already exists")
+                collision = py_file.parent / f"{target_stem}.py"
+                if collision.exists() and not collision.samefile(py_file):
+                    raise _HttpError(409, f"A file named '{target_stem}.py' already exists")
+
+            new_source: bytes | None = None
+            if clean_name is not None and (name_changed or not stem_changed):
+                new_source = _plan_model_name_update(py_file, clean_name, target_stem)
+
             new_py_file = py_file
             if stem_changed:
-                if py_file.parent.name == old_stem:
-                    target_dir = py_file.parent.parent / target_stem
-                    if target_dir.exists() and target_dir.resolve() != py_file.parent.resolve():
-                        raise _HttpError(409, f"A model folder named '{target_stem}' already exists")
-                    renamed_py = py_file.parent / f"{target_stem}.py"
-                    os.replace(py_file, renamed_py)
+                new_py_file = py_file.parent / f"{target_stem}.py"
+                os.replace(py_file, new_py_file)
+                if moves_folder:
                     os.replace(py_file.parent, target_dir)
                     new_py_file = target_dir / f"{target_stem}.py"
                 else:
-                    target_py = py_file.parent / f"{target_stem}.py"
-                    if target_py.exists() and target_py.resolve() != py_file.resolve():
-                        raise _HttpError(409, f"A model file named '{target_stem}.py' already exists")
-                    os.replace(py_file, target_py)
-                    old_sidecar = py_file.parent / f"{old_stem}.presets.json"
-                    new_sidecar = py_file.parent / f"{target_stem}.presets.json"
+                    old_sidecar = _preset_sidecar(py_file.parent, old_stem)
+                    new_sidecar = _preset_sidecar(py_file.parent, target_stem)
                     if old_sidecar.exists() and not new_sidecar.exists():
                         os.replace(old_sidecar, new_sidecar)
-                    new_py_file = target_py
 
-            if clean_name is not None and (name_changed or not stem_changed):
-                src = new_py_file.read_text(encoding="utf-8-sig")
-                updated_src = _update_model_name_in_source(src, clean_name, target_stem)
-                if updated_src != src:
-                    _atomic_write_text(new_py_file, updated_src)
+            if new_source is not None:
+                _atomic_write_bytes(new_py_file, new_source)
 
             self.loaded_modules.pop(model_id, None)
             self._script_captures.pop(model_id, None)
@@ -4220,24 +4257,9 @@ class WorkerState:
                     "error": f"Generated Python failed syntax validation ({exc}); aborted without modifying file.",
                 }
 
-            # Atomic replace preserving original file mode
-            st_mode = py_path.stat().st_mode
-            tmp_path: Path | None = None
             try:
-                fd, tmp_name = tempfile.mkstemp(dir=str(py_path.parent), prefix=f".{py_path.name}.", suffix=".tmp")
-                tmp_path = Path(tmp_name)
-                try:
-                    os.write(fd, new_bytes)
-                finally:
-                    os.close(fd)
-                os.chmod(tmp_path, st_mode)
-                _replace_with_retry(tmp_path, py_path)
+                _atomic_write_bytes(py_path, new_bytes)
             except Exception as exc:
-                if tmp_path is not None:
-                    try:
-                        tmp_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
                 return {
                     **base_resp,
                     "ok": False,

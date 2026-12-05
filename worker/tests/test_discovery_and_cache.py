@@ -1740,3 +1740,63 @@ def test_worker_suppresses_top_level_register_libraries(
         sys.modules.pop("components.clip", None)
         sys.modules.pop("unregistered_sib", None)
         sys.path[:] = orig_sys_path
+
+
+def _write_model(path: Path, content: bytes = b"X = 1\n") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def _model_source(extra: str = "") -> bytes:
+    return (extra + "def create_part():\n    return None\n").encode("utf-8")
+
+
+def _state_for(lib_dir: Path) -> worker.WorkerState:
+    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state.discover_models()
+    return state
+
+
+def test_rename_refuses_to_overwrite_sibling_in_model_folder(tmp_path: Path) -> None:
+    model = _write_model(tmp_path / "foo" / "foo.py", _model_source())
+    helper = _write_model(tmp_path / "foo" / "bar.py", b"HELPER = 1\n")
+    state = _state_for(tmp_path)
+    with pytest.raises(worker._HttpError):
+        state.rename_model("lib/foo", file_stem="bar")
+    assert model.exists()
+    assert helper.read_bytes() == b"HELPER = 1\n"
+
+
+def test_rename_never_moves_the_library_root(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    _write_model(lib_dir / "lib.py", _model_source())
+    _write_model(lib_dir / "presets.json", b"{}")
+    state = _state_for(lib_dir)
+    model_id = next(iter(state.models))
+    assert state.rename_model(model_id, file_stem="zzz")["ok"] is True
+    assert (lib_dir / "zzz.py").exists()
+    assert (lib_dir / "zzz.presets.json").exists()
+    assert not (tmp_path / "zzz").exists()
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "stem"),
+    [("foo.py", "_hidden"), ("foo.py", "setup"), ("foo/foo.py", "build"), ("foo/foo.py", "tests")],
+)
+def test_rename_rejects_names_discovery_skips(tmp_path: Path, rel_path: str, stem: str) -> None:
+    model = _write_model(tmp_path / rel_path, _model_source())
+    state = _state_for(tmp_path)
+    with pytest.raises(worker._HttpError):
+        state.rename_model(next(iter(state.models)), file_stem=stem)
+    assert model.exists()
+
+
+def test_rename_display_name_preserves_bytes_around_non_ascii(tmp_path: Path) -> None:
+    head = b'\xef\xbb\xbf# a\x0cb\r\nMODEL_NAME = "Caf\xc3\xa9"\r\n'
+    tail = b"def create_part():\r\n    return None\r\n"
+    model = _write_model(tmp_path / "foo.py", head + tail)
+    state = _state_for(tmp_path)
+    state.rename_model("lib/foo", name="New")
+    assert model.read_bytes() == head.replace(b"Caf\xc3\xa9", b"New") + tail
+
