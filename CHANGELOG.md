@@ -27,10 +27,17 @@ new rather than changed.
     `create`, `build` or `generate` function.
   - **Arbitrary scripts** — zero-boilerplate preview capturing `show()` / `show_object()` or
     top-level shapes, with inline diagnostics for files that fail to parse.
-- `docs/MODEL_CONTRACT.md` as the published contract, with `utils/params.py` (`param`, `param_list`,
-  `group`, `@default_preset`) as a stdlib-only, Apache 2.0 helper that models may use or ignore.
-- A model declares what it is in source: `__role__ = "component"` marks a model as embeddable.
-  Directory names carry no meaning, so reclassifying a model is an edit rather than a file move.
+- `docs/MODEL_CONTRACT.md` as the published contract, paired with the Apache-2.0, zero-dependency
+  `slidercad` Python package (published on PyPI and embedded in the app, exporting `param`,
+  `param_list`, `group`, `@default_preset`, `register_libraries`, `run_model`, `show_in_viewer`,
+  and `get_exports_dir`) that models may use or ignore.
+- A model declares what it is in source: `__role__ = "component"` marks a model as embeddable,
+  and `__role__ = "helper"` opts support modules out of discovery. Directory names carry no
+  meaning, so reclassifying a model is an edit rather than a file move.
+- Namespaced cross-library imports (`from <namespace>.components... import ...`), optional root
+  `library.json` (`id`, `source`, `requires`, and consumer-scoped `as` aliases), standalone
+  `register_libraries()` support, plus moved-module import hints and stale `__pycache__`
+  namespace diagnostics.
 - Safe AST `update-defaults`, writing edited values back into literal defaults in the source file,
   including `group()` toggles, presets and nested params.
 - **New Model** scaffolding, model rename, and a right-click Explorer context menu.
@@ -38,10 +45,12 @@ new rather than changed.
 **Components and presets**
 
 - Reusable components linked with `group(CompParams, enabled=..., preset=..., params={...})`,
-  resolved from the component's own `presets.json`, with an inline component preset picker and
-  sparse `component_presets` overrides.
+  resolved from the component's own `presets.json`, with an inline component preset picker,
+  sparse `component_presets` overrides, and cross-library component badges with click-to-reveal in
+  the Explorer.
 - Presets stored as sparse diffs in `presets.json` (or `<stem>.presets.json` for shared folders),
-  plus user-local presets kept outside the library so a working tree stays clean.
+  pinned starting presets (`preferred`), and move-resilient user-local presets keyed to the model
+  file so a library working tree stays clean.
 - Print-verification status per preset (`unverified`, `unusable`, `usable`, `verified`) with notes,
   and smart default preset naming derived from `export_filename(params)`.
 
@@ -52,14 +61,16 @@ new rather than changed.
   part-tree visibility across parameter edits, preset changes, layout switches and hot reloads.
 - Viewport status bar with dimensions, build timing, a live build timer, **Cancel Build**, and an
   expandable drawer for errors and Python tracebacks.
-- Recursive `fsnotify` hot reload over SSE: editing a `.py` file, including shared components and
-  `utils/`, refreshes schemas and presets while preserving unsaved tweaks and re-renders in place.
+- Recursive `fsnotify` hot reload over SSE: editing a `.py` file (including shared components and
+  helpers) or `library.json` refreshes schemas and presets while preserving unsaved tweaks and
+  re-renders in place.
 
 **Python environment and worker**
 
-- First-launch onboarding wizard that detects existing interpreters or provisions an environment
-  with a SHA-256 verified `uv` bootstrap and a managed Python 3.14 venv carrying `build123d` and
-  `ocp_tessellate`. No system Python setup required.
+- First-launch onboarding wizard that detects existing interpreters (gating readiness on
+  `build123d >= 0.12` and `ocp_tessellate`) or provisions an environment with a SHA-256 verified
+  `uv` bootstrap and a managed Python 3.14 venv carrying `build123d`, `ocp_tessellate`, and the
+  embedded `slidercad` package. No system Python setup required.
 - Persistent supervised worker keeping `build123d` / `OCP` warm in memory, with crash auto-recovery
   and clean process-group / Windows Job Object teardown.
 
@@ -83,8 +94,8 @@ new rather than changed.
   Code, Antigravity, Codex, Cursor, GitHub Copilot, Windsurf, and the shared `~/.agents/skills/`),
   written atomically with a manifest, never overwriting an edited copy without a backup. Headless
   server builds offer only a `.zip` download.
-- `AGENTS.md` and `utils/params.py` scaffolding offered when a library is added or created, plus a
-  workspace-level `AGENTS.md` explaining that each subfolder is an independent library.
+- `AGENTS.md` scaffolding offered when a library is added or created, plus a workspace-level
+  `AGENTS.md` explaining that each subfolder is an independent library.
 
 **Desktop, server and security**
 

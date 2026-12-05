@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-SliderCAD is currently in active pre-release development toward `v0.1.0-alpha`.
+SliderCAD is currently in active pre-release development toward `v0.1.0` (alpha).
 Security fixes are applied directly to the `main` branch.
 
 ## Trust & Threat Model

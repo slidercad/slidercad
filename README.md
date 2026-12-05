@@ -18,7 +18,7 @@ SliderCAD watches the files and re-renders on save. It ships an agent skill
 SliderCAD can open, and the model standard is permanently Apache-2.0, so nothing you author is
 locked to this app.
 
-> **Status: Pre-Release** — Under active development toward the initial `v0.1.0-alpha` release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for what has landed, and [slidercad.com](https://slidercad.com) for the project page.
+> **Status: Pre-Release** — Under active development toward the initial `v0.1.0` (alpha) release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for what has landed, and [slidercad.com](https://slidercad.com) for the project page.
 
 ---
 
@@ -40,7 +40,7 @@ Verify your download against `SHA256SUMS.txt` from the same release if you want 
 
 Code-signing certificates cost a few hundred dollars a year, and the alpha is for validating the
 product before spending that. So the OS will warn you on first launch. This is expected, and it will
-go away at `v0.3.0-beta` when the builds are signed and notarized.
+go away once alpha traction justifies code-signing and notarization.
 
 - **Windows:** SmartScreen shows "Windows protected your PC" → **More info** → **Run anyway**.
 - **macOS:** right-click the app → **Open** (plain double-click will refuse). If Gatekeeper still
@@ -60,7 +60,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
 - **Persistent Supervised Python Worker**: Keeps `build123d`/`OCP` warm in memory for responsive live edits, with per-launch bearer-token IPC, live build timer, Cancel Build support, crash auto-recovery, and clean process-group teardown.
 - **Interactive 3D CAD Viewport**: Lazy-loaded, permanently mounted `three-cad-viewer` across 3 resizable layouts (`Single Column`, `Side by Side`, `Right Parameters`) preserving camera pose, clipping planes, ortho/perspective mode, grid/axes, transparency, black edges, and part-tree visibility across parameter edits, presets, layout switches, and hot reloads.
 - **Presets & Verification Notes**: Stores sparse-diff presets in `presets.json` (or `<stem>.presets.json` in shared folders) plus user-local overrides, with print-verification badges (`unverified`, `unusable`, `usable`, `verified`) and notes.
-- **Hot Reload**: Recursive `fsnotify` watcher restarts the worker on `.py` edits (including shared `components/` and `utils/`), refreshes schemas/presets while preserving unsaved tweaks, and re-renders in place over SSE.
+- **Hot Reload**: Recursive `fsnotify` watcher restarts the worker on `.py` edits (including shared components, helpers, and `library.json`), refreshes schemas/presets while preserving unsaved tweaks, and re-renders in place over SSE.
 - **Maker Workflow & Exports**: Export `.stl`, `.step`, and `.3mf` with `draft`/`standard`/`fine`/`custom` tessellation quality presets and optional `export_filename(params)` naming; quick desktop actions (**Open in Editor**, **Reveal in Folder**, **Open in Slicer**); built-in offline demo project; **New Model** scaffolding; first-launch Python/`uv` onboarding wizard; and 6 curated daisyUI themes.
 - **Desktop & Web-Portable Server Modes**: Run as a native Wails v3 desktop app (Linux, macOS, Windows) or compile a headless HTTP/SSE server (`-tags server`, with included `Dockerfile.server`) serving browser downloads—backed by strict loopback/Origin/CSP security middleware.
 
@@ -74,7 +74,7 @@ Built with **Wails v3 (Go) + Svelte 5 + TypeScript + Tailwind CSS v4 + daisyUI v
 
 - **Go** `1.26+` and **Wails v3** (`wails3`) for desktop builds (Linux requires `libgtk-4-dev` and `libwebkitgtk-6.0-dev`)
 - **Node.js** `22+` (for the Svelte 5 frontend)
-- **Python** `3.10+` with `build123d` and `ocp_tessellate` (the first-launch onboarding wizard can detect existing venvs or provision an environment via `uv`)
+- **Python** `3.10+` with `build123d >= 0.12` and `ocp_tessellate` (the first-launch onboarding wizard can detect existing venvs or provision an environment via `uv`)
 
 ### Development Mode
 
