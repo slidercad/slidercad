@@ -7,11 +7,10 @@
     getPresetVerification,
   } from '../lib/verification';
   import Alert from './Alert.svelte';
+  import DialogShell from './DialogShell.svelte';
   import VerificationIcon from './VerificationIcon.svelte';
 
-  let dialogEl: HTMLDialogElement | undefined = $state();
-  let dialogBodyEl: HTMLDivElement | undefined = $state();
-  let pressedOutside = false;
+  const formId = $props.id();
 
   let draftLabel = $state('');
   let draftDescription = $state('');
@@ -60,23 +59,22 @@
     formError = '';
   }
 
+  let isOpen = $derived(studio.presetDetailsModalOpen && Boolean(model && preset));
+  let modelPath = $derived(
+    model?.rel_path
+      ? model.library_name
+        ? `${model.library_name}/${model.rel_path}`
+        : model.rel_path
+      : ''
+  );
+
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
-    const isOpen = studio.presetDetailsModalOpen && Boolean(model && preset);
-    if (!el) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
       untrack(() => initializeForm());
-      if (!el.open) {
-        el.showModal();
-      }
-      dialogBodyEl?.focus({ preventScroll: true });
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
@@ -98,41 +96,6 @@
   function closeModal() {
     if (saving) return;
     studio.presetDetailsModalOpen = false;
-  }
-
-  function handleDialogCancel(e: Event) {
-    if (saving) {
-      e.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    if (dialogEl) {
-      dialogEl.returnValue = '';
-    }
-    wasOpen = false;
-    pressedOutside = false;
-    if (studio.presetDetailsModalOpen) {
-      studio.presetDetailsModalOpen = false;
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
   }
 
   async function handleSave(e: SubmitEvent) {
@@ -175,62 +138,20 @@
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="preset-details-modal-title"
-  {...({ closedby: saving ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+<DialogShell
+  open={isOpen}
+  title="Preset Details"
+  subtitle={model?.name ?? ''}
+  subtitleMono={modelPath}
+  busy={saving}
+  width="w-[34rem]"
+  draggable
+  resizable
+  storageKey="preset-details"
+  onclose={closeModal}
 >
   {#if model && preset}
-    <div
-      bind:this={dialogBodyEl}
-      tabindex="-1"
-      class="bg-base-100 border border-base-300 rounded-box shadow-md w-[32rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-4 outline-none"
-    >
-      <!-- Header with subdued model context -->
-      <div class="pb-3 border-b border-base-300/70 space-y-1">
-        <div class="flex items-center justify-between gap-3">
-          <h2 id="preset-details-modal-title" class="font-bold text-base">Preset Details</h2>
-          <button
-            type="button"
-            class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-            title="Close"
-            aria-label="Close preset details dialog"
-            disabled={saving}
-            onclick={closeModal}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="6" y1="6" x2="18" y2="18" />
-              <line x1="18" y1="6" x2="6" y2="18" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="text-[11px] opacity-60 space-y-0.5">
-          <div class="font-medium text-base-content/90">{model.name}</div>
-          {#if model.rel_path}
-            <div class="font-mono break-all">
-              {model.library_name ? `${model.library_name}/${model.rel_path}` : model.rel_path}
-            </div>
-          {/if}
-        </div>
-      </div>
-
-      <form class="space-y-3.5" onsubmit={handleSave} novalidate>
+    <form id={formId} class="space-y-3.5" onsubmit={handleSave} novalidate>
         {#if canEditMeta}
           <div>
             <div class="flex items-center justify-between gap-2 mb-1">
@@ -392,29 +313,31 @@
         {#if formError}
           <Alert variant="error" compact>{formError}</Alert>
         {/if}
-
-        <div class="flex items-center justify-end gap-2 pt-1">
-          <button
-            type="button"
-            class="btn btn-sm btn-ghost"
-            disabled={saving}
-            onclick={closeModal}
-          >
-            Close
-          </button>
-          <button
-            type="submit"
-            class="btn btn-sm btn-primary"
-            disabled={saving || !isDirty}
-          >
-            {#if saving}
-              <span class="loading loading-spinner loading-xs"></span>
-            {:else}
-              Save
-            {/if}
-          </button>
-        </div>
-      </form>
-    </div>
+    </form>
   {/if}
-</dialog>
+
+  {#snippet footer()}
+    <div class="flex items-center justify-end gap-2">
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        disabled={saving}
+        onclick={closeModal}
+      >
+        {isDirty ? 'Cancel' : 'Close'}
+      </button>
+      <button
+        type="submit"
+        form={formId}
+        class="btn btn-sm btn-primary"
+        disabled={saving || !isDirty}
+      >
+        {#if saving}
+          <span class="loading loading-spinner loading-xs"></span>
+        {:else}
+          Save
+        {/if}
+      </button>
+    </div>
+  {/snippet}
+</DialogShell>

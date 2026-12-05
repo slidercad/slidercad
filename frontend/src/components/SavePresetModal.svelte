@@ -17,8 +17,10 @@
   import type { Preset, PresetVerification } from '../lib/types';
   import { getPresetVerification } from '../lib/verification';
   import Alert from './Alert.svelte';
+  import DialogShell from './DialogShell.svelte';
 
-  let dialogEl: HTMLDialogElement | undefined = $state();
+  const formId = $props.id();
+
   let nameInputEl: HTMLInputElement | undefined = $state();
 
   let label = $state('');
@@ -29,8 +31,6 @@
 
   let saving = $state(false);
   let formError = $state('');
-
-  let pressedOutside = false;
 
   const savedPresets = $derived(
     studio.presets.filter(
@@ -179,17 +179,13 @@
     }
   }
 
+  let isOpen = $derived(studio.savePresetModalOpen && Boolean(studio.activeModel));
+
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
-    const isOpen = studio.savePresetModalOpen && Boolean(studio.activeModel);
-    if (!el) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
       untrack(() => initializeForm());
-      if (!el.open) {
-        el.showModal();
-      }
       queueMicrotask(() => {
         nameInputEl?.focus();
         if (label) {
@@ -198,47 +194,12 @@
       });
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
   function closeModal() {
     if (saving) return;
     studio.savePresetModalOpen = false;
-  }
-
-  function handleDialogCancel(e: Event) {
-    if (saving) {
-      e.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    wasOpen = false;
-    pressedOutside = false;
-    if (studio.savePresetModalOpen) {
-      studio.savePresetModalOpen = false;
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
   }
 
   async function handleSubmit(e: SubmitEvent) {
@@ -283,56 +244,23 @@
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="save-preset-modal-title"
-  {...({ closedby: saving ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+<DialogShell
+  open={isOpen}
+  title="Save Preset"
+  subtitle={studio.activeModel?.name ?? ''}
+  busy={saving}
+  width="w-[32rem]"
+  draggable
+  onclose={closeModal}
 >
   {#if studio.activeModel}
-    <div
-      class="bg-base-100 border border-base-300 rounded-box shadow-md w-[32rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-4"
+    <form
+      id={formId}
+      class="space-y-3"
+      aria-label="Save Preset"
+      onsubmit={handleSubmit}
+      novalidate
     >
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <h2 id="save-preset-modal-title" class="font-bold text-base">Save Preset</h2>
-          <p class="text-[11px] opacity-60">{studio.activeModel.name}</p>
-        </div>
-        <button
-          type="button"
-          class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-          title="Close"
-          aria-label="Close save preset dialog"
-          disabled={saving}
-          onclick={closeModal}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <line x1="6" y1="6" x2="18" y2="18" />
-            <line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
-        </button>
-      </div>
-
-      <form
-        class="space-y-3"
-        aria-labelledby="save-preset-modal-title"
-        onsubmit={handleSubmit}
-        novalidate
-      >
         <div class="form-control">
           <label class="label py-1" for="preset-name-input">
             <span class="label-text text-xs font-semibold">Preset Name</span>
@@ -485,43 +413,45 @@
             {formError}
           </Alert>
         {/if}
-
-        <div class="flex items-center justify-between gap-2 pt-2">
-          <div>
-            {#if studio.activeModel.parametric}
-              <button
-                type="button"
-                class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
-                disabled={saving}
-                onclick={() => studio.openUpdateSourceModal('params')}
-              >
-                Update source file…
-              </button>
-            {/if}
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost"
-              disabled={saving}
-              onclick={closeModal}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              class="btn btn-sm btn-primary"
-              disabled={saving}
-            >
-              {#if saving}
-                <span class="loading loading-spinner loading-xs"></span>
-              {:else}
-                {submitLabel}
-              {/if}
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
+    </form>
   {/if}
-</dialog>
+
+  {#snippet footer()}
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        {#if studio.activeModel?.parametric}
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
+            disabled={saving}
+            onclick={() => studio.openUpdateSourceModal('params')}
+          >
+            Update source file…
+          </button>
+        {/if}
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          disabled={saving}
+          onclick={closeModal}
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          form={formId}
+          class="btn btn-sm btn-primary"
+          disabled={saving}
+        >
+          {#if saving}
+            <span class="loading loading-spinner loading-xs"></span>
+          {:else}
+            {submitLabel}
+          {/if}
+        </button>
+      </div>
+    </div>
+  {/snippet}
+</DialogShell>

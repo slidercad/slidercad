@@ -6,10 +6,11 @@
   import { groupUnsupportedDefaults } from '../lib/updateDefaults';
   import { getPresetVerification } from '../lib/verification';
   import Alert from './Alert.svelte';
+  import DialogShell from './DialogShell.svelte';
 
-  let dialogEl: HTMLDialogElement | undefined = $state();
+  const formId = $props.id();
+
   let nameInputEl: HTMLInputElement | undefined = $state();
-  let pressedOutside = false;
 
   let previewLoading = $state(false);
   let previewData = $state<UpdateDefaultsResponse | null>(null);
@@ -130,11 +131,17 @@
     }
   }
 
+  let isOpen = $derived(studio.updateSourceModalOpen && Boolean(model));
+  let modelPath = $derived(
+    model?.rel_path
+      ? model.library_name
+        ? `${model.library_name}/${model.rel_path}`
+        : model.rel_path
+      : ''
+  );
+
   let wasOpen = false;
   $effect(() => {
-    const el = dialogEl;
-    const isOpen = studio.updateSourceModalOpen && Boolean(model);
-    if (!el) return;
     if (isOpen && !wasOpen) {
       wasOpen = true;
       untrack(() => {
@@ -147,14 +154,8 @@
         acknowledged = false;
         void loadPreview(true);
       });
-      if (!el.open) {
-        el.showModal();
-      }
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
-      if (el.open) {
-        el.close();
-      }
     }
   });
 
@@ -173,38 +174,6 @@
   function closeModal() {
     if (applying) return;
     studio.updateSourceModalOpen = false;
-  }
-
-  function handleDialogCancel(e: Event) {
-    if (applying) {
-      e.preventDefault();
-    }
-  }
-
-  function handleDialogClose() {
-    wasOpen = false;
-    pressedOutside = false;
-    if (studio.updateSourceModalOpen) {
-      studio.updateSourceModalOpen = false;
-    }
-  }
-
-  function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
-    const r = el.getBoundingClientRect();
-    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-  }
-
-  function handleDialogPointerDown(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    pressedOutside = isOutsideDialog(e, dialogEl);
-  }
-
-  function handleDialogPointerUp(e: PointerEvent) {
-    if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
-    if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-      closeModal();
-    }
-    pressedOutside = false;
   }
 
   async function handleApply(e: SubmitEvent) {
@@ -264,59 +233,20 @@
   }
 </script>
 
-<dialog
-  bind:this={dialogEl}
-  class="studio-dialog"
-  aria-labelledby="update-source-modal-title"
-  {...({ closedby: applying ? 'none' : 'any' } as Record<string, unknown>)}
-  oncancel={handleDialogCancel}
-  onclose={handleDialogClose}
-  onpointerdown={handleDialogPointerDown}
-  onpointerup={handleDialogPointerUp}
+<DialogShell
+  open={isOpen}
+  title="Update Source File"
+  subtitle={model?.name ?? ''}
+  subtitleMono={modelPath}
+  busy={applying}
+  width="w-[36rem]"
+  draggable
+  resizable
+  storageKey="update-source"
+  onclose={closeModal}
 >
   {#if model}
-    <div
-      class="bg-base-100 border border-base-300 rounded-box shadow-md w-[34rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto p-6 space-y-4"
-    >
-      <!-- Header with subdued model context -->
-      <div class="pb-3 border-b border-base-300/70 space-y-1">
-        <div class="flex items-center justify-between gap-3">
-          <h2 id="update-source-modal-title" class="font-bold text-base">Update Source File</h2>
-          <button
-            type="button"
-            class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
-            title="Close"
-            aria-label="Close update source file dialog"
-            disabled={applying}
-            onclick={closeModal}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              class="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="6" y1="6" x2="18" y2="18" />
-              <line x1="18" y1="6" x2="6" y2="18" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="text-[11px] opacity-60 space-y-0.5">
-          <div class="font-medium text-base-content/90">{model.name}</div>
-          {#if model.rel_path}
-            <div class="font-mono break-all">
-              {model.library_name ? `${model.library_name}/${model.rel_path}` : model.rel_path}
-            </div>
-          {/if}
-        </div>
-      </div>
-
+    <div class="space-y-4">
       <div class="space-y-2">
         <Alert variant="warning" title="Modifies source file">
           <p>
@@ -343,11 +273,8 @@
         </div>
       {:else if previewError && !previewData}
         <Alert variant="error">{previewError}</Alert>
-        <div class="flex justify-end pt-1">
-          <button type="button" class="btn btn-sm btn-ghost" onclick={closeModal}>Close</button>
-        </div>
       {:else if previewData}
-        <form class="space-y-4" onsubmit={handleApply} novalidate>
+        <form id={formId} class="space-y-4" onsubmit={handleApply} novalidate>
           <!-- Base Model Metadata -->
           <section class="space-y-2.5">
             {#if !canEditMeta && dpInfo?.unsupported_reason}
@@ -509,37 +436,46 @@
           {#if applySuccess}
             <Alert variant="success" compact>{applySuccess}</Alert>
           {/if}
-
-          <div class="flex items-center justify-between gap-3 pt-2">
-            <span class="text-[11px] opacity-60 truncate">{footerSummary}</span>
-            <div class="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                disabled={applying}
-                onclick={closeModal}
-              >
-                {applySuccess && !metaDirty && !willApplyParams ? 'Close' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                class="btn btn-sm btn-primary"
-                disabled={!canSubmit}
-              >
-                {#if applying}
-                  <span class="loading loading-spinner loading-xs"></span>
-                {:else if hasPartialChanges && willApplyParams && !metaDirty}
-                  Update {previewData.changes.length} Local Default{previewData.changes.length === 1
-                    ? ''
-                    : 's'}
-                {:else}
-                  Update Source File
-                {/if}
-              </button>
-            </div>
-          </div>
         </form>
       {/if}
     </div>
   {/if}
-</dialog>
+
+  {#snippet footer()}
+    {#if previewError && !previewData}
+      <div class="flex justify-end">
+        <button type="button" class="btn btn-sm btn-ghost" onclick={closeModal}>Close</button>
+      </div>
+    {:else if previewData}
+      <div class="flex items-center justify-between gap-3">
+        <span class="text-[11px] opacity-60 truncate">{footerSummary}</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="btn btn-sm btn-ghost"
+            disabled={applying}
+            onclick={closeModal}
+          >
+            {applySuccess && !metaDirty && !willApplyParams ? 'Close' : 'Cancel'}
+          </button>
+          <button
+            type="submit"
+            form={formId}
+            class="btn btn-sm btn-primary"
+            disabled={!canSubmit}
+          >
+            {#if applying}
+              <span class="loading loading-spinner loading-xs"></span>
+            {:else if hasPartialChanges && willApplyParams && !metaDirty}
+              Update {previewData.changes.length} Local Default{previewData.changes.length === 1
+                ? ''
+                : 's'}
+            {:else}
+              Update Source File
+            {/if}
+          </button>
+        </div>
+      </div>
+    {/if}
+  {/snippet}
+</DialogShell>

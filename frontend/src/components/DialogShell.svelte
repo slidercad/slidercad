@@ -14,6 +14,7 @@
     open?: boolean;
     title: string;
     subtitle?: string;
+    subtitleMono?: string;
     busy?: boolean;
     /** Tailwind width class for the default (not yet resized) panel. */
     width?: string;
@@ -26,6 +27,8 @@
      * decides what that means, including refusing while `busy`.
      */
     onclose: () => void;
+    oncancel?: (e: Event) => void;
+    onkeydown?: (e: KeyboardEvent) => void;
     /** Fixed strip between the header and the scrolling body (tabs, steps). */
     nav?: Snippet;
     children: Snippet;
@@ -36,12 +39,15 @@
     open = $bindable(false),
     title,
     subtitle = '',
+    subtitleMono = '',
     busy = false,
     width = 'w-[39rem]',
     draggable = false,
     resizable = false,
     storageKey = '',
     onclose,
+    oncancel,
+    onkeydown,
     nav,
     children,
     footer,
@@ -70,7 +76,8 @@
   let lastW = 0;
   let lastH = 0;
 
-  let layoutEnabled = $derived((draggable || resizable) && storageKey !== '');
+  let hasInteractiveLayout = $derived(draggable || resizable);
+  let canPersistSize = $derived(resizable && storageKey !== '');
 
   function viewport() {
     return { width: window.innerWidth, height: window.innerHeight };
@@ -87,7 +94,7 @@
   }
 
   function persist() {
-    if (!layoutEnabled || !panelEl) return;
+    if (!canPersistSize || !panelEl) return;
     saveSize(sizeStorageKey(storageKey), {
       w: inlinePx(panelEl.style.width),
       h: inlinePx(panelEl.style.height),
@@ -124,11 +131,11 @@
    * dialog you want to see does carry over.
    */
   async function applyLayoutOnOpen() {
-    if (!layoutEnabled) return;
+    if (!hasInteractiveLayout) return;
     offset = { x: 0, y: 0 };
     if (!sizeLoaded) {
       sizeLoaded = true;
-      const stored = resizable ? loadSize(sizeStorageKey(storageKey)) : null;
+      const stored = canPersistSize ? loadSize(sizeStorageKey(storageKey)) : null;
       if (stored && stored.w !== null && stored.h !== null) {
         const fitted = clampSize({ w: stored.w, h: stored.h }, viewport(), MIN_PANEL);
         setInlineSize(fitted.w, fitted.h);
@@ -156,7 +163,9 @@
     if (open && !wasOpen) {
       wasOpen = true;
       if (!el.open) el.showModal();
-      panelEl?.focus({ preventScroll: true });
+      if (panelEl && !panelEl.contains(document.activeElement)) {
+        panelEl.focus({ preventScroll: true });
+      }
       void applyLayoutOnOpen();
     } else if (!open && wasOpen) {
       wasOpen = false;
@@ -199,14 +208,21 @@
     // Never let the browser close it on its own: the parent may refuse (busy)
     // or route the request elsewhere (the wizard's "skip" semantics).
     e.preventDefault();
-    onclose();
+    if (oncancel) {
+      oncancel(e);
+    } else {
+      onclose();
+    }
   }
 
   function handleDialogClose() {
     if (dialogEl) dialogEl.returnValue = '';
     wasOpen = false;
     pressedOutside = false;
-    if (open) open = false;
+    if (open) {
+      open = false;
+      onclose();
+    }
   }
 
   function isOutsideDialog(e: PointerEvent, el: HTMLDialogElement): boolean {
@@ -255,7 +271,7 @@
   }
 
   function handleHeaderDblClick(e: MouseEvent) {
-    if (!layoutEnabled || isOnButton(e.target)) return;
+    if (!hasInteractiveLayout || isOnButton(e.target)) return;
     resetLayout();
   }
 </script>
@@ -270,6 +286,7 @@
     ? `translate(${offset.x}px, ${offset.y}px)`
     : undefined}
   {...({ closedby: busy ? 'none' : 'any' } as Record<string, unknown>)}
+  {onkeydown}
   oncancel={handleDialogCancel}
   onclose={handleDialogClose}
   onpointerdown={handleDialogPointerDown}
@@ -286,9 +303,9 @@
     <div
       bind:this={headerEl}
       role="presentation"
-      class="flex items-start justify-between gap-4 px-6 pt-4 pb-3 shrink-0 select-none {draggable
-        ? 'cursor-move touch-none'
-        : ''}"
+      class="flex items-start justify-between gap-4 px-6 pt-4 pb-3 shrink-0 select-none {!nav
+        ? 'border-b border-base-300/70'
+        : ''} {draggable ? 'cursor-move touch-none' : ''}"
       onpointerdown={handleHeaderPointerDown}
       onpointermove={handleHeaderPointerMove}
       onpointerup={endDrag}
@@ -298,7 +315,10 @@
       <div class="min-w-0">
         <h2 id={titleId} class="font-bold text-base leading-tight">{title}</h2>
         {#if subtitle}
-          <p class="text-xs opacity-70 mt-0.5">{subtitle}</p>
+          <p class="text-xs opacity-70 mt-0.5 truncate">{subtitle}</p>
+        {/if}
+        {#if subtitleMono}
+          <p class="text-[11px] font-mono opacity-60 break-all mt-0.5">{subtitleMono}</p>
         {/if}
       </div>
       <button
