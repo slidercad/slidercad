@@ -1,0 +1,114 @@
+"""Write a build result to STL, STEP or 3MF."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+import re
+from typing import Any
+
+from . import errors, tessellate
+
+
+ALLOWED_EXPORT_FORMATS = {"stl", "step", "stp", "3mf"}
+EXPORT_QUALITY_PRESETS: dict[str, tuple[float, float]] = {
+    "draft": (0.02, 0.3),
+    "standard": (0.001, 0.1),
+    "fine": (0.0005, 0.05),
+}
+
+
+def sanitize_filename_stem(raw: str, fallback: str) -> str:
+    """Sanitize a candidate filename stem to safe lowercase snake_case without extension."""
+    stem = Path(str(raw).strip()).name
+    for ext in (".step", ".stp", ".stl", ".3mf"):
+        if stem.lower().endswith(ext):
+            stem = stem[: -len(ext)]
+            break
+    stem = stem.strip().lower()
+    stem = re.sub(r"[^a-z0-9._-]+", "_", stem)
+    stem = re.sub(r"_+", "_", stem).strip("._-")
+    return stem or fallback
+
+
+def resolve_export_deflection(
+    quality: str = "standard",
+    linear_deflection: Any = None,
+    angular_deflection: Any = None,
+) -> tuple[float, float]:
+    """Validate and resolve export tessellation deflections from preset or custom values."""
+    q = str(quality or "standard").strip().lower()
+    if q in EXPORT_QUALITY_PRESETS:
+        return EXPORT_QUALITY_PRESETS[q]
+    if q == "custom":
+        if isinstance(linear_deflection, bool) or isinstance(angular_deflection, bool):
+            raise errors.HttpError(400, "custom export deflection values must be numeric")
+        try:
+            lin = float(linear_deflection)
+            ang = float(angular_deflection)
+        except (TypeError, ValueError):
+            raise errors.HttpError(400, "custom export quality requires numeric linear_deflection and angular_deflection")
+        if not (math.isfinite(lin) and math.isfinite(ang)):
+            raise errors.HttpError(400, "custom export deflection values must be finite")
+        if not (1e-5 <= lin <= 10.0) or not (1e-3 <= ang <= 3.15):
+            raise errors.HttpError(400, "custom export deflection values out of allowed range")
+        return lin, ang
+    raise errors.HttpError(400, f"Unsupported export quality: {quality}")
+
+
+def export_shape_to_file(
+    result: Any,
+    fmt: str,
+    out_path: Path,
+    linear_deflection: float = 0.001,
+    angular_deflection: float = 0.1,
+) -> None:
+    """Export build123d shape or dict/list of shapes to .step, .stl, or .3mf."""
+    import build123d as b3d
+
+    fmt_lower = str(fmt or "").strip().lower().lstrip(".")
+    if fmt_lower not in ALLOWED_EXPORT_FORMATS:
+        raise errors.HttpError(400, f"Unsupported export format: {fmt}")
+
+    named_parts = tessellate.collect_named_parts(result, "model")
+    if not named_parts:
+        raise ValueError("No geometry to export.")
+
+    direct_shape = None
+    if not isinstance(result, (dict, list, tuple)):
+        candidate = result.shape if isinstance(result, tessellate.CapturedShape) else result
+        candidate = tessellate.unwrap_shape(candidate)
+        if candidate is not None and hasattr(candidate, "wrapped"):
+            direct_shape = candidate
+
+    if direct_shape is not None:
+        export_obj = direct_shape
+    elif len(named_parts) == 1:
+        export_obj = named_parts[0][1]
+    else:
+        children = []
+        for name, shp, _, _ in named_parts:
+            try:
+                shp.label = name
+            except Exception:
+                pass
+            children.append(shp)
+        export_obj = b3d.Compound(children=children)
+
+    if fmt_lower in ("step", "stp"):
+        b3d.export_step(export_obj, str(out_path))
+    elif fmt_lower == "stl":
+        b3d.export_stl(
+            export_obj,
+            str(out_path),
+            tolerance=linear_deflection,
+            angular_tolerance=angular_deflection,
+        )
+    elif fmt_lower == "3mf":
+        mesher = b3d.Mesher()
+        mesher.add_shape(
+            export_obj,
+            linear_deflection=linear_deflection,
+            angular_deflection=angular_deflection,
+        )
+        mesher.write(str(out_path))

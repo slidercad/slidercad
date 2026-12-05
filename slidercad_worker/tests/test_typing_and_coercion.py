@@ -2,47 +2,47 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import types
-from typing import Optional
+from typing import Optional, get_args
 
 from slidercad import default_preset, group, param, param_list
-import worker
+from slidercad_worker import coercion, introspect
 
 
 def test_unwrap_optional_supports_pep604_types_union_type() -> None:
     pep604_float = float | None
     assert isinstance(pep604_float, types.UnionType)
-    assert worker._unwrap_optional(pep604_float) == (float, True)
+    assert introspect.unwrap_optional(pep604_float) == (float, True)
 
     pep604_bool = bool | None
     assert isinstance(pep604_bool, types.UnionType)
-    assert worker._unwrap_optional(pep604_bool) == (bool, True)
+    assert introspect.unwrap_optional(pep604_bool) == (bool, True)
 
     pep604_multi = int | str
     assert isinstance(pep604_multi, types.UnionType)
-    assert worker._unwrap_optional(pep604_multi) == (pep604_multi, False)
+    assert introspect.unwrap_optional(pep604_multi) == (pep604_multi, False)
 
-    assert worker._unwrap_optional(Optional[str]) == (str, True)
+    assert introspect.unwrap_optional(Optional[str]) == (str, True)
 
 
 def test_bare_list_tuple_and_optional_bool_coercion() -> None:
     # Bare list
-    assert worker._coerce_value("[1, 2, 3]", list, []) == [1, 2, 3]
-    assert worker._coerce_value("a, b, c", list, []) == ["a", "b", "c"]
-    assert worker._coerce_value([4, 5], list, []) == [4, 5]
-    assert worker._coerce_value("", list, ["x"]) == ["x"]
-    assert worker._coerce_value("", Optional[list], ["x"]) is None
+    assert coercion.coerce_value("[1, 2, 3]", list, []) == [1, 2, 3]
+    assert coercion.coerce_value("a, b, c", list, []) == ["a", "b", "c"]
+    assert coercion.coerce_value([4, 5], list, []) == [4, 5]
+    assert coercion.coerce_value("", list, ["x"]) == ["x"]
+    assert coercion.coerce_value("", Optional[list], ["x"]) is None
 
     # Bare tuple
-    assert worker._coerce_value("[10, 20]", tuple, ()) == (10, 20)
-    assert worker._coerce_value("", tuple | None, (1,)) is None
+    assert coercion.coerce_value("[10, 20]", tuple, ()) == (10, 20)
+    assert coercion.coerce_value("", tuple | None, (1,)) is None
 
     # Optional[bool] & bool | None empty strings
-    assert worker._coerce_value("", Optional[bool], True) is None
-    assert worker._coerce_value("   ", bool | None, False) is None
-    assert worker._coerce_value("", bool, True) is True
-    assert worker._coerce_value("true", bool | None, None) is True
-    assert worker._coerce_value("0", bool | None, None) is False
-    assert worker._coerce_value("yes", bool, False) is True
+    assert coercion.coerce_value("", Optional[bool], True) is None
+    assert coercion.coerce_value("   ", bool | None, False) is None
+    assert coercion.coerce_value("", bool, True) is True
+    assert coercion.coerce_value("true", bool | None, None) is True
+    assert coercion.coerce_value("0", bool | None, None) is False
+    assert coercion.coerce_value("yes", bool, False) is True
 
 
 @default_preset("Custom Target", desc="Real-world target defaults")
@@ -59,7 +59,7 @@ class _WidgetParams:
 
 
 def test_introspect_dataclass_with_pep604_and_default_preset() -> None:
-    fields, defaults = worker._introspect_dataclass(_WidgetParams)
+    fields, defaults = introspect.introspect_dataclass(_WidgetParams)
     by_name = {f["name"]: f for f in fields}
 
     assert by_name["override_diameter"]["type"] == "float"
@@ -71,7 +71,7 @@ def test_introspect_dataclass_with_pep604_and_default_preset() -> None:
     assert by_name["tags"]["item"]["type"] == "str"
     assert defaults["tags"] == ["a", "b"]
 
-    inst = worker._instantiate_dataclass(
+    inst = coercion.instantiate_dataclass(
         _WidgetParams,
         {
             "override_diameter": "12.5",
@@ -90,32 +90,32 @@ def test_introspect_dataclass_with_pep604_and_default_preset() -> None:
 
 def test_multitype_nullable_unions_schema_and_coercion() -> None:
     str_float_opt = str | float | None
-    unwrapped, is_nullable = worker._unwrap_optional(str_float_opt)
+    unwrapped, is_nullable = introspect.unwrap_optional(str_float_opt)
     assert is_nullable is True
-    assert set(worker.get_args(unwrapped)) == {str, float}
+    assert set(get_args(unwrapped)) == {str, float}
 
     int_float_opt = int | float | None
-    unwrapped_num, is_nullable_num = worker._unwrap_optional(int_float_opt)
+    unwrapped_num, is_nullable_num = introspect.unwrap_optional(int_float_opt)
     assert is_nullable_num is True
-    assert set(worker.get_args(unwrapped_num)) == {int, float}
+    assert set(get_args(unwrapped_num)) == {int, float}
 
     # Coercion preserves matching member types and converts "" -> None when str not in union
-    assert worker._coerce_value(None, str_float_opt, None) is None
-    assert worker._coerce_value(12.5, str_float_opt, None) == 12.5
-    assert isinstance(worker._coerce_value(12.5, str_float_opt, None), float)
-    assert worker._coerce_value(12, str_float_opt, None) == 12.0
-    assert worker._coerce_value("auto", str_float_opt, None) == "auto"
-    assert worker._coerce_value("", str_float_opt, None) == ""
+    assert coercion.coerce_value(None, str_float_opt, None) is None
+    assert coercion.coerce_value(12.5, str_float_opt, None) == 12.5
+    assert isinstance(coercion.coerce_value(12.5, str_float_opt, None), float)
+    assert coercion.coerce_value(12, str_float_opt, None) == 12.0
+    assert coercion.coerce_value("auto", str_float_opt, None) == "auto"
+    assert coercion.coerce_value("", str_float_opt, None) == ""
 
-    assert worker._coerce_value("", int_float_opt, None) is None
-    assert worker._coerce_value("   ", int_float_opt, None) is None
-    assert worker._coerce_value(None, int_float_opt, None) is None
-    assert worker._coerce_value(5, int_float_opt, None) == 5
-    assert isinstance(worker._coerce_value(5, int_float_opt, None), int)
-    assert worker._coerce_value("7", int_float_opt, None) == 7
-    assert isinstance(worker._coerce_value("7", int_float_opt, None), int)
-    assert worker._coerce_value("7.5", int_float_opt, None) == 7.5
-    assert worker._coerce_value("", int | float, 2.0) == 2.0
+    assert coercion.coerce_value("", int_float_opt, None) is None
+    assert coercion.coerce_value("   ", int_float_opt, None) is None
+    assert coercion.coerce_value(None, int_float_opt, None) is None
+    assert coercion.coerce_value(5, int_float_opt, None) == 5
+    assert isinstance(coercion.coerce_value(5, int_float_opt, None), int)
+    assert coercion.coerce_value("7", int_float_opt, None) == 7
+    assert isinstance(coercion.coerce_value("7", int_float_opt, None), int)
+    assert coercion.coerce_value("7.5", int_float_opt, None) == 7.5
+    assert coercion.coerce_value("", int | float, 2.0) == 2.0
 
 
 @dataclass
@@ -126,7 +126,7 @@ class _MultiUnionParams:
 
 
 def test_introspect_multitype_nullable_unions() -> None:
-    fields, defaults = worker._introspect_dataclass(_MultiUnionParams)
+    fields, defaults = introspect.introspect_dataclass(_MultiUnionParams)
     by_name = {f["name"]: f for f in fields}
 
     assert by_name["multi_str_float"]["type"] == "str"
@@ -143,7 +143,7 @@ def test_introspect_multitype_nullable_unions() -> None:
     assert by_name["typed_default_float"]["nullable"] is True
     assert by_name["typed_default_float"]["default"] == 12.5
 
-    inst = worker._instantiate_dataclass(
+    inst = coercion.instantiate_dataclass(
         _MultiUnionParams,
         {"multi_str_float": 9.25, "multi_int_float": ""},
     )
@@ -163,7 +163,7 @@ class _TypeCheckingSiblingParams(_TypeCheckingBaseParams):
 
 
 def test_safe_get_type_hints_preserves_siblings_with_type_checking_field() -> None:
-    fields, defaults = worker._introspect_dataclass(_TypeCheckingSiblingParams)
+    fields, defaults = introspect.introspect_dataclass(_TypeCheckingSiblingParams)
     by_name = {f["name"]: f for f in fields}
 
     assert by_name["x"]["type"] == "int"
@@ -173,14 +173,14 @@ def test_safe_get_type_hints_preserves_siblings_with_type_checking_field() -> No
     assert by_name["inherited_opt"]["nullable"] is True
     assert defaults["x"] is None
 
-    inst = worker._instantiate_dataclass(_TypeCheckingSiblingParams, {"x": "42", "inherited_opt": ""})
+    inst = coercion.instantiate_dataclass(_TypeCheckingSiblingParams, {"x": "42", "inherited_opt": ""})
     assert inst.x == 42
     assert inst.inherited_opt is None
 
     def _fn(a: int | None = None, tc: "OnlyTypeCheckingSymbol | None" = None) -> None:  # type: ignore[name-defined]
         return None
 
-    fn_fields, _ = worker._introspect_function_signature(_fn)
+    fn_fields, _ = introspect.introspect_function_signature(_fn)
     fn_by_name = {f["name"]: f for f in fn_fields}
     assert fn_by_name["a"]["type"] == "int"
     assert fn_by_name["a"]["nullable"] is True
@@ -200,7 +200,7 @@ class _NullableGroupParent:
 
 
 def test_nullable_group_introspection_and_coercion() -> None:
-    fields, defaults = worker._introspect_dataclass(_NullableGroupParent)
+    fields, defaults = introspect.introspect_dataclass(_NullableGroupParent)
     by_name = {f["name"]: f for f in fields}
 
     assert defaults["enabled_by_default"] == {"length": 10.0, "ribs": True}
@@ -214,7 +214,7 @@ def test_nullable_group_introspection_and_coercion() -> None:
     assert by_name["disabled_by_default"]["default"] is None
     assert by_name["disabled_by_default"]["group_defaults"] == {"length": 10.0, "ribs": True}
 
-    inst = worker._instantiate_dataclass(
+    inst = coercion.instantiate_dataclass(
         _NullableGroupParent,
         {
             "enabled_by_default": None,
@@ -281,7 +281,7 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
         assert p.missing == WidgetParams(enabled_feature=True, size=12.0, count=2)
         assert p.disabled is None
 
-        fields, _ = worker._introspect_dataclass(ParentWithGroup)
+        fields, _ = introspect.introspect_dataclass(ParentWithGroup)
         by_name = {f["name"]: f for f in fields}
         assert by_name["from_preset"]["component_preset"] == "heavy"
         assert by_name["layered"]["component_preset"] == "heavy"

@@ -66,7 +66,7 @@ jobs:
         run: python -m pip install --upgrade pip pytest
 
       - name: Run Python pytest suites
-        run: pytest -v python/tests worker/tests
+        run: pytest -v python/tests slidercad_worker/tests
 
       - name: Checkout the reference library
         uses: actions/checkout@v7

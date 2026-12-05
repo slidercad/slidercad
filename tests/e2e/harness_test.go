@@ -400,7 +400,7 @@ func startWorker(t *testing.T, pythonPath string, opts workerOpts) *workerHandle
 		token = randomHex32(t)
 	}
 
-	args := []string{repoPath("worker", "worker.py")}
+	args := []string{"-m", "slidercad_worker"}
 	if len(opts.libraries) > 0 {
 		rawLibs, err := json.Marshal(opts.libraries)
 		if err != nil {
@@ -410,7 +410,8 @@ func startWorker(t *testing.T, pythonPath string, opts workerOpts) *workerHandle
 	}
 
 	cmd := exec.Command(pythonPath, args...)
-	cmd.Dir = repoPath("worker")
+	// `python -m` imports the package from the working directory.
+	cmd.Dir = repoPath()
 	extraPP := ""
 	if opts.useMockCAD {
 		extraPP = fixturePath("mock_cad")
@@ -973,7 +974,7 @@ func (h *serverHandle) findWorkerPIDs(t *testing.T) []int {
 		if row.ppid != h.pid && row.pgid != h.pgid {
 			continue
 		}
-		if strings.Contains(row.args, "worker.py") || strings.Contains(row.args, "python") {
+		if strings.Contains(row.args, "slidercad_worker") || strings.Contains(row.args, "python") {
 			pids = append(pids, row.pid)
 		}
 	}

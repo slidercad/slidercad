@@ -1,0 +1,59 @@
+"""Entry point: python -m slidercad_worker --port 0 [--sdk-dir DIR] [--libraries-json JSON]."""
+
+from __future__ import annotations
+
+import sys
+
+# Model code is imported from the user's library folders; never leave __pycache__ behind
+# in them. This has to run before the imports below so it covers the worker's own modules.
+sys.dont_write_bytecode = True
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import secrets  # noqa: E402
+from typing import Any  # noqa: E402
+
+from . import cad_runtime, http_api, sdk_bootstrap  # noqa: E402
+from .state import WorkerState  # noqa: E402
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="SliderCAD Python worker")
+    parser.add_argument("--libraries-json", default="", help="JSON array of configured libraries")
+    parser.add_argument("--port", type=int, default=0, help="Port to bind (0 for ephemeral)")
+    parser.add_argument("--sdk-dir", default="", help="Path containing the bundled slidercad Python package")
+    args = parser.parse_args()
+
+    # Models import slidercad; prefer the copy Go extracted beside the worker (or, when run
+    # from a checkout, the repository's python/ folder) over whatever the venv has installed.
+    sdk_bootstrap.ensure_bundled_sdk(args.sdk_dir or None)
+
+    libraries: list[dict[str, Any]] = []
+    if args.libraries_json:
+        try:
+            parsed = json.loads(args.libraries_json)
+            if isinstance(parsed, list):
+                libraries = parsed
+        except Exception:
+            libraries = []
+
+    auth_token = os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
+    state = WorkerState(libraries)
+    server = http_api.LoopbackThreadingHTTPServer(("127.0.0.1", args.port), http_api.make_handler(state, auth_token=auth_token))
+    actual_port = server.server_address[1]
+
+    # Signal readiness to the Go supervisor immediately, then warm up CAD imports
+    # in the background so GET /models returns without waiting on build123d/OCP.
+    print(f"READY {actual_port}", flush=True)
+    cad_runtime.start_cad_warmup()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

@@ -8,16 +8,18 @@ import sys
 import threading
 from typing import Any, Iterator
 
-WORKER_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = WORKER_DIR.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_PKG_DIR = REPO_ROOT / "python"
-for _p in (PYTHON_PKG_DIR, WORKER_DIR):
+# slidercad_worker is imported from the repository root; slidercad (which test models
+# import) from python/, ahead of any copy installed in the environment.
+for _p in (PYTHON_PKG_DIR, REPO_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
 import pytest  # noqa: E402
 
-import worker  # noqa: E402
+from slidercad_worker import cad_runtime, http_api  # noqa: E402
+from slidercad_worker.state import WorkerState  # noqa: E402
 
 
 @pytest.fixture
@@ -30,8 +32,8 @@ def cad_warmup_done(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     done = threading.Event()
     done.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", done)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
+    monkeypatch.setattr(cad_runtime, "_CAD_WARMUP_DONE", done)
+    monkeypatch.setattr(cad_runtime, "_CAD_WARMUP_STARTED", True)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
 
 
@@ -42,16 +44,16 @@ def cad_available(cad_warmup_done: None, monkeypatch: pytest.MonkeyPatch) -> Non
     Render and export refuse to run without build123d, so tests of those paths use this and
     stub out whatever CAD calls they reach (tessellation, file export, a fake build123d).
     """
-    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
+    monkeypatch.setattr(cad_runtime, "HAS_BUILD123D", True)
 
 
 @contextmanager
 def running_worker_server(
     libraries: list[dict[str, Any]] | None = None,
     auth_token: str = "test-worker-token",
-) -> Iterator[tuple[worker.WorkerState, str, int]]:
-    state = worker.WorkerState(libraries)
-    server = worker.LoopbackThreadingHTTPServer(("127.0.0.1", 0), worker.make_handler(state, auth_token=auth_token))
+) -> Iterator[tuple[WorkerState, str, int]]:
+    state = WorkerState(libraries)
+    server = http_api.LoopbackThreadingHTTPServer(("127.0.0.1", 0), http_api.make_handler(state, auth_token=auth_token))
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

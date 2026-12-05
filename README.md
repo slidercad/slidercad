@@ -105,7 +105,7 @@ go build -tags server -o bin/slidercad-server .
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
 # Python worker & slidercad package unit tests
-pytest -v python/tests worker/tests
+pytest -v python/tests slidercad_worker/tests
 
 # Go vet (both build tags) and race-checked unit tests
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...

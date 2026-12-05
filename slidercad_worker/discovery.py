@@ -1,0 +1,316 @@
+"""Find models in a library folder by reading their source, without importing them.
+
+Discovery must stay cheap and safe: it parses each file's AST and never executes user code.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections.abc import Iterator
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+
+ALWAYS_SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "node_modules",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "build",
+    "dist",
+}
+
+ROOT_ONLY_SKIP_DIRS = {
+    "exports",
+    "tests",
+    "test",
+}
+
+
+def _warn(message: str) -> None:
+    """Write a non-fatal discovery warning to stderr, keeping stdout clean."""
+    sys.stderr.write(f"[worker] {message}\n")
+    sys.stderr.flush()
+
+
+def humanize_name(name: str) -> str:
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    return re.sub(r"[_-]+", " ", spaced).strip().title()
+
+
+def humanize_class_name(name: str) -> str:
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name).strip()
+    if spaced.endswith(" Params") and len(spaced) > len(" Params"):
+        spaced = spaced[: -len(" Params")].strip()
+    return spaced or "Item"
+
+
+_CAD_MODULES = ("ocp_vscode", "ocp_viewer")
+
+
+def module_level_statements(tree: ast.AST) -> Iterator[ast.stmt]:
+    """Yield statements that run when the module is imported.
+
+    Descends into module-level `if`, `try`, `with` and loops, since those execute, but never
+    into a `def` or `class` body, which does not.
+    """
+    stack: list[ast.stmt] = list(getattr(tree, "body", []))
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            stack.extend(getattr(node, field, []) or [])
+        for handler in getattr(node, "handlers", []) or []:
+            stack.extend(getattr(handler, "body", []) or [])
+
+
+def _tree_uses_build123d(tree: ast.AST) -> bool:
+    """Return True if importing this module would run build123d or a viewer `show()`.
+
+    Only module-level usage counts. A Tier 1 script builds its geometry on import -- that is
+    how the worker executes one and captures its `show()` calls -- so a file whose build123d
+    imports and `show()` calls all sit inside function bodies cannot be one. That is exactly
+    the shape of a helper module such as `utils/runner.py`, which imports build123d lazily
+    inside its export functions, and it is why no directory has to be named `utils` to be
+    excluded from discovery.
+    """
+    for node in module_level_statements(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                name = alias.name
+                if name == "build123d" or name.startswith("build123d.") or name in _CAD_MODULES:
+                    return True
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if mod == "build123d" or mod.startswith("build123d.") or mod in _CAD_MODULES:
+                return True
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if isinstance(func, ast.Name) and func.id in ("show", "show_object"):
+                return True
+    return False
+
+
+MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__"})
+
+
+# "helper" is not a kind of model: it declares that a file is support code and must never be
+# discovered, whatever folder it sits in. It is how a helper opts out without a reserved
+# directory name, since a module that merely imports build123d or calls show() otherwise looks
+# like a Tier 1 script (utils/runner.py does both).
+MODEL_ROLES = ("model", "component", "helper")
+HELPER_ROLE = "helper"
+
+
+def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, str] | tuple[None, None]:
+    """Return (name, value) for a recognised module-level `NAME = "literal"` assignment."""
+    targets = [node.target] if isinstance(node, ast.AnnAssign) else list(node.targets)
+    if len(targets) != 1 or not isinstance(targets[0], ast.Name):
+        return None, None
+    name = targets[0].id
+    if name not in MODULE_STRING_DECLARATIONS:
+        return None, None
+    if not isinstance(node.value, ast.Constant) or not isinstance(node.value.value, str):
+        return None, None
+    return name, node.value.value.strip()
+
+
+def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
+    """Metadata for a file we could not parse: no interface, only the error.
+
+    `parametric` is None rather than False because nothing has been observed
+    about the file yet. `discover_models` overlays this onto the last metadata
+    that did parse, so an established model keeps its interface while broken.
+    """
+    return {
+        "parametric": None,
+        "parse_error": parse_error,
+        "description": "",
+        "model_name": "",
+        "params_class": "",
+        "entrypoint": "",
+        "role": "model",
+    }
+
+
+def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
+    """Statically classify a .py file, or return None if it is not a CAD model."""
+    try:
+        source = py_file.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    except UnicodeDecodeError as exc:
+        return _unparsed_ast_info(f"Encoding error: {exc}")
+
+    try:
+        tree = ast.parse(source, filename=str(py_file))
+    except SyntaxError as exc:
+        return _unparsed_ast_info(f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}")
+
+    params_classes: list[str] = []
+    create_funcs: list[str] = []
+    fallback_funcs: list[str] = []
+    model_name = ""
+    declared_role = ""
+
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            if node.name.endswith("Params"):
+                params_classes.append(node.name)
+        elif isinstance(node, ast.FunctionDef):
+            if node.name.startswith("create_"):
+                create_funcs.append(node.name)
+            elif node.name in ("build", "generate", "create"):
+                fallback_funcs.append(node.name)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            declared_name, declared_value = _module_string_declaration(node)
+            if declared_name == "MODEL_NAME":
+                model_name = declared_value
+            elif declared_name == "__role__":
+                declared_role = declared_value
+
+    # Skip actual Python test suites named test_*.py (imports pytest/unittest or defines def test_*/class Test*),
+    # while still discovering maker CAD models like test_bracket.py or test_parametric_model.py.
+    if py_file.name.startswith("test_"):
+        is_unit_test = False
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                is_unit_test = True
+                break
+            if isinstance(node, ast.ClassDef) and node.name.startswith("Test") and not node.name.endswith("Params"):
+                is_unit_test = True
+                break
+            if isinstance(node, ast.Import) and any(
+                a.name in ("pytest", "unittest") or a.name.startswith(("pytest.", "unittest."))
+                for a in node.names
+            ):
+                is_unit_test = True
+                break
+            if isinstance(node, ast.ImportFrom) and node.module and (
+                node.module in ("pytest", "unittest") or node.module.startswith(("pytest.", "unittest."))
+            ):
+                is_unit_test = True
+                break
+        if is_unit_test:
+            return None
+
+    docstring = ast.get_docstring(tree) or ""
+    first_line = docstring.splitlines()[0].strip() if docstring else ""
+    stem = py_file.stem
+
+    role = "model"
+    if declared_role:
+        if declared_role == HELPER_ROLE:
+            return None
+        if declared_role in MODEL_ROLES:
+            role = declared_role
+        else:
+            # A typo must not cost the maker their model; warn and fall back.
+            _warn(
+                f"{py_file}: unknown __role__ {declared_role!r} "
+                f"(expected one of {', '.join(MODEL_ROLES)}); treating as \"model\""
+            )
+
+    if create_funcs or fallback_funcs:
+        expected_fn = f"create_{stem}"
+        if expected_fn in create_funcs:
+            entrypoint = expected_fn
+        elif create_funcs:
+            entrypoint = create_funcs[-1]
+        else:
+            entrypoint = fallback_funcs[0]
+
+        expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
+        if expected_cls in params_classes:
+            params_class = expected_cls
+        elif params_classes:
+            params_class = params_classes[-1]
+        else:
+            params_class = ""
+
+        return {
+            "parametric": True,
+            "parse_error": "",
+            "description": first_line,
+            "model_name": model_name,
+            "params_class": params_class,
+            "entrypoint": entrypoint,
+            "role": role,
+        }
+
+    if _tree_uses_build123d(tree):
+        return {
+            "parametric": False,
+            "parse_error": "",
+            "description": first_line,
+            "model_name": model_name,
+            "params_class": "",
+            "entrypoint": "",
+            "role": role,
+        }
+
+    return None
+
+
+def build_model_info(
+    py_file: Path,
+    library_id: str,
+    library_name: str,
+    library_root: Path,
+    ast_info: dict[str, Any],
+) -> dict[str, Any]:
+    """Assemble a model's discovery metadata from its path and static analysis.
+
+    No directory name carries meaning. `local_id` is the file's path below the
+    library root with `.py` dropped, so a model's identity never depends on
+    which folder it happens to sit in. Role is declared via `__role__`.
+    """
+    rel = py_file.relative_to(library_root)
+    stem = py_file.stem
+    parent_dirs = list(rel.parts[:-1])
+    # Collapse the canonical <name>/<name>.py directory wrapper at any depth.
+    if parent_dirs and parent_dirs[-1] == stem:
+        folders = parent_dirs[:-1]
+    else:
+        folders = parent_dirs
+
+    local_id = "/".join([*folders, stem])
+    model_id = f"{library_id}/{local_id}"
+    presets_path = (
+        py_file.parent / "presets.json"
+        if py_file.parent.name == stem
+        else py_file.parent / f"{stem}.presets.json"
+    )
+
+    info = {
+        "id": model_id,
+        "local_id": local_id,
+        "library_id": library_id,
+        "library_name": library_name,
+        "role": ast_info.get("role") or "model",
+        "folders": folders,
+        "folder_labels": [humanize_name(seg) for seg in folders],
+        "name": ast_info.get("model_name") or humanize_name(stem),
+        "path": str(py_file),
+        "rel_path": rel.as_posix(),
+        "presets_path": str(presets_path),
+        "description": ast_info["description"],
+        "params_class": ast_info["params_class"],
+        "entrypoint": ast_info["entrypoint"],
+        "parse_error": ast_info["parse_error"],
+        "dir": str(py_file.parent),
+    }
+    # Omitted entirely until the file has parsed at least once: we have not
+    # observed whether it exposes parameters, and guessing would make the row
+    # change identity the moment it first parses.
+    if ast_info["parametric"] is not None:
+        info["parametric"] = ast_info["parametric"]
+    return info

@@ -7,8 +7,9 @@ import socket
 import subprocess
 import sys
 
-from conftest import WORKER_DIR, http_request, running_worker_server
-import worker
+from conftest import REPO_ROOT, http_request, running_worker_server
+from slidercad_worker import http_api
+from slidercad_worker.state import WorkerState
 
 
 def test_bearer_auth_enforced_and_loopback_host_checked() -> None:
@@ -119,7 +120,8 @@ def test_worker_subprocess_reads_token_from_env() -> None:
     token = "env-subprocess-token-xyz"
     env["SLIDERCAD_WORKER_TOKEN"] = token
     proc = subprocess.Popen(
-        [sys.executable, str(WORKER_DIR / "worker.py"), "--port", "0"],
+        [sys.executable, "-m", "slidercad_worker", "--port", "0"],
+        cwd=REPO_ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -196,9 +198,9 @@ def test_loopback_http_server_skips_getfqdn(monkeypatch) -> None:
         raise AssertionError("socket.getfqdn should not be called on loopback bind")
 
     monkeypatch.setattr(socket, "getfqdn", _fail_getfqdn)
-    server = worker.LoopbackThreadingHTTPServer(
+    server = http_api.LoopbackThreadingHTTPServer(
         ("127.0.0.1", 0),
-        worker.make_handler(worker.WorkerState(), auth_token="tok"),
+        http_api.make_handler(WorkerState(), auth_token="tok"),
     )
     try:
         assert server.server_name == "127.0.0.1"

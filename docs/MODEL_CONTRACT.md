@@ -157,7 +157,7 @@ SliderCAD bundles the Apache-2.0, zero-dependency `slidercad` Python package (`p
 - **Generator signature**: `def create_<model>(params: <Model>Params) -> Part | Compound | Solid` (returning geometry without writing files, printing to stdout, or launching viewers).
 - **Side-effect-free imports**: Never import `ocp_viewer` / `ocp_vscode`, call `set_defaults()`, or construct geometry at module top-level in parametric models. Keep standalone execution inside `if __name__ == "__main__":`.
 - **Standalone export flags**: Top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False` must default to `False`.
-- **`export_filename(params)` hook (optional)**: Returns a lowercase `snake_case` stem (without extension) reused by standalone runs and SliderCAD exports (sanitized via `_sanitize_filename_stem`).
+- **`export_filename(params)` hook (optional)**: Returns a lowercase `snake_case` stem (without extension) reused by standalone runs and SliderCAD exports (sanitized via `export.sanitize_filename_stem` in the worker).
 
 ---
 

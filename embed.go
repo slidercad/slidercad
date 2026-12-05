@@ -12,8 +12,11 @@ var assets embed.FS
 //go:embed build/appicon.png
 var appIcon []byte
 
-//go:embed worker/worker.py
-var workerScript []byte
+// The worker package, without its tests: the pattern matches only the package's own
+// modules, so slidercad_worker/tests/ and __pycache__ stay out of the binary.
+//
+//go:embed slidercad_worker/*.py
+var workerFS embed.FS
 
 //go:embed python/pyproject.toml python/slidercad/*.py python/slidercad/py.typed
 var slidercadSDKFS embed.FS

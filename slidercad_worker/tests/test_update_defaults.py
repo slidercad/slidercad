@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import time
 import pytest
 
 from conftest import http_request, running_worker_server
-import worker
+from slidercad_worker import errors, fs_util, source_edit
+from slidercad_worker.state import WorkerState
 
 
 def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Path) -> None:
@@ -37,7 +40,7 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
     py_path.write_bytes(b"\xef\xbb\xbf" + src.encode("utf-8"))
     line1_py.write_bytes(b"\xef\xbb\xbf" + line1_src.encode("utf-8"))
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
     models, _ = state.discover_models()
     by_id = {m["id"]: m for m in models}
     assert "demo/models/bom_part" in by_id
@@ -152,7 +155,7 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(tmp_path: 
     src.write_text("new", encoding="utf-8")
     dst.write_text("old", encoding="utf-8")
 
-    real_replace = worker.os.replace
+    real_replace = os.replace
     attempts = {"count": 0}
 
     def flaky_replace(a: Path, b: Path) -> None:
@@ -161,10 +164,10 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(tmp_path: 
             raise PermissionError("WinError 5: Access is denied")
         real_replace(a, b)
 
-    monkeypatch.setattr(worker.os, "replace", flaky_replace)
-    monkeypatch.setattr(worker.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(os, "replace", flaky_replace)
+    monkeypatch.setattr(time, "sleep", lambda _s: None)
 
-    worker._replace_with_retry(src, dst, attempts=5, initial_delay=0.001)
+    fs_util._replace_with_retry(src, dst, attempts=5, initial_delay=0.001)
     assert attempts["count"] == 3
     assert dst.read_text(encoding="utf-8") == "new"
 
@@ -175,16 +178,16 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(tmp_path: 
     def always_fail(_a: Path, _b: Path) -> None:
         raise PermissionError("locked")
 
-    monkeypatch.setattr(worker.os, "replace", always_fail)
+    monkeypatch.setattr(os, "replace", always_fail)
     with pytest.raises(PermissionError):
-        worker._replace_with_retry(src2, dst, attempts=3, initial_delay=0.001)
+        fs_util._replace_with_retry(src2, dst, attempts=3, initial_delay=0.001)
 
 
 def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:
-    assert worker._format_python_literal(()) == "()"
-    assert worker._format_python_literal((5.0,)) == "(5.0,)"
-    assert worker._format_python_literal((3.0, 4.0)) == "(3.0, 4.0)"
-    assert worker._format_python_literal([3.0, 4.0]) == "[3.0, 4.0]"
+    assert source_edit.format_python_literal(()) == "()"
+    assert source_edit.format_python_literal((5.0,)) == "(5.0,)"
+    assert source_edit.format_python_literal((3.0, 4.0)) == "(3.0, 4.0)"
+    assert source_edit.format_python_literal([3.0, 4.0]) == "[3.0, 4.0]"
 
     lib_dir = tmp_path / "lib"
     model_dir = lib_dir / "models" / "tuple_part"
@@ -205,7 +208,7 @@ def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
     preview = state.update_defaults(
         "demo/models/tuple_part",
         {"coords": [3.0, 4.0], "single": [5.0], "empty_tup": []},
@@ -260,7 +263,7 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
     )
     py_path.write_text(py_src, encoding="utf-8")
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
 
     # 1. Only external component field changed -> fails closed
     only_ext = state.update_defaults(
@@ -329,7 +332,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     )
     py_path.write_bytes(b"\xef\xbb\xbf" + src.encode("utf-8"))
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
 
     # 1. Preview without default_preset returns empty raw metadata & can_edit=True
     preview0 = state.update_defaults("demo/models/caddy", {}, dry_run=True)
@@ -338,7 +341,7 @@ def test_update_defaults_default_preset_add_update_remove_and_bom(tmp_path: Path
     assert "default_preset_change" not in preview0
 
     # 2. Validation error when description is non-empty and label is empty
-    with pytest.raises(worker._HttpError) as exc_info:
+    with pytest.raises(errors.HttpError) as exc_info:
         state.update_defaults(
             "demo/models/caddy",
             {},
@@ -451,7 +454,7 @@ def test_update_defaults_default_preset_on_bare_dataclass_inserts_slidercad_impo
         encoding="utf-8",
     )
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
     preview = state.update_defaults(
         "demo/models/bare",
         {"width": 12.0},
@@ -501,7 +504,7 @@ def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path:
         encoding="utf-8",
     )
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
 
     # Toggle lid False->True + edit lid.thickness, toggle rim True->False (omitted enabled=),
     # and verify non-group() raw_opt still reports nullable_group_toggle.
@@ -585,7 +588,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     )
     py_path.write_bytes(b"\xef\xbb\xbf" + py_src.encode("utf-8"))
 
-    state = worker.WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
 
     # 1. Enable gridfinity + select preset "no_magnets" + override units_x=3
     p1 = state.update_defaults(

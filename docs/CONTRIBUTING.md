@@ -35,7 +35,7 @@ go run -tags server .
 ```text
 slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
-├── embed.go                 # Embedded frontend/dist, app icon, worker.py, python/ slidercad SDK, demo project
+├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo project
 ├── internal/
 │   ├── config/              # Atomic config.json persistence
 │   ├── desktop/             # Platform shells; the only package importing Wails
@@ -54,8 +54,7 @@ slidercad/
 │   ├── pyproject.toml       # Apache-2.0 zero-dependency slidercad Python package (PyPI + bundled)
 │   ├── slidercad/           # param, param_list, group, default_preset, register_libraries, run_model
 │   └── tests/               # Stdlib-only package unit tests
-├── worker/
-│   ├── worker.py            # Persistent Python AST discovery, render, export & update-defaults
+├── slidercad_worker/        # Persistent Python worker: AST discovery, render, export & update-defaults
 │   └── tests/               # Pytest unit suite (runs without build123d)
 ├── frontend/                # Svelte 5 + TypeScript + Tailwind v4 + daisyUI v5 SPA
 ├── tests/e2e/               # Opaque-box E2E suite (//go:build e2e; see docs/TEST_INFRA.md)
@@ -87,10 +86,10 @@ Shared whitespace/encoding defaults are defined in [`.editorconfig`](../.editorc
 - Use daisyUI v5 semantic theme tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 6 curated themes work consistently. Scope `three-cad-viewer` overrides under `#cad-viewer-root` in `frontend/src/styles.css`.
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>` in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
 
-### Python Worker (`worker/`)
+### Python Worker (`slidercad_worker/`)
 - Target Python `3.10+` (`from __future__ import annotations`, PEP 604 `X | Y` unions), PEP 8 formatting, and explicit type annotations.
-- Keep `worker/worker.py` stdlib-only outside optional `build123d`/`ocp_tessellate` imports.
-- Ensure `worker/tests/` passes with plain `pytest` (no `build123d` dependency).
+- Keep the `slidercad_worker` package stdlib-only outside optional `build123d`/`ocp_tessellate` imports.
+- Ensure `slidercad_worker/tests/` passes with plain `pytest` (no `build123d` dependency).
 
 ---
 
@@ -132,7 +131,7 @@ Run the full local suite matching [`.github/workflows/ci.yml`](../.github/workfl
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
 # Python worker & slidercad package
-pytest -v python/tests worker/tests
+pytest -v python/tests slidercad_worker/tests
 
 # Go (both build tags + race detector)
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...

@@ -942,7 +942,7 @@ export class StudioState {
     }
 
     // Always abort any superseded in-flight request and immediately send the latest
-    // params so worker.py bumps _render_seq and skips tessellating stale builds.
+    // params so the worker bumps _render_seq and skips tessellating stale builds.
     this.cancelPendingRender();
 
     const seq = ++this.latestRenderSeq;

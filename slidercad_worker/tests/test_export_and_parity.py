@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 import pytest
 
-from conftest import REPO_ROOT, WORKER_DIR, http_request, running_worker_server
-import worker
+from conftest import REPO_ROOT, http_request, running_worker_server
+from slidercad_worker import cad_runtime, errors, export, tessellate
+from slidercad_worker.state import WorkerState
 
 
 def _buffer_len(buf: dict[str, str], dtype: str) -> int:
@@ -26,10 +27,10 @@ def test_bundled_slidercad_package_importable() -> None:
 
 
 def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
-    assert worker._resolve_export_deflection("draft") == (0.02, 0.3)
-    assert worker._resolve_export_deflection("standard") == (0.001, 0.1)
-    assert worker._resolve_export_deflection("fine") == (0.0005, 0.05)
-    assert worker._resolve_export_deflection("custom", 0.002, 0.15) == (0.002, 0.15)
+    assert export.resolve_export_deflection("draft") == (0.02, 0.3)
+    assert export.resolve_export_deflection("standard") == (0.001, 0.1)
+    assert export.resolve_export_deflection("fine") == (0.0005, 0.05)
+    assert export.resolve_export_deflection("custom", 0.002, 0.15) == (0.002, 0.15)
 
     for bad_args in (
         ("ultra", None, None),
@@ -39,8 +40,8 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         ("custom", 0.0, 0.1),
         ("custom", 0.01, 5.0),
     ):
-        with pytest.raises(worker._HttpError) as exc_info:
-            worker._resolve_export_deflection(*bad_args)
+        with pytest.raises(errors.HttpError) as exc_info:
+            export.resolve_export_deflection(*bad_args)
         assert exc_info.value.status == 400
 
     lib_dir = tmp_path / "lib"
@@ -61,7 +62,7 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         recorded.append((fmt, linear_deflection, angular_deflection))
         Path(out_path).write_bytes(b"solid test\nendsolid test\n")
 
-    monkeypatch.setattr(worker, "export_shape_to_file", fake_export)
+    monkeypatch.setattr(export, "export_shape_to_file", fake_export)
 
     with running_worker_server(
         libraries=[{"id": "lib", "name": "Lib", "path": str(lib_dir)}],
@@ -121,11 +122,11 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
 def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     b3d = pytest.importorskip("build123d")
     pytest.importorskip("ocp_tessellate")
-    worker._wait_for_cad_warmup()
+    cad_runtime.wait_for_cad_warmup()
 
     # Faces, edges and a bbox the viewport can frame a camera on, in the b64 wire format.
     box = b3d.Box(10, 20, 30)
-    shape, bbox = worker._tessellate_shape(box, "parity-box")
+    shape, bbox = tessellate._tessellate_shape(box, "parity-box")
     assert _buffer_len(shape["vertices"], "float32") > 0
     assert _buffer_len(shape["triangles"], "uint32") > 0
     assert _buffer_len(shape["edges"], "float32") > 0
@@ -139,15 +140,15 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     step_out = tmp_path / "cyl.step"
     threemf_out = tmp_path / "cyl.3mf"
 
-    worker.export_shape_to_file(cyl, "stl", draft_stl, *worker._resolve_export_deflection("draft"))
-    worker.export_shape_to_file(cyl, "stl", fine_stl, *worker._resolve_export_deflection("fine"))
-    worker.export_shape_to_file(cyl, "step", step_out)
-    worker.export_shape_to_file(cyl, "3mf", threemf_out, *worker._resolve_export_deflection("standard"))
+    export.export_shape_to_file(cyl, "stl", draft_stl, *export.resolve_export_deflection("draft"))
+    export.export_shape_to_file(cyl, "stl", fine_stl, *export.resolve_export_deflection("fine"))
+    export.export_shape_to_file(cyl, "step", step_out)
+    export.export_shape_to_file(cyl, "3mf", threemf_out, *export.resolve_export_deflection("standard"))
 
     # Regression: Part(children=[solid]) must preserve its root Part container on STEP export
     wrapped_part = b3d.Part(children=[cyl.solid()])
     wrapped_step = tmp_path / "wrapped_part.step"
-    worker.export_shape_to_file(wrapped_part, "step", wrapped_step)
+    export.export_shape_to_file(wrapped_part, "step", wrapped_step)
     assert wrapped_step.stat().st_size > 0
 
     assert draft_stl.stat().st_size > 0
@@ -165,7 +166,7 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "demo", "name": "Demo", "path": str(demo_dir)},
             {"id": "tier1", "name": "Tier1", "path": str(tier1_dir)},
@@ -198,21 +199,21 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
 def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_shape_data = {"vertices": "", "triangles": "", "normals": "", "edges": ""}
     fake_bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0}
-    monkeypatch.setattr(worker, "_tessellate_shape", lambda shp, tag: (dict(fake_shape_data), dict(fake_bbox)))
+    monkeypatch.setattr(tessellate, "_tessellate_shape", lambda shp, tag: (dict(fake_shape_data), dict(fake_bbox)))
 
     class _FakeShape:
         def __init__(self, label: str = "") -> None:
             self.label = label
             self.color = None
 
-    shapes, _ = worker.tessellate_result(_FakeShape(), '19" Rack Mount Bracket')
+    shapes, _ = tessellate.tessellate_result(_FakeShape(), '19" Rack Mount Bracket')
     assert shapes["name"] == "19\u2033 Rack Mount Bracket"
     assert shapes["id"] == "/19\u2033 Rack Mount Bracket"
     assert shapes["parts"][0]["name"] == "19\u2033 Rack Mount Bracket"
     assert shapes["parts"][0]["id"] == "/19\u2033 Rack Mount Bracket/19\u2033 Rack Mount Bracket"
 
     bad_chars = {'"', "\\", "\n", "\r", "\f"}
-    shapes2, _ = worker.tessellate_result(
+    shapes2, _ = tessellate.tessellate_result(
         {
             '1/2" Clamp\\Bracket\nA': _FakeShape(),
             "   ": _FakeShape(),
@@ -229,6 +230,6 @@ def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.M
         assert "/" not in part["name"]
         assert part["id"] == f"/{root_name}/{part['name']}"
 
-    empty_root, _ = worker.tessellate_result(_FakeShape(), "   ")
+    empty_root, _ = tessellate.tessellate_result(_FakeShape(), "   ")
     assert empty_root["name"] == "Model"
     assert empty_root["id"] == "/Model"

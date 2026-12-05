@@ -23,7 +23,7 @@ func main() {
 		log.Fatalf("Failed to mount embedded slidercad Python package: %v", err)
 	}
 
-	workerMgr := worker.NewManager(workerScript)
+	workerMgr := worker.NewManager(workerFS)
 	workerMgr.SetSDKAssets(subSDK)
 	dialogs := desktop.NewDialogs()
 

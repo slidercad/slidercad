@@ -10,7 +10,8 @@ import types
 import pytest
 
 from conftest import http_request, running_worker_server
-import worker
+from slidercad_worker import errors, import_diagnostics, render_cache, script_mode, tessellate
+from slidercad_worker.state import WorkerState
 
 
 class _DummyWrapped:
@@ -142,17 +143,17 @@ def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeyp
     fake_b3d.Box = lambda *a, **kw: _DummyShape("Box")  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     state.discover_models()
 
     _, res_show, _, _ = state._build_shape("lib/models/via_show", {})
-    parts_show = worker._collect_named_parts(res_show, "via_show")
+    parts_show = tessellate.collect_named_parts(res_show, "via_show")
     assert len(parts_show) == 1
     assert parts_show[0][0] == "CapturedBox"
     assert parts_show[0][2] == "#abcdef"
 
     _, res_var, _, _ = state._build_shape("lib/models/via_var", {})
-    parts_var = worker._collect_named_parts(res_var, "via_var")
+    parts_var = tessellate.collect_named_parts(res_var, "via_var")
     assert len(parts_var) == 1
     assert parts_var[0][0] == "Box"
 
@@ -170,9 +171,9 @@ def test_ast_discovery_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: p
         parse_calls["count"] += 1
         return real_parse(*args, **kwargs)
 
-    monkeypatch.setattr(worker.ast, "parse", counting_parse)
+    monkeypatch.setattr(ast, "parse", counting_parse)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     # WorkerState.__init__ calls configure -> discover_models once
     assert parse_calls["count"] == 1
 
@@ -208,7 +209,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     )
 
     # Keep a small byte cap to verify LRU byte eviction deterministically
-    monkeypatch.setattr(worker, "MAX_RENDER_CACHE_BYTES", 15000)
+    monkeypatch.setattr(render_cache, "MAX_RENDER_CACHE_BYTES", 15000)
 
     seen_prefixes: list[str] = []
 
@@ -226,9 +227,9 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
         bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0, "dx": 1.0, "dy": 1.0, "dz": 1.0}
         return shapes, bbox
 
-    monkeypatch.setattr(worker, "tessellate_result", fake_tessellate)
+    monkeypatch.setattr(tessellate, "tessellate_result", fake_tessellate)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
 
     # Verify deterministic cache_prefix after clearing cache (not dependent on monotonic_ns)
     r1 = state.render("lib/models/cube", {"size": 10.0})
@@ -303,22 +304,22 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
 
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
-    assert worker._is_script_shape(_FakePos(1, 2, 3)) is False
-    assert worker._is_script_shape(_FakeShape("Box")) is True
+    assert script_mode._is_script_shape(_FakePos(1, 2, 3)) is False
+    assert script_mode._is_script_shape(_FakeShape("Box")) is True
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     models, _ = state.discover_models()
     by_id = {m["id"]: m for m in models}
     assert "lib/models/plot_helper" not in by_id
     assert set(by_id.keys()) == {"lib/models/show_list", "lib/models/with_pos"}
 
     _, res_list, _, _ = state._build_shape("lib/models/show_list", {})
-    parts = worker._collect_named_parts(res_list, "show_list")
+    parts = tessellate.collect_named_parts(res_list, "show_list")
     assert len(parts) == 3
     assert all(isinstance(shp, _FakeShape) for _, shp, _, _ in parts)
 
-    # Nested list passed directly to _collect_named_parts also flattens cleanly
-    nested_parts = worker._collect_named_parts([[_FakeShape("A"), _FakeShape("B")], _FakeShape("C")], "nested")
+    # Nested list passed directly to collect_named_parts also flattens cleanly
+    nested_parts = tessellate.collect_named_parts([[_FakeShape("A"), _FakeShape("B")], _FakeShape("C")], "nested")
     assert [p[0] for p in nested_parts] == ["A", "B", "C"]
     assert all(isinstance(p[1], _FakeShape) for p in nested_parts)
 
@@ -418,7 +419,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
     )
 
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         by_id = {m["id"]: m for m in models}
@@ -509,7 +510,7 @@ def test_model_name_discovery_and_rename(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         assert models[0]["name"] == "Battery Caddy"
@@ -550,7 +551,7 @@ def test_get_schema_prefers_module_docstring_over_function_docstring(tmp_path: P
         encoding="utf-8",
     )
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         schema = state.get_schema("lib/models/box")
         assert schema["description"] == "Storage box for small hardware."
@@ -588,7 +589,7 @@ def test_interface_is_sticky_across_transient_parse_failures(tmp_path: Path) -> 
     bin_py = _write(lib_dir / "gridfinity" / "bin.py", PARAMETRIC_SRC)
     _write(lib_dir / "gridfinity" / "never.py", "def never(:\n")
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         by_id = {m["id"]: m for m in models}
@@ -631,7 +632,7 @@ def test_role_declaration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     # Without that declaration a folder called utils/ confers nothing: this one is a model.
     _write(lib_dir / "rc" / "utils" / "undeclared.py", PARAMETRIC_SRC)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         by_id = {m["id"]: m for m in models}
@@ -653,7 +654,7 @@ def test_role_change_does_not_change_model_id(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
     clip = _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         assert [(m["id"], m["role"]) for m in models] == [("lib/gridfinity/clip", "component")]
@@ -684,7 +685,7 @@ def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None
     _write(lib_dir / "utils" / "helpers.py", "VALUE = 7\n")
     _write(lib_dir / "bracket.py", PARAMETRIC_SRC)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         state.discover_models()
         state._activate_library("lib")
@@ -748,7 +749,7 @@ def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path, capsys:
     _write(lib_dir / "showcase.py", "from build123d import Box\nshow(Box(1, 1, 1))\n")
     _write(lib_dir / "bin.py", PARAMETRIC_SRC)
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
         by_id = {m["id"]: m for m in models}
@@ -773,22 +774,22 @@ def test_missing_module_hint_points_at_where_the_module_went(tmp_path: Path) -> 
     roots = [lib_dir]
 
     # What still resolves is left alone, including the discovery-skipped utils package.
-    assert worker._module_resolves_under_roots("gridfinity.clip", roots)
-    assert worker._module_resolves_under_roots("utils.params", roots)
-    assert worker._missing_module_hint("gridfinity.clip", roots) == ""
-    assert worker._missing_module_hint("utils.params", roots) == ""
+    assert import_diagnostics.module_resolves_under_roots("gridfinity.clip", roots)
+    assert import_diagnostics.module_resolves_under_roots("utils.params", roots)
+    assert import_diagnostics._missing_module_hint("gridfinity.clip", roots) == ""
+    assert import_diagnostics._missing_module_hint("utils.params", roots) == ""
 
     # The component moved out of components/, so the old import names the new location.
-    hint = worker._missing_module_hint("components.clip", roots)
+    hint = import_diagnostics._missing_module_hint("components.clip", roots)
     assert "'gridfinity.clip'" in hint, hint
     assert "update the import" in hint
 
     # An external package is not the library's problem and gets no hint.
-    assert worker._missing_module_hint("numpy.linalg", roots) == ""
+    assert import_diagnostics._missing_module_hint("numpy.linalg", roots) == ""
 
     # Two candidates are reported rather than guessed between.
     _write(lib_dir / "rack" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
-    ambiguous = worker._missing_module_hint("components.clip", roots)
+    ambiguous = import_diagnostics._missing_module_hint("components.clip", roots)
     assert "'gridfinity.clip'" in ambiguous and "'rack.clip'" in ambiguous, ambiguous
     assert "right one" in ambiguous
 
@@ -799,8 +800,8 @@ def test_missing_module_hint_skips_unimportable_folder_names(tmp_path: Path) -> 
     _write(lib_dir / "my parts" / "clip.py", PARAMETRIC_SRC)
     _write(lib_dir / "spare-parts" / "clip.py", PARAMETRIC_SRC)
 
-    assert worker._find_module_candidates("components.clip", [lib_dir]) == []
-    assert worker._missing_module_hint("components.clip", [lib_dir]) == ""
+    assert import_diagnostics._find_module_candidates("components.clip", [lib_dir]) == []
+    assert import_diagnostics._missing_module_hint("components.clip", [lib_dir]) == ""
 
 
 def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
@@ -818,7 +819,7 @@ def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
         "    return None\n",
     )
 
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         state.discover_models()
         with pytest.raises(ModuleNotFoundError) as excinfo:
@@ -877,7 +878,7 @@ def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) 
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "shared", "name": "Shared", "path": str(shared_dir)},
             {"id": "user", "name": "User", "path": str(user_dir)},
@@ -967,7 +968,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "shared", "name": "Shared", "path": str(shared_dir)},
             {"id": "user", "name": "User", "path": str(user_dir)},
@@ -1017,7 +1018,7 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         state.discover_models()
         with pytest.raises(ImportError) as excinfo:
@@ -1052,7 +1053,7 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         state.discover_models()
         with pytest.raises(ImportError) as excinfo:
@@ -1112,7 +1113,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "official", "name": "Official", "path": str(provider_dir)},
             {"id": "user", "name": "User", "path": str(user_dir)},
@@ -1218,7 +1219,7 @@ def test_consumer_scoped_requires_alias_is_isolated(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "prov", "name": "Provider", "path": str(provider_dir)},
             {"id": "user-a", "name": "User A", "path": str(user_a)},
@@ -1270,7 +1271,7 @@ def test_missing_required_library_reports_actionable_error(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
+    state = WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
     try:
         state.discover_models()
         with pytest.raises(ModuleNotFoundError) as excinfo:
@@ -1308,7 +1309,7 @@ def test_ambiguous_default_namespace_reports_both_libraries(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "one", "name": "Parts One", "path": str(lib_one)},
             {"id": "two", "name": "Parts Two", "path": str(lib_two)},
@@ -1424,7 +1425,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "utils", "name": "Utils Repo", "path": str(utils_lib)},
             {"id": "components", "name": "Components Repo", "path": str(comp_lib)},
@@ -1495,7 +1496,7 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "prov", "name": "Provider", "path": str(official_dir)},
             {"id": "fork", "name": "Fork", "path": str(fork_dir)},
@@ -1544,7 +1545,7 @@ def test_build_shape_enriches_lazy_cross_library_import_failure(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState(
+    state = WorkerState(
         [
             {"id": "shared", "name": "Shared", "path": str(shared_dir)},
             {"id": "user", "name": "User", "path": str(user_dir)},
@@ -1658,7 +1659,7 @@ def test_worker_suppresses_top_level_register_libraries(
 
 
     orig_sys_path = list(sys.path)
-    state = worker.WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
+    state = WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
     try:
         state.discover_models()
         _meta, mod = state._load_model_module("user/box")
@@ -1684,8 +1685,8 @@ def _model_source(extra: str = "") -> bytes:
     return (extra + "def create_part():\n    return None\n").encode("utf-8")
 
 
-def _state_for(lib_dir: Path) -> worker.WorkerState:
-    state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+def _state_for(lib_dir: Path) -> WorkerState:
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     state.discover_models()
     return state
 
@@ -1694,7 +1695,7 @@ def test_rename_refuses_to_overwrite_sibling_in_model_folder(tmp_path: Path) -> 
     model = _write_model(tmp_path / "foo" / "foo.py", _model_source())
     helper = _write_model(tmp_path / "foo" / "bar.py", b"HELPER = 1\n")
     state = _state_for(tmp_path)
-    with pytest.raises(worker._HttpError):
+    with pytest.raises(errors.HttpError):
         state.rename_model("lib/foo", file_stem="bar")
     assert model.exists()
     assert helper.read_bytes() == b"HELPER = 1\n"
@@ -1719,7 +1720,7 @@ def test_rename_never_moves_the_library_root(tmp_path: Path) -> None:
 def test_rename_rejects_names_discovery_skips(tmp_path: Path, rel_path: str, stem: str) -> None:
     model = _write_model(tmp_path / rel_path, _model_source())
     state = _state_for(tmp_path)
-    with pytest.raises(worker._HttpError):
+    with pytest.raises(errors.HttpError):
         state.rename_model(next(iter(state.models)), file_stem=stem)
     assert model.exists()
 

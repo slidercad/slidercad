@@ -24,6 +24,7 @@ import (
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/worker"
+	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
 
 type stubDialogs struct {
@@ -155,12 +156,8 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	scriptBytes, err := os.ReadFile(filepath.Join("..", "..", "worker", "worker.py"))
-	if err != nil {
-		t.Fatalf("read worker.py: %v", err)
-	}
 	sdkFS := os.DirFS(filepath.Join("..", "..", "python"))
-	mgr := worker.NewManager(scriptBytes)
+	mgr := worker.NewManager(os.DirFS(filepath.Join("..", "..")))
 	mgr.SetSDKAssets(sdkFS)
 	srv := New(cfgStore, mgr, dialogs)
 	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")))
@@ -1716,8 +1713,7 @@ func TestConfigPartialUpdateAndCorruptInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scriptBytes, _ := os.ReadFile(filepath.Join("..", "..", "worker", "worker.py"))
-	srv := New(cfgStore, worker.NewManager(scriptBytes), nil)
+	srv := New(cfgStore, worker.NewManager(os.DirFS(filepath.Join("..", ".."))), nil)
 	t.Cleanup(func() { srv.Shutdown() })
 
 	// Corrupt config surfaces config_error and corrupt_backup_path
@@ -1887,7 +1883,7 @@ print(f"READY {srv.server_address[1]}", flush=True)
 threading.Timer(0.15, lambda: os._exit(1)).start()
 srv.serve_forever()
 `
-	crashMgr := worker.NewManager([]byte(crashWorker))
+	crashMgr := worker.NewManager(workertest.StubFS(crashWorker))
 	crashSrv := New(srv.cfgStore, crashMgr, nil)
 	defer crashSrv.Shutdown()
 
@@ -1997,7 +1993,7 @@ srv = _Server(("127.0.0.1", 0), H)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `
-	mgr := worker.NewManager([]byte(stubWorker))
+	mgr := worker.NewManager(workertest.StubFS(stubWorker))
 	srv := New(cfgStore, mgr, nil)
 	t.Cleanup(func() { srv.Shutdown() })
 
@@ -2280,7 +2276,7 @@ srv = _Server(("127.0.0.1", 0), H)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `
-	mgr := worker.NewManager([]byte(stubWorker))
+	mgr := worker.NewManager(workertest.StubFS(stubWorker))
 	srv := New(cfgStore, mgr, nil) // nil dialogs simulates -tags server mode
 	t.Cleanup(func() { srv.Shutdown() })
 

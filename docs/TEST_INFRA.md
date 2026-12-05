@@ -24,7 +24,7 @@ The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating ver
 - **Zero `internal/*` Imports**: `tests/e2e/` belongs to `package e2e_test` and uses only the Go standard library. It interacts with the system solely through:
   1. Compiled binaries (`go build -tags server` and `go build .`)
   2. HTTP + SSE requests against the running server process
-  3. Direct subprocess execution of `worker/worker.py` (`SLIDERCAD_WORKER_TOKEN` + `READY <port>\n` + HTTP IPC)
+  3. Direct subprocess execution of `python -m slidercad_worker` (`SLIDERCAD_WORKER_TOKEN` + `READY <port>\n` + HTTP IPC)
   4. CLI runs of `npm` and `go`, and filesystem inspections on isolated temporary workspaces. The suite does **not** re-run `npm run check`, `npm test` or `pytest`: those are CI's frontend and worker jobs, and running them here only made the gate slow and vague about what broke.
 - **Host Isolation**: `startServer` creates a per-test `t.TempDir()` containing isolated `home/`, `xdg_config/`, `xdg_data/`, `xdg_cache/`, `appdata/`, `localappdata/`, `exports/`, and `workspace/`, overriding `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `APPDATA`, and `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) is never mutated, and no test writes into a real model library checkout — the reference-library tests copy it into a `t.TempDir()` first.
 - **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child processes through `setProcessGroup` and register `t.Cleanup` handlers that terminate, wait for exit, escalate to a kill of the whole tree, and ensure zero orphaned Python worker processes remain. The POSIX implementation uses `Setpgid` plus signals to `-pgid`; the Windows one uses `CREATE_NEW_PROCESS_GROUP` plus `taskkill /T /F`.

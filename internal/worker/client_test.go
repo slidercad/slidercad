@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
 
 func findTestPython(t *testing.T) string {
@@ -160,16 +162,12 @@ if __name__ == "__main__":
 
 func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 	py := findTestPython(t)
-	scriptBytes, err := os.ReadFile(filepath.Join("..", "..", "worker", "worker.py"))
-	if err != nil {
-		t.Fatalf("read worker.py: %v", err)
-	}
-
-	mgr := NewManager(scriptBytes)
+	// The repository root holds slidercad_worker/, as the embedded filesystem does.
+	mgr := NewManager(os.DirFS(filepath.Join("..", "..")))
 	defer mgr.Stop()
 
 	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start real worker.py: %v", err)
+		t.Fatalf("Start real worker: %v", err)
 	}
 
 	// Authenticated Go client request succeeds
@@ -228,7 +226,7 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 
 func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 	py := findTestPython(t)
-	mgr := NewManager([]byte(testStubWorkerScript))
+	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
 	unexpectedCh := make(chan string, 1)
@@ -287,7 +285,7 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 
 func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
 	py := findTestPython(t)
-	mgr := NewManager([]byte(testStubWorkerScript))
+	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
 	// Startup itself emits 256 KiB single lines on both stdout and stderr before READY
@@ -314,7 +312,7 @@ func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
 
 func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	py := findTestPython(t)
-	mgr := NewManager([]byte(testStubWorkerScript))
+	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
 	if err := mgr.Start(py, nil); err != nil {
@@ -373,14 +371,14 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 
 func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 	py := findTestPython(t)
-	mgr := NewManager([]byte(testStubWorkerScript))
+	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 
 	if err := mgr.Start(py, nil); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 
 	mgr.lifecycleMu.Lock()
-	scriptDir := mgr.scriptDir
+	scriptDir := mgr.extractDir
 	mgr.lifecycleMu.Unlock()
 
 	if scriptDir == "" {
@@ -399,7 +397,7 @@ func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 
 func TestWorkerExportWithOptionsAndFallbackStem(t *testing.T) {
 	py := findTestPython(t)
-	mgr := NewManager([]byte(testStubWorkerScript))
+	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
 	if err := mgr.Start(py, nil); err != nil {
@@ -522,7 +520,7 @@ print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `, "__HANG_FLAG__", `"`+strings.ReplaceAll(hangFlag, `\`, `\\`)+`"`), "__ENTERED_FLAG__", `"`+strings.ReplaceAll(enteredFlag, `\`, `\\`)+`"`)
 
-	mgr := NewManager([]byte(stub))
+	mgr := NewManager(workertest.StubFS(stub))
 	defer mgr.Stop()
 
 	initialLibs := []LibrarySpec{{ID: "init", Name: "Init", Path: filepath.Join(stateDir, "init")}}
@@ -597,7 +595,7 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `
-	mgr := NewManager([]byte(stub))
+	mgr := NewManager(workertest.StubFS(stub))
 	defer mgr.Stop()
 	if err := mgr.Start(py, nil); err != nil {
 		t.Fatalf("Start: %v", err)

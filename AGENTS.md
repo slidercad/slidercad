@@ -21,7 +21,7 @@
 - **Model & Library Contract**:
   - Treat `docs/MODEL_CONTRACT.md` as the single source of truth for 3-tier progressive discovery (`parametric` / `script` / `error`), canonical `<library_id>/<rel_local_id>` model IDs, `<Model>Params` runtime introspection (no comment scraping), the `presets.json` shape, safe AST `update-defaults`, and export quality presets.
   - `python/` holds the Apache-2.0, zero-dependency, stdlib-only `slidercad` Python package (`param`, `param_list`, `group`, `default_preset`, `register_libraries`, `run_model`, `show_in_viewer`, `get_exports_dir`). It is embedded in the Go binary (`embed.go`), injected into the worker, installed into SliderCAD's managed venv, and published to PyPI via `.github/workflows/pypi-publish.yml`. Keep `python/pyproject.toml` and `python/slidercad/__init__.py` (`__version__`) in sync.
-  - **The demo library is a mirror, not a fork.** `examples/demo_project` ships the same Gridfinity bin and components as `slidercad-models`, byte for byte, so a user who adds the reference library next finds what the demo taught them. Never edit a mirrored file here: change it in `slidercad-models`, validate it there, then run `python tools/sync_demo_library.py`. `tools/sync_demo_library.py --check` reports drift when that checkout is present, and `worker/tests/test_demo_library_parity.py` checks what can be checked from this repository alone. The mirrored set is listed in both. `examples/demo_project/AGENTS.md` is this repository's own file and is not mirrored.
+  - **The demo library is a mirror, not a fork.** `examples/demo_project` ships the same Gridfinity bin and components as `slidercad-models`, byte for byte, so a user who adds the reference library next finds what the demo taught them. Never edit a mirrored file here: change it in `slidercad-models`, validate it there, then run `python tools/sync_demo_library.py`. `tools/sync_demo_library.py --check` reports drift when that checkout is present, and `slidercad_worker/tests/test_demo_library_parity.py` checks what can be checked from this repository alone. The mirrored set is listed in both. `examples/demo_project/AGENTS.md` is this repository's own file and is not mirrored.
   - Models use `insert(...)`, not `add(...)`: `build123d` deprecated the latter in 0.13. `insert` has existed since 0.12, which is the floor in `internal/setup/install.go`.
 - **Security & Persistence Invariants** (see `docs/SECURITY.md`):
   - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB body-size, and strict CSP middleware (`internal/server/security.go`).
@@ -52,10 +52,10 @@
   - **Promote one-offs to tokens** — before committing a bespoke value, ask whether anything else in the app ought to match it. Gutters, indent steps, guide lines and row rhythm belong to a pane rather than to one component, so they become `--<block>-<part>` custom properties under `@layer base`, with the class that consumes them under `@layer components` (that layer order is what lets a one-off Tailwind utility still override a single node). User-customisable theming, spacing included, is a planned feature: a magic number in markup is a value a future theme cannot move.
   - **BEM for authored classes** — classes we write in `src/styles.css` follow `block__element--modifier` (`.nav-pane__header`, `.nav-tree__row`, `.nav-tree__row--library`). daisyUI and Tailwind class names stay as they are; BEM governs what we author, not what we consume.
   - Keep `CadViewport` permanently mounted and lazy-loaded (`three-cad-viewer` in its own chunk, no inline `<script>` in `index.html`) so WebGL state and CSP guarantees are preserved.
-- **Python Worker (`worker/`)**:
+- **Python Worker (`slidercad_worker/`)**:
   - Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y` types), PEP 8 style, explicit type annotations.
-  - Keep `worker/worker.py` stdlib-only outside optional `build123d`/`ocp_tessellate` imports.
-  - Keep `worker/tests/` runnable via `pytest` without `build123d` installed.
+  - Keep the `slidercad_worker` package stdlib-only outside optional `build123d`/`ocp_tessellate` imports. It runs as `python -m slidercad_worker`, from a directory holding only the package and the bundled SDK, because `-m` puts the working directory on `sys.path`; the package name is unique because user model libraries share that `sys.path`.
+  - Keep `slidercad_worker/tests/` runnable via `pytest` without `build123d` installed.
 
 ---
 
@@ -91,7 +91,7 @@ Run relevant checks from the `slidercad` root before finishing changes (matching
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
 # Python worker & slidercad package (unit tests + demo library mirror)
-pytest -v python/tests worker/tests
+pytest -v python/tests slidercad_worker/tests
 python tools/sync_demo_library.py --check
 
 # Go (vet both build tags + race-enabled unit tests)

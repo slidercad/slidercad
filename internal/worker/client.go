@@ -30,10 +30,9 @@ type Manager struct {
 	lifecycleMu sync.Mutex // serializes Start / CancelAndRestart / ConfigureOrRestart / Stop
 	stateMu     sync.RWMutex
 
-	workerScript     []byte
+	workerFS         fs.FS
 	sdkFS            fs.FS
-	scriptDir        string
-	scriptPath       string
+	extractDir       string
 	sdkDir           string
 	pythonPath       string
 	libraries        []LibrarySpec
@@ -49,10 +48,16 @@ type Manager struct {
 	httpClient       *http.Client
 }
 
-// NewManager creates a new Python worker manager using the embedded worker.py script bytes.
-func NewManager(workerScript []byte) *Manager {
+// workerPackage is the Python package the worker runs as (`python -m slidercad_worker`).
+// It is a unique top-level name because model libraries share the worker's sys.path:
+// a generic name such as `worker` would shadow a library's own module of that name.
+const workerPackage = "slidercad_worker"
+
+// NewManager creates a Python worker manager. workerFS must hold the worker package at
+// slidercad_worker/; it is extracted to a private temp directory before each launch.
+func NewManager(workerFS fs.FS) *Manager {
 	return &Manager{
-		workerScript: workerScript,
+		workerFS: workerFS,
 		// No client-wide timeout: builds and exports may legitimately run for minutes.
 		// Callers bound requests with their context; CancelAndRestart stops a stuck build.
 		httpClient: &http.Client{
@@ -64,11 +69,11 @@ func NewManager(workerScript []byte) *Manager {
 }
 
 // SetSDKAssets configures the embedded python/ filesystem (containing slidercad/)
-// extracted beside worker.py so models can always import slidercad inside the worker.
+// extracted beside the worker package so models can always import slidercad inside the worker.
 func (m *Manager) SetSDKAssets(sdkFS fs.FS) {
 	m.lifecycleMu.Lock()
 	m.sdkFS = sdkFS
-	m.cleanupScriptDirLocked()
+	m.cleanupExtractDirLocked()
 	m.lifecycleMu.Unlock()
 }
 
@@ -106,62 +111,67 @@ func envWithWorkerToken(token string) []string {
 	return out
 }
 
-func (m *Manager) ensureScriptPath() (string, error) {
-	if m.scriptPath != "" {
-		if _, err := os.Stat(m.scriptPath); err == nil {
-			return m.scriptPath, nil
+// ensureExtracted writes the worker package (and the slidercad SDK, if configured) to a
+// private temp directory and returns it. The worker is started with that directory as its
+// working directory: `python -m` puts the working directory first on sys.path, so it must
+// hold nothing but these two trees.
+func (m *Manager) ensureExtracted() (string, error) {
+	if m.extractDir != "" {
+		if _, err := os.Stat(filepath.Join(m.extractDir, workerPackage, "__main__.py")); err == nil {
+			return m.extractDir, nil
 		}
 	}
-	m.cleanupScriptDirLocked()
+	m.cleanupExtractDirLocked()
 
 	dir, err := os.MkdirTemp("", "slidercad-worker-*")
 	if err != nil {
 		return "", err
 	}
-	p := filepath.Join(dir, "worker.py")
-	if err := os.WriteFile(p, m.workerScript, 0o700); err != nil {
+	if err := extractTree(m.workerFS, workerPackage, dir); err != nil {
 		_ = os.RemoveAll(dir)
-		return "", err
+		return "", fmt.Errorf("extract worker package: %w", err)
 	}
 	if m.sdkFS != nil {
 		sdkDir := filepath.Join(dir, "sdk")
-		err = fs.WalkDir(m.sdkFS, "slidercad", func(p string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if d.IsDir() {
-				if d.Name() == "__pycache__" {
-					return fs.SkipDir
-				}
-				return os.MkdirAll(filepath.Join(sdkDir, filepath.FromSlash(p)), 0o700)
-			}
-			data, rerr := fs.ReadFile(m.sdkFS, p)
-			if rerr != nil {
-				return rerr
-			}
-			dst := filepath.Join(sdkDir, filepath.FromSlash(p))
-			if merr := os.MkdirAll(filepath.Dir(dst), 0o700); merr != nil {
-				return merr
-			}
-			return os.WriteFile(dst, data, 0o600)
-		})
-		if err != nil {
+		if err := extractTree(m.sdkFS, "slidercad", sdkDir); err != nil {
 			_ = os.RemoveAll(dir)
 			return "", fmt.Errorf("extract bundled slidercad package: %w", err)
 		}
 		m.sdkDir = sdkDir
 	}
-	m.scriptDir = dir
-	m.scriptPath = p
-	return p, nil
+	m.extractDir = dir
+	return dir, nil
 }
 
-func (m *Manager) cleanupScriptDirLocked() {
-	if m.scriptDir != "" {
-		_ = os.RemoveAll(m.scriptDir)
-		m.scriptDir = ""
+// extractTree copies the directory root of fsys, minus any __pycache__, into dstDir/root.
+func extractTree(fsys fs.FS, root, dstDir string) error {
+	return fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		dst := filepath.Join(dstDir, filepath.FromSlash(p))
+		if d.IsDir() {
+			if d.Name() == "__pycache__" {
+				return fs.SkipDir
+			}
+			return os.MkdirAll(dst, 0o700)
+		}
+		data, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o600)
+	})
+}
+
+func (m *Manager) cleanupExtractDirLocked() {
+	if m.extractDir != "" {
+		_ = os.RemoveAll(m.extractDir)
+		m.extractDir = ""
 	}
-	m.scriptPath = ""
 	m.sdkDir = ""
 }
 
@@ -225,7 +235,7 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 		return err
 	}
 
-	scriptPath, err := m.ensureScriptPath()
+	workDir, err := m.ensureExtracted()
 	if err != nil {
 		m.setErr(err.Error())
 		return err
@@ -237,7 +247,7 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 		return err
 	}
 
-	args := []string{"-u", scriptPath, "--port", "0"}
+	args := []string{"-u", "-m", workerPackage, "--port", "0"}
 	if m.sdkDir != "" {
 		args = append(args, "--sdk-dir", m.sdkDir)
 	}
@@ -248,6 +258,7 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 	}
 
 	cmd := exec.Command(pythonPath, args...)
+	cmd.Dir = workDir
 	configureCmd(cmd)
 	cmd.Env = envWithWorkerToken(token)
 
@@ -501,7 +512,7 @@ func (m *Manager) Stop() {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	m.stopLocked()
-	m.cleanupScriptDirLocked()
+	m.cleanupExtractDirLocked()
 }
 
 // Close terminates the Python worker and cleans up temporary files.

@@ -12,7 +12,7 @@ stay byte-identical, and they live in two repositories, so this script is how th
 
 With no ``--models-repo``, the sibling directory ``../slidercad-models`` is used. When the
 checkout is absent, ``--check`` reports that and exits 0, so CI stays green on a machine that
-only has this repository; ``worker/tests/test_demo_library_parity.py`` covers what can be
+only has this repository; ``slidercad_worker/tests/test_demo_library_parity.py`` covers what can be
 checked from here alone.
 """
 
