@@ -309,7 +309,7 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 }
 
 var (
-	versionedPythonRe   = regexp.MustCompile(`^python3\.(\d+)$`)
+	versionedPythonRe    = regexp.MustCompile(`^python3\.(\d+)$`)
 	build123dVerPrefixRe = regexp.MustCompile(`^\s*v?(\d+)\.(\d+)`)
 )
 
