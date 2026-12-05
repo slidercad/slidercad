@@ -583,7 +583,7 @@ func TestWorkerConfigureOrRestartKeepsBusyWorkerWhenCallerGivesUp(t *testing.T) 
 	py := findTestPython(t)
 	// A stub whose POSTs never answer, standing in for a worker busy with a long build.
 	stub := `
-import time
+import socketserver, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class Handler(BaseHTTPRequestHandler):
@@ -591,7 +591,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         time.sleep(30)
 
-srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+# HTTPServer.server_bind resolves the bound address with socket.getfqdn(), a reverse-DNS
+# lookup that can stall for the whole 30s startup timeout on macOS CI runners.
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+srv = _Server(("127.0.0.1", 0), Handler)
 print(f"READY {srv.server_address[1]}", flush=True)
 srv.serve_forever()
 `
