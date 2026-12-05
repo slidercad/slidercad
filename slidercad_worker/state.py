@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 from collections import OrderedDict
 import hashlib
 import importlib
-import importlib.util
 import inspect
 import json
 from pathlib import Path
@@ -26,7 +24,6 @@ from . import (
     model_loader,
     rename,
     schema,
-    source_edit,
     tessellate,
     update_defaults,
 )
@@ -384,141 +381,31 @@ class WorkerState:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
-            if meta.get("parametric") is False:
-                return {
-                    "ok": False,
-                    "error": "Model does not define a Params @dataclass; defaults cannot be updated automatically.",
-                }
-
-            meta, module = self._load_model_module(model_id)
-            params_cls, _func = model_loader.resolve_entrypoints(meta, module)
-            if params_cls is None:
-                return {
-                    "ok": False,
-                    "error": "Model does not define a Params @dataclass; defaults cannot be updated automatically.",
-                }
+            params_cls = None
+            if meta.get("parametric") is not False:
+                meta, module = self._load_model_module(model_id)
+                params_cls, _func = model_loader.resolve_entrypoints(meta, module)
 
             py_path = Path(meta["path"])
             lib_entry = self.libraries.get(meta.get("library_id", ""))
-            lib_root = lib_entry.get("root") if isinstance(lib_entry, dict) else None
-            raw_bytes, file_sha256, changes, unsupported, spans = update_defaults.plan_dataclass_default_updates(
+            response, written = update_defaults.apply_to_file(
                 py_path,
+                meta.get("rel_path", py_path.name),
                 params_cls,
-                params_dict if isinstance(params_dict, dict) else {},
-                library_root=lib_root,
-                component_presets=component_presets if isinstance(component_presets, dict) else None,
+                lib_entry.get("root") if isinstance(lib_entry, dict) else None,
+                params_dict,
+                dry_run=dry_run,
+                expected_sha256=expected_sha256,
+                new_default_preset=new_default_preset,
+                component_presets=component_presets,
             )
-            dp_info, dp_change, dp_spans, dp_error = default_preset.plan_default_preset_updates(
-                py_path,
-                raw_bytes,
-                params_cls,
-                lib_root,
-                new_default_preset,
-            )
-
-            all_spans = [*spans, *dp_spans]
-            base_resp: dict[str, Any] = {
-                "ok": True,
-                "file": str(py_path),
-                "rel_path": meta.get("rel_path", py_path.name),
-                "sha256": file_sha256,
-                "changes": changes,
-                "unsupported": unsupported,
-                "default_preset": dp_info,
-            }
-            if dp_change is not None:
-                base_resp["default_preset_change"] = dp_change
-            if dry_run:
-                if dp_error is not None and not changes:
-                    return {**base_resp, "ok": False, "error": dp_error}
-                return base_resp
-
-            if dp_error is not None and not changes:
-                return {**base_resp, "ok": False, "error": dp_error}
-
-            if not changes and dp_change is None and unsupported:
-                return {
-                    **base_resp,
-                    "ok": False,
-                    "error": "None of the changed fields can be updated in this model file; no changes were written.",
-                }
-
-            expected_clean = expected_sha256.strip()
-            if not expected_clean:
-                raise errors.HttpError(
-                    400,
-                    "expected_sha256 is required when dry_run=false",
-                    extra={k: v for k, v in base_resp.items() if k != "ok"},
-                )
-            if expected_clean != file_sha256:
-                return {
-                    **base_resp,
-                    "ok": False,
-                    "error": "File changed on disk since preview; please preview again before applying.",
-                }
-            if not all_spans:
-                return {**base_resp, "updated": 0, "default_preset_updated": False}
-
-            # Verify non-overlapping spans and splice in descending byte order
-            sorted_spans = sorted(all_spans, key=lambda s: (s[0], s[1]), reverse=True)
-            for i in range(len(sorted_spans) - 1):
-                if sorted_spans[i][0] < sorted_spans[i + 1][1]:
-                    return {
-                        **base_resp,
-                        "ok": False,
-                        "error": "Overlapping source spans detected; aborted without modifying file.",
-                    }
-
-            patched = bytearray(raw_bytes)
-            for start_b, end_b, repl_b in sorted_spans:
-                patched[start_b:end_b] = repl_b
-            new_bytes = bytes(patched)
-
-            # Fail-closed syntax validation in memory before touching disk
-            try:
-                new_source = new_bytes.decode("utf-8-sig")
-                ast.parse(new_source, filename=str(py_path))
-            except Exception as exc:
-                return {
-                    **base_resp,
-                    "ok": False,
-                    "error": f"Generated Python failed syntax validation ({exc}); aborted without modifying file.",
-                }
-
-            try:
-                source_edit.atomic_write_bytes(py_path, new_bytes)
-            except Exception as exc:
-                return {
-                    **base_resp,
-                    "ok": False,
-                    "error": f"Failed to write updated file: {exc}",
-                }
-
-            # Remove any stale .pyc bytecode so same-second / same-length edits reload cleanly
-            try:
-                Path(importlib.util.cache_from_source(str(py_path))).unlink(missing_ok=True)
-            except Exception:
-                pass
-
-            # Clear module/render/AST caches so subsequent schema/renders immediately reflect new defaults
-            self._ast_cache.pop(str(py_path), None)
-            self._evict_project_modules()
-            self.discover_models()
-            new_sha256 = hashlib.sha256(new_bytes).hexdigest()
-            updated_dp_info = dict(dp_info)
-            if dp_change is not None:
-                updated_dp_info = {
-                    "label": dp_change["new_label"],
-                    "description": dp_change["new_description"],
-                    "can_edit": True,
-                }
-            return {
-                **base_resp,
-                "sha256": new_sha256,
-                "updated": len(changes),
-                "default_preset": updated_dp_info,
-                "default_preset_updated": dp_change is not None,
-            }
+            if written:
+                # Forget everything built from the old source, so the next schema or render
+                # sees the new defaults.
+                self._ast_cache.pop(str(py_path), None)
+                self._evict_project_modules()
+                self.discover_models()
+            return response
 
     def get_export_filename(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
         with self.lock:

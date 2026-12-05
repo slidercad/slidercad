@@ -178,26 +178,21 @@ def _inspect_default_preset_info(
 
 
 def plan_default_preset_updates(
+    src: source_edit.SourceFile,
     py_path: Path,
-    raw_bytes: bytes,
     params_cls: type,
     library_root: Path | None,
     default_preset_req: dict[str, Any] | None,
-) -> tuple[dict[str, Any], dict[str, Any] | None, list[tuple[int, int, bytes]], str | None]:
-    """Plan UTF-8 byte-span replacements for @default_preset metadata on params_cls."""
-    bom_len = 3 if raw_bytes.startswith(b"\xef\xbb\xbf") else 0
-    body_bytes = raw_bytes[bom_len:]
-    source = body_bytes.decode("utf-8")
-    tree = ast.parse(source, filename=str(py_path))
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[source_edit.Span], str | None]:
+    """Plan the edits that set, change or remove the @default_preset on `params_cls`.
 
-    line_starts = [0]
-    for line_b in body_bytes.splitlines(keepends=True):
-        line_starts.append(line_starts[-1] + len(line_b))
-
-    class_defs: dict[str, list[ast.ClassDef]] = {}
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            class_defs.setdefault(node.name, []).append(node)
+    Returns (info, change, spans, error): `info` describes the decorator as it stands,
+    `change` the edit for the preview (None if there is nothing to do), and `error` why the
+    edit cannot be made. Adding a decorator also adds its import when the file lacks one.
+    """
+    raw_bytes = src.raw
+    tree = src.tree
+    class_defs = src.top_level_classes()
 
     dp_info = _inspect_default_preset_info(py_path, params_cls, class_defs, tree, library_root)
     if default_preset_req is None:
@@ -216,10 +211,10 @@ def plan_default_preset_updates(
     if not dp_info["can_edit"]:
         return dp_info, None, [], dp_info.get("unsupported_reason") or "Base preset metadata cannot be updated automatically"
 
-    nl = "\r\n" if b"\r\n" in body_bytes else "\n"
+    nl = src.newline
     class_node = class_defs[params_cls.__name__][0]
     decs = _find_default_preset_decorators(class_node)
-    spans: list[tuple[int, int, bytes]] = []
+    spans: list[source_edit.Span] = []
 
     if decs:
         dec, callee = decs[0]
@@ -231,9 +226,9 @@ def plan_default_preset_updates(
         ):
             return dp_info, None, [], "@default_preset source span unavailable"
 
-        line_start_b = bom_len + line_starts[dec.lineno - 1]
-        call_start_b = bom_len + line_starts[dec.lineno - 1] + dec.col_offset
-        end_b = bom_len + line_starts[dec.end_lineno - 1] + dec.end_col_offset
+        line_start_b = src.line_start(dec.lineno)
+        call_start_b = src.offset(dec.lineno, dec.col_offset)
+        end_b = src.offset(dec.end_lineno, dec.end_col_offset)
 
         prefix_slice = raw_bytes[line_start_b:call_start_b]
         at_rel = prefix_slice.rfind(b"@")
@@ -243,7 +238,7 @@ def plan_default_preset_updates(
         indent = prefix_slice[:at_rel].decode("utf-8")
 
         if new_label == "" and new_desc == "":
-            line_end_b = bom_len + (line_starts[dec.end_lineno] if dec.end_lineno < len(line_starts) else len(body_bytes))
+            line_end_b = src.line_start(dec.end_lineno + 1)
             if raw_bytes[end_b:line_end_b].strip() == b"":
                 spans.append((line_start_b, line_end_b, b""))
             else:
@@ -272,10 +267,8 @@ def plan_default_preset_updates(
 
     # Adding @default_preset to a class that does not yet have one
     first_line = min([d.lineno for d in class_node.decorator_list] + [class_node.lineno])
-    insert_b = bom_len + line_starts[first_line - 1]
-    line_end_first = bom_len + (line_starts[first_line] if first_line < len(line_starts) else len(body_bytes))
-    first_line_text = raw_bytes[insert_b:line_end_first].decode("utf-8")
-    indent = first_line_text[: len(first_line_text) - len(first_line_text.lstrip(" \t"))]
+    insert_b = src.line_start(first_line)
+    indent = src.indent_of(first_line)
 
     formatted = _format_default_preset_decorator(new_label, new_desc, indent=indent, nl=nl)
     spans.append((insert_b, insert_b, f"{indent}{formatted}{nl}".encode("utf-8")))
@@ -293,9 +286,9 @@ def plan_default_preset_updates(
                     continue
                 if any(a.name in ("default_preset", "*") for a in imp.names):
                     continue
-                imp_line_start = bom_len + line_starts[imp.lineno - 1]
+                imp_line_start = src.line_start(imp.lineno)
                 imp_start = imp_line_start + imp.col_offset
-                imp_end = bom_len + line_starts[imp.end_lineno - 1] + imp.end_col_offset
+                imp_end = src.offset(imp.end_lineno, imp.end_col_offset)
                 imp_indent = raw_bytes[imp_line_start:imp_start].decode("utf-8")
                 if imp_indent.strip():
                     continue
@@ -327,7 +320,7 @@ def plan_default_preset_updates(
                 else:
                     break
 
-            imp_insert_b = bom_len + line_starts[insert_after_line]
+            imp_insert_b = src.line_start(insert_after_line + 1)
             need_leading_nl = insert_after_line > 0
             need_trailing_nl = imp_insert_b < insert_b
             block = f"from slidercad import default_preset{nl}"

@@ -1,8 +1,16 @@
-"""Helpers for rewriting Python source in place: literal formatting and AST byte spans."""
+"""Edit a model's Python source in place, touching only the bytes that change.
+
+Edits are planned as byte spans against the file exactly as read (SourceFile), spliced
+together by apply_spans, and written with atomic_write_bytes. Working in bytes rather than
+re-generating the file keeps everything around an edit -- comments, formatting, a BOM, CRLF
+line endings -- as the author left it.
+"""
 
 from __future__ import annotations
 
 import ast
+import codecs
+import hashlib
 import json
 import math
 import os
@@ -10,6 +18,113 @@ from pathlib import Path
 import tempfile
 import time
 from typing import Any
+
+class SourceFile:
+    """A Python file's bytes and syntax tree, with tree positions mapped to byte offsets.
+
+    `ast` reports a position as (1-based line, column in UTF-8 bytes from the start of that
+    line). Adding the byte offset where the line starts gives an offset into `raw`, which is
+    the file exactly as read, BOM included. Lines split where `ast` splits them: on \n, \r\n
+    and \r, which is what bytes.splitlines() does (str.splitlines() also splits on form feeds
+    and U+2028, which `ast` does not).
+    """
+
+    def __init__(self, raw: bytes, filename: str = "<source>") -> None:
+        self.raw = raw
+        self.bom_len = len(codecs.BOM_UTF8) if raw.startswith(codecs.BOM_UTF8) else 0
+        body = raw[self.bom_len:]
+        self.tree = ast.parse(body.decode("utf-8"), filename=filename)
+        self.newline = "\r\n" if b"\r\n" in body else "\n"
+        # self._line_starts[i] is where line i+1 starts; the last entry is the end of the file.
+        self._line_starts = [self.bom_len]
+        for line in body.splitlines(keepends=True):
+            self._line_starts.append(self._line_starts[-1] + len(line))
+
+    @classmethod
+    def read(cls, path: Path) -> SourceFile:
+        return cls(path.read_bytes(), filename=str(path))
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.raw).hexdigest()
+
+    def line_start(self, lineno: int) -> int:
+        """Byte offset where line `lineno` starts; the end of the file past the last line."""
+        if lineno - 1 < len(self._line_starts):
+            return self._line_starts[lineno - 1]
+        return len(self.raw)
+
+    def offset(self, lineno: int, col: int) -> int:
+        return self.line_start(lineno) + col
+
+    def span(self, node: ast.AST) -> tuple[int, int] | None:
+        """The (start, end) byte offsets of `node`, or None if it carries no usable position."""
+        lineno = getattr(node, "lineno", None)
+        col_offset = getattr(node, "col_offset", None)
+        end_lineno = getattr(node, "end_lineno", None)
+        end_col_offset = getattr(node, "end_col_offset", None)
+        if lineno is None or col_offset is None or end_lineno is None or end_col_offset is None:
+            return None
+        start = self.offset(lineno, col_offset)
+        end = self.offset(end_lineno, end_col_offset)
+        if start < self.bom_len or end <= start or end > len(self.raw):
+            return None
+        return start, end
+
+    def text(self, start: int, end: int) -> str:
+        return self.raw[start:end].decode("utf-8")
+
+    def segment(self, node: ast.AST) -> str | None:
+        """The source text of `node`, or None if it has no usable position."""
+        span = self.span(node)
+        return None if span is None else self.text(*span)
+
+    def indent_of(self, lineno: int) -> str:
+        """The leading spaces and tabs of line `lineno`."""
+        line = self.raw[self.line_start(lineno) : self.line_start(lineno + 1)].decode("utf-8", errors="replace")
+        return line[: len(line) - len(line.lstrip(" \t"))]
+
+    def top_level_classes(self) -> dict[str, list[ast.ClassDef]]:
+        """Module-level class definitions by name (a list, since a name can be defined twice)."""
+        classes: dict[str, list[ast.ClassDef]] = {}
+        for node in self.tree.body:
+            if isinstance(node, ast.ClassDef):
+                classes.setdefault(node.name, []).append(node)
+        return classes
+
+
+# A planned edit: replace raw[start:end] with the new bytes. start == end inserts.
+Span = tuple[int, int, bytes]
+
+
+class EditRejected(Exception):
+    """apply_spans refused the edits; the file was not touched."""
+
+
+def apply_spans(src: SourceFile, spans: list[Span], filename: str) -> bytes:
+    """Splice `spans` into the file and return the new bytes.
+
+    Spans are applied from the end of the file backwards, so each one's offsets are still
+    those of the original file when it is applied. Overlapping spans, and a result that no
+    longer parses, are refused with EditRejected rather than written.
+    """
+    ordered = sorted(spans, key=lambda s: (s[0], s[1]), reverse=True)
+    for later, earlier in zip(ordered, ordered[1:]):
+        if later[0] < earlier[1]:
+            raise EditRejected("Overlapping source spans detected; aborted without modifying file.")
+
+    patched = bytearray(src.raw)
+    for start, end, replacement in ordered:
+        patched[start:end] = replacement
+    new_bytes = bytes(patched)
+
+    try:
+        ast.parse(new_bytes.decode("utf-8-sig"), filename=filename)
+    except Exception as exc:
+        raise EditRejected(
+            f"Generated Python failed syntax validation ({exc}); aborted without modifying file."
+        ) from exc
+    return new_bytes
 
 
 def is_safe_literal_expr(node: ast.AST) -> bool:
@@ -66,25 +181,6 @@ def is_group_call(node: ast.AST | None) -> bool:
     if isinstance(node.func, ast.Attribute):
         return node.func.attr == "group"
     return False
-
-
-def ast_byte_span(
-    node: ast.AST,
-    bom_len: int,
-    line_starts: list[int],
-    raw_len: int,
-) -> tuple[int, int] | None:
-    lineno = getattr(node, "lineno", None)
-    col_offset = getattr(node, "col_offset", None)
-    end_lineno = getattr(node, "end_lineno", None)
-    end_col_offset = getattr(node, "end_col_offset", None)
-    if lineno is None or col_offset is None or end_lineno is None or end_col_offset is None:
-        return None
-    start_b = bom_len + line_starts[lineno - 1] + col_offset
-    end_b = bom_len + line_starts[end_lineno - 1] + end_col_offset
-    if start_b < bom_len or end_b <= start_b or end_b > raw_len:
-        return None
-    return start_b, end_b
 
 
 def format_params_dict_literal(params_dict: dict[str, Any], indent: str) -> str:

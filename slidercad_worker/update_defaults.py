@@ -1,4 +1,11 @@
-"""Plan edits that write new dataclass field defaults back into a model file (update-defaults)."""
+"""Save the values in the UI as a model's new defaults, by editing its source.
+
+The Params dataclass is the single source of a model's defaults, so "save as defaults" means
+rewriting the default literals in that file. Every edit is a byte span (see source_edit): the
+rest of the file stays exactly as the author wrote it. A field this module cannot rewrite
+safely -- an expression rather than a literal, an Enum, a dataclass from another file -- is
+reported as unsupported instead of guessed at.
+"""
 
 from __future__ import annotations
 
@@ -6,12 +13,13 @@ import ast
 import dataclasses
 import enum
 import hashlib
+import importlib.util
 import inspect
 import json
 from pathlib import Path
 from typing import Any
 
-from . import coercion, presets, schema, source_edit
+from . import coercion, default_preset, errors, presets, schema, source_edit
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -26,9 +34,7 @@ def _values_equal(a: Any, b: Any) -> bool:
 
 def _rewrite_group_call_source(
     call: ast.Call,
-    raw_bytes: bytes,
-    bom_len: int,
-    line_starts: list[int],
+    src: source_edit.SourceFile,
     stmt_indent: str,
     *,
     include_enabled: bool | None,
@@ -36,11 +42,9 @@ def _rewrite_group_call_source(
     params_dict: dict[str, Any],
 ) -> str | None:
     """Rebuild a `group(...)` call preserving callee, factory, and non-managed kwargs."""
-    raw_len = len(raw_bytes)
-    func_span = source_edit.ast_byte_span(call.func, bom_len, line_starts, raw_len)
-    if func_span is None:
+    callee_src = src.segment(call.func)
+    if callee_src is None:
         return None
-    callee_src = raw_bytes[func_span[0]:func_span[1]].decode("utf-8")
 
     if len(call.args) > 1:
         return None
@@ -48,10 +52,9 @@ def _rewrite_group_call_source(
     if len(call.args) == 1:
         if isinstance(call.args[0], ast.Starred):
             return None
-        arg0_span = source_edit.ast_byte_span(call.args[0], bom_len, line_starts, raw_len)
-        if arg0_span is None:
+        factory_item = src.segment(call.args[0])
+        if factory_item is None:
             return None
-        factory_item = raw_bytes[arg0_span[0]:arg0_span[1]].decode("utf-8")
 
     other_kwargs: list[str] = []
     for kw in call.keywords:
@@ -60,10 +63,9 @@ def _rewrite_group_call_source(
         if kw.arg == "factory":
             if factory_item is not None:
                 return None
-            kw_span = source_edit.ast_byte_span(kw, bom_len, line_starts, raw_len)
-            if kw_span is None:
+            factory_item = src.segment(kw)
+            if factory_item is None:
                 return None
-            factory_item = raw_bytes[kw_span[0]:kw_span[1]].decode("utf-8")
             continue
         if kw.arg == "enabled":
             if not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, bool)):
@@ -71,10 +73,10 @@ def _rewrite_group_call_source(
             continue
         if kw.arg in ("preset", "params"):
             continue
-        kw_span = source_edit.ast_byte_span(kw, bom_len, line_starts, raw_len)
-        if kw_span is None:
+        kw_src = src.segment(kw)
+        if kw_src is None:
             return None
-        other_kwargs.append(raw_bytes[kw_span[0]:kw_span[1]].decode("utf-8"))
+        other_kwargs.append(kw_src)
 
     if factory_item is None:
         return None
@@ -315,38 +317,45 @@ def _collect_default_changes(
     return changes
 
 
-def plan_dataclass_default_updates(
-    py_path: Path,
-    params_cls: type,
-    overrides: dict[str, Any],
-    library_root: Path | None = None,
-    component_presets: dict[str, Any] | None = None,
-) -> tuple[bytes, str, list[dict[str, Any]], list[dict[str, Any]], list[tuple[int, int, bytes]]]:
-    """Plan surgical UTF-8 byte-span replacements for changed dataclass default literals."""
-    raw_bytes = py_path.read_bytes()
-    file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
-    bom_len = 3 if raw_bytes.startswith(b"\xef\xbb\xbf") else 0
-    body_bytes = raw_bytes[bom_len:]
-    source = body_bytes.decode("utf-8")
-    tree = ast.parse(source, filename=str(py_path))
+class DefaultsPlan:
+    """What update-defaults will do to one model file, collected one field at a time.
 
-    line_starts = [0]
-    for line_b in body_bytes.splitlines(keepends=True):
-        line_starts.append(line_starts[-1] + len(line_b))
+    `changes` and `unsupported` are reported to the UI as they are (the preview table);
+    `spans` are the byte edits that carry out `changes`.
+    """
 
-    class_defs: dict[str, list[ast.ClassDef]] = {}
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            class_defs.setdefault(node.name, []).append(node)
+    def __init__(self, src: source_edit.SourceFile, py_path: Path, library_root: Path | None) -> None:
+        self.src = src
+        self.py_path = py_path.resolve()
+        self.library_root = library_root.resolve() if library_root is not None else None
+        self.classes = src.top_level_classes()
+        # Each: path, line, old_value, new_value, old_literal, new_literal.
+        self.changes: list[dict[str, Any]] = []
+        # Each: path, reason, reason_code, owner_class, in_library, and optionally
+        # source_file / source_rel_path when the field lives in another file.
+        self.unsupported: list[dict[str, Any]] = []
+        self.spans: list[source_edit.Span] = []
 
-    resolved_py = py_path.resolve()
-    resolved_lib_root = library_root.resolve() if library_root is not None else None
-    raw_changes = _collect_default_changes(params_cls, overrides, resolved_py=resolved_py)
-    changes_out: list[dict[str, Any]] = []
-    unsupported_out: list[dict[str, Any]] = []
-    spans: list[tuple[int, int, bytes]] = []
+    def edit(self, span: tuple[int, int], new_text: str) -> None:
+        self.spans.append((span[0], span[1], new_text.encode("utf-8")))
 
-    def _add_unsupported(
+    def change(self, path: str, line: int, old_value: Any, new_value: Any, old_literal: str, new_literal: str) -> None:
+        self.changes.append(
+            {
+                "path": path,
+                "line": line,
+                "old_value": old_value,
+                "new_value": new_value,
+                "old_literal": old_literal,
+                "new_literal": new_literal,
+            }
+        )
+
+    def enabled_change(self, path: str, line: int, old: bool, new: bool) -> None:
+        self.change(path, line, old, new, f"enabled={old}", f"enabled={new}")
+
+    def refuse(
+        self,
         path: str,
         reason: str,
         reason_code: str,
@@ -367,9 +376,13 @@ def plan_dataclass_default_updates(
             entry["source_file"] = source_file
         if source_rel_path:
             entry["source_rel_path"] = source_rel_path
-        unsupported_out.append(entry)
+        self.unsupported.append(entry)
 
-    def _report_external_class(path: str, owner_cls: type) -> None:
+    def refuse_external(self, path: str, owner_cls: type) -> None:
+        """Refuse a field whose dataclass is defined in another file, saying which file.
+
+        When that file is inside the library, the UI offers to open it instead.
+        """
         try:
             cls_file = inspect.getsourcefile(owner_cls)
         except Exception:
@@ -379,16 +392,16 @@ def plan_dataclass_default_updates(
         in_lib = False
         if cls_file:
             resolved_cls_file = Path(cls_file).resolve()
-            if resolved_lib_root is not None:
+            if self.library_root is not None:
                 try:
-                    src_rel = resolved_cls_file.relative_to(resolved_lib_root).as_posix()
+                    src_rel = resolved_cls_file.relative_to(self.library_root).as_posix()
                     src_file = str(resolved_cls_file)
                     in_lib = True
                 except ValueError:
                     src_rel = resolved_cls_file.name
             else:
                 src_rel = resolved_cls_file.name
-        _add_unsupported(
+        self.refuse(
             path,
             "dataclass is defined outside this model file",
             "external_component",
@@ -398,335 +411,354 @@ def plan_dataclass_default_updates(
             in_library=in_lib,
         )
 
-    def _stmt_indent(stmt: ast.AST) -> str:
-        lineno = getattr(stmt, "lineno", 1)
-        line_b = body_bytes[line_starts[lineno - 1] : line_starts[lineno]]
-        line_s = line_b.decode("utf-8", errors="replace")
-        return line_s[: len(line_s) - len(line_s.lstrip(" \t"))]
 
-    for ch in raw_changes:
+def plan_field_defaults(
+    src: source_edit.SourceFile,
+    py_path: Path,
+    params_cls: type,
+    overrides: dict[str, Any],
+    library_root: Path | None = None,
+    component_presets: dict[str, Any] | None = None,
+) -> DefaultsPlan:
+    """Plan the edits that make `overrides` (the UI's current values) the model's defaults.
+
+    Each changed field is one of three kinds, planned by its own function: a plain default
+    literal, an optional group switched on or off, or a component group (a dataclass from
+    another file, written as a group(...) call with a preset and sparse params).
+    """
+    plan = DefaultsPlan(src, py_path, library_root)
+    for ch in _collect_default_changes(params_cls, overrides, resolved_py=plan.py_path):
         path = ch["path"]
         owner_cls = ch["owner_cls"]
-        field_name = ch["field_name"]
-        typed_val = ch.get("typed_value")
 
-        if isinstance(typed_val, enum.Enum):
-            _add_unsupported(
-                path,
-                "Enum defaults cannot be updated automatically",
-                "enum_default",
-                owner_cls,
-            )
+        if isinstance(ch.get("typed_value"), enum.Enum):
+            plan.refuse(path, "Enum defaults cannot be updated automatically", "enum_default", owner_cls)
+            continue
+        if not _cls_is_in_file(owner_cls, plan.py_path):
+            plan.refuse_external(path, owner_cls)
             continue
 
-        if not _cls_is_in_file(owner_cls, resolved_py):
-            _report_external_class(path, owner_cls)
+        field_stmt = _locate_field(plan, path, owner_cls, ch["field_name"])
+        if field_stmt is None:
             continue
-
-        matches = class_defs.get(owner_cls.__name__, [])
-        if len(matches) != 1:
-            _add_unsupported(
-                path,
-                f"class {owner_cls.__name__} not uniquely located",
-                "class_not_located",
-                owner_cls,
-            )
-            continue
-
-        ann_matches = [
-            stmt
-            for stmt in matches[0].body
-            if isinstance(stmt, ast.AnnAssign)
-            and isinstance(stmt.target, ast.Name)
-            and stmt.target.id == field_name
-        ]
-        if len(ann_matches) != 1:
-            _add_unsupported(
-                path,
-                f"field {field_name} not uniquely located",
-                "field_not_located",
-                owner_cls,
-            )
-            continue
-
-        ann_stmt = ann_matches[0]
-
         if ch.get("external_group"):
-            nested_cls = ch["nested_cls"]
-            default_val = ch["default_val"]
-            raw_override = ch["raw_override"]
-            is_nullable = bool(ch["is_nullable"])
-            f_obj = ch["field_obj"]
+            _plan_component_group(plan, ch, field_stmt, component_presets or {})
+        elif ch.get("nullable_group_toggle"):
+            _plan_group_toggle(plan, ch, field_stmt)
+        else:
+            _plan_literal_default(plan, ch, field_stmt)
+    return plan
 
-            if not source_edit.is_group_call(ann_stmt.value):
-                if (default_val is None) != (raw_override is None):
-                    _add_unsupported(
-                        path,
-                        "Optional group enabled/disabled default cannot be updated automatically",
-                        "nullable_group_toggle",
-                        owner_cls,
-                    )
-                elif isinstance(raw_override, dict):
-                    ext_leaves = _collect_default_changes(
-                        nested_cls, raw_override, prefix=path, resolved_py=None
-                    )
-                    for leaf in ext_leaves:
-                        _report_external_class(leaf["path"], leaf["owner_cls"])
-                continue
 
-            call_node = ann_stmt.value
-            assert isinstance(call_node, ast.Call)
-            call_span = source_edit.ast_byte_span(call_node, bom_len, line_starts, len(raw_bytes))
-            if call_span is None:
-                _add_unsupported(path, "source span unavailable", "source_span_unavailable", owner_cls)
-                continue
+def _locate_field(plan: DefaultsPlan, path: str, owner_cls: type, field_name: str) -> ast.AnnAssign | None:
+    """The `name: type = default` line declaring a field, if it can be found unambiguously."""
+    matches = plan.classes.get(owner_cls.__name__, [])
+    if len(matches) != 1:
+        plan.refuse(path, f"class {owner_cls.__name__} not uniquely located", "class_not_located", owner_cls)
+        return None
+    ann_matches = [
+        stmt
+        for stmt in matches[0].body
+        if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == field_name
+    ]
+    if len(ann_matches) != 1:
+        plan.refuse(path, f"field {field_name} not uniquely located", "field_not_located", owner_cls)
+        return None
+    return ann_matches[0]
 
-            cur_enabled = default_val is not None
-            cur_preset = str(f_obj.metadata.get("component_preset") or "").strip() if cur_enabled else ""
-            cur_serialized = schema.serialize_default(default_val) if cur_enabled else None
 
-            new_enabled = raw_override is not None
-            req_preset = str((component_presets or {}).get(path, "") or "").strip()
-            new_preset = "" if (not new_enabled or req_preset in ("", "default")) else req_preset
+def _plan_literal_default(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.AnnAssign) -> None:
+    """Replace a field's default literal (`x: float = 1.0`, `param(1.0, ...)`, `field(default=1.0)`)."""
+    path = ch["path"]
+    owner_cls = ch["owner_cls"]
+    expr, err_reason = _locate_default_expr(field_stmt)
+    if expr is None or err_reason is not None:
+        plan.refuse(path, err_reason or "default expression not found", "default_expr_not_found", owner_cls)
+        return
+    if not source_edit.is_safe_literal_expr(expr):
+        plan.refuse(path, "uses a non-literal expression", "non_literal_expression", owner_cls)
+        return
+    span = plan.src.span(expr)
+    if span is None:
+        plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
+        return
+    try:
+        replacement = source_edit.format_python_literal(ch["typed_value"])
+    except Exception as exc:
+        plan.refuse(path, str(exc), "unsupported_value", owner_cls)
+        return
 
-            if new_enabled:
-                preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
-                preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
-                raw_dict = raw_override if isinstance(raw_override, dict) else {}
-                new_params_dict, comp_unsup = _collect_sparse_component_overrides(
-                    nested_cls, raw_dict, preset_base_inst
-                )
-                for u in comp_unsup:
-                    _add_unsupported(
-                        f"{path}.{u['path']}",
-                        u["reason"],
-                        u["reason_code"],
-                        u["owner_class"],
-                    )
-                new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)
-                new_serialized = schema.serialize_default(new_inst)
-            else:
-                preset_base_inst = None
-                new_params_dict = {}
-                new_serialized = None
+    plan.edit(span, replacement)
+    plan.change(path, expr.lineno, ch["old_value"], ch["new_value"], plan.src.text(*span), replacement)
 
-            if not cur_enabled and not new_enabled:
-                continue
-            if (
-                cur_enabled
-                and new_enabled
-                and cur_preset == new_preset
-                and _values_equal(cur_serialized, new_serialized)
-            ):
-                continue
 
-            has_enabled_kw = any(kw.arg == "enabled" for kw in call_node.keywords)
-            include_enabled: bool | None = (
-                False if not new_enabled else (True if has_enabled_kw else None)
-            )
-            new_call_src = _rewrite_group_call_source(
-                call_node,
-                raw_bytes,
-                bom_len,
-                line_starts,
-                _stmt_indent(ann_stmt),
-                include_enabled=include_enabled,
-                preset_key=new_preset,
-                params_dict=new_params_dict,
-            )
-            if new_call_src is None:
-                _add_unsupported(
-                    path,
-                    "uses a non-standard group() call",
-                    "non_literal_expression",
-                    owner_cls,
-                )
-                continue
+def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.AnnAssign) -> None:
+    """Switch an optional group(...) on or off by default, through its enabled= argument."""
+    path = ch["path"]
+    owner_cls = ch["owner_cls"]
+    if not source_edit.is_group_call(field_stmt.value):
+        plan.refuse(
+            path,
+            "Optional group enabled/disabled default cannot be updated automatically",
+            "nullable_group_toggle",
+            owner_cls,
+        )
+        return
+    call_node = field_stmt.value
+    assert isinstance(call_node, ast.Call)
+    old_enabled = ch["old_value"] is not None
+    target_enabled = ch["new_value"] is not None
+    enabled_kw = next((kw for kw in call_node.keywords if kw.arg == "enabled"), None)
 
-            spans.append((call_span[0], call_span[1], new_call_src.encode("utf-8")))
-            call_line = call_node.lineno or ann_stmt.lineno
-            if cur_enabled != new_enabled:
-                changes_out.append(
-                    {
-                        "path": path,
-                        "line": call_line,
-                        "old_value": cur_enabled,
-                        "new_value": new_enabled,
-                        "old_literal": f"enabled={cur_enabled}",
-                        "new_literal": f"enabled={new_enabled}",
-                    }
-                )
-            if cur_preset != new_preset and (new_enabled or cur_preset != ""):
-                changes_out.append(
-                    {
-                        "path": f"{path} (preset)",
-                        "line": call_line,
-                        "old_value": cur_preset or "default",
-                        "new_value": new_preset or "default",
-                        "old_literal": json.dumps(cur_preset, ensure_ascii=False) if cur_preset else "default",
-                        "new_literal": json.dumps(new_preset, ensure_ascii=False) if new_preset else "default",
-                    }
-                )
-            if new_enabled and isinstance(new_serialized, dict):
-                if cur_enabled and isinstance(cur_serialized, dict):
-                    for sub_path, old_v, new_v in _collect_leaf_diffs(cur_serialized, new_serialized, ""):
-                        changes_out.append(
-                            {
-                                "path": f"{path}.{sub_path}",
-                                "line": call_line,
-                                "old_value": old_v,
-                                "new_value": new_v,
-                                "old_literal": source_edit.format_python_literal(old_v),
-                                "new_literal": source_edit.format_python_literal(new_v),
-                            }
-                        )
-                elif not cur_enabled and new_params_dict and preset_base_inst is not None:
-                    preset_base_ser = schema.serialize_default(preset_base_inst)
-                    if isinstance(preset_base_ser, dict):
-                        for sub_path, old_v, new_v in _collect_leaf_diffs(preset_base_ser, new_serialized, ""):
-                            changes_out.append(
-                                {
-                                    "path": f"{path}.{sub_path}",
-                                    "line": call_line,
-                                    "old_value": old_v,
-                                    "new_value": new_v,
-                                    "old_literal": source_edit.format_python_literal(old_v),
-                                    "new_literal": source_edit.format_python_literal(new_v),
-                                }
-                            )
-            continue
+    if enabled_kw is not None:
+        # enabled= is already written out: flip just its value.
+        if not (isinstance(enabled_kw.value, ast.Constant) and isinstance(enabled_kw.value.value, bool)):
+            plan.refuse(path, "uses a non-literal expression", "non_literal_expression", owner_cls)
+            return
+        span = plan.src.span(enabled_kw.value)
+        if span is None:
+            plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
+            return
+        plan.edit(span, "True" if target_enabled else "False")
+        plan.enabled_change(path, enabled_kw.value.lineno or field_stmt.lineno, old_enabled, target_enabled)
+        return
 
-        if ch.get("nullable_group_toggle"):
-            if not source_edit.is_group_call(ann_stmt.value):
-                _add_unsupported(
-                    path,
-                    "Optional group enabled/disabled default cannot be updated automatically",
-                    "nullable_group_toggle",
-                    owner_cls,
-                )
-                continue
-            call_node = ann_stmt.value
-            assert isinstance(call_node, ast.Call)
-            old_enabled = ch["old_value"] is not None
-            target_enabled = ch["new_value"] is not None
-            enabled_kw = next((kw for kw in call_node.keywords if kw.arg == "enabled"), None)
-            if enabled_kw is not None:
-                if not (isinstance(enabled_kw.value, ast.Constant) and isinstance(enabled_kw.value.value, bool)):
-                    _add_unsupported(
-                        path,
-                        "uses a non-literal expression",
-                        "non_literal_expression",
-                        owner_cls,
-                    )
-                    continue
-                kw_val_span = source_edit.ast_byte_span(enabled_kw.value, bom_len, line_starts, len(raw_bytes))
-                if kw_val_span is None:
-                    _add_unsupported(path, "source span unavailable", "source_span_unavailable", owner_cls)
-                    continue
-                repl_str = "True" if target_enabled else "False"
-                spans.append((kw_val_span[0], kw_val_span[1], repl_str.encode("utf-8")))
-                changes_out.append(
-                    {
-                        "path": path,
-                        "line": enabled_kw.value.lineno or ann_stmt.lineno,
-                        "old_value": old_enabled,
-                        "new_value": target_enabled,
-                        "old_literal": f"enabled={old_enabled}",
-                        "new_literal": f"enabled={target_enabled}",
-                    }
-                )
-            else:
-                call_span = source_edit.ast_byte_span(call_node, bom_len, line_starts, len(raw_bytes))
-                if call_span is None:
-                    _add_unsupported(path, "source span unavailable", "source_span_unavailable", owner_cls)
-                    continue
-                new_call_src = _rewrite_group_call_source(
-                    call_node,
-                    raw_bytes,
-                    bom_len,
-                    line_starts,
-                    _stmt_indent(ann_stmt),
-                    include_enabled=target_enabled,
-                    preset_key="",
-                    params_dict={},
-                )
-                if new_call_src is None:
-                    _add_unsupported(
-                        path,
-                        "uses a non-standard group() call",
-                        "non_literal_expression",
-                        owner_cls,
-                    )
-                    continue
-                spans.append((call_span[0], call_span[1], new_call_src.encode("utf-8")))
-                changes_out.append(
-                    {
-                        "path": path,
-                        "line": call_node.lineno or ann_stmt.lineno,
-                        "old_value": old_enabled,
-                        "new_value": target_enabled,
-                        "old_literal": f"enabled={old_enabled}",
-                        "new_literal": f"enabled={target_enabled}",
-                    }
-                )
-            continue
+    # No enabled= yet: rewrite the call with one.
+    span = plan.src.span(call_node)
+    if span is None:
+        plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
+        return
+    new_call_src = _rewrite_group_call_source(
+        call_node,
+        plan.src,
+        plan.src.indent_of(field_stmt.lineno),
+        include_enabled=target_enabled,
+        preset_key="",
+        params_dict={},
+    )
+    if new_call_src is None:
+        plan.refuse(path, "uses a non-standard group() call", "non_literal_expression", owner_cls)
+        return
+    plan.edit(span, new_call_src)
+    plan.enabled_change(path, call_node.lineno or field_stmt.lineno, old_enabled, target_enabled)
 
-        expr, err_reason = _locate_default_expr(ann_stmt)
-        if expr is None or err_reason is not None:
-            _add_unsupported(
+
+def _plan_component_group(
+    plan: DefaultsPlan,
+    ch: dict[str, Any],
+    field_stmt: ast.AnnAssign,
+    component_presets: dict[str, Any],
+) -> None:
+    """Rewrite a component's group(...) call: whether it is on, its preset, and its params.
+
+    The component's dataclass lives in another file, so its own defaults are never touched.
+    What this model stores is which preset it starts from and the few values it overrides on
+    top of that preset (`params`), keeping the call as short as the values allow.
+    """
+    path = ch["path"]
+    owner_cls = ch["owner_cls"]
+    nested_cls = ch["nested_cls"]
+    default_val = ch["default_val"]
+    raw_override = ch["raw_override"]
+
+    if not source_edit.is_group_call(field_stmt.value):
+        # Not a group(...) call, so there is nothing in this file to rewrite: explain per field.
+        if (default_val is None) != (raw_override is None):
+            plan.refuse(
                 path,
-                err_reason or "default expression not found",
-                "default_expr_not_found",
+                "Optional group enabled/disabled default cannot be updated automatically",
+                "nullable_group_toggle",
                 owner_cls,
             )
-            continue
+        elif isinstance(raw_override, dict):
+            for leaf in _collect_default_changes(nested_cls, raw_override, prefix=path, resolved_py=None):
+                plan.refuse_external(leaf["path"], leaf["owner_cls"])
+        return
 
-        if not source_edit.is_safe_literal_expr(expr):
-            _add_unsupported(
-                path,
-                "uses a non-literal expression",
-                "non_literal_expression",
-                owner_cls,
-            )
-            continue
+    call_node = field_stmt.value
+    assert isinstance(call_node, ast.Call)
+    span = plan.src.span(call_node)
+    if span is None:
+        plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
+        return
 
-        if (
-            expr.lineno is None
-            or expr.col_offset is None
-            or expr.end_lineno is None
-            or expr.end_col_offset is None
-        ):
-            _add_unsupported(
-                path,
-                "source span unavailable",
-                "source_span_unavailable",
-                owner_cls,
-            )
-            continue
+    cur_enabled = default_val is not None
+    cur_preset = str(ch["field_obj"].metadata.get("component_preset") or "").strip() if cur_enabled else ""
+    cur_serialized = schema.serialize_default(default_val) if cur_enabled else None
 
-        try:
-            replacement_str = source_edit.format_python_literal(typed_val)
-        except Exception as exc:
-            _add_unsupported(path, str(exc), "unsupported_value", owner_cls)
-            continue
+    new_enabled = raw_override is not None
+    req_preset = str(component_presets.get(path, "") or "").strip()
+    new_preset = "" if (not new_enabled or req_preset in ("", "default")) else req_preset
 
-        start_b = bom_len + line_starts[expr.lineno - 1] + expr.col_offset
-        end_b = bom_len + line_starts[expr.end_lineno - 1] + expr.end_col_offset
-        if start_b < bom_len or end_b <= start_b or end_b > len(raw_bytes):
-            _add_unsupported(path, "invalid source byte span", "invalid_source_span", owner_cls)
-            continue
+    if new_enabled:
+        preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
+        preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
+        raw_dict = raw_override if isinstance(raw_override, dict) else {}
+        new_params_dict, comp_unsup = _collect_sparse_component_overrides(nested_cls, raw_dict, preset_base_inst)
+        for u in comp_unsup:
+            plan.refuse(f"{path}.{u['path']}", u["reason"], u["reason_code"], u["owner_class"])
+        new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)
+        new_serialized = schema.serialize_default(new_inst)
+    else:
+        preset_base_inst = None
+        new_params_dict = {}
+        new_serialized = None
 
-        old_src = raw_bytes[start_b:end_b].decode("utf-8")
-        spans.append((start_b, end_b, replacement_str.encode("utf-8")))
-        changes_out.append(
-            {
-                "path": path,
-                "line": expr.lineno,
-                "old_value": ch["old_value"],
-                "new_value": ch["new_value"],
-                "old_literal": old_src,
-                "new_literal": replacement_str,
-            }
+    if not cur_enabled and not new_enabled:
+        return
+    if cur_enabled and new_enabled and cur_preset == new_preset and _values_equal(cur_serialized, new_serialized):
+        return
+
+    has_enabled_kw = any(kw.arg == "enabled" for kw in call_node.keywords)
+    include_enabled: bool | None = False if not new_enabled else (True if has_enabled_kw else None)
+    new_call_src = _rewrite_group_call_source(
+        call_node,
+        plan.src,
+        plan.src.indent_of(field_stmt.lineno),
+        include_enabled=include_enabled,
+        preset_key=new_preset,
+        params_dict=new_params_dict,
+    )
+    if new_call_src is None:
+        plan.refuse(path, "uses a non-standard group() call", "non_literal_expression", owner_cls)
+        return
+
+    plan.edit(span, new_call_src)
+    # One call is rewritten, but the preview lists each value that changes within it.
+    call_line = call_node.lineno or field_stmt.lineno
+    if cur_enabled != new_enabled:
+        plan.enabled_change(path, call_line, cur_enabled, new_enabled)
+    if cur_preset != new_preset and (new_enabled or cur_preset != ""):
+        plan.change(
+            f"{path} (preset)",
+            call_line,
+            cur_preset or "default",
+            new_preset or "default",
+            json.dumps(cur_preset, ensure_ascii=False) if cur_preset else "default",
+            json.dumps(new_preset, ensure_ascii=False) if new_preset else "default",
+        )
+    if not (new_enabled and isinstance(new_serialized, dict)):
+        return
+    if cur_enabled and isinstance(cur_serialized, dict):
+        before = cur_serialized
+    elif not cur_enabled and new_params_dict and preset_base_inst is not None:
+        before = schema.serialize_default(preset_base_inst)
+        if not isinstance(before, dict):
+            return
+    else:
+        return
+    for sub_path, old_v, new_v in _collect_leaf_diffs(before, new_serialized, ""):
+        plan.change(
+            f"{path}.{sub_path}",
+            call_line,
+            old_v,
+            new_v,
+            source_edit.format_python_literal(old_v),
+            source_edit.format_python_literal(new_v),
         )
 
-    return raw_bytes, file_sha256, changes_out, unsupported_out, spans
+
+_NO_PARAMS_CLASS = "Model does not define a Params @dataclass; defaults cannot be updated automatically."
+
+
+def apply_to_file(
+    py_path: Path,
+    rel_path: str,
+    params_cls: type | None,
+    library_root: Path | None,
+    params_dict: dict[str, Any],
+    *,
+    dry_run: bool,
+    expected_sha256: str,
+    new_default_preset: dict[str, Any] | None,
+    component_presets: dict[str, Any] | None,
+) -> tuple[dict[str, Any], bool]:
+    """Preview, or write, the UI's current values as the model's defaults.
+
+    A dry run returns the preview: what would change and what cannot be changed
+    automatically, plus the file's sha256. Applying requires that sha256 back, so an edit
+    made to the file after the preview is never overwritten. Returns (response, written).
+    """
+    if params_cls is None:
+        return {"ok": False, "error": _NO_PARAMS_CLASS}, False
+
+    src = source_edit.SourceFile.read(py_path)
+    plan = plan_field_defaults(
+        src,
+        py_path,
+        params_cls,
+        params_dict if isinstance(params_dict, dict) else {},
+        library_root=library_root,
+        component_presets=component_presets if isinstance(component_presets, dict) else None,
+    )
+    dp_info, dp_change, dp_spans, dp_error = default_preset.plan_default_preset_updates(
+        src, py_path, params_cls, library_root, new_default_preset
+    )
+    changes = plan.changes
+
+    base_resp: dict[str, Any] = {
+        "ok": True,
+        "file": str(py_path),
+        "rel_path": rel_path,
+        "sha256": src.sha256,
+        "changes": changes,
+        "unsupported": plan.unsupported,
+        "default_preset": dp_info,
+    }
+    if dp_change is not None:
+        base_resp["default_preset_change"] = dp_change
+
+    def fail(error: str) -> tuple[dict[str, Any], bool]:
+        return {**base_resp, "ok": False, "error": error}, False
+
+    if dp_error is not None and not changes:
+        return fail(dp_error)
+    if dry_run:
+        return base_resp, False
+
+    if not changes and dp_change is None and plan.unsupported:
+        return fail("None of the changed fields can be updated in this model file; no changes were written.")
+
+    expected_clean = expected_sha256.strip()
+    if not expected_clean:
+        raise errors.HttpError(
+            400,
+            "expected_sha256 is required when dry_run=false",
+            extra={k: v for k, v in base_resp.items() if k != "ok"},
+        )
+    if expected_clean != src.sha256:
+        return fail("File changed on disk since preview; please preview again before applying.")
+
+    all_spans = [*plan.spans, *dp_spans]
+    if not all_spans:
+        return {**base_resp, "updated": 0, "default_preset_updated": False}, False
+
+    try:
+        new_bytes = source_edit.apply_spans(src, all_spans, str(py_path))
+    except source_edit.EditRejected as exc:
+        return fail(str(exc))
+    try:
+        source_edit.atomic_write_bytes(py_path, new_bytes)
+    except Exception as exc:
+        return fail(f"Failed to write updated file: {exc}")
+
+    # A same-second, same-size edit can look unchanged to the bytecode cache; drop it.
+    try:
+        Path(importlib.util.cache_from_source(str(py_path))).unlink(missing_ok=True)
+    except Exception:
+        pass
+
+    updated_dp_info = dict(dp_info)
+    if dp_change is not None:
+        updated_dp_info = {
+            "label": dp_change["new_label"],
+            "description": dp_change["new_description"],
+            "can_edit": True,
+        }
+    return {
+        **base_resp,
+        "sha256": hashlib.sha256(new_bytes).hexdigest(),
+        "updated": len(changes),
+        "default_preset": updated_dp_info,
+        "default_preset_updated": dp_change is not None,
+    }, True

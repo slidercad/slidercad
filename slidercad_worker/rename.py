@@ -8,8 +8,6 @@ before anything on disk changes, so a refused rename leaves the library as it wa
 from __future__ import annotations
 
 import ast
-import codecs
-import io
 import json
 import os
 from pathlib import Path
@@ -21,91 +19,73 @@ from . import discovery, errors, presets, source_edit
 VALID_MODEL_STEM_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 
-def _line_col_to_offset(lines: list[str], lineno: int, col: int) -> int:
-    """Convert an ``ast`` position (``col`` counts UTF-8 bytes) to a character index."""
-    line_head = lines[lineno - 1].encode("utf-8")[:col].decode("utf-8")
-    return sum(len(lines[i]) for i in range(lineno - 1)) + len(line_head)
+def _top_level_name(node: ast.stmt) -> str:
+    """The name a top-level `NAME = ...` or `NAME: type = ...` assigns, or ""."""
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        return node.targets[0].id
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        return node.target.id
+    return ""
 
 
-def _update_model_name_in_source(source: str, display_name: str, target_stem: str) -> str:
-    """Set or insert top-level ``MODEL_NAME`` in a model script."""
-    tree = ast.parse(source)
-    # Split only where ``ast`` does; str.splitlines() also breaks on form feeds and U+2028.
-    lines = io.StringIO(source, newline="").readlines()
-    nl = "\r\n" if "\r\n" in source else "\n"
+def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem: str) -> source_edit.Span | None:
+    """The edit that sets top-level MODEL_NAME to `display_name`, or None if none is needed.
+
+    An existing MODEL_NAME has its value replaced. Otherwise one is added -- unless the name
+    is what discovery would show for the file anyway -- before EXPORT_STL if the file has
+    one, else after the module docstring and imports.
+    """
     literal = json.dumps(display_name)
-
-    for node in tree.body:
-        target_name = ""
-        val_node: ast.AST | None = None
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            target_name = node.targets[0].id
-            val_node = node.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            target_name = node.target.id
-            val_node = node.value
-        if target_name == "MODEL_NAME" and val_node is not None and val_node.end_lineno is not None and val_node.end_col_offset is not None:
-            start = _line_col_to_offset(lines, val_node.lineno, val_node.col_offset)
-            end = _line_col_to_offset(lines, val_node.end_lineno, val_node.end_col_offset)
-            return source[:start] + literal + source[end:]
+    for node in src.tree.body:
+        value = getattr(node, "value", None)
+        if _top_level_name(node) == "MODEL_NAME" and value is not None:
+            span = src.span(value)
+            if span is not None:
+                return span[0], span[1], literal.encode("utf-8")
 
     if display_name == discovery.humanize_name(target_stem):
-        return source
+        return None
 
+    nl = src.newline
     stmt = f"MODEL_NAME: str = {literal}{nl}"
 
-    # Insert right before EXPORT_STL if present, otherwise after imports / module docstring.
-    for node in tree.body:
-        name = ""
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            name = node.targets[0].id
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            name = node.target.id
-        if name == "EXPORT_STL":
-            offset = _line_col_to_offset(lines, node.lineno, 0)
-            return source[:offset] + stmt + source[offset:]
+    for node in src.tree.body:
+        if _top_level_name(node) == "EXPORT_STL":
+            offset = src.line_start(node.lineno)
+            return offset, offset, stmt.encode("utf-8")
 
     insert_after_line = 0
-    for idx, node in enumerate(tree.body):
+    for idx, node in enumerate(src.tree.body):
         if idx == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             insert_after_line = max(insert_after_line, node.end_lineno or node.lineno)
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             insert_after_line = max(insert_after_line, node.end_lineno or node.lineno)
-        elif isinstance(node, ast.Try) and insert_after_line >= 0:
-            # Handle standard `try: from utils.params ... except ImportError: ...` header block
-            has_import = any(isinstance(sub, (ast.Import, ast.ImportFrom)) for sub in node.body)
-            if has_import:
-                insert_after_line = max(insert_after_line, node.end_lineno or node.lineno)
-            else:
-                break
+        elif isinstance(node, ast.Try) and any(isinstance(sub, (ast.Import, ast.ImportFrom)) for sub in node.body):
+            # The `try: from utils.params import ... except ImportError: ...` header block.
+            insert_after_line = max(insert_after_line, node.end_lineno or node.lineno)
         else:
             break
 
     if insert_after_line <= 0:
-        return stmt + nl + source
+        return src.bom_len, src.bom_len, (stmt + nl).encode("utf-8")
 
-    offset = sum(len(lines[i]) for i in range(insert_after_line))
-    prefix = source[:offset]
-    suffix = source[offset:]
-    if prefix and not prefix.endswith(("\n", "\r\n")):
-        prefix += nl
-    return prefix + nl + stmt + suffix
+    offset = src.line_start(insert_after_line + 1)
+    # The last import may end the file without a newline.
+    lead = nl if src.raw[src.bom_len:offset] and not src.raw[:offset].endswith(b"\n") else ""
+    return offset, offset, (lead + nl + stmt).encode("utf-8")
 
 
 def plan_model_name_update(py_file: Path, display_name: str, target_stem: str) -> bytes | None:
-    """Return new file bytes carrying ``display_name``, or None if nothing changes."""
-    raw = py_file.read_bytes()
-    bom = codecs.BOM_UTF8 if raw.startswith(codecs.BOM_UTF8) else b""
+    """Return new file bytes carrying `display_name`, or None if nothing changes."""
     try:
-        source = raw[len(bom) :].decode("utf-8")
-        updated = _update_model_name_in_source(source, display_name, target_stem)
-        if updated == source:
+        src = source_edit.SourceFile.read(py_file)
+        edit = _model_name_edit(src, display_name, target_stem)
+        if edit is None:
             return None
-        ast.parse(updated, filename=str(py_file))
-    except (SyntaxError, ValueError) as exc:
+        new_bytes = source_edit.apply_spans(src, [edit], str(py_file))
+    except (SyntaxError, ValueError, source_edit.EditRejected) as exc:
         raise errors.HttpError(422, f"Cannot set the model name in {py_file.name}: {exc}") from exc
-    return bom + updated.encode("utf-8")
-
+    return None if new_bytes == src.raw else new_bytes
 
 
 def apply(
