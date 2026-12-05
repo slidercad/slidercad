@@ -114,13 +114,13 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	var shippedPreset map[string]any
 	for _, p := range presets {
 		pm := jsonMap(t, p, "preset")
-		if jsonStr(pm, "key") == "gridfinity_1x1x4_bin" {
+		if jsonStr(pm, "key") == "1x1x4u_scoop_label_1u" {
 			shippedPreset = pm
 			break
 		}
 	}
 	if shippedPreset == nil {
-		t.Fatalf("gridfinity_bin missing gridfinity_1x1x4_bin preset: %v", presets)
+		t.Fatalf("gridfinity_bin missing 1x1x4u_scoop_label_1u preset: %v", presets)
 	}
 
 	// Widen the bin to 4 units, save it as a new project preset, and mark it verified
@@ -159,7 +159,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 			params map[string]any
 		}{
 			{"default", map[string]any{}},
-			{"gridfinity_1x1x4_bin", jsonMap(t, shippedPreset["params"], "shipped.params")},
+			{"1x1x4u_scoop_label_1u", jsonMap(t, shippedPreset["params"], "shipped.params")},
 		} {
 			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", "/render"), map[string]any{"params": tc.params})
 			if rCode != http.StatusOK || !rResp["ok"].(bool) {
