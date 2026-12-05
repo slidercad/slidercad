@@ -1156,6 +1156,7 @@ export class StudioState {
   openUpdateSourceModal(intent: 'params' | 'metadata' = 'params'): void {
     this.savePresetModalOpen = false;
     this.presetDetailsModalOpen = false;
+    this.managePresetsModalOpen = false;
     this.updateSourceIntent = intent;
     this.updateSourceModalOpen = true;
   }
