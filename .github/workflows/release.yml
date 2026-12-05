@@ -226,7 +226,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           wails3 task common:generate:icons
           wails3 task windows:generate:syso ARCH=amd64
-          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.appVersion=$env:APP_VERSION" -o bin/slidercad.exe .
+          # Omit -w -s on Windows: stripped unsigned Go GUI binaries commonly trip Windows Defender ML heuristics.
+          go build -tags production -trimpath -buildvcs=false -ldflags="-H windowsgui -X main.appVersion=$env:APP_VERSION" -o bin/slidercad.exe .
           Remove-Item -Force -ErrorAction SilentlyContinue *.syso
 
       - name: Package Windows portable zip
