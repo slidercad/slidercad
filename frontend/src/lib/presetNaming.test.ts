@@ -44,6 +44,13 @@ describe('presetNaming', () => {
     expect(humanizeExportFilename('bracket_m3_usbc_mount', 'Bracket', 'bracket.py')).toBe(
       'M3 USB-C Mount'
     );
+    expect(
+      humanizeExportFilename(
+        'gridfinity_bin_2x2x4u_flat_label_center_1u',
+        'Gridfinity Bin',
+        'gridfinity_bin/gridfinity_bin.py'
+      )
+    ).toBe('2x2x4U Flat Label Center 1U');
   });
 
   it('returns empty string when export filename has no model-specific suffix', () => {

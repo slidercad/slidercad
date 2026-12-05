@@ -34,7 +34,7 @@ const UPPERCASE_TOKENS: Record<string, string> = {
 };
 
 const DIMENSION_RE = /^\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)*(?:mm|cm|in|deg|mil)$/i;
-const RACK_UNIT_RE = /^(\d+(?:\.\d+)?)u$/i;
+const RACK_UNIT_RE = /^(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)*)u$/i;
 const METRIC_FASTENER_RE = /^m(\d+(?:\.\d+)?)$/i;
 
 export function normalizePresetLabel(raw: string): string {
