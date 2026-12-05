@@ -92,6 +92,11 @@ def _coerce_union_value(
 
 
 def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
+    """Convert one JSON value to `target_type`, falling back to `default_val` when it cannot be.
+
+    The UI sends what a slider or text box holds; this is where "3" becomes 3 for an int field,
+    a list becomes a tuple for a tuple field, and an Enum value or name becomes the member.
+    """
     unwrapped, is_nullable = schema.unwrap_optional(target_type)
     if val is None:
         return None if is_nullable else default_val

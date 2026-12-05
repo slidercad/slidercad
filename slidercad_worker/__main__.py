@@ -44,6 +44,7 @@ def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
 
 
 def main() -> None:
+    """Bind the API, print READY with the port for Go to read, then import CAD and serve until killed."""
     parser = argparse.ArgumentParser(description="SliderCAD Python worker")
     parser.add_argument("--libraries-json", default="", help="JSON array of configured libraries")
     parser.add_argument("--port", type=int, default=0, help="Port to bind (0 for ephemeral)")

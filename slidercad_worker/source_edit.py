@@ -143,6 +143,9 @@ def is_safe_literal_expr(node: ast.AST) -> bool:
 
 
 def format_python_literal(val: Any) -> str:
+    """Write `val` as Python source, for a default in a model file. Raises ValueError for
+    anything that has no plain literal form (a non-finite float, an arbitrary object).
+    """
     if val is None:
         return "None"
     if isinstance(val, bool):
@@ -174,6 +177,7 @@ def format_python_literal(val: Any) -> str:
 
 
 def is_group_call(node: ast.AST | None) -> bool:
+    """True for a `group(...)` or `slidercad.group(...)` call."""
     if not isinstance(node, ast.Call):
         return False
     if isinstance(node.func, ast.Name):

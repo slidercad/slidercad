@@ -1,4 +1,10 @@
-"""Plan edits to a model's @default_preset decorator (update-defaults)."""
+"""The model's own defaults as a preset: the label and description @default_preset gives them.
+
+A model's Params defaults appear in the preset list as "Base" unless the root Params class
+names them with @default_preset(label, desc=...). This module reads that decorator for the
+schema, and plans the edits update-defaults makes to it: adding it (and its import), changing
+it, or removing it.
+"""
 
 from __future__ import annotations
 

@@ -87,6 +87,7 @@ Shared whitespace/encoding defaults are defined in [`.editorconfig`](../.editorc
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>` in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
 
 ### Python Worker (`slidercad_worker/`)
+- Start with [`slidercad_worker/README.md`](../slidercad_worker/README.md): what each module owns, and where to look for a given problem.
 - Target Python `3.10+` (`from __future__ import annotations`, PEP 604 `X | Y` unions), PEP 8 formatting, and explicit type annotations.
 - Keep the `slidercad_worker` package stdlib-only outside optional `build123d`/`ocp_tessellate` imports.
 - Ensure `slidercad_worker/tests/` passes with plain `pytest` (no `build123d` dependency).

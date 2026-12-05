@@ -26,6 +26,7 @@ def is_union_type(tp: Any) -> bool:
 
 
 def unwrap_optional(tp: Any) -> tuple[Any, bool]:
+    """Split `X | None` (or Optional[X]) into (X, True); any other type comes back as (tp, False)."""
     if is_union_type(tp):
         args = get_args(tp)
         non_none = [a for a in args if a is not type(None)]
@@ -103,6 +104,7 @@ def safe_get_type_hints(obj: Any) -> dict[str, Any]:
 
 
 def serialize_default(val: Any) -> Any:
+    """A default value as JSON for the UI: Enums by value, dataclasses as dicts, tuples as lists."""
     if isinstance(val, enum.Enum):
         return val.value
     if dataclasses.is_dataclass(val):

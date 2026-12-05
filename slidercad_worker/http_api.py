@@ -82,6 +82,11 @@ def _params(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def make_handler(state: WorkerState, auth_token: str | None = None) -> type[BaseHTTPRequestHandler]:
+    """Build the request handler class serving `state`.
+
+    The token is `auth_token`, else SLIDERCAD_WORKER_TOKEN, else a random one nobody knows
+    (so a worker started without a token refuses every request rather than accepting all).
+    """
     expected_token = (
         auth_token.strip()
         if isinstance(auth_token, str) and auth_token.strip()

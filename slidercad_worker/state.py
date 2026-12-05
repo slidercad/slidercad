@@ -79,6 +79,9 @@ class RenderCache:
         return entry[1]
 
     def put(self, key: tuple[str, str], payload: dict[str, Any]) -> None:
+        """Store a payload, evicting the least recently used until both limits hold. A payload
+        larger than the whole byte budget is not cached at all.
+        """
         entry_bytes = _estimate_render_payload_bytes(payload)
         if entry_bytes > MAX_RENDER_CACHE_BYTES:
             return
@@ -184,6 +187,7 @@ class WorkerState:
             return self.discover_models()
 
     def discover_models(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        """Rescan every library for models. Returns (models in Explorer order, errors by library id)."""
         with self.lock:
             self.models.clear()
             self.library_errors.clear()
@@ -278,6 +282,7 @@ class WorkerState:
         return index
 
     def get_schema(self, model_id: str) -> dict[str, Any]:
+        """The model's parameter schema, defaults and metadata, for building its slider panel."""
         with self.lock:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
@@ -324,6 +329,7 @@ class WorkerState:
         name: str | None = None,
         file_stem: str | None = None,
     ) -> dict[str, Any]:
+        """Rename a model's display name and/or file (see rename.apply), then rediscover it."""
         with self.lock:
             meta = self._get_model_meta(model_id)
             py_file = Path(meta["path"]).resolve()
@@ -377,6 +383,7 @@ class WorkerState:
         new_default_preset: dict[str, Any] | None = None,
         component_presets: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Preview, or write, `params_dict` as the model's defaults (see update_defaults.apply_to_file)."""
         with self.lock:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
@@ -408,6 +415,7 @@ class WorkerState:
             return response
 
     def get_export_filename(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
+        """The file name an export of the model with `params_dict` would get, without building it."""
         with self.lock:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
@@ -465,6 +473,9 @@ class WorkerState:
         return meta, result, build_ms, export_stem
 
     def render(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
+        """Build and tessellate the model for the viewer, or answer {"superseded": true} when a newer
+        render has been requested meanwhile (see the class docstring).
+        """
         _validate_model_id(model_id)
         my_seq = self._next_render_seq()
         params_key = json.dumps(params_dict, sort_keys=True)
@@ -524,6 +535,10 @@ class WorkerState:
         linear_deflection: Any = None,
         angular_deflection: Any = None,
     ) -> tuple[dict[str, Any] | None, bytes | None]:
+        """Export the model as `fmt`. With `output_path`, writes there and returns (info, None);
+        otherwise returns (None, file bytes) for Go to stream. Reuses the last build when its
+        model and params match, so exporting what is on screen does not build it again.
+        """
         fmt_lower = str(fmt or "").strip().lower().lstrip(".")
         if fmt_lower not in export.ALLOWED_EXPORT_FORMATS:
             raise errors.HttpError(400, f"Unsupported export format: {fmt}")
