@@ -18,18 +18,25 @@ import (
 	"github.com/slidercad/slidercad/internal/config"
 )
 
+const (
+	MinBuild123dMajor   = 0
+	MinBuild123dMinor   = 12
+	MinBuild123dVersion = "0.12"
+)
+
 // PythonCandidate describes a discovered Python interpreter and its CAD readiness.
 type PythonCandidate struct {
-	Path             string `json:"path"`
-	Source           string `json:"source"` // configured, studio_venv, library_venv, path, conda, pyenv, system
-	SourceDetail     string `json:"source_detail,omitempty"`
-	Version          string `json:"version"`
-	VersionOK        bool   `json:"version_ok"`
-	HasBuild123d     bool   `json:"has_build123d"`
-	Build123dVersion string `json:"build123d_version,omitempty"`
-	HasOCPTessellate bool   `json:"has_ocp_tessellate"`
-	SysPrefix        string `json:"sys_prefix,omitempty"`
-	Error            string `json:"error,omitempty"`
+	Path               string `json:"path"`
+	Source             string `json:"source"` // configured, studio_venv, library_venv, path, conda, pyenv, system
+	SourceDetail       string `json:"source_detail,omitempty"`
+	Version            string `json:"version"`
+	VersionOK          bool   `json:"version_ok"`
+	HasBuild123d       bool   `json:"has_build123d"`
+	Build123dVersion   string `json:"build123d_version,omitempty"`
+	Build123dVersionOK bool   `json:"build123d_version_ok"`
+	HasOCPTessellate   bool   `json:"has_ocp_tessellate"`
+	SysPrefix          string `json:"sys_prefix,omitempty"`
+	Error              string `json:"error,omitempty"`
 }
 
 // ProbeResult summarizes Python, uv, and shared SliderCAD venv readiness across libraries.
@@ -295,12 +302,40 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 	cand.VersionOK = parsed.VersionOK
 	cand.HasBuild123d = parsed.HasBuild123d
 	cand.Build123dVersion = parsed.Build123dVersion
+	cand.Build123dVersionOK = cand.Build123dSupported()
 	cand.HasOCPTessellate = parsed.HasOCPTessellate
 	cand.SysPrefix = parsed.SysPrefix
 	return cand
 }
 
-var versionedPythonRe = regexp.MustCompile(`^python3\.(\d+)$`)
+var (
+	versionedPythonRe   = regexp.MustCompile(`^python3\.(\d+)$`)
+	build123dVerPrefixRe = regexp.MustCompile(`^\s*v?(\d+)\.(\d+)`)
+)
+
+func isBuild123dVersionOK(version string) bool {
+	m := build123dVerPrefixRe.FindStringSubmatch(version)
+	if len(m) != 3 {
+		return false
+	}
+	maj, err1 := strconv.Atoi(m[1])
+	min, err2 := strconv.Atoi(m[2])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return maj > MinBuild123dMajor || (maj == MinBuild123dMajor && min >= MinBuild123dMinor)
+}
+
+// Build123dSupported reports whether build123d is installed and meets the minimum version floor.
+func (c PythonCandidate) Build123dSupported() bool {
+	if !c.HasBuild123d {
+		return false
+	}
+	if strings.TrimSpace(c.Build123dVersion) == "" {
+		return true
+	}
+	return isBuild123dVersionOK(c.Build123dVersion)
+}
 
 // pythonMinorPriority ranks Python versions by build123d/OCP compatibility
 // (managed target 3.14 > 3.13 > 3.12 > 3.11 > 3.10 > newer untargeted minors).
@@ -616,10 +651,10 @@ func sourcePriority(source string) int {
 }
 
 // CanRender reports whether a candidate can actually serve a render: a supported Python
-// with both build123d and ocp_tessellate. The worker tessellates only through
+// with build123d (>= 0.12) and ocp_tessellate. The worker tessellates only through
 // ocp_tessellate, so an interpreter without it cannot produce viewport geometry.
 func (c PythonCandidate) CanRender() bool {
-	return c.Error == "" && c.VersionOK && c.HasBuild123d && c.HasOCPTessellate
+	return c.Error == "" && c.VersionOK && c.Build123dSupported() && c.HasOCPTessellate
 }
 
 func candidateScore(c PythonCandidate) int {
@@ -633,11 +668,13 @@ func candidateScore(c PythonCandidate) int {
 			score += pythonMinorPriority(maj, min) / 2
 		}
 	}
-	if c.VersionOK && c.HasBuild123d {
+	if c.VersionOK && c.Build123dSupported() {
 		score += 500
 		if c.HasOCPTessellate {
 			score += 300
 		}
+	} else if c.VersionOK && c.HasBuild123d {
+		score += 100
 	}
 	score -= sourcePriority(c.Source) * 5
 	return score
@@ -664,7 +701,7 @@ func pickRecommended(candidates []PythonCandidate) *PythonCandidate {
 	}
 	for i := range candidates {
 		c := candidates[i]
-		if c.Error == "" && c.VersionOK && c.HasBuild123d {
+		if c.Error == "" && c.VersionOK && c.Build123dSupported() {
 			cp := c
 			return &cp
 		}

@@ -171,6 +171,9 @@ func InstallEnvironment(
 	if !cand.HasBuild123d {
 		return InstallResult{}, errors.New("installation completed, but build123d was not detected in the new virtual environment")
 	}
+	if !cand.Build123dSupported() {
+		return InstallResult{}, fmt.Errorf("installation completed, but build123d %s is below the minimum required version %s", cand.Build123dVersion, MinBuild123dVersion)
+	}
 	if !cand.HasOCPTessellate {
 		return InstallResult{}, errors.New("installation completed, but ocp_tessellate was not detected in the new virtual environment")
 	}
