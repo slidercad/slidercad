@@ -579,7 +579,7 @@ srv.serve_forever()
 	}
 }
 
-func TestWorkerConfigureOrRestartKeepsBusyWorkerWhenCallerGivesUp(t *testing.T) {
+func TestConfigureOrRestartSparesBusyWorker(t *testing.T) {
 	py := findTestPython(t)
 	// A stub whose POSTs never answer, standing in for a worker busy with a long build.
 	stub := `
