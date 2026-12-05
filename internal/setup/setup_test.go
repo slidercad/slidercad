@@ -923,3 +923,28 @@ func TestDownloadStarterProjectMergesRootLevelModels(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallEnvironmentRemovesVenvMissingItsInterpreter(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake uv is a shell script")
+	}
+	dir := t.TempDir()
+	venvDir := filepath.Join(dir, "venv")
+	if err := os.MkdirAll(venvDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(venvDir, "pyvenv.cfg"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Stands in for uv: reports whether the target still existed, then stops the install.
+	fakeUV := filepath.Join(dir, "uv")
+	script := "#!/bin/sh\nfor last; do :; done\nif [ -e \"$last\" ]; then echo still-there; else echo removed; fi\nexit 1\n"
+	if err := os.WriteFile(fakeUV, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := InstallEnvironment(t.Context(), InstallOptions{TargetVenvDir: venvDir, UVPath: fakeUV}, nil)
+	if err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("expected the broken venv to be removed before uv ran, got %v", err)
+	}
+}

@@ -102,13 +102,21 @@ func InstallEnvironment(
 				Stage:   "creating_venv",
 				Message: fmt.Sprintf("Existing virtual environment at %s is broken or incomplete; recreating...", venvDir),
 			})
-			if rerr := os.RemoveAll(venvDir); rerr != nil {
-				return InstallResult{}, fmt.Errorf("remove broken virtual environment: %w", rerr)
-			}
 		}
 	}
 
 	if needCreate {
+		// uv refuses to create over an existing environment, including one whose interpreter
+		// is missing. Only remove a directory that is ours or is recognisably a venv.
+		_, pyErr := os.Stat(venvPython)
+		defaultVenv, _ := config.StudioVenvDir()
+		_, cfgErr := os.Stat(filepath.Join(venvDir, "pyvenv.cfg"))
+		if pyErr == nil || cfgErr == nil || config.SamePath(venvDir, defaultVenv) {
+			if err := os.RemoveAll(venvDir); err != nil {
+				return InstallResult{}, fmt.Errorf("remove broken virtual environment: %w", err)
+			}
+		}
+
 		emit(InstallEvent{
 			Stage:   "creating_venv",
 			Message: fmt.Sprintf("Creating shared SliderCAD virtual environment (Python %s) at %s...", ManagedPythonVersion, venvDir),
