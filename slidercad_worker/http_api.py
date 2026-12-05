@@ -1,7 +1,13 @@
-"""The worker's loopback HTTP API: host and bearer-token checks, body parsing, routing."""
+"""The worker's HTTP API, served on loopback to the Go app only.
+
+Every request must name a loopback Host and carry the per-launch bearer token Go passes in
+SLIDERCAD_WORKER_TOKEN. Bodies are JSON objects of at most 2 MiB. Each route hands its
+arguments to one WorkerState method and sends back what that returns.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -42,6 +48,39 @@ def _extract_host_name(host_header: str) -> str:
     return raw
 
 
+_MODEL_ACTION_RE = re.compile(r"^/models/(.+)/([a-z-]+)$")
+
+
+def _model_action(path: str) -> tuple[str, str]:
+    """Split /models/<model id>/<action> into (model id, action); ("", "") for other paths.
+
+    A model id contains slashes (<library>/<folder>/<name>), so the action is the last segment.
+    """
+    m = _MODEL_ACTION_RE.match(path)
+    if not m:
+        return "", ""
+    return unquote(m.group(1)), m.group(2)
+
+
+_JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string"}
+
+
+def _optional(body: dict[str, Any], key: str, kind: type) -> Any:
+    """body[key] if it is present and of type `kind`, None if absent; 400 for any other type."""
+    value = body.get(key)
+    if value is not None and not isinstance(value, kind):
+        raise errors.HttpError(400, f"{key} must be {_JSON_TYPE_NAMES[kind]}")
+    return value
+
+
+def _params(body: dict[str, Any]) -> dict[str, Any]:
+    """The request's parameter values ({} when absent; null is refused like any non-object)."""
+    params = body.get("params", {})
+    if not isinstance(params, dict):
+        raise errors.HttpError(400, "params must be a JSON object")
+    return params
+
+
 def make_handler(state: WorkerState, auth_token: str | None = None) -> type[BaseHTTPRequestHandler]:
     expected_token = (
         auth_token.strip()
@@ -75,6 +114,14 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                 # Client aborted an in-flight superseded request; ignore silently.
                 pass
 
+        def _unauthorized(self) -> bool:
+            self._send_json(
+                {"ok": False, "error": "unauthorized"},
+                status=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            return False
+
         def _authorize_and_check_host(self) -> bool:
             hostname = _extract_host_name(self.headers.get("Host", ""))
             if hostname not in ALLOWED_LOOPBACK_HOSTS:
@@ -84,24 +131,13 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             auth_hdr = (self.headers.get("Authorization") or "").strip()
             parts = auth_hdr.split(None, 1)
             if len(parts) != 2 or parts[0].lower() != "bearer":
-                self._send_json(
-                    {"ok": False, "error": "unauthorized"},
-                    status=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-                return False
-
+                return self._unauthorized()
             supplied = parts[1].strip()
             if not supplied or not hmac.compare_digest(
                 supplied.encode("utf-8"),
                 expected_token.encode("utf-8"),
             ):
-                self._send_json(
-                    {"ok": False, "error": "unauthorized"},
-                    status=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-                return False
+                return self._unauthorized()
             return True
 
         def _read_json(self) -> dict[str, Any]:
@@ -138,46 +174,17 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                 raise errors.HttpError(400, "JSON object expected")
             return parsed
 
-        def do_GET(self) -> None:
+        def _serve(self, route: Callable[[str], None]) -> None:
+            """Check the caller, then run `route`, answering any exception it raises as JSON.
+
+            An HttpError carries its own status and message; anything else is a bug or a
+            failure in model code, sent as a 500 with its traceback for the UI's error panel.
+            """
             if not self._authorize_and_check_host():
                 return
-            parsed = urlparse(self.path)
-            path = parsed.path
+            path = urlparse(self.path).path
             try:
-                if path == "/health":
-                    cad_warmup.wait()
-                    with state.lock:
-                        libs = [
-                            {"id": lib["id"], "name": lib["name"], "path": lib["path"]}
-                            for lib in state.libraries
-                        ]
-                    self._send_json(
-                        {
-                            "ok": True,
-                            "python": sys.executable,
-                            "python_version": sys.version.split()[0],
-                            "build123d": cad_warmup.HAS_BUILD123D,
-                            "build123d_version": cad_warmup.package_version("build123d") if cad_warmup.HAS_BUILD123D else "",
-                            "build123d_error": cad_warmup.BUILD123D_ERROR,
-                            "ocp_tessellate": cad_warmup.HAS_OCP_TESSELLATE,
-                            "ocp_tessellate_version": cad_warmup.package_version("ocp_tessellate") if cad_warmup.HAS_OCP_TESSELLATE else "",
-                            "libraries": libs,
-                        }
-                    )
-                    return
-
-                if path == "/models":
-                    models, lib_errors = state.discover_models()
-                    self._send_json({"ok": True, "models": models, "library_errors": lib_errors})
-                    return
-
-                m = re.match(r"^/models/(.+)/schema$", path)
-                if m:
-                    model_id = unquote(m.group(1))
-                    self._send_json(state.get_schema(model_id))
-                    return
-
-                self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)
+                route(path)
             except errors.HttpError as exc:
                 self._send_json({"ok": False, "error": exc.message, **exc.extra}, status=exc.status)
             except Exception as exc:
@@ -189,131 +196,103 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                     },
                     status=500,
                 )
+
+        def _send_models(self, models: list[dict[str, Any]], lib_errors: dict[str, str]) -> None:
+            self._send_json({"ok": True, "models": models, "library_errors": lib_errors})
+
+        def _not_found(self, path: str) -> None:
+            self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)
+
+        def do_GET(self) -> None:
+            self._serve(self._route_get)
 
         def do_POST(self) -> None:
-            if not self._authorize_and_check_host():
-                return
-            parsed = urlparse(self.path)
-            path = parsed.path
-            try:
-                body = self._read_json()
+            self._serve(self._route_post)
 
-                if path == "/configure":
-                    libraries = body.get("libraries", [])
-                    models, lib_errors = state.configure(libraries)
-                    self._send_json({"ok": True, "models": models, "library_errors": lib_errors})
-                    return
-
-                if path == "/reload":
-                    models, lib_errors = state.reload_project()
-                    self._send_json({"ok": True, "models": models, "library_errors": lib_errors})
-                    return
-
-                m_render = re.match(r"^/models/(.+)/render$", path)
-                if m_render:
-                    model_id = unquote(m_render.group(1))
-                    params = body.get("params", {})
-                    if not isinstance(params, dict):
-                        raise errors.HttpError(400, "params must be a JSON object")
-                    self._send_json(state.render(model_id, params))
-                    return
-
-                m_export_name = re.match(r"^/models/(.+)/export-name$", path)
-                if m_export_name:
-                    model_id = unquote(m_export_name.group(1))
-                    params = body.get("params", {})
-                    if not isinstance(params, dict):
-                        raise errors.HttpError(400, "params must be a JSON object")
-                    self._send_json(state.get_export_filename(model_id, params))
-                    return
-
-                m_update_defaults = re.match(r"^/models/(.+)/update-defaults$", path)
-                if m_update_defaults:
-                    model_id = unquote(m_update_defaults.group(1))
-                    params = body.get("params", {})
-                    if not isinstance(params, dict):
-                        raise errors.HttpError(400, "params must be a JSON object")
-                    new_default_preset = body.get("default_preset")
-                    if new_default_preset is not None and not isinstance(new_default_preset, dict):
-                        raise errors.HttpError(400, "default_preset must be a JSON object")
-                    component_presets = body.get("component_presets")
-                    if component_presets is not None and not isinstance(component_presets, dict):
-                        raise errors.HttpError(400, "component_presets must be a JSON object")
-                    dry_run = bool(body.get("dry_run", True))
-                    expected_sha256 = str(body.get("expected_sha256", "") or "")
-                    self._send_json(
-                        state.update_defaults(
-                            model_id,
-                            params,
-                            dry_run=dry_run,
-                            expected_sha256=expected_sha256,
-                            new_default_preset=new_default_preset,
-                            component_presets=component_presets,
-                        )
-                    )
-                    return
-
-                m_rename = re.match(r"^/models/(.+)/rename$", path)
-                if m_rename:
-                    model_id = unquote(m_rename.group(1))
-                    raw_name = body.get("name")
-                    raw_stem = body.get("file_stem")
-                    if raw_name is not None and not isinstance(raw_name, str):
-                        raise errors.HttpError(400, "name must be a string")
-                    if raw_stem is not None and not isinstance(raw_stem, str):
-                        raise errors.HttpError(400, "file_stem must be a string")
-                    self._send_json(
-                        state.rename_model(
-                            model_id,
-                            name=raw_name,
-                            file_stem=raw_stem,
-                        )
-                    )
-                    return
-
-                m_export = re.match(r"^/models/(.+)/export$", path)
-                if m_export:
-                    model_id = unquote(m_export.group(1))
-                    params = body.get("params", {})
-                    if not isinstance(params, dict):
-                        raise errors.HttpError(400, "params must be a JSON object")
-                    fmt = body.get("format", "step")
-                    output_path = body.get("output_path", "")
-                    quality = body.get("quality", "standard")
-                    linear_deflection = body.get("linear_deflection")
-                    angular_deflection = body.get("angular_deflection")
-                    meta_resp, raw_bytes = state.export(
-                        model_id,
-                        params,
-                        fmt,
-                        output_path,
-                        quality=quality,
-                        linear_deflection=linear_deflection,
-                        angular_deflection=angular_deflection,
-                    )
-                    if meta_resp is not None:
-                        self._send_json(meta_resp)
-                    else:
-                        assert raw_bytes is not None
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/octet-stream")
-                        self.send_header("Content-Length", str(len(raw_bytes)))
-                        self.end_headers()
-                        self.wfile.write(raw_bytes)
-                    return
-
-                self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)
-            except errors.HttpError as exc:
-                self._send_json({"ok": False, "error": exc.message, **exc.extra}, status=exc.status)
-            except Exception as exc:
+        def _route_get(self, path: str) -> None:
+            if path == "/health":
+                cad_warmup.wait()
+                with state.lock:
+                    libs = [{"id": lib["id"], "name": lib["name"], "path": lib["path"]} for lib in state.libraries]
                 self._send_json(
                     {
-                        "ok": False,
-                        "error": str(exc),
-                        "traceback": traceback.format_exc(),
-                    },
-                    status=500,
+                        "ok": True,
+                        "python": sys.executable,
+                        "python_version": sys.version.split()[0],
+                        "build123d": cad_warmup.HAS_BUILD123D,
+                        "build123d_version": cad_warmup.package_version("build123d") if cad_warmup.HAS_BUILD123D else "",
+                        "build123d_error": cad_warmup.BUILD123D_ERROR,
+                        "ocp_tessellate": cad_warmup.HAS_OCP_TESSELLATE,
+                        "ocp_tessellate_version": cad_warmup.package_version("ocp_tessellate") if cad_warmup.HAS_OCP_TESSELLATE else "",
+                        "libraries": libs,
+                    }
                 )
+            elif path == "/models":
+                self._send_models(*state.discover_models())
+            elif _model_action(path)[1] == "schema":
+                self._send_json(state.get_schema(_model_action(path)[0]))
+            else:
+                self._not_found(path)
+
+        def _route_post(self, path: str) -> None:
+            body = self._read_json()
+
+            if path == "/configure":
+                self._send_models(*state.configure(body.get("libraries", [])))
+                return
+            if path == "/reload":
+                self._send_models(*state.reload_project())
+                return
+
+            model_id, action = _model_action(path)
+            if action == "render":
+                self._send_json(state.render(model_id, _params(body)))
+            elif action == "export-name":
+                self._send_json(state.get_export_filename(model_id, _params(body)))
+            elif action == "update-defaults":
+                self._send_json(
+                    state.update_defaults(
+                        model_id,
+                        _params(body),
+                        dry_run=bool(body.get("dry_run", True)),
+                        expected_sha256=str(body.get("expected_sha256", "") or ""),
+                        new_default_preset=_optional(body, "default_preset", dict),
+                        component_presets=_optional(body, "component_presets", dict),
+                    )
+                )
+            elif action == "rename":
+                self._send_json(
+                    state.rename_model(
+                        model_id,
+                        name=_optional(body, "name", str),
+                        file_stem=_optional(body, "file_stem", str),
+                    )
+                )
+            elif action == "export":
+                self._export(model_id, body)
+            else:
+                self._not_found(path)
+
+        def _export(self, model_id: str, body: dict[str, Any]) -> None:
+            """Export to output_path when given (answering with its path), else send the file's bytes."""
+            meta_resp, raw_bytes = state.export(
+                model_id,
+                _params(body),
+                body.get("format", "step"),
+                body.get("output_path", ""),
+                quality=body.get("quality", "standard"),
+                linear_deflection=body.get("linear_deflection"),
+                angular_deflection=body.get("angular_deflection"),
+            )
+            if meta_resp is not None:
+                self._send_json(meta_resp)
+                return
+            assert raw_bytes is not None
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(raw_bytes)))
+            self.end_headers()
+            self.wfile.write(raw_bytes)
 
     return Handler
 
