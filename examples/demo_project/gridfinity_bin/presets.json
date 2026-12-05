@@ -1,11 +1,45 @@
 {
+  "default": {
+    "verification": {
+      "status": "verified"
+    }
+  },
   "presets": {
-    "gridfinity_1x1x4_bin": {
-      "label": "Gridfinity 1x1x4 Bin",
+    "1x1x4u_scoop_label_1u": {
+      "label": "1x1x4U - Scoop - Label 1U",
+      "description": "1x1x4U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+      "verification": {
+        "status": "verified"
+      },
       "params": {
         "core": {
           "grid_x": 1,
           "grid_y": 1,
+          "grid_z": 4
+        }
+      }
+    },
+    "1x2x4u_scoop_label_1u": {
+      "label": "1x2x4U - Scoop - Label 1U",
+      "description": "1x2x4U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+      "verification": {
+        "status": "verified"
+      },
+      "params": {
+        "core": {
+          "grid_x": 1,
+          "grid_z": 4
+        }
+      }
+    },
+    "2x2x4u_scoop_label_1u": {
+      "label": "2x2x4U - Scoop - Label 1U",
+      "description": "2x2x4U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+      "verification": {
+        "status": "verified"
+      },
+      "params": {
+        "core": {
           "grid_z": 4
         }
       }

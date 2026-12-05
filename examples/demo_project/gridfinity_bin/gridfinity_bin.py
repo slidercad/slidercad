@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Literal, Optional
 from build123d import *
 from OCP.StdFail import StdFail_NotDone
-from slidercad import group, param, register_libraries
+from slidercad import default_preset, group, param, register_libraries
 
 register_libraries(__file__)
 
@@ -195,11 +195,15 @@ class OverhangParams:
     )
     chamfer_angle: float = param(
         45.0,
-        desc="Print-safe underside transition angle",
+        desc="Underside transition angle (flattened if the bin is too short)",
         unit="°", min=30.0, max=65.0, step=1.0,
     )
 
 
+@default_preset(
+    "2x2x6U - Scoop - Label 1U",
+    desc="2x2x6U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+)
 @dataclass
 class GridfinityBinParams:
     """Single source of truth parameters for the parametric Gridfinity bin."""

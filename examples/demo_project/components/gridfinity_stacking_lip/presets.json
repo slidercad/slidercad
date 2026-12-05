@@ -3,23 +3,5 @@
     "verification": {
       "status": "verified"
     }
-  },
-  "presets": {
-    "tall_lip": {
-      "label": "Full-Height Lip (4.4 mm)",
-      "description": "Taller 4.4 mm stacking rim matching standard Gridfinity upper lip profile",
-      "params": {
-        "height": 4.4,
-        "top_flat": 0.6
-      }
-    },
-    "wide_top_flat": {
-      "label": "Sturdy Rim (0.8 mm Flat Top)",
-      "description": "Wider 0.8 mm flat top rim for extra durability with 0.4–0.6 mm nozzles",
-      "params": {
-        "height": 3.8,
-        "top_flat": 0.8
-      }
-    }
   }
 }

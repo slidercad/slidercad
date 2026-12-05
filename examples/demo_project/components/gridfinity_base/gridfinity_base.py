@@ -43,13 +43,13 @@ class GridfinityBaseParams:
     grid_x: Optional[int] = param(
         None,
         label="Gridfinity X Override",
-        desc="Gridfinity units along X (Auto = smallest grid that fits, or 1U standalone)",
+        desc="Feet along X for standalone or auto-sized models (Gridfinity Bin uses Grid X)",
         unit="U", min=1, max=12, step=1,
     )
     grid_y: Optional[int] = param(
         None,
         label="Gridfinity Y Override",
-        desc="Gridfinity units along Y (Auto = smallest grid that fits, or 1U standalone)",
+        desc="Feet along Y for standalone or auto-sized models (Gridfinity Bin uses Grid Y)",
         unit="U", min=1, max=12, step=1,
     )
     magnets: bool = param(

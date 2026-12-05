@@ -350,6 +350,25 @@ def create_gridfinity_label_holder(
 
     shelf_solids: list[Part] = []
 
+    def add_clipped(piece: Optional[Part]) -> None:
+        """Keep the part of ``piece`` inside the bin cavity, if any of it is.
+
+        A steep overhang can pull the cavity wall far enough in at shelf height that a
+        wall ledge lands wholly in solid wall, where it is not needed.
+        """
+        if piece is None:
+            return
+        if inner_envelope is None:
+            shelf_solids.append(piece)
+            return
+        overlap = piece.intersect(inner_envelope)
+        if overlap is None or not any(s.volume > 1e-6 for s in overlap.solids()):
+            return
+        with BuildPart() as clipped:
+            insert(piece)
+            insert(inner_envelope, mode=Mode.INTERSECT)
+        shelf_solids.append(clipped.part)
+
     ref_part: Optional[Part] = None
     if standalone:
         frame_h = max(4.0, eff_z_top - eff_floor_z)
@@ -396,10 +415,7 @@ def create_gridfinity_label_holder(
                         align=None,
                     )
                 extrude(amount=deck_span / 2.0, both=True)
-                if inner_envelope is not None:
-                    insert(inner_envelope, mode=Mode.INTERSECT)
-            if comp_deck.part is not None:
-                shelf_solids.append(comp_deck.part)
+            add_clipped(comp_deck.part)
 
             # 2. Wall-support ledges (under shelf deck at exterior walls)
             if ledge_h > 0.2:
@@ -412,10 +428,7 @@ def create_gridfinity_label_holder(
                             align=None,
                         )
                     extrude(amount=deck_span / 2.0, both=True)
-                    if inner_envelope is not None:
-                        insert(inner_envelope, mode=Mode.INTERSECT)
-                if b_ledge.part is not None:
-                    shelf_solids.append(b_ledge.part)
+                add_clipped(b_ledge.part)
 
                 y_shelf_mid = (y_wall + y_tip) / 2.0
                 ledge_plane = Plane(
@@ -434,10 +447,7 @@ def create_gridfinity_label_holder(
                                 align=None,
                             )
                         extrude(amount=shelf_d / 2.0, both=True)
-                        if inner_envelope is not None:
-                            insert(inner_envelope, mode=Mode.INTERSECT)
-                    if l_ledge.part is not None:
-                        shelf_solids.append(l_ledge.part)
+                    add_clipped(l_ledge.part)
 
                 if abs(x1 - eff_row_x_max) < 1.0:
                     with BuildPart() as r_ledge:
@@ -449,10 +459,7 @@ def create_gridfinity_label_holder(
                                 align=None,
                             )
                         extrude(amount=shelf_d / 2.0, both=True)
-                        if inner_envelope is not None:
-                            insert(inner_envelope, mode=Mode.INTERSECT)
-                    if r_ledge.part is not None:
-                        shelf_solids.append(r_ledge.part)
+                    add_clipped(r_ledge.part)
 
             # 3. Support fins (including outer boundary fins at open edges)
             left_open = not is_adjacent_to_wall_or_divider(x0)
@@ -490,10 +497,7 @@ def create_gridfinity_label_holder(
                             align=None,
                         )
                     extrude(amount=fin_t / 2.0, both=True)
-                    if inner_envelope is not None:
-                        insert(inner_envelope, mode=Mode.INTERSECT)
-                if fin_part.part is not None:
-                    shelf_solids.append(fin_part.part)
+                add_clipped(fin_part.part)
 
     if not shelf_solids:
         return None

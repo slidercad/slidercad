@@ -29,6 +29,9 @@ STACKING_LIP_DEPTH: float = 2.6
 STACKING_LIP_STEP_INSET: float = 1.9
 STACKING_LIP_STAGE1_Z: float = 0.7
 STACKING_LIP_STAGE2_Z: float = 2.5
+# Height of a lip whose 45° top chamfer ran to a knife edge. The flat truncates it, so
+# height = this - top_flat and the chamfer a stacked bin seats on stays at 45°.
+STACKING_LIP_SHARP_HEIGHT: float = STACKING_LIP_STAGE2_Z + STACKING_LIP_STEP_INSET
 
 
 @default_preset(
@@ -39,14 +42,9 @@ STACKING_LIP_STAGE2_Z: float = 2.5
 class GridfinityStackingLipParams:
     """Continuous Gridfinity top stacking rim."""
 
-    height: float = param(
-        3.8,
-        desc="Stacking lip height above body top",
-        unit="mm", min=2.6, max=6.0, step=0.1,
-    )
     top_flat: float = param(
         0.6,
-        desc="Flat top rim width (prevents fragile knife-edge)",
+        desc="Flat top rim width; wider is sturdier and slightly shorter",
         unit="mm", min=0.4, max=1.2, step=0.05,
     )
 
@@ -87,8 +85,8 @@ def create_gridfinity_stacking_lip(
     lip_depth = STACKING_LIP_DEPTH
     support_h = max(0.2, lip_depth - t_wall)
 
-    lip_h = max(STACKING_LIP_DEPTH, params.height)
     top_flat = max(0.4, min(1.2, params.top_flat))
+    lip_h = STACKING_LIP_SHARP_HEIGHT - top_flat
 
     z_bot = max(eff_floor_z, eff_z_top - support_h)
     z0 = eff_z_top
@@ -155,7 +153,7 @@ def create_gridfinity_stacking_lip(
 
 def export_filename(params: GridfinityStackingLipParams) -> str:
     """Return standardized lowercase filename stem (without extension) for exports."""
-    return f"gridfinity_stacking_lip_{params.height:g}mm_flat{params.top_flat:g}mm"
+    return f"gridfinity_stacking_lip_flat{params.top_flat:g}mm"
 
 
 if __name__ == "__main__":
