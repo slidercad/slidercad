@@ -50,15 +50,15 @@ def main() -> int:
     ap.add_argument(
         "--models-repo",
         type=Path,
-        default=REPO_ROOT.parent / "slidercad-models",
         help="path to the slidercad-models checkout (default: ../slidercad-models)",
     )
     args = ap.parse_args()
 
-    upstream: Path = args.models_repo
+    # A path the caller named must exist; only the implicit sibling checkout is optional.
+    upstream: Path = args.models_repo or REPO_ROOT.parent / "slidercad-models"
     if not upstream.is_dir():
         print(f"no slidercad-models checkout at {upstream}; nothing to compare against")
-        return 0
+        return 1 if args.models_repo else 0
 
     drifted: list[str] = []
     absent: list[str] = []

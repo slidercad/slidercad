@@ -68,8 +68,14 @@ jobs:
       - name: Run Python pytest suites
         run: pytest -v python/tests worker/tests
 
+      - name: Checkout the reference library
+        uses: actions/checkout@v7
+        with:
+          repository: slidercad/models
+          path: slidercad-models
+
       - name: Check the demo library mirror
-        run: python tools/sync_demo_library.py --check
+        run: python tools/sync_demo_library.py --check --models-repo slidercad-models
 
   go:
     name: Go (${{ matrix.os }})
