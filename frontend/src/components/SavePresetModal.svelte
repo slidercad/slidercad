@@ -279,7 +279,7 @@
             }}
             aria-invalid={formError ? 'true' : undefined}
             aria-describedby={nameDescribedBy || undefined}
-            placeholder="e.g. Gridfinity Bin - 2x2x6u"
+            placeholder="e.g. Gridfinity Bin - 2x2x6U"
             class="input input-bordered input-sm w-full"
             class:input-error={Boolean(formError)}
           />

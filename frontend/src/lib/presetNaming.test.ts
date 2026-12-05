@@ -22,7 +22,7 @@ describe('presetNaming', () => {
 
   it('humanizes dynamic export filenames by stripping model stem and formatting tokens', () => {
     expect(humanizeExportFilename('can_lid_54mm_tpu', 'Can Lid', 'models/can_lid/can_lid.py')).toBe(
-      '54mm TPU'
+      '54 mm TPU'
     );
     expect(
       humanizeExportFilename('rack_bracket_2u_hex', 'Rack Bracket', 'models/rack_bracket/rack_bracket.py')
@@ -33,14 +33,14 @@ describe('presetNaming', () => {
         'Spacer',
         'models/spacer/spacer.py'
       )
-    ).toBe('100x100x3mm Corner');
+    ).toBe('100x100x3 mm Corner');
     expect(
       humanizeExportFilename(
         'shaft_end_cap_12.7mm_round.stl',
         'Shaft End Cap',
         'models/shaft_end_cap/shaft_end_cap.py'
       )
-    ).toBe('12.7mm Round');
+    ).toBe('12.7 mm Round');
     expect(humanizeExportFilename('bracket_m3_usbc_mount', 'Bracket', 'bracket.py')).toBe(
       'M3 USB-C Mount'
     );
@@ -96,7 +96,7 @@ describe('presetNaming', () => {
         basePresetLabel: '65mm Cat Food Can',
         existingPresets: customDefault,
       })
-    ).toBe('54mm TPU');
+    ).toBe('54 mm TPU');
 
     // 2. Custom @default_preset label when no dynamic suffix exists
     expect(
