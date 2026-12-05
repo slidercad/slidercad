@@ -580,3 +580,40 @@ srv.serve_forever()
 		t.Fatalf("expected manager libraries to be updated=%v, got %+v", targetLibs, mgrLibs)
 	}
 }
+
+func TestWorkerConfigureOrRestartKeepsBusyWorkerWhenCallerGivesUp(t *testing.T) {
+	py := findTestPython(t)
+	// A stub whose POSTs never answer, standing in for a worker busy with a long build.
+	stub := `
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_POST(self):
+        time.sleep(30)
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+print(f"READY {srv.server_address[1]}", flush=True)
+srv.serve_forever()
+`
+	mgr := NewManager([]byte(stub))
+	defer mgr.Stop()
+	if err := mgr.Start(py, nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	before, _, err := mgr.getConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := mgr.ConfigureOrRestart(ctx, py, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline error, got %v", err)
+	}
+	after, _, err := mgr.getConnection()
+	if err != nil || after != before {
+		t.Fatalf("worker was restarted: before=%s after=%s err=%v", before, after, err)
+	}
+}

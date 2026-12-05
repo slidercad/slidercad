@@ -405,28 +405,25 @@ func (s *Server) handlePyFileChanged(path string) {
 	if s.shuttingDown.Load() {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	// Fast warm reload (~20ms) keeps build123d/OCP loaded in memory.
-	if err := s.worker.Reload(ctx); err == nil {
-		log.Printf("Python file changed (%s) -> warm reloaded worker", path)
-		s.broadcastSSE("file-changed", map[string]string{"path": path})
-		return
-	}
-
-	if s.shuttingDown.Load() {
-		return
-	}
-	log.Printf("Python file changed (%s) -> restarting worker", path)
-	cfg := s.cfgStore.Get()
-	if err := s.worker.Restart(cfg.ResolvePython(), librarySpecs(cfg)); err != nil {
+	// Fast warm reload (~20ms) keeps build123d/OCP loaded in memory. It queues behind any
+	// running build or export, so it has no deadline: a busy worker must not be killed.
+	if err := s.worker.Reload(context.Background()); err != nil {
 		if s.shuttingDown.Load() {
 			return
 		}
-		log.Printf("Worker restart failed: %v", err)
-		s.broadcastSSE("worker-error", map[string]string{"error": err.Error()})
-		return
+		log.Printf("Warm reload after %s failed: %v", path, err)
+		// Starts a worker only if none is running (e.g. it crashed).
+		cfg := s.cfgStore.Get()
+		if err := s.worker.EnsureStarted(cfg.ResolvePython(), librarySpecs(cfg)); err != nil {
+			if s.shuttingDown.Load() {
+				return
+			}
+			log.Printf("Worker start failed: %v", err)
+			s.broadcastSSE("worker-error", map[string]string{"error": err.Error()})
+			return
+		}
+	} else {
+		log.Printf("Python file changed (%s) -> warm reloaded worker", path)
 	}
 	s.broadcastSSE("file-changed", map[string]string{"path": path})
 }

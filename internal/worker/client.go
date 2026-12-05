@@ -27,7 +27,7 @@ const workerStartupTimeout = 30 * time.Second
 
 // Manager supervises the persistent Python worker process and provides typed HTTP calls.
 type Manager struct {
-	lifecycleMu sync.Mutex // serializes Start / Restart / CancelAndRestart / Stop
+	lifecycleMu sync.Mutex // serializes Start / CancelAndRestart / ConfigureOrRestart / Stop
 	stateMu     sync.RWMutex
 
 	workerScript     []byte
@@ -53,8 +53,9 @@ type Manager struct {
 func NewManager(workerScript []byte) *Manager {
 	return &Manager{
 		workerScript: workerScript,
+		// No client-wide timeout: builds and exports may legitimately run for minutes.
+		// Callers bound requests with their context; CancelAndRestart stops a stuck build.
 		httpClient: &http.Client{
-			Timeout: 120 * time.Second,
 			Transport: &http.Transport{
 				Proxy: nil,
 			},
@@ -415,25 +416,6 @@ func (m *Manager) setErr(msg string) {
 	m.stateMu.Unlock()
 }
 
-// Restart kills and restarts the Python worker (e.g. on Python interpreter change).
-func (m *Manager) Restart(pythonPath string, libraries []LibrarySpec) error {
-	m.lifecycleMu.Lock()
-	defer m.lifecycleMu.Unlock()
-
-	m.stateMu.RLock()
-	curPy := m.pythonPath
-	curLibs := cloneLibraries(m.libraries)
-	m.stateMu.RUnlock()
-
-	if pythonPath == "" {
-		pythonPath = curPy
-	}
-	if libraries == nil {
-		libraries = curLibs
-	}
-	return m.startLocked(context.Background(), pythonPath, libraries)
-}
-
 // CancelAndRestart immediately kills the active worker process tree (unblocking any wedged
 // build/render request) and spawns a fresh worker with the last configured interpreter & libraries.
 func (m *Manager) CancelAndRestart(ctx context.Context) error {
@@ -473,6 +455,10 @@ func (m *Manager) ConfigureOrRestart(ctx context.Context, pythonPath string, lib
 
 	if running && curPy == pythonPath {
 		resp, err := m.Configure(ctx, libsCopy)
+		// A caller that gave up waiting says nothing about the worker's health.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err == nil && resp.OK {
 			m.stateMu.Lock()
 			sameWorker := m.workerGen == genBefore && m.baseURL != ""
@@ -501,6 +487,9 @@ func (m *Manager) ConfigureOrRestart(ctx context.Context, pythonPath string, lib
 			m.lastErr = ""
 			m.stateMu.Unlock()
 			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
 		}
 	}
 
