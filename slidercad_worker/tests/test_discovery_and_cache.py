@@ -10,7 +10,7 @@ import types
 import pytest
 
 from conftest import http_request, running_worker_server
-from slidercad_worker import errors, import_diagnostics, model_loader, tessellate
+from slidercad_worker import errors, import_diagnostics, library_isolation, model_loader, tessellate
 from slidercad_worker.state import WorkerState
 
 
@@ -238,7 +238,6 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     assert r1_cached["cached"] is True
 
     state._render_cache.clear()
-    state._render_cache_bytes = 0
     state.render("lib/models/cube", {"size": 10.0})
     assert len(seen_prefixes) == 2
     assert seen_prefixes[0] == seen_prefixes[1]
@@ -247,12 +246,12 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     # Adding 2 more entries (~9.3 KiB each -> > 15 KiB cap) evicts older entries
     state.render("lib/models/cube", {"size": 20.0})
     state.render("lib/models/cube", {"size": 30.0})
-    assert state._render_cache_bytes <= 15000
+    assert state._render_cache.bytes <= 15000
     assert len(state._render_cache) == 1
     assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True)) in state._render_cache
 
     state.reload_project()
-    assert state._render_cache_bytes == 0
+    assert state._render_cache.bytes == 0
     assert len(state._render_cache) == 0
 
 
@@ -688,7 +687,7 @@ def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         state.discover_models()
-        state._activate_library("lib")
+        state.libraries.activate("lib")
 
         assert str(lib_dir) in sys.path, "the library root must be importable"
 
@@ -717,7 +716,7 @@ def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None
 
         # Re-activating the same library must not promote the root ahead of the stdlib.
         before = sys.path.index(str(lib_dir))
-        state._activate_library("lib")
+        state.libraries.activate("lib")
         assert sys.path.index(str(lib_dir)) == before
     finally:
         sys.modules.pop("utils.helpers", None)
@@ -774,8 +773,8 @@ def test_missing_module_hint_points_at_where_the_module_went(tmp_path: Path) -> 
     roots = [lib_dir]
 
     # What still resolves is left alone, including the discovery-skipped utils package.
-    assert import_diagnostics.module_resolves_under_roots("gridfinity.clip", roots)
-    assert import_diagnostics.module_resolves_under_roots("utils.params", roots)
+    assert library_isolation.module_resolves_under_roots("gridfinity.clip", roots)
+    assert library_isolation.module_resolves_under_roots("utils.params", roots)
     assert import_diagnostics._missing_module_hint("gridfinity.clip", roots) == ""
     assert import_diagnostics._missing_module_hint("utils.params", roots) == ""
 
@@ -1439,7 +1438,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(
         assert mod.create_box(mod.BoxParams()) == 49
 
         # Re-activating the same library must not pop user's already-loaded utils/components.
-        state._activate_library("user")
+        state.libraries.activate("user")
         assert not getattr(sys.modules["utils"], "__slidercad_library_namespace__", False)
         assert not getattr(sys.modules["components"], "__slidercad_library_namespace__", False)
     finally:
@@ -1505,7 +1504,7 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(
     )
     try:
         state.discover_models()
-        resolved, missing, ambiguous = state._resolve_library_namespaces("consumer")
+        resolved, missing, ambiguous = state.libraries.resolve_namespaces("consumer")
         assert "off" in resolved
         assert resolved["off"]["name"] == "Provider"
         assert "off" not in missing

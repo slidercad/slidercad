@@ -12,45 +12,12 @@ from typing import Any
 from . import discovery, library_isolation
 
 
-_PYTHON_MODULE_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
-
-
-def _dir_has_python_code(directory: Path) -> bool:
-    """Return True if `directory` contains at least one importable Python source or extension file."""
-    if not directory.is_dir():
-        return False
-    for _dirpath, dirnames, filenames in os.walk(directory):
-        dirnames[:] = [
-            d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith(".")
-        ]
-        for fname in filenames:
-            if fname.lower().endswith(_PYTHON_MODULE_SUFFIXES):
-                return True
-    return False
-
-
 def _dir_has_pycache(directory: Path) -> bool:
     """Return True if `directory` or any subdirectory contains a `__pycache__` folder."""
     if not directory.is_dir():
         return False
     for _dirpath, dirnames, _filenames in os.walk(directory):
         if "__pycache__" in dirnames:
-            return True
-    return False
-
-
-def module_resolves_under_roots(dotted: str, roots: list[Path]) -> bool:
-    """Return True if a dotted module name resolves to a module or package under any root."""
-    parts = [p for p in dotted.split(".") if p]
-    if not parts:
-        return False
-    for root in roots:
-        base = root.joinpath(*parts)
-        if (
-            base.with_suffix(".py").is_file()
-            or (base / "__init__.py").is_file()
-            or (base.is_dir() and _dir_has_python_code(base))
-        ):
             return True
     return False
 
@@ -79,7 +46,7 @@ def _find_module_candidates(dotted: str, roots: list[Path], limit: int = 3) -> l
                 # Not reachable by any import statement, so not worth suggesting.
                 continue
             for name in dirnames:
-                if name == target and name.isidentifier() and _dir_has_python_code(Path(dirpath) / name):
+                if name == target and name.isidentifier() and library_isolation.dir_has_python_code(Path(dirpath) / name):
                     found.add(".".join([*rel_parts, name]))
             for fname in filenames:
                 if not fname.endswith(".py") or fname.startswith("_"):
@@ -95,7 +62,7 @@ def _find_module_candidates(dotted: str, roots: list[Path], limit: int = 3) -> l
 def _missing_module_hint(missing: str, roots: list[Path]) -> str:
     """Describe where a missing library module can now be found, or return an empty string."""
     missing = (missing or "").strip()
-    if not missing or module_resolves_under_roots(missing, roots):
+    if not missing or library_isolation.module_resolves_under_roots(missing, roots):
         return ""
     candidates = _find_module_candidates(missing, roots)
     if not candidates:
@@ -157,7 +124,7 @@ def _cross_library_namespace_hint(
     suggestions: list[str] = []
     for alias, target_lib in sorted(resolved_namespaces.items()):
         roots = target_lib.get("import_roots") or []
-        if module_resolves_under_roots(missing, roots):
+        if library_isolation.module_resolves_under_roots(missing, roots):
             suggestions.append(f"'{alias}.{missing}'")
             if len(suggestions) >= 3:
                 break
@@ -248,7 +215,7 @@ def _stale_namespace_dirs(mod: Any, roots: list[Path]) -> list[Path]:
     if getattr(mod, "__slidercad_library_namespace__", False):
         return []
     dirs = _namespace_package_dirs(mod)
-    if not dirs or any(_dir_has_python_code(d) for d in dirs):
+    if not dirs or any(library_isolation.dir_has_python_code(d) for d in dirs):
         return []
     return [d for d in dirs if library_isolation.path_is_within(d, roots)]
 

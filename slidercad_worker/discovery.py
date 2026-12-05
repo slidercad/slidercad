@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
+import os
 from pathlib import Path
 import re
 import sys
@@ -312,3 +313,68 @@ def build_model_info(
     if ast_info["parametric"] is not None:
         info["parametric"] = ast_info["parametric"]
     return info
+
+
+
+def iter_model_files(root: Path) -> Iterator[Path]:
+    """Every file under a library root that could be a model, in a stable order.
+
+    That is each .py file not starting with an underscore (and not setup.py), outside hidden,
+    tool and cache folders, and outside exports/ and tests/ at the library root.
+    """
+    for dirpath, dirnames, filenames in os.walk(root):
+        is_root = Path(dirpath) == root
+        skip = (ALWAYS_SKIP_DIRS | ROOT_ONLY_SKIP_DIRS) if is_root else ALWAYS_SKIP_DIRS
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in skip and not d.startswith(".")
+        )
+        for fname in sorted(filenames):
+            if not fname.endswith(".py"):
+                continue
+            if fname.startswith("_") or fname == "setup.py":
+                continue
+            yield Path(dirpath) / fname
+
+
+def read_model_file(
+    py_file: Path,
+    ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]],
+    last_good: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    """inspect_script_ast(py_file), reused from `ast_cache` while the file's mtime and size hold.
+
+    A file being edited fails to parse for most of the time someone is typing in it. When it
+    does, the metadata from its last clean parse (kept in `last_good`) is returned with only the
+    new error swapped in, so its Explorer row stays put instead of being reclassified on every
+    stray keystroke. A file that has never parsed has nothing to keep and leaves `parametric`
+    unset. Returns None for a file that is gone or is not a model.
+    """
+    cache_key = str(py_file)
+    try:
+        st = py_file.stat()
+    except OSError:
+        return None
+
+    cached = ast_cache.get(cache_key)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+
+    ast_info = inspect_script_ast(py_file)
+    if ast_info is not None:
+        if ast_info["parse_error"]:
+            previous = last_good.get(cache_key)
+            if previous is not None:
+                ast_info = {**previous, "parse_error": ast_info["parse_error"]}
+        else:
+            last_good[cache_key] = ast_info
+    ast_cache[cache_key] = (st.st_mtime_ns, st.st_size, ast_info)
+    return ast_info
+
+
+def explorer_sort_key(meta: dict[str, Any]) -> tuple[list[str], int, str]:
+    """Explorer order within a library: by folder, models before components, then by name."""
+    return (
+        [f.lower() for f in meta["folders"]],
+        0 if meta.get("role") != "component" else 1,
+        meta["name"].lower(),
+    )

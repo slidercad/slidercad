@@ -1,14 +1,29 @@
-"""Pick the geometry to show for a plain script (no Params dataclass)."""
+"""Import a model's file and run its code.
+
+A parametric model is imported once and its create_<name>(params) entrypoint called per
+build. A plain script (no Params dataclass) does its work at import time; its geometry is
+whatever it passes to show() / show_object(), or failing that a top-level variable.
+
+All model code runs inside running(), which turns import failures into messages a model
+author can act on (see import_diagnostics) and leaves only the model's own library on
+sys.path afterwards.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import dataclasses
+import hashlib
+import importlib.util
 import inspect
+from pathlib import Path
+import re
 import sys
+import types
 from typing import Any
 
-from . import cad_warmup
+from . import cad_warmup, coercion, import_diagnostics, library_isolation, schema, tessellate
 
 
 @contextmanager
@@ -71,3 +86,210 @@ def extract_script_geometry(module: Any, captured: list[Any]) -> Any:
     raise ValueError(
         "Script produced no build123d geometry (call show() or assign a Part/Compound/BuildPart to a top-level variable)."
     )
+
+
+def module_name(model_id: str) -> str:
+    """The sys.modules name a model is imported under: unique per model, never importable by name."""
+    mod_hash = hashlib.sha1(model_id.encode("utf-8")).hexdigest()[:8]
+    return f"{library_isolation.MODEL_MODULE_PREFIX}{re.sub(r'[^a-zA-Z0-9_]', '_', model_id)}_{mod_hash}"
+
+
+@contextmanager
+def running(meta: dict[str, Any], libraries: library_isolation.Libraries) -> Iterator[None]:
+    """Run model code from `meta`'s library, explaining any import failure it raises.
+
+    On failure, namespace packages the code left half-imported are dropped so the next attempt
+    starts clean. Either way, only the model's own library roots are left on sys.path.
+    """
+    library_id = meta["library_id"]
+    lib = libraries.get(library_id)
+    import_roots: list[Path] = list(lib["import_roots"]) if lib else []
+    py_path = Path(meta["path"])
+    before_modules = set(sys.modules.keys())
+    try:
+        with worker_exec_context():
+            yield
+    except ModuleNotFoundError as exc:
+        resolved_ns, missing_requires, ambiguous_aliases = libraries.resolve_namespaces(library_id)
+        enriched = import_diagnostics.enrich_missing_module(
+            exc,
+            import_roots,
+            py_path,
+            missing_requires=missing_requires,
+            ambiguous_aliases=ambiguous_aliases,
+            resolved_namespaces=resolved_ns,
+            library_name=str(lib.get("name", "")) if lib else "",
+        )
+        import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
+        # A moved helper or component is the common cause, so name where it went.
+        raise enriched from exc
+    except ImportError as exc:
+        enriched = import_diagnostics.enrich_import_error(exc, import_roots, py_path)
+        import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
+        raise enriched from exc
+    except Exception:
+        import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
+        raise
+    finally:
+        libraries.remove_roots_except(import_roots)
+
+
+def load(
+    model_id: str, meta: dict[str, Any], libraries: library_isolation.Libraries
+) -> tuple[Any, list[Any] | None]:
+    """Import a model's file. Returns (module, captured): `captured` holds what a plain script
+    passed to show() / show_object(), and is None for a parametric model.
+
+    The caller activates the model's library first.
+    """
+    py_path = Path(meta["path"])
+    cad_warmup.wait()
+    mod_name = module_name(model_id)
+    spec = importlib.util.spec_from_file_location(mod_name, str(py_path))
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load module spec for {py_path}")
+
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
+    captured: list[Any] | None = None
+    try:
+        with running(meta, libraries):
+            if meta.get("parametric") is False:
+                captured = _exec_capturing_show(spec, module)
+            else:
+                spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(mod_name, None)
+        raise
+    return module, captured
+
+
+def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
+    """Find a parametric model's entrypoint function and its Params dataclass (if any)."""
+    func = getattr(module, meta["entrypoint"], None)
+    if func is None:
+        raise AttributeError(f"Entrypoint {meta['entrypoint']} not found in {meta['path']}")
+
+    params_cls = None
+    # 1. Explicit type annotation on the first parameter of create_<model>(params: <Model>Params)
+    try:
+        sig = inspect.signature(func)
+        hints = schema.safe_get_type_hints(func)
+        first_param = next(iter(sig.parameters.values()), None)
+        if first_param is not None:
+            ann = hints.get(first_param.name, first_param.annotation)
+            if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
+                params_cls = ann
+    except Exception:
+        pass
+
+    # 2. Discovered params_class name from AST
+    if params_cls is None and meta.get("params_class") and hasattr(module, meta["params_class"]):
+        candidate = getattr(module, meta["params_class"])
+        if dataclasses.is_dataclass(candidate) and isinstance(candidate, type):
+            params_cls = candidate
+
+    # 3. Fallback: scan module for a *Params dataclass
+    if params_cls is None:
+        for attr_name in dir(module):
+            if attr_name.endswith("Params"):
+                candidate = getattr(module, attr_name)
+                if dataclasses.is_dataclass(candidate) and isinstance(candidate, type):
+                    params_cls = candidate
+                    break
+
+    return params_cls, func
+
+
+def call_entrypoint(func: Any, params_cls: type | None, params_dict: dict[str, Any]) -> tuple[Any, Any]:
+    """Call a model's entrypoint with the UI's parameter values. Returns (result, params_obj).
+
+    With a Params dataclass the values become one instance of it; otherwise each is passed as a
+    keyword argument, coerced to the parameter's annotation. `params_obj` is None in that case.
+    """
+    if params_cls is not None:
+        params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
+        return func(params_obj), params_obj
+    sig = inspect.signature(func)
+    hints = schema.safe_get_type_hints(func)
+    kwargs = {}
+    for name, p in sig.parameters.items():
+        if name in params_dict:
+            default_val = None if p.default is inspect.Parameter.empty else p.default
+            kwargs[name] = coercion.coerce_value(params_dict[name], hints.get(name, p.annotation), default_val)
+    return func(**kwargs), None
+
+
+def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
+    """Execute a plain script while capturing its show()/show_object() calls.
+
+    Scripts written for the OCP CAD Viewer import ocp_vscode (or ocp_viewer) and call show().
+    For the length of the import both names resolve to a stand-in that records the shapes
+    instead of sending them to a viewer.
+    """
+    captured: list[Any] = []
+
+    def _capture_show(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+        name_list = list(names) if isinstance(names, (list, tuple)) else None
+        color_list = list(colors) if isinstance(colors, (list, tuple)) else None
+        items: list[Any] = []
+
+        def _flatten_into(val: Any) -> None:
+            if val is None:
+                return
+            if isinstance(val, (list, tuple)):
+                for sub in val:
+                    _flatten_into(sub)
+            else:
+                items.append(val)
+
+        for obj in objs:
+            _flatten_into(obj)
+        for idx, obj in enumerate(items):
+            if obj is None:
+                continue
+            lbl = str(name_list[idx]) if name_list is not None and idx < len(name_list) and name_list[idx] is not None else ""
+            col = color_list[idx] if color_list is not None and idx < len(color_list) else None
+            if lbl or col is not None:
+                captured.append(tessellate.CapturedShape(obj, label=lbl, color=col))
+            else:
+                captured.append(obj)
+
+    def _capture_show_object(obj: Any, name: str | None = None, options: Any = None, **kwargs: Any) -> None:
+        if obj is None:
+            return
+        col = options.get("color") if isinstance(options, dict) else kwargs.get("color")
+        lbl = str(name) if name else ""
+        if lbl or col is not None:
+            captured.append(tessellate.CapturedShape(obj, label=lbl, color=col))
+        else:
+            captured.append(obj)
+
+    def _noop(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    mock_viewer = types.ModuleType("ocp_vscode")
+    mock_viewer.show = _capture_show  # type: ignore[attr-defined]
+    mock_viewer.show_object = _capture_show_object  # type: ignore[attr-defined]
+    mock_viewer.set_defaults = _noop  # type: ignore[attr-defined]
+    mock_viewer.set_colormap = _noop  # type: ignore[attr-defined]
+    mock_viewer.reset_show = _noop  # type: ignore[attr-defined]
+    mock_viewer.show_all = _noop  # type: ignore[attr-defined]
+    mock_viewer.show_clear = _noop  # type: ignore[attr-defined]
+
+    orig_vscode = sys.modules.get("ocp_vscode")
+    orig_viewer = sys.modules.get("ocp_viewer")
+    sys.modules["ocp_vscode"] = mock_viewer
+    sys.modules["ocp_viewer"] = mock_viewer
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        if orig_vscode is None:
+            sys.modules.pop("ocp_vscode", None)
+        else:
+            sys.modules["ocp_vscode"] = orig_vscode
+        if orig_viewer is None:
+            sys.modules.pop("ocp_viewer", None)
+        else:
+            sys.modules["ocp_viewer"] = orig_viewer
+    return captured

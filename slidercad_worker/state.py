@@ -4,33 +4,26 @@ from __future__ import annotations
 
 import ast
 from collections import OrderedDict
-import dataclasses
 import hashlib
 import importlib
 import importlib.util
 import inspect
 import json
-import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import threading
 import time
-import types
 from typing import Any
 
 from . import (
     cad_warmup,
-    coercion,
     default_preset,
     discovery,
     errors,
     export,
-    import_diagnostics,
     library_isolation,
     model_loader,
-    presets,
     rename,
     schema,
     source_edit,
@@ -64,6 +57,49 @@ def _estimate_render_payload_bytes(payload: dict[str, Any]) -> int:
     return total
 
 
+class RenderCache:
+    """Recent render payloads by (model id, params JSON), least recently used out first.
+
+    Bounded both by entry count and by an estimate of the payloads' size, since one detailed
+    model can outweigh dozens of simple ones.
+    """
+
+    def __init__(self) -> None:
+        self._entries: OrderedDict[tuple[str, str], tuple[int, dict[str, Any]]] = OrderedDict()
+        self.bytes = 0
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __contains__(self, key: tuple[str, str]) -> bool:
+        return key in self._entries
+
+    def get(self, key: tuple[str, str]) -> dict[str, Any] | None:
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        self._entries.move_to_end(key)
+        return entry[1]
+
+    def put(self, key: tuple[str, str], payload: dict[str, Any]) -> None:
+        entry_bytes = _estimate_render_payload_bytes(payload)
+        if entry_bytes > MAX_RENDER_CACHE_BYTES:
+            return
+        if key in self._entries:
+            old_bytes, _ = self._entries.pop(key)
+            self.bytes = max(0, self.bytes - old_bytes)
+        self._entries[key] = (entry_bytes, payload)
+        self.bytes += entry_bytes
+        self._entries.move_to_end(key)
+        while len(self._entries) > MAX_RENDER_CACHE or self.bytes > MAX_RENDER_CACHE_BYTES:
+            _, (evicted_bytes, _) = self._entries.popitem(last=False)
+            self.bytes = max(0, self.bytes - evicted_bytes)
+
+    def clear(self) -> None:
+        self._entries.clear()
+        self.bytes = 0
+
+
 def _validate_model_id(model_id: str) -> None:
     if not isinstance(model_id, str) or not model_id:
         raise errors.HttpError(400, "Invalid model id")
@@ -81,25 +117,33 @@ def _validate_model_id(model_id: str) -> None:
 
 
 class WorkerState:
+    """Everything the worker knows, and every operation the HTTP API offers on it.
+
+    Each public method serves one route in http_api and holds `lock` for its whole run:
+    model code imports into one shared interpreter, so builds never overlap. Renders are the
+    exception to waiting in line. Each takes a sequence number before queueing for the lock,
+    and one that is no longer the newest when its turn comes (or when its build finishes)
+    returns {"superseded": true} instead of a stale result, so dragging a slider never makes
+    the viewer replay every intermediate value.
+    """
+
     def __init__(self, libraries: list[dict[str, Any]] | None = None) -> None:
         self.lock = threading.RLock()
         self._seq_lock = threading.Lock()
         self._render_seq = 0
-        self.libraries: list[dict[str, Any]] = []
-        self.libraries_by_id: dict[str, dict[str, Any]] = {}
+        self.libraries = library_isolation.Libraries()
         self.library_errors: dict[str, str] = {}
+        # Discovered models by id, rebuilt by every discover_models().
         self.models: dict[str, dict[str, Any]] = {}
+        # Imported model modules by id, and what each plain script passed to show().
         self.loaded_modules: dict[str, Any] = {}
-        self.last_build: dict[str, Any] = {}
-        self._render_cache: OrderedDict[tuple[str, str], tuple[int, dict[str, Any]]] = OrderedDict()
-        self._render_cache_bytes: int = 0
-        self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
-        # Last metadata that parsed cleanly, per file, so a model keeps its
-        # identity while the maker is mid-edit. Evicted with _ast_cache.
-        self._last_good_ast: dict[str, dict[str, Any]] = {}
         self._script_captures: dict[str, list[Any]] = {}
-        self._active_library_id: str | None = None
-        self._library_local_modules: dict[str, dict[str, Any]] = {}
+        # The most recent build, so an export straight after a render reuses its geometry.
+        self.last_build: dict[str, Any] = {}
+        self._render_cache = RenderCache()
+        # Per-file discovery results; see discovery.read_model_file.
+        self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
+        self._last_good_ast: dict[str, dict[str, Any]] = {}
         if libraries:
             self.configure(libraries)
 
@@ -112,231 +156,13 @@ class WorkerState:
         with self._seq_lock:
             return self._render_seq
 
-    def _all_import_roots(self) -> list[Path]:
-        roots: list[Path] = []
-        seen: set[Path] = set()
-        for lib in self.libraries:
-            for r in lib["import_roots"]:
-                if r not in seen:
-                    seen.add(r)
-                    roots.append(r)
-        return roots
-
-    def _remove_roots_from_sys_path(self, roots: list[Path]) -> None:
-        root_strs = {str(r) for r in roots}
-        sys.path[:] = [p for p in sys.path if p not in root_strs]
-
-    def _install_import_roots(self, roots: list[Path]) -> None:
-        """Append a library's import roots to sys.path, in order, without duplicates.
-
-        Appending rather than prepending is deliberate. A library root is a folder the user
-        organises freely, so it may hold a package whose name collides with a standard library
-        or site-packages module -- a `platform/` or `socket/` part with an `__init__.py`, say.
-        Ahead of sys.path such a package shadows the real module for the whole worker process,
-        including imports build123d makes later. Behind it, the real module always wins and the
-        collision costs only that one name, which discovery reports. Only the active library's
-        roots are ever on sys.path (see _activate_library), so nothing is gained by placing them
-        first: the library's own helpers are reachable either way.
-        """
-        for r in roots:
-            r_str = str(r)
-            if r_str in sys.path:
-                sys.path.remove(r_str)
-            sys.path.append(r_str)
-
-    def _refresh_library_manifests(self) -> None:
-        for lib in self.libraries:
-            manifest, err = library_isolation.parse_library_manifest(lib["root"])
-            manifest_id = manifest["id"]
-            lib["manifest_id"] = manifest_id
-            lib["default_namespace"] = manifest_id or library_isolation.normalize_namespace_id(lib["id"])
-            lib["source"] = manifest["source"]
-            lib["requires"] = manifest["requires"]
-            lib["manifest_error"] = err
-
-    def _resolve_library_namespaces(
-        self, library_id: str
-    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, list[str]]]:
-        """Resolve cross-library namespace aliases for `library_id`.
-
-        Returns (resolved_by_alias, missing_requires, ambiguous_aliases).
-        """
-        lib = self.libraries_by_id.get(library_id)
-        if lib is None:
-            return {}, {}, {}
-
-        others = [other for other in self.libraries if other["id"] != library_id]
-        resolved: dict[str, dict[str, Any]] = {}
-        missing_requires: dict[str, dict[str, Any]] = {}
-        ambiguous: dict[str, list[str]] = {}
-
-        # 1. Explicit `requires` entries in library.json (consumer-scoped aliases)
-        for req in lib.get("requires") or []:
-            alias = req["alias"]
-            req_source = req.get("source", "")
-            req_id = req.get("id", "")
-            source_matches: list[dict[str, Any]] = []
-            id_matches: list[dict[str, Any]] = []
-            for other in others:
-                other_source = other.get("source", "")
-                if req_source and other_source:
-                    if req_source == other_source:
-                        source_matches.append(other)
-                    continue
-                if req_id and req_id in {
-                    other.get("manifest_id", ""),
-                    other.get("default_namespace", ""),
-                    library_isolation.normalize_namespace_id(other.get("id", "")),
-                }:
-                    id_matches.append(other)
-            matches = source_matches if source_matches else id_matches
-            if len(matches) == 1:
-                resolved[alias] = matches[0]
-            elif len(matches) == 0:
-                missing_requires[alias] = req
-            else:
-                ambiguous[alias] = [m["name"] for m in matches]
-
-        # 2. Default namespaces for all other registered libraries
-        by_ns: dict[str, list[dict[str, Any]]] = {}
-        for other in others:
-            ns = other.get("default_namespace", "")
-            if not ns:
-                continue
-            by_ns.setdefault(ns, []).append(other)
-
-        for ns, group in by_ns.items():
-            if ns in resolved or ns in missing_requires or ns in ambiguous:
-                continue
-            if ns in sys.stdlib_module_names:
-                continue
-            if len(group) == 1:
-                resolved[ns] = group[0]
-            else:
-                ambiguous[ns] = [m["name"] for m in group]
-
-        return resolved, missing_requires, ambiguous
-
-    def _install_library_namespaces(self, library_id: str) -> None:
-        lib = self.libraries_by_id.get(library_id)
-        active_roots: list[Path] = list(lib["import_roots"]) if lib else []
-        resolved, _missing, _ambiguous = self._resolve_library_namespaces(library_id)
-        all_roots = self._all_import_roots()
-        other_roots = [r for r in all_roots if r not in active_roots]
-        for alias, target_lib in resolved.items():
-            if alias in sys.stdlib_module_names:
-                continue
-            # Never shadow a top-level module or package defined in the active library
-            # (e.g., utils/, components/, or a local domain package).
-            if import_diagnostics.module_resolves_under_roots(alias, active_roots):
-                continue
-            existing = sys.modules.get(alias)
-            if existing is not None:
-                if getattr(existing, "__slidercad_library_namespace__", False):
-                    if library_isolation.module_belongs_to_roots(existing, target_lib["import_roots"]):
-                        continue
-                    sys.modules.pop(alias, None)
-                elif library_isolation.module_belongs_to_roots(existing, active_roots):
-                    # Preserve an already-imported local module/package of the active library
-                    continue
-                elif library_isolation.module_belongs_to_roots(existing, other_roots):
-                    sys.modules.pop(alias, None)
-                else:
-                    # Do not shadow an already-imported stdlib or third-party package
-                    continue
-            else:
-                saved_path = list(sys.path)
-                try:
-                    self._remove_roots_from_sys_path(all_roots)
-                    if importlib.util.find_spec(alias) is not None:
-                        continue
-                except Exception:
-                    pass
-                finally:
-                    sys.path[:] = saved_path
-            sys.modules[alias] = library_isolation.make_library_namespace_module(alias, target_lib["import_roots"])
-
-    def _activate_library(self, library_id: str) -> None:
-        """Isolate sys.path and library-local modules (utils/, components/) for `library_id`."""
-        lib = self.libraries_by_id.get(library_id)
-        if lib is None:
-            return
-
-        if self._active_library_id == library_id:
-            # Keep the roots present and in library order without moving them ahead of
-            # the standard library; see _install_import_roots for why order matters.
-            self._install_import_roots(lib["import_roots"])
-            self._install_library_namespaces(library_id)
-            return
-
-        all_roots = self._all_import_roots()
-
-        # 1. Snapshot and pop outgoing library-scoped modules (including any
-        #    cross-library modules imported while the outgoing library was active)
-        if self._active_library_id is not None:
-            snapshot = self._library_local_modules.setdefault(self._active_library_id, {})
-            for mod_name, mod in list(sys.modules.items()):
-                if mod_name.startswith("code_cad_model_"):
-                    continue
-                if getattr(mod, "__slidercad_library_namespace__", False) or library_isolation.module_belongs_to_roots(
-                    mod, all_roots
-                ):
-                    snapshot[mod_name] = mod
-                    sys.modules.pop(mod_name, None)
-            self._remove_roots_from_sys_path(all_roots)
-        else:
-            # Clear any stray local modules belonging to other libraries before first activation
-            other_roots: list[Path] = []
-            for other_id, other_lib in self.libraries_by_id.items():
-                if other_id != library_id:
-                    other_roots.extend(other_lib["import_roots"])
-            if other_roots:
-                for mod_name, mod in list(sys.modules.items()):
-                    if mod_name.startswith("code_cad_model_"):
-                        continue
-                    if getattr(mod, "__slidercad_library_namespace__", False) or library_isolation.module_belongs_to_roots(
-                        mod, other_roots
-                    ):
-                        sys.modules.pop(mod_name, None)
-                self._remove_roots_from_sys_path(other_roots)
-
-        # 2. Install incoming library roots on sys.path & restore its module snapshot
-        self._install_import_roots(lib["import_roots"])
-
-        cached_local = self._library_local_modules.get(library_id)
-        if cached_local:
-            for mod_name, mod in cached_local.items():
-                sys.modules[mod_name] = mod
-
-        self._install_library_namespaces(library_id)
-        importlib.invalidate_caches()
-        self._active_library_id = library_id
-
     def _evict_project_modules(self) -> None:
-        """Evict loaded model and project helper modules from sys.modules for warm reload."""
-        roots = self._all_import_roots()
-
-        to_delete: list[str] = []
-        for mod_name, mod in list(sys.modules.items()):
-            if mod_name.startswith("code_cad_model_"):
-                to_delete.append(mod_name)
-                continue
-            if getattr(mod, "__slidercad_library_namespace__", False) or library_isolation.module_belongs_to_roots(
-                mod, roots
-            ):
-                to_delete.append(mod_name)
-
-        for mod_name in to_delete:
-            sys.modules.pop(mod_name, None)
-
-        self._remove_roots_from_sys_path(roots)
-        self._library_local_modules.clear()
-        self._active_library_id = None
+        """Forget every imported model and library module, for a warm reload."""
+        self.libraries.unload_all()
         self.loaded_modules.clear()
         self._script_captures.clear()
         self.last_build.clear()
         self._render_cache.clear()
-        self._render_cache_bytes = 0
         ocp_tess_mod = sys.modules.get("ocp_tessellate.tessellator")
         if ocp_tess_mod is not None:
             ocp_cache = getattr(ocp_tess_mod, "cache", None)
@@ -351,62 +177,14 @@ class WorkerState:
         """Warm-reload project scripts without restarting Python or re-importing build123d."""
         with self.lock:
             self._evict_project_modules()
-            self._refresh_library_manifests()
+            self.libraries.refresh_manifests()
             return self.discover_models()
 
     def configure(self, libraries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
         with self.lock:
             self._evict_project_modules()
-
-            next_libs: list[dict[str, Any]] = []
-            next_by_id: dict[str, dict[str, Any]] = {}
-            for raw in libraries or []:
-                if not isinstance(raw, dict):
-                    continue
-                raw_path = str(raw.get("path") or "").strip()
-                if not raw_path:
-                    continue
-                root = Path(raw_path).expanduser().resolve()
-                explicit_id = str(raw.get("id") or "").strip()
-                if explicit_id:
-                    if not re.fullmatch(r"[A-Za-z0-9._-]+", explicit_id) or explicit_id in (".", ".."):
-                        raise errors.HttpError(400, f"Invalid library id: {explicit_id}")
-                    lib_id = explicit_id
-                else:
-                    lib_id = re.sub(r"[^a-z0-9]+", "-", root.name.lower()).strip("-") or "library"
-                lib_name = str(raw.get("name") or "").strip() or root.name or lib_id
-                if lib_id in next_by_id:
-                    continue
-                entry = {
-                    "id": lib_id,
-                    "name": lib_name,
-                    "path": str(root),
-                    "root": root,
-                    "import_roots": library_isolation.library_import_roots(root),
-                }
-                next_libs.append(entry)
-                next_by_id[lib_id] = entry
-
-            self.libraries = next_libs
-            self.libraries_by_id = next_by_id
-            self._refresh_library_manifests()
+            self.libraries.configure(libraries)
             return self.discover_models()
-
-    def _merge_last_good_ast(self, cache_key: str, broken: dict[str, Any]) -> dict[str, Any]:
-        """Preserve a model's identity across a transient parse failure.
-
-        A watched file is syntactically broken for most of the time someone is
-        typing in it. Retain whatever last parsed and swap in only the new
-        error, so the Explorer row stays put instead of being reclassified on
-        every stray keystroke. A file that has never parsed has nothing to
-        retain and keeps `parametric` unset.
-        """
-        last_good = self._last_good_ast.get(cache_key)
-        if last_good is None:
-            return broken
-        merged = dict(last_good)
-        merged["parse_error"] = broken["parse_error"]
-        return merged
 
     def discover_models(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
         with self.lock:
@@ -420,70 +198,34 @@ class WorkerState:
             found: list[dict[str, Any]] = []
             seen_files: set[str] = set()
             for lib in self.libraries:
-                lib_id: str = lib["id"]
-                lib_name: str = lib["name"]
                 root: Path = lib["root"]
                 if not root.exists() or not root.is_dir():
-                    self.library_errors[lib_id] = f"Folder not found: {root}"
+                    self.library_errors[lib["id"]] = f"Folder not found: {root}"
                     continue
 
                 # Refresh import_roots in case components/ or utils/ was newly created
                 lib["import_roots"] = library_isolation.library_import_roots(root)
 
                 lib_models: list[dict[str, Any]] = []
-                for dirpath, dirnames, filenames in os.walk(root):
-                    is_root = Path(dirpath) == root
-                    skip = (discovery.ALWAYS_SKIP_DIRS | discovery.ROOT_ONLY_SKIP_DIRS) if is_root else discovery.ALWAYS_SKIP_DIRS
-                    dirnames[:] = sorted(
-                        d for d in dirnames if d not in skip and not d.startswith(".")
-                    )
-                    for fname in sorted(filenames):
-                        if not fname.endswith(".py"):
-                            continue
-                        if fname.startswith("_") or fname == "setup.py":
-                            continue
-                        py_file = Path(dirpath) / fname
-                        cache_key = str(py_file)
-                        seen_files.add(cache_key)
-                        try:
-                            st = py_file.stat()
-                        except OSError:
-                            continue
+                for py_file in discovery.iter_model_files(root):
+                    seen_files.add(str(py_file))
+                    ast_info = discovery.read_model_file(py_file, self._ast_cache, self._last_good_ast)
+                    if ast_info is None:
+                        continue
+                    meta = discovery.build_model_info(py_file, lib["id"], lib["name"], root, ast_info)
 
-                        cached = self._ast_cache.get(cache_key)
-                        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
-                            ast_info = cached[2]
-                        else:
-                            ast_info = discovery.inspect_script_ast(py_file)
-                            if ast_info is not None:
-                                if ast_info["parse_error"]:
-                                    ast_info = self._merge_last_good_ast(cache_key, ast_info)
-                                else:
-                                    self._last_good_ast[cache_key] = ast_info
-                            self._ast_cache[cache_key] = (st.st_mtime_ns, st.st_size, ast_info)
+                    # Guard against rare intra-library ID collision (e.g. foo/foo.py vs foo.py)
+                    base_id = meta["id"]
+                    unique_id = base_id
+                    suffix = 2
+                    while unique_id in self.models:
+                        unique_id = f"{base_id}_{suffix}"
+                        suffix += 1
+                    meta["id"] = unique_id
+                    self.models[unique_id] = meta
+                    lib_models.append(meta)
 
-                        if ast_info is None:
-                            continue
-                        meta = discovery.build_model_info(py_file, lib_id, lib_name, root, ast_info)
-
-                        # Guard against rare intra-library ID collision (e.g. foo/foo.py vs foo.py)
-                        base_id = meta["id"]
-                        unique_id = base_id
-                        suffix = 2
-                        while unique_id in self.models:
-                            unique_id = f"{base_id}_{suffix}"
-                            suffix += 1
-                        meta["id"] = unique_id
-                        self.models[unique_id] = meta
-                        lib_models.append(meta)
-
-                lib_models.sort(
-                    key=lambda m: (
-                        [f.lower() for f in m["folders"]],
-                        0 if m.get("role") != "component" else 1,
-                        m["name"].lower(),
-                    )
-                )
+                lib_models.sort(key=discovery.explorer_sort_key)
                 found.extend(lib_models)
 
             for stale_key in [k for k in self._ast_cache if k not in seen_files]:
@@ -501,179 +243,21 @@ class WorkerState:
             raise errors.HttpError(404, f"Unknown model: {model_id}")
         return self.models[model_id]
 
-    def _exec_script_with_capture(
-        self,
-        spec: Any,
-        module: Any,
-        mod_name: str,
-    ) -> list[Any]:
-        """Execute a Tier 1 arbitrary script while capturing show()/show_object() calls."""
-        captured: list[Any] = []
-
-        def _capture_show(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
-            name_list = list(names) if isinstance(names, (list, tuple)) else None
-            color_list = list(colors) if isinstance(colors, (list, tuple)) else None
-            items: list[Any] = []
-
-            def _flatten_into(val: Any) -> None:
-                if val is None:
-                    return
-                if isinstance(val, (list, tuple)):
-                    for sub in val:
-                        _flatten_into(sub)
-                else:
-                    items.append(val)
-
-            for obj in objs:
-                _flatten_into(obj)
-            for idx, obj in enumerate(items):
-                if obj is None:
-                    continue
-                lbl = str(name_list[idx]) if name_list is not None and idx < len(name_list) and name_list[idx] is not None else ""
-                col = color_list[idx] if color_list is not None and idx < len(color_list) else None
-                if lbl or col is not None:
-                    captured.append(tessellate.CapturedShape(obj, label=lbl, color=col))
-                else:
-                    captured.append(obj)
-
-        def _capture_show_object(obj: Any, name: str | None = None, options: Any = None, **kwargs: Any) -> None:
-            if obj is None:
-                return
-            col = options.get("color") if isinstance(options, dict) else kwargs.get("color")
-            lbl = str(name) if name else ""
-            if lbl or col is not None:
-                captured.append(tessellate.CapturedShape(obj, label=lbl, color=col))
-            else:
-                captured.append(obj)
-
-        def _noop(*args: Any, **kwargs: Any) -> None:
-            return None
-
-        mock_viewer = types.ModuleType("ocp_vscode")
-        mock_viewer.show = _capture_show  # type: ignore[attr-defined]
-        mock_viewer.show_object = _capture_show_object  # type: ignore[attr-defined]
-        mock_viewer.set_defaults = _noop  # type: ignore[attr-defined]
-        mock_viewer.set_colormap = _noop  # type: ignore[attr-defined]
-        mock_viewer.reset_show = _noop  # type: ignore[attr-defined]
-        mock_viewer.show_all = _noop  # type: ignore[attr-defined]
-        mock_viewer.show_clear = _noop  # type: ignore[attr-defined]
-
-        orig_vscode = sys.modules.get("ocp_vscode")
-        orig_viewer = sys.modules.get("ocp_viewer")
-        sys.modules["ocp_vscode"] = mock_viewer
-        sys.modules["ocp_viewer"] = mock_viewer
-        try:
-            spec.loader.exec_module(module)
-        except Exception:
-            sys.modules.pop(mod_name, None)
-            raise
-        finally:
-            if orig_vscode is None:
-                sys.modules.pop("ocp_vscode", None)
-            else:
-                sys.modules["ocp_vscode"] = orig_vscode
-            if orig_viewer is None:
-                sys.modules.pop("ocp_viewer", None)
-            else:
-                sys.modules["ocp_viewer"] = orig_viewer
-        return captured
-
     def _load_model_module(self, model_id: str) -> tuple[dict[str, Any], Any]:
+        """The model's metadata and imported module, importing it on first use."""
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
             raise errors.HttpError(422, meta["parse_error"])
 
-        self._activate_library(meta["library_id"])
+        self.libraries.activate(meta["library_id"])
         if model_id in self.loaded_modules:
             return meta, self.loaded_modules[model_id]
 
-        py_path = Path(meta["path"])
-        cad_warmup.wait()
-        mod_hash = hashlib.sha1(model_id.encode("utf-8")).hexdigest()[:8]
-        mod_name = f"code_cad_model_{re.sub(r'[^a-zA-Z0-9_]', '_', model_id)}_{mod_hash}"
-        spec = importlib.util.spec_from_file_location(mod_name, str(py_path))
-        if spec is None or spec.loader is None:
-            raise ImportError(f"Could not load module spec for {py_path}")
-
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[mod_name] = module
-        lib = self.libraries_by_id.get(meta["library_id"])
-        import_roots: list[Path] = list(lib["import_roots"]) if lib else []
-        before_modules = set(sys.modules.keys())
-        try:
-            with model_loader.worker_exec_context():
-                if meta.get("parametric") is False:
-                    captured = self._exec_script_with_capture(spec, module, mod_name)
-                    self._script_captures[model_id] = captured
-                else:
-                    spec.loader.exec_module(module)
-        except ModuleNotFoundError as exc:
-            resolved_ns, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
-                meta["library_id"]
-            )
-            enriched = import_diagnostics.enrich_missing_module(
-                exc,
-                import_roots,
-                py_path,
-                missing_requires=missing_requires,
-                ambiguous_aliases=ambiguous_aliases,
-                resolved_namespaces=resolved_ns,
-                library_name=str(lib.get("name", "")) if lib else "",
-            )
-            sys.modules.pop(mod_name, None)
-            import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
-            # A moved helper or component is the common cause, so name where it went.
-            raise enriched from exc
-        except ImportError as exc:
-            enriched = import_diagnostics.enrich_import_error(exc, import_roots, py_path)
-            sys.modules.pop(mod_name, None)
-            import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
-            raise enriched from exc
-        except Exception:
-            sys.modules.pop(mod_name, None)
-            import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
-            raise
-        finally:
-            other_roots = [r for r in self._all_import_roots() if r not in import_roots]
-            if other_roots:
-                self._remove_roots_from_sys_path(other_roots)
+        module, captured = model_loader.load(model_id, meta, self.libraries)
+        if captured is not None:
+            self._script_captures[model_id] = captured
         self.loaded_modules[model_id] = module
         return meta, module
-
-    def _resolve_entrypoints(self, meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
-        func = getattr(module, meta["entrypoint"], None)
-        if func is None:
-            raise AttributeError(f"Entrypoint {meta['entrypoint']} not found in {meta['path']}")
-
-        params_cls = None
-        # 1. Explicit type annotation on the first parameter of create_<model>(params: <Model>Params)
-        try:
-            sig = inspect.signature(func)
-            hints = schema.safe_get_type_hints(func)
-            first_param = next(iter(sig.parameters.values()), None)
-            if first_param is not None:
-                ann = hints.get(first_param.name, first_param.annotation)
-                if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
-                    params_cls = ann
-        except Exception:
-            pass
-
-        # 2. Discovered params_class name from AST
-        if params_cls is None and meta.get("params_class") and hasattr(module, meta["params_class"]):
-            candidate = getattr(module, meta["params_class"])
-            if dataclasses.is_dataclass(candidate) and isinstance(candidate, type):
-                params_cls = candidate
-
-        # 3. Fallback: scan module for a *Params dataclass
-        if params_cls is None:
-            for attr_name in dir(module):
-                if attr_name.endswith("Params"):
-                    candidate = getattr(module, attr_name)
-                    if dataclasses.is_dataclass(candidate) and isinstance(candidate, type):
-                        params_cls = candidate
-                        break
-
-        return params_cls, func
 
     def _build_component_path_index(self, library_id: str) -> dict[Path, dict[str, Any]]:
         """Map resolved .py file paths across configured libraries to discovered parametric metadata.
@@ -711,7 +295,7 @@ class WorkerState:
                 }
 
             meta, module = self._load_model_module(model_id)
-            params_cls, func = self._resolve_entrypoints(meta, module)
+            params_cls, func = model_loader.resolve_entrypoints(meta, module)
 
             if params_cls is not None:
                 comp_index = self._build_component_path_index(meta["library_id"])
@@ -746,42 +330,11 @@ class WorkerState:
         with self.lock:
             meta = self._get_model_meta(model_id)
             py_file = Path(meta["path"]).resolve()
-            lib_entry = self.libraries_by_id.get(meta.get("library_id", ""))
+            lib_entry = self.libraries.get(meta.get("library_id", ""))
             lib_root = lib_entry["root"].resolve() if isinstance(lib_entry, dict) else None
-            if lib_root is not None:
-                try:
-                    py_file.relative_to(lib_root)
-                except ValueError as exc:
-                    raise errors.HttpError(403, "Model path is outside its configured library root") from exc
 
-            clean_name: str | None = None
-            if name is not None:
-                clean_name = name.strip()
-                if not clean_name:
-                    raise errors.HttpError(400, "Model name cannot be empty")
-                if len(clean_name) > 120:
-                    raise errors.HttpError(400, "Model name must be 120 characters or fewer")
-
-            clean_stem: str | None = None
-            if file_stem is not None:
-                raw_stem = file_stem.strip()
-                if raw_stem.lower().endswith(".py"):
-                    raw_stem = raw_stem[:-3].strip()
-                if not raw_stem:
-                    raise errors.HttpError(400, "File name cannot be empty")
-                if not rename.VALID_MODEL_STEM_RE.match(raw_stem) or raw_stem in ("__init__", "params"):
-                    raise errors.HttpError(
-                        400,
-                        "File name must be a valid Python identifier (letters, digits, underscores; cannot start with a digit)",
-                    )
-                clean_stem = raw_stem
-
-            old_stem = py_file.stem
-            target_stem = clean_stem or old_stem
-            name_changed = clean_name is not None and clean_name != meta["name"]
-            stem_changed = target_stem != old_stem
-
-            if not name_changed and not stem_changed:
+            new_py_file = rename.apply(py_file, lib_root, meta["name"], name, file_stem)
+            if new_py_file is None:
                 return {
                     "ok": True,
                     "old_model_id": model_id,
@@ -792,47 +345,11 @@ class WorkerState:
                     "changed": False,
                 }
 
-            # Plan and validate everything before touching disk, so a refusal changes nothing.
-            moves_folder = stem_changed and py_file.parent.name == old_stem and py_file.parent != lib_root
-            target_dir = py_file.parent.parent / target_stem if moves_folder else py_file.parent
-            if stem_changed:
-                skipped_dirs = set(discovery.ALWAYS_SKIP_DIRS)
-                if target_dir.parent == lib_root:
-                    skipped_dirs |= discovery.ROOT_ONLY_SKIP_DIRS
-                if target_stem.startswith("_") or target_stem == "setup" or (moves_folder and target_stem in skipped_dirs):
-                    raise errors.HttpError(400, f"'{target_stem}' is reserved; SliderCAD would not list a model with that name")
-                if moves_folder and target_dir.exists() and not target_dir.samefile(py_file.parent):
-                    raise errors.HttpError(409, f"A model folder named '{target_stem}' already exists")
-                collision = py_file.parent / f"{target_stem}.py"
-                if collision.exists() and not collision.samefile(py_file):
-                    raise errors.HttpError(409, f"A file named '{target_stem}.py' already exists")
-
-            new_source: bytes | None = None
-            if clean_name is not None and (name_changed or not stem_changed):
-                new_source = rename.plan_model_name_update(py_file, clean_name, target_stem)
-
-            new_py_file = py_file
-            if stem_changed:
-                new_py_file = py_file.parent / f"{target_stem}.py"
-                os.replace(py_file, new_py_file)
-                if moves_folder:
-                    os.replace(py_file.parent, target_dir)
-                    new_py_file = target_dir / f"{target_stem}.py"
-                else:
-                    old_sidecar = presets.sidecar_path(py_file.parent, old_stem)
-                    new_sidecar = presets.sidecar_path(py_file.parent, target_stem)
-                    if old_sidecar.exists() and not new_sidecar.exists():
-                        os.replace(old_sidecar, new_sidecar)
-
-            if new_source is not None:
-                source_edit.atomic_write_bytes(new_py_file, new_source)
-
             self.loaded_modules.pop(model_id, None)
             self._script_captures.pop(model_id, None)
             self._ast_cache.clear()
             self.models.clear()
             self._render_cache.clear()
-            self._render_cache_bytes = 0
             self.discover_models()
 
             resolved_new = new_py_file.resolve()
@@ -874,7 +391,7 @@ class WorkerState:
                 }
 
             meta, module = self._load_model_module(model_id)
-            params_cls, _func = self._resolve_entrypoints(meta, module)
+            params_cls, _func = model_loader.resolve_entrypoints(meta, module)
             if params_cls is None:
                 return {
                     "ok": False,
@@ -882,7 +399,7 @@ class WorkerState:
                 }
 
             py_path = Path(meta["path"])
-            lib_entry = self.libraries_by_id.get(meta.get("library_id", ""))
+            lib_entry = self.libraries.get(meta.get("library_id", ""))
             lib_root = lib_entry.get("root") if isinstance(lib_entry, dict) else None
             raw_bytes, file_sha256, changes, unsupported, spans = update_defaults.plan_dataclass_default_updates(
                 py_path,
@@ -1003,31 +520,6 @@ class WorkerState:
                 "default_preset_updated": dp_change is not None,
             }
 
-    def _resolve_export_filename(
-        self,
-        meta: dict[str, Any],
-        module: Any,
-        params_cls: type | None,
-        params_dict: dict[str, Any],
-        params_obj: Any = None,
-    ) -> str:
-        fallback = export.sanitize_filename_stem(Path(meta["path"]).stem, "model")
-        hook = getattr(module, "export_filename", None)
-        if not callable(hook):
-            return fallback
-        try:
-            if params_obj is None and params_cls is not None:
-                params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
-            if params_obj is not None:
-                raw = hook(params_obj)
-            else:
-                raw = hook(params_dict)
-            if isinstance(raw, str) and raw.strip():
-                return export.sanitize_filename_stem(raw, fallback)
-        except Exception:
-            pass
-        return fallback
-
     def get_export_filename(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             meta = self._get_model_meta(model_id)
@@ -1042,8 +534,8 @@ class WorkerState:
                 }
 
             meta, module = self._load_model_module(model_id)
-            params_cls, _ = self._resolve_entrypoints(meta, module)
-            stem = self._resolve_export_filename(meta, module, params_cls, params_dict)
+            params_cls, _ = model_loader.resolve_entrypoints(meta, module)
+            stem = export.filename_stem(meta, module, params_cls, params_dict)
             return {
                 "ok": True,
                 "export_filename": stem,
@@ -1051,6 +543,7 @@ class WorkerState:
             }
 
     def _build_shape(self, model_id: str, params_dict: dict[str, Any]) -> tuple[dict[str, Any], Any, float, str]:
+        """Run the model with `params_dict`. Returns (meta, result, build_ms, export_stem)."""
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
             raise errors.HttpError(422, meta["parse_error"])
@@ -1062,70 +555,19 @@ class WorkerState:
         meta, module = self._load_model_module(model_id)
 
         if meta.get("parametric") is False:
+            # A plain script already ran when it was imported; pick out what it showed.
             t0 = time.perf_counter()
             result = model_loader.extract_script_geometry(module, self._script_captures.get(model_id, []))
             build_ms = (time.perf_counter() - t0) * 1000.0
-            export_stem = self._resolve_export_filename(meta, module, None, params_dict)
-            self.last_build = {
-                "model_id": model_id,
-                "params_json": json.dumps(params_dict, sort_keys=True),
-                "result": result,
-                "meta": meta,
-                "export_filename": export_stem,
-            }
-            return meta, result, build_ms, export_stem
+            export_stem = export.filename_stem(meta, module, None, params_dict)
+        else:
+            params_cls, func = model_loader.resolve_entrypoints(meta, module)
+            t0 = time.perf_counter()
+            with model_loader.running(meta, self.libraries):
+                result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
+            build_ms = (time.perf_counter() - t0) * 1000.0
+            export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
 
-        params_cls, func = self._resolve_entrypoints(meta, module)
-        lib = self.libraries_by_id.get(meta["library_id"])
-        import_roots: list[Path] = list(lib["import_roots"]) if lib else []
-        py_path = Path(meta["path"])
-        before_modules = set(sys.modules.keys())
-
-        t0 = time.perf_counter()
-        params_obj = None
-        try:
-            with model_loader.worker_exec_context():
-                if params_cls is not None:
-                    params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
-                    result = func(params_obj)
-                else:
-                    sig = inspect.signature(func)
-                    hints = schema.safe_get_type_hints(func)
-                    kwargs = {}
-                    for name, p in sig.parameters.items():
-                        if name in params_dict:
-                            default_val = None if p.default is inspect.Parameter.empty else p.default
-                            kwargs[name] = coercion.coerce_value(params_dict[name], hints.get(name, p.annotation), default_val)
-                    result = func(**kwargs)
-        except ModuleNotFoundError as exc:
-            resolved_ns, missing_requires, ambiguous_aliases = self._resolve_library_namespaces(
-                meta["library_id"]
-            )
-            enriched = import_diagnostics.enrich_missing_module(
-                exc,
-                import_roots,
-                py_path,
-                missing_requires=missing_requires,
-                ambiguous_aliases=ambiguous_aliases,
-                resolved_namespaces=resolved_ns,
-                library_name=str(lib.get("name", "")) if lib else "",
-            )
-            import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
-            raise enriched from exc
-        except ImportError as exc:
-            enriched = import_diagnostics.enrich_import_error(exc, import_roots, py_path)
-            import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
-            raise enriched from exc
-        except Exception:
-            import_diagnostics.evict_stale_namespace_modules(before_modules, import_roots)
-            raise
-        finally:
-            other_roots = [r for r in self._all_import_roots() if r not in import_roots]
-            if other_roots:
-                self._remove_roots_from_sys_path(other_roots)
-
-        build_ms = (time.perf_counter() - t0) * 1000.0
-        export_stem = self._resolve_export_filename(meta, module, params_cls, params_dict, params_obj)
         self.last_build = {
             "model_id": model_id,
             "params_json": json.dumps(params_dict, sort_keys=True),
@@ -1149,10 +591,8 @@ class WorkerState:
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
 
-            cached_entry = self._render_cache.get(cache_key)
-            if cached_entry is not None:
-                _, cached = cached_entry
-                self._render_cache.move_to_end(cache_key)
+            cached = self._render_cache.get(cache_key)
+            if cached is not None:
                 return {**cached, "cached": True, "build_time_ms": 0.0, "tessellate_time_ms": 0.0}
 
             try:
@@ -1184,20 +624,7 @@ class WorkerState:
                 "shapes": shapes,
                 "export_filename": export_stem,
             }
-            entry_bytes = _estimate_render_payload_bytes(payload)
-            if entry_bytes <= MAX_RENDER_CACHE_BYTES:
-                if cache_key in self._render_cache:
-                    old_bytes, _ = self._render_cache.pop(cache_key)
-                    self._render_cache_bytes = max(0, self._render_cache_bytes - old_bytes)
-                self._render_cache[cache_key] = (entry_bytes, payload)
-                self._render_cache_bytes += entry_bytes
-                self._render_cache.move_to_end(cache_key)
-                while (
-                    len(self._render_cache) > MAX_RENDER_CACHE
-                    or self._render_cache_bytes > MAX_RENDER_CACHE_BYTES
-                ):
-                    _, (evicted_bytes, _) = self._render_cache.popitem(last=False)
-                    self._render_cache_bytes = max(0, self._render_cache_bytes - evicted_bytes)
+            self._render_cache.put(cache_key, payload)
             return payload
 
     def export(

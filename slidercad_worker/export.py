@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from . import errors, tessellate
+from . import coercion, errors, tessellate
 
 
 ALLOWED_EXPORT_FORMATS = {"stl", "step", "stp", "3mf"}
@@ -112,3 +112,34 @@ def export_shape_to_file(
             angular_deflection=angular_deflection,
         )
         mesher.write(str(out_path))
+
+
+
+def filename_stem(
+    meta: dict[str, Any],
+    module: Any,
+    params_cls: type | None,
+    params_dict: dict[str, Any],
+    params_obj: Any = None,
+) -> str:
+    """The export file name (without extension) for a build.
+
+    A model may define export_filename(params) to name its exports after its parameters;
+    otherwise, or if that hook fails or returns nothing, the model file's own name is used.
+    """
+    fallback = sanitize_filename_stem(Path(meta["path"]).stem, "model")
+    hook = getattr(module, "export_filename", None)
+    if not callable(hook):
+        return fallback
+    try:
+        if params_obj is None and params_cls is not None:
+            params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
+        if params_obj is not None:
+            raw = hook(params_obj)
+        else:
+            raw = hook(params_dict)
+        if isinstance(raw, str) and raw.strip():
+            return sanitize_filename_stem(raw, fallback)
+    except Exception:
+        pass
+    return fallback
