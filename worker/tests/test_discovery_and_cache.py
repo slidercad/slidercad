@@ -120,7 +120,7 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         assert status == 422
 
 
-def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
 
@@ -141,11 +141,6 @@ def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeyp
     fake_b3d = types.ModuleType("build123d")
     fake_b3d.Box = lambda *a, **kw: _DummyShape("Box")  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
-    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     state.discover_models()
@@ -198,7 +193,7 @@ def test_ast_discovery_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: p
     assert str(p1) not in state._ast_cache
 
 
-def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
     p1 = lib_dir / "models" / "cube.py"
@@ -212,11 +207,6 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
     # Keep a small byte cap to verify LRU byte eviction deterministically
     monkeypatch.setattr(worker, "MAX_RENDER_CACHE_BYTES", 15000)
 
@@ -265,7 +255,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     assert len(state._render_cache) == 0
 
 
-def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
 
@@ -312,11 +302,6 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
     fake_b3d.Pos = _FakePos  # type: ignore[attr-defined]
 
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
-    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     assert worker._is_script_shape(_FakePos(1, 2, 3)) is False
     assert worker._is_script_shape(_FakeShape("Box")) is True
@@ -341,7 +326,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
     assert isinstance(res_pos, _FakeShape)
 
 
-def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done: None) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "components" / "pull_tab").mkdir(parents=True)
     (lib_dir / "components" / "hardware" / "knob").mkdir(parents=True)
@@ -432,10 +417,6 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, monkeypatch: pyt
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
@@ -851,7 +832,7 @@ def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
         state._evict_project_modules()
 
 
-def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) -> None:
     shared_dir = tmp_path / "shared"
     user_dir = tmp_path / "user"
     (shared_dir / "components" / "pull_tab").mkdir(parents=True)
@@ -894,10 +875,6 @@ def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.Mon
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -946,7 +923,7 @@ def test_cross_library_component_linking(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_stale_pycache_namespace_package_diagnostic_and_recovery(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     shared_dir = tmp_path / "shared"
     user_dir = tmp_path / "user"
@@ -988,10 +965,6 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(
         "    return params\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1025,7 +998,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(
 
 
 def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     lib_dir = tmp_path / "lib"
     _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
@@ -1042,10 +1015,6 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
         "    return None\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
@@ -1065,7 +1034,7 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
 
 
 def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     lib_dir = tmp_path / "lib"
     _write(lib_dir / "components" / "__init__.py", "")
@@ -1081,10 +1050,6 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
         "    return None\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
@@ -1104,7 +1069,7 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
 
 
 def test_namespaced_cross_library_imports_and_warm_reload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     provider_dir = tmp_path / "official-dir"
     user_dir = tmp_path / "user"
@@ -1145,10 +1110,6 @@ def test_namespaced_cross_library_imports_and_warm_reload(
         "    return params\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1194,7 +1155,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(
 
 
 def test_consumer_scoped_requires_alias_is_isolated(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     provider_dir = tmp_path / "provider"
     user_a = tmp_path / "user_a"
@@ -1255,10 +1216,6 @@ def test_consumer_scoped_requires_alias_is_isolated(
         "    return params\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1283,7 +1240,7 @@ def test_consumer_scoped_requires_alias_is_isolated(
 
 
 def test_missing_required_library_reports_actionable_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     user_dir = tmp_path / "user"
     _write(
@@ -1311,10 +1268,6 @@ def test_missing_required_library_reports_actionable_error(
         "    return params\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
@@ -1332,7 +1285,7 @@ def test_missing_required_library_reports_actionable_error(
 
 
 def test_ambiguous_default_namespace_reports_both_libraries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     lib_one = tmp_path / "one"
     lib_two = tmp_path / "two"
@@ -1353,10 +1306,6 @@ def test_ambiguous_default_namespace_reports_both_libraries(
         "    return params\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1446,7 +1395,7 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
 
 
 def test_library_namespace_never_shadows_active_library_local_packages(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     """A registered library named `utils` or `components` must not shadow another library's own."""
     utils_lib = tmp_path / "utils-lib"
@@ -1473,10 +1422,6 @@ def test_library_namespace_never_shadows_active_library_local_packages(
         "    return CLIP_OK + HELPER_OK\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1506,7 +1451,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(
 
 
 def test_requires_source_takes_precedence_over_sourceless_id_match(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     """A `requires` entry with both `id` and `source` resolves to the exact source match."""
     official_dir = tmp_path / "official"
@@ -1548,10 +1493,6 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(
         "    return ORIGIN\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1577,7 +1518,7 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(
 
 
 def test_build_shape_enriches_lazy_cross_library_import_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_available: None
 ) -> None:
     """A lazy bare import inside create_*() fails cleanly with a namespaced import hint."""
     shared_dir = tmp_path / "shared"
@@ -1601,11 +1542,6 @@ def test_build_shape_enriches_lazy_cross_library_import_failure(
         "    return VAL\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
-    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState(
@@ -1698,7 +1634,7 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
 
 
 def test_worker_suppresses_top_level_register_libraries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, cad_warmup_done: None
 ) -> None:
     """Calling register_libraries(__file__) in a model is a no-op inside WorkerState."""
     unregistered = tmp_path / "unregistered_sib"
@@ -1720,10 +1656,6 @@ def test_worker_suppresses_top_level_register_libraries(
         "    return CLIP\n",
     )
 
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
 
     orig_sys_path = list(sys.path)
     state = worker.WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])

@@ -25,7 +25,7 @@ def test_bundled_slidercad_package_importable() -> None:
         assert hasattr(slidercad, name), f"slidercad missing {name}"
 
 
-def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
     assert worker._resolve_export_deflection("draft") == (0.02, 0.3)
     assert worker._resolve_export_deflection("standard") == (0.001, 0.1)
     assert worker._resolve_export_deflection("fine") == (0.0005, 0.05)
@@ -61,10 +61,6 @@ def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch
         recorded.append((fmt, linear_deflection, angular_deflection))
         Path(out_path).write_bytes(b"solid test\nendsolid test\n")
 
-    monkeypatch.setattr(worker, "HAS_BUILD123D", True)
-    monkeypatch.setattr(worker, "_CAD_WARMUP_DONE", worker.threading.Event())
-    worker._CAD_WARMUP_DONE.set()
-    monkeypatch.setattr(worker, "_CAD_WARMUP_STARTED", True)
     monkeypatch.setattr(worker, "export_shape_to_file", fake_export)
 
     with running_worker_server(
