@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PresetPicker from './PresetPicker.svelte';
   import InfoTooltip from './InfoTooltip.svelte';
   import ParamListField from './ParamListField.svelte';
   import Self from './ParamField.svelte';
@@ -161,26 +162,6 @@
     }
     return presetDefaults;
   });
-
-  function formatComponentPresetOption(p: {
-    key: string;
-    label: string;
-    source: string;
-    verification?: { status: string } | null;
-  }): string {
-    const status = p.verification?.status;
-    const prefix =
-      status === 'verified'
-        ? '✓ '
-        : status === 'usable'
-          ? '~ '
-          : status === 'unusable'
-            ? '! '
-            : '';
-    const suffix =
-      p.key === activeComponentPresetKey && isComponentGroupOverridden ? ' (modified)' : '';
-    return `${prefix}${p.label}${suffix}`;
-  }
 
   function formatValueForLabel(value: unknown, targetField: ParamField): string {
     if (value === null || value === undefined) return 'Auto';
@@ -493,32 +474,22 @@
             {#if componentId && componentBundle}
               <div class="space-y-1.5 pb-2 border-b border-base-300/60">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <label
-                    for="comp-preset-{field.path}"
-                    class="text-[11px] font-medium opacity-75 shrink-0"
-                  >
+                  <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
                     Preset
-                  </label>
-                  <select
-                    id="comp-preset-{field.path}"
-                    class="select select-bordered select-xs flex-1 min-w-0"
-                    value={activeComponentPresetKey}
-                    onchange={(e) =>
-                      onSelectComponentPreset?.(
-                        field.path,
-                        componentId,
-                        (e.currentTarget as HTMLSelectElement).value
-                      )}
-                  >
-                    {#if isMissingComponentPreset}
-                      <option value={activeComponentPresetKey}>
-                        {activeComponentPresetKey} (missing)
-                      </option>
-                    {/if}
-                    {#each componentBundle.presets as cp (cp.key)}
-                      <option value={cp.key}>{formatComponentPresetOption(cp)}</option>
-                    {/each}
-                  </select>
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <PresetPicker
+                      presets={componentBundle.presets}
+                      selectedKey={activeComponentPresetKey}
+                      defaultKey={field.component_preset ?? 'default'}
+                      modified={isComponentGroupOverridden}
+                      label="{field.label} preset"
+                      fallbackText={isMissingComponentPreset
+                        ? `${activeComponentPresetKey} (missing)`
+                        : 'Default'}
+                      onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
+                    />
+                  </div>
                   {#if isComponentGroupOverridden}
                     {@render resetIconButton(
                       `Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,

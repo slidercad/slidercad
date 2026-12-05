@@ -13,14 +13,27 @@
     selectedKey: string;
     defaultKey: string;
     modified?: boolean;
+    /** Accessible name; must say which preset this picks when several are on screen. */
+    label?: string;
+    /** Trigger text when ``selectedKey`` matches no preset. */
+    fallbackText?: string;
     onSelect: (key: string) => void;
   }
 
-  let { presets, selectedKey, defaultKey, modified = false, onSelect }: Props = $props();
+  let {
+    presets,
+    selectedKey,
+    defaultKey,
+    modified = false,
+    label = 'Preset',
+    fallbackText = 'Default',
+    onSelect,
+  }: Props = $props();
 
-  const LISTBOX_ID = 'preset-listbox';
-  const LABEL_ID = 'preset-picker-label';
-  const VALUE_ID = 'preset-picker-value';
+  const uid = $props.id();
+  const LISTBOX_ID = `${uid}-listbox`;
+  const LABEL_ID = `${uid}-label`;
+  const VALUE_ID = `${uid}-value`;
 
   let open = $state(false);
   let highlightedIndex = $state(0);
@@ -49,7 +62,7 @@
   }
 
   function optionId(key: string): string {
-    return `preset-option-${key}`;
+    return `${uid}-option-${key}`;
   }
 
   function portal(node: HTMLElement) {
@@ -230,7 +243,7 @@
 </script>
 
 <div class="w-full min-w-0 @container">
-  <span id={LABEL_ID} class="sr-only">Preset</span>
+  <span id={LABEL_ID} class="sr-only">{label}</span>
   <button
     bind:this={triggerEl}
     type="button"
@@ -240,7 +253,7 @@
     aria-labelledby="{LABEL_ID} {VALUE_ID}"
     title={selectedPreset
       ? `${selectedPreset.description || selectedPreset.label}${modified ? ' (modified)' : ''}`
-      : 'Preset'}
+      : label}
     disabled={presets.length === 0}
     class="flex items-center gap-1.5 w-full min-w-0 h-7 px-2 bg-base-100 border rounded-field text-left text-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-50 disabled:cursor-not-allowed {open
       ? 'border-primary/60'
@@ -249,7 +262,7 @@
     onkeydown={handleTriggerKeydown}
   >
     <span id={VALUE_ID} class="flex-1 min-w-0 truncate flex items-center gap-1">
-      <span class="truncate">{selectedPreset?.label ?? 'Default'}</span>
+      <span class="truncate">{selectedPreset?.label ?? fallbackText}</span>
       {#if modified}
         <span
           class="inline-block h-1.5 w-1.5 rounded-full bg-warning shrink-0"
