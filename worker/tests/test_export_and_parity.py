@@ -175,22 +175,25 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
             {"id": "tier1", "name": "Tier1", "path": str(tier1_dir)},
         ]
     )
-    rendered = state.render("demo/gridfinity_bin", {})
-    assert rendered["ok"] is True
-    # The shipped default is a 2x2 bin on the 42 mm grid, less the 0.5 mm inter-bin clearance.
-    assert rendered["bbox"]["dx"] == pytest.approx(83.5, abs=1e-3)
-    assert rendered["bbox"]["dy"] == pytest.approx(83.5, abs=1e-3)
+    try:
+        rendered = state.render("demo/gridfinity_bin", {})
+        assert rendered["ok"] is True
+        # The shipped default is a 2x2 bin on the 42 mm grid, less the 0.5 mm inter-bin clearance.
+        assert rendered["bbox"]["dx"] == pytest.approx(83.5, abs=1e-3)
+        assert rendered["bbox"]["dy"] == pytest.approx(83.5, abs=1e-3)
 
-    # The components the bin embeds are discovered in their own right, which is what makes the
-    # inline component preset picker appear in its form.
-    discovered = {m["id"] for m in state.discover_models()[0]}
-    assert discovered >= {
-        "demo/gridfinity_bin",
-        "demo/components/gridfinity_base",
-        "demo/components/gridfinity_label_holder",
-        "demo/components/gridfinity_stacking_lip",
-    }
+        # The components the bin embeds are discovered in their own right, which is what makes the
+        # inline component preset picker appear in its form.
+        discovered = {m["id"] for m in state.discover_models()[0]}
+        assert discovered >= {
+            "demo/gridfinity_bin",
+            "demo/components/gridfinity_base",
+            "demo/components/gridfinity_label_holder",
+            "demo/components/gridfinity_stacking_lip",
+        }
 
-    rendered_t1 = state.render("tier1/models/quick_box", {})
-    assert rendered_t1["ok"] is True
-    assert rendered_t1["bbox"]["dx"] == pytest.approx(5.0, abs=1e-3)
+        rendered_t1 = state.render("tier1/models/quick_box", {})
+        assert rendered_t1["ok"] is True
+        assert rendered_t1["bbox"]["dx"] == pytest.approx(5.0, abs=1e-3)
+    finally:
+        state.configure([])
