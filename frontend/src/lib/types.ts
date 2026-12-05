@@ -88,6 +88,7 @@ export interface PythonCandidate {
   version_ok: boolean;
   has_build123d: boolean;
   build123d_version?: string;
+  build123d_version_ok?: boolean;
   has_ocp_tessellate: boolean;
   sys_prefix?: string;
   error?: string;

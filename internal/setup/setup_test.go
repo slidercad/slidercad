@@ -597,6 +597,61 @@ func TestCandidateRanking(t *testing.T) {
 	}
 }
 
+func TestBuild123dVersionFloor(t *testing.T) {
+	cases := []struct {
+		version string
+		want    bool
+	}{
+		{"0.11.1", false},
+		{"0.11.9", false},
+		{"0.12", true},
+		{"0.12.0", true},
+		{"0.12.0rc1", true},
+		{"0.13.0.dev0", true},
+		{"1.0.0", true},
+	}
+	for _, tc := range cases {
+		if got := isBuild123dVersionOK(tc.version); got != tc.want {
+			t.Errorf("isBuild123dVersionOK(%q) = %v, want %v", tc.version, got, tc.want)
+		}
+		cand := PythonCandidate{
+			Version:          "3.14.0",
+			VersionOK:        true,
+			HasBuild123d:     true,
+			Build123dVersion: tc.version,
+			HasOCPTessellate: true,
+		}
+		if cand.Build123dSupported() != tc.want || cand.CanRender() != tc.want {
+			t.Errorf("candidate %q: Build123dSupported=%v CanRender=%v, want %v",
+				tc.version, cand.Build123dSupported(), cand.CanRender(), tc.want)
+		}
+	}
+
+	unversioned := PythonCandidate{
+		Version:          "3.14.0",
+		VersionOK:        true,
+		HasBuild123d:     true,
+		Build123dVersion: "",
+		HasOCPTessellate: true,
+	}
+	if !unversioned.Build123dSupported() || !unversioned.CanRender() {
+		t.Fatalf("expected unversioned editable/stub build123d install to be supported")
+	}
+
+	candidates := []PythonCandidate{
+		{Path: "/old/python", Source: "studio_venv", Version: "3.14.0", VersionOK: true, HasBuild123d: true, Build123dVersion: "0.11.1", HasOCPTessellate: true},
+		{Path: "/new/python", Source: "path", Version: "3.14.0", VersionOK: true, HasBuild123d: true, Build123dVersion: "0.12.0", HasOCPTessellate: false},
+	}
+	rankCandidates(candidates)
+	if candidates[0].Path != "/new/python" {
+		t.Fatalf("expected supported 0.12.0 candidate to rank above 0.11.1, got %+v", candidates)
+	}
+	rec := pickRecommended(candidates)
+	if rec == nil || rec.Path != "/new/python" {
+		t.Fatalf("expected pickRecommended to pick 0.12.0 over outdated 0.11.1, got %+v", rec)
+	}
+}
+
 func TestFindVersionedPythons(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"python3.9", "python3.10", "python3.11", "python3.12", "python3.13", "python3.14", "python3.15", "python3.14-config", "python3"} {

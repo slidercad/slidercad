@@ -55,12 +55,20 @@
 
   let managedPythonVersion = $derived(probe?.managed_python_version || '3.14');
 
-  let isReady = $derived(
+  function isBuild123dOk(cand: PythonCandidate | null): boolean {
+    if (!cand || cand.error || !cand.version_ok || !cand.has_build123d) return false;
+    return cand.build123d_version_ok !== false;
+  }
+
+  let isReady = $derived(isBuild123dOk(selectedCandidate));
+
+  let build123dOutdated = $derived(
     Boolean(
       selectedCandidate &&
         !selectedCandidate.error &&
         selectedCandidate.version_ok &&
-        selectedCandidate.has_build123d
+        selectedCandidate.has_build123d &&
+        selectedCandidate.build123d_version_ok === false
     )
   );
 
@@ -73,7 +81,7 @@
   let hasReadyStudioVenv = $derived(
     Boolean(
       probe?.candidates.some(
-        (c) => c.source === 'studio_venv' && c.has_build123d && c.has_ocp_tessellate && !c.error
+        (c) => c.source === 'studio_venv' && isBuild123dOk(c) && c.has_ocp_tessellate
       )
     )
   );
@@ -370,6 +378,10 @@
                   ? `v${selectedCandidate.build123d_version}`
                   : 'Installed'}
               </span>
+            {:else if build123dOutdated && selectedCandidate}
+              <span class="badge badge-xs badge-warning badge-soft font-mono">
+                v{selectedCandidate.build123d_version} (0.12+ required)
+              </span>
             {:else if pythonOk}
               <span class="text-warning">Not installed in this Python environment</span>
             {:else}
@@ -379,6 +391,11 @@
           {#if isReady}
             <div class="text-[11px] opacity-75">
               Ready — build123d is installed and available.
+            </div>
+          {:else if build123dOutdated}
+            <div class="text-[11px] opacity-75">
+              build123d 0.12 or newer is required by the shipped models. Upgrade this environment or
+              let SliderCAD create a managed Python {managedPythonVersion} virtual environment below.
             </div>
           {:else}
             <div class="text-[11px] opacity-75">
@@ -433,7 +450,7 @@
             </div>
           {:else}
             <div class="text-[11px] opacity-60">
-              Optional speedup for 3D viewport rendering.
+              Required for 3D viewport rendering (installed automatically with build123d).
             </div>
           {/if}
         </div>
@@ -474,9 +491,11 @@
                 />
                 <span class="min-w-0 flex-1">
                   <span class="block text-xs font-medium">
-                    {sourceLabel(cand)} — Python {cand.version || '?'}{cand.has_build123d
+                    {sourceLabel(cand)} — Python {cand.version || '?'}{isBuild123dOk(cand)
                       ? ' ✓ build123d'
-                      : ''}
+                      : cand.has_build123d && cand.build123d_version_ok === false
+                        ? ` ! build123d ${cand.build123d_version} (0.12+ required)`
+                        : ''}
                   </span>
                   <span class="block font-mono text-[10px] opacity-55 break-all">{cand.path}</span>
                 </span>
