@@ -76,17 +76,17 @@
   const STATUS_BADGES: Partial<Record<SkillTargetStatus, { label: string; cls: string; hint: string }>> = {
     up_to_date: {
       label: 'Skill installed',
-      cls: 'badge-success',
+      cls: 'badge-soft badge-info',
       hint: 'The current SliderCAD skill is installed here',
     },
     update_available: {
       label: 'Update available',
-      cls: 'badge-warning',
+      cls: 'badge-soft badge-secondary',
       hint: 'A newer SliderCAD skill is available for this agent',
     },
     modified: {
       label: 'Modified',
-      cls: 'badge-error',
+      cls: 'badge-soft badge-warning',
       hint: 'The installed skill folder was changed since SliderCAD wrote it',
     },
   };
