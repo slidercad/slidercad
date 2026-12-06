@@ -1,11 +1,14 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   interface Props {
     text: string;
     label?: string;
     class?: string;
+    children?: Snippet;
   }
 
-  let { text, label = '', class: extraClass = '' }: Props = $props();
+  let { text, label = '', class: extraClass = '', children }: Props = $props();
 
   const tooltipId = $props.id();
 
@@ -85,7 +88,9 @@
 <button
   bind:this={triggerEl}
   type="button"
-  class="inline-flex items-center justify-center shrink-0 rounded-full p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content focus-visible:outline-1 focus-visible:outline-primary cursor-help {extraClass}"
+  class={children
+    ? `inline-flex items-center shrink-0 rounded cursor-help focus-visible:outline-1 focus-visible:outline-primary ${extraClass}`
+    : `inline-flex items-center justify-center shrink-0 rounded-full p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content focus-visible:outline-1 focus-visible:outline-primary cursor-help ${extraClass}`}
   aria-label={label ? `Description for ${label}` : 'Parameter description'}
   aria-describedby={open ? tooltipId : undefined}
   onmouseenter={show}
@@ -95,21 +100,25 @@
   onclick={handleClick}
   onkeydown={handleKeydown}
 >
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    class="h-3 w-3"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="2.2"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 16v-4" />
-    <path d="M12 8h.01" />
-  </svg>
+  {#if children}
+    {@render children()}
+  {:else}
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      class="h-3 w-3"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </svg>
+  {/if}
 </button>
 
 {#if open}

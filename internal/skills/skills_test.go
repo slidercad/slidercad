@@ -98,7 +98,7 @@ func testOptions(t *testing.T, backupModified bool) InstallOptions {
 }
 
 func installOne(skill fs.FS, home, id string, opts InstallOptions) (InstallResult, error) {
-	results, err := InstallToTargets(skill, home, []string{id}, opts)
+	results, err := InstallToTargets(skill, home, nil, []string{id}, opts)
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -327,7 +327,7 @@ func TestBlockedTargetLeavesAllUntouched(t *testing.T) {
 	dest := mustInstall(t, skill, home, "codex").Path
 	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine")
 
-	_, err := InstallToTargets(skill, home, []string{"claude", "codex"}, testOptions(t, false))
+	_, err := InstallToTargets(skill, home, nil, []string{"claude", "codex"}, testOptions(t, false))
 	if !errors.Is(err, ErrModified) {
 		t.Fatalf("expected ErrModified, got %v", err)
 	}
@@ -335,7 +335,7 @@ func TestBlockedTargetLeavesAllUntouched(t *testing.T) {
 		t.Fatalf("an unblocked target was written")
 	}
 
-	results, err := InstallToTargets(skill, home, []string{"claude", "claude"}, testOptions(t, false))
+	results, err := InstallToTargets(skill, home, nil, []string{"claude", "claude"}, testOptions(t, false))
 	if err != nil || len(results) != 1 || results[0].TargetID != "claude" {
 		t.Fatalf("duplicate IDs: %+v %v", results, err)
 	}
@@ -413,7 +413,7 @@ func TestReadsSharedFlag(t *testing.T) {
 
 func TestUnknownTarget(t *testing.T) {
 	home := t.TempDir()
-	_, err := InstallToTargets(testSkill("v1"), home, []string{"claude", "../escape"}, testOptions(t, false))
+	_, err := InstallToTargets(testSkill("v1"), home, nil, []string{"claude", "../escape"}, testOptions(t, false))
 	if !errors.Is(err, ErrUnknownTarget) {
 		t.Fatalf("expected ErrUnknownTarget, got %v", err)
 	}
@@ -503,8 +503,8 @@ func TestLinkRejection(t *testing.T) {
 				}
 				makeLink(t, outside, filepath.Join(home, ".claude", "skills"))
 
-				if got := statusFor(t, home, "claude", skill).Status; got != StatusModified {
-					t.Fatalf("status = %s, want modified", got)
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusSymlink {
+					t.Fatalf("status = %s, want symlink", got)
 				}
 				for _, backup := range []bool{false, true} {
 					_, err := installOne(skill, home, "claude", testOptions(t, backup))
@@ -516,6 +516,9 @@ func TestLinkRejection(t *testing.T) {
 				home, outside := t.TempDir(), t.TempDir()
 				makeLink(t, outside, filepath.Join(home, ".claude"))
 
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusSymlink {
+					t.Fatalf("status = %s, want symlink", got)
+				}
 				_, err := installOne(skill, home, "claude", testOptions(t, false))
 				assertRejected(t, err, outside, []string{})
 			})
@@ -524,6 +527,9 @@ func TestLinkRejection(t *testing.T) {
 				home, outside := t.TempDir(), t.TempDir()
 				makeLink(t, outside, filepath.Join(home, ".claude", "skills", SkillName))
 
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusSymlink {
+					t.Fatalf("status = %s, want symlink", got)
+				}
 				_, err := installOne(skill, home, "claude", testOptions(t, true))
 				assertRejected(t, err, outside, []string{})
 			})
@@ -533,8 +539,8 @@ func TestLinkRejection(t *testing.T) {
 				dest := mustInstall(t, skill, home, "claude").Path
 				makeLink(t, outside, filepath.Join(dest, "linked"))
 
-				if got := statusFor(t, home, "claude", skill).Status; got != StatusModified {
-					t.Fatalf("status = %s, want modified", got)
+				if got := statusFor(t, home, "claude", skill).Status; got != StatusSymlink {
+					t.Fatalf("status = %s, want symlink", got)
 				}
 				_, err := installOne(skill, home, "claude", testOptions(t, true))
 				assertRejected(t, err, outside, []string{})
@@ -620,5 +626,123 @@ func TestBuildZip(t *testing.T) {
 	}
 	if got := statusFor(t, home, "claude", skill).Status; got != StatusUpToDate {
 		t.Fatalf("extracted zip status = %s", got)
+	}
+}
+
+func TestCustomHelpersAndInspectCustom(t *testing.T) {
+	home := t.TempDir()
+	parent := filepath.Join(t.TempDir(), "dotfiles", "skills")
+	mkdirAll(t, parent)
+
+	destFromParent := ResolveCustomDest(parent)
+	destFromSkill := ResolveCustomDest(filepath.Join(parent, SkillName))
+	if destFromParent != filepath.Join(parent, SkillName) || destFromSkill != destFromParent {
+		t.Fatalf("ResolveCustomDest mismatch: %q vs %q", destFromParent, destFromSkill)
+	}
+	if CustomTargetID(destFromParent) != CustomTargetID(destFromSkill) {
+		t.Fatalf("CustomTargetID is not deterministic")
+	}
+	if !strings.HasPrefix(CustomTargetID(destFromParent), CustomIDPrefix) {
+		t.Fatalf("CustomTargetID missing prefix: %q", CustomTargetID(destFromParent))
+	}
+	if id, ok := MatchBuiltInTarget(home, filepath.Join(home, ".claude", "skills", SkillName)); !ok || id != "claude" {
+		t.Fatalf("MatchBuiltInTarget = %q, %v", id, ok)
+	}
+
+	v1, v2 := testSkill("v1"), testSkill("v2")
+	h1, h2 := mustHash(t, v1), mustHash(t, v2)
+
+	// Not installed
+	customDirs := []string{
+		parent,
+		destFromSkill, // duplicate should be collapsed
+		filepath.Join(home, ".claude", "skills", SkillName), // built-in duplicate should be skipped
+	}
+	list := InspectCustom(customDirs, home, h1)
+	if len(list) != 1 || !list[0].Custom || list[0].Status != StatusNotInstalled || list[0].Label != "dotfiles/skills" {
+		t.Fatalf("unexpected initial InspectCustom: %+v", list)
+	}
+
+	// Up to date and update available
+	if _, err := InstallToDir(v1, parent, testOptions(t, false)); err != nil {
+		t.Fatal(err)
+	}
+	if got := InspectCustom(customDirs, home, h1)[0].Status; got != StatusUpToDate {
+		t.Fatalf("status = %s, want up_to_date", got)
+	}
+	if got := InspectCustom(customDirs, home, h2)[0].Status; got != StatusUpdateAvailable {
+		t.Fatalf("status = %s, want update_available", got)
+	}
+
+	// Modified
+	writeTestFile(t, filepath.Join(destFromParent, "SKILL.md"), "edited\n")
+	if got := InspectCustom(customDirs, home, h1)[0].Status; got != StatusModified {
+		t.Fatalf("status = %s, want modified", got)
+	}
+
+	// Missing parent
+	missingParent := filepath.Join(t.TempDir(), "gone")
+	if got := InspectCustom([]string{missingParent}, home, h1)[0].Status; got != StatusMissing {
+		t.Fatalf("status = %s, want missing", got)
+	}
+
+	// Symlinked parent and symlinked child
+	outside := t.TempDir()
+	linkedParent := filepath.Join(t.TempDir(), "linked-parent")
+	symlinkDir(t, outside, linkedParent)
+	if got := InspectCustom([]string{linkedParent}, home, h1)[0].Status; got != StatusSymlink {
+		t.Fatalf("linked parent status = %s, want symlink", got)
+	}
+	normalParent := t.TempDir()
+	symlinkDir(t, outside, filepath.Join(normalParent, SkillName))
+	if got := InspectCustom([]string{normalParent}, home, h1)[0].Status; got != StatusSymlink {
+		t.Fatalf("linked child status = %s, want symlink", got)
+	}
+}
+
+func TestInstallToTargetsWithCustomDirs(t *testing.T) {
+	home := t.TempDir()
+	customParent := filepath.Join(t.TempDir(), "custom-agent", "skills")
+	mkdirAll(t, customParent)
+	v1, v2 := testSkill("v1"), testSkill("v2")
+
+	customDest := ResolveCustomDest(customParent)
+	customID := CustomTargetID(customDest)
+	customDirs := []string{customDest}
+
+	// Mixed built-in + custom install
+	results, err := InstallToTargets(v1, home, customDirs, []string{"claude", customID}, testOptions(t, false))
+	if err != nil {
+		t.Fatalf("InstallToTargets mixed: %v", err)
+	}
+	if len(results) != 2 || results[1].TargetID != customID || results[1].Path != customDest {
+		t.Fatalf("unexpected mixed results: %+v", results)
+	}
+
+	// Modified custom target blocks the whole batch without touching built-in targets
+	writeTestFile(t, filepath.Join(customDest, "SKILL.md"), "local edit\n")
+	if _, err := InstallToTargets(v2, home, customDirs, []string{"codex", customID}, testOptions(t, false)); !errors.Is(err, ErrModified) {
+		t.Fatalf("expected ErrModified, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("blocked custom target still wrote built-in target")
+	}
+
+	// Backup-enabled install succeeds for both
+	results, err = InstallToTargets(v2, home, customDirs, []string{"codex", customID}, testOptions(t, true))
+	if err != nil {
+		t.Fatalf("InstallToTargets with backup: %v", err)
+	}
+	if !strings.HasPrefix(filepath.Base(results[1].BackupPath), "custom-") {
+		t.Fatalf("unexpected custom backup path: %+v", results[1])
+	}
+
+	// Missing custom parent fails with ErrMissingDir
+	missingID := CustomTargetID(ResolveCustomDest(filepath.Join(t.TempDir(), "missing")))
+	missingDirs := []string{filepath.Join(t.TempDir(), "missing")}
+	_, err = InstallToTargets(v2, home, missingDirs, []string{CustomTargetID(ResolveCustomDest(missingDirs[0]))}, testOptions(t, false))
+	_ = missingID
+	if !errors.Is(err, ErrMissingDir) {
+		t.Fatalf("expected ErrMissingDir, got %v", err)
 	}
 }

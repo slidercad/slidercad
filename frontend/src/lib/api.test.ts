@@ -6,6 +6,7 @@ import {
   initLibraryContext,
   installSkillCustom,
   installSkills,
+  removeSkillCustom,
   skillDownloadUrl,
   cancelRender,
   cancelSetupTask,
@@ -257,6 +258,15 @@ describe('agent skill & library context api', () => {
     const body = JSON.parse(init.body as string);
     expect(body).toEqual({ backup_modified: false });
     expect(Object.keys(body)).not.toContain('path');
+  });
+
+  it('POSTs target_id only when removing a tracked custom skill folder', async () => {
+    const mock = jsonMock({ ok: true, status: { targets: [] } });
+    await removeSkillCustom('custom:abc123');
+    const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/skills/custom/remove');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ target_id: 'custom:abc123' });
   });
 
   it('propagates an all-or-nothing install failure as ApiRequestError', async () => {

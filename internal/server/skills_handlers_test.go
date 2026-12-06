@@ -20,6 +20,7 @@ type skillsTestResponse struct {
 	OK        bool                   `json:"ok"`
 	Code      string                 `json:"code"`
 	Cancelled bool                   `json:"cancelled"`
+	Action    string                 `json:"action"`
 	Path      string                 `json:"path"`
 	Result    *skills.InstallResult  `json:"result"`
 	Results   []skills.InstallResult `json:"results"`
@@ -87,7 +88,7 @@ func installStaleSkill(t *testing.T, targetID string) {
 		"SKILL.md": &fstest.MapFile{Data: []byte("# stale skill\n")},
 	}
 	opts := skills.InstallOptions{AppVersion: "0.0.0"}
-	if _, err := skills.InstallToTargets(old, testHomeDir(t), []string{targetID}, opts); err != nil {
+	if _, err := skills.InstallToTargets(old, testHomeDir(t), nil, []string{targetID}, opts); err != nil {
 		t.Fatalf("install stale skill: %v", err)
 	}
 }
@@ -275,7 +276,8 @@ func TestSkillsInstallCustom(t *testing.T) {
 	}
 	resp := postSkills(t, srv, "/api/skills/install-custom", string(body), http.StatusOK)
 	dest := filepath.Join(chosen, skills.SkillName)
-	if !resp.OK || resp.Cancelled || resp.Result == nil || resp.Result.Path != dest {
+	customID := skills.CustomTargetID(dest)
+	if !resp.OK || resp.Cancelled || resp.Action != "installed" || resp.Result == nil || resp.Result.Path != dest || resp.Result.TargetID != customID {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 	if entries, err := os.ReadDir(ignored); err != nil || len(entries) != 0 {
@@ -284,18 +286,46 @@ func TestSkillsInstallCustom(t *testing.T) {
 	if resp.Status.DismissedHash != "" || persistedDismissedHash(t) != "" {
 		t.Fatalf("dismissal not cleared with nothing stale")
 	}
+	if ts := targetStatus(t, resp.Status, customID); !ts.Custom || ts.Status != skills.StatusUpToDate || ts.Path != dest {
+		t.Fatalf("custom target missing from status: %+v", ts)
+	}
 
+	// Picking an already up-to-date folder tracks it without error.
+	resp = postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
+	if !resp.OK || resp.Action != "tracked" || resp.Result == nil || resp.Result.TargetID != customID {
+		t.Fatalf("expected tracked action, got %+v", resp)
+	}
+
+	// Picking a modified folder without backup tracks it without overwriting.
 	if err := os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if resp := postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusConflict); resp.Code != "skill_modified" {
-		t.Fatalf("code = %q", resp.Code)
+	resp = postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
+	if !resp.OK || resp.Action != "modified" || targetStatus(t, resp.Status, customID).Status != skills.StatusModified {
+		t.Fatalf("expected modified action, got %+v", resp)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "SKILL.md")); err != nil || string(data) != "mine\n" {
+		t.Fatalf("modified custom copy was overwritten: %q %v", data, err)
 	}
 	resp = postSkills(t, srv, "/api/skills/install-custom", `{"backup_modified":true}`, http.StatusOK)
-	if resp.Result == nil {
-		t.Fatalf("expected a result, got %+v", resp)
+	if resp.Action != "installed" || resp.Result == nil {
+		t.Fatalf("expected backup install result, got %+v", resp)
 	}
 	assertBackupLocation(t, resp.Result.BackupPath)
+
+	// Picking a built-in agent skills folder does not duplicate it into custom_skill_dirs.
+	claudeSkills := filepath.Join(testHomeDir(t), ".claude", "skills")
+	if err := os.MkdirAll(claudeSkills, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dialogs.dirPath = claudeSkills
+	resp = postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
+	if resp.Result == nil || resp.Result.TargetID != "claude" {
+		t.Fatalf("expected built-in target claude, got %+v", resp)
+	}
+	if got := srv.cfgStore.Get().CustomSkillDirs; len(got) != 1 || got[0] != dest {
+		t.Fatalf("built-in target was added to CustomSkillDirs: %v", got)
+	}
 
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(t.TempDir(), link); err != nil {
@@ -304,6 +334,62 @@ func TestSkillsInstallCustom(t *testing.T) {
 	dialogs.dirPath = link
 	if resp := postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusConflict); resp.Code != "symlink_not_allowed" {
 		t.Fatalf("code = %q", resp.Code)
+	}
+	if got := srv.cfgStore.Get().CustomSkillDirs; len(got) != 1 {
+		t.Fatalf("symlinked folder was persisted to CustomSkillDirs: %v", got)
+	}
+}
+
+func TestSkillsCustomLifecycleAndRemove(t *testing.T) {
+	dialogs := &stubDialogs{}
+	srv := newTestServer(t, dialogs)
+
+	customParent := filepath.Join(t.TempDir(), "dotfiles", "skills")
+	if err := os.MkdirAll(customParent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dialogs.dirPath = customParent
+	resp := postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
+	customID := resp.Result.TargetID
+	dest := resp.Result.Path
+
+	// Overwrite with a valid stale skill manifest to simulate an available update.
+	old := fstest.MapFS{"SKILL.md": &fstest.MapFile{Data: []byte("# stale custom skill\n")}}
+	if _, err := skills.InstallToDir(old, customParent, skills.InstallOptions{AppVersion: "0.0.0", BackupModified: true, BackupDir: filepath.Join(t.TempDir(), "b")}); err != nil {
+		t.Fatal(err)
+	}
+
+	status := getSkillsStatus(t, srv)
+	if !status.HasUpdates || targetStatus(t, status, customID).Status != skills.StatusUpdateAvailable {
+		t.Fatalf("expected custom update_available: %+v", status)
+	}
+
+	// Update through /api/skills/install using the server-issued custom ID.
+	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["`+customID+`"]}`, http.StatusOK)
+	if !resp.OK || len(resp.Results) != 1 || resp.Results[0].TargetID != customID {
+		t.Fatalf("unexpected custom update response: %+v", resp)
+	}
+	if resp.Status.HasUpdates || targetStatus(t, resp.Status, customID).Status != skills.StatusUpToDate {
+		t.Fatalf("expected custom up_to_date after install: %+v", resp.Status)
+	}
+
+	// Remove from tracked list without deleting files on disk.
+	resp = postSkills(t, srv, "/api/skills/custom/remove", `{"target_id":"`+customID+`"}`, http.StatusOK)
+	if !resp.OK || len(srv.cfgStore.Get().CustomSkillDirs) != 0 {
+		t.Fatalf("expected custom dir removed from config: %+v", resp)
+	}
+	for _, target := range resp.Status.Targets {
+		if target.ID == customID {
+			t.Fatalf("removed custom target still present in status")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dest, "SKILL.md")); err != nil {
+		t.Fatalf("removing custom target deleted files on disk: %v", err)
+	}
+
+	// Unknown ID is rejected.
+	if resp := postSkills(t, srv, "/api/skills/custom/remove", `{"target_id":"custom:deadbeef"}`, http.StatusBadRequest); resp.Code != "invalid_target" {
+		t.Fatalf("code = %q, want invalid_target", resp.Code)
 	}
 }
 
@@ -365,6 +451,7 @@ func TestSkillsServerMode(t *testing.T) {
 	for _, target := range []string{
 		"/api/skills/install",
 		"/api/skills/install-custom",
+		"/api/skills/custom/remove",
 		"/api/skills/save-zip",
 		"/api/skills/dismiss-update",
 	} {
@@ -398,6 +485,7 @@ func TestSkillsUnavailable(t *testing.T) {
 		{http.MethodGet, "/api/skills/download"},
 		{http.MethodPost, "/api/skills/install"},
 		{http.MethodPost, "/api/skills/install-custom"},
+		{http.MethodPost, "/api/skills/custom/remove"},
 		{http.MethodPost, "/api/skills/save-zip"},
 		{http.MethodPost, "/api/skills/dismiss-update"},
 	}

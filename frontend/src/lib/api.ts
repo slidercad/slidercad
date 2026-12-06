@@ -33,6 +33,7 @@ import type {
   SkillDismissUpdateResponse,
   SkillInstallCustomResponse,
   SkillInstallResponse,
+  SkillRemoveCustomResponse,
   SkillsStatusResponse,
   LibraryInitContextResponse,
   DefaultPresetUpdate,
@@ -617,6 +618,14 @@ export function installSkillCustom(backupModified = false): Promise<SkillInstall
   return fetchJSON<SkillInstallCustomResponse>('/api/skills/install-custom', {
     method: 'POST',
     body: JSON.stringify({ backup_modified: backupModified }),
+  });
+}
+
+/** Stops tracking a custom skill folder by its server-issued ID without deleting files on disk. */
+export function removeSkillCustom(targetId: string): Promise<SkillRemoveCustomResponse> {
+  return fetchJSON<SkillRemoveCustomResponse>('/api/skills/custom/remove', {
+    method: 'POST',
+    body: JSON.stringify({ target_id: targetId }),
   });
 }
 

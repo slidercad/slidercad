@@ -1,7 +1,16 @@
 <script lang="ts">
   import * as api from '../lib/api';
+  import {
+    isSkillTargetCovered,
+    isSkillTargetInactive,
+    isSkillTargetSelectable,
+    listAnd,
+    partitionSkillTargets,
+    SHARED_SKILL_TARGET_ID,
+    SKILL_STATUS_BADGES,
+  } from '../lib/agentSkills';
   import { studio } from '../lib/studioState.svelte';
-  import type { SkillTarget, SkillTargetStatus } from '../lib/types';
+  import type { SkillTarget } from '../lib/types';
   import Alert from './Alert.svelte';
   import InfoTooltip from './InfoTooltip.svelte';
 
@@ -28,11 +37,12 @@
   let targets = $derived<SkillTarget[]>(status?.targets ?? []);
   // The shared ~/.agents/skills folder is read by several agents, so it is pinned
   // above the per-agent list instead of being grouped by config-folder detection.
-  const SHARED_ID = 'agents';
-  let sharedTarget = $derived(targets.find((t) => t.id === SHARED_ID));
-  let agentTargets = $derived(targets.filter((t) => t.id !== SHARED_ID));
-  let detectedTargets = $derived(agentTargets.filter((t) => t.detected));
-  let otherTargets = $derived(agentTargets.filter((t) => !t.detected));
+  let partitioned = $derived(partitionSkillTargets(targets));
+  let sharedTarget = $derived(partitioned.sharedTarget);
+  let detectedTargets = $derived(partitioned.detectedTargets);
+  let otherTargets = $derived(partitioned.otherTargets);
+  let customTargets = $derived(partitioned.customTargets);
+  let agentTargets = $derived([...detectedTargets, ...otherTargets]);
 
   /**
    * Nothing is ever pre-checked. A config folder in the home directory only
@@ -54,47 +64,28 @@
   let selectedTargets = $derived(targets.filter((t) => selectedIds.includes(t.id)));
   // Picking the shared folder already covers every agent that reads it, so those
   // rows are locked out until it is unticked rather than writing a second copy.
-  let sharedSelected = $derived(selectedIds.includes(SHARED_ID));
+  let sharedSelected = $derived(selectedIds.includes(SHARED_SKILL_TARGET_ID));
   let coveredLabels = $derived(
     agentTargets.filter((t) => t.reads_shared).map((t) => t.label)
   );
-  function isCovered(target: SkillTarget): boolean {
-    return sharedSelected && target.reads_shared;
-  }
-  /** "A", "A and B", "A, B, and C" — the serial comma matches the app's prose. */
-  function listAnd(items: string[]): string {
-    if (items.length <= 1) return items[0] ?? '';
-    if (items.length === 2) return `${items[0]} and ${items[1]}`;
-    return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
-  }
   let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
   let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
   let canInstall = $derived(selectedIds.length > 0 && !installing && !needsBackupConsent);
 
-  // An unticked checkbox already means "install here", so a skill that is not
-  // installed gets no badge; every badge describes the skill, not the agent.
-  const STATUS_BADGES: Partial<Record<SkillTargetStatus, { label: string; cls: string; hint: string }>> = {
-    up_to_date: {
-      label: 'Skill installed',
-      cls: 'badge-soft badge-info',
-      hint: 'The current SliderCAD skill is installed here',
-    },
-    update_available: {
-      label: 'Update available',
-      cls: 'badge-soft badge-secondary',
-      hint: 'A newer SliderCAD skill is available for this agent',
-    },
-    modified: {
-      label: 'Modified',
-      cls: 'badge-soft badge-warning',
-      hint: 'The installed skill folder was changed since SliderCAD wrote it',
-    },
-  };
+  $effect(() => {
+    const selectableIds = new Set(
+      targets.filter((t) => isSkillTargetSelectable(t, sharedSelected)).map((t) => t.id)
+    );
+    const filtered = selectedIds.filter((id) => selectableIds.has(id));
+    if (filtered.length !== selectedIds.length) {
+      selectedIds = filtered;
+    }
+  });
 
   function toggle(id: string, checked: boolean): void {
     let next = checked ? [...selectedIds, id] : selectedIds.filter((x) => x !== id);
     // Ticking the shared folder drops the agents it already covers.
-    if (checked && id === SHARED_ID) {
+    if (checked && id === SHARED_SKILL_TARGET_ID) {
       const covered = new Set(agentTargets.filter((t) => t.reads_shared).map((t) => t.id));
       next = next.filter((x) => !covered.has(x));
     }
@@ -119,6 +110,7 @@
     }
     error = '';
     notice = '';
+    const hasCustom = selectedTargets.some((t) => t.custom);
     installing = true;
     try {
       const resp = await api.installSkills(selectedIds, backupModified);
@@ -126,7 +118,14 @@
       clearSelection();
       backupModified = false;
       const count = resp.results.length;
-      notice = `Installed the modeling skill for ${count} ${count === 1 ? 'agent' : 'agents'}.`;
+      const noun = hasCustom
+        ? count === 1
+          ? 'location'
+          : 'locations'
+        : count === 1
+          ? 'agent'
+          : 'agents';
+      notice = `Installed the modeling skill for ${count} ${noun}.`;
       return true;
     } catch (err) {
       error = describeError(err);
@@ -147,11 +146,34 @@
         studio.skillsStatus = resp.status;
         clearSelection();
       }
-      notice = resp.result ? `Installed the skill in ${resp.result.path}.` : 'Installed the skill.';
+      if (resp.action === 'tracked') {
+        notice = resp.result
+          ? `Added ${resp.result.path} (already up to date).`
+          : 'Added folder (already up to date).';
+      } else if (resp.action === 'modified') {
+        notice = resp.result
+          ? `Added ${resp.result.path}. It has local changes — select it and enable backup to replace it.`
+          : 'Added folder with local changes.';
+      } else {
+        notice = resp.result ? `Installed the skill in ${resp.result.path}.` : 'Installed the skill.';
+      }
     } catch (err) {
       error = describeError(err);
     } finally {
       installing = false;
+    }
+  }
+
+  async function handleRemoveCustom(target: SkillTarget): Promise<void> {
+    error = '';
+    notice = '';
+    try {
+      const resp = await api.removeSkillCustom(target.id);
+      studio.skillsStatus = resp.status;
+      selectedIds = selectedIds.filter((id) => id !== target.id);
+      notice = 'Removed folder from list (files on disk were kept).';
+    } catch (err) {
+      error = describeError(err);
     }
   }
 
@@ -178,31 +200,85 @@
 </script>
 
 {#snippet targetRow(target: SkillTarget, label: string = target.label)}
-  {@const badge = STATUS_BADGES[target.status]}
-  {@const covered = isCovered(target)}
-  <label
-    class="flex items-center gap-2 min-w-0 py-1 {covered
-      ? 'opacity-50 cursor-not-allowed'
-      : 'cursor-pointer'}"
-    title={covered
-      ? `Covered by the shared skills folder. Deselect it to give ${target.label} its own skill.`
-      : undefined}
-  >
-    <input
-      type="checkbox"
-      class="checkbox checkbox-xs shrink-0"
-      disabled={installing || covered}
-      checked={selectedIds.includes(target.id)}
-      onchange={(e) => toggle(target.id, e.currentTarget.checked)}
-    />
-    <span class="text-xs font-semibold shrink-0">{label}</span>
-    <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
-      {target.path}
-    </span>
-    {#if badge}
-      <span class="badge badge-xs shrink-0 {badge.cls}" title={badge.hint}>{badge.label}</span>
+  {@const badge = SKILL_STATUS_BADGES[target.status]}
+  {@const covered = isSkillTargetCovered(target, sharedSelected)}
+  {@const inactive = isSkillTargetInactive(target, sharedSelected)}
+  {@const selectable = isSkillTargetSelectable(target, sharedSelected)}
+  {@const rowTitle = covered
+    ? `Covered by the shared skills folder. Deselect it to give ${target.label} its own skill.`
+    : target.status === 'symlink'
+      ? 'Reached through a symlink, so SliderCAD will not write here. Use "Manually select skills folder…" to track the real folder instead.'
+      : target.status === 'missing'
+        ? 'This folder no longer exists on disk.'
+        : target.status === 'up_to_date'
+          ? 'Already up to date.'
+          : undefined}
+  <div class="flex items-center gap-1.5 min-w-0">
+    <label
+      class="flex-1 min-w-0 flex items-center gap-2 py-1 {inactive
+        ? 'opacity-50 cursor-not-allowed'
+        : target.status === 'up_to_date'
+          ? 'cursor-default'
+          : 'cursor-pointer'}"
+      title={rowTitle}
+    >
+      <input
+        type="checkbox"
+        class="checkbox checkbox-xs shrink-0"
+        disabled={installing || !selectable}
+        checked={selectedIds.includes(target.id)}
+        onchange={(e) => toggle(target.id, e.currentTarget.checked)}
+      />
+      <span class="text-xs font-semibold shrink-0">{label}</span>
+      <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
+        {target.path}
+      </span>
+      {#if badge && target.status !== 'symlink'}
+        <span class="badge badge-xs shrink-0 {badge.cls}" title={badge.hint}>{badge.label}</span>
+      {/if}
+    </label>
+    {#if badge && target.status === 'symlink'}
+      <InfoTooltip
+        label={target.label}
+        text={target.custom
+          ? 'Reached through a symlink, so SliderCAD will not write here. Remove it and select the real folder instead.'
+          : 'Reached through a symlink, so SliderCAD will not write here directly. Use "Manually select skills folder…" to track the real folder instead.'}
+      >
+        <span class="badge badge-xs gap-1 {badge.cls} opacity-70 hover:opacity-100">
+          {badge.label}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-2.5 w-2.5 opacity-70"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+          </svg>
+        </span>
+      </InfoTooltip>
     {/if}
-  </label>
+    {#if target.custom}
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs btn-square h-5 w-5 min-h-0 opacity-60 hover:opacity-100 shrink-0"
+        disabled={installing}
+        aria-label="Stop tracking {target.path}"
+        title="Remove from list (files on disk are kept)"
+        onclick={() => void handleRemoveCustom(target)}
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    {/if}
+  </div>
 {/snippet}
 
 <!-- Sections breathe; rows inside a section stay tight. -->
@@ -266,6 +342,21 @@
           </details>
         {/if}
       </div>
+
+      {#if customTargets.length > 0}
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-1 text-xs font-semibold">
+            <span>Custom folders</span>
+            <InfoTooltip
+              label="custom folders"
+              text="Manually selected folders tracked for updates. Removing a folder from this list does not delete any files on disk."
+            />
+          </div>
+          {#each customTargets as target (target.id)}
+            {@render targetRow(target)}
+          {/each}
+        </div>
+      {/if}
 
       {#if hasModifiedSelected}
         <label class="flex items-start gap-2 cursor-pointer">

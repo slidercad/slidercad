@@ -101,6 +101,8 @@ func writeSkillInstallError(w http.ResponseWriter, err error) {
 		status, code = http.StatusConflict, "symlink_not_allowed"
 	case errors.Is(err, skills.ErrModified):
 		status, code = http.StatusConflict, "skill_modified"
+	case errors.Is(err, skills.ErrMissingDir):
+		status, code = http.StatusConflict, "folder_missing"
 	}
 	writeError(w, status, code, err.Error())
 }
@@ -117,13 +119,17 @@ func (s *Server) baseSkillsStatus(embeddedHash string) skillsStatusResponse {
 }
 
 func (s *Server) desktopSkillsStatus(homeDir, embeddedHash string) skillsStatusResponse {
+	cfg := s.cfgStore.Get()
 	status := s.baseSkillsStatus(embeddedHash)
 	status.HasDesktop = true
-	status.Targets = skills.Inspect(homeDir, embeddedHash)
+	status.Targets = append(
+		skills.Inspect(homeDir, embeddedHash),
+		skills.InspectCustom(cfg.CustomSkillDirs, homeDir, embeddedHash)...,
+	)
 	status.HasUpdates = slices.ContainsFunc(status.Targets, func(t skills.TargetStatus) bool {
 		return t.Status == skills.StatusUpdateAvailable
 	})
-	status.DismissedHash = s.cfgStore.Get().DismissedSkillHash
+	status.DismissedHash = cfg.DismissedSkillHash
 	return status
 }
 
@@ -189,7 +195,7 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	results, err := skills.InstallToTargets(skillFS, home, req.TargetIDs, opts)
+	results, err := skills.InstallToTargets(skillFS, home, s.cfgStore.Get().CustomSkillDirs, req.TargetIDs, opts)
 	if err != nil {
 		writeSkillInstallError(w, err)
 		return
@@ -236,20 +242,128 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	opts, ok := s.skillInstallOptions(w, req.BackupModified)
+	dest := skills.ResolveCustomDest(absDir)
+	inspectStatus, inspectErr := skills.InspectCustomDir(dest, hash)
+	if errors.Is(inspectErr, skills.ErrSymlink) {
+		writeSkillInstallError(w, inspectErr)
+		return
+	}
+	if inspectStatus == skills.StatusMissing {
+		writeError(w, http.StatusBadRequest, "invalid_path", "Selected folder does not exist")
+		return
+	}
+
+	builtInID, isBuiltIn := skills.MatchBuiltInTarget(home, dest)
+	targetID := builtInID
+	if !isBuiltIn {
+		targetID = skills.CustomTargetID(dest)
+	}
+	persistCustomDir := func() bool {
+		if isBuiltIn {
+			return true
+		}
+		if _, err := s.cfgStore.Update(func(c *config.Config) {
+			c.CustomSkillDirs = append(c.CustomSkillDirs, dest)
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+			return false
+		}
+		return true
+	}
+
+	switch {
+	case inspectStatus == skills.StatusUpToDate:
+		if !persistCustomDir() {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"cancelled": false,
+			"action":    "tracked",
+			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
+			"status":    s.statusAfterInstall(home, hash),
+		})
+	case inspectStatus == skills.StatusModified && !req.BackupModified:
+		if !persistCustomDir() {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"cancelled": false,
+			"action":    "modified",
+			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
+			"status":    s.desktopSkillsStatus(home, hash),
+		})
+	default:
+		opts, ok := s.skillInstallOptions(w, req.BackupModified)
+		if !ok {
+			return
+		}
+		installed, err := skills.InstallToDir(skillFS, absDir, opts)
+		if err != nil {
+			writeSkillInstallError(w, err)
+			return
+		}
+		installed.TargetID = targetID
+		if !persistCustomDir() {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"cancelled": false,
+			"action":    "installed",
+			"result":    installed,
+			"status":    s.statusAfterInstall(home, hash),
+		})
+	}
+}
+
+func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request) {
+	if !s.requireDesktop(w) {
+		return
+	}
+	_, hash, ok := s.requireSkillHash(w)
 	if !ok {
 		return
 	}
-	installed, err := skills.InstallToDir(skillFS, absDir, opts)
-	if err != nil {
-		writeSkillInstallError(w, err)
+	var req struct {
+		TargetID string `json:"target_id"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	targetID := strings.TrimSpace(req.TargetID)
+	if targetID == "" {
+		writeError(w, http.StatusBadRequest, "invalid_target", "Missing custom folder ID")
+		return
+	}
+	home, ok := requireHomeDir(w)
+	if !ok {
+		return
+	}
+
+	found := false
+	if _, err := s.cfgStore.Update(func(c *config.Config) {
+		kept := make([]string, 0, len(c.CustomSkillDirs))
+		for _, dir := range c.CustomSkillDirs {
+			if skills.CustomTargetID(skills.ResolveCustomDest(dir)) == targetID {
+				found = true
+				continue
+			}
+			kept = append(kept, dir)
+		}
+		c.CustomSkillDirs = kept
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+		return
+	}
+	if !found {
+		writeError(w, http.StatusBadRequest, "invalid_target", "Unknown custom skill folder")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"cancelled": false,
-		"result":    installed,
-		"status":    s.statusAfterInstall(home, hash),
+		"ok":     true,
+		"status": s.statusAfterInstall(home, hash),
 	})
 }
 

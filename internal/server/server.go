@@ -306,6 +306,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/skills/status", s.handleSkillsStatus)
 	s.mux.HandleFunc("POST /api/skills/install", s.handleSkillsInstall)
 	s.mux.HandleFunc("POST /api/skills/install-custom", s.handleSkillsInstallCustom)
+	s.mux.HandleFunc("POST /api/skills/custom/remove", s.handleSkillsRemoveCustom)
 	s.mux.HandleFunc("POST /api/skills/save-zip", s.handleSkillsSaveZip)
 	s.mux.HandleFunc("GET /api/skills/download", s.handleSkillsDownload)
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)

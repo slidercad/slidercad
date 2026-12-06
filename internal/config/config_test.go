@@ -439,3 +439,53 @@ func TestSamePath(t *testing.T) {
 		t.Fatalf("SamePath(%q, %q) = %v, want %v on %s", target, altCase, gotCase, wantCase, runtime.GOOS)
 	}
 }
+
+func TestCustomSkillDirsPersistence(t *testing.T) {
+	home := setTestConfigEnv(t)
+
+	got := NormalizeCustomSkillDirs([]string{
+		"  ",
+		"~/dotfiles/skills/slidercad-modeling",
+		filepath.Join(home, "dotfiles", ".", "skills", "slidercad-modeling") + string(os.PathSeparator),
+		filepath.Join(home, "other", "skills", "slidercad-modeling"),
+	})
+	want := []string{
+		filepath.Join(home, "dotfiles", "skills", "slidercad-modeling"),
+		filepath.Join(home, "other", "skills", "slidercad-modeling"),
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("NormalizeCustomSkillDirs = %v, want %v", got, want)
+	}
+	if empty := NormalizeCustomSkillDirs([]string{" ", ""}); empty != nil {
+		t.Fatalf("expected nil for empty input, got %v", empty)
+	}
+
+	store, err := NewStore()
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if _, err := store.Update(func(c *Config) {
+		c.CustomSkillDirs = []string{"~/dotfiles/skills/slidercad-modeling", want[1]}
+	}); err != nil {
+		t.Fatalf("Update custom_skill_dirs: %v", err)
+	}
+
+	// Mutating the slice returned by Get must not affect stored state, and
+	// unrelated updates must preserve custom_skill_dirs.
+	snap := store.Get()
+	snap.CustomSkillDirs[0] = "mutated"
+	if _, err := store.Update(func(c *Config) {
+		c.Theme = "dark"
+	}); err != nil {
+		t.Fatalf("Update theme: %v", err)
+	}
+
+	reloaded, err := NewStore()
+	if err != nil {
+		t.Fatalf("reload NewStore: %v", err)
+	}
+	dirs := reloaded.Get().CustomSkillDirs
+	if len(dirs) != 2 || dirs[0] != want[0] || dirs[1] != want[1] {
+		t.Fatalf("reloaded CustomSkillDirs = %v, want %v", dirs, want)
+	}
+}

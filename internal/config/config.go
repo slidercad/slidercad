@@ -42,6 +42,7 @@ type Config struct {
 	SlicerCommand       string    `json:"slicer_command,omitempty"`
 	ExportQuality       string    `json:"export_quality,omitempty"`
 	DismissedSkillHash  string    `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
+	CustomSkillDirs     []string  `json:"custom_skill_dirs,omitempty"`
 }
 
 // Store manages thread-safe loading and saving of Config.
@@ -65,6 +66,7 @@ func defaultConfig() Config {
 
 func normalizeConfig(c *Config) {
 	c.Libraries = NormalizeLibraries(c.Libraries)
+	c.CustomSkillDirs = NormalizeCustomSkillDirs(c.CustomSkillDirs)
 	if strings.TrimSpace(c.Theme) == "" {
 		c.Theme = DefaultTheme
 	}
@@ -77,6 +79,10 @@ func cloneConfig(src Config) Config {
 	out := src
 	out.Libraries = make([]Library, len(src.Libraries))
 	copy(out.Libraries, src.Libraries)
+	if len(src.CustomSkillDirs) > 0 {
+		out.CustomSkillDirs = make([]string, len(src.CustomSkillDirs))
+		copy(out.CustomSkillDirs, src.CustomSkillDirs)
+	}
 	return out
 }
 
@@ -223,6 +229,32 @@ func NormalizeLibraries(libs []Library) []Library {
 		})
 	}
 
+	return out
+}
+
+// NormalizeCustomSkillDirs expands leading "~", cleans paths, drops empty
+// entries, and deduplicates while preserving order.
+func NormalizeCustomSkillDirs(dirs []string) []string {
+	if len(dirs) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(dirs))
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		p := ExpandPath(d)
+		if p == "" {
+			continue
+		}
+		pk := pathDedupeKey(p)
+		if _, dup := seen[pk]; dup {
+			continue
+		}
+		seen[pk] = struct{}{}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil
+	}
 	return out
 }
 

@@ -18,6 +18,7 @@ export interface Config {
   slicer_command?: string;
   export_quality?: ExportQuality;
   dismissed_skill_hash?: string;
+  custom_skill_dirs?: string[];
 }
 
 export interface HealthResponse {
@@ -465,7 +466,13 @@ export type StatusState =
   | { kind: 'message'; message: string }
   | { kind: 'error'; error: string; traceback?: string };
 
-export type SkillTargetStatus = 'not_installed' | 'up_to_date' | 'update_available' | 'modified';
+export type SkillTargetStatus =
+  | 'not_installed'
+  | 'up_to_date'
+  | 'update_available'
+  | 'modified'
+  | 'symlink'
+  | 'missing';
 
 export interface SkillTarget {
   id: string;
@@ -474,6 +481,7 @@ export interface SkillTarget {
   detected: boolean;
   /** True when this agent also loads skills from the shared folder. */
   reads_shared: boolean;
+  custom?: boolean;
   status: SkillTargetStatus;
 }
 
@@ -489,6 +497,7 @@ export interface SkillsStatusResponse {
 
 /** A single installed copy. Installs are all-or-nothing, so there is no per-target error. */
 export interface SkillInstallResult {
+  target_id?: string;
   path: string;
   backup_path?: string;
 }
@@ -502,8 +511,14 @@ export interface SkillInstallResponse {
 export interface SkillInstallCustomResponse {
   ok: boolean;
   cancelled: boolean;
+  action?: 'installed' | 'tracked' | 'modified';
   result?: SkillInstallResult;
   status?: SkillsStatusResponse;
+}
+
+export interface SkillRemoveCustomResponse {
+  ok: boolean;
+  status: SkillsStatusResponse;
 }
 
 export interface SkillDismissUpdateResponse {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -41,13 +42,18 @@ const (
 	StatusUpToDate        Status = "up_to_date"
 	StatusUpdateAvailable Status = "update_available"
 	// StatusModified marks a copy that must not be replaced without a backup:
-	// edited, hand-copied, unreadable, or reached through a link.
+	// edited, hand-copied, or unreadable.
 	StatusModified Status = "modified"
+	// StatusSymlink marks a location reached through a symlink or junction.
+	StatusSymlink Status = "symlink"
+	// StatusMissing marks a tracked custom folder whose parent no longer exists.
+	StatusMissing Status = "missing"
 )
 
 var (
 	ErrModified      = errors.New("existing skill folder has local changes")
 	ErrSymlink       = errors.New("refusing to write through symlink")
+	ErrMissingDir    = errors.New("parent folder no longer exists")
 	ErrUnknownTarget = errors.New("unknown skill target")
 )
 
@@ -70,6 +76,7 @@ type TargetStatus struct {
 	// ReadsShared is true when this agent also loads skills from the shared
 	// folder, so installing into both leaves two copies of the same skill.
 	ReadsShared bool   `json:"reads_shared"`
+	Custom      bool   `json:"custom,omitempty"`
 	Status      Status `json:"status"`
 }
 
@@ -104,6 +111,9 @@ type target struct {
 
 // SharedTargetID is the target every readsShared agent loads skills from.
 const SharedTargetID = "agents"
+
+// CustomIDPrefix prefixes server-assigned IDs for tracked custom folders.
+const CustomIDPrefix = "custom:"
 
 var targets = []target{
 	{id: "claude", label: "Claude Code", detect: []string{".claude"}, root: ".claude"},
@@ -252,18 +262,21 @@ func checkLinks(base, destDir string) error {
 	})
 }
 
-// inspect compares the copy at destDir with the bundled skill. A copy that
-// cannot be inspected safely is reported as modified along with the reason.
+// inspect compares the copy at destDir with the bundled skill. Link checks run
+// first so an absent target under a linked parent still reports StatusSymlink.
 func inspect(base, destDir, embeddedHash string) (Status, error) {
+	if err := checkLinks(base, destDir); err != nil {
+		if errors.Is(err, ErrSymlink) {
+			return StatusSymlink, err
+		}
+		return StatusModified, err
+	}
 	info, err := os.Lstat(destDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return StatusNotInstalled, nil
 	}
 	if err != nil {
 		return StatusModified, fmt.Errorf("inspect %s: %w", destDir, err)
-	}
-	if err := checkLinks(base, destDir); err != nil {
-		return StatusModified, err
 	}
 	if !info.IsDir() {
 		return StatusModified, nil
@@ -315,19 +328,181 @@ func Inspect(homeDir, embeddedHash string) []TargetStatus {
 	return out
 }
 
+// ResolveCustomDest normalizes a user-chosen folder into the skill destination
+// path. A folder already named after the skill is the destination itself;
+// otherwise the skill is placed in a subfolder of it.
+func ResolveCustomDest(chosenDir string) string {
+	if strings.TrimSpace(chosenDir) == "" {
+		return ""
+	}
+	chosen := filepath.Clean(chosenDir)
+	if filepath.Base(chosen) == SkillName {
+		return chosen
+	}
+	return filepath.Join(chosen, SkillName)
+}
+
+func samePath(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+// CustomTargetID returns a deterministic opaque ID for a custom skill
+// destination path.
+func CustomTargetID(destDir string) string {
+	clean := filepath.Clean(destDir)
+	if runtime.GOOS == "windows" {
+		clean = strings.ToLower(clean)
+	}
+	sum := sha256.Sum256([]byte(clean))
+	return CustomIDPrefix + hex.EncodeToString(sum[:6])
+}
+
+// MatchBuiltInTarget reports whether destDir matches any built-in agent target
+// under homeDir, returning its target ID when it does.
+func MatchBuiltInTarget(homeDir, destDir string) (string, bool) {
+	for _, t := range targets {
+		if samePath(t.installDir(homeDir), destDir) {
+			return t.id, true
+		}
+	}
+	return "", false
+}
+
+func customFolderLabel(destDir string) string {
+	parent := filepath.Dir(destDir)
+	base := filepath.Base(parent)
+	if strings.EqualFold(base, "skills") {
+		gp := filepath.Base(filepath.Dir(parent))
+		if gp != "" && gp != "." && gp != string(os.PathSeparator) {
+			return gp + "/" + base
+		}
+	}
+	if base == "" || base == "." || base == string(os.PathSeparator) {
+		return destDir
+	}
+	return base
+}
+
+// InspectCustomDir inspects one tracked custom folder, anchored at its parent
+// directory so OS-level links above it (such as /var -> /private/var) are allowed.
+func InspectCustomDir(destDir, embeddedHash string) (Status, error) {
+	dest := ResolveCustomDest(destDir)
+	if dest == "" {
+		return StatusMissing, ErrMissingDir
+	}
+	parent := filepath.Dir(dest)
+	if err := rejectLink(parent); err != nil {
+		if errors.Is(err, ErrSymlink) {
+			return StatusSymlink, err
+		}
+		return StatusModified, err
+	}
+	info, err := os.Lstat(parent)
+	if errors.Is(err, fs.ErrNotExist) {
+		return StatusMissing, nil
+	}
+	if err != nil {
+		return StatusMissing, fmt.Errorf("inspect %s: %w", parent, err)
+	}
+	if !info.IsDir() {
+		return StatusMissing, fmt.Errorf("%w: %s", ErrMissingDir, parent)
+	}
+	return inspect(parent, dest, embeddedHash)
+}
+
+// InspectCustom reports the state of every tracked custom folder, skipping
+// duplicates and any path that matches a built-in agent target.
+func InspectCustom(customDirs []string, homeDir, embeddedHash string) []TargetStatus {
+	if len(customDirs) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(customDirs))
+	out := make([]TargetStatus, 0, len(customDirs))
+	for _, dir := range customDirs {
+		dest := ResolveCustomDest(dir)
+		if dest == "" {
+			continue
+		}
+		if _, isBuiltIn := MatchBuiltInTarget(homeDir, dest); isBuiltIn {
+			continue
+		}
+		id := CustomTargetID(dest)
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		status, _ := InspectCustomDir(dest, embeddedHash)
+		out = append(out, TargetStatus{
+			ID:       id,
+			Label:    customFolderLabel(dest),
+			Path:     dest,
+			Detected: true,
+			Custom:   true,
+			Status:   status,
+		})
+	}
+	return out
+}
+
 // InstallToTargets installs the skill into allowlisted agent folders under
-// homeDir. Every target is checked before any is written, so a target that is
-// unknown, linked, or modified leaves all of them untouched.
-func InstallToTargets(skillFS fs.FS, homeDir string, targetIDs []string, opts InstallOptions) ([]InstallResult, error) {
-	var selected []target
+// homeDir or tracked custom folders. Every target is checked before any is
+// written, so a target that is unknown, linked, missing, or modified leaves
+// all of them untouched.
+func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, targetIDs []string, opts InstallOptions) ([]InstallResult, error) {
+	customByID := make(map[string]string, len(customDirs))
+	for _, dir := range customDirs {
+		dest := ResolveCustomDest(dir)
+		if dest == "" {
+			continue
+		}
+		if _, isBuiltIn := MatchBuiltInTarget(homeDir, dest); isBuiltIn {
+			continue
+		}
+		id := CustomTargetID(dest)
+		if _, exists := customByID[id]; !exists {
+			customByID[id] = dest
+		}
+	}
+
+	type resolvedTarget struct {
+		id          string
+		label       string
+		base        string
+		dest        string
+		backupLabel string
+		isCustom    bool
+	}
+	var selected []resolvedTarget
 	for _, id := range targetIDs {
-		t, ok := findTarget(id)
-		if !ok {
-			return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, id)
+		if slices.ContainsFunc(selected, func(s resolvedTarget) bool { return s.id == id }) {
+			continue
 		}
-		if !slices.ContainsFunc(selected, func(s target) bool { return s.id == id }) {
-			selected = append(selected, t)
+		if t, ok := findTarget(id); ok {
+			selected = append(selected, resolvedTarget{
+				id:          t.id,
+				label:       t.label,
+				base:        homeDir,
+				dest:        t.installDir(homeDir),
+				backupLabel: t.id,
+			})
+			continue
 		}
+		if dest, ok := customByID[id]; ok {
+			selected = append(selected, resolvedTarget{
+				id:          id,
+				label:       customFolderLabel(dest),
+				base:        filepath.Dir(dest),
+				dest:        dest,
+				backupLabel: "custom",
+				isCustom:    true,
+			})
+			continue
+		}
+		return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, id)
 	}
 
 	embeddedHash, err := ContentHash(skillFS)
@@ -336,12 +511,27 @@ func InstallToTargets(skillFS fs.FS, homeDir string, targetIDs []string, opts In
 	}
 	statuses := make([]Status, len(selected))
 	var blocked []error
-	for i, t := range selected {
-		statuses[i], err = checkDestination(homeDir, t.installDir(homeDir), embeddedHash, opts.BackupModified)
+	for i, s := range selected {
+		if s.isCustom {
+			if err := rejectLink(s.base); err != nil {
+				blocked = append(blocked, fmt.Errorf("%s: %w", s.label, err))
+				continue
+			}
+			info, err := os.Lstat(s.base)
+			if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
+				blocked = append(blocked, fmt.Errorf("%s: %w: %s", s.label, ErrMissingDir, s.base))
+				continue
+			}
+			if err != nil {
+				blocked = append(blocked, fmt.Errorf("%s: inspect %s: %w", s.label, s.base, err))
+				continue
+			}
+		}
+		statuses[i], err = checkDestination(s.base, s.dest, embeddedHash, opts.BackupModified)
 		if err != nil {
 			// Named, because several targets can be blocked at once and a bare
 			// path does not say which agent the user has to deal with.
-			blocked = append(blocked, fmt.Errorf("%s: %w", t.label, err))
+			blocked = append(blocked, fmt.Errorf("%s: %w", s.label, err))
 		}
 	}
 	if len(blocked) > 0 {
@@ -349,13 +539,12 @@ func InstallToTargets(skillFS fs.FS, homeDir string, targetIDs []string, opts In
 	}
 
 	results := make([]InstallResult, 0, len(selected))
-	for i, t := range selected {
-		dest := t.installDir(homeDir)
-		backup, err := writeDestination(skillFS, dest, t.id, statuses[i], opts)
+	for i, s := range selected {
+		backup, err := writeDestination(skillFS, s.dest, s.backupLabel, statuses[i], opts)
 		if err != nil {
-			return nil, fmt.Errorf("install for %s: %w", t.label, err)
+			return nil, fmt.Errorf("install for %s: %w", s.label, err)
 		}
-		results = append(results, InstallResult{TargetID: t.id, Path: dest, BackupPath: backup})
+		results = append(results, InstallResult{TargetID: s.id, Path: s.dest, BackupPath: backup})
 	}
 	return results, nil
 }
@@ -365,10 +554,7 @@ func InstallToTargets(skillFS fs.FS, homeDir string, targetIDs []string, opts In
 // in a subfolder of it.
 func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (InstallResult, error) {
 	chosen := filepath.Clean(chosenDir)
-	dest := chosen
-	if filepath.Base(chosen) != SkillName {
-		dest = filepath.Join(chosen, SkillName)
-	}
+	dest := ResolveCustomDest(chosen)
 	if err := rejectLink(chosen); err != nil {
 		return InstallResult{}, err
 	}
