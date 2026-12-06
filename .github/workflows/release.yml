@@ -332,6 +332,30 @@ jobs:
           cp bin/SliderCAD.dmg "dist/SliderCAD-${APP_VERSION}-macos-universal.dmg"
           ditto -c -k --sequesterRsrc --keepParent bin/SliderCAD.app "dist/SliderCAD-${APP_VERSION}-macos-universal.app.zip"
 
+      - name: Verify .app bundle & .dmg
+        run: |
+          set -euo pipefail
+          BIN="bin/SliderCAD.app/Contents/MacOS/slidercad"
+          test -x "$BIN"
+          ARCHS="$(lipo -info "$BIN")"
+          echo "$ARCHS"
+          echo "$ARCHS" | grep -q "x86_64"
+          echo "$ARCHS" | grep -q "arm64"
+          codesign --verify --deep --strict --verbose=2 bin/SliderCAD.app
+          for f in LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt; do
+            test -f "bin/SliderCAD.app/Contents/Resources/$f"
+          done
+
+          MOUNT_DIR="$(mktemp -d)"
+          cleanup() {
+            hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || hdiutil detach -force "$MOUNT_DIR" >/dev/null 2>&1 || true
+            rmdir "$MOUNT_DIR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" bin/SliderCAD.dmg
+          test -x "$MOUNT_DIR/SliderCAD.app/Contents/MacOS/slidercad"
+          codesign --verify --deep --strict "$MOUNT_DIR/SliderCAD.app"
+
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v7
         with:
