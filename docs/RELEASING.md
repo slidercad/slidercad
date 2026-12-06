@@ -51,8 +51,15 @@ one.
 
 ### 1. Pick the version
 
-Read `## [Unreleased]` in `CHANGELOG.md`. If it has any `Added` or `Removed` entries, or a
-`Changed` entry that breaks something, it's a minor release. If it only has fixes, it's a patch.
+First, check the changelog didn't miss anything. Skim what landed since the last release and make
+sure every change a user would notice has a line under `## [Unreleased]`:
+
+```bash
+git log --oneline vLAST..HEAD   # e.g. v0.1.0..HEAD
+```
+
+Then read `## [Unreleased]`. If it has any `Added` or `Removed` entries, or a `Changed` entry that
+breaks something, it's a minor release. If it only has fixes, it's a patch.
 
 ### 2. Update the version everywhere
 
@@ -64,7 +71,10 @@ Every one of these must carry the new version before tagging:
    `build/windows/nsis/wails_tools.nsh`
 2. `frontend/package.json` (`version`)
 3. `CHANGELOG.md`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and open a fresh, empty
-   `## [Unreleased]` above it
+   `## [Unreleased]` above it. Then update the links at the bottom of the file: point
+   `[Unreleased]` at `compare/vX.Y.Z...HEAD`, and add a line for the new version comparing it with
+   the previous one, e.g.
+   `[0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0`
 4. `docs/SECURITY.md`: the Supported Versions section, when a new minor (or major) line starts
 
 Commit these together as `chore: release vX.Y.Z`.
