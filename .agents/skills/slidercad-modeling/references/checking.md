@@ -46,6 +46,7 @@ def merge(obj, values):
 def build(params):
     part = create(params)
     size = part.bounding_box().size
+    print(f"     size {size.X:.1f} x {size.Y:.1f} x {size.Z:.1f} mm, {len(part.solids())} solid(s)")
     return part.is_valid and max(size.X, size.Y, size.Z) > 0
 files = lambda: {p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
 before, output = files(), io.StringIO()
@@ -86,3 +87,4 @@ Notes:
 - `SKIP` lines are not passes. Open those presets in SliderCAD and confirm they build.
 - The filename check covers lowercase, spaces and extensions. Confirm yourself that the stem reads as `snake_case`.
 - It only sees output written through Python and new files inside the library. Confirm that importing opens no viewer.
+- The `size` line is not a pass or fail. Compare it with the dimensions the user asked for. More than one solid usually means pieces that do not touch, unless the model deliberately returns several (a standalone component with its reference geometry does).
