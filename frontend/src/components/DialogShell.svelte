@@ -323,7 +323,7 @@
       </div>
       <button
         type="button"
-        class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0 cursor-default"
+        class="btn btn-ghost btn-square h-[26px] w-[26px] min-h-0 p-0 hover:bg-error/85 hover:text-error-content shrink-0"
         title="Close"
         aria-label="Close {title}"
         disabled={busy}
