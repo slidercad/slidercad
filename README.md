@@ -43,8 +43,9 @@ product before spending that. So the OS will warn you on first launch. This is e
 go away once alpha traction justifies code-signing and notarization.
 
 - **Windows:** SmartScreen shows "Windows protected your PC" → **More info** → **Run anyway**.
-- **macOS:** right-click the app → **Open** (plain double-click will refuse). If Gatekeeper still
-  blocks it, run `xattr -cr /Applications/SliderCAD.app`.
+- **macOS:** open the app once (Gatekeeper will block it), then go to **System Settings → Privacy &
+  Security → Open Anyway** (on macOS 14 and earlier, right-click the app → **Open** also works). If
+  Gatekeeper still blocks it, run `xattr -cr /Applications/SliderCAD.app`.
 - **Linux:** nothing to bypass. For the `.tar.gz`, `chmod +x` the binary first.
 
 Prefer to build it yourself? See [Quick Start](#quick-start) below.
