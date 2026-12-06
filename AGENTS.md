@@ -70,15 +70,14 @@
 - **Commit & Push Policy**:
   - Local commits do not require prior approval once validation passes.
   - Never push to a remote without presenting a summary and receiving explicit user approval (invoking `/ship` counts as approval).
-- **Semantic Versioning & Releases**:
-  - Follow SemVer 2.0.0. Pre-`1.0.0` releases use plain `v0.Y.Z` tags (reserving `-rc.N` / `-beta.N` only for opt-in test builds that should not replace GitHub's `/releases/latest`; note `(Alpha)` / `(Beta)` in the GitHub Release title instead). The `python/` PyPI package versions independently via `py-vX.Y.Z` tags. On app release, sync version across:
-    1. `build/config.yml` (`info.version`) and generated build assets (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
-    2. `frontend/package.json` (`version`)
-    3. `CHANGELOG.md` (Keep a Changelog 1.1.0)
-    4. `docs/SECURITY.md` (Supported Versions, when a minor/major line changes)
-    5. Annotated git tag (`vX.Y.Z`)
-- **Branching & Pull Requests**:
-  - Direct commits on `main` are fine for solo pre-release work. When using branches/PRs (see `docs/CONTRIBUTING.md`): branch as `<type>/<short-slug>`, use a Conventional Commit PR title, keep scope focused, and ensure CI passes before merge.
+- **Changelog & Versioning** (the full process is in [`docs/RELEASING.md`](docs/RELEASING.md), the single source for it):
+  - Every change a user would notice adds a line under `## [Unreleased]` in `CHANGELOG.md` in the **same commit** (Keep a Changelog 1.1.0 headings). Internal refactors and test-only changes don't need one.
+  - Never change a version number in a feature or fix commit. Versions change only in a `chore: release vX.Y.Z` commit, following `docs/RELEASING.md`.
+  - Never move or delete a pushed tag.
+- **Branching & Pull Requests** (see [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#5-branching--pull-requests)):
+  - `main` must stay releasable: never leave a half-finished, user-reachable feature on it.
+  - Small, self-contained changes may be committed directly to `main`. Work that spans several sessions, or breaks the app partway through, goes on a `<type>/<short-slug>` branch, rebased on `main` and squash-merged with a Conventional Commit PR title.
+  - A fix for an older release lands on `main` first and is cherry-picked onto a `release/0.Y` branch, created from the tag only when needed.
 
 ---
 
@@ -109,3 +108,4 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 - [`docs/SECURITY.md`](docs/SECURITY.md) — Threat model, HTTP/IPC hardening, server-mode caveats
 - [`docs/TEST_INFRA.md`](docs/TEST_INFRA.md) — Opaque-box E2E suite architecture and runner commands
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) — Contributor workflow, style guide, and PR expectations
+- [`docs/RELEASING.md`](docs/RELEASING.md) — Version numbers, when to release, and every step of cutting one

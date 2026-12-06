@@ -264,7 +264,7 @@ func TestT1_F17_04_ExportQualityPresetsAcceptedByServer(t *testing.T) {
 
 // ---------- Area I: Cross-Platform Packaging, Licensing & CI (F18) ----------
 
-// Releasing means bumping the version in seven places by hand (AGENTS.md), and a miss ships an
+// Releasing means bumping the version in seven places by hand (docs/RELEASING.md), and a miss ships an
 // installer that disagrees with the binary it installs. The source of truth is build/config.yml;
 // every other file is checked against it, so this test never needs touching on a bump.
 func TestT1_F18_03_PackagingVersionsAgree(t *testing.T) {

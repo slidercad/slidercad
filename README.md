@@ -155,10 +155,19 @@ SliderCAD groups the libraries it downloads and scaffolds under a single workspa
 
 ---
 
+## Bugs & Feedback
+
+Found a bug or have an idea? [Open an issue](https://github.com/slidercad/slidercad/issues). For
+bugs, include your SliderCAD version and operating system. Security problems should be reported
+privately instead; see the [Security Policy](docs/SECURITY.md#reporting-a-vulnerability).
+
+---
+
 ## Documentation
 
 - [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules, `<Model>Params` metadata helpers (`slidercad` Python package), `presets.json` schema, safe `update-defaults`, and export formats.
-- [**Contributing Guide**](docs/CONTRIBUTING.md) — Development workflow, code conventions, Conventional Commits, SemVer, and pull request checklist.
+- [**Contributing Guide**](docs/CONTRIBUTING.md) — How to report bugs and propose changes, development workflow, code conventions, and pull request checklist.
+- [**Releasing**](docs/RELEASING.md) — What version numbers mean, when releases happen, and how one is cut.
 - [**E2E Test Infrastructure**](docs/TEST_INFRA.md) — Opaque-box E2E test suite architecture and strict CAD release gates.
 - [**Security Policy**](docs/SECURITY.md) — Trust & threat model, HTTP/IPC hardening, server-mode caveats, and vulnerability reporting.
 

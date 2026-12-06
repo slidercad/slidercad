@@ -2,6 +2,20 @@
 
 Thanks for your interest in contributing to **SliderCAD**! This guide covers local development, code style, commit conventions, versioning, and pull request expectations.
 
+## Contributing during the alpha
+
+SliderCAD is a solo-maintained project in early alpha, and its direction is still settling. That
+shapes what helps most:
+
+- **Bug reports and feature ideas are very welcome.** Open an
+  [issue](https://github.com/slidercad/slidercad/issues). For bugs, include the SliderCAD version
+  and your operating system.
+- **Open an issue before starting a pull request**, unless it's a small, obvious fix (a typo, a
+  broken link, a one-line bug). Pull requests for changes that weren't discussed first may be
+  closed, however good they are, simply because they don't fit where the project is going.
+- **Security problems** go through private reporting, never a public issue. See
+  [`SECURITY.md`](SECURITY.md).
+
 ---
 
 ## 1. Local Development Setup
@@ -115,9 +129,20 @@ This repository follows [**Conventional Commits v1.0.0**](https://www.convention
 
 ## 5. Branching & Pull Requests
 
-- Create a short-lived branch from `main` named `<type>/<short-kebab-slug>` (e.g., `feat/preset-tags`, `fix/watcher-shutdown`).
+`main` is always releasable: any commit on it could become the next release, so it never holds a
+half-finished feature that a user can reach. That one rule decides where work goes.
+
+- **Small, self-contained changes** — a fix, a docs edit, a refactor finished in one sitting — can
+  go straight to `main` (maintainer only).
+- **Anything that spans several sessions**, or leaves the app half-working partway through, lives on
+  a branch until it is done. Name it `<type>/<short-kebab-slug>` (e.g., `feat/preset-tags`,
+  `fix/watcher-shutdown`), and run `git rebase main` on it regularly so it doesn't drift.
 - Keep each PR focused on a single feature, fix, or cohesive refactor.
-- Use a **Conventional Commit** title for the PR (squash-merges reuse the PR title).
+- Use a **Conventional Commit** title for the PR. PRs are squash-merged, so the title becomes the
+  commit message on `main`.
+- Add a line under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) for every change a user
+  would notice, in the same PR (see [`RELEASING.md`](RELEASING.md#day-to-day)). Don't change any
+  version numbers; that only happens when a release is cut.
 - Fill out the PR template (`.github/pull_request_template.md`) with what changed, why, and how you verified it.
 - Ensure all CI checks pass before requesting review.
 
@@ -131,8 +156,8 @@ Run the full local suite matching [`.github/workflows/ci.yml`](../.github/workfl
 # Frontend
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
-# Python worker & slidercad package
-pytest -v python/tests slidercad_worker/tests
+# Python worker & slidercad package (plus the demo library mirror check)
+pytest -v python/tests slidercad_worker/tests && python tools/sync_demo_library.py --check
 
 # Go (both build tags + race detector)
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
@@ -151,18 +176,15 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ## 7. Semantic Versioning & Releases
 
-SliderCAD adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
+SliderCAD follows [**Semantic Versioning 2.0.0**](https://semver.org/). While in pre-release
+(`0.y.z`), a minor release (`0.2.0`) brings new features and may break things; a patch release
+(`0.2.1`) only fixes bugs. The `python/` PyPI package is versioned separately with `py-vX.Y.Z` tags.
 
-- **`0.y.z` (Pre-Release)**: Minor bumps (`0.2.0`) may include breaking changes. Use plain `v0.Y.Z` tags so GitHub's `/releases/latest` works (note `(Alpha)` / `(Beta)` in the release title; reserve `-rc.N` / `-beta.N` for opt-in test builds). The `python/` PyPI package versions independently via `py-vX.Y.Z` tags.
-- **`1.0.0+`**: `MAJOR` for breaking API/contract changes, `MINOR` for backward-compatible features, `PATCH` for fixes.
-- **On-disk schemas** (`config.json`, `presets.json`) carry no version envelope. Readers take the keys they know and ignore the rest; incompatible changes are allowed to break during the `0.y.z` alpha rather than being negotiated through a version number.
+On-disk files (`config.json`, `presets.json`) carry no version number. Readers take the keys they
+know and ignore the rest; an incompatible change is allowed to break during the `0.y.z` alpha.
 
-When cutting a release, keep versions synchronized across:
-1. `build/config.yml` (`info.version`) and platform packaging manifests (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
-2. `frontend/package.json` (`version`)
-3. `CHANGELOG.md` (using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/))
-4. `docs/SECURITY.md` (update Supported Versions if a minor/major line changes)
-5. Annotated git tag `vX.Y.Z`
+How a version is chosen, when releases happen, and every step of cutting one are in
+[**`RELEASING.md`**](RELEASING.md).
 
 ---
 
