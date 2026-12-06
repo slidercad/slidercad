@@ -18,4 +18,9 @@ else
   echo "Warning: update-mime-database command not found. Custom URL schemes may not be immediately recognized." >&2
 fi
 
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  echo "Updating icon cache..."
+  gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor
+fi
+
 exit 0
