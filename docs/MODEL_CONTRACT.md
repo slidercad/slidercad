@@ -15,7 +15,7 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 - **Always-skipped directories**: `.git/`, `.venv/`, `venv/`, `__pycache__/`, `node_modules/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `build/`, `dist/`, and any dot-prefixed directory. All of these are tool output or environments, never hand-authored models; **no directory name of the library's own carries meaning**, `utils/` included. A helper is excluded by declaring `__role__ = "helper"`, not by where it sits.
 - **Tier 1 detection is module-level**: a script is only classified as a Tier 1 script when importing it would run build123d — a module-level `build123d`/`ocp_vscode`/`ocp_viewer` import, or a module-level `show()` / `show_object()` call. Usage inside a function body does not count, because a Tier 1 script builds its geometry on import, which is how the worker executes one and captures its `show()` calls. A helper that imports build123d lazily inside its export functions is therefore never mistaken for a model.
 - **Root-only skipped directories**: `exports/`, `tests/`, `test/`.
-- **Skipped Python files**: files starting with `_`, starting with `test_`, or named `setup.py`.
+- **Skipped Python files**: files starting with `_`, named `setup.py`, or `test_*.py` files that look like Python unit test suites (importing `pytest`/`unittest` or defining `test_*`/`Test*`); maker models like `test_bracket.py` are still discovered.
 - **Layout conventions** (conventions only, not requirements). The starter library's own shape is the recommended default:
   - `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md` beside it. Models are what the library is for, so they sit where the user looks first; a wrapper such as `models/` is not wrong, but it adds a sidebar group that contains everything and distinguishes nothing.
   - `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). `components/` earns a root slot because its name appears in import statements, which makes it load-bearing in source rather than organisational.
@@ -53,7 +53,7 @@ from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
 
 ## 2. Progressive Model Discovery
 
-Every eligible `.py` file is inspected statically via Python's `ast` module (UTF-8 / UTF-8 BOM via `utf-8-sig`). Nothing is executed during discovery. Each discovered file is described by four independent fields:
+Every eligible `.py` file is inspected statically via Python's `ast` module (UTF-8 / UTF-8 BOM via `utf-8-sig`). Nothing is executed during discovery. Each discovered file is described by three independent fields:
 
 | Field | Answers | Values | Source |
 |---|---|---|---|
@@ -91,7 +91,7 @@ A helper needs it only when it would otherwise look like a model — a module-le
 
 Role is a presentation and composition hint. It affects the Explorer's row icon and sort order (components list last within each folder), and the `is:component` search token; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
 
-A library that declares no `__role__` behaves exactly as its directory layout implies.
+When `__role__` is omitted, a file defaults to `"model"` regardless of which folder it sits in.
 
 ---
 

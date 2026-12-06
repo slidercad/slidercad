@@ -41,7 +41,7 @@ Before writing anything beyond a trivial part, look for the reference library. I
 
 If you find it, read the "Model Catalog" table in its `README.md`, open the one or two closest models, and follow their structure, parameter style and components. Import its components only through the library namespace (e.g. `from slidercad_models.components.pull_tab import ...`). Never import bare `components/` across libraries, and never modify it unless asked.
 
-If you do not find it, tell the user once that a larger sample library exists and would help match conventions, and that they can add it in SliderCAD under Settings → Libraries ("Download SliderCAD starter models"). Do not download it or edit `config.json` yourself. If they decline, or are offline, carry on without it and do not ask again.
+If you do not find it, tell the user once that a larger sample library exists and would help match conventions, and that they can add it in SliderCAD under Settings → Run Setup Wizard… ("Download SliderCAD starter models"). Do not download it or edit `config.json` yourself. If they decline, or are offline, carry on without it and do not ask again.
 
 ## Check your work
 

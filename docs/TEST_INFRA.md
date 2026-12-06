@@ -3,7 +3,7 @@
 ## 0. When to run it
 
 **Before pushing a release.** This suite is a release gate, not a per-change gate — it builds both
-binaries, drives a real server process and shells out to `npm`, `pytest` and `go`, so running it on
+binaries, drives a real server process and shells out to `npm` and `go`, so running it on
 every change costs far more than it catches.
 
 Routine work does not run it, but it is still **everyone's job to keep it current**: a change that
@@ -30,7 +30,7 @@ The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating ver
 - **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child processes through `setProcessGroup` and register `t.Cleanup` handlers that terminate, wait for exit, escalate to a kill of the whole tree, and ensure zero orphaned Python worker processes remain. The POSIX implementation uses `Setpgid` plus signals to `-pgid`; the Windows one uses `CREATE_NEW_PROCESS_GROUP` plus `taskkill /T /F`.
 - **Honest CAD Capability Gating (`E2E_REQUIRE_CAD=1`)**:
   - `hasRealCAD(pythonPath)` executes `python -c "import build123d, ocp_tessellate"` with a clean `PYTHONPATH` (no mocks).
-  - **Control-plane tests** (IPC auth, AST discovery, PEP 604 typing, UTF-8 BOM, config/presets v1, watcher/SSE, cancel/respawn, security middleware) use `tests/e2e/fixtures/mock_cad/` on `PYTHONPATH` **only** when real `build123d` is unavailable.
+  - **Control-plane tests** (IPC auth, AST discovery, PEP 604 typing, UTF-8 BOM, config/presets, watcher/SSE, cancel/respawn, security middleware) use `tests/e2e/fixtures/mock_cad/` on `PYTHONPATH` **only** when real `build123d` is unavailable.
   - **Real-CAD geometry tests** (`T1-F4-03`, `T1-F4-04`, `T1-F7-03`..`05`, `T4-01/RealCAD`, `T4-02/RealCAD`) call `requireRealCAD(t)`: they **never** load `mock_cad`, `t.Skip` when CAD libs are absent in non-strict mode, and **`t.Fatalf`** when `E2E_REQUIRE_CAD=1` is set so no release gate can silently skip.
 
 ---
@@ -41,8 +41,8 @@ The E2E suite in `tests/e2e/` provides **strictly opaque-box, release-gating ver
 tests/e2e/
 ├── harness_test.go            # TestMain, binary builder, isolated env, process-group reaper, SSE client, CAD probe
 ├── tier1_worker_test.go       # T1-F1-* .. T1-F7-*  (Worker IPC, source updates, typing/BOM, perf, discovery, slidercad package, modelID/export)
-├── tier1_server_test.go       # T1-F8-* .. T1-F10-*, T1-F12-* .. T1-F14-* (Config/Presets v1, watcher, supervision, setup, security, SSE, -tags server, scaffold)
-├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library & demo presets, frontend check/vitest/build/CSS/chunks, viewport/HDRI/UX, packaging/Apache-2.0/CI)
+├── tier1_server_test.go       # T1-F8-* .. T1-F10-*, T1-F12-* .. T1-F14-* (Config/Presets, watcher, supervision, setup, security, SSE, -tags server, scaffold)
+├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library discovery, frontend build/CSS/chunks/CSP, SPA asset serving, UX config/SSE/export quality, packaging version sync & licensing layout)
 ├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, zip-bomb/symlink, Host/Origin/415/413, proto guards)
 ├── tier3_interactions_test.go # T3-01 .. T3-06 (pairwise cross-feature workflows)
 ├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_project, reference-library workflow, both binaries build & server serves)
@@ -75,15 +75,15 @@ Runtime-generated security zip fixtures (`symlink.zip`, `traversal.zip`, `bomb.z
 | `E2E_PYTHON_PATH` | Auto-resolved | Explicit Python 3.10+ interpreter path for worker/pytest tests |
 | `E2E_LIBRARY_DIR` | Auto-resolved | Checkout of the curated `slidercad/models` library used by the reference-library tests |
 | `E2E_REQUIRE_LIBRARY` | `0` | When `"1"`, a missing reference-library checkout fails loudly instead of skipping |
-| `E2E_REQUIRE_CAD` | `0` | When `"1"`, missing `build123d`/`ocp_tessellate`/`pytest`/`npm` fails loudly (`t.Fatalf`) instead of skipping |
+| `E2E_REQUIRE_CAD` | `0` | When `"1"`, missing `build123d`/`ocp_tessellate`/`npm` fails loudly (`t.Fatalf`) instead of skipping |
 | `E2E_SKIP_FRONTEND_BUILD` | `0` | Skip automatic `frontend/dist` build in `ensureFrontendDist` if prebuilt |
 | `E2E_SKIP_SSE_KEEPALIVE` | `0` | Skip the 15s SSE `: keepalive` wait in `TestT1_F14_04_SSEIDsAndKeepalive` during rapid iteration |
 
 Python resolution order in `resolvePython(t)`:
 1. `E2E_PYTHON_PATH`
 2. `<repo>/.venv/bin/python`
-3. SliderCAD's own managed venv (`~/.local/share/slidercad/venv/bin/python3`, or the macOS
-   `~/Library/Application Support` equivalent)
+3. SliderCAD's own managed venv (`~/.local/share/slidercad/venv/bin/python`, or the macOS
+   `~/Library/Caches/slidercad/venv/bin/python` equivalent)
 4. `python3.14`, `python3.13`, `python3.12`, `python3.11`, `python3.10`, `python3` in `PATH`.
 
 Reference-library resolution order in `referenceLibraryDir(t)`:

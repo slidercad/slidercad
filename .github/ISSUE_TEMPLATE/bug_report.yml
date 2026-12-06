@@ -44,7 +44,7 @@ body:
       description: >
         Settings shows the version with a copy button. If you built from source, paste the commit
         instead (`git rev-parse --short HEAD`).
-      placeholder: "0.1.0-alpha"
+      placeholder: "v0.1.0"
     validations:
       required: true
 

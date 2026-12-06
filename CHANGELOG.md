@@ -10,6 +10,8 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
 Initial public alpha. Nothing has been released or tagged before this entry, so everything below is
 new rather than changed.
 
@@ -94,8 +96,9 @@ new rather than changed.
   composition, modeling idioms, self-checks and a `build123d` API reference.
 - Opt-in install from the onboarding wizard or Settings into global agent skill folders (Claude
   Code, Antigravity, Codex, Cursor, GitHub Copilot, Windsurf, and the shared `~/.agents/skills/`),
-  written atomically with a manifest, never overwriting an edited copy without a backup. Headless
-  server builds offer only a `.zip` download.
+  or custom folders chosen via native dialog and tracked for future updates, written atomically with
+  a manifest, never overwriting an edited copy without a backup. Headless server builds offer only a
+  `.zip` download.
 - `AGENTS.md` scaffolding offered when a library is added or created, plus a workspace-level
   `AGENTS.md` explaining that each subfolder is an independent library.
 
@@ -111,26 +114,5 @@ new rather than changed.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and
   portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-### Changed
-
-Only relevant if you built from source before this release; there is no prior published version.
-
-- Canonical model IDs are now purely the path relative to the library root. A model under `models/`
-  keeps that segment, so `<lib>/can_lid` became `<lib>/models/can_lid`.
-- `ModelInfo.kind` became `parametric?: boolean`. A file that currently fails to parse keeps its
-  previous value and reports `parse_error` separately, so a row no longer changes identity while
-  being edited. A file that has never parsed reports no `parametric` value at all.
-- The Explorer renders the real directory tree. The synthetic `Models` and `Components` groups are
-  gone, every model row carries a role icon, and the library row is always shown as a sticky
-  zero-indent header, so adding a second library no longer re-indents everything.
-
-### Removed
-
-- The `schema_version` envelope on `config.json` and `presets.json`. Readers take the keys they know
-  and ignore the rest; a file that still carries the key loads normally.
-- `__category__` and the `category` field, along with the Folder/Category browse switch and the
-  Explorer role filter. A single category could not express that a model belongs to more than one
-  domain; tags are planned instead.
-- The special meaning of a `components/` directory. Declare `__role__ = "component"` instead.
-
-[Unreleased]: https://github.com/slidercad/slidercad/commits/main
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/slidercad/slidercad/releases/tag/v0.1.0

@@ -74,7 +74,7 @@
   - Follow SemVer 2.0.0. Pre-`1.0.0` releases use plain `v0.Y.Z` tags (reserving `-rc.N` / `-beta.N` only for opt-in test builds that should not replace GitHub's `/releases/latest`; note `(Alpha)` / `(Beta)` in the GitHub Release title instead). The `python/` PyPI package versions independently via `py-vX.Y.Z` tags. On app release, sync version across:
     1. `build/config.yml` (`info.version`) and generated build assets (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
     2. `frontend/package.json` (`version`)
-    3. `CHANGELOG.md` (Keep a Changelog 1.1.0, starting with the initial `v0.1.0` release)
+    3. `CHANGELOG.md` (Keep a Changelog 1.1.0)
     4. `docs/SECURITY.md` (Supported Versions, when a minor/major line changes)
     5. Annotated git tag (`vX.Y.Z`)
 - **Branching & Pull Requests**:
@@ -105,7 +105,7 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 
 ## Key Reference Docs
 
-- [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) — Library discovery, `@dataclass` schema contract, `presets.json` v1, `update-defaults`, exports
+- [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) — Library discovery, `@dataclass` schema contract, `presets.json`, `update-defaults`, exports
 - [`docs/SECURITY.md`](docs/SECURITY.md) — Threat model, HTTP/IPC hardening, server-mode caveats
 - [`docs/TEST_INFRA.md`](docs/TEST_INFRA.md) — Opaque-box E2E suite architecture and runner commands
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) — Contributor workflow, style guide, and PR expectations

@@ -19,7 +19,7 @@ To import from **another** registered library, use its library namespace (`from 
 
 ## Declaring role
 
-An optional module-level string literal, read without executing the file. Omit it and the directory layout speaks for itself.
+An optional module-level string literal, read without executing the file. Omit it for a regular model — no directory name changes a file's role.
 
 ```python
 __role__ = "component"   # omit for "model", the default

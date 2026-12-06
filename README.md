@@ -18,7 +18,7 @@ SliderCAD watches the files and re-renders on save. It ships an agent skill
 SliderCAD can open, and the model standard is permanently Apache-2.0, so nothing you author is
 locked to this app.
 
-> **Status: Pre-Release** — Under active development toward the initial `v0.1.0` (alpha) release. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for what has landed, and [slidercad.com](https://slidercad.com) for the project page.
+> **Status: Alpha (`v0.1.0`)** — Active pre-release development; on-disk formats and the model contract may still evolve before `1.0.0`. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for release notes, and [slidercad.com](https://slidercad.com) for the project page.
 
 ---
 
@@ -127,9 +127,9 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 [`.agents/skills/slidercad-modeling`](.agents/skills/slidercad-modeling/) teaches an AI coding agent to write SliderCAD models: the model contract, component composition, `presets.json`, and a `build123d` API reference.
 
-**Let SliderCAD install it.** The skill ships inside the app, so you do not need this repository. The setup wizard's **AI Agent** step detects the coding agents you have and installs it for them; you can re-run it any time from **Settings → AI Agents**, which also tells you when a SliderCAD update ships a newer skill. The same panel can install the skill into a folder you pick.
+**Let SliderCAD install it.** The skill ships inside the app, so you do not need this repository. The setup wizard's **AI Agent** step detects the coding agents you have and installs it for them; you can re-run it any time from **Settings → AI Agents**, which also tells you when a SliderCAD update ships a newer skill. The same panel can install the skill into a custom folder you pick and track it for future updates (removing a custom folder from the list never deletes files on disk).
 
-**Keeping an agent's skills folder as a symlink?** SliderCAD never writes through a directory link, so if `~/.claude/skills` (or any other target folder) is a symlink or Windows junction — pointing into a dotfiles repository, say — the install stops with `refusing to write through symlink: <path>` and writes nothing. This is deliberate: following the link would put the files somewhere other than the path the panel showed you. Use **Manually select skills folder…** and pick the real folder the link points at; every agent linked to it then sees the skill.
+**Keeping an agent's skills folder as a symlink?** SliderCAD never writes through a directory link, so if `~/.claude/skills` (or any other target folder) is a symlink or Windows junction — pointing into a dotfiles repository, say — the panel flags and skips it (and installs refuse with `refusing to write through symlink: <path>`). This is deliberate: following the link would put the files somewhere other than the path the panel showed you. Use **Manually select skills folder…** and pick the real folder the link points at; every agent linked to it then sees the skill, and SliderCAD tracks that folder for future updates.
 
 Running the headless server build (`-tags server`)? Installing into your home folder is disabled there — use **Download `.zip`** and copy the folder in yourself.
 

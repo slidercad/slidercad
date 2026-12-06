@@ -35,7 +35,7 @@ go run -tags server .
 ```text
 slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
-├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo project
+├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo project, slidercad-modeling skill
 ├── internal/
 │   ├── config/              # Atomic config.json persistence
 │   ├── desktop/             # Platform shells; the only package importing Wails
@@ -141,7 +141,7 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 ```
 
-For changes touching worker IPC, HTTP/SSE endpoints, storage schemas, file watching, security middleware, or packaging, also run the opaque-box E2E suite (see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
+The opaque-box E2E suite is a release gate (not required on every routine PR, though changes that alter behaviour the suite asserts must update the affected E2E tests in the same commit; see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
 
 ```bash
 go test -tags e2e -v -count=1 ./tests/e2e/...
@@ -160,7 +160,7 @@ SliderCAD adheres to [**Semantic Versioning 2.0.0**](https://semver.org/):
 When cutting a release, keep versions synchronized across:
 1. `build/config.yml` (`info.version`) and platform packaging manifests (`build/darwin/Info*.plist`, `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`, `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`)
 2. `frontend/package.json` (`version`)
-3. `CHANGELOG.md` (using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), starting with the initial `v0.1.0` release)
+3. `CHANGELOG.md` (using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/))
 4. `docs/SECURITY.md` (update Supported Versions if a minor/major line changes)
 5. Annotated git tag `vX.Y.Z`
 
