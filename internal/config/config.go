@@ -443,9 +443,9 @@ func backupCorruptConfig(origPath string, data []byte) string {
 }
 
 // NewStore loads existing config from disk or initializes defaults.
-// If an existing config.json is corrupt or has an unsupported schema version,
-// NewStore backs it up to config.json.corrupt.<timestamp>, preserves the original
-// file on disk, records LoadError(), and initializes clean v1 defaults in memory.
+// If an existing config.json is corrupt, NewStore backs it up to
+// config.json.corrupt.<timestamp>, preserves the original file on disk,
+// records LoadError(), and initializes clean defaults in memory.
 func NewStore() (*Store, error) {
 	dir, err := ConfigDir()
 	if err != nil {

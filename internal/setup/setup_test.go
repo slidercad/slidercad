@@ -92,8 +92,8 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 		t.Fatalf("expected 0 detected projects, got %d", len(def.DetectedProjects))
 	}
 
-	// Create an existing ~/code-cad with flat + nested models, utils (must be skipped), requirements.txt, and .venv
-	existing := filepath.Join(home, "code-cad")
+	// Create an existing ~/slidercad-models with flat + nested models, utils (must be skipped), requirements.txt, and .venv
+	existing := filepath.Join(home, "slidercad-models")
 	if err := os.MkdirAll(filepath.Join(existing, "models", "widget"), 0o755); err != nil {
 		t.Fatalf("mkdir models/widget: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 		t.Fatalf("expected HasAgentsMD=false, got %+v", info)
 	}
 
-	// Defaults should now detect ~/code-cad with canonical resolved path
+	// Defaults should now detect ~/slidercad-models with canonical resolved path
 	wantExisting := existing
 	if resolved, err := filepath.EvalSymlinks(existing); err == nil && resolved != "" {
 		wantExisting = resolved
@@ -209,7 +209,7 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 	// Populate ~/Documents/slidercad/models (non-empty) -> fallback to starter-models
 	managedStarter := filepath.Join(wantDocsBase, "models")
 	if err := os.MkdirAll(filepath.Join(managedStarter, "models", "box"), 0o755); err != nil {
-		t.Fatalf("mkdir managed code-cad: %v", err)
+		t.Fatalf("mkdir managed models: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(managedStarter, "models", "box", "box.py"), []byte("# box\n"), 0o644); err != nil {
 		t.Fatalf("write box.py: %v", err)
@@ -223,11 +223,11 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 		t.Fatalf("write spool.py: %v", err)
 	}
 
-	// Create ~/Repos/code-cad (capital R) — Defaults() checks both repos/code-cad and Repos/code-cad;
+	// Create ~/Repos/slidercad-models (capital R) — Defaults() checks both repos/slidercad-models and Repos/slidercad-models;
 	// on Windows case-insensitive dedup + EvalSymlinks must keep only one entry with exact on-disk casing.
-	reposCheckout := filepath.Join(home, "Repos", "code-cad")
+	reposCheckout := filepath.Join(home, "Repos", "slidercad-models")
 	if err := os.MkdirAll(filepath.Join(reposCheckout, "models", "bracket"), 0o755); err != nil {
-		t.Fatalf("mkdir Repos/code-cad: %v", err)
+		t.Fatalf("mkdir Repos/slidercad-models: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(reposCheckout, "models", "bracket", "bracket.py"), []byte("# bracket\n"), 0o644); err != nil {
 		t.Fatalf("write bracket.py: %v", err)

@@ -204,15 +204,13 @@ func Defaults() DefaultsResult {
 	}
 	searchCandidates = append(searchCandidates,
 		filepath.Join(home, "Documents", "models"),
+		filepath.Join(home, "Documents", "slidercad-models"),
+		filepath.Join(home, "slidercad-models"),
 		filepath.Join(home, "Repos", "slidercad-models"),
 		filepath.Join(home, "repos", "slidercad-models"),
-		filepath.Join(home, "Documents", "code-cad"),
-		filepath.Join(home, "code-cad"),
-		filepath.Join(home, "Repos", "code-cad"),
-		filepath.Join(home, "repos", "code-cad"),
-		filepath.Join(home, "Projects", "code-cad"),
-		filepath.Join(home, "projects", "code-cad"),
-		filepath.Join(home, "src", "code-cad"),
+		filepath.Join(home, "Projects", "slidercad-models"),
+		filepath.Join(home, "projects", "slidercad-models"),
+		filepath.Join(home, "src", "slidercad-models"),
 	)
 
 	seen := map[string]struct{}{}

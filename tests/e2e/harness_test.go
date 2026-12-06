@@ -120,8 +120,10 @@ func resolvePython(t *testing.T) string {
 	candidates := []string{
 		repoPath(".venv", "bin", "python"),
 		repoPath(".venv", "Scripts", "python.exe"),
+		filepath.Join(homeDir(), ".local", "share", "slidercad", "venv", "bin", "python"),
 		filepath.Join(homeDir(), ".local", "share", "slidercad", "venv", "bin", "python3"),
-		filepath.Join(homeDir(), "Library", "Application Support", "slidercad", "venv", "bin", "python3"),
+		filepath.Join(homeDir(), "Library", "Caches", "slidercad", "venv", "bin", "python"),
+		filepath.Join(homeDir(), "Library", "Caches", "slidercad", "venv", "bin", "python3"),
 		filepath.Join(homeDir(), "AppData", "Local", "slidercad", "venv", "Scripts", "python.exe"),
 	}
 	for _, c := range candidates {

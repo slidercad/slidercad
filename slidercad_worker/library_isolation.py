@@ -193,7 +193,7 @@ def module_resolves_under_roots(dotted: str, roots: list[Path]) -> bool:
 # Model files are imported under this prefix (see model_loader.module_name). They are not
 # library code: WorkerState caches them per model, and they are never part of a library's
 # module snapshot.
-MODEL_MODULE_PREFIX = "code_cad_model_"
+MODEL_MODULE_PREFIX = "slidercad_model_"
 
 
 def remove_from_sys_path(roots: list[Path]) -> None:
