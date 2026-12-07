@@ -10,6 +10,7 @@ with zero external dependencies.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import field, fields, is_dataclass, replace
 import inspect
 import json
@@ -205,6 +206,8 @@ def group(
     label: str | None = None,
     desc: str | None = None,
     when: dict[str, Any] | None = None,
+    show: Sequence[str] | None = None,
+    hide: Sequence[str] | None = None,
 ) -> T: ...
 
 
@@ -218,6 +221,8 @@ def group(
     label: str | None = None,
     desc: str | None = None,
     when: dict[str, Any] | None = None,
+    show: Sequence[str] | None = None,
+    hide: Sequence[str] | None = None,
 ) -> T | None: ...
 
 
@@ -230,6 +235,8 @@ def group(
     label: str | None = None,
     desc: str | None = None,
     when: dict[str, Any] | None = None,
+    show: Sequence[str] | None = None,
+    hide: Sequence[str] | None = None,
 ) -> Any:
     """Define a nested parameter-group dataclass field with optional UI metadata.
 
@@ -237,7 +244,12 @@ def group(
     optional and disabled by default (``None``). Optionally pass ``preset`` (a
     component preset key from the component's ``presets.json``) and/or ``params``
     (sparse per-model overrides) to customize a shared component's defaults.
+    Pass ``show`` (allow-list) or ``hide`` (deny-list) to scope which fields of
+    the nested dataclass appear in the UI.
     """
+    if show is not None and hide is not None:
+        raise ValueError("group() accepts either 'show' or 'hide', not both")
+
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
@@ -245,6 +257,31 @@ def group(
         meta["description"] = desc
     if when is not None:
         meta["when"] = when
+
+    if show is not None or hide is not None:
+        raw_names = list(show if show is not None else hide)  # type: ignore[arg-type]
+        if is_dataclass(factory):
+            valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
+            unknown = sorted(set(raw_names) - valid_names)
+            if unknown:
+                cls_name = getattr(factory, "__name__", repr(factory))
+                raise ValueError(
+                    f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)}"
+                )
+            hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
+        else:
+            hidden_set = set(raw_names) if hide is not None else set()
+
+        if params and hidden_set:
+            conflicting = sorted(set(params.keys()) & hidden_set)
+            if conflicting:
+                cls_name = getattr(factory, "__name__", repr(factory))
+                raise ValueError(
+                    f"group({cls_name}) cannot pin hidden field(s) in params=: {', '.join(conflicting)}"
+                )
+        if hidden_set:
+            meta["hidden_fields"] = tuple(sorted(hidden_set))
+
     clean_preset = preset.strip() if isinstance(preset, str) else ""
     if clean_preset == "default":
         clean_preset = ""

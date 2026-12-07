@@ -292,3 +292,23 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
         sys.modules.pop("components.widget.widget", None)
         sys.modules.pop("components.widget", None)
         sys.modules.pop("components", None)
+
+
+def test_group_show_hide_schema_marks_hidden_children_and_keeps_defaults() -> None:
+    @dataclass
+    class SpecGroup:
+        width: float = param(38.1, unit="mm")
+        opening: float = param(8.13, unit="mm")
+        depth: float = param(9.3, unit="mm")
+
+    @dataclass
+    class ParentScoped:
+        scoped: SpecGroup = group(SpecGroup, show=("width", "opening"))
+
+    fields, defaults = schema.introspect_dataclass(ParentScoped)
+    assert defaults["scoped"] == {"width": 38.1, "opening": 8.13, "depth": 9.3}
+    children = {c["name"]: c for c in fields[0]["children"]}
+    assert "hidden" not in children["width"]
+    assert "hidden" not in children["opening"]
+    assert children["depth"]["hidden"] is True
+

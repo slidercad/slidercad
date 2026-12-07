@@ -69,7 +69,9 @@
 
   let bodyChildren = $derived(
     field.type === 'group'
-      ? (field.children ?? []).filter((c) => !(toggleChild && c.name === toggleChild.name))
+      ? (field.children ?? []).filter(
+          (c) => !c.hidden && !(toggleChild && c.name === toggleChild.name)
+        )
       : []
   );
 
@@ -144,15 +146,21 @@
       components
     );
   });
-  let isComponentGroupOverridden = $derived(
-    Boolean(
-      componentId &&
-        toggleChecked &&
-        isPlainObject(currentValue) &&
-        componentPresetBaseline !== null &&
-        !paramsEqual(currentValue, componentPresetBaseline)
-    )
-  );
+  let isComponentGroupOverridden = $derived.by(() => {
+    if (
+      !componentId ||
+      !toggleChecked ||
+      !isPlainObject(currentValue) ||
+      componentPresetBaseline === null
+    ) {
+      return false;
+    }
+    const visibleChildren = (field.children ?? []).filter((c) => !c.hidden);
+    if (visibleChildren.length === 0) return false;
+    return visibleChildren.some(
+      (c) => !paramsEqual(currentValue[c.name], componentPresetBaseline[c.name])
+    );
+  });
   let isComponentPresetRefModified = $derived(
     Boolean(componentId && toggleChecked && activeComponentPresetKey !== savedComponentPresetKey)
   );
@@ -190,6 +198,7 @@
 
   let detailsOpen = $state(true);
   let lastToggleState = $state<boolean | null>(null);
+  let initializedSpecCollapse = false;
 
   $effect(() => {
     if (field.type === 'group' && isToggleableGroup) {
@@ -197,6 +206,14 @@
         detailsOpen = toggleChecked;
         lastToggleState = toggleChecked;
       }
+    } else if (
+      !initializedSpecCollapse &&
+      field.type === 'group' &&
+      !isToggleableGroup &&
+      field.component_role === 'spec'
+    ) {
+      initializedSpecCollapse = true;
+      detailsOpen = false;
     }
   });
 
@@ -398,6 +415,51 @@
 
 {#if isVisible}
   {#if field.type === 'group'}
+    {#if bodyChildren.length === 0 && componentId && componentBundle && !isToggleableGroup}
+      <div class="bg-base-200/60 border border-base-300 rounded-box p-3 space-y-2 min-w-0">
+        <div class="flex items-center justify-between gap-2 min-w-0">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs font-semibold leading-tight break-words">{field.label}</span>
+              {#if onOpenComponent}
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer shrink-0"
+                  title={componentActionTitle}
+                  aria-label={componentActionTitle}
+                  onclick={() => onOpenComponent(componentId)}
+                >
+                  <span class="truncate max-w-28">{componentExternalLibrary || 'Spec'}</span>
+                </button>
+              {/if}
+            </div>
+            {#if field.description}
+              <div class="text-[11px] font-normal opacity-60 leading-snug mt-0.5 break-words">
+                {field.description}
+              </div>
+            {/if}
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 min-w-0 pt-1 border-t border-base-300/60">
+          <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
+            Preset
+          </span>
+          <div class="flex-1 min-w-0">
+            <PresetPicker
+              presets={componentBundle.presets}
+              selectedKey={activeComponentPresetKey}
+              defaultKey={field.component_preset ?? 'default'}
+              modified={false}
+              label="{field.label} preset"
+              fallbackText={isMissingComponentPreset
+                ? `${activeComponentPresetKey} (missing)`
+                : 'Default'}
+              onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
+            />
+          </div>
+        </div>
+      </div>
+    {:else}
     <details
       class="collapse collapse-arrow bg-base-200/60 border border-base-300 rounded-box min-w-0"
       bind:open={detailsOpen}
@@ -537,6 +599,7 @@
         </div>
       {/if}
     </details>
+    {/if}
   {:else if field.type === 'list' && field.item}
     <ParamListField
       {field}

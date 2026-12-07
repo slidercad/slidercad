@@ -204,7 +204,9 @@ export interface ParamField {
   group_defaults?: ParamsRecord;
   component_id?: string;
   component_name?: string;
+  component_role?: ModelRole;
   component_preset?: string;
+  hidden?: boolean;
   description: string;
   unit?: string;
   nullable?: boolean;

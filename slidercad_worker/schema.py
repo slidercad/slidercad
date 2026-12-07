@@ -134,8 +134,8 @@ def _resolve_component_link(
     nested_cls: type,
     current_py_path: Path | None,
     component_index: dict[Path, dict[str, Any]] | None,
-) -> tuple[str, str] | None:
-    """Return (component_id, component_name) if `nested_cls` is another discovered parametric model/component."""
+) -> tuple[str, str, str] | None:
+    """Return (component_id, component_name, component_role) if `nested_cls` is another discovered parametric model/component/spec."""
     if not component_index:
         return None
     try:
@@ -156,7 +156,7 @@ def _resolve_component_link(
     target_cls_name = str(target.get("params_class") or "").strip()
     if target_cls_name and nested_cls.__name__ != target_cls_name:
         return None
-    return str(target["id"]), str(target["name"])
+    return str(target["id"]), str(target["name"]), str(target.get("role") or "model")
 
 
 def _introspect_list_item(
@@ -200,6 +200,7 @@ def _introspect_list_item(
         if comp_link is not None:
             item_schema["component_id"] = comp_link[0]
             item_schema["component_name"] = comp_link[1]
+            item_schema["component_role"] = comp_link[2]
             item_schema.setdefault("group_defaults", item_defaults)
         return item_schema
 
@@ -322,6 +323,11 @@ def introspect_dataclass(
                 current_py_path=current_py_path,
                 component_index=component_index,
             )
+            hidden_fields = set(meta.get("hidden_fields") or ())
+            if hidden_fields:
+                for child_field in nested_fields:
+                    if child_field.get("name") in hidden_fields:
+                        child_field["hidden"] = True
             if is_nullable and default_val is None:
                 group_default_val: Any = None
             elif dataclasses.is_dataclass(default_val):
@@ -348,6 +354,7 @@ def introspect_dataclass(
             if comp_link is not None:
                 group_info["component_id"] = comp_link[0]
                 group_info["component_name"] = comp_link[1]
+                group_info["component_role"] = comp_link[2]
                 group_info.setdefault("group_defaults", nested_defaults)
             comp_preset = str(meta.get("component_preset") or "").strip()
             if comp_preset and comp_preset != "default" and not (is_nullable and default_val is None):

@@ -270,3 +270,34 @@ def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.Monke
     ]
     assert all(p.is_file() for p in out_files)
     assert [kind for kind, _ in exported_calls] == ["stl", "step", "3mf"]
+
+
+def test_group_show_and_hide_field_scoping() -> None:
+    @dataclass
+    class Sub:
+        a: int = 1
+        b: int = 2
+        c: int = 3
+        _internal: int = 99
+
+    f_show = group(Sub, show=("a", "c"))
+    assert f_show.metadata["hidden_fields"] == ("b",)
+
+    f_hide = group(Sub, hide=("b",))
+    assert f_hide.metadata["hidden_fields"] == ("b",)
+
+    f_empty = group(Sub, show=())
+    assert f_empty.metadata["hidden_fields"] == ("a", "b", "c")
+
+    with pytest.raises(ValueError, match="either 'show' or 'hide'"):
+        group(Sub, show=("a",), hide=("b",))
+
+    with pytest.raises(ValueError, match="Unknown field"):
+        group(Sub, show=("a", "missing"))
+
+    with pytest.raises(ValueError, match="Unknown field"):
+        group(Sub, hide=("_internal",))
+
+    with pytest.raises(ValueError, match="cannot pin hidden field"):
+        group(Sub, show=("a",), params={"b": 5})
+
