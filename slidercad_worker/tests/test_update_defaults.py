@@ -827,3 +827,84 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
     assert reloaded["ok"] is True
     assert reloaded["defaults"]["rail_a"] == {"slot_width": 8.1, "profile_width": 38.1}
     assert reloaded["defaults"]["rail_b"] == {"slot_width": 6.5, "profile_width": 25.4}
+
+
+def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_component_fields(
+    tmp_path: Path,
+) -> None:
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "specs").mkdir(parents=True)
+    (lib_dir / "components").mkdir(parents=True)
+    (lib_dir / "models").mkdir(parents=True)
+
+    (lib_dir / "specs" / "pinned_profile.py").write_text(
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class PinnedProfileParams:\n"
+        "    width: float = param(40.0)\n"
+        "    slot: float = param(8.0)\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "components" / "pinned_fastener.py").write_text(
+        "__role__ = 'component'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class PinnedFastenerParams:\n"
+        "    head_style: str = param('counterbore')\n"
+        "    elongation: float = param(0.0)\n"
+        "def create_pinned_fastener(params: PinnedFastenerParams):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    py_path = lib_dir / "models" / "pinned_bracket.py"
+    py_path.write_text(
+        "from dataclasses import dataclass\n"
+        "from slidercad import group, param\n"
+        "from specs.pinned_profile import PinnedProfileParams\n"
+        "from components.pinned_fastener import PinnedFastenerParams\n"
+        "@dataclass\n"
+        "class PinnedBracketParams:\n"
+        "    height: float = param(20.0)\n"
+        '    profile: PinnedProfileParams = group(PinnedProfileParams, params={"width": 45.0})\n'
+        '    fastener: PinnedFastenerParams = group(PinnedFastenerParams, params={"head_style": "through"}, hide=("head_style",))\n'
+        "def create_pinned_bracket(params: PinnedBracketParams):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    # Moving an unrelated slider and a visible fastener slider must preserve both pinned hidden fields
+    overrides = {
+        "height": 30.0,
+        "profile": {"width": 45.0, "slot": 8.0},
+        "fastener": {"head_style": "through", "elongation": 4.0},
+    }
+    preview = state.update_defaults("lib/models/pinned_bracket", overrides, dry_run=True)
+    assert preview["ok"] is True
+    changed_paths = [c["path"] for c in preview["changes"]]
+    assert "height" in changed_paths
+    assert "fastener.elongation" in changed_paths
+    # Profile was not modified and must not be rewritten or stripped of params={"width": 45.0}
+    assert not any(p.startswith("profile") for p in changed_paths)
+
+    applied = state.update_defaults(
+        "lib/models/pinned_bracket",
+        overrides,
+        dry_run=False,
+        expected_sha256=preview["sha256"],
+    )
+    assert applied["ok"] is True
+    written = py_path.read_text(encoding="utf-8")
+    assert 'params={"width": 45.0}' in written
+    assert '"head_style": "through"' in written
+    assert '"elongation": 4.0' in written
+
+    reloaded = state.get_schema("lib/models/pinned_bracket")
+    assert reloaded["ok"] is True
+    assert reloaded["defaults"]["height"] == 30.0
+    assert reloaded["defaults"]["profile"] == {"width": 45.0, "slot": 8.0}
+    assert reloaded["defaults"]["fastener"] == {"head_style": "through", "elongation": 4.0}

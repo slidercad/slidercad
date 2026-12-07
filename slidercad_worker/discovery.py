@@ -285,8 +285,16 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
 
     if role == SPEC_ROLE:
         if not dataclass_params_classes:
-            _warn(f"{py_file}: __role__ = \"spec\" has no @dataclass *Params class; skipping")
-            return None
+            return {
+                "parametric": True,
+                "parse_error": '__role__ = "spec" requires a @dataclass *Params class',
+                "description": first_line,
+                "model_name": model_name,
+                "params_class": "",
+                "entrypoint": "",
+                "role": SPEC_ROLE,
+                "has_preview": False,
+            }
         expected_fn = f"create_{stem}"
         entrypoint = expected_fn if expected_fn in create_funcs else ""
         has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)

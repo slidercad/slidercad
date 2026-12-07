@@ -261,7 +261,14 @@ def group(
     if show is not None or hide is not None:
         if not is_dataclass(factory):
             raise ValueError(f"group() 'show'/'hide' requires a dataclass factory, got {factory!r}")
-        raw_names = list(show if show is not None else hide)  # type: ignore[arg-type]
+        raw_seq = show if show is not None else hide
+        if isinstance(raw_seq, (str, bytes)):
+            kw = "show" if show is not None else "hide"
+            raise TypeError(
+                f"group() '{kw}' must be a tuple or list of field names, not a string "
+                f"(did you mean {kw}=({raw_seq!r},)?)"
+            )
+        raw_names = list(raw_seq)  # type: ignore[arg-type]
         valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
         unknown = sorted(set(raw_names) - valid_names)
         if unknown:
@@ -272,14 +279,6 @@ def group(
                 f"(valid fields: {valid_list})"
             )
         hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
-
-        if params and hidden_set:
-            conflicting = sorted(set(params.keys()) & hidden_set)
-            if conflicting:
-                cls_name = getattr(factory, "__name__", repr(factory))
-                raise ValueError(
-                    f"group({cls_name}) cannot pin hidden field(s) in params=: {', '.join(conflicting)}"
-                )
         meta["hidden_fields"] = tuple(sorted(hidden_set))
 
     clean_preset = preset.strip() if isinstance(preset, str) else ""

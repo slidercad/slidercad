@@ -310,8 +310,16 @@ def test_group_show_and_hide_field_scoping() -> None:
     with pytest.raises(ValueError, match="requires a dataclass factory"):
         group(lambda: None, hide=("a",))
 
-    with pytest.raises(ValueError, match="cannot pin hidden field"):
-        group(Sub, show=("a",), params={"b": 5})
+    with pytest.raises(TypeError, match=r"not a string.*show=\('a',\)"):
+        group(Sub, show="a")  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError, match=r"not a string.*hide=\('b',\)"):
+        group(Sub, hide="b")  # type: ignore[arg-type]
+
+    # Pinning a hidden field in params= is allowed so authors can fix constants and hide their sliders
+    f_pinned_hidden = group(Sub, show=("a",), params={"b": 5})
+    assert f_pinned_hidden.metadata["hidden_fields"] == ("b", "c")
+    assert f_pinned_hidden.default_factory().b == 5  # type: ignore[misc]
 
 
 def test_show_reference_and_run_model_preview(
@@ -354,8 +362,9 @@ def test_show_reference_and_run_model_preview(
     shown.clear()
     run_model(part, "m_test", preview=ref, stl=True, show_part=True, caller_file=model_file)
     assert exported_objs == [part]
-    assert shown == [((part, ref), {})]
-    assert ref.color == DEFAULT_REFERENCE_COLOR
+    assert shown == [((part, ref), {"colors": [None, DEFAULT_REFERENCE_COLOR]})]
+    # Must not mutate the caller's preview shape in place
+    assert ref.color is None
 
     # Standalone show_reference flattens nested lists so *objs and colors align 1:1
     ref_a = _Shape("A")
@@ -364,20 +373,22 @@ def test_show_reference_and_run_model_preview(
     show_reference([ref_a, None, ref_b])
     assert shown == [((ref_a, ref_b), {"names": None, "colors": [DEFAULT_REFERENCE_COLOR, DEFAULT_REFERENCE_COLOR]})]
 
-    # Standalone run_model with list or dict preview applies default color to each and calls show_in_viewer once
+    # Standalone run_model with list, dict, or Compound preview passes colors without mutating shapes
     ref_list_1 = _Shape("L1")
     ref_list_2 = _Shape("L2")
+    ref_list_2.color = (0.2, 0.5, 0.9, 0.4)
     shown.clear()
     run_model(part, "m_test", preview=[ref_list_1, ref_list_2], show_part=True, caller_file=model_file)
-    assert shown == [((part, ref_list_1, ref_list_2), {})]
-    assert ref_list_1.color == DEFAULT_REFERENCE_COLOR
-    assert ref_list_2.color == DEFAULT_REFERENCE_COLOR
+    assert shown == [
+        ((part, ref_list_1, ref_list_2), {"colors": [None, DEFAULT_REFERENCE_COLOR, (0.2, 0.5, 0.9, 0.4)]})
+    ]
+    assert ref_list_1.color is None
 
     ref_dict_1 = _Shape()
     shown.clear()
     run_model(part, "m_test", preview={"Wall": ref_dict_1}, show_part=True, caller_file=model_file)
-    assert shown == [((part, ref_dict_1), {"names": ["Part", "Wall"]})]
-    assert ref_dict_1.color == DEFAULT_REFERENCE_COLOR
+    assert shown == [((part, ref_dict_1), {"names": ["Part", "Wall"], "colors": [None, DEFAULT_REFERENCE_COLOR]})]
+    assert ref_dict_1.color is None
 
     # Inside SliderCAD capture hook, run_model routes preview through show_reference only
     shown.clear()

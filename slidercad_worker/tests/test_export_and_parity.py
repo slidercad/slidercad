@@ -527,6 +527,8 @@ def test_preview_edge_cases_and_script_isolation(
     assert r_bad["has_preview"] is True
     assert "reference_part_ids" not in r_bad
     assert "bad preview math" in r_bad["preview_warning"]
+    assert "ValueError: bad preview math" in r_bad["preview_traceback"]
+    assert "preview_bad_prev" in r_bad["preview_traceback"]
 
     # run_model(..., preview=...) export isolation
     r_run = worker.render("lib1/runner_script", {}, include_preview=True)

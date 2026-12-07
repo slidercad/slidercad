@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from typing import Any
 
 from . import (
@@ -550,6 +551,7 @@ class WorkerState:
 
             preview_result: Any = None
             preview_warning = ""
+            preview_traceback = ""
             if want_preview:
                 if meta.get("parametric") is False:
                     preview_result = self._script_ref_captures.get(model_id) or None
@@ -570,6 +572,7 @@ class WorkerState:
                         except Exception as exc:
                             preview_result = None
                             preview_warning = f"Preview failed: {exc}"
+                            preview_traceback = traceback.format_exc()
                         build_ms += (time.perf_counter() - t_prev) * 1000.0
                 if my_seq != self._latest_render_seq():
                     return {"ok": False, "superseded": True, "model_id": model_id}
@@ -589,6 +592,7 @@ class WorkerState:
                     )
                 except Exception as exc:
                     preview_warning = f"Preview tessellation failed: {exc}"
+                    preview_traceback = traceback.format_exc()
                     shapes, bbox, reference_part_ids = tessellate.tessellate_result(
                         result, meta["name"], cache_prefix=cache_prefix
                     )
@@ -618,6 +622,8 @@ class WorkerState:
                 payload["reference_part_ids"] = reference_part_ids
             if preview_warning:
                 payload["preview_warning"] = preview_warning
+                if preview_traceback:
+                    payload["preview_traceback"] = preview_traceback
             else:
                 self._render_cache.put(cache_key, payload)
             return payload

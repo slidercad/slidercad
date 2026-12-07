@@ -77,31 +77,40 @@ def show_in_viewer(*args: Any, **kwargs: Any) -> None:
     show(*args, **kwargs)
 
 
-def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None]:
-    """Flatten nested lists/tuples/dicts into (items, dict_names_or_none)."""
+def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None, list[Any]]:
+    """Flatten nested lists/tuples/dicts/Compounds into (items, dict_names_or_none, item_colors)."""
     items: list[Any] = []
     labels: list[str] = []
+    item_colors: list[Any] = []
     has_dict = False
 
-    def _walk(val: Any, inherited_label: str = "") -> None:
+    def _walk(val: Any, inherited_label: str = "", inherited_color: Any = None) -> None:
         nonlocal has_dict
         if val is None:
             return
         if isinstance(val, dict):
             has_dict = True
             for k, v in val.items():
-                _walk(v, str(k))
+                _walk(v, str(k), inherited_color)
             return
         if isinstance(val, (list, tuple)):
             for sub in val:
-                _walk(sub, inherited_label)
+                _walk(sub, inherited_label, inherited_color)
+            return
+        val_color = getattr(val, "color", None)
+        eff_color = val_color if val_color is not None else inherited_color
+        children = getattr(val, "children", None)
+        if isinstance(children, (list, tuple)) and len(children) > 0:
+            for child in children:
+                _walk(child, inherited_label, eff_color)
             return
         items.append(val)
         labels.append(inherited_label or getattr(val, "label", "") or "")
+        item_colors.append(eff_color)
 
     for obj in objs:
         _walk(obj)
-    return items, (labels if has_dict else None)
+    return items, (labels if has_dict else None), item_colors
 
 
 def show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
@@ -109,13 +118,13 @@ def show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: 
     if _reference_capture_hook is not None:
         _reference_capture_hook(*objs, names=names, colors=colors, **kwargs)
         return
-    flat, auto_names = _flatten_viewer_items(*objs)
+    flat, auto_names, item_colors = _flatten_viewer_items(*objs)
     if not flat:
         return
     if names is None and auto_names is not None:
         names = auto_names
     if colors is None:
-        colors = [getattr(o, "color", None) or DEFAULT_REFERENCE_COLOR for o in flat]
+        colors = [c if c is not None else DEFAULT_REFERENCE_COLOR for c in item_colors]
     show_in_viewer(*flat, names=names, colors=colors, **kwargs)
 
 
@@ -178,21 +187,24 @@ def run_model(
                 show_in_viewer(part)
                 show_reference(preview)
             else:
-                preview_objs, preview_names = _flatten_viewer_items(preview)
+                preview_objs, preview_names, preview_colors = _flatten_viewer_items(preview)
                 if not preview_objs:
                     show_in_viewer(part)
                 else:
-                    for obj in preview_objs:
-                        if getattr(obj, "color", None) is None:
-                            try:
-                                obj.color = DEFAULT_REFERENCE_COLOR
-                            except Exception:
-                                pass
+                    all_colors = [
+                        getattr(part, "color", None),
+                        *(c if c is not None else DEFAULT_REFERENCE_COLOR for c in preview_colors),
+                    ]
                     if preview_names is not None:
                         part_label = getattr(part, "label", None) or stem
-                        show_in_viewer(part, *preview_objs, names=[part_label, *preview_names])
+                        show_in_viewer(
+                            part,
+                            *preview_objs,
+                            names=[part_label, *preview_names],
+                            colors=all_colors,
+                        )
                     else:
-                        show_in_viewer(part, *preview_objs)
+                        show_in_viewer(part, *preview_objs, colors=all_colors)
         else:
             show_in_viewer(part)
 

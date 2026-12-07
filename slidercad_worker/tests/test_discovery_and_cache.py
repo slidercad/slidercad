@@ -1789,7 +1789,10 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     models, _ = state.discover_models()
     by_id = {m["id"]: m for m in models}
 
-    assert "lib/specs/bad_spec" not in by_id
+    # Spec without @dataclass stays visible in Explorer with an actionable parse_error
+    bad_spec_meta = by_id["lib/specs/bad_spec"]
+    assert bad_spec_meta["role"] == "spec"
+    assert "@dataclass" in bad_spec_meta["parse_error"]
     fastener_meta = by_id["lib/specs/fastener_spec"]
     assert fastener_meta["role"] == "spec"
     assert fastener_meta["parametric"] is True
