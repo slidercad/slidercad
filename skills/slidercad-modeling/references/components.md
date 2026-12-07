@@ -48,6 +48,32 @@ To show mating context (e.g., an extrusion or wall) when previewing the componen
 - Return only the context shapes in the same coordinate frame (share placement math via a small `_layout(params)` helper if needed).
 - SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.30)` by default), adds a viewport Reference toggle, and never calls `preview_<stem>` during STL/STEP/3MF export.
 
+## Common composition patterns
+
+### Sharing one spec between a model and a child component
+
+If both a parent model and an embedded component need the same spec (for example, both a mount and its drop-in lug depend on `TSlotProfileParams`), keep `profile: TSlotProfileParams = group(TSlotProfileParams)` on the component so it still works standalone. On the parent model, declare `profile` once, hide the child's duplicate spec picker, and pass the parent's `params.profile` into the child's builder:
+
+```python
+@dataclass
+class MountParams:
+    profile: TSlotProfileParams = group(TSlotProfileParams)
+    lug: QuarterTurnLugParams = group(QuarterTurnLugParams, hide=("profile",))
+
+# Inside create_mount(params):
+insert(create_quarter_turn_lug(params.lug, profile=params.profile))
+```
+
+The user picks the profile once at the top of the model, and both the model and the component stay in sync.
+
+### Renderable specs: keep preview-only arguments out of `*Params`
+
+When a spec (`__role__ = "spec"`) defines `create_<stem>` to build a reference or calibration solid (such as an extrusion bar), keep only the real-world standard/mating dimensions in `<Spec>Params`. Pass display-only arguments like `length` or `centered` as keyword arguments on `create_<stem>(params, *, length: float = 80.0, centered: bool = False)` so they do not clutter the spec's presets.
+
+### Reusable inline controls in a helper (`__role__ = "helper"`)
+
+When several models need the same group of inline sliders for an internal feature (such as fastener cutouts or alignment tabs) that is neither a standalone printable part nor a preset catalog, define a `@dataclass` using `param()` beside its geometry helper function in a `__role__ = "helper"` module and include it via `group(...)` (optionally pinning per-model defaults with `params={...}`). The file stays hidden from the Explorer while avoiding copy-pasted parameter definitions across models.
+
 ## Example
 
 `components/finger_tab/finger_tab.py`:

@@ -5,7 +5,7 @@ description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametri
 
 # SliderCAD Modeling
 
-For a model or component that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. For components, read [`references/components.md`](references/components.md). If the folder you are working in has its own `AGENTS.md`, its rules take priority.
+For a model, component, or spec that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. For components, specs, shared patterns, and context previews, read [`references/components.md`](references/components.md). If the folder you are working in has its own `AGENTS.md`, its rules take priority.
 
 ## Which Python to use
 
@@ -48,10 +48,10 @@ If you do not find it, tell the user once that a larger sample library exists an
 Confirm all of these before handing back a model:
 
 1. Importing the file has no side effects: no output, files or viewer.
-2. `EXPORT_STL` and `EXPORT_STEP` are `False`.
-3. The defaults build.
-4. Every preset in `presets.json` builds.
-5. `part.is_valid` (a property) is true.
+2. `EXPORT_STL` and `EXPORT_STEP` are `False` (when defined; data-only specs omit them).
+3. The defaults build (for data-only specs, the `*Params` dataclass instantiates cleanly).
+4. Every preset in `presets.json` builds (or merges cleanly for data-only specs).
+5. `part.is_valid` (a property) is true, and `preview_<stem>(params)`, if defined, also builds valid, non-empty context geometry.
 6. `part.bounding_box().size` is non-zero.
 7. `export_filename(params)`, if defined, returns a lowercase `snake_case` stem.
 

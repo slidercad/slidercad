@@ -8,7 +8,7 @@ A library is any folder added to SliderCAD. **No directory name carries meaning*
 
 - Models: `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md`. A `models/` wrapper is supported but no longer the default, so match whatever the library already does.
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
-- Helpers: library-specific helpers can live anywhere (e.g. `helpers.py` or beside the models they serve). No folder name hides a file, so a helper that would otherwise look like a model declares `__role__ = "helper"` to stay out of the sidebar. That means a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A helper that imports `build123d` only inside its functions is never mistaken for a model and needs no declaration.
+- Helpers: library-specific helpers can live anywhere (e.g. `helpers.py` or beside the models they serve). No folder name hides a file, so a helper that would otherwise look like a model declares `__role__ = "helper"` to stay out of the sidebar. That means a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A helper can also define a reusable `@dataclass` with `param()` for shared inline controls (like fastener holes or alignment tabs) that models include via `group(...)`. A helper that imports `build123d` only inside its functions is never mistaken for a model and needs no declaration.
 - Nest deeper only when several models share a vocabulary (`gridfinity/`). Any depth works.
 
 If a file's name appears in an `import`, its folder is part of its name: moving it means updating every importer, and every folder on that path must be a valid Python identifier. A model nobody imports can be moved anywhere, whatever its folders are called.
@@ -26,7 +26,7 @@ __role__ = "component"   # or "spec"; omit for "model", the default
 ```
 
 - `__role__ = "component"` marks a printable part meant to be embedded in other models.
-- `__role__ = "spec"` marks a shared parameter specification or physical standard (parents consume its values and may use its geometry only as a visual reference). A spec must define a `@dataclass` `*Params` class, and may omit `create_<name>` (data-only) or define an exact `create_<name>` (renderable reference/calibration part). When linked in a parent via `group(SpecParams)`, its sliders are hidden by default so the parent shows a compact preset picker unless `show=` or `hide=` is passed.
+- `__role__ = "spec"` marks a shared parameter specification or physical standard (parents consume its values and may use its geometry only as a visual reference). A spec must define a `@dataclass` `*Params` class, and may omit `create_<name>` (data-only) or define an exact `create_<name>` (renderable reference/calibration part; pass preview-only sizing like `length` as keyword arguments rather than `*Params` fields). When linked in a parent via `group(SpecParams)`, its sliders are hidden by default so the parent shows a compact preset picker unless `show=` or `hide=` is passed.
 - Both affect the sidebar's row icon, sort order (models → components → specs), and `is:component` / `is:spec` searches, not importability.
 
 It does not change the model's ID, so adding or removing it is safe at any time. Moving the file does change its ID.
@@ -220,7 +220,7 @@ Optional keys:
 | `component_presets` | Inside a preset | Group path to component preset key. See [`components.md`](components.md). |
 | `preferred` | Top level, beside `presets` | Preset key to open the model with instead of the code defaults. Omit it to use the defaults; `"default"` is not a valid value. A user's own pin overrides it. |
 
-`status` is `unverified`, `unusable`, `usable` or `verified`. It records a physical print result, so do not claim one the user has not reported.
+`status` is `unverified`, `unusable`, `usable` or `verified`. It records a real-world verification result (such as a test print or datasheet/caliper check), so do not claim one the user has not reported.
 
 Store only values that differ from the defaults. Do not put preset dictionaries in Python. Never commit generated `.stl`, `.step`, `.stp` or `.3mf` files.
 

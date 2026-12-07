@@ -50,10 +50,11 @@ if __name__ == "__main__":
 
 - **`param(default, *, label, desc, item_label, unit, min, max, step, when)`** — defines a typed dataclass field with standard `dataclasses.Field.metadata`.
 - **`param_list(factory, *, ...)`** — defines a list-of-items dataclass field with structured metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label, desc, when)`** — embeds a nested parameter group or reusable component (with optional preset and sparse default overrides).
+- **`group(factory, *, enabled=True, preset=None, params=None, label, desc, when, show=None, hide=None)`** — embeds a nested parameter group, reusable component, or spec (with optional preset, sparse default overrides, and `show`/`hide` field scoping).
 - **`@default_preset(label, *, desc=None)`** — attaches a display label and description to a root `Params` dataclass.
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active library root to `sys.path` and binds cross-library namespaces declared in `library.json` for standalone CLI runs.
-- **`run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`** — exports requested formats to `<library_root>/exports/` and opens `ocp_viewer` / `ocp_vscode` when installed.
+- **`run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`** — exports `part` in the requested formats to `<library_root>/exports/` and previews `part` (plus optional translucent `preview` context geometry) in `ocp_viewer` / `ocp_vscode` when installed.
+- **`show_reference(*objs, names=None, colors=None, **kwargs)`** and **`DEFAULT_REFERENCE_COLOR`** — display visual-only reference geometry in translucent slate gray (captured separately from printable shapes inside SliderCAD for Tier 1 scripts).
 - **`show_in_viewer(*args, **kwargs)`** and **`get_exports_dir(output_dir=None)`** — standalone viewer and export-path helpers.
 
 ## License

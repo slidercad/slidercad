@@ -1,6 +1,6 @@
 # SliderCAD — Key Concepts
 
-SliderCAD is a viewer and parameter workbench for [`build123d`](https://github.com/gumyr/build123d) Python models. You author geometry in your editor or AI coding agent, and SliderCAD watches the files, turns your parameters into sliders and dropdowns, tracks print verification notes, and exports `.stl`, `.step`, and `.3mf` files for your slicer.
+SliderCAD is a viewer and parameter workbench for [`build123d`](https://github.com/gumyr/build123d) Python models. You author geometry in your editor or AI coding agent, and SliderCAD watches the files, turns your parameters into sliders and dropdowns, tracks preset verification notes, and exports `.stl`, `.step`, and `.3mf` files for your slicer.
 
 ---
 
@@ -36,7 +36,13 @@ Ask one question: **does the parent model consume geometry or numbers?**
 - **Use a Spec** when the parent reads its **dimensions or settings** to adapt to something external (for example, a T-slot extrusion profile, printer tolerance profile, fastener table, or PCB mounting footprint).
   - A spec can be **data-only** (`@dataclass` + `presets.json`, with no `create_<stem>`) or **renderable** (defining `create_<stem>` for a calibration test print or reference preview bar).
   - When a model links a spec, SliderCAD renders it as a **compact preset picker** by default — you pick *which* standard you are targeting (e.g. `40 Series — 10mm Slot`) without accidentally dragging individual profile dimensions out of spec. To add or edit a spec's presets, click the spec in the Explorer sidebar.
-- **Use a Helper** (`__role__ = "helper"`) for support modules that import `build123d` at module level or define `create_*` utilities that shouldn't appear in the sidebar.
+- **Use a Helper** (`__role__ = "helper"`) for support modules, shared math, fixed internal lookup tables (where a model exposes a constrained `Literal[...]` dropdown and looks up dimensions in Python), or reusable inline parameter sections (a small `@dataclass` using `param()` paired with a shared feature builder like fastener cutouts or alignment tabs) — especially if the file imports `build123d` at module level or defines `create_*` utilities that shouldn't appear in the sidebar.
+
+### Practical Composition Patterns
+
+- **Sharing one spec between a model and a child component:** Suppose a mount and the drop-in lug component it embeds both need the same T-slot profile spec. Keep `profile` on the lug so it still works when opened on its own, then declare `profile` once on the parent model, hide the lug's duplicate picker with `group(LugParams, hide=("profile",))`, and pass `params.profile` into `create_lug(...)`. Users only pick the profile in one place.
+- **Keeping preview sizing out of a spec's parameters:** On a renderable spec (such as an extrusion bar), put only the real-world mating dimensions in `<Spec>Params` and take preview-only sizing (like `length=80.0`) as a regular Python keyword argument on `create_<stem>`. That keeps the spec's presets focused strictly on the standard while letting parent models request whatever preview length fits.
+- **Reusable inline controls in a helper:** When several models need the same inline sliders for a feature (such as bolt holes or alignment tabs) that isn't a standalone part or a preset catalog, put a small `@dataclass` with `param()` next to its builder function in a `__role__ = "helper"` file and drop it into models with `group(...)`.
 
 ---
 
@@ -54,7 +60,7 @@ Parametric models define a `<Model>Params` `@dataclass` using lightweight helper
 
 ---
 
-## 4. Presets & Print Verification
+## 4. Presets & Verification
 
 SliderCAD keeps code clean by storing variations outside Python in JSON:
 
@@ -65,7 +71,7 @@ SliderCAD keeps code clean by storing variations outside Python in JSON:
   1. Model defaults (including `group(..., preset=..., params=...)`)
   2. Referenced component/spec preset
   3. Parent preset's sparse `params` overrides
-- **Verification badges:** Every preset (and the code defaults) can record a print outcome — `unverified`, `unusable`, `usable`, or `verified` — along with a short note (material, nozzle, fit feedback).
+- **Verification badges:** Every preset (and the code defaults) can record a verification status — `unverified`, `unusable`, `usable`, or `verified` — along with a short note (material, nozzle, fit feedback, or datasheet/caliper reference).
 - **Save as Defaults:** Writes edited literal defaults back into `<model>.py` safely without touching surrounding code or comments.
 
 ---
