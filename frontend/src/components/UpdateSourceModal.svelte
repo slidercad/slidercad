@@ -364,8 +364,8 @@
                           {/if}
                         </div>
                         <p class="opacity-80">
-                          Defined in a shared component outside this model file; skipped to avoid
-                          changing defaults for other models.
+                          Defined in a shared component or spec outside this model file; skipped to
+                          avoid changing defaults for other models.
                         </p>
                         <ul class="list-disc pl-4 space-y-0.5">
                           {#each group.items as item (item.path)}
@@ -389,10 +389,10 @@
 
             {#if previewData.changes.length > 0}
               {#if canonicalDefaultVer.status !== 'unverified'}
-                <Alert variant="info" title="Resets print verification">
+                <Alert variant="info" title="Resets verification status">
                   <p>
-                    Applying parameter changes will reset Base's print status to
-                    <strong>Unverified</strong> (any print note will be preserved).
+                    Applying parameter changes will reset Base's verification status to
+                    <strong>Unverified</strong> (any verification note will be preserved).
                   </p>
                 </Alert>
               {/if}

@@ -14,6 +14,7 @@ import {
   getModel,
   openInEditor,
   openInSlicer,
+  renderModel,
   revealFile,
   scaffoldModel,
   subscribeEvents,
@@ -304,5 +305,17 @@ describe('agent skill & library context api', () => {
     await initLibraryContext(['lib-a'], { writeAgentsMD: false });
     expect(JSON.parse((mock2.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))
       .toEqual({ library_ids: ['lib-a'], write_agents_md: false });
+  });
+
+  it('sends include_preview: false only when explicitly disabled in renderModel', async () => {
+    const mockDefault = jsonMock({ ok: true });
+    await renderModel('lib/lug', { width: 10 });
+    expect(JSON.parse((mockDefault.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))
+      .toEqual({ params: { width: 10 } });
+
+    const mockOff = jsonMock({ ok: true });
+    await renderModel('lib/lug', { width: 10 }, undefined, false);
+    expect(JSON.parse((mockOff.mock.calls[0] as unknown as [string, RequestInit])[1].body as string))
+      .toEqual({ params: { width: 10 }, include_preview: false });
   });
 });

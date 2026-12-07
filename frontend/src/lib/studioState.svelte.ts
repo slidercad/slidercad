@@ -321,6 +321,9 @@ export class StudioState {
   referencePartIds = $state<string[]>([]);
   observedHasPreview = $state(false);
   showReference = $state(true);
+  referenceOpacity = $state(0.25);
+  showReferenceEdges = $state(true);
+  referenceEdgeOpacity = $state(0.25);
   activeModelHasPreview = $derived(
     Boolean(this.activeModel?.has_preview) ||
       this.observedHasPreview ||
@@ -348,6 +351,7 @@ export class StudioState {
   private renderAbort: AbortController | null = null;
   private lastRenderedKey = '';
   private lastRenderedWithPreview = false;
+  private inFlightRenderWithPreview: boolean | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeSSE: (() => void) | null = null;
@@ -362,6 +366,15 @@ export class StudioState {
       controller.setTheme(this.theme);
       if (typeof controller.getShowReference === 'function') {
         this.showReference = controller.getShowReference();
+      }
+      if (typeof controller.getReferenceOpacity === 'function') {
+        this.referenceOpacity = controller.getReferenceOpacity();
+      }
+      if (typeof controller.getShowReferenceEdges === 'function') {
+        this.showReferenceEdges = controller.getShowReferenceEdges();
+      }
+      if (typeof controller.getReferenceEdgeOpacity === 'function') {
+        this.referenceEdgeOpacity = controller.getReferenceEdgeOpacity();
       }
       if (this.pendingRender && this.activeModelId === this.pendingRender.modelId) {
         const { modelId, shapes, resetCamera, referencePartIds } = this.pendingRender;
@@ -380,8 +393,36 @@ export class StudioState {
   toggleShowReference(): void {
     this.showReference = !this.showReference;
     this.viewport?.setReferenceVisibility(this.referencePartIds, this.showReference);
-    if (this.showReference && this.activeModelHasPreview && !this.lastRenderedWithPreview) {
+    const needsPreviewRender = this.rendering
+      ? this.inFlightRenderWithPreview === false
+      : !this.lastRenderedWithPreview;
+    if (this.showReference && this.activeModelHasPreview && needsPreviewRender) {
       void this.triggerRender(false, true);
+    }
+  }
+
+  setReferenceOpacity(opacity: number): void {
+    const clamped = Math.round(Math.min(1.0, Math.max(0.05, opacity)) * 100) / 100;
+    this.referenceOpacity = clamped;
+    this.viewport?.setReferenceOpacity?.(this.referencePartIds, clamped);
+  }
+
+  toggleShowReferenceEdges(): void {
+    this.showReferenceEdges = !this.showReferenceEdges;
+    this.viewport?.setReferenceEdges?.(this.referencePartIds, this.showReferenceEdges);
+  }
+
+  setReferenceEdgeOpacity(opacity: number): void {
+    const clamped = Math.round(Math.min(1.0, Math.max(0.05, opacity)) * 100) / 100;
+    this.referenceEdgeOpacity = clamped;
+    this.viewport?.setReferenceEdgeOpacity?.(this.referencePartIds, clamped);
+  }
+
+  resetReferenceDisplay(): void {
+    this.setReferenceOpacity(0.25);
+    this.setReferenceEdgeOpacity(0.25);
+    if (!this.showReferenceEdges) {
+      this.toggleShowReferenceEdges();
     }
   }
 
@@ -712,6 +753,7 @@ export class StudioState {
       this.nullableGroupMemory.clear();
       this.referencePartIds = [];
       this.observedHasPreview = false;
+      this.lastRenderedWithPreview = false;
     }
     this.activeModelId = modelId;
     this.modelLoading = true;
@@ -809,6 +851,7 @@ export class StudioState {
       this.exportFilename = stemFallback;
       this.exportFilenameEdited = false;
       this.lastRenderedKey = '';
+      this.lastRenderedWithPreview = false;
       this.modelLoading = false;
 
       await this.triggerRender(isDifferentModel, true);
@@ -954,6 +997,7 @@ export class StudioState {
       this.renderAbort.abort();
       this.renderAbort = null;
     }
+    this.inFlightRenderWithPreview = null;
   }
 
   async cancelActiveBuild(): Promise<void> {
@@ -981,6 +1025,7 @@ export class StudioState {
       this.hasMesh = false;
       this.pendingRender = null;
       this.lastRenderedKey = '';
+      this.lastRenderedWithPreview = false;
       this.viewport?.clear();
       this.status = { kind: 'idle' };
       return;
@@ -1018,6 +1063,7 @@ export class StudioState {
     const abort = new AbortController();
     this.renderAbort = abort;
     this.rendering = true;
+    this.inFlightRenderWithPreview = wantPreview;
     this.buildStartedAt = Date.now();
 
     try {
@@ -1035,6 +1081,7 @@ export class StudioState {
         this.lastRenderedWithPreview = false;
         this.pendingRender = null;
         this.hasMesh = false;
+        this.referencePartIds = [];
         this.viewport?.clear();
         this.status = {
           kind: 'error',
@@ -1100,6 +1147,7 @@ export class StudioState {
       if (seq === this.latestRenderSeq) {
         this.renderAbort = null;
         this.rendering = false;
+        this.inFlightRenderWithPreview = null;
         this.buildStartedAt = null;
       }
     }
@@ -1300,6 +1348,7 @@ export class StudioState {
         this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
         this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
         this.lastRenderedKey = '';
+        this.lastRenderedWithPreview = false;
         this.paramMemory.delete(modelId);
         void this.triggerRender(false, true);
       }
@@ -1617,6 +1666,7 @@ export class StudioState {
               this.modelLoadError = '';
               this.modelLoadTraceback = '';
               this.lastRenderedKey = '';
+              this.lastRenderedWithPreview = false;
               this.observedHasPreview = false;
 
               await this.triggerRender(false, true);

@@ -5,8 +5,19 @@
 
   let elapsedMs = $state(0);
   let errorDrawerOpen = $state(false);
+  let warningDrawerOpen = $state(false);
+  let referenceMenuOpen = $state(false);
+  let referenceMenuEl = $state<HTMLDivElement | null>(null);
   let copied = $state(false);
+  let copiedWarning = $state(false);
   let lastErrorKey = '';
+  let lastWarningKey = '';
+
+  let referenceDisplayCustomized = $derived(
+    Math.round(studio.referenceOpacity * 100) !== 25 ||
+      !studio.showReferenceEdges ||
+      Math.round(studio.referenceEdgeOpacity * 100) !== 25
+  );
 
   let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
   let hasModelError = $derived(studio.activeModelBroken);
@@ -65,7 +76,63 @@
       lastErrorKey = '';
       errorDrawerOpen = false;
     }
+
+    const warning = studio.status.kind === 'ok' ? (studio.status.previewWarning ?? '') : '';
+    if (!warning) {
+      lastWarningKey = '';
+      warningDrawerOpen = false;
+      copiedWarning = false;
+    } else if (warning !== lastWarningKey) {
+      lastWarningKey = warning;
+      copiedWarning = false;
+    }
   });
+
+  $effect(() => {
+    if (!studio.activeModelHasPreview || hasModelError) {
+      referenceMenuOpen = false;
+    }
+  });
+
+  $effect(() => {
+    if (!referenceMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (referenceMenuEl && target && !referenceMenuEl.contains(target)) {
+        referenceMenuOpen = false;
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        referenceMenuOpen = false;
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
+
+  async function copyWarning() {
+    if (studio.status.kind !== 'ok' || !studio.status.previewWarning) return;
+    const text = studio.status.previewWarning;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    copiedWarning = true;
+    setTimeout(() => {
+      copiedWarning = false;
+    }, 1500);
+  }
 
   async function copyError() {
     if (studio.status.kind !== 'error') return;
@@ -153,6 +220,63 @@
             >{studio.status.traceback}</pre>
           </details>
         {/if}
+      </Alert>
+    </div>
+  {/if}
+
+  {#if studio.status.kind === 'ok' && studio.status.previewWarning && warningDrawerOpen}
+    <div
+      class="absolute bottom-full left-2 right-2 mb-2 z-20 bg-base-100 rounded-box shadow-lg border border-warning/40 max-h-60 overflow-y-auto"
+    >
+      <Alert
+        variant="warning"
+        title="Preview Warning"
+        class="select-text border-0 rounded-box"
+        onDismiss={() => (warningDrawerOpen = false)}
+      >
+        {#snippet action()}
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-field h-6 w-6 p-0 text-current opacity-75 hover:opacity-100 hover:bg-warning/15 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current shrink-0"
+            title={copiedWarning ? 'Copied!' : 'Copy warning'}
+            aria-label={copiedWarning ? 'Copied warning to clipboard' : 'Copy warning to clipboard'}
+            onclick={copyWarning}
+          >
+            {#if copiedWarning}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            {:else}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+            {/if}
+          </button>
+        {/snippet}
+        <p class="font-mono break-words whitespace-pre-wrap select-text">
+          {studio.status.previewWarning}
+        </p>
       </Alert>
     </div>
   {/if}
@@ -331,10 +455,13 @@
           </span>
         </div>
         {#if studio.status.previewWarning}
-          <span
-            class="inline-flex items-center gap-1 text-warning text-[11px] font-medium shrink-0"
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs h-6 min-h-0 px-1.5 gap-1 text-warning opacity-85 hover:opacity-100 hover:bg-warning/15 hover:border-transparent shrink-0 font-medium"
+            aria-expanded={warningDrawerOpen}
+            aria-label="Toggle preview warning details"
             title={studio.status.previewWarning}
-            aria-label={studio.status.previewWarning}
+            onclick={() => (warningDrawerOpen = !warningDrawerOpen)}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -351,47 +478,155 @@
               <path d="M12 9v4" />
               <path d="M12 17h.01" />
             </svg>
-            <span class="hidden @[520px]:inline">Preview warning</span>
-          </span>
+            <span class="hidden @[520px]:inline text-[11px]">Preview warning</span>
+          </button>
         {/if}
       {/if}
     </div>
 
-    <!-- Right cluster: reference toggle & primary Export modal trigger -->
+    <!-- Right cluster: reference display menu & primary Export modal trigger -->
     <div class="justify-self-end flex items-center gap-1.5">
       {#if studio.activeModelHasPreview && !hasModelError}
-        <button
-          type="button"
-          class="btn btn-xs h-6 min-h-0 px-2 gap-1 {studio.showReference
-            ? 'btn-ghost border border-base-300'
-            : 'btn-ghost opacity-60'}"
-          aria-pressed={studio.showReference}
-          title={studio.showReference ? 'Hide reference geometry' : 'Show reference geometry'}
-          onclick={() => studio.toggleShowReference()}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            class="h-3.5 w-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+        <div class="relative" bind:this={referenceMenuEl}>
+          <button
+            type="button"
+            class="btn btn-xs h-6 min-h-0 px-2 gap-1 {studio.showReference
+              ? 'btn-ghost border border-base-300'
+              : 'btn-ghost opacity-60'}"
+            aria-haspopup="true"
+            aria-expanded={referenceMenuOpen}
+            title="Reference geometry display options"
+            onclick={() => (referenceMenuOpen = !referenceMenuOpen)}
           >
-            {#if studio.showReference}
-              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" />
-            {:else}
-              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-              <line x1="2" x2="22" y1="2" y2="22" />
-            {/if}
-          </svg>
-          <span class="hidden @[360px]:inline">Reference</span>
-        </button>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              {#if studio.showReference}
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                <circle cx="12" cy="12" r="3" />
+              {:else}
+                <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                <line x1="2" x2="22" y1="2" y2="22" />
+              {/if}
+            </svg>
+            <span class="hidden @[360px]:inline">Reference</span>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="h-3 w-3 opacity-60 transition-transform {referenceMenuOpen ? 'rotate-180' : ''}"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m18 15-6-6-6 6" />
+            </svg>
+          </button>
+
+          {#if referenceMenuOpen}
+            <div
+              class="absolute bottom-full right-0 mb-2 z-30 w-56 rounded-box bg-base-100 border border-base-300 shadow-lg p-3 space-y-2.5"
+              role="dialog"
+              aria-label="Reference geometry options"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold opacity-75">Reference Geometry</span>
+                {#if referenceDisplayCustomized}
+                  <button
+                    type="button"
+                    class="link link-hover text-[10px] opacity-65 hover:opacity-100"
+                    onclick={() => studio.resetReferenceDisplay()}
+                  >
+                    Reset
+                  </button>
+                {/if}
+              </div>
+
+              <label class="flex items-center justify-between gap-2 cursor-pointer select-none">
+                <span class="text-xs">Visible</span>
+                <input
+                  type="checkbox"
+                  class="toggle toggle-xs toggle-primary"
+                  checked={studio.showReference}
+                  onchange={() => studio.toggleShowReference()}
+                />
+              </label>
+
+              <div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="reference-opacity-range" class="text-xs">Opacity</label>
+                  <span class="font-mono text-[11px] opacity-75 tabular-nums">
+                    {Math.round(studio.referenceOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="reference-opacity-range"
+                  type="range"
+                  class="range range-xs range-primary w-full"
+                  min="0.05"
+                  max="1"
+                  step="0.05"
+                  value={studio.referenceOpacity}
+                  disabled={!studio.showReference}
+                  oninput={(e) =>
+                    studio.setReferenceOpacity(Number((e.currentTarget as HTMLInputElement).value))}
+                />
+              </div>
+
+              <label
+                class="flex items-center justify-between gap-2 select-none {studio.showReference
+                  ? 'cursor-pointer'
+                  : 'opacity-45 cursor-not-allowed'}"
+              >
+                <span class="text-xs">Show edges</span>
+                <input
+                  type="checkbox"
+                  class="toggle toggle-xs"
+                  checked={studio.showReferenceEdges}
+                  disabled={!studio.showReference}
+                  onchange={() => studio.toggleShowReferenceEdges()}
+                />
+              </label>
+
+              {#if studio.showReferenceEdges}
+                <div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
+                  <div class="flex items-center justify-between gap-2">
+                    <label for="reference-edge-opacity-range" class="text-xs">Edge opacity</label>
+                    <span class="font-mono text-[11px] opacity-75 tabular-nums">
+                      {Math.round(studio.referenceEdgeOpacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="reference-edge-opacity-range"
+                    type="range"
+                    class="range range-xs range-primary w-full"
+                    min="0.05"
+                    max="1"
+                    step="0.05"
+                    value={studio.referenceEdgeOpacity}
+                    disabled={!studio.showReference}
+                    oninput={(e) =>
+                      studio.setReferenceEdgeOpacity(
+                        Number((e.currentTarget as HTMLInputElement).value)
+                      )}
+                  />
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
       {/if}
       <button
         type="button"

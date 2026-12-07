@@ -58,6 +58,7 @@ export function collectComponentFields(fields: ParamField[]): ParamField[] {
   const result: ParamField[] = [];
   const walk = (list: ParamField[]) => {
     for (const f of list) {
+      if (f.hidden) continue;
       if (f.type === 'group') {
         if (f.component_id) {
           result.push(f);

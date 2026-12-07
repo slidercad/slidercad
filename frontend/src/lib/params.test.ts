@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectComponentFields,
   deepClone,
   evaluateWhen,
   extractComponentPresetSelections,
@@ -366,5 +367,112 @@ describe('params helpers', () => {
     // evaluateWhen supports checking top-level nullable groups from sibling groups (e.g. when={"gridfinity": null})
     expect(evaluateWhen({ gridfinity: null }, { gridfinity: null, structure: { wall: 3 } }, { wall: 3 })).toBe(true);
     expect(evaluateWhen({ gridfinity: null }, { gridfinity: { magnets: true }, structure: { wall: 3 } }, { wall: 3 })).toBe(false);
+  });
+
+  it('skips hidden nested component links and resolves multiple fields referencing the same spec independently', () => {
+    const specChildren: ParamField[] = [
+      { name: 'slot_width', path: 'slot_width', label: 'Slot Width', type: 'float', default: 6, description: '', hidden: true },
+      { name: 'profile_width', path: 'profile_width', label: 'Profile Width', type: 'float', default: 20, description: '', hidden: true },
+    ];
+    const fields: ParamField[] = [
+      {
+        name: 'rail_a',
+        path: 'rail_a',
+        label: 'Primary Rail',
+        type: 'group',
+        component_id: 'lib/specs/extrusion',
+        component_name: 'Extrusion',
+        component_role: 'spec',
+        component_preset: 's15',
+        default: { slot_width: 8.1, profile_width: 38.1 },
+        group_defaults: { slot_width: 6, profile_width: 20 },
+        description: '',
+        children: specChildren.map((c) => ({ ...c, path: `rail_a.${c.name}` })),
+      },
+      {
+        name: 'rail_b',
+        path: 'rail_b',
+        label: 'Secondary Rail',
+        type: 'group',
+        component_id: 'lib/specs/extrusion',
+        component_name: 'Extrusion',
+        component_role: 'spec',
+        component_preset: 's10',
+        default: { slot_width: 6.5, profile_width: 25.4 },
+        group_defaults: { slot_width: 6, profile_width: 20 },
+        description: '',
+        children: specChildren.map((c) => ({ ...c, path: `rail_b.${c.name}` })),
+      },
+      {
+        name: 'lug',
+        path: 'lug',
+        label: 'Lug',
+        type: 'group',
+        component_id: 'lib/components/lug',
+        component_name: 'Lug',
+        component_role: 'component',
+        default: { clearance: 0.2, profile: { slot_width: 6, profile_width: 20 } },
+        description: '',
+        children: [
+          { name: 'clearance', path: 'lug.clearance', label: 'Clearance', type: 'float', default: 0.2, description: '' },
+          {
+            name: 'profile',
+            path: 'lug.profile',
+            label: 'Profile',
+            type: 'group',
+            hidden: true,
+            component_id: 'lib/specs/extrusion',
+            component_name: 'Extrusion',
+            component_role: 'spec',
+            default: { slot_width: 6, profile_width: 20 },
+            description: '',
+          },
+        ],
+      },
+    ];
+
+    const components: Record<string, ComponentPresetBundle> = {
+      'lib/specs/extrusion': {
+        id: 'lib/specs/extrusion',
+        name: 'Extrusion',
+        defaults: { slot_width: 6, profile_width: 20 },
+        presets: [
+          { key: 'default', label: '2020', description: '', source: 'default', params: {} },
+          { key: 's10', label: '10 Series', description: '', source: 'project', params: { slot_width: 6.5, profile_width: 25.4 } },
+          { key: 's15', label: '15 Series', description: '', source: 'project', params: { slot_width: 8.1, profile_width: 38.1 } },
+        ],
+      },
+    };
+
+    // Hidden nested lug.profile is excluded from active component links
+    expect(collectComponentFields(fields).map((f) => f.path)).toEqual(['rail_a', 'rail_b', 'lug']);
+
+    // Both sibling spec fields keep independent preset selections and resolve independently
+    expect(extractComponentPresetSelections(null, fields)).toEqual({
+      rail_a: 's15',
+      rail_b: 's10',
+      lug: 'default',
+    });
+
+    const swappedPreset: Preset = {
+      key: 'swapped',
+      label: 'Swapped',
+      description: '',
+      source: 'project',
+      component_presets: { rail_a: 's10', rail_b: 's15' },
+      params: {},
+    };
+    const resolved = resolvePresetParams(
+      {
+        rail_a: { slot_width: 8.1, profile_width: 38.1 },
+        rail_b: { slot_width: 6.5, profile_width: 25.4 },
+        lug: { clearance: 0.2, profile: { slot_width: 6, profile_width: 20 } },
+      },
+      fields,
+      swappedPreset,
+      components
+    );
+    expect(resolved.rail_a).toEqual({ slot_width: 6.5, profile_width: 25.4 });
+    expect(resolved.rail_b).toEqual({ slot_width: 8.1, profile_width: 38.1 });
   });
 });

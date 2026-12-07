@@ -104,8 +104,9 @@
       const bundle = studio.components[f.component_id];
       const matched = bundle?.presets.find((p) => p.key === refKey);
       if (matched && matched.source === 'user') {
+        const kind = f.component_role === 'spec' ? 'spec' : 'component';
         warnings.push(
-          `${f.label} references a user-only component preset ("${matched.label}") that won't be shared in presets.json.`
+          `${f.label} references a user-only ${kind} preset ("${matched.label}") that won't be shared in presets.json.`
         );
       }
     }
@@ -359,7 +360,7 @@
             </label>
           </div>
           {#if userScopedComponentWarnings.length > 0}
-            <Alert variant="warning" title="Local component preset referenced">
+            <Alert variant="warning" title="Local preset referenced">
               {#each userScopedComponentWarnings as msg (msg)}
                 <p>{msg}</p>
               {/each}

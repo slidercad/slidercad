@@ -17,6 +17,10 @@
     label?: string;
     /** Trigger text when ``selectedKey`` matches no preset. */
     fallbackText?: string;
+    /** Omit the "Base" source badge (used for inline linked spec pickers). */
+    hideBaseBadge?: boolean;
+    /** Omit the "Default" badge on the closed trigger button so narrow inline labels stay readable. */
+    compactTrigger?: boolean;
     onSelect: (key: string) => void;
   }
 
@@ -27,6 +31,8 @@
     modified = false,
     label = 'Preset',
     fallbackText = 'Default',
+    hideBaseBadge = false,
+    compactTrigger = false,
     onSelect,
   }: Props = $props();
 
@@ -47,6 +53,11 @@
   let menuMaxHeight = $state(256);
 
   const selectedPreset = $derived(presets.find((p) => p.key === selectedKey) ?? null);
+  const showTriggerBase = $derived(!hideBaseBadge && selectedPreset?.source === 'default');
+  const showTriggerUser = $derived(selectedPreset?.source === 'user');
+  const showTriggerDefault = $derived(
+    !compactTrigger && selectedPreset !== null && isStartupDefault(selectedPreset)
+  );
   const hasAnyVerificationStatus = $derived(
     presets.some((p) => getPresetVerification(p).status !== 'unverified')
   );
@@ -273,19 +284,19 @@
       {/if}
     </span>
 
-    {#if selectedPreset && (selectedPreset.source === 'default' || selectedPreset.source === 'user' || isStartupDefault(selectedPreset))}
+    {#if showTriggerBase || showTriggerUser || showTriggerDefault}
       <span class="hidden @[150px]:inline-flex items-center gap-1 shrink-0">
-        {#if selectedPreset.source === 'default'}
+        {#if showTriggerBase}
           <span
             class="badge badge-xs badge-secondary badge-soft h-4 px-1 text-[10px]"
-            title="Base defaults defined in the model's Python source file"
+            title="Base defaults defined in the Python source file"
           >
             Base
           </span>
-        {:else if selectedPreset.source === 'user'}
+        {:else if showTriggerUser}
           <span class="badge badge-xs badge-soft h-4 px-1 text-[10px]">User</span>
         {/if}
-        {#if isStartupDefault(selectedPreset)}
+        {#if showTriggerDefault}
           <span class="badge badge-xs badge-primary badge-soft h-4 px-1 text-[10px]">Default</span>
         {/if}
       </span>
@@ -330,6 +341,8 @@
       {@const isHighlighted = index === highlightedIndex}
       {@const ver = getPresetVerification(preset)}
       {@const verMeta = getVerificationMeta(ver.status)}
+      {@const showOptionBase = !hideBaseBadge && preset.source === 'default'}
+      {@const showOptionUser = preset.source === 'user'}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
         id={optionId(preset.key)}
@@ -375,16 +388,16 @@
           {/if}
         </div>
 
-        {#if preset.source === 'default' || preset.source === 'user' || isDefault || hasAnyVerificationStatus}
+        {#if showOptionBase || showOptionUser || isDefault || hasAnyVerificationStatus}
           <div class="shrink-0 flex items-center gap-1.5 h-4">
-            {#if preset.source === 'default'}
+            {#if showOptionBase}
               <span
                 class="badge badge-xs badge-secondary badge-soft h-4 px-1 text-[10px] shrink-0"
-                title="Base defaults defined in the model's Python source file"
+                title="Base defaults defined in the Python source file"
               >
                 Base
               </span>
-            {:else if preset.source === 'user'}
+            {:else if showOptionUser}
               <span class="badge badge-xs badge-soft h-4 px-1 text-[10px] shrink-0">
                 User
               </span>

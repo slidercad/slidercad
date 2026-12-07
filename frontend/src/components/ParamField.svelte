@@ -198,9 +198,43 @@
     `Reset Enable ${field.label} to ${toggleDefaultValue ? 'On' : 'Off'}`
   );
 
+  interface ReadonlyValueEntry {
+    path: string;
+    label: string;
+    value: string;
+  }
+
+  let hiddenValueEntries = $derived.by<ReadonlyValueEntry[]>(() => {
+    if (field.type !== 'group' || !isSpecLink || bodyChildren.length > 0) return [];
+    const entries: ReadonlyValueEntry[] = [];
+    const collect = (list: ParamField[], groupObj: ParamsRecord, labelPrefix: string) => {
+      for (const child of list) {
+        if (!evaluateWhen(child.when, rootParams, groupObj)) continue;
+        const raw = groupObj[child.name];
+        const val = raw !== undefined ? raw : child.default;
+        const fullLabel = labelPrefix ? `${labelPrefix} · ${child.label}` : child.label;
+        if (child.type === 'group') {
+          if (val === null || val === undefined) {
+            entries.push({ path: child.path, label: fullLabel, value: 'Off' });
+          } else if (isPlainObject(val)) {
+            collect(child.children ?? [], val, fullLabel);
+          }
+          continue;
+        }
+        entries.push({
+          path: child.path,
+          label: fullLabel,
+          value: formatValueForLabel(val, child),
+        });
+      }
+    };
+    collect(field.children ?? [], childGroupParams, '');
+    return entries;
+  });
+
   let detailsOpen = $state(true);
   let lastToggleState = $state<boolean | null>(null);
-  let initializedSpecCollapse = false;
+  let valuesPeekOpen = $state(false);
 
   $effect(() => {
     if (field.type === 'group' && isToggleableGroup) {
@@ -208,14 +242,6 @@
         detailsOpen = toggleChecked;
         lastToggleState = toggleChecked;
       }
-    } else if (
-      !initializedSpecCollapse &&
-      field.type === 'group' &&
-      !isToggleableGroup &&
-      field.component_role === 'spec'
-    ) {
-      initializedSpecCollapse = true;
-      detailsOpen = false;
     }
   });
 
@@ -418,7 +444,9 @@
 {#snippet componentLinkButton()}
   <button
     type="button"
-    class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer shrink-0"
+    class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium transition-colors cursor-pointer shrink-0 {isSpecLink
+      ? 'text-accent/90 hover:text-accent hover:bg-accent/10'
+      : 'text-secondary/90 hover:text-secondary hover:bg-secondary/10'}"
     title={componentActionTitle}
     aria-label={componentActionTitle}
     onclick={() => onOpenComponent?.(componentId)}
@@ -435,15 +463,12 @@
         stroke-linejoin="round"
         aria-hidden="true"
       >
-        <line x1="4" x2="4" y1="21" y2="14" />
-        <line x1="4" x2="4" y1="10" y2="3" />
-        <line x1="12" x2="12" y1="21" y2="12" />
-        <line x1="12" x2="12" y1="8" y2="3" />
-        <line x1="20" x2="20" y1="21" y2="16" />
-        <line x1="20" x2="20" y1="12" y2="3" />
-        <line x1="2" x2="6" y1="14" y2="14" />
-        <line x1="10" x2="14" y1="8" y2="8" />
-        <line x1="18" x2="22" y1="16" y2="16" />
+        <line x1="4" x2="20" y1="6" y2="6" />
+        <line x1="4" x2="20" y1="12" y2="12" />
+        <line x1="4" x2="20" y1="18" y2="18" />
+        <circle cx="9" cy="6" r="2" />
+        <circle cx="15" cy="12" r="2" />
+        <circle cx="10" cy="18" r="2" />
       </svg>
     {:else}
       <svg
@@ -469,35 +494,58 @@
 
 {#snippet componentPresetControls()}
   {#if componentBundle}
-    <div class="flex items-center gap-1.5 min-w-0">
-      <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
-        Preset
-      </span>
-      <div class="flex-1 min-w-0">
-        <PresetPicker
-          presets={componentBundle.presets}
-          selectedKey={activeComponentPresetKey}
-          defaultKey={field.component_preset ?? 'default'}
-          modified={isComponentGroupOverridden}
-          label="{field.label} preset"
-          fallbackText={isMissingComponentPreset
-            ? `${activeComponentPresetKey} (missing)`
-            : 'Default'}
-          onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
-        />
+    {#if isSpecLink && componentBundle.presets.length <= 1 && !isMissingComponentPreset}
+      {@const singlePreset = componentBundle.presets[0] ?? null}
+      <div class="flex items-center justify-between gap-2 min-w-0">
+        <span
+          class="text-xs font-medium truncate opacity-85"
+          title={singlePreset?.description || singlePreset?.label || 'Default'}
+        >
+          {singlePreset?.label ?? 'Default'}
+        </span>
+        {#if onOpenComponent}
+          <button
+            type="button"
+            class="text-[11px] text-primary hover:underline shrink-0 cursor-pointer"
+            onclick={() => onOpenComponent(componentId)}
+          >
+            Add presets…
+          </button>
+        {/if}
       </div>
-      {#if isComponentGroupOverridden}
-        {@render resetIconButton(
-          `Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,
-          () => onResetComponentGroup?.(field.path, componentId)
-        )}
-      {:else if isComponentPresetRefModified}
-        {@render resetIconButton(
-          `Reset ${field.label} preset to ${componentBundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
-          () => onSelectComponentPreset?.(field.path, componentId, savedComponentPresetKey)
-        )}
-      {/if}
-    </div>
+    {:else}
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
+          Preset
+        </span>
+        <div class="flex-1 min-w-0">
+          <PresetPicker
+            presets={componentBundle.presets}
+            selectedKey={activeComponentPresetKey}
+            defaultKey={field.component_preset ?? 'default'}
+            modified={isComponentGroupOverridden}
+            label="{field.label} preset"
+            fallbackText={isMissingComponentPreset
+              ? `${activeComponentPresetKey} (missing)`
+              : 'Default'}
+            hideBaseBadge={isSpecLink}
+            compactTrigger={isSpecLink}
+            onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
+          />
+        </div>
+        {#if isComponentGroupOverridden}
+          {@render resetIconButton(
+            `Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,
+            () => onResetComponentGroup?.(field.path, componentId)
+          )}
+        {:else if isComponentPresetRefModified}
+          {@render resetIconButton(
+            `Reset ${field.label} preset to ${componentBundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
+            () => onSelectComponentPreset?.(field.path, componentId, savedComponentPresetKey)
+          )}
+        {/if}
+      </div>
+    {/if}
     {#if isMissingComponentPreset}
       <div class="text-[11px] text-warning flex items-center gap-1">
         <span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
@@ -533,6 +581,43 @@
         <div class="space-y-1.5 pt-1.5 border-t border-base-300/60">
           {@render componentPresetControls()}
         </div>
+        {#if hiddenValueEntries.length > 0}
+          <div class="pt-1 border-t border-base-300/50">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-[11px] opacity-65 hover:opacity-100 transition-opacity cursor-pointer"
+              aria-expanded={valuesPeekOpen}
+              onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
+                  ? 'rotate-0'
+                  : '-rotate-90'}"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+              <span>Values ({hiddenValueEntries.length})</span>
+            </button>
+            {#if valuesPeekOpen}
+              <dl class="mt-1.5 space-y-1 text-[11px]">
+                {#each hiddenValueEntries as entry (entry.path)}
+                  <div class="flex items-baseline justify-between gap-2 min-w-0">
+                    <dt class="opacity-65 truncate">{entry.label}</dt>
+                    <dd class="font-mono opacity-90 shrink-0">{entry.value}</dd>
+                  </div>
+                {/each}
+              </dl>
+            {/if}
+          </div>
+        {/if}
       </div>
     {:else}
     <details
@@ -585,7 +670,11 @@
             inert={isToggleableGroup && !toggleChecked}
           >
             {#if componentId && componentBundle}
-              <div class="space-y-1.5 pb-2 border-b border-base-300/60">
+              <div
+                class="space-y-1.5 {bodyChildren.length > 0
+                  ? 'pb-2 border-b border-base-300/60'
+                  : ''}"
+              >
                 {@render componentPresetControls()}
               </div>
             {/if}

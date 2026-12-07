@@ -265,7 +265,7 @@
         placeholder={studio.config.libraries.length > 1
           ? 'Filter libraries, folders, models...'
           : 'Filter models & folders...'}
-        title="Add is:component to match only components"
+        title="Add is:component or is:spec to filter by role"
         class="input input-bordered input-xs w-full"
       />
     {/if}

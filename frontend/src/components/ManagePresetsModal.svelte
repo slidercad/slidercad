@@ -262,7 +262,7 @@
                   <textarea
                     bind:value={verifyNote}
                     rows="2"
-                    placeholder="Optional print notes (material, tolerances, fit feedback...)"
+                    placeholder="Optional verification notes (material, measurements, tolerances, fit feedback...)"
                     class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100 resize-none"
                   ></textarea>
                   <div class="flex justify-end gap-1.5">
@@ -479,7 +479,7 @@
                       <textarea
                         bind:value={verifyNote}
                         rows="2"
-                        placeholder="Optional print notes (material, tolerances, fit feedback...)"
+                        placeholder="Optional verification notes (material, measurements, tolerances, fit feedback...)"
                         class="textarea textarea-bordered textarea-xs w-full text-xs leading-snug bg-base-100 resize-none"
                       ></textarea>
                       <div class="flex justify-end gap-1.5">

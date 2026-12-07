@@ -807,4 +807,132 @@ describe('StudioState agent skill update badge', () => {
     expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
     expect(setReferenceVisibility).toHaveBeenLastCalledWith(['/lug/Reference'], false);
   });
+
+  it('re-triggers preview render if Reference is toggled back ON while a non-preview render is in flight', async () => {
+    const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
+    state.attachViewport({
+      setTheme: vi.fn(),
+      getShowReference: () => true,
+      setReferenceVisibility: vi.fn(),
+      renderShapes: vi.fn(),
+      clear: vi.fn(),
+    } as never);
+
+    // 1. Initial render WITH preview sets lastRenderedWithPreview = true
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/lug' },
+      reference_part_ids: ['/lug/Ref'],
+    });
+    await state.selectModel('lib/lug');
+    expect(state.referencePartIds).toEqual(['/lug/Ref']);
+
+    // 2. Toggle Reference OFF (GPU hide only; lastRenderedWithPreview is still true)
+    state.toggleShowReference();
+    expect(state.showReference).toBe(false);
+
+    // 3. Start a param update while Reference is OFF (include_preview=false in flight)
+    let resolveInFlight!: (v: unknown) => void;
+    mockApi.renderModel.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInFlight = resolve;
+        })
+    );
+    state.updateParam('width', 30, 'immediate');
+    expect(state.rendering).toBe(true);
+
+    // 4. While non-preview render is in flight, toggle Reference back ON
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/lug' },
+      reference_part_ids: ['/lug/Ref'],
+    });
+    state.toggleShowReference();
+    expect(state.showReference).toBe(true);
+
+    // Resolving the aborted non-preview render must not leave reference missing
+    resolveInFlight({ ok: true, shapes: { id: '/lug' } });
+    await vi.waitFor(() => expect(state.rendering).toBe(false));
+    expect(state.referencePartIds).toEqual(['/lug/Ref']);
+    expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+      'lib/lug',
+      { width: 30 },
+      expect.any(AbortSignal)
+    );
+  });
+
+  it('clears stale referencePartIds when a render returns ok: false', async () => {
+    const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
+    state.attachViewport({
+      setTheme: vi.fn(),
+      getShowReference: () => true,
+      setReferenceVisibility: vi.fn(),
+      renderShapes: vi.fn(),
+      clear: vi.fn(),
+    } as never);
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/lug' },
+      reference_part_ids: ['/lug/Ref'],
+    });
+    await state.selectModel('lib/lug');
+    expect(state.referencePartIds).toEqual(['/lug/Ref']);
+
+    mockApi.renderModel.mockResolvedValueOnce({ ok: false, error: 'Geometry failed' });
+    await state.triggerRender(false, true);
+    expect(state.referencePartIds).toEqual([]);
+    expect(state.status).toMatchObject({ kind: 'error', error: 'Geometry failed' });
+  });
+
+  it('updates reference opacity, edges, edge opacity, and resets defaults via viewport controller', async () => {
+    const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
+    const setReferenceOpacity = vi.fn();
+    const setReferenceEdges = vi.fn();
+    const setReferenceEdgeOpacity = vi.fn();
+    state.attachViewport({
+      setTheme: vi.fn(),
+      getShowReference: () => true,
+      getReferenceOpacity: () => 0.4,
+      getShowReferenceEdges: () => false,
+      getReferenceEdgeOpacity: () => 0.5,
+      setReferenceVisibility: vi.fn(),
+      setReferenceOpacity,
+      setReferenceEdges,
+      setReferenceEdgeOpacity,
+      renderShapes: vi.fn(),
+      clear: vi.fn(),
+    } as never);
+
+    expect(state.referenceOpacity).toBe(0.4);
+    expect(state.showReferenceEdges).toBe(false);
+    expect(state.referenceEdgeOpacity).toBe(0.5);
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/lug' },
+      reference_part_ids: ['/lug/Ref'],
+    });
+    await state.selectModel('lib/lug');
+
+    state.setReferenceOpacity(0.15);
+    expect(state.referenceOpacity).toBe(0.15);
+    expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.15);
+
+    state.setReferenceEdgeOpacity(0.1);
+    expect(state.referenceEdgeOpacity).toBe(0.1);
+    expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.1);
+
+    state.resetReferenceDisplay();
+    expect(state.referenceOpacity).toBe(0.25);
+    expect(state.referenceEdgeOpacity).toBe(0.25);
+    expect(state.showReferenceEdges).toBe(true);
+    expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
+    expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
+    expect(setReferenceEdges).toHaveBeenLastCalledWith(['/lug/Ref'], true);
+  });
 });

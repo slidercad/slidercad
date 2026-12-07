@@ -300,6 +300,7 @@
       e.preventDefault();
       if (
         studio.activeModel &&
+        studio.activeModelRenderable &&
         !studio.activeModelBroken &&
         !studio.rendering &&
         !studio.exporting &&
@@ -313,7 +314,7 @@
 
     if (!inEditable && ((mod && !e.altKey && key === 'r') || e.key === 'F5')) {
       e.preventDefault();
-      if (studio.activeModel && !studio.activeModelBroken) {
+      if (studio.activeModel && studio.activeModelRenderable && !studio.activeModelBroken) {
         void studio.triggerRender(false, true);
       }
     }
