@@ -13,7 +13,7 @@ from typing import Any
 from . import cad_warmup
 
 DEFAULT_REFERENCE_HEX = "#8c94a3"
-DEFAULT_REFERENCE_ALPHA = 0.30
+DEFAULT_REFERENCE_ALPHA = 0.25
 
 
 DEFAULT_COLORS = [

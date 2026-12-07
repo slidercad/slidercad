@@ -46,7 +46,7 @@ Store only values that differ.
 To show mating context (e.g., an extrusion or wall) when previewing the component standalone in SliderCAD, define an optional `preview_<stem>(params)` sibling:
 
 - Return only the context shapes in the same coordinate frame (share placement math via a small `_layout(params)` helper if needed).
-- SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.30)` by default), adds a viewport Reference toggle, and never calls `preview_<stem>` during STL/STEP/3MF export.
+- SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.25)` by default), adds a viewport Reference display menu, and never calls `preview_<stem>` during STL/STEP/3MF export.
 
 ## Common composition patterns
 

@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 from .libraries import _find_current_library_root
 
-DEFAULT_REFERENCE_COLOR: tuple[float, float, float, float] = (0.55, 0.58, 0.64, 0.30)
+DEFAULT_REFERENCE_COLOR: tuple[float, float, float, float] = (0.55, 0.58, 0.64, 0.25)
 
 _reference_capture_hook: Callable[..., None] | None = None
 
