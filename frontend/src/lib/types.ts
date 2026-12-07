@@ -285,7 +285,9 @@ export interface RenderResponse {
   tessellate_time_ms?: number;
   bbox?: BBox | null;
   shapes?: unknown;
+  has_preview?: boolean;
   reference_part_ids?: string[];
+  preview_warning?: string;
   export_filename?: string;
   error?: string;
   code?: string;
@@ -466,7 +468,14 @@ export type ExportFormat = 'step' | 'stl' | '3mf';
 
 export type StatusState =
   | { kind: 'idle' }
-  | { kind: 'ok'; bbox: BBox | null; buildTimeMs: number; tessellateTimeMs: number; cached?: boolean }
+  | {
+      kind: 'ok';
+      bbox: BBox | null;
+      buildTimeMs: number;
+      tessellateTimeMs: number;
+      cached?: boolean;
+      previewWarning?: string;
+    }
   | { kind: 'message'; message: string }
   | { kind: 'error'; error: string; traceback?: string };
 

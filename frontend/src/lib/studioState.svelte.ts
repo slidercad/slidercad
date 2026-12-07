@@ -90,9 +90,9 @@ function shouldReloadActiveModel(
     return true;
   }
 
-  // A component may be embedded by the active model, so a change to one is a
-  // change to us. Components are identified by their declared role, not by
-  // living in a `components/` folder -- they can sit beside the models that
+  // A component or spec may be embedded or referenced by the active model, so a
+  // change to one is a change to us. Both are identified by their declared role,
+  // not by living in a specific folder -- they can sit beside the models that
   // use them.
   const changedModel = allModels.find(
     (m) => m.rel_path && target.endsWith('/' + normalizeSlash(m.rel_path))
@@ -101,7 +101,7 @@ function shouldReloadActiveModel(
     // Nothing we recognise: rebuild rather than risk a stale viewport.
     return true;
   }
-  return changedModel.role === 'component';
+  return changedModel.role === 'component' || changedModel.role === 'spec';
 }
 
 export class StudioState {
@@ -319,9 +319,12 @@ export class StudioState {
   exporting = $state(false);
   hasMesh = $state(false);
   referencePartIds = $state<string[]>([]);
+  observedHasPreview = $state(false);
   showReference = $state(true);
   activeModelHasPreview = $derived(
-    Boolean(this.activeModel?.has_preview) || this.referencePartIds.length > 0
+    Boolean(this.activeModel?.has_preview) ||
+      this.observedHasPreview ||
+      this.referencePartIds.length > 0
   );
   status = $state<StatusState>({ kind: 'idle' });
 
@@ -377,7 +380,7 @@ export class StudioState {
   toggleShowReference(): void {
     this.showReference = !this.showReference;
     this.viewport?.setReferenceVisibility(this.referencePartIds, this.showReference);
-    if (this.showReference && this.activeModel?.has_preview && !this.lastRenderedWithPreview) {
+    if (this.showReference && this.activeModelHasPreview && !this.lastRenderedWithPreview) {
       void this.triggerRender(false, true);
     }
   }
@@ -594,6 +597,7 @@ export class StudioState {
     this.lastRenderedWithPreview = false;
     this.hasMesh = false;
     this.referencePartIds = [];
+    this.observedHasPreview = false;
     this.pendingRender = null;
     this.status = { kind: 'idle' };
     this.viewport?.clear();
@@ -706,6 +710,8 @@ export class StudioState {
     const isDifferentModel = this.activeModelId !== modelId;
     if (isDifferentModel) {
       this.nullableGroupMemory.clear();
+      this.referencePartIds = [];
+      this.observedHasPreview = false;
     }
     this.activeModelId = modelId;
     this.modelLoading = true;
@@ -729,6 +735,8 @@ export class StudioState {
         this.presets = [];
         this.defaultPresetKey = '';
         this.hasMesh = false;
+        this.referencePartIds = [];
+        this.observedHasPreview = false;
         this.pendingRender = null;
         this.viewport?.clear();
         this.modelLoadError = resp.error || 'Failed to load model schema';
@@ -744,6 +752,8 @@ export class StudioState {
         this.presets = [];
         this.defaultPresetKey = '';
         this.hasMesh = false;
+        this.referencePartIds = [];
+        this.observedHasPreview = false;
         this.pendingRender = null;
         this.viewport?.clear();
         this.modelLoadError =
@@ -811,6 +821,8 @@ export class StudioState {
       this.presets = [];
       this.defaultPresetKey = '';
       this.hasMesh = false;
+      this.referencePartIds = [];
+      this.observedHasPreview = false;
       this.pendingRender = null;
       this.viewport?.clear();
       this.modelLoadError = err instanceof Error ? err.message : String(err);
@@ -982,7 +994,7 @@ export class StudioState {
       !force &&
       !resetCamera &&
       renderKey === this.lastRenderedKey &&
-      (!this.activeModel?.has_preview || wantPreview === this.lastRenderedWithPreview)
+      (!this.activeModelHasPreview || wantPreview === this.lastRenderedWithPreview)
     ) {
       if (this.debounceTimer) {
         clearTimeout(this.debounceTimer);
@@ -1043,6 +1055,9 @@ export class StudioState {
 
       const refIds = resp.reference_part_ids ?? [];
       this.referencePartIds = refIds;
+      if (resp.has_preview || refIds.length > 0) {
+        this.observedHasPreview = true;
+      }
 
       if (resp.shapes) {
         if (this.viewport) {
@@ -1064,6 +1079,7 @@ export class StudioState {
         buildTimeMs: resp.build_time_ms ?? 0,
         tessellateTimeMs: resp.tessellate_time_ms ?? 0,
         cached: resp.cached,
+        ...(resp.preview_warning ? { previewWarning: resp.preview_warning } : {}),
       };
     } catch (err) {
       if (abort.signal.aborted || seq !== this.latestRenderSeq) return;
@@ -1601,6 +1617,7 @@ export class StudioState {
               this.modelLoadError = '';
               this.modelLoadTraceback = '';
               this.lastRenderedKey = '';
+              this.observedHasPreview = false;
 
               await this.triggerRender(false, true);
             }

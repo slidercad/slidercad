@@ -415,6 +415,102 @@
   </button>
 {/snippet}
 
+{#snippet componentLinkButton()}
+  <button
+    type="button"
+    class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer shrink-0"
+    title={componentActionTitle}
+    aria-label={componentActionTitle}
+    onclick={() => onOpenComponent?.(componentId)}
+  >
+    {#if isSpecLink}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-2.5 w-2.5 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <line x1="4" x2="4" y1="21" y2="14" />
+        <line x1="4" x2="4" y1="10" y2="3" />
+        <line x1="12" x2="12" y1="21" y2="12" />
+        <line x1="12" x2="12" y1="8" y2="3" />
+        <line x1="20" x2="20" y1="21" y2="16" />
+        <line x1="20" x2="20" y1="12" y2="3" />
+        <line x1="2" x2="6" y1="14" y2="14" />
+        <line x1="10" x2="14" y1="8" y2="8" />
+        <line x1="18" x2="22" y1="16" y2="16" />
+      </svg>
+    {:else}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-2.5 w-2.5 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
+        <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
+        <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
+        <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
+      </svg>
+    {/if}
+    <span class="truncate max-w-28">{componentExternalLibrary || linkKindLabel}</span>
+  </button>
+{/snippet}
+
+{#snippet componentPresetControls()}
+  {#if componentBundle}
+    <div class="flex items-center gap-1.5 min-w-0">
+      <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
+        Preset
+      </span>
+      <div class="flex-1 min-w-0">
+        <PresetPicker
+          presets={componentBundle.presets}
+          selectedKey={activeComponentPresetKey}
+          defaultKey={field.component_preset ?? 'default'}
+          modified={isComponentGroupOverridden}
+          label="{field.label} preset"
+          fallbackText={isMissingComponentPreset
+            ? `${activeComponentPresetKey} (missing)`
+            : 'Default'}
+          onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
+        />
+      </div>
+      {#if isComponentGroupOverridden}
+        {@render resetIconButton(
+          `Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,
+          () => onResetComponentGroup?.(field.path, componentId)
+        )}
+      {:else if isComponentPresetRefModified}
+        {@render resetIconButton(
+          `Reset ${field.label} preset to ${componentBundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
+          () => onSelectComponentPreset?.(field.path, componentId, savedComponentPresetKey)
+        )}
+      {/if}
+    </div>
+    {#if isMissingComponentPreset}
+      <div class="text-[11px] text-warning flex items-center gap-1">
+        <span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
+      </div>
+    {/if}
+    {#if componentBundle.presets_error}
+      <div class="text-[11px] text-warning break-words">
+        {componentBundle.presets_error}
+      </div>
+    {/if}
+  {/if}
+{/snippet}
+
 {#if isVisible}
   {#if field.type === 'group'}
     {#if bodyChildren.length === 0 && componentId && componentBundle && !isToggleableGroup}
@@ -424,55 +520,7 @@
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="text-xs font-semibold leading-tight break-words">{field.label}</span>
               {#if onOpenComponent}
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer shrink-0"
-                  title={componentActionTitle}
-                  aria-label={componentActionTitle}
-                  onclick={() => onOpenComponent(componentId)}
-                >
-                  {#if isSpecLink}
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      class="h-2.5 w-2.5 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <line x1="4" x2="4" y1="21" y2="14" />
-                      <line x1="4" x2="4" y1="10" y2="3" />
-                      <line x1="12" x2="12" y1="21" y2="12" />
-                      <line x1="12" x2="12" y1="8" y2="3" />
-                      <line x1="20" x2="20" y1="21" y2="16" />
-                      <line x1="20" x2="20" y1="12" y2="3" />
-                      <line x1="2" x2="6" y1="14" y2="14" />
-                      <line x1="10" x2="14" y1="8" y2="8" />
-                      <line x1="18" x2="22" y1="16" y2="16" />
-                    </svg>
-                  {:else}
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      class="h-2.5 w-2.5 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
-                      <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
-                      <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
-                      <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
-                    </svg>
-                  {/if}
-                  <span class="truncate max-w-28">{componentExternalLibrary || linkKindLabel}</span>
-                </button>
+                {@render componentLinkButton()}
               {/if}
             </div>
             {#if field.description}
@@ -482,23 +530,8 @@
             {/if}
           </div>
         </div>
-        <div class="flex items-center gap-1.5 min-w-0 pt-1 border-t border-base-300/60">
-          <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
-            Preset
-          </span>
-          <div class="flex-1 min-w-0">
-            <PresetPicker
-              presets={componentBundle.presets}
-              selectedKey={activeComponentPresetKey}
-              defaultKey={field.component_preset ?? 'default'}
-              modified={false}
-              label="{field.label} preset"
-              fallbackText={isMissingComponentPreset
-                ? `${activeComponentPresetKey} (missing)`
-                : 'Default'}
-              onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
-            />
-          </div>
+        <div class="space-y-1.5 pt-1.5 border-t border-base-300/60">
+          {@render componentPresetControls()}
         </div>
       </div>
     {:else}
@@ -516,55 +549,7 @@
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <span class="shrink-0 inline-flex items-center" onclick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary/90 hover:text-secondary hover:bg-secondary/10 transition-colors cursor-pointer"
-                    title={componentActionTitle}
-                    aria-label={componentActionTitle}
-                    onclick={() => onOpenComponent(componentId)}
-                  >
-                    {#if isSpecLink}
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        class="h-2.5 w-2.5 shrink-0"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <line x1="4" x2="4" y1="21" y2="14" />
-                        <line x1="4" x2="4" y1="10" y2="3" />
-                        <line x1="12" x2="12" y1="21" y2="12" />
-                        <line x1="12" x2="12" y1="8" y2="3" />
-                        <line x1="20" x2="20" y1="21" y2="16" />
-                        <line x1="20" x2="20" y1="12" y2="3" />
-                        <line x1="2" x2="6" y1="14" y2="14" />
-                        <line x1="10" x2="14" y1="8" y2="8" />
-                        <line x1="18" x2="22" y1="16" y2="16" />
-                      </svg>
-                    {:else}
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        class="h-2.5 w-2.5 shrink-0"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
-                        <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
-                        <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
-                        <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
-                      </svg>
-                    {/if}
-                    <span class="truncate max-w-28">{componentExternalLibrary || linkKindLabel}</span>
-                  </button>
+                  {@render componentLinkButton()}
                 </span>
               {/if}
             </div>
@@ -601,45 +586,7 @@
           >
             {#if componentId && componentBundle}
               <div class="space-y-1.5 pb-2 border-b border-base-300/60">
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="text-[11px] font-medium opacity-75 shrink-0" aria-hidden="true">
-                    Preset
-                  </span>
-                  <div class="flex-1 min-w-0">
-                    <PresetPicker
-                      presets={componentBundle.presets}
-                      selectedKey={activeComponentPresetKey}
-                      defaultKey={field.component_preset ?? 'default'}
-                      modified={isComponentGroupOverridden}
-                      label="{field.label} preset"
-                      fallbackText={isMissingComponentPreset
-                        ? `${activeComponentPresetKey} (missing)`
-                        : 'Default'}
-                      onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
-                    />
-                  </div>
-                  {#if isComponentGroupOverridden}
-                    {@render resetIconButton(
-                      `Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,
-                      () => onResetComponentGroup?.(field.path, componentId)
-                    )}
-                  {:else if isComponentPresetRefModified}
-                    {@render resetIconButton(
-                      `Reset ${field.label} preset to ${componentBundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
-                      () => onSelectComponentPreset?.(field.path, componentId, savedComponentPresetKey)
-                    )}
-                  {/if}
-                </div>
-                {#if isMissingComponentPreset}
-                  <div class="text-[11px] text-warning flex items-center gap-1">
-                    <span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
-                  </div>
-                {/if}
-                {#if componentBundle.presets_error}
-                  <div class="text-[11px] text-warning break-words">
-                    {componentBundle.presets_error}
-                  </div>
-                {/if}
+                {@render componentPresetControls()}
               </div>
             {/if}
 

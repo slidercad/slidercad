@@ -604,6 +604,92 @@ describe('StudioState', () => {
       traceback: 'Traceback...',
     });
   });
+
+  it('reloads active model when a spec file changes and skips unrelated models', async () => {
+    state.attachViewport(fakeViewport as unknown as CadViewportController);
+    const box = makeModel('lib/box', '/lib/box/box.py');
+    const spec: ModelInfo = {
+      ...makeModel('lib/profile', '/lib/specs/profile.py'),
+      rel_path: 'specs/profile.py',
+      role: 'spec',
+    };
+    const other = makeModel('lib/other', '/lib/other/other.py');
+    state.models = [box, spec, other];
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+    mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
+    await state.selectModel('lib/box');
+
+    mockApi.listModels.mockResolvedValue({
+      ok: true,
+      libraries: state.config.libraries,
+      models: [box, spec, other],
+    });
+    await state.handleFileChanged('/lib/other/other.py');
+    expect(mockApi.getModel).toHaveBeenCalledTimes(1);
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 65));
+    mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box2' } });
+    await state.handleFileChanged('/lib/specs/profile.py');
+    expect(mockApi.getModel).toHaveBeenCalledTimes(2);
+    expect(state.defaults).toEqual({ width: 65 });
+  });
+
+  it('keeps Reference toggle available for hidden show_reference scripts and surfaces previewWarning', async () => {
+    const scriptModel = makeModel('lib/script_ref', '/lib/script_ref.py');
+    const setReferenceVisibility = vi.fn();
+    state.attachViewport({
+      setTheme: vi.fn(),
+      getShowReference: () => true,
+      setReferenceVisibility,
+      renderShapes: vi.fn(),
+      clear: vi.fn(),
+    } as never);
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(scriptModel, 10));
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/script_ref' },
+      has_preview: true,
+      reference_part_ids: ['/script_ref/Wall'],
+      preview_warning: 'Preview failed: minor issue',
+    });
+    await state.selectModel('lib/script_ref');
+    expect(state.activeModelHasPreview).toBe(true);
+    expect(state.hasMesh).toBe(true);
+    expect(state.status).toMatchObject({
+      kind: 'ok',
+      previewWarning: 'Preview failed: minor issue',
+    });
+
+    // Toggling off and triggering another render without reference_part_ids keeps toggle visible
+    state.toggleShowReference();
+    expect(state.showReference).toBe(false);
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/script_ref' },
+      has_preview: true,
+    });
+    state.updateParam('width', 25, 'preview');
+    await state.triggerRender(false, true);
+    expect(state.referencePartIds).toEqual([]);
+    expect(state.activeModelHasPreview).toBe(true);
+
+    // Toggling back ON triggers a preview render even though static model.has_preview is unset
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/script_ref' },
+      has_preview: true,
+      reference_part_ids: ['/script_ref/Wall'],
+    });
+    state.toggleShowReference();
+    await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/script_ref/Wall']));
+    expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+      'lib/script_ref',
+      { width: 25 },
+      expect.any(AbortSignal)
+    );
+  });
 });
 
 describe('StudioState agent skill update badge', () => {
