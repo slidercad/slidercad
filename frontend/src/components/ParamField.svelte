@@ -205,7 +205,7 @@
   }
 
   let hiddenValueEntries = $derived.by<ReadonlyValueEntry[]>(() => {
-    if (field.type !== 'group' || !isSpecLink || bodyChildren.length > 0) return [];
+    if (field.type !== 'group' || !componentId || bodyChildren.length > 0) return [];
     const entries: ReadonlyValueEntry[] = [];
     const collect = (list: ParamField[], groupObj: ParamsRecord, labelPrefix: string) => {
       for (const child of list) {
@@ -561,7 +561,94 @@
 
 {#if isVisible}
   {#if field.type === 'group'}
-    {#if bodyChildren.length === 0 && componentId && componentBundle && !isToggleableGroup}
+    {#if bodyChildren.length === 0 && !componentBundle && !isToggleableGroup}
+      {#if componentId}
+        <div class="bg-base-200/60 border border-base-300 rounded-box p-3 space-y-2 min-w-0">
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-xs font-semibold leading-tight break-words">{field.label}</span>
+                {#if onOpenComponent}
+                  {@render componentLinkButton()}
+                {/if}
+              </div>
+              {#if field.description}
+                <div class="text-[11px] font-normal opacity-60 leading-snug mt-0.5 break-words">
+                  {field.description}
+                </div>
+              {/if}
+            </div>
+          </div>
+          {#if hiddenValueEntries.length > 0}
+            <div class="pt-1 border-t border-base-300/50">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 text-[11px] opacity-65 hover:opacity-100 transition-opacity cursor-pointer"
+                aria-expanded={valuesPeekOpen}
+                onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
+                    ? 'rotate-0'
+                    : '-rotate-90'}"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+                <span>Values ({hiddenValueEntries.length})</span>
+              </button>
+              {#if valuesPeekOpen}
+                <dl class="mt-1.5 space-y-1 text-[11px]">
+                  {#each hiddenValueEntries as entry (entry.path)}
+                    <div class="flex items-baseline justify-between gap-2 min-w-0">
+                      <dt class="opacity-65 truncate">{entry.label}</dt>
+                      <dd class="font-mono opacity-90 shrink-0">{entry.value}</dd>
+                    </div>
+                  {/each}
+                </dl>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
+    {:else if bodyChildren.length === 0 && !componentBundle && isToggleableGroup}
+      <div class="bg-base-200/60 border border-base-300 rounded-box px-3 py-2 min-w-0">
+        <div class="flex items-center justify-between gap-2 min-w-0">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs font-semibold leading-tight break-words">{field.label}</span>
+              {#if componentId && onOpenComponent}
+                {@render componentLinkButton()}
+              {/if}
+            </div>
+            {#if field.description}
+              <div class="text-[11px] font-normal opacity-60 leading-snug mt-0.5 break-words">
+                {field.description}
+              </div>
+            {/if}
+          </div>
+          <span class="shrink-0 flex items-center gap-1.5">
+            {#if isToggleModified}
+              {@render resetIconButton(toggleResetActionLabel, handleResetToggle)}
+            {/if}
+            <input
+              type="checkbox"
+              class="toggle toggle-primary toggle-xs"
+              aria-label="Enable {field.label}"
+              checked={toggleChecked}
+              onchange={(e) => handleToggleGroupChange((e.currentTarget as HTMLInputElement).checked)}
+            />
+          </span>
+        </div>
+      </div>
+    {:else if bodyChildren.length === 0 && componentId && componentBundle && !isToggleableGroup}
       <div class="bg-base-200/60 border border-base-300 rounded-box p-3 space-y-2 min-w-0">
         <div class="flex items-center justify-between gap-2 min-w-0">
           <div class="min-w-0 flex-1">

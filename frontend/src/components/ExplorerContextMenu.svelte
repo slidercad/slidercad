@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { isModelRenderable } from '../lib/modelTree';
   import { revealActionLabel } from '../lib/paths';
   import { studio } from '../lib/studioState.svelte';
 
@@ -164,10 +165,6 @@
   function handleRenameModel(model: ModelInfo) {
     onClose();
     onRenameModel?.(model);
-  }
-
-  function isModelRenderable(model: ModelInfo): boolean {
-    return !(model.role === 'spec' && !model.entrypoint);
   }
 
   async function handleExportModel(model: ModelInfo) {

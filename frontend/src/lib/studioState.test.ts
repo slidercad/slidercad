@@ -653,6 +653,7 @@ describe('StudioState', () => {
       has_preview: true,
       reference_part_ids: ['/script_ref/Wall'],
       preview_warning: 'Preview failed: minor issue',
+      preview_traceback: 'Traceback (most recent call last):\nRuntimeError: minor issue',
     });
     await state.selectModel('lib/script_ref');
     expect(state.activeModelHasPreview).toBe(true);
@@ -660,6 +661,7 @@ describe('StudioState', () => {
     expect(state.status).toMatchObject({
       kind: 'ok',
       previewWarning: 'Preview failed: minor issue',
+      previewTraceback: 'Traceback (most recent call last):\nRuntimeError: minor issue',
     });
 
     // Toggling off and triggering another render without reference_part_ids keeps toggle visible
@@ -929,10 +931,10 @@ describe('StudioState agent skill update badge', () => {
 
     state.resetReferenceDisplay();
     expect(state.referenceOpacity).toBe(0.25);
-    expect(state.referenceEdgeOpacity).toBe(0.25);
+    expect(state.referenceEdgeOpacity).toBe(0.2);
     expect(state.showReferenceEdges).toBe(true);
     expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
-    expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
+    expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.2);
     expect(setReferenceEdges).toHaveBeenLastCalledWith(['/lug/Ref'], true);
   });
 });

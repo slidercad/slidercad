@@ -288,6 +288,7 @@ export interface RenderResponse {
   has_preview?: boolean;
   reference_part_ids?: string[];
   preview_warning?: string;
+  preview_traceback?: string;
   export_filename?: string;
   error?: string;
   code?: string;
@@ -475,6 +476,7 @@ export type StatusState =
       tessellateTimeMs: number;
       cached?: boolean;
       previewWarning?: string;
+      previewTraceback?: string;
     }
   | { kind: 'message'; message: string }
   | { kind: 'error'; error: string; traceback?: string };

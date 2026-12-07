@@ -13,12 +13,6 @@
   let lastErrorKey = '';
   let lastWarningKey = '';
 
-  let referenceDisplayCustomized = $derived(
-    Math.round(studio.referenceOpacity * 100) !== 25 ||
-      !studio.showReferenceEdges ||
-      Math.round(studio.referenceEdgeOpacity * 100) !== 25
-  );
-
   let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
   let hasModelError = $derived(studio.activeModelBroken);
   let exportDisabled = $derived(
@@ -78,13 +72,17 @@
     }
 
     const warning = studio.status.kind === 'ok' ? (studio.status.previewWarning ?? '') : '';
+    const warningTb = studio.status.kind === 'ok' ? (studio.status.previewTraceback ?? '') : '';
     if (!warning) {
       lastWarningKey = '';
       warningDrawerOpen = false;
       copiedWarning = false;
-    } else if (warning !== lastWarningKey) {
-      lastWarningKey = warning;
-      copiedWarning = false;
+    } else {
+      const warningKey = `${warning}\n${warningTb}`;
+      if (warningKey !== lastWarningKey) {
+        lastWarningKey = warningKey;
+        copiedWarning = false;
+      }
     }
   });
 
@@ -117,7 +115,9 @@
 
   async function copyWarning() {
     if (studio.status.kind !== 'ok' || !studio.status.previewWarning) return;
-    const text = studio.status.previewWarning;
+    const text = studio.status.previewTraceback
+      ? `${studio.status.previewWarning}\n\n${studio.status.previewTraceback}`
+      : studio.status.previewWarning;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -277,6 +277,16 @@
         <p class="font-mono break-words whitespace-pre-wrap select-text">
           {studio.status.previewWarning}
         </p>
+        {#if studio.status.previewTraceback}
+          <details class="w-full pt-1">
+            <summary class="cursor-pointer opacity-75 text-[10px] select-none">
+              Show Python traceback
+            </summary>
+            <pre
+              class="text-[10px] mt-1 p-2 bg-base-300/60 rounded overflow-x-auto max-h-48 font-mono whitespace-pre-wrap select-text"
+            >{studio.status.previewTraceback}</pre>
+          </details>
+        {/if}
       </Alert>
     </div>
   {/if}
@@ -543,7 +553,7 @@
             >
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[11px] font-semibold opacity-75">Reference Geometry</span>
-                {#if referenceDisplayCustomized}
+                {#if studio.referenceDisplayCustomized}
                   <button
                     type="button"
                     class="link link-hover text-[10px] opacity-65 hover:opacity-100"

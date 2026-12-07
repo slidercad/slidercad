@@ -115,6 +115,7 @@ type RenderResponse struct {
 	HasPreview       bool            `json:"has_preview,omitempty"`
 	ReferencePartIDs []string        `json:"reference_part_ids,omitempty"`
 	PreviewWarning   string          `json:"preview_warning,omitempty"`
+	PreviewTraceback string          `json:"preview_traceback,omitempty"`
 	ExportFilename   string          `json:"export_filename,omitempty"`
 	Error            string          `json:"error,omitempty"`
 	Traceback        string          `json:"traceback,omitempty"`

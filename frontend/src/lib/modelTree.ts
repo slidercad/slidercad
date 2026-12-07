@@ -24,6 +24,10 @@ export interface TreeModelNode {
 
 export type TreeNode = TreeFolderNode | TreeModelNode;
 
+export function isModelRenderable(model: ModelInfo | null | undefined): boolean {
+  return Boolean(model && !(model.role === 'spec' && !model.entrypoint));
+}
+
 export interface TreeFilter {
   query?: string;
 }

@@ -512,7 +512,7 @@ describe('CadViewportController', () => {
     const ctrl = new CadViewportController(container, 'dark');
     expect(ctrl.getReferenceOpacity()).toBe(0.25);
     expect(ctrl.getShowReferenceEdges()).toBe(true);
-    expect(ctrl.getReferenceEdgeOpacity()).toBe(0.25);
+    expect(ctrl.getReferenceEdgeOpacity()).toBe(0.2);
 
     const rawShapes = {
       id: '/root',
@@ -530,7 +530,7 @@ describe('CadViewportController', () => {
     expect(rendered.parts[1]).toEqual({ id: '/root/partB', alpha: 0.25, state: [1, 1] });
     // Edge material receives initial referenceEdgeOpacity and depthWrite=false on render
     expect(v.rendered.nestedGroup.groups['/root/partB'].edgeMaterial).toMatchObject({
-      opacity: 0.25,
+      opacity: 0.2,
       transparent: true,
       depthWrite: false,
       needsUpdate: true,

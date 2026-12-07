@@ -5,9 +5,17 @@ import {
   ancestorFolderKeysForModel,
   buildModelTree,
   collectFolderKeys,
+  isModelRenderable,
   treeContainsModel,
   type TreeNode,
 } from './modelTree';
+import {
+  clampReferenceOpacity,
+  DEFAULT_REFERENCE_EDGE_OPACITY,
+  DEFAULT_REFERENCE_OPACITY,
+  DEFAULT_SHOW_REFERENCE_EDGES,
+  isReferenceDisplayCustomized,
+} from './referenceDisplay';
 import { DEFAULT_THEME } from './themes';
 import {
   changedParams,
@@ -271,12 +279,7 @@ export class StudioState {
 
   /** The active model is a plain build123d script with no parameter schema. */
   activeModelIsScript = $derived(this.activeModel?.parametric === false);
-  activeModelRenderable = $derived(
-    Boolean(
-      this.activeModel &&
-        !(this.activeModel.role === 'spec' && !this.activeModel.entrypoint)
-    )
-  );
+  activeModelRenderable = $derived(isModelRenderable(this.activeModel));
 
   selectedPreset = $derived(
     this.presets.find((p) => p.key === this.selectedPresetKey) ?? null
@@ -321,9 +324,16 @@ export class StudioState {
   referencePartIds = $state<string[]>([]);
   observedHasPreview = $state(false);
   showReference = $state(true);
-  referenceOpacity = $state(0.25);
-  showReferenceEdges = $state(true);
-  referenceEdgeOpacity = $state(0.25);
+  referenceOpacity = $state(DEFAULT_REFERENCE_OPACITY);
+  showReferenceEdges = $state(DEFAULT_SHOW_REFERENCE_EDGES);
+  referenceEdgeOpacity = $state(DEFAULT_REFERENCE_EDGE_OPACITY);
+  referenceDisplayCustomized = $derived(
+    isReferenceDisplayCustomized(
+      this.referenceOpacity,
+      this.showReferenceEdges,
+      this.referenceEdgeOpacity
+    )
+  );
   activeModelHasPreview = $derived(
     Boolean(this.activeModel?.has_preview) ||
       this.observedHasPreview ||
@@ -402,7 +412,7 @@ export class StudioState {
   }
 
   setReferenceOpacity(opacity: number): void {
-    const clamped = Math.round(Math.min(1.0, Math.max(0.05, opacity)) * 100) / 100;
+    const clamped = clampReferenceOpacity(opacity);
     this.referenceOpacity = clamped;
     this.viewport?.setReferenceOpacity?.(this.referencePartIds, clamped);
   }
@@ -413,15 +423,15 @@ export class StudioState {
   }
 
   setReferenceEdgeOpacity(opacity: number): void {
-    const clamped = Math.round(Math.min(1.0, Math.max(0.05, opacity)) * 100) / 100;
+    const clamped = clampReferenceOpacity(opacity);
     this.referenceEdgeOpacity = clamped;
     this.viewport?.setReferenceEdgeOpacity?.(this.referencePartIds, clamped);
   }
 
   resetReferenceDisplay(): void {
-    this.setReferenceOpacity(0.25);
-    this.setReferenceEdgeOpacity(0.25);
-    if (!this.showReferenceEdges) {
+    this.setReferenceOpacity(DEFAULT_REFERENCE_OPACITY);
+    this.setReferenceEdgeOpacity(DEFAULT_REFERENCE_EDGE_OPACITY);
+    if (this.showReferenceEdges !== DEFAULT_SHOW_REFERENCE_EDGES) {
       this.toggleShowReferenceEdges();
     }
   }
@@ -1127,6 +1137,7 @@ export class StudioState {
         tessellateTimeMs: resp.tessellate_time_ms ?? 0,
         cached: resp.cached,
         ...(resp.preview_warning ? { previewWarning: resp.preview_warning } : {}),
+        ...(resp.preview_traceback ? { previewTraceback: resp.preview_traceback } : {}),
       };
     } catch (err) {
       if (abort.signal.aborted || seq !== this.latestRenderSeq) return;
