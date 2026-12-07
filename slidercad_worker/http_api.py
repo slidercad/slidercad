@@ -251,7 +251,8 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
 
             model_id, action = _model_action(path)
             if action == "render":
-                self._send_json(state.render(model_id, _params(body)))
+                include_preview = bool(body.get("include_preview", True))
+                self._send_json(state.render(model_id, _params(body), include_preview=include_preview))
             elif action == "export-name":
                 self._send_json(state.get_export_filename(model_id, _params(body)))
             elif action == "update-defaults":

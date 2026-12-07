@@ -97,7 +97,21 @@ def _tree_uses_build123d(tree: ast.AST) -> bool:
                 return True
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
             func = node.value.func
-            if isinstance(func, ast.Name) and func.id in ("show", "show_object"):
+            if isinstance(func, ast.Name) and func.id in ("show", "show_object", "show_reference"):
+                return True
+            if isinstance(func, ast.Attribute) and func.attr == "show_reference":
+                return True
+    return False
+
+
+def _tree_uses_show_reference(tree: ast.AST) -> bool:
+    """Return True if a Tier 1 script calls show_reference() at module level."""
+    for node in module_level_statements(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if isinstance(func, ast.Name) and func.id == "show_reference":
+                return True
+            if isinstance(func, ast.Attribute) and func.attr == "show_reference":
                 return True
     return False
 
@@ -153,6 +167,7 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
         "params_class": "",
         "entrypoint": "",
         "role": "model",
+        "has_preview": False,
     }
 
 
@@ -173,6 +188,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     params_classes: list[str] = []
     dataclass_params_classes: list[str] = []
     create_funcs: list[str] = []
+    preview_funcs: list[str] = []
     fallback_funcs: list[str] = []
     model_name = ""
     declared_role = ""
@@ -186,6 +202,8 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         elif isinstance(node, ast.FunctionDef):
             if node.name.startswith("create_"):
                 create_funcs.append(node.name)
+            elif node.name.startswith("preview_"):
+                preview_funcs.append(node.name)
             elif node.name in ("build", "generate", "create"):
                 fallback_funcs.append(node.name)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -243,6 +261,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             return None
         expected_fn = f"create_{stem}"
         entrypoint = expected_fn if expected_fn in create_funcs else ""
+        has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)
         expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
         params_class = (
             expected_cls
@@ -257,6 +276,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": params_class,
             "entrypoint": entrypoint,
             "role": SPEC_ROLE,
+            "has_preview": has_preview,
         }
 
     if create_funcs or fallback_funcs:
@@ -284,6 +304,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": params_class,
             "entrypoint": entrypoint,
             "role": role,
+            "has_preview": f"preview_{stem}" in preview_funcs,
         }
 
     if _tree_uses_build123d(tree):
@@ -295,6 +316,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": "",
             "entrypoint": "",
             "role": role,
+            "has_preview": _tree_uses_show_reference(tree),
         }
 
     return None
@@ -344,6 +366,8 @@ def build_model_info(
         "parse_error": ast_info["parse_error"],
         "dir": str(py_file.parent),
     }
+    if ast_info.get("has_preview"):
+        info["has_preview"] = True
     # Omitted entirely until the file has parsed at least once: we have not
     # observed whether it exposes parameters, and guessing would make the row
     # change identity the moment it first parses.

@@ -182,6 +182,7 @@ export interface ModelInfo {
   description: string;
   params_class: string;
   entrypoint: string;
+  has_preview?: boolean;
   dir: string;
 }
 

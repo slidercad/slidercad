@@ -308,10 +308,10 @@ def test_group_show_and_hide_field_scoping() -> None:
         group(Sub, show=("a",), params={"b": 5})
 
 
-def test_reference_tagging_and_run_model_stripping(
+def test_show_reference_and_run_model_preview(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from slidercad import DEFAULT_REFERENCE_COLOR, is_reference, reference, strip_references
+    from slidercad import DEFAULT_REFERENCE_COLOR, runner, show_reference
 
     class _Shape:
         def __init__(self, label: str = "") -> None:
@@ -319,13 +319,20 @@ def test_reference_tagging_and_run_model_stripping(
             self.color = None
 
     part = _Shape("Part")
-    ref = reference(_Shape(), label="Ref Extrusion")
-    assert is_reference(part) is False
-    assert is_reference(ref) is True
-    assert ref.label == "Ref Extrusion"
-    assert ref.color is not None
-    assert strip_references([part, ref]) == [part]
-    assert strip_references(ref) is None
+    ref = _Shape("Ref Extrusion")
+
+    captured: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    prev = runner._set_reference_capture(lambda *objs, **kw: captured.append((objs, kw)))
+    try:
+        show_reference(ref, names=["Ref Extrusion"])
+    finally:
+        runner._set_reference_capture(prev)
+    assert captured == [((ref,), {"names": ["Ref Extrusion"], "colors": None})]
+
+    shown: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(runner, "show_in_viewer", lambda *objs, **kw: shown.append((objs, kw)))
+    show_reference(ref)
+    assert shown == [((ref,), {"names": None, "colors": [DEFAULT_REFERENCE_COLOR]})]
 
     lib_root = tmp_path / "lib"
     lib_root.mkdir()
@@ -338,7 +345,10 @@ def test_reference_tagging_and_run_model_stripping(
     setattr(fake_b3d, "export_stl", lambda obj, p: exported_objs.append(obj) or Path(p).write_text("stl"))
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
-    run_model([part, ref], "m_test", stl=True, show_part=False, caller_file=model_file)
-    assert exported_objs == [[part]]
+    shown.clear()
+    run_model(part, "m_test", preview=ref, stl=True, show_part=True, caller_file=model_file)
+    assert exported_objs == [part]
+    assert shown == [((part, ref), {})]
+    assert ref.color == DEFAULT_REFERENCE_COLOR
 
 

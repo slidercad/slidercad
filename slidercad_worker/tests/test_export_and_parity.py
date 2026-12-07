@@ -235,12 +235,10 @@ def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.M
     assert empty_root["id"] == "/Model"
 
 
-def test_reference_parts_tracked_for_viewer_and_stripped_from_export(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_preview_hook_and_show_reference_excluded_from_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
 ) -> None:
-    from slidercad import REFERENCE_ATTR, reference
-
-    assert tessellate.REFERENCE_ATTR == REFERENCE_ATTR
+    from slidercad_worker import discovery, state as state_mod
 
     class _FakeShape:
         def __init__(self, label: str = "") -> None:
@@ -254,22 +252,63 @@ def test_reference_parts_tracked_for_viewer_and_stripped_from_export(
             self.label = ""
             self.color = None
 
-    part = _FakeShape("Bracket")
-    ref_bar = reference(_FakeShape(), label="Reference Bar")
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "bracket").mkdir(parents=True)
+    (lib_dir / "script_ref").mkdir(parents=True)
+
+    (lib_dir / "bracket" / "bracket.py").write_text(
+        "from dataclasses import dataclass\n"
+        "CREATE_CALLS = []\n"
+        "PREVIEW_CALLS = []\n"
+        "class _S:\n"
+        "    def __init__(self, kind, val, label=''):\n"
+        "        self.kind = kind\n"
+        "        self.val = val\n"
+        "        self.label = label\n"
+        "        self.color = None\n"
+        "        self.wrapped = object()\n"
+        "@dataclass\n"
+        "class BracketParams:\n"
+        "    width: float = 10.0\n"
+        "def create_bracket(params: BracketParams):\n"
+        "    CREATE_CALLS.append(params.width)\n"
+        "    return _S('part', params.width, 'Bracket')\n"
+        "def preview_bracket(params: BracketParams):\n"
+        "    PREVIEW_CALLS.append(params.width)\n"
+        "    return _S('ref', params.width, 'Reference')\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "script_ref" / "script_ref.py").write_text(
+        "from build123d import Box\n"
+        "from ocp_vscode import show\n"
+        "from slidercad import show_reference\n"
+        "class _S:\n"
+        "    def __init__(self, kind):\n"
+        "        self.kind = kind\n"
+        "        self.label = ''\n"
+        "        self.color = None\n"
+        "        self.wrapped = object()\n"
+        "PART = _S('script_part')\n"
+        "REF = _S('script_ref')\n"
+        "show(PART, names=['Main'])\n"
+        "show_reference(REF, names=['Ref Extrusion'])\n",
+        encoding="utf-8",
+    )
 
     def fake_tess(shp: object, _tag: str):
-        if shp is part:
+        kind = getattr(shp, "kind", "part")
+        if kind in ("part", "script_part"):
             bb = {"xmin": 0.0, "xmax": 10.0, "ymin": 0.0, "ymax": 10.0, "zmin": 0.0, "zmax": 5.0}
         else:
             bb = {"xmin": -50.0, "xmax": 50.0, "ymin": -50.0, "ymax": 50.0, "zmin": -20.0, "zmax": 20.0}
         return {"vertices": "", "triangles": "", "normals": "", "edges": ""}, bb
 
     monkeypatch.setattr(tessellate, "_tessellate_shape", fake_tess)
-
-    shapes, bbox, ref_ids = tessellate.tessellate_result([part, ref_bar], "BracketModel")
-    assert len(shapes["parts"]) == 2
-    assert ref_ids == ["/BracketModel/Reference Bar"]
-    assert bbox["dx"] == 10.0 and bbox["dy"] == 10.0 and bbox["dz"] == 5.0
+    monkeypatch.setattr(
+        tessellate,
+        "unwrap_shape",
+        lambda obj: obj.shape if isinstance(obj, tessellate.CapturedShape) else obj,
+    )
 
     import sys
     import types
@@ -277,12 +316,38 @@ def test_reference_parts_tracked_for_viewer_and_stripped_from_export(
     exported: list[object] = []
     fake_b3d = types.ModuleType("build123d")
     setattr(fake_b3d, "Compound", _FakeCompound)
+    setattr(fake_b3d, "Box", lambda *a: _FakeShape("Box"))
     setattr(fake_b3d, "export_step", lambda obj, path: exported.append(obj) or Path(path).write_text("STEP"))
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
-    out_step = tmp_path / "out.step"
-    export.export_shape_to_file([part, ref_bar], "step", out_step)
-    assert exported == [part]
+    worker = state_mod.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    assert worker.models["lib/bracket"].get("has_preview") is True
+    assert worker.models["lib/script_ref"].get("has_preview") is True
 
-    with pytest.raises(ValueError, match="only reference geometry"):
-        export.export_shape_to_file([ref_bar], "step", out_step)
+    # 1. include_preview=False skips preview_bracket and returns no reference_part_ids
+    r_no_prev = worker.render("lib/bracket", {"width": 10.0}, include_preview=False)
+    mod = worker.loaded_modules["lib/bracket"]
+    assert len(mod.CREATE_CALLS) == 1
+    assert len(mod.PREVIEW_CALLS) == 0
+    assert "reference_part_ids" not in r_no_prev
+
+    # 2. Toggling preview ON reuses last_build (no extra create_bracket) and runs preview_bracket
+    r_prev = worker.render("lib/bracket", {"width": 10.0}, include_preview=True)
+    assert len(mod.CREATE_CALLS) == 1
+    assert len(mod.PREVIEW_CALLS) == 1
+    assert r_prev["reference_part_ids"] == ["/Bracket/Reference"]
+    assert r_prev["bbox"]["dx"] == 10.0 and r_prev["bbox"]["dy"] == 10.0 and r_prev["bbox"]["dz"] == 5.0
+
+    # 3. Export never includes preview geometry or calls preview_bracket
+    out_step = tmp_path / "bracket.step"
+    worker.export("lib/bracket", {"width": 10.0}, "step", str(out_step))
+    assert len(mod.PREVIEW_CALLS) == 1
+    assert len(exported) == 1 and getattr(exported[0], "kind", None) == "part"
+
+    # 4. Tier 1 script separates show() from show_reference() in render & export
+    r_script = worker.render("lib/script_ref", {}, include_preview=True)
+    assert r_script["reference_part_ids"] == ["/Script Ref/Ref Extrusion"]
+    assert r_script["bbox"]["dx"] == 10.0
+    exported.clear()
+    worker.export("lib/script_ref", {}, "step", str(tmp_path / "script.step"))
+    assert len(exported) == 1 and getattr(exported[0], "kind", None) == "script_part"

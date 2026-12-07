@@ -39,18 +39,14 @@ Values are layered, later wins:
 
 Store only values that differ.
 
-## Standalone and embedded modes
+## Context geometry (`preview_<stem>`)
 
-A component that attaches to a host has two modes, chosen by whether host-attachment arguments are passed.
+`create_<stem>(params, ...)` always returns **only** the printable component `Part` or `Solid` — never context geometry, so embedding it with `insert(...)` never leaks reference shapes.
 
-**Standalone** (none passed; this is the SliderCAD preview):
+To show mating context (e.g., an extrusion or wall) when previewing the component standalone in SliderCAD, define an optional `preview_<stem>(params)` sibling:
 
-- Return a `Compound` of two separately labelled children: the component and `reference(...)` geometry (from `slidercad`). Never fuse them.
-- `reference(...)` tags the shape as translucent slate gray (`(0.55, 0.58, 0.64, 0.30)` by default), adds a viewport visibility toggle, and automatically strips it from STL/STEP/3MF exports.
-- Size the reference to exercise every placement parameter.
-- Trim the component's overlap so it does not show through the reference.
-
-**Embedded** (host arguments passed): return only the component `Part` or `Solid`.
+- Return only the context shapes in the same coordinate frame (share placement math via a small `_layout(params)` helper if needed).
+- SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.30)` by default), adds a viewport Reference toggle, and never calls `preview_<stem>` during STL/STEP/3MF export.
 
 ## Example
 
@@ -64,7 +60,7 @@ __role__ = "component"
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import param, reference
+from slidercad import param
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -79,34 +75,33 @@ class FingerTabParams:
 def create_finger_tab(
     params: FingerTabParams,
     *,
-    x_attach: float | None = None,
+    x_attach: float = 0.0,
     thickness: float = 2.0,
-) -> Part | Compound:
+) -> Part:
     """Tab along +X. Pass x_attach (the host wall face) to embed it."""
-    standalone = x_attach is None
-    x_wall = 0.0 if standalone else x_attach
     overlap = 1.0  # reaches into the host so the union is one solid
 
     with BuildPart() as tab:
-        with Locations((x_wall - overlap, 0, 0)):
+        with Locations((x_attach - overlap, 0, 0)):
             Box(
                 params.length + overlap,
                 params.width,
                 thickness,
                 align=(Align.MIN, Align.CENTER, Align.MIN),
             )
-    if not standalone:
-        return tab.part
+    return tab.part
 
-    reference_box = Pos(x_wall - 2.0, 0, 0) * Box(
+
+def preview_finger_tab(params: FingerTabParams) -> Part:
+    """Context wall for standalone preview in SliderCAD."""
+    wall = Pos(-2.0, 0, 0) * Box(
         4.0,
         params.width + 10.0,
-        thickness + 4.0,
+        6.0,
         align=(Align.CENTER, Align.CENTER, Align.MIN),
     )
-    body = tab.part - reference_box
-    body.label = "Finger Tab"
-    return Compound(children=[body, reference(reference_box, "Reference Wall")])
+    wall.label = "Reference Wall"
+    return wall
 
 
 def export_filename(params: FingerTabParams) -> str:

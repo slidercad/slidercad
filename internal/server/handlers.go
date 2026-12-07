@@ -1764,7 +1764,8 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Params map[string]any `json:"params"`
+		Params         map[string]any `json:"params"`
+		IncludePreview *bool          `json:"include_preview,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, true) {
 		return
@@ -1772,13 +1773,17 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
+	includePreview := true
+	if req.IncludePreview != nil {
+		includePreview = *req.IncludePreview
+	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
 
-	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params)
+	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, includePreview)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return

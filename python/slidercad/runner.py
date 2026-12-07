@@ -11,10 +11,21 @@ from __future__ import annotations
 
 import inspect
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .libraries import _find_current_library_root
-from .reference import strip_references
+
+DEFAULT_REFERENCE_COLOR: tuple[float, float, float, float] = (0.55, 0.58, 0.64, 0.30)
+
+_reference_capture_hook: Callable[..., None] | None = None
+
+
+def _set_reference_capture(hook: Callable[..., None] | None) -> Callable[..., None] | None:
+    """Install or restore a worker capture hook for show_reference(); returns previous hook."""
+    global _reference_capture_hook
+    prev = _reference_capture_hook
+    _reference_capture_hook = hook
+    return prev
 
 
 def get_exports_dir(
@@ -66,10 +77,31 @@ def show_in_viewer(*args: Any, **kwargs: Any) -> None:
     show(*args, **kwargs)
 
 
+def show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+    """Display context/reference geometry in translucent grey (or capture it inside SliderCAD)."""
+    if _reference_capture_hook is not None:
+        _reference_capture_hook(*objs, names=names, colors=colors, **kwargs)
+        return
+    if not objs:
+        return
+    if colors is None:
+        flat: list[Any] = []
+        for obj in objs:
+            if isinstance(obj, (list, tuple)):
+                flat.extend(obj)
+            elif obj is not None:
+                flat.append(obj)
+        if not flat:
+            return
+        colors = [getattr(o, "color", None) or DEFAULT_REFERENCE_COLOR for o in flat]
+    show_in_viewer(*objs, names=names, colors=colors, **kwargs)
+
+
 def run_model(
     part: Any,
     stem: str,
     *,
+    preview: Any = None,
     stl: bool = False,
     step: bool = False,
     threemf: bool = False,
@@ -89,9 +121,6 @@ def run_model(
     exported: list[Path] = []
 
     if stl or step or threemf:
-        export_part = strip_references(part)
-        if export_part is None:
-            raise ValueError("Model returned only reference geometry; nothing to export.")
         exports_path = get_exports_dir(output_dir, caller_file=caller_file)
         exports_path.mkdir(parents=True, exist_ok=True)
 
@@ -99,7 +128,7 @@ def run_model(
             from build123d import export_stl  # type: ignore[import-not-found]
 
             stl_file = exports_path / f"{stem}.stl"
-            export_stl(export_part, str(stl_file))
+            export_stl(part, str(stl_file))
             exported.append(stl_file)
             print(f"Exported STL:  {stl_file}")
 
@@ -107,7 +136,7 @@ def run_model(
             from build123d import export_step  # type: ignore[import-not-found]
 
             step_file = exports_path / f"{stem}.step"
-            export_step(export_part, str(step_file))
+            export_step(part, str(step_file))
             exported.append(step_file)
             print(f"Exported STEP: {step_file}")
 
@@ -116,12 +145,20 @@ def run_model(
 
             threemf_file = exports_path / f"{stem}.3mf"
             mesher = Mesher()
-            mesher.add_shape(export_part)
+            mesher.add_shape(part)
             mesher.write(str(threemf_file))
             exported.append(threemf_file)
             print(f"Exported 3MF:  {threemf_file}")
 
     if show_part:
-        show_in_viewer(part)
+        if preview is not None:
+            if getattr(preview, "color", None) is None:
+                try:
+                    preview.color = DEFAULT_REFERENCE_COLOR
+                except Exception:
+                    pass
+            show_in_viewer(part, preview)
+        else:
+            show_in_viewer(part)
 
     return exported

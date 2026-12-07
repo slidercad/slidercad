@@ -12,10 +12,8 @@ from typing import Any
 
 from . import cad_warmup
 
-try:
-    from slidercad.reference import REFERENCE_ATTR
-except ImportError:
-    REFERENCE_ATTR = "_slidercad_reference"
+DEFAULT_REFERENCE_HEX = "#8c94a3"
+DEFAULT_REFERENCE_ALPHA = 0.30
 
 
 DEFAULT_COLORS = [
@@ -76,18 +74,21 @@ def unwrap_shape(obj: Any) -> Any:
     return obj
 
 
-def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str, float, bool]]:
+def collect_named_parts(
+    result: Any,
+    root_name: str,
+    *,
+    is_reference: bool = False,
+) -> list[tuple[str, Any, str, float, bool]]:
     """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha, is_reference)."""
     parts: list[tuple[str, Any, str, float, bool]] = []
 
-    def add_item(name: str, item: Any, idx: int, *, inherited_ref: bool = False) -> None:
+    def add_item(name: str, item: Any, idx: int) -> None:
         explicit_color = None
-        item_is_ref = inherited_ref or bool(getattr(item, REFERENCE_ATTR, False))
         if isinstance(item, CapturedShape):
             if item.label:
                 name = item.label
             explicit_color = item.color
-            item_is_ref = item_is_ref or bool(getattr(item.shape, REFERENCE_ATTR, False))
             item = item.shape
         if isinstance(item, (list, tuple)):
             for sub_idx, sub_item in enumerate(item):
@@ -99,14 +100,13 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
                     sub_lbl = getattr(sub_item, "label", "") or f"{name}_{sub_idx + 1}"
                     if explicit_color is not None:
                         sub_item = CapturedShape(sub_item, label=sub_lbl, color=explicit_color)
-                add_item(sub_lbl, sub_item, idx + sub_idx, inherited_ref=item_is_ref)
+                add_item(sub_lbl, sub_item, idx + sub_idx)
             return
         item = unwrap_shape(item)
         if item is None:
             return
-        item_is_ref = item_is_ref or bool(getattr(item, REFERENCE_ATTR, False))
         if isinstance(item, (list, tuple)):
-            add_item(name, item, idx, inherited_ref=item_is_ref)
+            add_item(name, item, idx)
             return
         fallback_color = DEFAULT_COLORS[len(parts) % len(DEFAULT_COLORS)]
         # Compound with labeled children
@@ -114,11 +114,14 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
         if children and len(children) > 0:
             for c_idx, child in enumerate(children):
                 child_label = getattr(child, "label", "") or f"{name}_{c_idx + 1}"
-                add_item(child_label, child, idx + c_idx, inherited_ref=item_is_ref)
+                add_item(child_label, child, idx + c_idx)
             return
         color_attr = explicit_color if explicit_color is not None else getattr(item, "color", None)
-        hex_col, alpha = _color_to_hex(color_attr, fallback_color)
-        parts.append((name, item, hex_col, alpha, item_is_ref))
+        if is_reference and color_attr is None:
+            hex_col, alpha = DEFAULT_REFERENCE_HEX, DEFAULT_REFERENCE_ALPHA
+        else:
+            hex_col, alpha = _color_to_hex(color_attr, fallback_color)
+        parts.append((name, item, hex_col, alpha, is_reference))
 
     if isinstance(result, dict):
         for i, (k, v) in enumerate(result.items()):
@@ -244,10 +247,18 @@ def tessellate_result(
     result: Any,
     model_name: str,
     cache_prefix: str = "",
+    *,
+    preview_result: Any = None,
 ) -> tuple[dict[str, Any], dict[str, float], list[str]]:
-    """Tessellate a model's returned shape(s) into three-cad-viewer v5 Shapes JSON."""
+    """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON."""
     root_name = _sanitize_viewer_node_name(model_name, "Model")
-    named_parts = collect_named_parts(result, root_name)
+    printable_parts = collect_named_parts(result, root_name, is_reference=False)
+    preview_parts = (
+        collect_named_parts(preview_result, "Reference", is_reference=True)
+        if preview_result is not None
+        else []
+    )
+    named_parts = printable_parts + preview_parts
     if not named_parts:
         raise ValueError("Model returned no geometry.")
 
@@ -272,7 +283,8 @@ def tessellate_result(
         if is_ref:
             reference_part_ids.append(part_id)
 
-        cache_tag = f"{cache_prefix}:{clean_name}" if cache_prefix else clean_name
+        tag_name = f"ref:{clean_name}" if is_ref else clean_name
+        cache_tag = f"{cache_prefix}:{tag_name}" if cache_prefix else tag_name
         shape_data, bb = _tessellate_shape(shp, cache_tag)
         g_xmin = min(g_xmin, bb["xmin"])
         g_xmax = max(g_xmax, bb["xmax"])

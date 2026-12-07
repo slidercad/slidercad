@@ -62,23 +62,23 @@ class RenderCache:
     """
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[tuple[str, str], tuple[int, dict[str, Any]]] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, str, bool], tuple[int, dict[str, Any]]] = OrderedDict()
         self.bytes = 0
 
     def __len__(self) -> int:
         return len(self._entries)
 
-    def __contains__(self, key: tuple[str, str]) -> bool:
+    def __contains__(self, key: tuple[str, str, bool]) -> bool:
         return key in self._entries
 
-    def get(self, key: tuple[str, str]) -> dict[str, Any] | None:
+    def get(self, key: tuple[str, str, bool]) -> dict[str, Any] | None:
         entry = self._entries.get(key)
         if entry is None:
             return None
         self._entries.move_to_end(key)
         return entry[1]
 
-    def put(self, key: tuple[str, str], payload: dict[str, Any]) -> None:
+    def put(self, key: tuple[str, str, bool], payload: dict[str, Any]) -> None:
         """Store a payload, evicting the least recently used until both limits hold. A payload
         larger than the whole byte budget is not cached at all.
         """
@@ -138,6 +138,7 @@ class WorkerState:
         # Imported model modules by id, and what each plain script passed to show().
         self.loaded_modules: dict[str, Any] = {}
         self._script_captures: dict[str, list[Any]] = {}
+        self._script_ref_captures: dict[str, list[Any]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
         self._render_cache = RenderCache()
@@ -161,6 +162,7 @@ class WorkerState:
         self.libraries.unload_all()
         self.loaded_modules.clear()
         self._script_captures.clear()
+        self._script_ref_captures.clear()
         self.last_build.clear()
         self._render_cache.clear()
         ocp_tess_mod = sys.modules.get("ocp_tessellate.tessellator")
@@ -256,7 +258,10 @@ class WorkerState:
 
         module, captured = model_loader.load(model_id, meta, self.libraries)
         if captured is not None:
-            self._script_captures[model_id] = captured
+            printable_cap, ref_cap = captured
+            self._script_captures[model_id] = printable_cap
+            if ref_cap:
+                self._script_ref_captures[model_id] = ref_cap
         self.loaded_modules[model_id] = module
         return meta, module
 
@@ -355,6 +360,7 @@ class WorkerState:
 
             self.loaded_modules.pop(model_id, None)
             self._script_captures.pop(model_id, None)
+            self._script_ref_captures.pop(model_id, None)
             self._ast_cache.clear()
             self.models.clear()
             self._render_cache.clear()
@@ -442,7 +448,9 @@ class WorkerState:
                 "library_id": meta["library_id"],
             }
 
-    def _build_shape(self, model_id: str, params_dict: dict[str, Any]) -> tuple[dict[str, Any], Any, float, str]:
+    def _build_shape(
+        self, model_id: str, params_dict: dict[str, Any]
+    ) -> tuple[dict[str, Any], Any, float, str]:
         """Run the model with `params_dict`. Returns (meta, result, build_ms, export_stem)."""
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
@@ -455,6 +463,7 @@ class WorkerState:
             raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
         meta, module = self._load_model_module(model_id)
+        params_obj: Any = None
 
         if meta.get("parametric") is False:
             # A plain script already ran when it was imported; pick out what it showed.
@@ -474,19 +483,25 @@ class WorkerState:
             "model_id": model_id,
             "params_json": json.dumps(params_dict, sort_keys=True),
             "result": result,
+            "params_obj": params_obj,
             "meta": meta,
             "export_filename": export_stem,
         }
         return meta, result, build_ms, export_stem
 
-    def render(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
+    def render(
+        self,
+        model_id: str,
+        params_dict: dict[str, Any],
+        *,
+        include_preview: bool = True,
+    ) -> dict[str, Any]:
         """Build and tessellate the model for the viewer, or answer {"superseded": true} when a newer
         render has been requested meanwhile (see the class docstring).
         """
         _validate_model_id(model_id)
         my_seq = self._next_render_seq()
         params_key = json.dumps(params_dict, sort_keys=True)
-        cache_key = (model_id, params_key)
 
         with self.lock:
             if my_seq != self._latest_render_seq():
@@ -496,18 +511,56 @@ class WorkerState:
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
 
+            want_preview = bool(include_preview) and (
+                bool(meta.get("has_preview")) or meta.get("parametric") is False
+            )
+            cache_key = (model_id, params_key, want_preview)
+
             cached = self._render_cache.get(cache_key)
             if cached is not None:
                 return {**cached, "cached": True, "build_time_ms": 0.0, "tessellate_time_ms": 0.0}
 
             try:
-                meta, result, build_ms, export_stem = self._build_shape(model_id, params_dict)
+                if (
+                    self.last_build.get("model_id") == model_id
+                    and self.last_build.get("params_json") == params_key
+                    and self.last_build.get("result") is not None
+                ):
+                    result = self.last_build["result"]
+                    params_obj = self.last_build.get("params_obj")
+                    export_stem = self.last_build.get("export_filename") or "model"
+                    build_ms = 0.0
+                else:
+                    meta, result, build_ms, export_stem = self._build_shape(model_id, params_dict)
+                    params_obj = self.last_build.get("params_obj")
             except Exception:
                 if my_seq != self._latest_render_seq():
                     return {"ok": False, "superseded": True, "model_id": model_id}
                 raise
             if my_seq != self._latest_render_seq():
                 return {"ok": False, "superseded": True, "model_id": model_id}
+
+            preview_result: Any = None
+            if want_preview:
+                if meta.get("parametric") is False:
+                    preview_result = self._script_ref_captures.get(model_id) or None
+                else:
+                    module = self.loaded_modules.get(model_id)
+                    if module is not None:
+                        preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
+                        if preview_fn is not None:
+                            t_prev = time.perf_counter()
+                            with model_loader.running(meta, self.libraries):
+                                if params_obj is not None:
+                                    preview_result = preview_fn(params_obj)
+                                else:
+                                    params_cls, _ = model_loader.resolve_entrypoints(meta, module)
+                                    preview_result, _ = model_loader.call_entrypoint(
+                                        preview_fn, params_cls, params_dict
+                                    )
+                            build_ms += (time.perf_counter() - t_prev) * 1000.0
+                if my_seq != self._latest_render_seq():
+                    return {"ok": False, "superseded": True, "model_id": model_id}
 
             try:
                 file_mtime_ns = Path(meta["path"]).stat().st_mtime_ns
@@ -517,9 +570,14 @@ class WorkerState:
             cache_prefix = f"{model_id}:{file_mtime_ns}:{params_hash}"
 
             t1 = time.perf_counter()
-            shapes, bbox, reference_part_ids = tessellate.tessellate_result(
-                result, meta["name"], cache_prefix=cache_prefix
-            )
+            if preview_result is not None:
+                shapes, bbox, reference_part_ids = tessellate.tessellate_result(
+                    result, meta["name"], cache_prefix=cache_prefix, preview_result=preview_result
+                )
+            else:
+                shapes, bbox, reference_part_ids = tessellate.tessellate_result(
+                    result, meta["name"], cache_prefix=cache_prefix
+                )
             tess_ms = (time.perf_counter() - t1) * 1000.0
             payload: dict[str, Any] = {
                 "ok": True,

@@ -320,6 +320,9 @@ export class StudioState {
   hasMesh = $state(false);
   referencePartIds = $state<string[]>([]);
   showReference = $state(true);
+  activeModelHasPreview = $derived(
+    Boolean(this.activeModel?.has_preview) || this.referencePartIds.length > 0
+  );
   status = $state<StatusState>({ kind: 'idle' });
 
   private viewport: CadViewportController | null = null;
@@ -341,6 +344,7 @@ export class StudioState {
   private latestRenderSeq = 0;
   private renderAbort: AbortController | null = null;
   private lastRenderedKey = '';
+  private lastRenderedWithPreview = false;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeSSE: (() => void) | null = null;
@@ -373,6 +377,9 @@ export class StudioState {
   toggleShowReference(): void {
     this.showReference = !this.showReference;
     this.viewport?.setReferenceVisibility(this.referencePartIds, this.showReference);
+    if (this.showReference && this.activeModel?.has_preview && !this.lastRenderedWithPreview) {
+      void this.triggerRender(false, true);
+    }
   }
 
   async init(): Promise<void> {
@@ -584,7 +591,9 @@ export class StudioState {
     this.modelLoadError = '';
     this.modelLoadTraceback = '';
     this.lastRenderedKey = '';
+    this.lastRenderedWithPreview = false;
     this.hasMesh = false;
+    this.referencePartIds = [];
     this.pendingRender = null;
     this.status = { kind: 'idle' };
     this.viewport?.clear();
@@ -967,8 +976,14 @@ export class StudioState {
 
     const paramsSnapshot = deepClone(this.params);
     const renderKey = this.makeRenderKey(modelId, paramsSnapshot);
+    const wantPreview = this.showReference;
 
-    if (!force && !resetCamera && renderKey === this.lastRenderedKey) {
+    if (
+      !force &&
+      !resetCamera &&
+      renderKey === this.lastRenderedKey &&
+      (!this.activeModel?.has_preview || wantPreview === this.lastRenderedWithPreview)
+    ) {
       if (this.debounceTimer) {
         clearTimeout(this.debounceTimer);
         this.debounceTimer = null;
@@ -994,7 +1009,9 @@ export class StudioState {
     this.buildStartedAt = Date.now();
 
     try {
-      const resp = await api.renderModel(modelId, paramsSnapshot, abort.signal);
+      const resp = wantPreview
+        ? await api.renderModel(modelId, paramsSnapshot, abort.signal)
+        : await api.renderModel(modelId, paramsSnapshot, abort.signal, false);
       if (seq !== this.latestRenderSeq || resp.superseded) return;
       if (this.activeModelId !== modelId) return;
 
@@ -1003,6 +1020,7 @@ export class StudioState {
 
       if (!resp.ok) {
         this.lastRenderedKey = '';
+        this.lastRenderedWithPreview = false;
         this.pendingRender = null;
         this.hasMesh = false;
         this.viewport?.clear();
@@ -1015,6 +1033,7 @@ export class StudioState {
       }
 
       this.lastRenderedKey = renderKey;
+      this.lastRenderedWithPreview = wantPreview;
       if (resp.export_filename) {
         this.defaultExportFilename = resp.export_filename;
         if (!this.exportFilenameEdited) {
@@ -1051,6 +1070,7 @@ export class StudioState {
       if (this.activeModelId !== modelId) return;
       if (this.makeRenderKey(modelId, this.params) !== renderKey) return;
       this.lastRenderedKey = '';
+      this.lastRenderedWithPreview = false;
       this.pendingRender = null;
       this.hasMesh = false;
       this.referencePartIds = [];

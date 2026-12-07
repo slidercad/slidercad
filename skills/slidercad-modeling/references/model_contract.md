@@ -77,7 +77,7 @@ if __name__ == "__main__":
     run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 ```
 
-`run_model`'s signature is `run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`. It exports requested formats to `<library_root>/exports/` and previews in `ocp_viewer` / `ocp_vscode` when installed.
+`run_model`'s signature is `run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`. It exports requested formats to `<library_root>/exports/` (exporting `part` only) and previews in `ocp_viewer` / `ocp_vscode` when installed.
 
 ## Parameters
 
@@ -85,7 +85,7 @@ Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`, `unit`, `min`, `max`, `step`, `item_label` and `when`.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec; `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
-- `reference(shape, label=...)` tags translucent reference geometry (excluded from exports and printable bounding boxes; return as a sibling in `Compound(children=[...])`, never fused via `insert(...)`).
+- Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts) returns translucent context geometry in the same coordinate frame; SliderCAD excludes it from exports and printable bounding boxes. Share placement math via a small `_layout(params)` helper.
 - `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params` class only and names defaults that match a real object.
 
 If you need zero third-party imports (not even `slidercad`), plain `dataclasses.field(metadata=...)` works identically — the help text key there is `description`, not `desc`. See [Example without helpers](#example-without-helpers).

@@ -248,7 +248,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     state.render("lib/models/cube", {"size": 30.0})
     assert state._render_cache.bytes <= 15000
     assert len(state._render_cache) == 1
-    assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True)) in state._render_cache
+    assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True), False) in state._render_cache
 
     state.reload_project()
     assert state._render_cache.bytes == 0

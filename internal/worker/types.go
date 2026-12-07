@@ -36,6 +36,7 @@ type ModelInfo struct {
 	Description  string   `json:"description"`
 	ParamsClass  string   `json:"params_class"`
 	Entrypoint   string   `json:"entrypoint"`
+	HasPreview   bool     `json:"has_preview,omitempty"`
 	// Pointer so a plain script (false) survives the round trip, and a file
 	// that has never parsed (absent) stays distinguishable from one that has.
 	Parametric *bool  `json:"parametric,omitempty"`

@@ -136,9 +136,9 @@ def running(meta: dict[str, Any], libraries: library_isolation.Libraries) -> Ite
 
 def load(
     model_id: str, meta: dict[str, Any], libraries: library_isolation.Libraries
-) -> tuple[Any, list[Any] | None]:
-    """Import a model's file. Returns (module, captured): `captured` holds what a plain script
-    passed to show() / show_object(), and is None for a parametric model.
+) -> tuple[Any, tuple[list[Any], list[Any]] | None]:
+    """Import a model's file. Returns (module, captured): `captured` is `(printable, reference)`
+    for a plain script, and None for a parametric model.
 
     The caller activates the model's library first.
     """
@@ -151,7 +151,7 @@ def load(
 
     module = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = module
-    captured: list[Any] | None = None
+    captured: tuple[list[Any], list[Any]] | None = None
     try:
         with running(meta, libraries):
             if meta.get("parametric") is False:
@@ -162,6 +162,13 @@ def load(
         sys.modules.pop(mod_name, None)
         raise
     return module, captured
+
+
+def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
+    """Return the optional `preview_<stem>(params)` callable on `module`, or None."""
+    stem = Path(meta["path"]).stem
+    fn = getattr(module, f"preview_{stem}", None)
+    return fn if callable(fn) else None
 
 
 def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
@@ -226,16 +233,17 @@ def call_entrypoint(func: Any, params_cls: type | None, params_dict: dict[str, A
     return func(**kwargs), None
 
 
-def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
-    """Execute a plain script while capturing its show()/show_object() calls.
+def _exec_capturing_show(spec: Any, module: Any) -> tuple[list[Any], list[Any]]:
+    """Execute a plain script while capturing its show()/show_object()/show_reference() calls.
 
     Scripts written for the OCP CAD Viewer import ocp_vscode (or ocp_viewer) and call show().
     For the length of the import both names resolve to a stand-in that records the shapes
     instead of sending them to a viewer.
     """
     captured: list[Any] = []
+    ref_captured: list[Any] = []
 
-    def _capture_show(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+    def _record(target: list[Any], *objs: Any, names: Any = None, colors: Any = None) -> None:
         name_list = list(names) if isinstance(names, (list, tuple)) else None
         color_list = list(colors) if isinstance(colors, (list, tuple)) else None
         items: list[Any] = []
@@ -257,9 +265,15 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
             lbl = str(name_list[idx]) if name_list is not None and idx < len(name_list) and name_list[idx] is not None else ""
             col = color_list[idx] if color_list is not None and idx < len(color_list) else None
             if lbl or col is not None:
-                captured.append(tessellate.CapturedShape(obj, label=lbl, color=col))
+                target.append(tessellate.CapturedShape(obj, label=lbl, color=col))
             else:
-                captured.append(obj)
+                target.append(obj)
+
+    def _capture_show(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+        _record(captured, *objs, names=names, colors=colors)
+
+    def _capture_show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+        _record(ref_captured, *objs, names=names, colors=colors)
 
     def _capture_show_object(obj: Any, name: str | None = None, options: Any = None, **kwargs: Any) -> None:
         if obj is None:
@@ -277,11 +291,21 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
     mock_viewer = types.ModuleType("ocp_vscode")
     mock_viewer.show = _capture_show  # type: ignore[attr-defined]
     mock_viewer.show_object = _capture_show_object  # type: ignore[attr-defined]
+    mock_viewer.show_reference = _capture_show_reference  # type: ignore[attr-defined]
     mock_viewer.set_defaults = _noop  # type: ignore[attr-defined]
     mock_viewer.set_colormap = _noop  # type: ignore[attr-defined]
     mock_viewer.reset_show = _noop  # type: ignore[attr-defined]
     mock_viewer.show_all = _noop  # type: ignore[attr-defined]
     mock_viewer.show_clear = _noop  # type: ignore[attr-defined]
+
+    prev_ref_hook = None
+    runner_mod = None
+    try:
+        import slidercad.runner as runner_mod  # type: ignore[import-not-found]
+
+        prev_ref_hook = runner_mod._set_reference_capture(_capture_show_reference)
+    except Exception:
+        runner_mod = None
 
     orig_vscode = sys.modules.get("ocp_vscode")
     orig_viewer = sys.modules.get("ocp_viewer")
@@ -290,6 +314,8 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
     try:
         spec.loader.exec_module(module)
     finally:
+        if runner_mod is not None:
+            runner_mod._set_reference_capture(prev_ref_hook)
         if orig_vscode is None:
             sys.modules.pop("ocp_vscode", None)
         else:
@@ -298,4 +324,4 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
             sys.modules.pop("ocp_viewer", None)
         else:
             sys.modules["ocp_viewer"] = orig_viewer
-    return captured
+    return captured, ref_captured

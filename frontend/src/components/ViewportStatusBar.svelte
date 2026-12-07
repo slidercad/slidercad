@@ -335,7 +335,7 @@
 
     <!-- Right cluster: reference toggle & primary Export modal trigger -->
     <div class="justify-self-end flex items-center gap-1.5">
-      {#if studio.referencePartIds.length > 0 && !hasModelError}
+      {#if studio.activeModelHasPreview && !hasModelError}
         <button
           type="button"
           class="btn btn-xs h-6 min-h-0 px-2 gap-1 {studio.showReference

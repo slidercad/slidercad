@@ -678,4 +678,47 @@ describe('StudioState agent skill update badge', () => {
     expect(state.skillsStatus).toBeNull();
     expect(state.hasPendingSkillUpdate).toBe(false);
   });
+
+  it('builds preview on demand when Reference is toggled on after starting off', async () => {
+    const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
+    const setReferenceVisibility = vi.fn();
+    state.attachViewport({
+      setTheme: vi.fn(),
+      getShowReference: () => false,
+      setReferenceVisibility,
+      renderShapes: vi.fn(),
+      clear: vi.fn(),
+    } as never);
+    expect(state.showReference).toBe(false);
+
+    mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
+    mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/lug' } });
+    await state.selectModel('lib/lug');
+    expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+      'lib/lug',
+      { width: 20 },
+      expect.any(AbortSignal),
+      false
+    );
+
+    mockApi.renderModel.mockResolvedValueOnce({
+      ok: true,
+      shapes: { id: '/lug' },
+      reference_part_ids: ['/lug/Reference'],
+    });
+    state.toggleShowReference();
+    await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/lug/Reference']));
+    expect(state.showReference).toBe(true);
+    expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+      'lib/lug',
+      { width: 20 },
+      expect.any(AbortSignal)
+    );
+
+    // Subsequent toggle off/on stays GPU-side with no extra render call.
+    state.toggleShowReference();
+    await Promise.resolve();
+    expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
+    expect(setReferenceVisibility).toHaveBeenLastCalledWith(['/lug/Reference'], false);
+  });
 });
