@@ -77,24 +77,46 @@ def show_in_viewer(*args: Any, **kwargs: Any) -> None:
     show(*args, **kwargs)
 
 
+def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None]:
+    """Flatten nested lists/tuples/dicts into (items, dict_names_or_none)."""
+    items: list[Any] = []
+    labels: list[str] = []
+    has_dict = False
+
+    def _walk(val: Any, inherited_label: str = "") -> None:
+        nonlocal has_dict
+        if val is None:
+            return
+        if isinstance(val, dict):
+            has_dict = True
+            for k, v in val.items():
+                _walk(v, str(k))
+            return
+        if isinstance(val, (list, tuple)):
+            for sub in val:
+                _walk(sub, inherited_label)
+            return
+        items.append(val)
+        labels.append(inherited_label or getattr(val, "label", "") or "")
+
+    for obj in objs:
+        _walk(obj)
+    return items, (labels if has_dict else None)
+
+
 def show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
     """Display context/reference geometry in translucent grey (or capture it inside SliderCAD)."""
     if _reference_capture_hook is not None:
         _reference_capture_hook(*objs, names=names, colors=colors, **kwargs)
         return
-    if not objs:
+    flat, auto_names = _flatten_viewer_items(*objs)
+    if not flat:
         return
+    if names is None and auto_names is not None:
+        names = auto_names
     if colors is None:
-        flat: list[Any] = []
-        for obj in objs:
-            if isinstance(obj, (list, tuple)):
-                flat.extend(obj)
-            elif obj is not None:
-                flat.append(obj)
-        if not flat:
-            return
         colors = [getattr(o, "color", None) or DEFAULT_REFERENCE_COLOR for o in flat]
-    show_in_viewer(*objs, names=names, colors=colors, **kwargs)
+    show_in_viewer(*flat, names=names, colors=colors, **kwargs)
 
 
 def run_model(
@@ -152,12 +174,25 @@ def run_model(
 
     if show_part:
         if preview is not None:
-            if getattr(preview, "color", None) is None:
-                try:
-                    preview.color = DEFAULT_REFERENCE_COLOR
-                except Exception:
-                    pass
-            show_in_viewer(part, preview)
+            if _reference_capture_hook is not None:
+                show_in_viewer(part)
+                show_reference(preview)
+            else:
+                preview_objs, preview_names = _flatten_viewer_items(preview)
+                if not preview_objs:
+                    show_in_viewer(part)
+                else:
+                    for obj in preview_objs:
+                        if getattr(obj, "color", None) is None:
+                            try:
+                                obj.color = DEFAULT_REFERENCE_COLOR
+                            except Exception:
+                                pass
+                    if preview_names is not None:
+                        part_label = getattr(part, "label", None) or stem
+                        show_in_viewer(part, *preview_objs, names=[part_label, *preview_names])
+                    else:
+                        show_in_viewer(part, *preview_objs)
         else:
             show_in_viewer(part)
 

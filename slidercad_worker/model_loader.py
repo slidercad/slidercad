@@ -66,21 +66,62 @@ def _is_script_shape(val: Any) -> bool:
     return False
 
 
-def extract_script_geometry(module: Any, captured: list[Any]) -> Any:
+def _collect_ref_ids(ref_captured: Any) -> set[int]:
+    """Collect object identity IDs for all shapes passed to show_reference()."""
+    ref_ids: set[int] = set()
+
+    def _walk(val: Any) -> None:
+        if val is None:
+            return
+        if isinstance(val, tessellate.CapturedShape):
+            val = val.shape
+        if isinstance(val, dict):
+            for v in val.values():
+                _walk(v)
+            return
+        if isinstance(val, (list, tuple)):
+            for sub in val:
+                _walk(sub)
+            return
+        ref_ids.add(id(val))
+        unwrapped = tessellate.unwrap_shape(val)
+        if unwrapped is not None:
+            ref_ids.add(id(unwrapped))
+
+    for item in ref_captured:
+        _walk(item)
+    return ref_ids
+
+
+def extract_script_geometry(
+    module: Any,
+    captured: list[Any],
+    ref_captured: list[Any] | tuple[Any, ...] = (),
+) -> Any:
     """Extract geometry from captured show()/show_object() calls or top-level module bindings."""
     if captured:
         return captured[0] if len(captured) == 1 else list(captured)
 
+    ref_ids = _collect_ref_ids(ref_captured) if ref_captured else set()
+
+    def _is_excluded(val: Any) -> bool:
+        if not ref_ids:
+            return False
+        if id(val) in ref_ids:
+            return True
+        unwrapped = tessellate.unwrap_shape(val)
+        return unwrapped is not None and id(unwrapped) in ref_ids
+
     priority_names = ("result", "part", "model", "compound", "assembly", "solid", "sketch", "shape", "obj")
     mod_dict = getattr(module, "__dict__", {})
     for name in priority_names:
-        if name in mod_dict and _is_script_shape(mod_dict[name]):
+        if name in mod_dict and _is_script_shape(mod_dict[name]) and not _is_excluded(mod_dict[name]):
             return mod_dict[name]
 
     for name, val in reversed(list(mod_dict.items())):
         if name.startswith("_"):
             continue
-        if _is_script_shape(val):
+        if _is_script_shape(val) and not _is_excluded(val):
             return val
 
     raise ValueError(
@@ -248,14 +289,24 @@ def _exec_capturing_show(spec: Any, module: Any) -> tuple[list[Any], list[Any]]:
         color_list = list(colors) if isinstance(colors, (list, tuple)) else None
         items: list[Any] = []
 
-        def _flatten_into(val: Any) -> None:
+        def _flatten_into(val: Any, dict_label: str = "") -> None:
             if val is None:
+                return
+            if isinstance(val, dict):
+                for k, v in val.items():
+                    _flatten_into(v, str(k))
                 return
             if isinstance(val, (list, tuple)):
                 for sub in val:
-                    _flatten_into(sub)
-            else:
-                items.append(val)
+                    _flatten_into(sub, dict_label)
+                return
+            if dict_label:
+                if isinstance(val, tessellate.CapturedShape):
+                    if not val.label:
+                        val = tessellate.CapturedShape(val.shape, label=dict_label, color=val.color)
+                else:
+                    val = tessellate.CapturedShape(val, label=dict_label)
+            items.append(val)
 
         for obj in objs:
             _flatten_into(obj)

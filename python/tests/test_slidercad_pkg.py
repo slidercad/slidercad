@@ -280,11 +280,17 @@ def test_group_show_and_hide_field_scoping() -> None:
         c: int = 3
         _internal: int = 99
 
+    f_default = group(Sub)
+    assert "hidden_fields" not in f_default.metadata
+
     f_show = group(Sub, show=("a", "c"))
     assert f_show.metadata["hidden_fields"] == ("b",)
 
     f_hide = group(Sub, hide=("b",))
     assert f_hide.metadata["hidden_fields"] == ("b",)
+
+    f_hide_empty = group(Sub, hide=())
+    assert f_hide_empty.metadata["hidden_fields"] == ()
 
     f_empty = group(Sub, show=())
     assert f_empty.metadata["hidden_fields"] == ("a", "b", "c")
@@ -350,5 +356,39 @@ def test_show_reference_and_run_model_preview(
     assert exported_objs == [part]
     assert shown == [((part, ref), {})]
     assert ref.color == DEFAULT_REFERENCE_COLOR
+
+    # Standalone show_reference flattens nested lists so *objs and colors align 1:1
+    ref_a = _Shape("A")
+    ref_b = _Shape("B")
+    shown.clear()
+    show_reference([ref_a, None, ref_b])
+    assert shown == [((ref_a, ref_b), {"names": None, "colors": [DEFAULT_REFERENCE_COLOR, DEFAULT_REFERENCE_COLOR]})]
+
+    # Standalone run_model with list or dict preview applies default color to each and calls show_in_viewer once
+    ref_list_1 = _Shape("L1")
+    ref_list_2 = _Shape("L2")
+    shown.clear()
+    run_model(part, "m_test", preview=[ref_list_1, ref_list_2], show_part=True, caller_file=model_file)
+    assert shown == [((part, ref_list_1, ref_list_2), {})]
+    assert ref_list_1.color == DEFAULT_REFERENCE_COLOR
+    assert ref_list_2.color == DEFAULT_REFERENCE_COLOR
+
+    ref_dict_1 = _Shape()
+    shown.clear()
+    run_model(part, "m_test", preview={"Wall": ref_dict_1}, show_part=True, caller_file=model_file)
+    assert shown == [((part, ref_dict_1), {"names": ["Part", "Wall"]})]
+    assert ref_dict_1.color == DEFAULT_REFERENCE_COLOR
+
+    # Inside SliderCAD capture hook, run_model routes preview through show_reference only
+    shown.clear()
+    captured.clear()
+    prev = runner._set_reference_capture(lambda *objs, **kw: captured.append((objs, kw)))
+    try:
+        run_model(part, "m_test", preview=ref, show_part=True, caller_file=model_file)
+    finally:
+        runner._set_reference_capture(prev)
+    assert shown == [((part,), {})]
+    assert captured == [((ref,), {"names": None, "colors": None})]
+
 
 

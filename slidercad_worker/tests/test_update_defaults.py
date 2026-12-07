@@ -677,3 +677,71 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
     assert a3["ok"] is True
     assert "enabled=False," in py_path.read_text(encoding="utf-8-sig")
     assert comp_py.read_text(encoding="utf-8") == comp_src
+
+
+def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "specs").mkdir(parents=True)
+    (lib_dir / "models").mkdir(parents=True)
+
+    (lib_dir / "specs" / "profile.py").write_text(
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class ProfileParams:\n"
+        "    slot_width: float = param(6.0)\n"
+        "    wall: float = param(2.0)\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "specs" / "profile.presets.json").write_text(
+        json.dumps({"presets": {"s30": {"label": "3030", "params": {"slot_width": 8.0, "wall": 3.0}}}}),
+        encoding="utf-8",
+    )
+
+    py_path = lib_dir / "models" / "bracket.py"
+    py_path.write_text(
+        "from dataclasses import dataclass\n"
+        "from slidercad import group, param\n"
+        "from specs.profile import ProfileParams\n"
+        "@dataclass\n"
+        "class BracketParams:\n"
+        "    length: float = param(40.0)\n"
+        "    profile: ProfileParams = group(ProfileParams, show=())\n"
+        "def create_bracket(params: BracketParams):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    preview = state.update_defaults(
+        "lib/models/bracket",
+        {
+            "length": 50.0,
+            "profile": {"slot_width": 10.0, "wall": 4.0},
+        },
+        dry_run=True,
+        component_presets={"profile": "s30"},
+    )
+    assert preview["ok"] is True
+    apply_res = state.update_defaults(
+        "lib/models/bracket",
+        {
+            "length": 50.0,
+            "profile": {"slot_width": 10.0, "wall": 4.0},
+        },
+        dry_run=False,
+        expected_sha256=preview["sha256"],
+        component_presets={"profile": "s30"},
+    )
+    assert apply_res["ok"] is True
+    written = py_path.read_text(encoding="utf-8")
+    assert "params=" not in written
+    assert 'preset="s30"' in written
+    assert "50.0" in written
+
+    # Re-importing the updated model must succeed without ValueError from group(..., show=())
+    reloaded = state.get_schema("lib/models/bracket")
+    assert reloaded["ok"] is True
+    assert reloaded["defaults"]["length"] == 50.0
+    assert reloaded["defaults"]["profile"]["slot_width"] == 8.0

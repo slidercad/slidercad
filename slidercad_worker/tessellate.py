@@ -100,6 +100,13 @@ def collect_named_parts(
                 name = item.label
             explicit_color = item.color
             item = item.shape
+        if isinstance(item, dict):
+            for sub_idx, (k, v) in enumerate(item.items()):
+                sub_lbl = str(k)
+                if explicit_color is not None and not isinstance(v, CapturedShape):
+                    v = CapturedShape(v, label=sub_lbl, color=explicit_color)
+                add_item(sub_lbl, v, idx + sub_idx)
+            return
         if isinstance(item, (list, tuple)):
             for sub_idx, sub_item in enumerate(item):
                 if isinstance(sub_item, CapturedShape):
@@ -114,6 +121,13 @@ def collect_named_parts(
             return
         item = unwrap_shape(item)
         if item is None:
+            return
+        if isinstance(item, dict):
+            for sub_idx, (k, v) in enumerate(item.items()):
+                sub_lbl = str(k)
+                if explicit_color is not None and not isinstance(v, CapturedShape):
+                    v = CapturedShape(v, label=sub_lbl, color=explicit_color)
+                add_item(sub_lbl, v, idx + sub_idx)
             return
         if isinstance(item, (list, tuple)):
             add_item(name, item, idx)

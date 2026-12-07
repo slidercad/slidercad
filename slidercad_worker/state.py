@@ -468,7 +468,11 @@ class WorkerState:
         if meta.get("parametric") is False:
             # A plain script already ran when it was imported; pick out what it showed.
             t0 = time.perf_counter()
-            result = model_loader.extract_script_geometry(module, self._script_captures.get(model_id, []))
+            result = model_loader.extract_script_geometry(
+                module,
+                self._script_captures.get(model_id, []),
+                self._script_ref_captures.get(model_id, []),
+            )
             build_ms = (time.perf_counter() - t0) * 1000.0
             export_stem = export.filename_stem(meta, module, None, params_dict)
         else:
@@ -541,15 +545,16 @@ class WorkerState:
                 return {"ok": False, "superseded": True, "model_id": model_id}
 
             preview_result: Any = None
+            preview_warning = ""
             if want_preview:
                 if meta.get("parametric") is False:
                     preview_result = self._script_ref_captures.get(model_id) or None
                 else:
-                    module = self.loaded_modules.get(model_id)
-                    if module is not None:
-                        preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
-                        if preview_fn is not None:
-                            t_prev = time.perf_counter()
+                    meta, module = self._load_model_module(model_id)
+                    preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
+                    if preview_fn is not None:
+                        t_prev = time.perf_counter()
+                        try:
                             with model_loader.running(meta, self.libraries):
                                 if params_obj is not None:
                                     preview_result = preview_fn(params_obj)
@@ -558,7 +563,10 @@ class WorkerState:
                                     preview_result, _ = model_loader.call_entrypoint(
                                         preview_fn, params_cls, params_dict
                                     )
-                            build_ms += (time.perf_counter() - t_prev) * 1000.0
+                        except Exception as exc:
+                            preview_result = None
+                            preview_warning = f"Preview failed: {exc}"
+                        build_ms += (time.perf_counter() - t_prev) * 1000.0
                 if my_seq != self._latest_render_seq():
                     return {"ok": False, "superseded": True, "model_id": model_id}
 
@@ -571,9 +579,15 @@ class WorkerState:
 
             t1 = time.perf_counter()
             if preview_result is not None:
-                shapes, bbox, reference_part_ids = tessellate.tessellate_result(
-                    result, meta["name"], cache_prefix=cache_prefix, preview_result=preview_result
-                )
+                try:
+                    shapes, bbox, reference_part_ids = tessellate.tessellate_result(
+                        result, meta["name"], cache_prefix=cache_prefix, preview_result=preview_result
+                    )
+                except Exception as exc:
+                    preview_warning = f"Preview tessellation failed: {exc}"
+                    shapes, bbox, reference_part_ids = tessellate.tessellate_result(
+                        result, meta["name"], cache_prefix=cache_prefix
+                    )
             else:
                 shapes, bbox, reference_part_ids = tessellate.tessellate_result(
                     result, meta["name"], cache_prefix=cache_prefix
@@ -589,9 +603,19 @@ class WorkerState:
                 "shapes": shapes,
                 "export_filename": export_stem,
             }
+            has_preview = (
+                bool(meta.get("has_preview"))
+                or bool(self._script_ref_captures.get(model_id))
+                or bool(reference_part_ids)
+            )
+            if has_preview:
+                payload["has_preview"] = True
             if reference_part_ids:
                 payload["reference_part_ids"] = reference_part_ids
-            self._render_cache.put(cache_key, payload)
+            if preview_warning:
+                payload["preview_warning"] = preview_warning
+            else:
+                self._render_cache.put(cache_key, payload)
             return payload
 
     def export(

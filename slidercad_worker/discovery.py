@@ -105,14 +105,25 @@ def _tree_uses_build123d(tree: ast.AST) -> bool:
 
 
 def _tree_uses_show_reference(tree: ast.AST) -> bool:
-    """Return True if a Tier 1 script calls show_reference() at module level."""
+    """Return True if a Tier 1 script calls show_reference() or run_model(..., preview=...) at module level."""
     for node in module_level_statements(tree):
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-            func = node.value.func
+        if isinstance(node, (ast.Expr, ast.Assign)) and isinstance(node.value, ast.Call):
+            call = node.value
+            func = call.func
             if isinstance(func, ast.Name) and func.id == "show_reference":
                 return True
             if isinstance(func, ast.Attribute) and func.attr == "show_reference":
                 return True
+            is_run_model = (
+                (isinstance(func, ast.Name) and func.id == "run_model")
+                or (isinstance(func, ast.Attribute) and func.attr == "run_model")
+            )
+            if is_run_model:
+                for kw in call.keywords:
+                    if kw.arg == "preview" and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value is None
+                    ):
+                        return True
     return False
 
 

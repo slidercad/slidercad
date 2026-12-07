@@ -131,6 +131,8 @@ def _collect_sparse_component_overrides(
     raw_override: dict[str, Any],
     base_instance: Any,
     prefix: str = "",
+    *,
+    skip_fields: set[str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance."""
     hints = schema.safe_get_type_hints(cls)
@@ -138,6 +140,8 @@ def _collect_sparse_component_overrides(
     unsupported: list[dict[str, Any]] = []
 
     for f in dataclasses.fields(cls):
+        if skip_fields and f.name in skip_fields:
+            continue
         if f.name not in raw_override:
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
@@ -594,7 +598,13 @@ def _plan_component_group(
         preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
         preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
-        new_params_dict, comp_unsup = _collect_sparse_component_overrides(nested_cls, raw_dict, preset_base_inst)
+        hidden_fields = set(ch["field_obj"].metadata.get("hidden_fields") or ())
+        new_params_dict, comp_unsup = _collect_sparse_component_overrides(
+            nested_cls,
+            raw_dict,
+            preset_base_inst,
+            skip_fields=hidden_fields or None,
+        )
         for u in comp_unsup:
             plan.refuse(f"{path}.{u['path']}", u["reason"], u["reason_code"], u["owner_class"])
         new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)

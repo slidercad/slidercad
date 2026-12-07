@@ -373,3 +373,176 @@ def test_iterable_color_parsed_for_reference_parts() -> None:
         ("Panel", "#599ed9", 0.28, True),
         ("Bar", tessellate.DEFAULT_REFERENCE_HEX, tessellate.DEFAULT_REFERENCE_ALPHA, True),
     ]
+
+
+def test_preview_edge_cases_and_script_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
+) -> None:
+    import sys
+    import types
+    from slidercad_worker import state as state_mod
+
+    class _FakeShape:
+        def __init__(self, kind: str = "part", label: str = "") -> None:
+            self.kind = kind
+            self.label = label
+            self.color = None
+            self.wrapped = object()
+
+    class _FakeBuilder:
+        def __init__(self, part: object) -> None:
+            self.part = part
+
+    class _FakeCompound:
+        def __init__(self, children: list[object]) -> None:
+            self.children = children
+            self.label = ""
+            self.color = None
+
+    def fake_tess(shp: object, _tag: str):
+        kind = getattr(shp, "kind", "part")
+        if kind == "ref":
+            bb = {"xmin": -50.0, "xmax": 50.0, "ymin": -50.0, "ymax": 50.0, "zmin": -20.0, "zmax": 20.0}
+        elif kind == "bad_ref":
+            raise RuntimeError("tessellation boom")
+        else:
+            bb = {"xmin": 0.0, "xmax": 10.0, "ymin": 0.0, "ymax": 10.0, "zmin": 0.0, "zmax": 5.0}
+        return {"vertices": "", "triangles": "", "normals": "", "edges": ""}, bb
+
+    monkeypatch.setattr(tessellate, "_tessellate_shape", fake_tess)
+    monkeypatch.setattr(
+        tessellate,
+        "unwrap_shape",
+        lambda obj: obj.part if hasattr(obj, "part") else (obj.shape if isinstance(obj, tessellate.CapturedShape) else obj),
+    )
+
+    exported: list[object] = []
+    fake_b3d = types.ModuleType("build123d")
+    setattr(fake_b3d, "Compound", _FakeCompound)
+    setattr(fake_b3d, "Shape", _FakeShape)
+    setattr(fake_b3d, "BuildPart", _FakeBuilder)
+    setattr(fake_b3d, "export_step", lambda obj, path: exported.append(obj) or Path(path).write_text("STEP"))
+    monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
+
+    lib1 = tmp_path / "lib1"
+    lib2 = tmp_path / "lib2"
+    (lib1 / "helpers").mkdir(parents=True)
+    (lib1 / "helpers" / "ctx.py").write_text("CTX_VAL = 42\n", encoding="utf-8")
+    (lib2 / "other").mkdir(parents=True)
+    (lib2 / "other" / "other.py").write_text(
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class OtherParams:\n"
+        "    x: float = 1.0\n"
+        "def create_other(params: OtherParams):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    # 1. Cross-library last_build reuse activates lib1 before preview_<stem>
+    (lib1 / "part_a").mkdir(parents=True)
+    (lib1 / "part_a" / "part_a.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from build123d import Shape\n"
+        "@dataclass\n"
+        "class PartAParams:\n"
+        "    w: float = 10.0\n"
+        "def create_part_a(params: PartAParams):\n"
+        "    return Shape('part', 'Main')\n"
+        "def preview_part_a(params: PartAParams):\n"
+        "    from helpers.ctx import CTX_VAL\n"
+        "    return Shape('ref', f'Ctx_{CTX_VAL}')\n",
+        encoding="utf-8",
+    )
+
+    # 2. Failing preview_<stem> still renders printable part with preview_warning
+    (lib1 / "bad_prev").mkdir(parents=True)
+    (lib1 / "bad_prev" / "bad_prev.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from build123d import Shape\n"
+        "@dataclass\n"
+        "class BadPrevParams:\n"
+        "    w: float = 10.0\n"
+        "def create_bad_prev(params: BadPrevParams):\n"
+        "    return Shape('part', 'Main')\n"
+        "def preview_bad_prev(params: BadPrevParams):\n"
+        "    raise ValueError('bad preview math')\n",
+        encoding="utf-8",
+    )
+
+    # 3. Tier 1 script using run_model(..., preview=...) excludes preview from export
+    (lib1 / "runner_script.py").write_text(
+        "from build123d import Shape\n"
+        "from slidercad import run_model\n"
+        "p = Shape('part', 'Part')\n"
+        "r = Shape('ref', 'RefWall')\n"
+        "run_model(p, 'runner_script', preview=r)\n",
+        encoding="utf-8",
+    )
+
+    # 4. Tier 1 script calling show_reference(ref_builder.part) without show() skips ref_builder in fallback
+    (lib1 / "ref_only.py").write_text(
+        "from build123d import Shape, BuildPart\n"
+        "from slidercad import show_reference\n"
+        "ref_shape = Shape('ref', 'Wall')\n"
+        "ref_builder = BuildPart(ref_shape)\n"
+        "show_reference(ref_builder.part)\n",
+        encoding="utf-8",
+    )
+
+    # 5. Tier 1 script calling show_reference() inside a helper function (hidden from AST)
+    (lib1 / "helper_ref.py").write_text(
+        "from build123d import Shape\n"
+        "from ocp_vscode import show\n"
+        "from slidercad import show_reference\n"
+        "def _emit_ctx():\n"
+        "    show_reference({'Wall': Shape('ref')})\n"
+        "part = Shape('part', 'Part')\n"
+        "show(part)\n"
+        "_emit_ctx()\n",
+        encoding="utf-8",
+    )
+
+    worker = state_mod.WorkerState(
+        [
+            {"id": "lib1", "name": "Lib1", "path": str(lib1)},
+            {"id": "lib2", "name": "Lib2", "path": str(lib2)},
+        ]
+    )
+    assert worker.models["lib1/runner_script"].get("has_preview") is True
+    assert worker.models["lib1/helper_ref"].get("has_preview") is None
+
+    # Cross-library last_build reuse
+    r_no = worker.render("lib1/part_a", {"w": 10.0}, include_preview=False)
+    assert r_no["ok"] is True
+    worker.get_schema("lib2/other")  # activates lib2
+    r_yes = worker.render("lib1/part_a", {"w": 10.0}, include_preview=True)
+    assert r_yes["ok"] is True
+    assert r_yes["reference_part_ids"] == ["/Part A/Ctx_42"]
+    assert "preview_warning" not in r_yes
+
+    # Failing preview_<stem>
+    r_bad = worker.render("lib1/bad_prev", {"w": 10.0}, include_preview=True)
+    assert r_bad["ok"] is True
+    assert r_bad["has_preview"] is True
+    assert "reference_part_ids" not in r_bad
+    assert "bad preview math" in r_bad["preview_warning"]
+
+    # run_model(..., preview=...) export isolation
+    r_run = worker.render("lib1/runner_script", {}, include_preview=True)
+    assert r_run["reference_part_ids"] == ["/Runner Script/RefWall"]
+    assert r_run["bbox"]["dx"] == 10.0
+    exported.clear()
+    worker.export("lib1/runner_script", {}, "step", str(tmp_path / "runner.step"))
+    assert len(exported) == 1 and getattr(exported[0], "kind", None) == "part"
+
+    # show_reference() without show() must not export reference shape
+    with pytest.raises(Exception, match="no build123d geometry"):
+        worker.render("lib1/ref_only", {}, include_preview=True)
+
+    # Hidden show_reference() inside helper reports has_preview=True even when include_preview=False
+    r_helper_off = worker.render("lib1/helper_ref", {}, include_preview=False)
+    assert r_helper_off["has_preview"] is True
+    assert "reference_part_ids" not in r_helper_off
+    r_helper_on = worker.render("lib1/helper_ref", {}, include_preview=True)
+    assert r_helper_on["reference_part_ids"] == ["/Helper Ref/Wall"]
