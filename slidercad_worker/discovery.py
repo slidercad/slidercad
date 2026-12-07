@@ -109,8 +109,20 @@ MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__"})
 # discovered, whatever folder it sits in. It is how a helper opts out without a reserved
 # directory name, since a module that merely imports build123d or calls show() otherwise looks
 # like a Tier 1 script (utils/runner.py does both).
-MODEL_ROLES = ("model", "component", "helper")
+MODEL_ROLES = ("model", "component", "spec", "helper")
 HELPER_ROLE = "helper"
+SPEC_ROLE = "spec"
+
+
+def _has_dataclass_decorator(node: ast.ClassDef) -> bool:
+    """Return True if ClassDef carries a @dataclass / @dataclasses.dataclass decorator."""
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if isinstance(target, ast.Name) and target.id == "dataclass":
+            return True
+        if isinstance(target, ast.Attribute) and target.attr == "dataclass":
+            return True
+    return False
 
 
 def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, str] | tuple[None, None]:
@@ -159,6 +171,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         return _unparsed_ast_info(f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}")
 
     params_classes: list[str] = []
+    dataclass_params_classes: list[str] = []
     create_funcs: list[str] = []
     fallback_funcs: list[str] = []
     model_name = ""
@@ -168,6 +181,8 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         if isinstance(node, ast.ClassDef):
             if node.name.endswith("Params"):
                 params_classes.append(node.name)
+                if _has_dataclass_decorator(node):
+                    dataclass_params_classes.append(node.name)
         elif isinstance(node, ast.FunctionDef):
             if node.name.startswith("create_"):
                 create_funcs.append(node.name)
@@ -221,6 +236,28 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 f"{py_file}: unknown __role__ {declared_role!r} "
                 f"(expected one of {', '.join(MODEL_ROLES)}); treating as \"model\""
             )
+
+    if role == SPEC_ROLE:
+        if not dataclass_params_classes:
+            _warn(f"{py_file}: __role__ = \"spec\" has no @dataclass *Params class; skipping")
+            return None
+        expected_fn = f"create_{stem}"
+        entrypoint = expected_fn if expected_fn in create_funcs else ""
+        expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
+        params_class = (
+            expected_cls
+            if expected_cls in dataclass_params_classes
+            else dataclass_params_classes[-1]
+        )
+        return {
+            "parametric": True,
+            "parse_error": "",
+            "description": first_line,
+            "model_name": model_name,
+            "params_class": params_class,
+            "entrypoint": entrypoint,
+            "role": SPEC_ROLE,
+        }
 
     if create_funcs or fallback_funcs:
         expected_fn = f"create_{stem}"
@@ -371,10 +408,13 @@ def read_model_file(
     return ast_info
 
 
+_ROLE_SORT_RANK = {"model": 0, "component": 1, "spec": 2}
+
+
 def explorer_sort_key(meta: dict[str, Any]) -> tuple[list[str], int, str]:
-    """Explorer order within a library: by folder, models before components, then by name."""
+    """Explorer order within a library: by folder, models -> components -> specs, then by name."""
     return (
         [f.lower() for f in meta["folders"]],
-        0 if meta.get("role") != "component" else 1,
+        _ROLE_SORT_RANK.get(str(meta.get("role") or "model"), 0),
         meta["name"].lower(),
     )

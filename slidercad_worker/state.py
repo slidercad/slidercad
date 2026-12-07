@@ -311,7 +311,12 @@ class WorkerState:
 
             declared_preset = default_preset.declared(params_cls) if params_cls is not None else None
 
-            doc = meta.get("description") or inspect.getdoc(module) or inspect.getdoc(func) or ""
+            doc = (
+                meta.get("description")
+                or inspect.getdoc(module)
+                or (inspect.getdoc(func) if func is not None else "")
+                or ""
+            )
             resp: dict[str, Any] = {
                 "ok": True,
                 "model": meta,
@@ -442,6 +447,8 @@ class WorkerState:
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
             raise errors.HttpError(422, meta["parse_error"])
+        if meta.get("role") == "spec" and not meta.get("entrypoint"):
+            raise errors.HttpError(400, "This specification defines parameters only and has no 3D geometry.")
 
         cad_warmup.wait()
         if not cad_warmup.HAS_BUILD123D:

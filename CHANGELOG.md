@@ -10,6 +10,10 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
+### Added
+
+- Support `__role__ = "spec"` for shared parameter specifications (both data-only `@dataclass` specs and renderable reference specs), ranked after components in the Explorer with `is:spec` filtering and a Spec role option in New Model scaffolding.
+
 ## [0.1.0] - 2026-12-06
 
 Initial public alpha. Nothing has been released or tagged before this entry, so everything below is

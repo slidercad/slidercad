@@ -151,6 +151,8 @@
     {:else}
       {@const isActive = studio.activeModelId === node.model.id}
       {@const isComponent = node.model.role === 'component'}
+      {@const isSpec = node.model.role === 'spec'}
+      {@const roleLabel = isComponent ? 'Component' : isSpec ? 'Spec' : 'Model'}
       {@const hasError = Boolean(node.model.parse_error)}
       <!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
       <button
@@ -169,15 +171,17 @@
           onModelContextMenu?.(e, node.model);
         }}
       >
-        <!-- Role icon: answers model vs component only; interface and health are badges. -->
-        <span class="flex h-4 items-center shrink-0" title={isComponent ? 'Component' : 'Model'}>
+        <!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
+        <span class="flex h-4 items-center shrink-0" title={roleLabel}>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             class="h-3.5 w-3.5 shrink-0 {hasError
               ? 'text-error'
               : isComponent
                 ? 'text-secondary/90'
-                : 'text-primary'}"
+                : isSpec
+                  ? 'text-accent/85'
+                  : 'text-primary'}"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -191,13 +195,20 @@
               <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
               <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
               <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
+            {:else if isSpec}
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+              <circle cx="9" cy="6" r="2" />
+              <circle cx="15" cy="12" r="2" />
+              <circle cx="10" cy="18" r="2" />
             {:else}
               <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
               <path d="m3.3 7 8.7 5 8.7-5" />
               <path d="M12 22V12" />
             {/if}
           </svg>
-          <span class="sr-only">{isComponent ? 'Component' : 'Model'}</span>
+          <span class="sr-only">{roleLabel}</span>
         </span>
 
         <span class="flex flex-col gap-0.5 flex-1 min-w-0">

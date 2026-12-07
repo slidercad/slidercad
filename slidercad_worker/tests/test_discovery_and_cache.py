@@ -1732,3 +1732,86 @@ def test_rename_display_name_preserves_bytes_around_non_ascii(tmp_path: Path) ->
     state.rename_model("lib/foo", name="New")
     assert model.read_bytes() == head.replace(b"Caf\xc3\xa9", b"New") + tail
 
+
+def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_available: None) -> None:
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "specs").mkdir(parents=True)
+    (lib_dir / "models").mkdir(parents=True)
+
+    # Data-only spec with a stray create_* helper function must NOT use create_helper_cutout as entrypoint.
+    (lib_dir / "specs" / "fastener_spec.py").write_text(
+        '"""Fastener specifications."""\n'
+        '__role__ = "spec"\n'
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class FastenerSpecParams:\n"
+        "    diameter: float = 8.4\n"
+        "def create_helper_cutout(d: float):\n"
+        "    return d\n",
+        encoding="utf-8",
+    )
+    # Renderable spec with exact create_<stem> entrypoint.
+    (lib_dir / "specs" / "profile_spec.py").write_text(
+        '"""Profile specifications."""\n'
+        '__role__ = "spec"\n'
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class ProfileSpecParams:\n"
+        "    width: float = 38.1\n"
+        "def create_profile_spec(params: ProfileSpecParams):\n"
+        "    return params.width\n",
+        encoding="utf-8",
+    )
+    # Spec without @dataclass *Params must be skipped.
+    (lib_dir / "specs" / "bad_spec.py").write_text(
+        '__role__ = "spec"\n'
+        "class BadSpecParams:\n"
+        "    x: int = 1\n",
+        encoding="utf-8",
+    )
+    # Parent model linking the data-only spec.
+    (lib_dir / "models" / "bracket.py").write_text(
+        "from dataclasses import dataclass, field\n"
+        "from specs.fastener_spec import FastenerSpecParams\n"
+        "@dataclass\n"
+        "class BracketParams:\n"
+        "    fastener: FastenerSpecParams = field(default_factory=FastenerSpecParams)\n"
+        "def create_bracket(params: BracketParams):\n"
+        "    return params.fastener.diameter\n",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    models, _ = state.discover_models()
+    by_id = {m["id"]: m for m in models}
+
+    assert "lib/specs/bad_spec" not in by_id
+    fastener_meta = by_id["lib/specs/fastener_spec"]
+    assert fastener_meta["role"] == "spec"
+    assert fastener_meta["parametric"] is True
+    assert fastener_meta["entrypoint"] == ""
+
+    profile_meta = by_id["lib/specs/profile_spec"]
+    assert profile_meta["role"] == "spec"
+    assert profile_meta["parametric"] is True
+    assert profile_meta["entrypoint"] == "create_profile_spec"
+
+    # Data-only spec schema succeeds and does not leak NoneType docstring.
+    sc = state.get_schema("lib/specs/fastener_spec")
+    assert sc["description"] == "Fastener specifications."
+    assert sc["defaults"] == {"diameter": 8.4}
+
+    # Data-only spec rejects render and export with 400.
+    with pytest.raises(errors.HttpError) as r_exc:
+        state.render("lib/specs/fastener_spec", {"diameter": 8.4})
+    assert r_exc.value.status == 400
+
+    with pytest.raises(errors.HttpError) as e_exc:
+        state.export("lib/specs/fastener_spec", {"diameter": 8.4}, "step", "")
+    assert e_exc.value.status == 400
+
+    # Parent model links the spec as a component_id.
+    bracket_schema = state.get_schema("lib/models/bracket")
+    assert bracket_schema["fields"][0]["component_id"] == "lib/specs/fastener_spec"
+
+

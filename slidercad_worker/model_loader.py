@@ -166,22 +166,28 @@ def load(
 
 def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
     """Find a parametric model's entrypoint function and its Params dataclass (if any)."""
-    func = getattr(module, meta["entrypoint"], None)
-    if func is None:
-        raise AttributeError(f"Entrypoint {meta['entrypoint']} not found in {meta['path']}")
+    entrypoint_name = str(meta.get("entrypoint") or "").strip()
+    is_data_only_spec = meta.get("role") == "spec" and not entrypoint_name
+
+    func = None
+    if not is_data_only_spec:
+        func = getattr(module, entrypoint_name, None)
+        if func is None:
+            raise AttributeError(f"Entrypoint {entrypoint_name} not found in {meta['path']}")
 
     params_cls = None
     # 1. Explicit type annotation on the first parameter of create_<model>(params: <Model>Params)
-    try:
-        sig = inspect.signature(func)
-        hints = schema.safe_get_type_hints(func)
-        first_param = next(iter(sig.parameters.values()), None)
-        if first_param is not None:
-            ann = hints.get(first_param.name, first_param.annotation)
-            if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
-                params_cls = ann
-    except Exception:
-        pass
+    if func is not None:
+        try:
+            sig = inspect.signature(func)
+            hints = schema.safe_get_type_hints(func)
+            first_param = next(iter(sig.parameters.values()), None)
+            if first_param is not None:
+                ann = hints.get(first_param.name, first_param.annotation)
+                if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
+                    params_cls = ann
+        except Exception:
+            pass
 
     # 2. Discovered params_class name from AST
     if params_cls is None and meta.get("params_class") and hasattr(module, meta["params_class"]):

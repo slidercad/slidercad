@@ -520,6 +520,7 @@ def create_full_meta(params: FullMetaParams):
 		"utils/helper_not_model.py":             "def helper(): return 1\n",
 		"components/comp_helper_not_cad.py":     "CONST = 123\n",
 		"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
+		"specs/sample_spec/sample_spec.py":     "__role__ = \"spec\"\nfrom dataclasses import dataclass\n@dataclass\nclass SampleSpecParams:\n    width: float = 10.0\n",
 		"exports/exported_not_model.py":         "def create_x(): pass\n",
 		"__pycache__/cached_not_model.py":       "def create_y(): pass\n",
 		".venv/venv_not_model.py":               "def create_z(): pass\n",
@@ -558,6 +559,25 @@ def create_full_meta(params: FullMetaParams):
 		t.Fatalf("stdlib_dataclass expected kind=parametric, got %v", stdModel)
 	}
 	_, stdSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/schema"))
+	if sOK, _ := jsonBool(stdSchema, "ok"); !sOK {
+		t.Fatalf("stdlib_dataclass schema failed: %v", stdSchema)
+	}
+
+	// Data-only spec discovery & schema
+	specMeta, ok := byID["mylib/specs/sample_spec"]
+	if !ok {
+		t.Fatalf("sample_spec missing from models: %v", byID)
+	}
+	if jsonStr(specMeta, "role") != "spec" {
+		t.Fatalf("sample_spec role = %q, want spec", jsonStr(specMeta, "role"))
+	}
+	if jsonStr(specMeta, "entrypoint") != "" {
+		t.Fatalf("sample_spec entrypoint = %q, want empty", jsonStr(specMeta, "entrypoint"))
+	}
+	_, specSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/specs/sample_spec", "/schema"))
+	if sOK, _ := jsonBool(specSchema, "ok"); !sOK {
+		t.Fatalf("sample_spec schema failed: %v", specSchema)
+	}
 	if findField(jsonSlice(t, stdSchema["fields"], "fields"), "width") == nil {
 		t.Fatalf("stdlib_dataclass missing width field in schema")
 	}

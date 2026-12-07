@@ -271,6 +271,12 @@ export class StudioState {
 
   /** The active model is a plain build123d script with no parameter schema. */
   activeModelIsScript = $derived(this.activeModel?.parametric === false);
+  activeModelRenderable = $derived(
+    Boolean(
+      this.activeModel &&
+        !(this.activeModel.role === 'spec' && !this.activeModel.entrypoint)
+    )
+  );
 
   selectedPreset = $derived(
     this.presets.find((p) => p.key === this.selectedPresetKey) ?? null
@@ -925,6 +931,19 @@ export class StudioState {
   async triggerRender(resetCamera: boolean, force = false): Promise<void> {
     const modelId = this.activeModelId;
     if (!modelId) return;
+
+    if (!this.activeModelRenderable) {
+      this.cancelPendingRender();
+      this.latestRenderSeq++;
+      this.rendering = false;
+      this.buildStartedAt = null;
+      this.hasMesh = false;
+      this.pendingRender = null;
+      this.lastRenderedKey = '';
+      this.viewport?.clear();
+      this.status = { kind: 'idle' };
+      return;
+    }
 
     const paramsSnapshot = deepClone(this.params);
     const renderKey = this.makeRenderKey(modelId, paramsSnapshot);

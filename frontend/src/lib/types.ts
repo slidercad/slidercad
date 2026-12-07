@@ -157,7 +157,7 @@ export interface DialogResponse {
   error?: string;
 }
 
-export type ModelRole = 'model' | 'component';
+export type ModelRole = 'model' | 'component' | 'spec';
 
 export interface ModelInfo {
   id: string;

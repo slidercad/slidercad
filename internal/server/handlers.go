@@ -756,8 +756,8 @@ func validateScaffoldModelName(raw string) (string, error) {
 // needs. Defaults are left out.
 func starterDeclarations(role string) string {
 	var b strings.Builder
-	if role == "component" {
-		b.WriteString("__role__ = \"component\"\n")
+	if role == "component" || role == "spec" {
+		fmt.Fprintf(&b, "__role__ = %q\n", role)
 	}
 	if b.Len() == 0 {
 		return ""
@@ -858,6 +858,32 @@ func buildStarterModelSource(name, template, role string) string {
 	pascal := toPascalCase(name)
 	snake := toSnakeIdentifier(name)
 	declarations := starterDeclarations(role)
+	if role == "spec" {
+		return fmt.Sprintf(`"""%s — shared parameter specification."""
+%s
+from dataclasses import dataclass
+
+from slidercad import default_preset, param
+
+
+@default_preset("Standard %s", desc="Default specification values")
+@dataclass
+class %sParams:
+    """Shared parameters."""
+
+    width: float = param(
+        40.0,
+        desc="Nominal width",
+        unit="mm", min=5.0, max=300.0, step=1.0,
+    )
+    thickness: float = param(
+        6.0,
+        desc="Nominal thickness",
+        unit="mm", min=1.0, max=50.0, step=0.5,
+    )
+`, name, declarations, pascal, pascal)
+	}
+
 	if template == "script" {
 		return fmt.Sprintf(`"""%s — standalone build123d script."""
 %s
@@ -1282,8 +1308,12 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		if role == "" {
 			role = "model"
 		}
-		if role != "model" && role != "component" {
-			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model' or 'component'")
+		if role != "model" && role != "component" && role != "spec" {
+			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
+			return
+		}
+		if role == "spec" && tmpl == "script" {
+			writeError(w, http.StatusBadRequest, "invalid_template", "Spec files must use the 'parametric' template")
 			return
 		}
 

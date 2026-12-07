@@ -11,7 +11,11 @@
   let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
   let hasModelError = $derived(studio.activeModelBroken);
   let exportDisabled = $derived(
-    !studio.activeModel || isBusy || hasModelError || studio.status.kind === 'error'
+    !studio.activeModel ||
+      !studio.activeModelRenderable ||
+      isBusy ||
+      hasModelError ||
+      studio.status.kind === 'error'
   );
   let revealLabel = $derived(revealActionLabel(studio.os));
 
@@ -211,7 +215,7 @@
           </svg>
         </button>
       {/if}
-      {#if !hasModelError && !isBusy}
+      {#if !hasModelError && !isBusy && studio.activeModelRenderable}
         <button
           type="button"
           class="btn btn-ghost btn-xs btn-square h-6 w-6 min-h-0 opacity-75 hover:opacity-100 shrink-0"
