@@ -423,6 +423,7 @@ def plan_field_defaults(
     overrides: dict[str, Any],
     library_root: Path | None = None,
     component_presets: dict[str, Any] | None = None,
+    component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> DefaultsPlan:
     """Plan the edits that make `overrides` (the UI's current values) the model's defaults.
 
@@ -446,7 +447,7 @@ def plan_field_defaults(
         if field_stmt is None:
             continue
         if ch.get("external_group"):
-            _plan_component_group(plan, ch, field_stmt, component_presets or {})
+            _plan_component_group(plan, ch, field_stmt, component_presets or {}, component_index)
         elif ch.get("nullable_group_toggle"):
             _plan_group_toggle(plan, ch, field_stmt)
         else:
@@ -552,6 +553,7 @@ def _plan_component_group(
     ch: dict[str, Any],
     field_stmt: ast.AnnAssign,
     component_presets: dict[str, Any],
+    component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> None:
     """Rewrite a component's group(...) call: whether it is on, its preset, and its params.
 
@@ -598,7 +600,15 @@ def _plan_component_group(
         preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
         preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
-        hidden_fields = set(ch["field_obj"].metadata.get("hidden_fields") or ())
+        field_meta = ch["field_obj"].metadata
+        if "hidden_fields" in field_meta:
+            hidden_fields = set(field_meta.get("hidden_fields") or ())
+        else:
+            comp_link = schema.resolve_component_link(nested_cls, plan.py_path, component_index)
+            if comp_link is not None and comp_link[2] == "spec":
+                hidden_fields = {f.name for f in dataclasses.fields(nested_cls)}
+            else:
+                hidden_fields = set()
         new_params_dict, comp_unsup = _collect_sparse_component_overrides(
             nested_cls,
             raw_dict,
@@ -682,6 +692,7 @@ def apply_to_file(
     expected_sha256: str,
     new_default_preset: dict[str, Any] | None,
     component_presets: dict[str, Any] | None,
+    component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Preview, or write, the UI's current values as the model's defaults.
 
@@ -700,6 +711,7 @@ def apply_to_file(
         params_dict if isinstance(params_dict, dict) else {},
         library_root=library_root,
         component_presets=component_presets if isinstance(component_presets, dict) else None,
+        component_index=component_index,
     )
     dp_info, dp_change, dp_spans, dp_error = default_preset.plan_default_preset_updates(
         src, py_path, params_cls, library_root, new_default_preset

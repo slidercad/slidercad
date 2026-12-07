@@ -406,6 +406,7 @@ class WorkerState:
 
             py_path = Path(meta["path"])
             lib_entry = self.libraries.get(meta.get("library_id", ""))
+            comp_index = self._build_component_path_index(meta["library_id"])
             response, written = update_defaults.apply_to_file(
                 py_path,
                 meta.get("rel_path", py_path.name),
@@ -416,6 +417,7 @@ class WorkerState:
                 expected_sha256=expected_sha256,
                 new_default_preset=new_default_preset,
                 component_presets=component_presets,
+                component_index=comp_index,
             )
             if written:
                 # Forget everything built from the old source, so the next schema or render
@@ -431,6 +433,8 @@ class WorkerState:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
+            if meta.get("role") == "spec" and not meta.get("entrypoint"):
+                raise errors.HttpError(400, "This specification defines parameters only and has no 3D geometry.")
             if meta.get("parametric") is False:
                 fallback = export.sanitize_filename_stem(Path(meta["path"]).stem, "model")
                 return {

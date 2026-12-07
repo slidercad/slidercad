@@ -1865,6 +1865,15 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.dialogs != nil {
+		if schema, schemaErr := s.worker.GetSchema(r.Context(), modelID); schemaErr == nil && schema != nil && schema.OK {
+			if schema.Model.Role == "spec" && strings.TrimSpace(schema.Model.Entrypoint) == "" {
+				writeError(w, http.StatusBadRequest, "not_renderable", "This specification defines parameters only and has no 3D geometry.")
+				return
+			}
+		}
+	}
+
 	var stem string
 	var libraryID string
 	if customStem := strings.TrimSpace(req.Filename); customStem != "" {
@@ -1900,6 +1909,10 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if strings.Contains(err.Error(), "export failed (HTTP 404)") || strings.Contains(err.Error(), "Unknown model:") {
 				writeError(w, http.StatusNotFound, "model_not_found", err.Error())
+				return
+			}
+			if strings.Contains(err.Error(), "export failed (HTTP 400)") {
+				writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 				return
 			}
 			if strings.Contains(err.Error(), "export failed (HTTP ") {

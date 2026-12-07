@@ -745,3 +745,85 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
     assert reloaded["ok"] is True
     assert reloaded["defaults"]["length"] == 50.0
     assert reloaded["defaults"]["profile"]["slot_width"] == 8.0
+
+
+def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_supports_multiple_specs(
+    tmp_path: Path,
+) -> None:
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "specs").mkdir(parents=True)
+    (lib_dir / "models").mkdir(parents=True)
+
+    (lib_dir / "specs" / "extrusion.py").write_text(
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class ExtrusionParams:\n"
+        "    slot_width: float = param(6.0)\n"
+        "    profile_width: float = param(20.0)\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "specs" / "extrusion.presets.json").write_text(
+        json.dumps(
+            {
+                "presets": {
+                    "s10": {"label": "10 Series", "params": {"slot_width": 6.5, "profile_width": 25.4}},
+                    "s15": {"label": "15 Series", "params": {"slot_width": 8.1, "profile_width": 38.1}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    py_path = lib_dir / "models" / "adapter.py"
+    py_path.write_text(
+        "from dataclasses import dataclass\n"
+        "from slidercad import group, param\n"
+        "from specs.extrusion import ExtrusionParams\n"
+        "@dataclass\n"
+        "class AdapterParams:\n"
+        "    thickness: float = param(4.0)\n"
+        "    rail_a: ExtrusionParams = group(ExtrusionParams)\n"
+        "    rail_b: ExtrusionParams = group(ExtrusionParams)\n"
+        "def create_adapter(params: AdapterParams):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    # Even if stale/user-scoped field values differ from preset defaults, default-linked specs
+    # (no show=/hide=) must NOT dump hidden fields into params={...}.
+    preview = state.update_defaults(
+        "lib/models/adapter",
+        {
+            "thickness": 6.0,
+            "rail_a": {"slot_width": 9.9, "profile_width": 99.0},
+            "rail_b": {"slot_width": 5.5, "profile_width": 15.0},
+        },
+        dry_run=True,
+        component_presets={"rail_a": "s15", "rail_b": "s10"},
+    )
+    assert preview["ok"] is True
+    apply_res = state.update_defaults(
+        "lib/models/adapter",
+        {
+            "thickness": 6.0,
+            "rail_a": {"slot_width": 9.9, "profile_width": 99.0},
+            "rail_b": {"slot_width": 5.5, "profile_width": 15.0},
+        },
+        dry_run=False,
+        expected_sha256=preview["sha256"],
+        component_presets={"rail_a": "s15", "rail_b": "s10"},
+    )
+    assert apply_res["ok"] is True
+    written = py_path.read_text(encoding="utf-8")
+    assert "params=" not in written
+    assert 'preset="s15"' in written
+    assert 'preset="s10"' in written
+    assert "6.0" in written
+
+    reloaded = state.get_schema("lib/models/adapter")
+    assert reloaded["ok"] is True
+    assert reloaded["defaults"]["rail_a"] == {"slot_width": 8.1, "profile_width": 38.1}
+    assert reloaded["defaults"]["rail_b"] == {"slot_width": 6.5, "profile_width": 25.4}

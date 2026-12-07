@@ -1806,7 +1806,7 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     assert sc["defaults"] == {"diameter": 8.4, "head_diameter": 13.0}
     assert all(not f.get("hidden") for f in sc["fields"])
 
-    # Data-only spec rejects render and export with 400.
+    # Data-only spec rejects render, export, and export-name with 400.
     with pytest.raises(errors.HttpError) as r_exc:
         state.render("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
     assert r_exc.value.status == 400
@@ -1814,6 +1814,10 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     with pytest.raises(errors.HttpError) as e_exc:
         state.export("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0}, "step", "")
     assert e_exc.value.status == 400
+
+    with pytest.raises(errors.HttpError) as n_exc:
+        state.get_export_filename("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
+    assert n_exc.value.status == 400
 
     # Parent model links the spec as component_role="spec" and hides children by default unless show=/hide= is set.
     bracket_schema = state.get_schema("lib/models/bracket")
@@ -1828,5 +1832,24 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     assert partial_children["head_diameter"].get("hidden") is True
 
     assert all(not c.get("hidden") for c in by_name["fastener_all"]["children"])
+
+
+def test_main_guard_preview_does_not_mark_script_has_preview(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir(parents=True)
+    script = lib_dir / "plain_box.py"
+    script.write_text(
+        "from build123d import Box\n"
+        "from slidercad import run_model\n"
+        "part = Box(10, 10, 10)\n"
+        'if __name__ == "__main__":\n'
+        "    run_model(part, 'plain_box', preview=Box(20, 20, 1))\n",
+        encoding="utf-8",
+    )
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    models, _ = state.discover_models()
+    by_id = {m["id"]: m for m in models}
+    assert by_id["lib/plain_box"]["parametric"] is False
+    assert not by_id["lib/plain_box"].get("has_preview")
 
 

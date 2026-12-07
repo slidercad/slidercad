@@ -57,17 +57,34 @@ def humanize_class_name(name: str) -> str:
 _CAD_MODULES = ("ocp_vscode", "ocp_viewer")
 
 
+def _is_main_guard(node: ast.stmt) -> bool:
+    """Return True for `if __name__ == "__main__":` (or `"__main__" == __name__`)."""
+    if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+        return False
+    if len(node.test.ops) != 1 or not isinstance(node.test.ops[0], ast.Eq) or len(node.test.comparators) != 1:
+        return False
+    left, right = node.test.left, node.test.comparators[0]
+    left_is_name = isinstance(left, ast.Name) and left.id == "__name__"
+    right_is_name = isinstance(right, ast.Name) and right.id == "__name__"
+    left_is_main = isinstance(left, ast.Constant) and left.value == "__main__"
+    right_is_main = isinstance(right, ast.Constant) and right.value == "__main__"
+    return (left_is_name and right_is_main) or (left_is_main and right_is_name)
+
+
 def module_level_statements(tree: ast.AST) -> Iterator[ast.stmt]:
     """Yield statements that run when the module is imported.
 
     Descends into module-level `if`, `try`, `with` and loops, since those execute, but never
-    into a `def` or `class` body, which does not.
+    into a `def`, `class`, or `if __name__ == "__main__":` body, which do not.
     """
     stack: list[ast.stmt] = list(getattr(tree, "body", []))
     while stack:
         node = stack.pop()
         yield node
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if _is_main_guard(node):
+            stack.extend(getattr(node, "orelse", []) or [])
             continue
         for field in ("body", "orelse", "finalbody"):
             stack.extend(getattr(node, field, []) or [])

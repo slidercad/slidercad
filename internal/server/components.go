@@ -76,6 +76,9 @@ func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamFi
 	var walk func(list []worker.ParamField)
 	walk = func(list []worker.ParamField) {
 		for _, f := range list {
+			if f.Hidden {
+				continue
+			}
 			if f.Type == "group" {
 				if strings.TrimSpace(f.ComponentID) != "" {
 					links[f.Path] = f
@@ -101,7 +104,7 @@ func (s *Server) loadComponentBundles(
 	var walk func(list []worker.ParamField)
 	walk = func(list []worker.ParamField) {
 		for _, f := range list {
-			if f.Type != "group" {
+			if f.Hidden || f.Type != "group" {
 				continue
 			}
 			compID := strings.TrimSpace(f.ComponentID)

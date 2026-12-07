@@ -136,8 +136,15 @@ def collect_named_parts(
         # Compound with labeled children
         children = getattr(item, "children", None)
         if children and len(children) > 0:
+            parent_color = explicit_color if explicit_color is not None else getattr(item, "color", None)
             for c_idx, child in enumerate(children):
                 child_label = getattr(child, "label", "") or f"{name}_{c_idx + 1}"
+                if (
+                    parent_color is not None
+                    and not isinstance(child, CapturedShape)
+                    and getattr(child, "color", None) is None
+                ):
+                    child = CapturedShape(child, label=child_label, color=parent_color)
                 add_item(child_label, child, idx + c_idx)
             return
         color_attr = explicit_color if explicit_color is not None else getattr(item, "color", None)
@@ -277,14 +284,14 @@ def tessellate_result(
     """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON."""
     root_name = _sanitize_viewer_node_name(model_name, "Model")
     printable_parts = collect_named_parts(result, root_name, is_reference=False)
+    if not printable_parts:
+        raise ValueError("Model returned no geometry.")
     preview_parts = (
         collect_named_parts(preview_result, "Reference", is_reference=True)
         if preview_result is not None
         else []
     )
     named_parts = printable_parts + preview_parts
-    if not named_parts:
-        raise ValueError("Model returned no geometry.")
 
     root_id = f"/{root_name}"
     viewer_parts: list[dict[str, Any]] = []

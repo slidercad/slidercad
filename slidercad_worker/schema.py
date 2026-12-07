@@ -130,7 +130,7 @@ def _infer_numeric_bounds(name: str, default: float | int, is_int: bool) -> dict
     return {"step": step}
 
 
-def _resolve_component_link(
+def resolve_component_link(
     nested_cls: type,
     current_py_path: Path | None,
     component_index: dict[Path, dict[str, Any]] | None,
@@ -196,7 +196,7 @@ def _introspect_list_item(
         if elem_nullable:
             item_schema["nullable"] = True
             item_schema["group_defaults"] = item_defaults
-        comp_link = _resolve_component_link(elem_unwrapped, current_py_path, component_index)
+        comp_link = resolve_component_link(elem_unwrapped, current_py_path, component_index)
         if comp_link is not None:
             item_schema["component_id"] = comp_link[0]
             item_schema["component_name"] = comp_link[1]
@@ -323,7 +323,7 @@ def introspect_dataclass(
                 current_py_path=current_py_path,
                 component_index=component_index,
             )
-            comp_link = _resolve_component_link(nested_cls, current_py_path, component_index)
+            comp_link = resolve_component_link(nested_cls, current_py_path, component_index)
             if "hidden_fields" in meta:
                 hidden_fields = set(meta.get("hidden_fields") or ())
                 if hidden_fields:

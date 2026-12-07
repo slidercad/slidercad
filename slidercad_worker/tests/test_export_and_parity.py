@@ -546,3 +546,20 @@ def test_preview_edge_cases_and_script_isolation(
     assert "reference_part_ids" not in r_helper_off
     r_helper_on = worker.render("lib1/helper_ref", {}, include_preview=True)
     assert r_helper_on["reference_part_ids"] == ["/Helper Ref/Wall"]
+
+    # Empty printable geometry must fail even when preview_result is non-empty
+    with pytest.raises(ValueError, match="no geometry"):
+        tessellate.tessellate_result(
+            [],
+            "EmptyPart",
+            preview_result=_FakeShape("ref", "Wall"),
+        )
+
+    # Compound color propagates to uncolored children in collect_named_parts
+    comp = _FakeCompound([_FakeShape("ref", "Rail"), _FakeShape("ref", "Nut")])
+    comp.color = (0.2, 0.5, 0.8, 0.4)
+    comp_parts = tessellate.collect_named_parts(comp, "Reference", is_reference=True)
+    assert [(n, col, a, r) for n, _, col, a, r in comp_parts] == [
+        ("Rail", "#3380cc", 0.4, True),
+        ("Nut", "#3380cc", 0.4, True),
+    ]

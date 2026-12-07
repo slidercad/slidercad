@@ -520,11 +520,26 @@ def create_full_meta(params: FullMetaParams):
 		"utils/helper_not_model.py":             "def helper(): return 1\n",
 		"components/comp_helper_not_cad.py":     "CONST = 123\n",
 		"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
-		"specs/sample_spec/sample_spec.py":     "__role__ = \"spec\"\nfrom dataclasses import dataclass\n@dataclass\nclass SampleSpecParams:\n    width: float = 10.0\n",
-		"exports/exported_not_model.py":         "def create_x(): pass\n",
-		"__pycache__/cached_not_model.py":       "def create_y(): pass\n",
-		".venv/venv_not_model.py":               "def create_z(): pass\n",
-		"tests/test_not_model.py":               "def create_w(): pass\n",
+		"specs/sample_spec/sample_spec.py":      "__role__ = \"spec\"\nfrom dataclasses import dataclass\n@dataclass\nclass SampleSpecParams:\n    width: float = 10.0\n    depth: float = 5.0\n",
+		"spec_consumer.py": `from dataclasses import dataclass
+from slidercad import group
+from specs.sample_spec.sample_spec import SampleSpecParams
+import build123d as b3d
+
+@dataclass
+class SpecConsumerParams:
+    spec: SampleSpecParams = group(SampleSpecParams)
+
+def create_spec_consumer(params: SpecConsumerParams):
+    return b3d.Box(params.spec.width, params.spec.depth, 5)
+
+def preview_spec_consumer(params: SpecConsumerParams):
+    return b3d.Box(params.spec.width + 10, params.spec.depth + 10, 2)
+`,
+		"exports/exported_not_model.py":   "def create_x(): pass\n",
+		"__pycache__/cached_not_model.py": "def create_y(): pass\n",
+		".venv/venv_not_model.py":         "def create_z(): pass\n",
+		"tests/test_not_model.py":         "def create_w(): pass\n",
 	})
 
 	w := startWorker(t, py, workerOpts{
@@ -577,6 +592,45 @@ def create_full_meta(params: FullMetaParams):
 	_, specSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/specs/sample_spec", "/schema"))
 	if sOK, _ := jsonBool(specSchema, "ok"); !sOK {
 		t.Fatalf("sample_spec schema failed: %v", specSchema)
+	}
+
+	// Linked spec defaults to picker-only (children hidden) and preview_<stem> populates reference_part_ids
+	consumerMeta, ok := byID["mylib/spec_consumer"]
+	if !ok {
+		t.Fatalf("spec_consumer missing from models: %v", byID)
+	}
+	if hasPrev, _ := jsonBool(consumerMeta, "has_preview"); !hasPrev {
+		t.Fatalf("spec_consumer has_preview = %v, want true", consumerMeta["has_preview"])
+	}
+	_, consumerSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/spec_consumer", "/schema"))
+	specField := findField(jsonSlice(t, consumerSchema["fields"], "fields"), "spec")
+	if specField == nil || jsonStr(specField, "component_role") != "spec" {
+		t.Fatalf("spec_consumer spec field missing component_role=spec: %v", specField)
+	}
+	for _, childRaw := range jsonSlice(t, specField["children"], "spec.children") {
+		child := jsonMap(t, childRaw, "spec child")
+		if hidden, _ := jsonBool(child, "hidden"); !hidden {
+			t.Fatalf("expected linked spec child %q to default to hidden=true, got %v", jsonStr(child, "name"), child)
+		}
+	}
+	_, consumerNoPrev := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/spec_consumer", "/render"), map[string]any{
+		"params":          map[string]any{},
+		"include_preview": false,
+	})
+	if rOK, _ := jsonBool(consumerNoPrev, "ok"); !rOK {
+		t.Fatalf("spec_consumer render (include_preview=false) failed: %v", consumerNoPrev)
+	}
+	if _, hasRefs := consumerNoPrev["reference_part_ids"]; hasRefs {
+		t.Fatalf("include_preview=false should omit reference_part_ids, got %v", consumerNoPrev["reference_part_ids"])
+	}
+	_, consumerWithPrev := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/spec_consumer", "/render"), map[string]any{
+		"params": map[string]any{},
+	})
+	if rOK, _ := jsonBool(consumerWithPrev, "ok"); !rOK {
+		t.Fatalf("spec_consumer render (include_preview=true) failed: %v", consumerWithPrev)
+	}
+	if refs := jsonSlice(t, consumerWithPrev["reference_part_ids"], "reference_part_ids"); len(refs) == 0 {
+		t.Fatalf("include_preview=true expected non-empty reference_part_ids, got %v", consumerWithPrev)
 	}
 	if findField(jsonSlice(t, stdSchema["fields"], "fields"), "width") == nil {
 		t.Fatalf("stdlib_dataclass missing width field in schema")
