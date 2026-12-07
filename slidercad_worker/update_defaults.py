@@ -615,20 +615,27 @@ def _plan_component_group(
             preset_base_inst,
             skip_fields=hidden_fields or None,
         )
-        if cur_enabled and cur_preset == new_preset and hidden_fields:
-            cur_default_dict = schema.serialize_default(default_val)
-            if isinstance(cur_default_dict, dict):
-                hidden_only = {k: v for k, v in cur_default_dict.items() if k in hidden_fields}
-                if hidden_only:
-                    preserved_hidden, _ = _collect_sparse_component_overrides(
-                        nested_cls,
-                        hidden_only,
-                        preset_base_inst,
-                    )
-                    if preserved_hidden:
-                        merged = dict(preserved_hidden)
-                        merged.update(new_params_dict)
-                        new_params_dict = merged
+        if hidden_fields:
+            preserved_hidden: dict[str, Any] = {}
+            raw_group_params = field_meta.get("group_params")
+            if isinstance(raw_group_params, dict):
+                for k, v in raw_group_params.items():
+                    if k in hidden_fields:
+                        preserved_hidden[k] = schema.serialize_default(v)
+            elif cur_enabled and cur_preset == new_preset:
+                cur_default_dict = schema.serialize_default(default_val)
+                if isinstance(cur_default_dict, dict):
+                    hidden_only = {k: v for k, v in cur_default_dict.items() if k in hidden_fields}
+                    if hidden_only:
+                        preserved_hidden, _ = _collect_sparse_component_overrides(
+                            nested_cls,
+                            hidden_only,
+                            preset_base_inst,
+                        )
+            if preserved_hidden:
+                merged = dict(preserved_hidden)
+                merged.update(new_params_dict)
+                new_params_dict = merged
         for u in comp_unsup:
             plan.refuse(f"{path}.{u['path']}", u["reason"], u["reason_code"], u["owner_class"])
         new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)

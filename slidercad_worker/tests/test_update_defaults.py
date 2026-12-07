@@ -859,6 +859,19 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
         "    return None\n",
         encoding="utf-8",
     )
+    (lib_dir / "components" / "pinned_fastener.presets.json").write_text(
+        json.dumps(
+            {
+                "presets": {
+                    "heavy": {
+                        "label": "Heavy",
+                        "params": {"head_style": "countersunk", "elongation": 6.0},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
 
     py_path = lib_dir / "models" / "pinned_bracket.py"
     py_path.write_text(
@@ -877,6 +890,11 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
     )
 
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    initial_schema = state.get_schema("lib/models/pinned_bracket")
+    by_name = {f["name"]: f for f in initial_schema["fields"]}
+    assert by_name["profile"]["pinned_params"] == {"width": 45.0}
+    assert by_name["fastener"]["pinned_params"] == {"head_style": "through"}
+
     # Moving an unrelated slider and a visible fastener slider must preserve both pinned hidden fields
     overrides = {
         "height": 30.0,
@@ -908,3 +926,31 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
     assert reloaded["defaults"]["height"] == 30.0
     assert reloaded["defaults"]["profile"] == {"width": 45.0, "slot": 8.0}
     assert reloaded["defaults"]["fastener"] == {"head_style": "through", "elongation": 4.0}
+
+    # Switching fastener to preset "heavy" (which sets head_style="countersunk") and saving defaults
+    # must STILL preserve the hidden pin head_style="through" in source!
+    switch_overrides = {
+        "height": 30.0,
+        "profile": {"width": 45.0, "slot": 8.0},
+        "fastener": {"head_style": "through", "elongation": 6.0},
+    }
+    prev_switch = state.update_defaults(
+        "lib/models/pinned_bracket",
+        switch_overrides,
+        dry_run=True,
+        component_presets={"fastener": "heavy"},
+    )
+    assert prev_switch["ok"] is True
+    applied_switch = state.update_defaults(
+        "lib/models/pinned_bracket",
+        switch_overrides,
+        dry_run=False,
+        expected_sha256=prev_switch["sha256"],
+        component_presets={"fastener": "heavy"},
+    )
+    assert applied_switch["ok"] is True
+    written_switch = py_path.read_text(encoding="utf-8")
+    assert 'preset="heavy"' in written_switch
+    assert '"head_style": "through"' in written_switch
+    reloaded_switch = state.get_schema("lib/models/pinned_bracket")
+    assert reloaded_switch["defaults"]["fastener"] == {"head_style": "through", "elongation": 6.0}

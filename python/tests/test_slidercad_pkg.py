@@ -95,7 +95,7 @@ def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
             "step": 1.0,
         }
         assert meta_by_name["holes"] == {"item_label": "Hole", "unit": "mm"}
-        assert meta_by_name["lip"] == {"component_preset": "tall"}
+        assert meta_by_name["lip"] == {"component_preset": "tall", "group_params": {"bevel": 1.2}}
 
         inst = BoxParams()
         assert inst.width == 40.0

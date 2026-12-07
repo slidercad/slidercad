@@ -62,6 +62,7 @@ type ParamField struct {
 	ComponentName   string         `json:"component_name,omitempty"`
 	ComponentRole   string         `json:"component_role,omitempty"`
 	ComponentPreset string         `json:"component_preset,omitempty"`
+	PinnedParams    map[string]any `json:"pinned_params,omitempty"`
 	Hidden          bool           `json:"hidden,omitempty"`
 	Description     string         `json:"description"`
 	Unit            string         `json:"unit,omitempty"`

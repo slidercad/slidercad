@@ -10,6 +10,7 @@ import {
   normalizeParamsWithFields,
   paramsEqual,
   prefixFieldPaths,
+  resolveComponentPresetParams,
   resolvePresetParams,
   setParamByPath,
   splitFields,
@@ -474,5 +475,65 @@ describe('params helpers', () => {
     );
     expect(resolved.rail_a).toEqual({ slot_width: 6.5, profile_width: 25.4 });
     expect(resolved.rail_b).toEqual({ slot_width: 8.1, profile_width: 38.1 });
+  });
+
+  it('preserves hidden pinned_params on top of selected component presets', () => {
+    const fields: ParamField[] = [
+      {
+        name: 'fastener',
+        path: 'fastener',
+        label: 'Fastener',
+        type: 'group',
+        component_id: 'lib/components/fastener',
+        component_name: 'Fastener',
+        default: { head_style: 'through', elongation: 0 },
+        group_defaults: { head_style: 'counterbore', elongation: 0 },
+        pinned_params: { head_style: 'through' },
+        description: '',
+        children: [
+          { name: 'head_style', path: 'fastener.head_style', label: 'Head Style', type: 'str', default: 'counterbore', hidden: true, description: '' },
+          { name: 'elongation', path: 'fastener.elongation', label: 'Elongation', type: 'float', default: 0, description: '' },
+        ],
+      },
+    ];
+    const components: Record<string, ComponentPresetBundle> = {
+      'lib/components/fastener': {
+        id: 'lib/components/fastener',
+        name: 'Fastener',
+        defaults: { head_style: 'counterbore', elongation: 0 },
+        fields: fields[0].children,
+        presets: [
+          { key: 'default', label: 'Default', description: '', source: 'default', params: {} },
+          { key: 'heavy', label: 'Heavy', description: '', source: 'project', params: { head_style: 'countersunk', elongation: 6 } },
+        ],
+      },
+    };
+
+    // Direct preset switch preserves pinned hidden field
+    const direct = resolveComponentPresetParams(
+      'lib/components/fastener',
+      'heavy',
+      { head_style: 'counterbore', elongation: 0 },
+      components,
+      undefined,
+      fields[0].pinned_params
+    );
+    expect(direct).toEqual({ head_style: 'through', elongation: 6 });
+
+    // Parent preset referencing component_presets preserves pinned hidden field
+    const parentResolved = resolvePresetParams(
+      { fastener: { head_style: 'through', elongation: 0 } },
+      fields,
+      {
+        key: 'heavy_mount',
+        label: 'Heavy Mount',
+        description: '',
+        source: 'project',
+        component_presets: { fastener: 'heavy' },
+        params: {},
+      },
+      components
+    );
+    expect(parentResolved.fastener).toEqual({ head_style: 'through', elongation: 6 });
   });
 });

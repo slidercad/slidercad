@@ -324,15 +324,19 @@ def introspect_dataclass(
                 component_index=component_index,
             )
             comp_link = resolve_component_link(nested_cls, current_py_path, component_index)
+            effective_hidden: set[str] = set()
             if "hidden_fields" in meta:
-                hidden_fields = set(meta.get("hidden_fields") or ())
-                if hidden_fields:
+                effective_hidden = set(meta.get("hidden_fields") or ())
+                if effective_hidden:
                     for child_field in nested_fields:
-                        if child_field.get("name") in hidden_fields:
+                        if child_field.get("name") in effective_hidden:
                             child_field["hidden"] = True
             elif comp_link is not None and comp_link[2] == "spec":
                 for child_field in nested_fields:
                     child_field["hidden"] = True
+                    child_name = child_field.get("name")
+                    if isinstance(child_name, str):
+                        effective_hidden.add(child_name)
             if is_nullable and default_val is None:
                 group_default_val: Any = None
             elif dataclasses.is_dataclass(default_val):
@@ -360,6 +364,11 @@ def introspect_dataclass(
                 group_info["component_name"] = comp_link[1]
                 group_info["component_role"] = comp_link[2]
                 group_info.setdefault("group_defaults", nested_defaults)
+            raw_group_params = meta.get("group_params")
+            if isinstance(raw_group_params, dict) and effective_hidden:
+                pinned = {k: v for k, v in raw_group_params.items() if k in effective_hidden}
+                if pinned:
+                    group_info["pinned_params"] = serialize_default(pinned)
             comp_preset = str(meta.get("component_preset") or "").strip()
             if comp_preset and comp_preset != "default" and not (is_nullable and default_val is None):
                 group_info["component_preset"] = comp_preset

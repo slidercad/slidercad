@@ -426,3 +426,60 @@ def create_can_lid(params: CanLidParams):
 		t.Fatalf("expected pull_tab omitted from on-disk params when matching component preset, got %#v", entry.Params)
 	}
 }
+
+func TestPinnedHiddenParamsPreservedAcrossComponentPresets(t *testing.T) {
+	fields := []worker.ParamField{
+		{
+			Name:          "fastener",
+			Path:          "fastener",
+			Type:          "group",
+			ComponentID:   "lib/components/fastener",
+			GroupDefaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
+			PinnedParams:  map[string]any{"head_style": "through"},
+			Children: []worker.ParamField{
+				{Name: "head_style", Path: "fastener.head_style", Type: "str", Hidden: true},
+				{Name: "elongation", Path: "fastener.elongation", Type: "float"},
+			},
+		},
+	}
+	bundles := map[string]ComponentPresetBundle{
+		"lib/components/fastener": {
+			ID:       "lib/components/fastener",
+			Defaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
+			Fields:   fields[0].Children,
+			Presets: []presets.Preset{
+				{Key: "default", Label: "Default", Source: "default"},
+				{
+					Key:    "heavy",
+					Label:  "Heavy",
+					Source: "project",
+					Params: map[string]any{"head_style": "countersunk", "elongation": 6.0},
+				},
+			},
+		},
+	}
+	modelDefaults := map[string]any{
+		"fastener": map[string]any{"head_style": "through", "elongation": 0.0},
+	}
+
+	resolved := resolvePresetParams(
+		modelDefaults,
+		fields,
+		presets.Preset{
+			Key:              "p1",
+			ComponentPresets: map[string]string{"fastener": "heavy"},
+		},
+		bundles,
+		map[string]bool{},
+	)
+	fastenerMap, _ := resolved["fastener"].(map[string]any)
+	if fastenerMap["head_style"] != "through" || fastenerMap["elongation"] != 6.0 {
+		t.Fatalf("expected pinned head_style=through with heavy elongation=6.0, got %#v", fastenerMap)
+	}
+
+	effective := buildEffectiveSaveDefaults(modelDefaults, fields, map[string]string{"fastener": "heavy"}, bundles)
+	effFastener, _ := effective["fastener"].(map[string]any)
+	if effFastener["head_style"] != "through" || effFastener["elongation"] != 6.0 {
+		t.Fatalf("expected save baseline to keep pinned head_style=through, got %#v", effFastener)
+	}
+}

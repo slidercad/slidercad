@@ -286,11 +286,13 @@ def group(
         clean_preset = ""
     if clean_preset:
         meta["component_preset"] = clean_preset
+    overrides = dict(params) if params else None
+    if overrides:
+        meta["group_params"] = dict(overrides)
     if not enabled:
         return field(default=None, metadata=meta)
-    if not clean_preset and not params:
+    if not clean_preset and not overrides:
         return field(default_factory=factory, metadata=meta)
-    overrides = dict(params) if params else None
     return field(
         default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
         metadata=meta,

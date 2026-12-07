@@ -207,6 +207,7 @@ export interface ParamField {
   component_name?: string;
   component_role?: ModelRole;
   component_preset?: string;
+  pinned_params?: ParamsRecord;
   hidden?: boolean;
   description: string;
   unit?: string;

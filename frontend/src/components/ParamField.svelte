@@ -145,7 +145,9 @@
       componentId,
       activeComponentPresetKey,
       getGroupDefaultsForField(field),
-      components
+      components,
+      undefined,
+      field.pinned_params
     );
   });
   let isComponentGroupOverridden = $derived.by(() => {

@@ -19,6 +19,7 @@ import {
 import { DEFAULT_THEME } from './themes';
 import {
   changedParams,
+  collectComponentFields,
   deepClone,
   extractComponentPresetSelections,
   getGroupDefaultsForField,
@@ -904,11 +905,14 @@ export class StudioState {
     const normalizedKey = presetKey.trim() || 'default';
     const currentGroup = getParamByPath(this.params, groupPath);
     const fallback = isPlainObject(currentGroup) ? currentGroup : {};
+    const groupField = collectComponentFields(this.fields).find((f) => f.path === groupPath);
     const resolved = resolveComponentPresetParams(
       componentId,
       normalizedKey,
       fallback,
-      this.components
+      this.components,
+      undefined,
+      groupField?.pinned_params
     );
     this.selectedComponentPresets = {
       ...this.selectedComponentPresets,
@@ -945,7 +949,9 @@ export class StudioState {
           field.component_id,
           compKey,
           getGroupDefaultsForField(field),
-          this.components
+          this.components,
+          undefined,
+          field.pinned_params
         );
       } else {
         nextVal = getGroupDefaultsForField(field);
