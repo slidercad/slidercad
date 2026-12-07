@@ -318,10 +318,17 @@ export class StudioState {
   buildStartedAt = $state<number | null>(null);
   exporting = $state(false);
   hasMesh = $state(false);
+  referencePartIds = $state<string[]>([]);
+  showReference = $state(true);
   status = $state<StatusState>({ kind: 'idle' });
 
   private viewport: CadViewportController | null = null;
-  private pendingRender: { modelId: string; shapes: unknown; resetCamera: boolean } | null = null;
+  private pendingRender: {
+    modelId: string;
+    shapes: unknown;
+    resetCamera: boolean;
+    referencePartIds: string[];
+  } | null = null;
   private paramMemory = new Map<
     string,
     {
@@ -346,13 +353,26 @@ export class StudioState {
     this.viewport = controller;
     if (controller) {
       controller.setTheme(this.theme);
+      if (typeof controller.getShowReference === 'function') {
+        this.showReference = controller.getShowReference();
+      }
       if (this.pendingRender && this.activeModelId === this.pendingRender.modelId) {
-        const { modelId, shapes, resetCamera } = this.pendingRender;
+        const { modelId, shapes, resetCamera, referencePartIds } = this.pendingRender;
         this.pendingRender = null;
         this.hasMesh = true;
-        controller.renderShapes(modelId, shapes, resetCamera);
+        this.referencePartIds = referencePartIds;
+        if (referencePartIds.length > 0) {
+          controller.renderShapes(modelId, shapes, resetCamera, referencePartIds);
+        } else {
+          controller.renderShapes(modelId, shapes, resetCamera);
+        }
       }
     }
+  }
+
+  toggleShowReference(): void {
+    this.showReference = !this.showReference;
+    this.viewport?.setReferenceVisibility(this.referencePartIds, this.showReference);
   }
 
   async init(): Promise<void> {
@@ -1002,13 +1022,20 @@ export class StudioState {
         }
       }
 
+      const refIds = resp.reference_part_ids ?? [];
+      this.referencePartIds = refIds;
+
       if (resp.shapes) {
         if (this.viewport) {
           this.pendingRender = null;
           this.hasMesh = true;
-          this.viewport.renderShapes(modelId, resp.shapes, resetCamera);
+          if (refIds.length > 0) {
+            this.viewport.renderShapes(modelId, resp.shapes, resetCamera, refIds);
+          } else {
+            this.viewport.renderShapes(modelId, resp.shapes, resetCamera);
+          }
         } else {
-          this.pendingRender = { modelId, shapes: resp.shapes, resetCamera };
+          this.pendingRender = { modelId, shapes: resp.shapes, resetCamera, referencePartIds: refIds };
         }
       }
 
@@ -1026,6 +1053,7 @@ export class StudioState {
       this.lastRenderedKey = '';
       this.pendingRender = null;
       this.hasMesh = false;
+      this.referencePartIds = [];
       this.viewport?.clear();
       this.status = {
         kind: 'error',

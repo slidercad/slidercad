@@ -49,6 +49,7 @@ export interface ViewerDisplayPrefs {
   studioShadowIntensity: number;
   studioShadowSoftness: number;
   studioAOIntensity: number;
+  showReference: boolean;
 }
 
 const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
@@ -79,6 +80,7 @@ const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
   studioShadowIntensity: 0,
   studioShadowSoftness: 0.3,
   studioAOIntensity: 0,
+  showReference: true,
 };
 
 const VALID_ZEBRA_SCHEMES = new Set<ZebraColorScheme>(['blackwhite', 'colorful', 'grayscale']);
@@ -158,6 +160,9 @@ function loadDisplayPrefs(): ViewerDisplayPrefs {
     }
     if (typeof obj.studioTextureMapping === 'string' && VALID_TEX_MAPPING.has(obj.studioTextureMapping as StudioTextureMapping)) {
       prefs.studioTextureMapping = obj.studioTextureMapping as StudioTextureMapping;
+    }
+    if (typeof obj.showReference === 'boolean') {
+      prefs.showReference = obj.showReference;
     }
   } catch {
     // ignore storage errors
@@ -524,7 +529,37 @@ export class CadViewportController {
     document.body.removeAttribute('data-theme');
   }
 
-  renderShapes(modelId: string, shapes: unknown, resetCamera = false): void {
+  getShowReference(): boolean {
+    return this.prefs.showReference;
+  }
+
+  setReferenceVisibility(ids: string[], visible: boolean): void {
+    this.prefs.showReference = visible;
+    this.scheduleSavePrefs();
+    if (!this.viewer || !this.hasRendered || ids.length === 0) return;
+    try {
+      const current = this.viewer.getStates();
+      const next: Record<string, VisibilityState> = {};
+      const stateVal: VisibilityState = visible ? [1, 1] : [0, 0];
+      for (const id of ids) {
+        if (id in current) {
+          next[id] = stateVal;
+        }
+      }
+      if (Object.keys(next).length > 0) {
+        this.viewer.setStates(next);
+      }
+    } catch (err) {
+      console.warn('setReferenceVisibility warning:', err);
+    }
+  }
+
+  renderShapes(
+    modelId: string,
+    shapes: unknown,
+    resetCamera = false,
+    referencePartIds: string[] = []
+  ): void {
     this.ensureInitialized();
     if (!this.viewer) return;
 
@@ -695,6 +730,8 @@ export class CadViewportController {
         if (hasDiff) {
           this.viewer.setStates(savedStates);
         }
+      } else if (!this.prefs.showReference && referencePartIds.length > 0) {
+        this.setReferenceVisibility(referencePartIds, false);
       }
     } finally {
       this.suppressPrefsNotify = false;

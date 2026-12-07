@@ -22,10 +22,12 @@ To import from **another** registered library, use its library namespace (`from 
 An optional module-level string literal, read without executing the file. Omit it for a regular model — no directory name changes a file's role.
 
 ```python
-__role__ = "component"   # omit for "model", the default
+__role__ = "component"   # or "spec"; omit for "model", the default
 ```
 
-`__role__ = "component"` marks a part meant to be embedded in other models rather than built alone. It changes the sidebar's row icon and sort order and matches the `is:component` search, not importability.
+- `__role__ = "component"` marks a printable part meant to be embedded in other models.
+- `__role__ = "spec"` marks a shared parameter specification or physical standard (parents consume its values and may use its geometry only as a visual reference). A spec must define a `@dataclass` `*Params` class, and may omit `create_<name>` (data-only) or define an exact `create_<name>` (renderable reference/calibration part).
+- Both affect the sidebar's row icon, sort order (models → components → specs), and `is:component` / `is:spec` searches, not importability.
 
 It does not change the model's ID, so adding or removing it is safe at any time. Moving the file does change its ID.
 
@@ -82,7 +84,8 @@ if __name__ == "__main__":
 Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`, `unit`, `min`, `max`, `step`, `item_label` and `when`.
-- `group(SubParams, ...)` nests a parameter group or reusable component.
+- `group(SubParams, ...)` nests a parameter group, reusable component, or spec; `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
+- `reference(shape, label=...)` tags translucent reference geometry (excluded from exports and printable bounding boxes; return as a sibling in `Compound(children=[...])`, never fused via `insert(...)`).
 - `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params` class only and names defaults that match a real object.
 
 If you need zero third-party imports (not even `slidercad`), plain `dataclasses.field(metadata=...)` works identically — the help text key there is `description`, not `desc`. See [Example without helpers](#example-without-helpers).

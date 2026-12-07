@@ -58,7 +58,7 @@ Every eligible `.py` file is inspected statically via Python's `ast` module (UTF
 | Field | Answers | Values | Source |
 |---|---|---|---|
 | `parametric` | Does it expose a parameter schema? | `true`, `false`, or absent | Derived from the AST |
-| `role` | Is it standalone, or embedded in other models? | `"model"` / `"component"` | Declared via `__role__`; defaults to `"model"`. `"helper"` opts the file out of discovery entirely |
+| `role` | Is it standalone, embedded, or a shared spec? | `"model"` / `"component"` / `"spec"` | Declared via `__role__`; defaults to `"model"`. `"helper"` opts the file out of discovery entirely |
 | `parse_error` | Is the file currently valid? | `""` or a diagnostic message | Re-derived every discovery pass |
 
 ### 2.1 Parameter interface (`parametric`)
@@ -80,16 +80,16 @@ A file under a watched library is syntactically broken for most of the time some
 ### 2.3 Role (`__role__`)
 
 ```python
-__role__ = "component"   # omit for "model", the default
+__role__ = "component"   # or "spec"; omit for "model", the default
 ```
 
-A **component** is a model intended to be embedded in others via `group(...)` rather than built on its own. The declaration is read statically as a module-level string literal, so the file stays a valid standalone `build123d` script with no extra boilerplate.
+- **Component (`"component"`)**: a reusable printable part intended to be embedded in other models via `group(...)` rather than built on its own.
+- **Spec (`"spec"`)**: a shared parameter specification or physical standard (e.g. extrusion profiles, fastener tables). **Parents consume a spec's values (and may use its geometry only as a visual reference); parents embed a component's geometry into the printable solid.**
+  - A spec file must define at least one `@dataclass`-decorated `*Params` class.
+  - A spec may be **data-only** (no `create_<stem>` entrypoint — SliderCAD still provides full schema, presets, and linked `group(...)` preset pickers, while `/render` and `/export` are skipped) **or renderable** (defines an exact `create_<stem>(params)` entrypoint, e.g. to preview/print a calibration profile). Only an exact `create_<stem>` match counts as an entrypoint for `"spec"`.
+- **Helper (`"helper"`)**: not a kind of model; declares that a file is support code and is never discovered, whatever folder it sits in. It is the only way to exclude a file, since no directory name does. A helper needs it only when it would otherwise look like a model — a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level function named `build`, `generate` or `create`.
 
-`__role__ = "helper"` is not a kind of model: it declares that a file is support code and is never discovered, whatever folder it sits in. The two model roles below are presentation hints; `helper` is an opt-out, and it is the only way to exclude a file, since no directory name does.
-
-A helper needs it only when it would otherwise look like a model — a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level function named `build`, `generate` or `create`. Helpers that export nothing shaped like an entrypoint are never discovered and need no declaration.
-
-Role is a presentation and composition hint. It affects the Explorer's row icon and sort order (components list last within each folder), and the `is:component` search token; it does not affect importability, and both roles are rendered, exported and preset-managed identically. Changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID** — promoting a component to a standalone model is a one-line edit, not a file move. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
+Role is a presentation and composition hint. It affects the Explorer's row icon and sort order (models → components → specs within each folder), and the `is:component` / `is:spec` search tokens; it does not affect importability, and changing `__role__` reclassifies a file on the next discovery pass **without changing its canonical ID**. An unrecognised value is treated as `"model"` and logged as a warning rather than failing discovery.
 
 When `__role__` is omitted, a file defaults to `"model"` regardless of which folder it sits in.
 
@@ -138,7 +138,9 @@ SliderCAD bundles the Apache-2.0, zero-dependency `slidercad` Python package (`p
   - `item_label` (`str`): Label for items inside a list field.
   - `when` (`dict[str, Any]`): Conditional visibility rules (`{"mode": "beaded"}`, `{"core.shape": ["round", "oval"]}`). Bare keys resolve relative to the current nested dataclass group; dotted keys resolve from root `<Model>Params`.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with the same UI metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None)`**: Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a nullable group (`SubParams | None`) to make the section optional and disabled (`None`) by default. Optionally pass `preset="<key>"` (a component preset key from the component's `presets.json`) and/or `params={...}` (sparse per-model overrides) to customize a shared component's defaults.
+- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None, show=None, hide=None)`**: Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a nullable group (`SubParams | None`) to make the section optional and disabled (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset key from its `presets.json`) and/or `params={...}` (sparse per-model overrides) to customize a shared component's defaults.
+  - Pass `show=("field_a", ...)` (allow-list, or `show=()` for a preset-picker-only card) or `hide=("field_b", ...)` (deny-list) to scope which fields of the nested dataclass appear in the UI. Both are validated eagerly against `factory`'s fields at import time, are mutually exclusive, and cannot overlap with keys pinned in `params={...}`. Hidden fields remain in `defaults` and preset resolution; **only hide a nested group when the parent's `create_*` supplies its value explicitly** (e.g. `create_quarter_turn_lug(params.lug, profile=params.profile)`).
+- **`reference(shape, label="Reference", *, color=DEFAULT_REFERENCE_COLOR)`**, **`is_reference(shape)`**, **`strip_references(result)`**: Marks a `build123d` shape as visual-only reference geometry (rendered translucent in the viewport with a toolbar visibility toggle, excluded from the printable bounding box, and automatically stripped from STL/STEP/3MF exports). Never pass a `reference(...)` shape into `insert(...)` inside `BuildPart` or any boolean operation (which fuses it and loses the tag); return it as a sibling in `Compound(children=[...])` or a list/tuple.
 - **`register_libraries(caller_file=None, *, aliases=None)`**: Appends the active library root to `sys.path` and binds cross-library namespaces declared in `library.json` for standalone CLI runs.
 - **`run_model(part, stem, *, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`**, **`show_in_viewer(*args, **kwargs)`**, and **`get_exports_dir(output_dir=None)`**: Standalone `__main__` export and viewer helpers that default to `<library_root>/exports/`.
 

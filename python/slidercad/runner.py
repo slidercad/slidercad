@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .libraries import _find_current_library_root
+from .reference import strip_references
 
 
 def get_exports_dir(
@@ -88,6 +89,9 @@ def run_model(
     exported: list[Path] = []
 
     if stl or step or threemf:
+        export_part = strip_references(part)
+        if export_part is None:
+            raise ValueError("Model returned only reference geometry; nothing to export.")
         exports_path = get_exports_dir(output_dir, caller_file=caller_file)
         exports_path.mkdir(parents=True, exist_ok=True)
 
@@ -95,7 +99,7 @@ def run_model(
             from build123d import export_stl  # type: ignore[import-not-found]
 
             stl_file = exports_path / f"{stem}.stl"
-            export_stl(part, str(stl_file))
+            export_stl(export_part, str(stl_file))
             exported.append(stl_file)
             print(f"Exported STL:  {stl_file}")
 
@@ -103,7 +107,7 @@ def run_model(
             from build123d import export_step  # type: ignore[import-not-found]
 
             step_file = exports_path / f"{stem}.step"
-            export_step(part, str(step_file))
+            export_step(export_part, str(step_file))
             exported.append(step_file)
             print(f"Exported STEP: {step_file}")
 
@@ -112,7 +116,7 @@ def run_model(
 
             threemf_file = exports_path / f"{stem}.3mf"
             mesher = Mesher()
-            mesher.add_shape(part)
+            mesher.add_shape(export_part)
             mesher.write(str(threemf_file))
             exported.append(threemf_file)
             print(f"Exported 3MF:  {threemf_file}")

@@ -517,9 +517,11 @@ class WorkerState:
             cache_prefix = f"{model_id}:{file_mtime_ns}:{params_hash}"
 
             t1 = time.perf_counter()
-            shapes, bbox = tessellate.tessellate_result(result, meta["name"], cache_prefix=cache_prefix)
+            shapes, bbox, reference_part_ids = tessellate.tessellate_result(
+                result, meta["name"], cache_prefix=cache_prefix
+            )
             tess_ms = (time.perf_counter() - t1) * 1000.0
-            payload = {
+            payload: dict[str, Any] = {
                 "ok": True,
                 "cached": False,
                 "model_id": model_id,
@@ -529,6 +531,8 @@ class WorkerState:
                 "shapes": shapes,
                 "export_filename": export_stem,
             }
+            if reference_part_ids:
+                payload["reference_part_ids"] = reference_part_ids
             self._render_cache.put(cache_key, payload)
             return payload
 

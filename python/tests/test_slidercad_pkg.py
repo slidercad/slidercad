@@ -301,3 +301,38 @@ def test_group_show_and_hide_field_scoping() -> None:
     with pytest.raises(ValueError, match="cannot pin hidden field"):
         group(Sub, show=("a",), params={"b": 5})
 
+
+def test_reference_tagging_and_run_model_stripping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from slidercad import DEFAULT_REFERENCE_COLOR, is_reference, reference, strip_references
+
+    class _Shape:
+        def __init__(self, label: str = "") -> None:
+            self.label = label
+            self.color = None
+
+    part = _Shape("Part")
+    ref = reference(_Shape(), label="Ref Extrusion")
+    assert is_reference(part) is False
+    assert is_reference(ref) is True
+    assert ref.label == "Ref Extrusion"
+    assert ref.color is not None
+    assert strip_references([part, ref]) == [part]
+    assert strip_references(ref) is None
+
+    lib_root = tmp_path / "lib"
+    lib_root.mkdir()
+    (lib_root / "library.json").write_text(json.dumps({"id": "lib"}), encoding="utf-8")
+    model_file = lib_root / "m.py"
+    model_file.write_text("# m\n", encoding="utf-8")
+
+    exported_objs: list[object] = []
+    fake_b3d = types.ModuleType("build123d")
+    setattr(fake_b3d, "export_stl", lambda obj, p: exported_objs.append(obj) or Path(p).write_text("stl"))
+    monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
+
+    run_model([part, ref], "m_test", stl=True, show_part=False, caller_file=model_file)
+    assert exported_objs == [[part]]
+
+

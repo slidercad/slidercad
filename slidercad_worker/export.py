@@ -74,8 +74,12 @@ def export_shape_to_file(
     if not named_parts:
         raise ValueError("No geometry to export.")
 
+    printable_parts = [p for p in named_parts if not p[4]]
+    if not printable_parts:
+        raise ValueError("Model returned only reference geometry; nothing to export.")
+
     direct_shape = None
-    if not isinstance(result, (dict, list, tuple)):
+    if len(printable_parts) == len(named_parts) and not isinstance(result, (dict, list, tuple)):
         candidate = result.shape if isinstance(result, tessellate.CapturedShape) else result
         candidate = tessellate.unwrap_shape(candidate)
         if candidate is not None and hasattr(candidate, "wrapped"):
@@ -83,11 +87,11 @@ def export_shape_to_file(
 
     if direct_shape is not None:
         export_obj = direct_shape
-    elif len(named_parts) == 1:
-        export_obj = named_parts[0][1]
+    elif len(printable_parts) == 1:
+        export_obj = printable_parts[0][1]
     else:
         children = []
-        for name, shp, _, _ in named_parts:
+        for name, shp, _, _, _ in printable_parts:
             try:
                 shp.label = name
             except Exception:

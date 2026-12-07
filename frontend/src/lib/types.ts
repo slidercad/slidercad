@@ -284,6 +284,7 @@ export interface RenderResponse {
   tessellate_time_ms?: number;
   bbox?: BBox | null;
   shapes?: unknown;
+  reference_part_ids?: string[];
   export_filename?: string;
   error?: string;
   code?: string;

@@ -12,6 +12,11 @@ from typing import Any
 
 from . import cad_warmup
 
+try:
+    from slidercad.reference import REFERENCE_ATTR
+except ImportError:
+    REFERENCE_ATTR = "_slidercad_reference"
+
 
 DEFAULT_COLORS = [
     "#55a0e3",
@@ -71,16 +76,18 @@ def unwrap_shape(obj: Any) -> Any:
     return obj
 
 
-def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str, float]]:
-    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha)."""
-    parts: list[tuple[str, Any, str, float]] = []
+def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str, float, bool]]:
+    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha, is_reference)."""
+    parts: list[tuple[str, Any, str, float, bool]] = []
 
-    def add_item(name: str, item: Any, idx: int) -> None:
+    def add_item(name: str, item: Any, idx: int, *, inherited_ref: bool = False) -> None:
         explicit_color = None
+        item_is_ref = inherited_ref or bool(getattr(item, REFERENCE_ATTR, False))
         if isinstance(item, CapturedShape):
             if item.label:
                 name = item.label
             explicit_color = item.color
+            item_is_ref = item_is_ref or bool(getattr(item.shape, REFERENCE_ATTR, False))
             item = item.shape
         if isinstance(item, (list, tuple)):
             for sub_idx, sub_item in enumerate(item):
@@ -92,13 +99,14 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
                     sub_lbl = getattr(sub_item, "label", "") or f"{name}_{sub_idx + 1}"
                     if explicit_color is not None:
                         sub_item = CapturedShape(sub_item, label=sub_lbl, color=explicit_color)
-                add_item(sub_lbl, sub_item, idx + sub_idx)
+                add_item(sub_lbl, sub_item, idx + sub_idx, inherited_ref=item_is_ref)
             return
         item = unwrap_shape(item)
         if item is None:
             return
+        item_is_ref = item_is_ref or bool(getattr(item, REFERENCE_ATTR, False))
         if isinstance(item, (list, tuple)):
-            add_item(name, item, idx)
+            add_item(name, item, idx, inherited_ref=item_is_ref)
             return
         fallback_color = DEFAULT_COLORS[len(parts) % len(DEFAULT_COLORS)]
         # Compound with labeled children
@@ -106,11 +114,11 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
         if children and len(children) > 0:
             for c_idx, child in enumerate(children):
                 child_label = getattr(child, "label", "") or f"{name}_{c_idx + 1}"
-                add_item(child_label, child, idx + c_idx)
+                add_item(child_label, child, idx + c_idx, inherited_ref=item_is_ref)
             return
         color_attr = explicit_color if explicit_color is not None else getattr(item, "color", None)
         hex_col, alpha = _color_to_hex(color_attr, fallback_color)
-        parts.append((name, item, hex_col, alpha))
+        parts.append((name, item, hex_col, alpha, item_is_ref))
 
     if isinstance(result, dict):
         for i, (k, v) in enumerate(result.items()):
@@ -236,7 +244,7 @@ def tessellate_result(
     result: Any,
     model_name: str,
     cache_prefix: str = "",
-) -> tuple[dict[str, Any], dict[str, float]]:
+) -> tuple[dict[str, Any], dict[str, float], list[str]]:
     """Tessellate a model's returned shape(s) into three-cad-viewer v5 Shapes JSON."""
     root_name = _sanitize_viewer_node_name(model_name, "Model")
     named_parts = collect_named_parts(result, root_name)
@@ -245,16 +253,24 @@ def tessellate_result(
 
     root_id = f"/{root_name}"
     viewer_parts: list[dict[str, Any]] = []
+    reference_part_ids: list[str] = []
     g_xmin = g_ymin = g_zmin = float("inf")
     g_xmax = g_ymax = g_zmax = float("-inf")
+    p_xmin = p_ymin = p_zmin = float("inf")
+    p_xmax = p_ymax = p_zmax = float("-inf")
+    has_printable = False
 
     seen_names: dict[str, int] = {}
-    for name, shp, hex_color, alpha in named_parts:
+    for name, shp, hex_color, alpha, is_ref in named_parts:
         clean_name = _sanitize_viewer_node_name(name, "Part")
         count = seen_names.get(clean_name, 0)
         seen_names[clean_name] = count + 1
         if count > 0:
             clean_name = f"{clean_name}_{count + 1}"
+
+        part_id = f"{root_id}/{clean_name}"
+        if is_ref:
+            reference_part_ids.append(part_id)
 
         cache_tag = f"{cache_prefix}:{clean_name}" if cache_prefix else clean_name
         shape_data, bb = _tessellate_shape(shp, cache_tag)
@@ -265,10 +281,19 @@ def tessellate_result(
         g_zmin = min(g_zmin, bb["zmin"])
         g_zmax = max(g_zmax, bb["zmax"])
 
+        if not is_ref:
+            has_printable = True
+            p_xmin = min(p_xmin, bb["xmin"])
+            p_xmax = max(p_xmax, bb["xmax"])
+            p_ymin = min(p_ymin, bb["ymin"])
+            p_ymax = max(p_ymax, bb["ymax"])
+            p_zmin = min(p_zmin, bb["zmin"])
+            p_zmax = max(p_zmax, bb["zmax"])
+
         viewer_parts.append(
             {
                 "version": 3,
-                "id": f"{root_id}/{clean_name}",
+                "id": part_id,
                 "name": clean_name,
                 "type": "shapes",
                 "subtype": "solid",
@@ -296,10 +321,22 @@ def tessellate_result(
         "bb": overall_bb,
         "parts": viewer_parts,
     }
+    summary_bb = (
+        {
+            "xmin": _finite_float(p_xmin),
+            "xmax": _finite_float(p_xmax),
+            "ymin": _finite_float(p_ymin),
+            "ymax": _finite_float(p_ymax),
+            "zmin": _finite_float(p_zmin),
+            "zmax": _finite_float(p_zmax),
+        }
+        if has_printable
+        else overall_bb
+    )
     bbox_summary = {
-        **overall_bb,
-        "dx": round(overall_bb["xmax"] - overall_bb["xmin"], 3),
-        "dy": round(overall_bb["ymax"] - overall_bb["ymin"], 3),
-        "dz": round(overall_bb["zmax"] - overall_bb["zmin"], 3),
+        **summary_bb,
+        "dx": round(summary_bb["xmax"] - summary_bb["xmin"], 3),
+        "dy": round(summary_bb["ymax"] - summary_bb["ymin"], 3),
+        "dz": round(summary_bb["zmax"] - summary_bb["zmin"], 3),
     }
-    return shapes_root, bbox_summary
+    return shapes_root, bbox_summary, reference_part_ids

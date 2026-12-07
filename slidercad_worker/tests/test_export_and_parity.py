@@ -206,14 +206,14 @@ def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.M
             self.label = label
             self.color = None
 
-    shapes, _ = tessellate.tessellate_result(_FakeShape(), '19" Rack Mount Bracket')
+    shapes, _, _ = tessellate.tessellate_result(_FakeShape(), '19" Rack Mount Bracket')
     assert shapes["name"] == "19\u2033 Rack Mount Bracket"
     assert shapes["id"] == "/19\u2033 Rack Mount Bracket"
     assert shapes["parts"][0]["name"] == "19\u2033 Rack Mount Bracket"
     assert shapes["parts"][0]["id"] == "/19\u2033 Rack Mount Bracket/19\u2033 Rack Mount Bracket"
 
     bad_chars = {'"', "\\", "\n", "\r", "\f"}
-    shapes2, _ = tessellate.tessellate_result(
+    shapes2, _, _ = tessellate.tessellate_result(
         {
             '1/2" Clamp\\Bracket\nA': _FakeShape(),
             "   ": _FakeShape(),
@@ -230,6 +230,59 @@ def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.M
         assert "/" not in part["name"]
         assert part["id"] == f"/{root_name}/{part['name']}"
 
-    empty_root, _ = tessellate.tessellate_result(_FakeShape(), "   ")
+    empty_root, _, _ = tessellate.tessellate_result(_FakeShape(), "   ")
     assert empty_root["name"] == "Model"
     assert empty_root["id"] == "/Model"
+
+
+def test_reference_parts_tracked_for_viewer_and_stripped_from_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from slidercad import REFERENCE_ATTR, reference
+
+    assert tessellate.REFERENCE_ATTR == REFERENCE_ATTR
+
+    class _FakeShape:
+        def __init__(self, label: str = "") -> None:
+            self.label = label
+            self.color = None
+            self.wrapped = object()
+
+    class _FakeCompound:
+        def __init__(self, children: list[object]) -> None:
+            self.children = children
+            self.label = ""
+            self.color = None
+
+    part = _FakeShape("Bracket")
+    ref_bar = reference(_FakeShape(), label="Reference Bar")
+
+    def fake_tess(shp: object, _tag: str):
+        if shp is part:
+            bb = {"xmin": 0.0, "xmax": 10.0, "ymin": 0.0, "ymax": 10.0, "zmin": 0.0, "zmax": 5.0}
+        else:
+            bb = {"xmin": -50.0, "xmax": 50.0, "ymin": -50.0, "ymax": 50.0, "zmin": -20.0, "zmax": 20.0}
+        return {"vertices": "", "triangles": "", "normals": "", "edges": ""}, bb
+
+    monkeypatch.setattr(tessellate, "_tessellate_shape", fake_tess)
+
+    shapes, bbox, ref_ids = tessellate.tessellate_result([part, ref_bar], "BracketModel")
+    assert len(shapes["parts"]) == 2
+    assert ref_ids == ["/BracketModel/Reference Bar"]
+    assert bbox["dx"] == 10.0 and bbox["dy"] == 10.0 and bbox["dz"] == 5.0
+
+    import sys
+    import types
+
+    exported: list[object] = []
+    fake_b3d = types.ModuleType("build123d")
+    setattr(fake_b3d, "Compound", _FakeCompound)
+    setattr(fake_b3d, "export_step", lambda obj, path: exported.append(obj) or Path(path).write_text("STEP"))
+    monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
+
+    out_step = tmp_path / "out.step"
+    export.export_shape_to_file([part, ref_bar], "step", out_step)
+    assert exported == [part]
+
+    with pytest.raises(ValueError, match="only reference geometry"):
+        export.export_shape_to_file([ref_bar], "step", out_step)

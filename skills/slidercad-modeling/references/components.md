@@ -20,6 +20,7 @@ The `group` helper comes from `slidercad`.
 | :--- | :--- |
 | Include it | `tab: TabParams = group(TabParams)` |
 | Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})` |
+| Scope visible fields | `spec: SpecParams = group(SpecParams, show=("width", "slot"))` or `hide=("unused",)` |
 | Optional, off by default | `tab: TabParams \| None = group(TabParams, enabled=False)` |
 
 - Import the component's params class and `create_` function.
@@ -44,8 +45,8 @@ A component that attaches to a host has two modes, chosen by whether host-attach
 
 **Standalone** (none passed; this is the SliderCAD preview):
 
-- Return a `Compound` of two separately labelled children: the component and the reference geometry. Never fuse them.
-- Color the reference translucent slate gray: `Color(0.55, 0.58, 0.64, 0.30)`.
+- Return a `Compound` of two separately labelled children: the component and `reference(...)` geometry (from `slidercad`). Never fuse them.
+- `reference(...)` tags the shape as translucent slate gray (`(0.55, 0.58, 0.64, 0.30)` by default), adds a viewport visibility toggle, and automatically strips it from STL/STEP/3MF exports.
 - Size the reference to exercise every placement parameter.
 - Trim the component's overlap so it does not show through the reference.
 
@@ -63,7 +64,7 @@ __role__ = "component"
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import param
+from slidercad import param, reference
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -97,17 +98,15 @@ def create_finger_tab(
     if not standalone:
         return tab.part
 
-    reference = Pos(x_wall - 2.0, 0, 0) * Box(
+    reference_box = Pos(x_wall - 2.0, 0, 0) * Box(
         4.0,
         params.width + 10.0,
         thickness + 4.0,
         align=(Align.CENTER, Align.CENTER, Align.MIN),
     )
-    body = tab.part - reference
+    body = tab.part - reference_box
     body.label = "Finger Tab"
-    reference.label = "Reference Wall"
-    reference.color = Color(0.55, 0.58, 0.64, 0.30)
-    return Compound(children=[body, reference])
+    return Compound(children=[body, reference(reference_box, "Reference Wall")])
 
 
 def export_filename(params: FingerTabParams) -> str:

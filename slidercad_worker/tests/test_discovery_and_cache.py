@@ -225,7 +225,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
             "parts": [{"shape": {"vertices": {"dtype": "float32", "codec": "b64", "buffer": payload_buf}}}],
         }
         bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0, "dx": 1.0, "dy": 1.0, "dz": 1.0}
-        return shapes, bbox
+        return shapes, bbox, []
 
     monkeypatch.setattr(tessellate, "tessellate_result", fake_tessellate)
 
@@ -315,7 +315,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
     _, res_list, _, _ = state._build_shape("lib/models/show_list", {})
     parts = tessellate.collect_named_parts(res_list, "show_list")
     assert len(parts) == 3
-    assert all(isinstance(shp, _FakeShape) for _, shp, _, _ in parts)
+    assert all(isinstance(shp, _FakeShape) for _, shp, _, _, _ in parts)
 
     # Nested list passed directly to collect_named_parts also flattens cleanly
     nested_parts = tessellate.collect_named_parts([[_FakeShape("A"), _FakeShape("B")], _FakeShape("C")], "nested")

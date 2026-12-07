@@ -333,8 +333,42 @@
       {/if}
     </div>
 
-    <!-- Right cluster: primary Export modal trigger -->
-    <div class="justify-self-end flex items-center">
+    <!-- Right cluster: reference toggle & primary Export modal trigger -->
+    <div class="justify-self-end flex items-center gap-1.5">
+      {#if studio.referencePartIds.length > 0 && !hasModelError}
+        <button
+          type="button"
+          class="btn btn-xs h-6 min-h-0 px-2 gap-1 {studio.showReference
+            ? 'btn-ghost border border-base-300'
+            : 'btn-ghost opacity-60'}"
+          aria-pressed={studio.showReference}
+          title={studio.showReference ? 'Hide reference geometry' : 'Show reference geometry'}
+          onclick={() => studio.toggleShowReference()}
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-3.5 w-3.5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            {#if studio.showReference}
+              <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+              <circle cx="12" cy="12" r="3" />
+            {:else}
+              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+              <line x1="2" x2="22" y1="2" y2="22" />
+            {/if}
+          </svg>
+          <span class="hidden @[440px]:inline">Reference</span>
+        </button>
+      {/if}
       <button
         type="button"
         class="btn btn-xs btn-primary h-6 min-h-0 px-2.5 gap-1"

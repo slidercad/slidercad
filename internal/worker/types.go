@@ -111,6 +111,7 @@ type RenderResponse struct {
 	TessellateTimeMs float64         `json:"tessellate_time_ms"`
 	BBox             *BBox           `json:"bbox,omitempty"`
 	Shapes           json.RawMessage `json:"shapes,omitempty"`
+	ReferencePartIDs []string        `json:"reference_part_ids,omitempty"`
 	ExportFilename   string          `json:"export_filename,omitempty"`
 	Error            string          `json:"error,omitempty"`
 	Traceback        string          `json:"traceback,omitempty"`
