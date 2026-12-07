@@ -1746,6 +1746,7 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
         "@dataclass\n"
         "class FastenerSpecParams:\n"
         "    diameter: float = 8.4\n"
+        "    head_diameter: float = 13.0\n"
         "def create_helper_cutout(d: float):\n"
         "    return d\n",
         encoding="utf-8",
@@ -1769,13 +1770,16 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
         "    x: int = 1\n",
         encoding="utf-8",
     )
-    # Parent model linking the data-only spec.
+    # Parent model linking the data-only spec (default picker-only, partial show=, and explicit hide=()).
     (lib_dir / "models" / "bracket.py").write_text(
-        "from dataclasses import dataclass, field\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import group\n"
         "from specs.fastener_spec import FastenerSpecParams\n"
         "@dataclass\n"
         "class BracketParams:\n"
-        "    fastener: FastenerSpecParams = field(default_factory=FastenerSpecParams)\n"
+        "    fastener: FastenerSpecParams = group(FastenerSpecParams)\n"
+        '    fastener_partial: FastenerSpecParams = group(FastenerSpecParams, show=("diameter",))\n'
+        "    fastener_all: FastenerSpecParams = group(FastenerSpecParams, hide=())\n"
         "def create_bracket(params: BracketParams):\n"
         "    return params.fastener.diameter\n",
         encoding="utf-8",
@@ -1796,22 +1800,33 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     assert profile_meta["parametric"] is True
     assert profile_meta["entrypoint"] == "create_profile_spec"
 
-    # Data-only spec schema succeeds and does not leak NoneType docstring.
+    # Data-only spec schema succeeds, exposes all fields directly, and does not leak NoneType docstring.
     sc = state.get_schema("lib/specs/fastener_spec")
     assert sc["description"] == "Fastener specifications."
-    assert sc["defaults"] == {"diameter": 8.4}
+    assert sc["defaults"] == {"diameter": 8.4, "head_diameter": 13.0}
+    assert all(not f.get("hidden") for f in sc["fields"])
 
     # Data-only spec rejects render and export with 400.
     with pytest.raises(errors.HttpError) as r_exc:
-        state.render("lib/specs/fastener_spec", {"diameter": 8.4})
+        state.render("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
     assert r_exc.value.status == 400
 
     with pytest.raises(errors.HttpError) as e_exc:
-        state.export("lib/specs/fastener_spec", {"diameter": 8.4}, "step", "")
+        state.export("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0}, "step", "")
     assert e_exc.value.status == 400
 
-    # Parent model links the spec as a component_id.
+    # Parent model links the spec as component_role="spec" and hides children by default unless show=/hide= is set.
     bracket_schema = state.get_schema("lib/models/bracket")
-    assert bracket_schema["fields"][0]["component_id"] == "lib/specs/fastener_spec"
+    by_name = {f["name"]: f for f in bracket_schema["fields"]}
+
+    assert by_name["fastener"]["component_id"] == "lib/specs/fastener_spec"
+    assert by_name["fastener"]["component_role"] == "spec"
+    assert all(c.get("hidden") is True for c in by_name["fastener"]["children"])
+
+    partial_children = {c["name"]: c for c in by_name["fastener_partial"]["children"]}
+    assert not partial_children["diameter"].get("hidden")
+    assert partial_children["head_diameter"].get("hidden") is True
+
+    assert all(not c.get("hidden") for c in by_name["fastener_all"]["children"])
 
 

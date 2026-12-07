@@ -323,11 +323,16 @@ def introspect_dataclass(
                 current_py_path=current_py_path,
                 component_index=component_index,
             )
-            hidden_fields = set(meta.get("hidden_fields") or ())
-            if hidden_fields:
+            comp_link = _resolve_component_link(nested_cls, current_py_path, component_index)
+            if "hidden_fields" in meta:
+                hidden_fields = set(meta.get("hidden_fields") or ())
+                if hidden_fields:
+                    for child_field in nested_fields:
+                        if child_field.get("name") in hidden_fields:
+                            child_field["hidden"] = True
+            elif comp_link is not None and comp_link[2] == "spec":
                 for child_field in nested_fields:
-                    if child_field.get("name") in hidden_fields:
-                        child_field["hidden"] = True
+                    child_field["hidden"] = True
             if is_nullable and default_val is None:
                 group_default_val: Any = None
             elif dataclasses.is_dataclass(default_val):
@@ -350,7 +355,6 @@ def introspect_dataclass(
             if is_nullable:
                 group_info["nullable"] = True
                 group_info["group_defaults"] = nested_defaults
-            comp_link = _resolve_component_link(nested_cls, current_py_path, component_index)
             if comp_link is not None:
                 group_info["component_id"] = comp_link[0]
                 group_info["component_name"] = comp_link[1]

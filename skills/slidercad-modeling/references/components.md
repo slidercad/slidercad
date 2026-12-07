@@ -20,7 +20,7 @@ The `group` helper comes from `slidercad`.
 | :--- | :--- |
 | Include it | `tab: TabParams = group(TabParams)` |
 | Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})` |
-| Scope visible fields | `spec: SpecParams = group(SpecParams, show=("width", "slot"))` or `hide=("unused",)` |
+| Scope visible fields | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
 | Optional, off by default | `tab: TabParams \| None = group(TabParams, enabled=False)` |
 
 - Import the component's params class and `create_` function.

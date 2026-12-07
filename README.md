@@ -165,6 +165,7 @@ privately instead; see the [Security Policy](docs/SECURITY.md#reporting-a-vulner
 
 ## Documentation
 
+- [**Key Concepts**](docs/KEY_CONCEPTS.md) — Plain-language overview of libraries, models vs. components vs. specs, presets, verification notes, and context previews.
 - [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules, `<Model>Params` metadata helpers (`slidercad` Python package), `presets.json` schema, safe `update-defaults`, and export formats.
 - [**Contributing Guide**](docs/CONTRIBUTING.md) — How to report bugs and propose changes, development workflow, code conventions, and pull request checklist.
 - [**Releasing**](docs/RELEASING.md) — What version numbers mean, when releases happen, and how one is cut.

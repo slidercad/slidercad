@@ -280,8 +280,7 @@ def group(
                 raise ValueError(
                     f"group({cls_name}) cannot pin hidden field(s) in params=: {', '.join(conflicting)}"
                 )
-        if hidden_set:
-            meta["hidden_fields"] = tuple(sorted(hidden_set))
+        meta["hidden_fields"] = tuple(sorted(hidden_set))
 
     clean_preset = preset.strip() if isinstance(preset, str) else ""
     if clean_preset == "default":
