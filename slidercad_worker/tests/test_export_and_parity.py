@@ -351,3 +351,25 @@ def test_preview_hook_and_show_reference_excluded_from_export(
     exported.clear()
     worker.export("lib/script_ref", {}, "step", str(tmp_path / "script.step"))
     assert len(exported) == 1 and getattr(exported[0], "kind", None) == "script_part"
+
+
+def test_iterable_color_parsed_for_reference_parts() -> None:
+    class _IterableColor:
+        def __iter__(self):
+            return iter((0.35, 0.62, 0.85, 0.28))
+
+    class _Shape:
+        def __init__(self, label: str, color: object = None) -> None:
+            self.label = label
+            self.color = color
+            self.wrapped = object()
+
+    parts = tessellate.collect_named_parts(
+        [_Shape("Panel", _IterableColor()), _Shape("Bar", None)],
+        "Reference",
+        is_reference=True,
+    )
+    assert [(n, col, a, r) for n, _, col, a, r in parts] == [
+        ("Panel", "#599ed9", 0.28, True),
+        ("Bar", tessellate.DEFAULT_REFERENCE_HEX, tessellate.DEFAULT_REFERENCE_ALPHA, True),
+    ]

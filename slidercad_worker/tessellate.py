@@ -40,25 +40,35 @@ class CapturedShape:
     color: Any = None
 
 
-def _color_to_hex(color: Any, fallback: str) -> tuple[str, float]:
+def _color_to_hex(color: Any, fallback: str, fallback_alpha: float = 1.0) -> tuple[str, float]:
     """Convert build123d Color / RGBA tuple / hex string to (#rrggbb, alpha)."""
     if color is None:
-        return fallback, 1.0
+        return fallback, fallback_alpha
     if isinstance(color, str):
         return color, 1.0
-    # build123d.Color has .to_tuple() -> (r, g, b, a) in 0..1
-    if hasattr(color, "to_tuple"):
-        tup = color.to_tuple()
-        r, g, b = [max(0, min(255, int(round(c * 255)))) for c in tup[:3]]
-        a = float(tup[3]) if len(tup) > 3 else 1.0
-        return f"#{r:02x}{g:02x}{b:02x}", a
-    if isinstance(color, (list, tuple)) and len(color) >= 3:
+    vals: list[Any] | None = None
+    if hasattr(color, "to_tuple") and callable(color.to_tuple):
+        vals = list(color.to_tuple())
+    elif isinstance(color, (list, tuple)):
         vals = list(color)
-        scale = 255.0 if max(vals[:3]) <= 1.0 else 1.0
-        r, g, b = [max(0, min(255, int(round(c * scale)))) for c in vals[:3]]
-        a = float(vals[3]) if len(vals) > 3 else 1.0
+    else:
+        try:
+            vals = list(color)
+        except TypeError:
+            vals = None
+    if vals is not None and len(vals) >= 3 and all(
+        isinstance(c, (int, float)) and not isinstance(c, bool) for c in vals[:3]
+    ):
+        rgb = [float(c) for c in vals[:3]]
+        scale = 255.0 if max(rgb) <= 1.0 else 1.0
+        r, g, b = [max(0, min(255, int(round(c * scale)))) for c in rgb]
+        a = (
+            float(vals[3])
+            if len(vals) > 3 and isinstance(vals[3], (int, float)) and not isinstance(vals[3], bool)
+            else 1.0
+        )
         return f"#{r:02x}{g:02x}{b:02x}", a
-    return fallback, 1.0
+    return fallback, fallback_alpha
 
 
 def unwrap_shape(obj: Any) -> Any:
@@ -117,8 +127,8 @@ def collect_named_parts(
                 add_item(child_label, child, idx + c_idx)
             return
         color_attr = explicit_color if explicit_color is not None else getattr(item, "color", None)
-        if is_reference and color_attr is None:
-            hex_col, alpha = DEFAULT_REFERENCE_HEX, DEFAULT_REFERENCE_ALPHA
+        if is_reference:
+            hex_col, alpha = _color_to_hex(color_attr, DEFAULT_REFERENCE_HEX, DEFAULT_REFERENCE_ALPHA)
         else:
             hex_col, alpha = _color_to_hex(color_attr, fallback_color)
         parts.append((name, item, hex_col, alpha, is_reference))

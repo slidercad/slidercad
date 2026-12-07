@@ -730,7 +730,8 @@ export class CadViewportController {
         if (hasDiff) {
           this.viewer.setStates(savedStates);
         }
-      } else if (!this.prefs.showReference && referencePartIds.length > 0) {
+      }
+      if (!this.prefs.showReference && referencePartIds.length > 0) {
         this.setReferenceVisibility(referencePartIds, false);
       }
     } finally {

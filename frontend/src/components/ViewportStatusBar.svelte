@@ -366,7 +366,7 @@
               <line x1="2" x2="22" y1="2" y2="22" />
             {/if}
           </svg>
-          <span class="hidden @[440px]:inline">Reference</span>
+          <span class="hidden @[360px]:inline">Reference</span>
         </button>
       {/if}
       <button
