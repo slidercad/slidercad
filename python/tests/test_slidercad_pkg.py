@@ -292,11 +292,17 @@ def test_group_show_and_hide_field_scoping() -> None:
     with pytest.raises(ValueError, match="either 'show' or 'hide'"):
         group(Sub, show=("a",), hide=("b",))
 
-    with pytest.raises(ValueError, match="Unknown field"):
+    with pytest.raises(ValueError, match=r"Unknown field.*valid fields: a, b, c"):
         group(Sub, show=("a", "missing"))
 
     with pytest.raises(ValueError, match="Unknown field"):
         group(Sub, hide=("_internal",))
+
+    with pytest.raises(ValueError, match="requires a dataclass factory"):
+        group(dict, show=("a",))
+
+    with pytest.raises(ValueError, match="requires a dataclass factory"):
+        group(lambda: None, hide=("a",))
 
     with pytest.raises(ValueError, match="cannot pin hidden field"):
         group(Sub, show=("a",), params={"b": 5})

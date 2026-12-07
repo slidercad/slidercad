@@ -259,18 +259,19 @@ def group(
         meta["when"] = when
 
     if show is not None or hide is not None:
+        if not is_dataclass(factory):
+            raise ValueError(f"group() 'show'/'hide' requires a dataclass factory, got {factory!r}")
         raw_names = list(show if show is not None else hide)  # type: ignore[arg-type]
-        if is_dataclass(factory):
-            valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
-            unknown = sorted(set(raw_names) - valid_names)
-            if unknown:
-                cls_name = getattr(factory, "__name__", repr(factory))
-                raise ValueError(
-                    f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)}"
-                )
-            hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
-        else:
-            hidden_set = set(raw_names) if hide is not None else set()
+        valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
+        unknown = sorted(set(raw_names) - valid_names)
+        if unknown:
+            cls_name = getattr(factory, "__name__", repr(factory))
+            valid_list = ", ".join(sorted(valid_names)) or "(none)"
+            raise ValueError(
+                f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)} "
+                f"(valid fields: {valid_list})"
+            )
+        hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
 
         if params and hidden_set:
             conflicting = sorted(set(params.keys()) & hidden_set)
