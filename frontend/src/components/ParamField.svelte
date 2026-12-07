@@ -107,14 +107,16 @@
 
   // Component-backed group state
   let componentId = $derived(field.type === 'group' ? (field.component_id ?? '') : '');
+  let isSpecLink = $derived(field.component_role === 'spec');
+  let linkKindLabel = $derived(isSpecLink ? 'Spec' : 'Component');
   let componentExternalLibrary = $derived(
     componentId ? (externalComponentLibraries[componentId] ?? '') : ''
   );
   let componentLabel = $derived(field.component_name || field.label);
   let componentActionTitle = $derived(
     componentExternalLibrary
-      ? `Open ${componentLabel} component (from ${componentExternalLibrary})`
-      : `Open ${componentLabel} component`
+      ? `Open ${componentLabel} ${isSpecLink ? 'spec' : 'component'} (from ${componentExternalLibrary})`
+      : `Open ${componentLabel} ${isSpecLink ? 'spec' : 'component'}`
   );
   let componentBundle = $derived<ComponentPresetBundle | null>(
     componentId && components[componentId] ? components[componentId] : null
@@ -429,7 +431,47 @@
                   aria-label={componentActionTitle}
                   onclick={() => onOpenComponent(componentId)}
                 >
-                  <span class="truncate max-w-28">{componentExternalLibrary || 'Spec'}</span>
+                  {#if isSpecLink}
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      class="h-2.5 w-2.5 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <line x1="4" x2="4" y1="21" y2="14" />
+                      <line x1="4" x2="4" y1="10" y2="3" />
+                      <line x1="12" x2="12" y1="21" y2="12" />
+                      <line x1="12" x2="12" y1="8" y2="3" />
+                      <line x1="20" x2="20" y1="21" y2="16" />
+                      <line x1="20" x2="20" y1="12" y2="3" />
+                      <line x1="2" x2="6" y1="14" y2="14" />
+                      <line x1="10" x2="14" y1="8" y2="8" />
+                      <line x1="18" x2="22" y1="16" y2="16" />
+                    </svg>
+                  {:else}
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      class="h-2.5 w-2.5 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
+                      <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
+                      <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
+                      <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
+                    </svg>
+                  {/if}
+                  <span class="truncate max-w-28">{componentExternalLibrary || linkKindLabel}</span>
                 </button>
               {/if}
             </div>
@@ -481,23 +523,47 @@
                     aria-label={componentActionTitle}
                     onclick={() => onOpenComponent(componentId)}
                   >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      class="h-2.5 w-2.5 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
-                      <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
-                      <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
-                      <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
-                    </svg>
-                    <span class="truncate max-w-28">{componentExternalLibrary || 'Component'}</span>
+                    {#if isSpecLink}
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        class="h-2.5 w-2.5 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <line x1="4" x2="4" y1="21" y2="14" />
+                        <line x1="4" x2="4" y1="10" y2="3" />
+                        <line x1="12" x2="12" y1="21" y2="12" />
+                        <line x1="12" x2="12" y1="8" y2="3" />
+                        <line x1="20" x2="20" y1="21" y2="16" />
+                        <line x1="20" x2="20" y1="12" y2="3" />
+                        <line x1="2" x2="6" y1="14" y2="14" />
+                        <line x1="10" x2="14" y1="8" y2="8" />
+                        <line x1="18" x2="22" y1="16" y2="16" />
+                      </svg>
+                    {:else}
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        class="h-2.5 w-2.5 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
+                        <path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
+                        <path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
+                        <path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
+                      </svg>
+                    {/if}
+                    <span class="truncate max-w-28">{componentExternalLibrary || linkKindLabel}</span>
                   </button>
                 </span>
               {/if}
