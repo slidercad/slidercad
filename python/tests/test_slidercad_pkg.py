@@ -193,6 +193,56 @@ def test_register_libraries_keeps_a_namespaced_librarys_own_imports_inside_it(tm
     assert proc.stdout.strip() == "99.0|3.0|3.0"
 
 
+def test_library_root_ignores_folder_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where a library starts never depends on what its folders are called.
+
+    The repository holds a `components/` and a `utils/` folder below its root; before, either
+    one made its parent the library root.
+    """
+    from slidercad import libraries as lib_mod
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "cad" / "components").mkdir(parents=True)
+    (repo / "cad" / "utils").mkdir(parents=True)
+    model = repo / "cad" / "box" / "box.py"
+    model.parent.mkdir(parents=True)
+    model.write_text("# model\n", encoding="utf-8")
+    config = tmp_path / "config.json"
+    monkeypatch.setattr(lib_mod, "_slidercad_config_path", lambda: config)
+
+    # Unregistered and undeclared: the repository holding the file.
+    assert lib_mod._find_current_library_root(model) == repo.resolve()
+
+    # A library.json declares the library, whatever it contains.
+    (repo / "cad" / "library.json").write_text("{}", encoding="utf-8")
+    assert lib_mod._find_current_library_root(model) == (repo / "cad").resolve()
+
+    # A library registered in SliderCAD is the same library standalone as in the app.
+    config.write_text(json.dumps({"libraries": [{"id": "box-only", "path": str(repo / "cad" / "box")}]}), encoding="utf-8")
+    assert lib_mod._find_current_library_root(model) == (repo / "cad" / "box").resolve()
+
+
+def test_sibling_libraries_are_recognised_without_folder_names(tmp_path: Path) -> None:
+    """A sibling is a library if it declares one or holds Python near its top, whatever its folders are called."""
+    from slidercad.libraries import _looks_like_library
+
+    declared = tmp_path / "declared"
+    declared.mkdir()
+    (declared / "library.json").write_text("{}", encoding="utf-8")
+    grouped = tmp_path / "grouped"
+    (grouped / "brackets").mkdir(parents=True)
+    (grouped / "brackets" / "shelf.py").write_text("# model\n", encoding="utf-8")
+    named_only = tmp_path / "named_only"
+    (named_only / "components").mkdir(parents=True)
+    (named_only / "models").mkdir()
+    (named_only / "utils").mkdir()
+
+    assert _looks_like_library(declared)
+    assert _looks_like_library(grouped)
+    assert not _looks_like_library(named_only)
+
+
 def test_register_libraries_never_shadows_slidercad_or_local_modules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

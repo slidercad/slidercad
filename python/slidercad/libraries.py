@@ -98,20 +98,39 @@ def _has_local_module(root: Path | None, alias: str) -> bool:
     return base.with_suffix(".py").is_file() or (base / "__init__.py").is_file() or _dir_has_py(base)
 
 
+def _configured_libraries() -> list[tuple[Path, str]]:
+    """Libraries registered in SliderCAD's config.json, as (resolved root, configured id)."""
+    try:
+        cfg = json.loads(_slidercad_config_path().read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(cfg, dict):
+        return []
+    found: list[tuple[Path, str]] = []
+    for entry in cfg.get("libraries") or []:
+        if not isinstance(entry, dict) or not entry.get("path"):
+            continue
+        try:
+            found.append((Path(str(entry["path"])).expanduser().resolve(), str(entry.get("id") or "")))
+        except OSError:
+            continue
+    return found
+
+
 def _looks_like_library(directory: Path) -> bool:
+    """Whether a sibling folder is a model library: it declares one, or holds Python near its top.
+
+    Folder names are never consulted, since a library may organise its files however it likes.
+    """
     if (directory / "library.json").is_file():
-        return True
-    if (directory / "utils" / "params.py").is_file():
-        return True
-    if (directory / "components").is_dir() or (directory / "models").is_dir():
         return True
     try:
         for child in directory.iterdir():
-            if child.name.startswith(".") or child.name.startswith("_"):
+            if child.name.startswith((".", "_")):
                 continue
             if child.is_file() and child.suffix == ".py":
                 return True
-            if child.is_dir() and (child / f"{child.name}.py").is_file():
+            if child.is_dir() and any(f.suffix == ".py" and f.is_file() for f in child.iterdir()):
                 return True
     except OSError:
         return False
@@ -134,14 +153,17 @@ def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
     start = Path(raw_str).expanduser().resolve()
     if start.is_file():
         start = start.parent
-    for candidate in (start, *start.parents):
-        if (
-            (candidate / "library.json").is_file()
-            or (candidate / "components").is_dir()
-            or (candidate / "utils").is_dir()
-            or (candidate / ".git").exists()
-        ):
-            return candidate
+    # A library registered in SliderCAD is the same library here as in the app: the innermost
+    # one holding the file, if libraries nest.
+    registered = [root for root, _ in _configured_libraries() if root == start or root in start.parents]
+    if registered:
+        return max(registered, key=lambda root: len(root.parts))
+    # Otherwise the nearest folder that declares a library, then the repository holding the file.
+    # Folder names inside a library never decide where it starts.
+    for marker in ("library.json", ".git"):
+        for candidate in (start, *start.parents):
+            if (candidate / marker).exists():
+                return candidate
     return start
 
 
@@ -183,8 +205,10 @@ def register_libraries(
 ) -> dict[str, Path]:
     """Register the current library root and sibling/configured SliderCAD libraries.
 
-    Appends the active library root to ``sys.path`` (so intra-library imports such as
-    ``from components.foo import ...`` work during standalone ``python model.py`` runs),
+    Appends the active library root to ``sys.path`` (so a library's files can import each other
+    by plain name, ``from parts.clip import ...``, during standalone ``python model.py`` runs).
+    The root is the library registered in SliderCAD that holds the calling file, else the
+    nearest folder with a ``library.json``, else the git repository holding it. It then
     resolves dependencies declared in ``library.json`` via explicit ``aliases``,
     ``SLIDERCAD_LIB_<ALIAS>`` environment variables, SliderCAD's ``config.json``,
     and sibling folders, then binds each namespace in ``sys.modules``. Code loaded through a
@@ -231,20 +255,8 @@ def register_libraries(
             }
         )
 
-    cfg_path = _slidercad_config_path()
-    try:
-        has_cfg = cfg_path.is_file()
-    except OSError:
-        has_cfg = False
-    if has_cfg:
-        try:
-            cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError):
-            cfg = {}
-        if isinstance(cfg, dict):
-            for entry in cfg.get("libraries") or []:
-                if isinstance(entry, dict) and entry.get("path"):
-                    _add_candidate(Path(str(entry["path"])), str(entry.get("id") or ""), is_library=True)
+    for root, cfg_id in _configured_libraries():
+        _add_candidate(root, cfg_id, is_library=True)
 
     if current_root is not None:
         try:

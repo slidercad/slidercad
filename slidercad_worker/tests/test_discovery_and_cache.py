@@ -1493,6 +1493,17 @@ def test_library_imported_by_namespace_resolves_its_own_imports(
         sys.path[:] = orig_sys_path
 
 
+def test_library_root_is_the_folder_added_whatever_it_is_called(tmp_path: Path) -> None:
+    """A library added as a folder named `models` beside `components/` gets no extra import root."""
+    repo = tmp_path / "repo"
+    _write(repo / "components" / "clip.py", "X = 1\n")
+    _write(repo / "models" / "box.py", "Y = 2\n")
+
+    libraries = library_isolation.Libraries()
+    libraries.configure([{"id": "repo-models", "name": "Models", "path": str(repo / "models")}])
+    assert libraries.get("repo-models")["import_roots"] == [(repo / "models").resolve()]
+
+
 def test_library_namespace_never_shadows_active_library_local_packages(
     tmp_path: Path, cad_warmup_done: None
 ) -> None:

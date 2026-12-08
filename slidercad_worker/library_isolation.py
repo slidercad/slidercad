@@ -24,16 +24,6 @@ from slidercad import _library_imports
 from . import discovery, errors
 
 
-def library_import_roots(root: Path) -> list[Path]:
-    """Return sys.path roots for a library (including parent if user selected models/ directly)."""
-    roots = [root]
-    if root.name == "models" and (
-        (root.parent / "components").is_dir() or (root.parent / "utils").is_dir()
-    ):
-        roots.append(root.parent)
-    return roots
-
-
 def normalize_namespace_id(raw: Any) -> str:
     """Normalize a string into a valid lowercase Python identifier, or empty string."""
     if not isinstance(raw, str):
@@ -286,7 +276,9 @@ class Libraries:
                 "name": lib_name,
                 "path": str(root),
                 "root": root,
-                "import_roots": library_import_roots(root),
+                # The folder the user added is the library: no folder name inside or around it
+                # changes what is importable.
+                "import_roots": [root],
             }
             next_libs.append(entry)
             next_by_id[lib_id] = entry
