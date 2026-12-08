@@ -33,10 +33,30 @@ Every `.py` file in a library belongs to one of four roles, declared at the top 
 Ask one question: **does the parent model consume geometry or numbers?**
 
 - **Use a Component** when the parent embeds its **solid geometry** into the printable part (for example, a Gridfinity base, a snap latch, a heat-set boss, or a quarter-turn T-slot lug). Components have their own sliders so you can tune clearances or dimensions per model.
-- **Use a Spec** when the parent reads its **dimensions or settings** to adapt to something external (for example, a T-slot extrusion profile, printer tolerance profile, fastener table, or PCB mounting footprint).
+- **Use a Spec** when the parent reads its **dimensions or settings** to adapt to something external (for example, a T-slot extrusion profile, a rack standard, a magnet size, or a PCB mounting footprint).
   - A spec can be **data-only** (`@dataclass` + `presets.json`, with no `create_<stem>`) or **renderable** (defining `create_<stem>` for a calibration test print or reference preview bar).
   - When a model links a spec, SliderCAD renders it as a **compact preset picker** by default — you pick *which* standard you are targeting (e.g. `40 Series — 10mm Slot`) without accidentally dragging individual profile dimensions out of spec. To add or edit a spec's presets, click the spec in the Explorer sidebar.
 - **Use a Helper** (`__role__ = "helper"`) for support modules, shared math, fixed internal lookup tables (where a model exposes a constrained `Literal[...]` dropdown and looks up dimensions in Python), or reusable inline parameter sections (a small `@dataclass` using `param()` paired with a shared feature builder like fastener cutouts or alignment tabs) — especially if the file imports `build123d` at module level or defines `create_*` utilities that shouldn't appear in the sidebar.
+
+### Spec, Helper, or Plain Parameters?
+
+How simple a part is does not decide whether it becomes a spec. A disc magnet has two dimensions and makes a good spec, while bolt clearances are rightly a lookup table in a helper. Ask two questions:
+
+1. **Is the value in the code or in the data?** Cutout builders, layout math and `"auto"` size resolution are code, and belong in a helper even when a lookup table comes with them. A fastener helper is a helper because of the holes it cuts, not because of its size table.
+2. **Will users need to add or correct entries for the parts they own?** Magnets that measure 5.9 mm instead of 6, a rack that is not quite standard, an extrusion from a vendor nobody listed. If so, and more than one model reads the values, make it a spec: users add a preset in the app without editing code, models pick it by name, and correcting it later updates every model preset that names it.
+
+Otherwise, use the simplest thing that holds the value:
+
+| The value is... | Put it in |
+| --- | --- |
+| Used by one model only | Plain parameters on that model |
+| Fixed by a published standard nobody should change (Gridfinity's 42 mm pitch) | A module constant |
+| Chosen from a fixed table users never edit (ISO bolt clearances) | A `Literal[...]` dropdown and a lookup table in a helper |
+| Something real that users will measure, add to or correct, read by several models | A spec |
+
+The number of fields does not decide it either; it decides how much a spec saves. A picker that sets five dimensions that must agree with each other, such as a rack's width, hole spacing and rail opening, saves more than one that sets two. But two numbers users keep re-entering in every model still earn a spec.
+
+A spec shares **definitions, not selections**. Each model that links a spec picks its own preset, so a user with a 10-inch rack picks it once in each rack model. Editing the 10-inch preset itself, on the other hand, reaches every model preset that names it.
 
 ### Practical Composition Patterns
 

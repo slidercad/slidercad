@@ -48,6 +48,25 @@ To show mating context (e.g., an extrusion or wall) when previewing the componen
 - Return only the context shapes in the same coordinate frame (share placement math via a small `_layout(params)` helper if needed).
 - SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.25)` by default), adds a viewport Reference display menu, and never calls `preview_<stem>` during STL/STEP/3MF export.
 
+## Spec, helper, or plain parameters?
+
+A part's simplicity does not decide it: a two-field magnet size makes a good spec, and a bolt clearance table is rightly a helper. Decide with two questions:
+
+1. **Code or data?** Geometry builders, layout math and `"auto"` resolution are code and belong in a helper, even when a lookup table rides along with them.
+2. **Will users add or correct entries for the parts they own** (magnets that measure under nominal, a non-standard rack, an unlisted extrusion vendor)? If so, and more than one model reads the values, make it a spec. Users add presets in the app without editing code, and a parent preset that names a spec preset follows later corrections to it.
+
+Otherwise:
+
+- Used by one model only: plain parameters on that model.
+- A published standard nobody should change (Gridfinity's 42 mm pitch): a module constant.
+- A fixed table users only pick from (ISO bolt clearances): a `Literal[...]` field and a lookup table in a helper.
+
+Keep the spec to facts about the real thing (a magnet's diameter and thickness). How a model uses it (fit clearance, recess, polarity) stays on the model, because the same magnet press-fits into one part and is glued into another.
+
+A spec shares definitions, not selections: each model that links it picks its own preset.
+
+A bare import inside a component (`from specs.magnet import ...`) works within its own library, but fails when another library imports that component through its namespace, because the component's own library root is then off `sys.path`. If a component is meant for other libraries to use, link the spec on the models that embed it and pass the values in.
+
 ## Common composition patterns
 
 ### Sharing one spec between a model and a child component

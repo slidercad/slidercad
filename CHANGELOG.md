@@ -10,6 +10,10 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- Explain when something should be a spec rather than a helper, a constant or plain parameters, in `docs/KEY_CONCEPTS.md` and the shipped `slidercad-modeling` skill, and stop giving fastener tables as an example of a spec.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

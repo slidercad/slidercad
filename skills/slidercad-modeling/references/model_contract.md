@@ -26,7 +26,7 @@ __role__ = "component"   # or "spec"; omit for "model", the default
 ```
 
 - `__role__ = "component"` marks a printable part meant to be embedded in other models.
-- `__role__ = "spec"` marks a shared parameter specification or physical standard (parents consume its values and may use its geometry only as a visual reference). A spec must define a `@dataclass` `*Params` class, and may omit `create_<name>` (data-only) or define an exact `create_<name>` (renderable reference/calibration part; pass preview-only sizing like `length` as keyword arguments rather than `*Params` fields). When linked in a parent via `group(SpecParams)`, its sliders are hidden by default so the parent shows a compact preset picker unless `show=` or `hide=` is passed.
+- `__role__ = "spec"` marks a shared parameter specification or physical standard (parents consume its values and may use its geometry only as a visual reference). A spec must define a `@dataclass` `*Params` class, and may omit `create_<name>` (data-only) or define an exact `create_<name>` (renderable reference/calibration part; pass preview-only sizing like `length` as keyword arguments rather than `*Params` fields). When linked in a parent via `group(SpecParams)`, its sliders are hidden by default so the parent shows a compact preset picker unless `show=` or `hide=` is passed. Whether something should be a spec at all is covered in [`components.md`](components.md#spec-helper-or-plain-parameters).
 - Both affect the sidebar's row icon, sort order (models → components → specs), and `is:component` / `is:spec` searches, not importability.
 
 It does not change the model's ID, so adding or removing it is safe at any time. Moving the file does change its ID.
