@@ -179,6 +179,91 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 	}
 }
 
+func TestHiddenNestedLinksSkippedAndMultipleSpecFieldsIndependent(t *testing.T) {
+	fields := []worker.ParamField{
+		{
+			Name:            "rail_a",
+			Path:            "rail_a",
+			Type:            "group",
+			ComponentID:     "lib/specs/extrusion",
+			ComponentRole:   "spec",
+			ComponentPreset: "s15",
+			GroupDefaults:   map[string]any{"slot_width": 6.0, "profile_width": 20.0},
+		},
+		{
+			Name:            "rail_b",
+			Path:            "rail_b",
+			Type:            "group",
+			ComponentID:     "lib/specs/extrusion",
+			ComponentRole:   "spec",
+			ComponentPreset: "s10",
+			GroupDefaults:   map[string]any{"slot_width": 6.0, "profile_width": 20.0},
+		},
+		{
+			Name:          "lug",
+			Path:          "lug",
+			Type:          "group",
+			ComponentID:   "lib/components/lug",
+			ComponentRole: "component",
+			Children: []worker.ParamField{
+				{
+					Name:          "profile",
+					Path:          "lug.profile",
+					Type:          "group",
+					Hidden:        true,
+					ComponentID:   "lib/specs/extrusion",
+					ComponentRole: "spec",
+				},
+			},
+		},
+	}
+
+	links := collectComponentLinks(fields)
+	if _, hasHidden := links["lug.profile"]; hasHidden {
+		t.Fatalf("expected hidden nested link lug.profile to be skipped, got %#v", links)
+	}
+	if len(links) != 3 {
+		t.Fatalf("expected 3 visible links (rail_a, rail_b, lug), got %#v", links)
+	}
+
+	bundles := map[string]ComponentPresetBundle{
+		"lib/specs/extrusion": {
+			ID:       "lib/specs/extrusion",
+			Name:     "Extrusion",
+			Defaults: map[string]any{"slot_width": 6.0, "profile_width": 20.0},
+			Fields: []worker.ParamField{
+				{Name: "slot_width", Path: "slot_width", Type: "float"},
+				{Name: "profile_width", Path: "profile_width", Type: "float"},
+			},
+			Presets: []presets.Preset{
+				{Key: "default", Label: "2020", Source: "default", Params: map[string]any{}},
+				{Key: "s10", Label: "10 Series", Source: "project", Params: map[string]any{"slot_width": 6.5, "profile_width": 25.4}},
+				{Key: "s15", Label: "15 Series", Source: "project", Params: map[string]any{"slot_width": 8.1, "profile_width": 38.1}},
+			},
+		},
+	}
+
+	modelDefaults := map[string]any{
+		"rail_a": map[string]any{"slot_width": 8.1, "profile_width": 38.1},
+		"rail_b": map[string]any{"slot_width": 6.5, "profile_width": 25.4},
+		"lug":    map[string]any{"profile": map[string]any{"slot_width": 6.0, "profile_width": 20.0}},
+	}
+	norm := normalizeModelComponentPresets(
+		map[string]string{"rail_a": "s10", "rail_b": "s15", "lug.profile": "s15"},
+		modelDefaults,
+		modelDefaults,
+		fields,
+	)
+	if norm["rail_a"] != "s10" || norm["rail_b"] != "s15" || norm["lug.profile"] != "" {
+		t.Fatalf("unexpected normalized component presets: %#v", norm)
+	}
+
+	eff := buildEffectiveSaveDefaults(modelDefaults, fields, norm, bundles)
+	if eff["rail_a"].(map[string]any)["profile_width"] != 25.4 || eff["rail_b"].(map[string]any)["profile_width"] != 38.1 {
+		t.Fatalf("expected independent resolved save defaults for rail_a/rail_b, got %#v", eff)
+	}
+}
+
 func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	py := findTestPython(t)
 	srv := newTestServer(t, nil)
@@ -339,5 +424,62 @@ def create_can_lid(params: CanLidParams):
 	}
 	if _, hasTab := entry.Params["pull_tab"]; hasTab {
 		t.Fatalf("expected pull_tab omitted from on-disk params when matching component preset, got %#v", entry.Params)
+	}
+}
+
+func TestPinnedHiddenParamsPreservedAcrossComponentPresets(t *testing.T) {
+	fields := []worker.ParamField{
+		{
+			Name:          "fastener",
+			Path:          "fastener",
+			Type:          "group",
+			ComponentID:   "lib/components/fastener",
+			GroupDefaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
+			PinnedParams:  map[string]any{"head_style": "through"},
+			Children: []worker.ParamField{
+				{Name: "head_style", Path: "fastener.head_style", Type: "str", Hidden: true},
+				{Name: "elongation", Path: "fastener.elongation", Type: "float"},
+			},
+		},
+	}
+	bundles := map[string]ComponentPresetBundle{
+		"lib/components/fastener": {
+			ID:       "lib/components/fastener",
+			Defaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
+			Fields:   fields[0].Children,
+			Presets: []presets.Preset{
+				{Key: "default", Label: "Default", Source: "default"},
+				{
+					Key:    "heavy",
+					Label:  "Heavy",
+					Source: "project",
+					Params: map[string]any{"head_style": "countersunk", "elongation": 6.0},
+				},
+			},
+		},
+	}
+	modelDefaults := map[string]any{
+		"fastener": map[string]any{"head_style": "through", "elongation": 0.0},
+	}
+
+	resolved := resolvePresetParams(
+		modelDefaults,
+		fields,
+		presets.Preset{
+			Key:              "p1",
+			ComponentPresets: map[string]string{"fastener": "heavy"},
+		},
+		bundles,
+		map[string]bool{},
+	)
+	fastenerMap, _ := resolved["fastener"].(map[string]any)
+	if fastenerMap["head_style"] != "through" || fastenerMap["elongation"] != 6.0 {
+		t.Fatalf("expected pinned head_style=through with heavy elongation=6.0, got %#v", fastenerMap)
+	}
+
+	effective := buildEffectiveSaveDefaults(modelDefaults, fields, map[string]string{"fastener": "heavy"}, bundles)
+	effFastener, _ := effective["fastener"].(map[string]any)
+	if effFastener["head_style"] != "through" || effFastener["elongation"] != 6.0 {
+		t.Fatalf("expected save baseline to keep pinned head_style=through, got %#v", effFastener)
 	}
 }

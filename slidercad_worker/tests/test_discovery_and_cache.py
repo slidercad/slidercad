@@ -225,7 +225,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
             "parts": [{"shape": {"vertices": {"dtype": "float32", "codec": "b64", "buffer": payload_buf}}}],
         }
         bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0, "dx": 1.0, "dy": 1.0, "dz": 1.0}
-        return shapes, bbox
+        return shapes, bbox, []
 
     monkeypatch.setattr(tessellate, "tessellate_result", fake_tessellate)
 
@@ -248,7 +248,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     state.render("lib/models/cube", {"size": 30.0})
     assert state._render_cache.bytes <= 15000
     assert len(state._render_cache) == 1
-    assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True)) in state._render_cache
+    assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True), False) in state._render_cache
 
     state.reload_project()
     assert state._render_cache.bytes == 0
@@ -315,7 +315,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
     _, res_list, _, _ = state._build_shape("lib/models/show_list", {})
     parts = tessellate.collect_named_parts(res_list, "show_list")
     assert len(parts) == 3
-    assert all(isinstance(shp, _FakeShape) for _, shp, _, _ in parts)
+    assert all(isinstance(shp, _FakeShape) for _, shp, _, _, _ in parts)
 
     # Nested list passed directly to collect_named_parts also flattens cleanly
     nested_parts = tessellate.collect_named_parts([[_FakeShape("A"), _FakeShape("B")], _FakeShape("C")], "nested")
@@ -1731,4 +1731,128 @@ def test_rename_display_name_preserves_bytes_around_non_ascii(tmp_path: Path) ->
     state = _state_for(tmp_path)
     state.rename_model("lib/foo", name="New")
     assert model.read_bytes() == head.replace(b"Caf\xc3\xa9", b"New") + tail
+
+
+def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_available: None) -> None:
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "specs").mkdir(parents=True)
+    (lib_dir / "models").mkdir(parents=True)
+
+    # Data-only spec with a stray create_* helper function must NOT use create_helper_cutout as entrypoint.
+    (lib_dir / "specs" / "fastener_spec.py").write_text(
+        '"""Fastener specifications."""\n'
+        '__role__ = "spec"\n'
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class FastenerSpecParams:\n"
+        "    diameter: float = 8.4\n"
+        "    head_diameter: float = 13.0\n"
+        "def create_helper_cutout(d: float):\n"
+        "    return d\n",
+        encoding="utf-8",
+    )
+    # Renderable spec with exact create_<stem> entrypoint.
+    (lib_dir / "specs" / "profile_spec.py").write_text(
+        '"""Profile specifications."""\n'
+        '__role__ = "spec"\n'
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class ProfileSpecParams:\n"
+        "    width: float = 38.1\n"
+        "def create_profile_spec(params: ProfileSpecParams):\n"
+        "    return params.width\n",
+        encoding="utf-8",
+    )
+    # Spec without @dataclass *Params must be skipped.
+    (lib_dir / "specs" / "bad_spec.py").write_text(
+        '__role__ = "spec"\n'
+        "class BadSpecParams:\n"
+        "    x: int = 1\n",
+        encoding="utf-8",
+    )
+    # Parent model linking the data-only spec (default picker-only, partial show=, and explicit hide=()).
+    (lib_dir / "models" / "bracket.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from slidercad import group\n"
+        "from specs.fastener_spec import FastenerSpecParams\n"
+        "@dataclass\n"
+        "class BracketParams:\n"
+        "    fastener: FastenerSpecParams = group(FastenerSpecParams)\n"
+        '    fastener_partial: FastenerSpecParams = group(FastenerSpecParams, show=("diameter",))\n'
+        "    fastener_all: FastenerSpecParams = group(FastenerSpecParams, hide=())\n"
+        "def create_bracket(params: BracketParams):\n"
+        "    return params.fastener.diameter\n",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    models, _ = state.discover_models()
+    by_id = {m["id"]: m for m in models}
+
+    # Spec without @dataclass stays visible in Explorer with an actionable parse_error
+    bad_spec_meta = by_id["lib/specs/bad_spec"]
+    assert bad_spec_meta["role"] == "spec"
+    assert "@dataclass" in bad_spec_meta["parse_error"]
+    fastener_meta = by_id["lib/specs/fastener_spec"]
+    assert fastener_meta["role"] == "spec"
+    assert fastener_meta["parametric"] is True
+    assert fastener_meta["entrypoint"] == ""
+
+    profile_meta = by_id["lib/specs/profile_spec"]
+    assert profile_meta["role"] == "spec"
+    assert profile_meta["parametric"] is True
+    assert profile_meta["entrypoint"] == "create_profile_spec"
+
+    # Data-only spec schema succeeds, exposes all fields directly, and does not leak NoneType docstring.
+    sc = state.get_schema("lib/specs/fastener_spec")
+    assert sc["description"] == "Fastener specifications."
+    assert sc["defaults"] == {"diameter": 8.4, "head_diameter": 13.0}
+    assert all(not f.get("hidden") for f in sc["fields"])
+
+    # Data-only spec rejects render, export, and export-name with 400.
+    with pytest.raises(errors.HttpError) as r_exc:
+        state.render("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
+    assert r_exc.value.status == 400
+
+    with pytest.raises(errors.HttpError) as e_exc:
+        state.export("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0}, "step", "")
+    assert e_exc.value.status == 400
+
+    with pytest.raises(errors.HttpError) as n_exc:
+        state.get_export_filename("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
+    assert n_exc.value.status == 400
+
+    # Parent model links the spec as component_role="spec" and hides children by default unless show=/hide= is set.
+    bracket_schema = state.get_schema("lib/models/bracket")
+    by_name = {f["name"]: f for f in bracket_schema["fields"]}
+
+    assert by_name["fastener"]["component_id"] == "lib/specs/fastener_spec"
+    assert by_name["fastener"]["component_role"] == "spec"
+    assert all(c.get("hidden") is True for c in by_name["fastener"]["children"])
+
+    partial_children = {c["name"]: c for c in by_name["fastener_partial"]["children"]}
+    assert not partial_children["diameter"].get("hidden")
+    assert partial_children["head_diameter"].get("hidden") is True
+
+    assert all(not c.get("hidden") for c in by_name["fastener_all"]["children"])
+
+
+def test_main_guard_preview_does_not_mark_script_has_preview(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir(parents=True)
+    script = lib_dir / "plain_box.py"
+    script.write_text(
+        "from build123d import Box\n"
+        "from slidercad import run_model\n"
+        "part = Box(10, 10, 10)\n"
+        'if __name__ == "__main__":\n'
+        "    run_model(part, 'plain_box', preview=Box(20, 20, 1))\n",
+        encoding="utf-8",
+    )
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    models, _ = state.discover_models()
+    by_id = {m["id"]: m for m in models}
+    assert by_id["lib/plain_box"]["parametric"] is False
+    assert not by_id["lib/plain_box"].get("has_preview")
+
 

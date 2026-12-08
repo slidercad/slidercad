@@ -87,7 +87,7 @@ def export_shape_to_file(
         export_obj = named_parts[0][1]
     else:
         children = []
-        for name, shp, _, _ in named_parts:
+        for name, shp, _, _, _ in named_parts:
             try:
                 shp.label = name
             except Exception:

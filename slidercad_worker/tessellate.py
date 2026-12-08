@@ -12,6 +12,9 @@ from typing import Any
 
 from . import cad_warmup
 
+DEFAULT_REFERENCE_HEX = "#8c94a3"
+DEFAULT_REFERENCE_ALPHA = 0.25
+
 
 DEFAULT_COLORS = [
     "#55a0e3",
@@ -37,25 +40,35 @@ class CapturedShape:
     color: Any = None
 
 
-def _color_to_hex(color: Any, fallback: str) -> tuple[str, float]:
+def _color_to_hex(color: Any, fallback: str, fallback_alpha: float = 1.0) -> tuple[str, float]:
     """Convert build123d Color / RGBA tuple / hex string to (#rrggbb, alpha)."""
     if color is None:
-        return fallback, 1.0
+        return fallback, fallback_alpha
     if isinstance(color, str):
         return color, 1.0
-    # build123d.Color has .to_tuple() -> (r, g, b, a) in 0..1
-    if hasattr(color, "to_tuple"):
-        tup = color.to_tuple()
-        r, g, b = [max(0, min(255, int(round(c * 255)))) for c in tup[:3]]
-        a = float(tup[3]) if len(tup) > 3 else 1.0
-        return f"#{r:02x}{g:02x}{b:02x}", a
-    if isinstance(color, (list, tuple)) and len(color) >= 3:
+    vals: list[Any] | None = None
+    if hasattr(color, "to_tuple") and callable(color.to_tuple):
+        vals = list(color.to_tuple())
+    elif isinstance(color, (list, tuple)):
         vals = list(color)
-        scale = 255.0 if max(vals[:3]) <= 1.0 else 1.0
-        r, g, b = [max(0, min(255, int(round(c * scale)))) for c in vals[:3]]
-        a = float(vals[3]) if len(vals) > 3 else 1.0
+    else:
+        try:
+            vals = list(color)
+        except TypeError:
+            vals = None
+    if vals is not None and len(vals) >= 3 and all(
+        isinstance(c, (int, float)) and not isinstance(c, bool) for c in vals[:3]
+    ):
+        rgb = [float(c) for c in vals[:3]]
+        scale = 255.0 if max(rgb) <= 1.0 else 1.0
+        r, g, b = [max(0, min(255, int(round(c * scale)))) for c in rgb]
+        a = (
+            float(vals[3])
+            if len(vals) > 3 and isinstance(vals[3], (int, float)) and not isinstance(vals[3], bool)
+            else 1.0
+        )
         return f"#{r:02x}{g:02x}{b:02x}", a
-    return fallback, 1.0
+    return fallback, fallback_alpha
 
 
 def unwrap_shape(obj: Any) -> Any:
@@ -71,9 +84,14 @@ def unwrap_shape(obj: Any) -> Any:
     return obj
 
 
-def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str, float]]:
-    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha)."""
-    parts: list[tuple[str, Any, str, float]] = []
+def collect_named_parts(
+    result: Any,
+    root_name: str,
+    *,
+    is_reference: bool = False,
+) -> list[tuple[str, Any, str, float, bool]]:
+    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha, is_reference)."""
+    parts: list[tuple[str, Any, str, float, bool]] = []
 
     def add_item(name: str, item: Any, idx: int) -> None:
         explicit_color = None
@@ -82,6 +100,13 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
                 name = item.label
             explicit_color = item.color
             item = item.shape
+        if isinstance(item, dict):
+            for sub_idx, (k, v) in enumerate(item.items()):
+                sub_lbl = str(k)
+                if explicit_color is not None and not isinstance(v, CapturedShape):
+                    v = CapturedShape(v, label=sub_lbl, color=explicit_color)
+                add_item(sub_lbl, v, idx + sub_idx)
+            return
         if isinstance(item, (list, tuple)):
             for sub_idx, sub_item in enumerate(item):
                 if isinstance(sub_item, CapturedShape):
@@ -97,6 +122,13 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
         item = unwrap_shape(item)
         if item is None:
             return
+        if isinstance(item, dict):
+            for sub_idx, (k, v) in enumerate(item.items()):
+                sub_lbl = str(k)
+                if explicit_color is not None and not isinstance(v, CapturedShape):
+                    v = CapturedShape(v, label=sub_lbl, color=explicit_color)
+                add_item(sub_lbl, v, idx + sub_idx)
+            return
         if isinstance(item, (list, tuple)):
             add_item(name, item, idx)
             return
@@ -104,13 +136,23 @@ def collect_named_parts(result: Any, root_name: str) -> list[tuple[str, Any, str
         # Compound with labeled children
         children = getattr(item, "children", None)
         if children and len(children) > 0:
+            parent_color = explicit_color if explicit_color is not None else getattr(item, "color", None)
             for c_idx, child in enumerate(children):
                 child_label = getattr(child, "label", "") or f"{name}_{c_idx + 1}"
+                if (
+                    parent_color is not None
+                    and not isinstance(child, CapturedShape)
+                    and getattr(child, "color", None) is None
+                ):
+                    child = CapturedShape(child, label=child_label, color=parent_color)
                 add_item(child_label, child, idx + c_idx)
             return
         color_attr = explicit_color if explicit_color is not None else getattr(item, "color", None)
-        hex_col, alpha = _color_to_hex(color_attr, fallback_color)
-        parts.append((name, item, hex_col, alpha))
+        if is_reference:
+            hex_col, alpha = _color_to_hex(color_attr, DEFAULT_REFERENCE_HEX, DEFAULT_REFERENCE_ALPHA)
+        else:
+            hex_col, alpha = _color_to_hex(color_attr, fallback_color)
+        parts.append((name, item, hex_col, alpha, is_reference))
 
     if isinstance(result, dict):
         for i, (k, v) in enumerate(result.items()):
@@ -236,27 +278,44 @@ def tessellate_result(
     result: Any,
     model_name: str,
     cache_prefix: str = "",
-) -> tuple[dict[str, Any], dict[str, float]]:
-    """Tessellate a model's returned shape(s) into three-cad-viewer v5 Shapes JSON."""
+    *,
+    preview_result: Any = None,
+) -> tuple[dict[str, Any], dict[str, float], list[str]]:
+    """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON."""
     root_name = _sanitize_viewer_node_name(model_name, "Model")
-    named_parts = collect_named_parts(result, root_name)
-    if not named_parts:
+    printable_parts = collect_named_parts(result, root_name, is_reference=False)
+    if not printable_parts:
         raise ValueError("Model returned no geometry.")
+    preview_parts = (
+        collect_named_parts(preview_result, "Reference", is_reference=True)
+        if preview_result is not None
+        else []
+    )
+    named_parts = printable_parts + preview_parts
 
     root_id = f"/{root_name}"
     viewer_parts: list[dict[str, Any]] = []
+    reference_part_ids: list[str] = []
     g_xmin = g_ymin = g_zmin = float("inf")
     g_xmax = g_ymax = g_zmax = float("-inf")
+    p_xmin = p_ymin = p_zmin = float("inf")
+    p_xmax = p_ymax = p_zmax = float("-inf")
+    has_printable = False
 
     seen_names: dict[str, int] = {}
-    for name, shp, hex_color, alpha in named_parts:
+    for name, shp, hex_color, alpha, is_ref in named_parts:
         clean_name = _sanitize_viewer_node_name(name, "Part")
         count = seen_names.get(clean_name, 0)
         seen_names[clean_name] = count + 1
         if count > 0:
             clean_name = f"{clean_name}_{count + 1}"
 
-        cache_tag = f"{cache_prefix}:{clean_name}" if cache_prefix else clean_name
+        part_id = f"{root_id}/{clean_name}"
+        if is_ref:
+            reference_part_ids.append(part_id)
+
+        tag_name = f"ref:{clean_name}" if is_ref else clean_name
+        cache_tag = f"{cache_prefix}:{tag_name}" if cache_prefix else tag_name
         shape_data, bb = _tessellate_shape(shp, cache_tag)
         g_xmin = min(g_xmin, bb["xmin"])
         g_xmax = max(g_xmax, bb["xmax"])
@@ -265,10 +324,19 @@ def tessellate_result(
         g_zmin = min(g_zmin, bb["zmin"])
         g_zmax = max(g_zmax, bb["zmax"])
 
+        if not is_ref:
+            has_printable = True
+            p_xmin = min(p_xmin, bb["xmin"])
+            p_xmax = max(p_xmax, bb["xmax"])
+            p_ymin = min(p_ymin, bb["ymin"])
+            p_ymax = max(p_ymax, bb["ymax"])
+            p_zmin = min(p_zmin, bb["zmin"])
+            p_zmax = max(p_zmax, bb["zmax"])
+
         viewer_parts.append(
             {
                 "version": 3,
-                "id": f"{root_id}/{clean_name}",
+                "id": part_id,
                 "name": clean_name,
                 "type": "shapes",
                 "subtype": "solid",
@@ -296,10 +364,22 @@ def tessellate_result(
         "bb": overall_bb,
         "parts": viewer_parts,
     }
+    summary_bb = (
+        {
+            "xmin": _finite_float(p_xmin),
+            "xmax": _finite_float(p_xmax),
+            "ymin": _finite_float(p_ymin),
+            "ymax": _finite_float(p_ymax),
+            "zmin": _finite_float(p_zmin),
+            "zmax": _finite_float(p_zmax),
+        }
+        if has_printable
+        else overall_bb
+    )
     bbox_summary = {
-        **overall_bb,
-        "dx": round(overall_bb["xmax"] - overall_bb["xmin"], 3),
-        "dy": round(overall_bb["ymax"] - overall_bb["ymin"], 3),
-        "dz": round(overall_bb["zmax"] - overall_bb["zmin"], 3),
+        **summary_bb,
+        "dx": round(summary_bb["xmax"] - summary_bb["xmin"], 3),
+        "dy": round(summary_bb["ymax"] - summary_bb["ymin"], 3),
+        "dz": round(summary_bb["zmax"] - summary_bb["zmin"], 3),
     }
-    return shapes_root, bbox_summary
+    return shapes_root, bbox_summary, reference_part_ids

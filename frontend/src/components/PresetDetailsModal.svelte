@@ -243,7 +243,7 @@
         {/if}
 
         <fieldset class="space-y-1.5">
-          <legend class="text-xs font-semibold">Print Status</legend>
+          <legend class="text-xs font-semibold">Verification Status</legend>
           {#if modified}
             <Alert variant="warning" title="Parameters modified from saved preset">
               <p>Save or reset them before setting verification status.</p>
@@ -276,13 +276,13 @@
 
         <div>
           <label for="preset-details-verification-note" class="block text-xs font-semibold mb-1">
-            Print Notes
+            Verification Notes
           </label>
           <textarea
             id="preset-details-verification-note"
             bind:value={draftNote}
             rows="3"
-            placeholder="Material, layer height, tolerances, fit feedback, or known issues..."
+            placeholder="Material, measurements, tolerances, fit feedback, or known issues..."
             class="textarea textarea-bordered w-full text-xs leading-relaxed py-1.5"
           ></textarea>
         </div>

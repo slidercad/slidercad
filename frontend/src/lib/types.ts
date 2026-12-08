@@ -157,7 +157,7 @@ export interface DialogResponse {
   error?: string;
 }
 
-export type ModelRole = 'model' | 'component';
+export type ModelRole = 'model' | 'component' | 'spec';
 
 export interface ModelInfo {
   id: string;
@@ -182,6 +182,7 @@ export interface ModelInfo {
   description: string;
   params_class: string;
   entrypoint: string;
+  has_preview?: boolean;
   dir: string;
 }
 
@@ -204,7 +205,10 @@ export interface ParamField {
   group_defaults?: ParamsRecord;
   component_id?: string;
   component_name?: string;
+  component_role?: ModelRole;
   component_preset?: string;
+  pinned_params?: ParamsRecord;
+  hidden?: boolean;
   description: string;
   unit?: string;
   nullable?: boolean;
@@ -282,6 +286,10 @@ export interface RenderResponse {
   tessellate_time_ms?: number;
   bbox?: BBox | null;
   shapes?: unknown;
+  has_preview?: boolean;
+  reference_part_ids?: string[];
+  preview_warning?: string;
+  preview_traceback?: string;
   export_filename?: string;
   error?: string;
   code?: string;
@@ -462,7 +470,15 @@ export type ExportFormat = 'step' | 'stl' | '3mf';
 
 export type StatusState =
   | { kind: 'idle' }
-  | { kind: 'ok'; bbox: BBox | null; buildTimeMs: number; tessellateTimeMs: number; cached?: boolean }
+  | {
+      kind: 'ok';
+      bbox: BBox | null;
+      buildTimeMs: number;
+      tessellateTimeMs: number;
+      cached?: boolean;
+      previewWarning?: string;
+      previewTraceback?: string;
+    }
   | { kind: 'message'; message: string }
   | { kind: 'error'; error: string; traceback?: string };
 

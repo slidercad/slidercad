@@ -131,6 +131,8 @@ def _collect_sparse_component_overrides(
     raw_override: dict[str, Any],
     base_instance: Any,
     prefix: str = "",
+    *,
+    skip_fields: set[str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance."""
     hints = schema.safe_get_type_hints(cls)
@@ -138,6 +140,8 @@ def _collect_sparse_component_overrides(
     unsupported: list[dict[str, Any]] = []
 
     for f in dataclasses.fields(cls):
+        if skip_fields and f.name in skip_fields:
+            continue
         if f.name not in raw_override:
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
@@ -419,6 +423,7 @@ def plan_field_defaults(
     overrides: dict[str, Any],
     library_root: Path | None = None,
     component_presets: dict[str, Any] | None = None,
+    component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> DefaultsPlan:
     """Plan the edits that make `overrides` (the UI's current values) the model's defaults.
 
@@ -442,7 +447,7 @@ def plan_field_defaults(
         if field_stmt is None:
             continue
         if ch.get("external_group"):
-            _plan_component_group(plan, ch, field_stmt, component_presets or {})
+            _plan_component_group(plan, ch, field_stmt, component_presets or {}, component_index)
         elif ch.get("nullable_group_toggle"):
             _plan_group_toggle(plan, ch, field_stmt)
         else:
@@ -548,6 +553,7 @@ def _plan_component_group(
     ch: dict[str, Any],
     field_stmt: ast.AnnAssign,
     component_presets: dict[str, Any],
+    component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> None:
     """Rewrite a component's group(...) call: whether it is on, its preset, and its params.
 
@@ -594,7 +600,42 @@ def _plan_component_group(
         preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
         preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
-        new_params_dict, comp_unsup = _collect_sparse_component_overrides(nested_cls, raw_dict, preset_base_inst)
+        field_meta = ch["field_obj"].metadata
+        if "hidden_fields" in field_meta:
+            hidden_fields = set(field_meta.get("hidden_fields") or ())
+        else:
+            comp_link = schema.resolve_component_link(nested_cls, plan.py_path, component_index)
+            if comp_link is not None and comp_link[2] == "spec":
+                hidden_fields = {f.name for f in dataclasses.fields(nested_cls)}
+            else:
+                hidden_fields = set()
+        new_params_dict, comp_unsup = _collect_sparse_component_overrides(
+            nested_cls,
+            raw_dict,
+            preset_base_inst,
+            skip_fields=hidden_fields or None,
+        )
+        if hidden_fields:
+            preserved_hidden: dict[str, Any] = {}
+            raw_group_params = field_meta.get("group_params")
+            if isinstance(raw_group_params, dict):
+                for k, v in raw_group_params.items():
+                    if k in hidden_fields:
+                        preserved_hidden[k] = schema.serialize_default(v)
+            elif cur_enabled and cur_preset == new_preset:
+                cur_default_dict = schema.serialize_default(default_val)
+                if isinstance(cur_default_dict, dict):
+                    hidden_only = {k: v for k, v in cur_default_dict.items() if k in hidden_fields}
+                    if hidden_only:
+                        preserved_hidden, _ = _collect_sparse_component_overrides(
+                            nested_cls,
+                            hidden_only,
+                            preset_base_inst,
+                        )
+            if preserved_hidden:
+                merged = dict(preserved_hidden)
+                merged.update(new_params_dict)
+                new_params_dict = merged
         for u in comp_unsup:
             plan.refuse(f"{path}.{u['path']}", u["reason"], u["reason_code"], u["owner_class"])
         new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)
@@ -672,6 +713,7 @@ def apply_to_file(
     expected_sha256: str,
     new_default_preset: dict[str, Any] | None,
     component_presets: dict[str, Any] | None,
+    component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Preview, or write, the UI's current values as the model's defaults.
 
@@ -690,6 +732,7 @@ def apply_to_file(
         params_dict if isinstance(params_dict, dict) else {},
         library_root=library_root,
         component_presets=component_presets if isinstance(component_presets, dict) else None,
+        component_index=component_index,
     )
     dp_info, dp_change, dp_spans, dp_error = default_preset.plan_default_preset_updates(
         src, py_path, params_cls, library_root, new_default_preset

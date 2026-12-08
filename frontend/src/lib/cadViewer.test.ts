@@ -51,9 +51,46 @@ const mocks = vi.hoisted(() => {
       ['activeTab', 'tree'],
       ['centerGrid', true],
       ['collapse', 1],
+      ['transparent', false],
     ]);
     state = {
       get: (k: string) => this.stateMap.get(k),
+    };
+    updateMarker = true;
+    update = vi.fn();
+    rendered: {
+      nestedGroup: {
+        groups: Record<
+          string,
+          {
+            alpha: number;
+            transparent: boolean;
+            setTransparent: ReturnType<typeof vi.fn>;
+            edgeMaterial: {
+              opacity: number;
+              transparent: boolean;
+              depthWrite: boolean;
+              needsUpdate: boolean;
+            };
+          }
+        >;
+      };
+    } = {
+      nestedGroup: {
+        groups: {
+          '/root/partB': {
+            alpha: 0.25,
+            transparent: false,
+            setTransparent: vi.fn(),
+            edgeMaterial: {
+              opacity: 1.0,
+              transparent: true,
+              depthWrite: true,
+              needsUpdate: false,
+            },
+          },
+        },
+      },
     };
     envManager: {
       _presetUrls: Record<string, string>;
@@ -439,5 +476,93 @@ describe('CadViewportController', () => {
 
     ctrl.dispose();
     expect(container.querySelector('.tcv_tree_resize_handle')).toBeNull();
+  });
+
+  it('persists showReference preference and toggles reference part visibility in viewer', () => {
+    const ctrl = new CadViewportController(container, 'dark');
+    expect(ctrl.getShowReference()).toBe(true);
+
+    ctrl.renderShapes('lib/lug', { v: 1 }, true, ['/root/partB']);
+    const v = mocks.state.lastViewerInstance!;
+    expect(v.setStates).not.toHaveBeenCalled();
+
+    ctrl.setReferenceVisibility(['/root/partB'], false);
+    expect(ctrl.getShowReference()).toBe(false);
+    expect(v.setStates).toHaveBeenLastCalledWith({ '/root/partB': [0, 0] });
+
+    vi.advanceTimersByTime(200);
+    const saved = JSON.parse(localStorage.getItem('slidercad-viewer-prefs') || '{}') as Record<
+      string,
+      unknown
+    >;
+    expect(saved.showReference).toBe(false);
+
+    // New controller reads persisted showReference=false and hides reference parts on renderShapes
+    ctrl.dispose();
+    const ctrl2 = new CadViewportController(container, 'dark');
+    expect(ctrl2.getShowReference()).toBe(false);
+    ctrl2.renderShapes('lib/lug', { v: 2 }, true, ['/root/partB']);
+    expect(mocks.state.lastViewerInstance!.setStates).toHaveBeenLastCalledWith({
+      '/root/partB': [0, 0],
+    });
+    ctrl2.dispose();
+  });
+
+  it('applies and persists reference opacity, edge visibility, and edge opacity preferences', () => {
+    const ctrl = new CadViewportController(container, 'dark');
+    expect(ctrl.getReferenceOpacity()).toBe(0.25);
+    expect(ctrl.getShowReferenceEdges()).toBe(true);
+    expect(ctrl.getReferenceEdgeOpacity()).toBe(0.2);
+
+    const rawShapes = {
+      id: '/root',
+      parts: [
+        { id: '/root/partA', alpha: 1.0, state: [1, 1] },
+        { id: '/root/partB', alpha: 0.3, state: [1, 1] },
+      ],
+    };
+    ctrl.renderShapes('lib/lug', rawShapes, true, ['/root/partB']);
+    const v = mocks.state.lastViewerInstance!;
+    const rendered = v.lastRenderArgs!.shapes as {
+      parts: Array<{ id: string; alpha: number; state: [number, number] }>;
+    };
+    expect(rendered.parts[0]).toEqual({ id: '/root/partA', alpha: 1.0, state: [1, 1] });
+    expect(rendered.parts[1]).toEqual({ id: '/root/partB', alpha: 0.25, state: [1, 1] });
+    // Edge material receives initial referenceEdgeOpacity and depthWrite=false on render
+    expect(v.rendered.nestedGroup.groups['/root/partB'].edgeMaterial).toMatchObject({
+      opacity: 0.2,
+      transparent: true,
+      depthWrite: false,
+      needsUpdate: true,
+    });
+    // Input payload must not be mutated in place
+    expect(rawShapes.parts[1].alpha).toBe(0.3);
+
+    // Live opacity update mutates the Three.js ObjectGroup and triggers redraw
+    ctrl.setReferenceOpacity(['/root/partB'], 0.6);
+    expect(ctrl.getReferenceOpacity()).toBe(0.6);
+    expect(v.rendered.nestedGroup.groups['/root/partB'].alpha).toBe(0.6);
+    expect(v.rendered.nestedGroup.groups['/root/partB'].setTransparent).toHaveBeenCalledWith(false);
+    expect(v.update).toHaveBeenCalled();
+
+    // Live edge opacity update mutates LineMaterial opacity and depthWrite
+    ctrl.setReferenceEdgeOpacity(['/root/partB'], 0.45);
+    expect(ctrl.getReferenceEdgeOpacity()).toBe(0.45);
+    expect(v.rendered.nestedGroup.groups['/root/partB'].edgeMaterial.opacity).toBe(0.45);
+    expect(v.rendered.nestedGroup.groups['/root/partB'].edgeMaterial.depthWrite).toBe(false);
+
+    // Toggling reference edges off updates viewer state to [1, 0]
+    ctrl.setReferenceEdges(['/root/partB'], false);
+    expect(ctrl.getShowReferenceEdges()).toBe(false);
+    expect(v.setStates).toHaveBeenLastCalledWith({ '/root/partB': [1, 0] });
+
+    // Persists across controller instances
+    vi.advanceTimersByTime(200);
+    ctrl.dispose();
+    const ctrl2 = new CadViewportController(container, 'dark');
+    expect(ctrl2.getReferenceOpacity()).toBe(0.6);
+    expect(ctrl2.getShowReferenceEdges()).toBe(false);
+    expect(ctrl2.getReferenceEdgeOpacity()).toBe(0.45);
+    ctrl2.dispose();
   });
 });

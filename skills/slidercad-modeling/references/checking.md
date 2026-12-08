@@ -43,11 +43,18 @@ def merge(obj, values):
             new = type(old)(new)
         changes[key] = new
     return dataclasses.replace(obj, **changes)
+def check_geom(obj, label=""):
+    objs = list(obj.values()) if isinstance(obj, dict) else (list(obj) if isinstance(obj, (list, tuple)) else [obj])
+    ok = bool(objs)
+    for item in objs:
+        part = getattr(item, "part", item)
+        size = part.bounding_box().size
+        tag = f" [{label}]" if label else ""
+        print(f"     {tag}size {size.X:.1f} x {size.Y:.1f} x {size.Z:.1f} mm, {len(part.solids())} solid(s)")
+        ok = ok and part.is_valid and max(size.X, size.Y, size.Z) > 0
+    return ok
 def build(params):
-    part = create(params)
-    size = part.bounding_box().size
-    print(f"     size {size.X:.1f} x {size.Y:.1f} x {size.Z:.1f} mm, {len(part.solids())} solid(s)")
-    return part.is_valid and max(size.X, size.Y, size.Z) > 0
+    return check_geom(create(params))
 files = lambda: {p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
 before, output = files(), io.StringIO()
 spec = importlib.util.spec_from_file_location(path.stem, path)
@@ -55,12 +62,25 @@ module = sys.modules[path.stem] = importlib.util.module_from_spec(spec)
 with contextlib.redirect_stdout(output):
     spec.loader.exec_module(module)
 check("import has no output or new files", lambda: not output.getvalue() and files() == before)
-check("EXPORT_STL and EXPORT_STEP are False", lambda: module.EXPORT_STL is False and module.EXPORT_STEP is False)
+role = getattr(module, "__role__", "model")
 own = {k: v for k, v in vars(module).items() if getattr(v, "__module__", "") == path.stem}
-create = own.get(f"create_{path.stem}") or next(v for k, v in own.items() if k.startswith("create_"))
-defaults = next(iter(create.__annotations__.values()))
-defaults = (own[defaults] if isinstance(defaults, str) else defaults)()
-check("defaults build a valid, non-empty part", lambda: build(defaults))
+create = own.get(f"create_{path.stem}") if role == "spec" else (own.get(f"create_{path.stem}") or next((v for k, v in own.items() if k.startswith("create_")), None))
+preview = own.get(f"preview_{path.stem}")
+if create is not None or hasattr(module, "EXPORT_STL") or hasattr(module, "EXPORT_STEP"):
+    check("EXPORT_STL and EXPORT_STEP are False", lambda: getattr(module, "EXPORT_STL", False) is False and getattr(module, "EXPORT_STEP", False) is False)
+if create is not None and getattr(create, "__annotations__", None):
+    defaults_cls = next(iter(create.__annotations__.values()))
+    defaults = (own[defaults_cls] if isinstance(defaults_cls, str) else defaults_cls)()
+else:
+    expected_cls = "".join(p.capitalize() for p in path.stem.split("_")) + "Params"
+    params_cls = own.get(expected_cls) or next(v for k, v in own.items() if k.endswith("Params") and dataclasses.is_dataclass(v))
+    defaults = params_cls()
+if create is not None:
+    check("defaults build a valid, non-empty part", lambda: build(defaults))
+    if callable(preview):
+        check("preview builds valid, non-empty context geometry", lambda: check_geom(preview(defaults), "preview "))
+else:
+    check("data-only spec defaults instantiate", lambda: dataclasses.is_dataclass(defaults))
 if hasattr(module, "export_filename"):
     stem = lambda: module.export_filename(defaults)
     check("export_filename is a lowercase stem", lambda: stem() == stem().lower() and " " not in stem() and not stem().endswith((".stl", ".step", ".stp", ".3mf")))
@@ -78,7 +98,10 @@ for key, preset in data.get("presets", {}).items():
         failed = True
         print("FAIL", f"preset {key} ({type(e).__name__}: {e})")
         continue
-    check(f"preset {key}", lambda: build(params))
+    if create is not None:
+        check(f"preset {key}", lambda: build(params))
+    else:
+        check(f"preset {key} merges cleanly", lambda: dataclasses.is_dataclass(params))
 sys.exit(1 if failed else 0)
 ```
 
@@ -87,4 +110,4 @@ Notes:
 - `SKIP` lines are not passes. Open those presets in SliderCAD and confirm they build.
 - The filename check covers lowercase, spaces and extensions. Confirm yourself that the stem reads as `snake_case`.
 - It only sees output written through Python and new files inside the library. Confirm that importing opens no viewer.
-- The `size` line is not a pass or fail. Compare it with the dimensions the user asked for. More than one solid usually means pieces that do not touch, unless the model deliberately returns several (a standalone component with its reference geometry does).
+- The `size` line is not a pass or fail. Compare it with the dimensions the user asked for. More than one solid in `create_<stem>` usually means pieces that do not touch, unless the model deliberately returns several printable parts (context/reference geometry belongs in `preview_<stem>`, not `create_<stem>`).

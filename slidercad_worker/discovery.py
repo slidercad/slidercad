@@ -57,17 +57,34 @@ def humanize_class_name(name: str) -> str:
 _CAD_MODULES = ("ocp_vscode", "ocp_viewer")
 
 
+def _is_main_guard(node: ast.stmt) -> bool:
+    """Return True for `if __name__ == "__main__":` (or `"__main__" == __name__`)."""
+    if not isinstance(node, ast.If) or not isinstance(node.test, ast.Compare):
+        return False
+    if len(node.test.ops) != 1 or not isinstance(node.test.ops[0], ast.Eq) or len(node.test.comparators) != 1:
+        return False
+    left, right = node.test.left, node.test.comparators[0]
+    left_is_name = isinstance(left, ast.Name) and left.id == "__name__"
+    right_is_name = isinstance(right, ast.Name) and right.id == "__name__"
+    left_is_main = isinstance(left, ast.Constant) and left.value == "__main__"
+    right_is_main = isinstance(right, ast.Constant) and right.value == "__main__"
+    return (left_is_name and right_is_main) or (left_is_main and right_is_name)
+
+
 def module_level_statements(tree: ast.AST) -> Iterator[ast.stmt]:
     """Yield statements that run when the module is imported.
 
     Descends into module-level `if`, `try`, `with` and loops, since those execute, but never
-    into a `def` or `class` body, which does not.
+    into a `def`, `class`, or `if __name__ == "__main__":` body, which do not.
     """
     stack: list[ast.stmt] = list(getattr(tree, "body", []))
     while stack:
         node = stack.pop()
         yield node
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if _is_main_guard(node):
+            stack.extend(getattr(node, "orelse", []) or [])
             continue
         for field in ("body", "orelse", "finalbody"):
             stack.extend(getattr(node, field, []) or [])
@@ -97,8 +114,33 @@ def _tree_uses_build123d(tree: ast.AST) -> bool:
                 return True
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
             func = node.value.func
-            if isinstance(func, ast.Name) and func.id in ("show", "show_object"):
+            if isinstance(func, ast.Name) and func.id in ("show", "show_object", "show_reference"):
                 return True
+            if isinstance(func, ast.Attribute) and func.attr == "show_reference":
+                return True
+    return False
+
+
+def _tree_uses_show_reference(tree: ast.AST) -> bool:
+    """Return True if a Tier 1 script calls show_reference() or run_model(..., preview=...) at module level."""
+    for node in module_level_statements(tree):
+        if isinstance(node, (ast.Expr, ast.Assign)) and isinstance(node.value, ast.Call):
+            call = node.value
+            func = call.func
+            if isinstance(func, ast.Name) and func.id == "show_reference":
+                return True
+            if isinstance(func, ast.Attribute) and func.attr == "show_reference":
+                return True
+            is_run_model = (
+                (isinstance(func, ast.Name) and func.id == "run_model")
+                or (isinstance(func, ast.Attribute) and func.attr == "run_model")
+            )
+            if is_run_model:
+                for kw in call.keywords:
+                    if kw.arg == "preview" and not (
+                        isinstance(kw.value, ast.Constant) and kw.value.value is None
+                    ):
+                        return True
     return False
 
 
@@ -109,8 +151,20 @@ MODULE_STRING_DECLARATIONS = frozenset({"MODEL_NAME", "__role__"})
 # discovered, whatever folder it sits in. It is how a helper opts out without a reserved
 # directory name, since a module that merely imports build123d or calls show() otherwise looks
 # like a Tier 1 script (utils/runner.py does both).
-MODEL_ROLES = ("model", "component", "helper")
+MODEL_ROLES = ("model", "component", "spec", "helper")
 HELPER_ROLE = "helper"
+SPEC_ROLE = "spec"
+
+
+def _has_dataclass_decorator(node: ast.ClassDef) -> bool:
+    """Return True if ClassDef carries a @dataclass / @dataclasses.dataclass decorator."""
+    for dec in node.decorator_list:
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if isinstance(target, ast.Name) and target.id == "dataclass":
+            return True
+        if isinstance(target, ast.Attribute) and target.attr == "dataclass":
+            return True
+    return False
 
 
 def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, str] | tuple[None, None]:
@@ -141,6 +195,7 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
         "params_class": "",
         "entrypoint": "",
         "role": "model",
+        "has_preview": False,
     }
 
 
@@ -159,7 +214,9 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         return _unparsed_ast_info(f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}")
 
     params_classes: list[str] = []
+    dataclass_params_classes: list[str] = []
     create_funcs: list[str] = []
+    preview_funcs: list[str] = []
     fallback_funcs: list[str] = []
     model_name = ""
     declared_role = ""
@@ -168,9 +225,13 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         if isinstance(node, ast.ClassDef):
             if node.name.endswith("Params"):
                 params_classes.append(node.name)
+                if _has_dataclass_decorator(node):
+                    dataclass_params_classes.append(node.name)
         elif isinstance(node, ast.FunctionDef):
             if node.name.startswith("create_"):
                 create_funcs.append(node.name)
+            elif node.name.startswith("preview_"):
+                preview_funcs.append(node.name)
             elif node.name in ("build", "generate", "create"):
                 fallback_funcs.append(node.name)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -222,6 +283,38 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 f"(expected one of {', '.join(MODEL_ROLES)}); treating as \"model\""
             )
 
+    if role == SPEC_ROLE:
+        if not dataclass_params_classes:
+            return {
+                "parametric": True,
+                "parse_error": '__role__ = "spec" requires a @dataclass *Params class',
+                "description": first_line,
+                "model_name": model_name,
+                "params_class": "",
+                "entrypoint": "",
+                "role": SPEC_ROLE,
+                "has_preview": False,
+            }
+        expected_fn = f"create_{stem}"
+        entrypoint = expected_fn if expected_fn in create_funcs else ""
+        has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)
+        expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
+        params_class = (
+            expected_cls
+            if expected_cls in dataclass_params_classes
+            else dataclass_params_classes[-1]
+        )
+        return {
+            "parametric": True,
+            "parse_error": "",
+            "description": first_line,
+            "model_name": model_name,
+            "params_class": params_class,
+            "entrypoint": entrypoint,
+            "role": SPEC_ROLE,
+            "has_preview": has_preview,
+        }
+
     if create_funcs or fallback_funcs:
         expected_fn = f"create_{stem}"
         if expected_fn in create_funcs:
@@ -247,6 +340,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": params_class,
             "entrypoint": entrypoint,
             "role": role,
+            "has_preview": f"preview_{stem}" in preview_funcs,
         }
 
     if _tree_uses_build123d(tree):
@@ -258,6 +352,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": "",
             "entrypoint": "",
             "role": role,
+            "has_preview": _tree_uses_show_reference(tree),
         }
 
     return None
@@ -307,6 +402,8 @@ def build_model_info(
         "parse_error": ast_info["parse_error"],
         "dir": str(py_file.parent),
     }
+    if ast_info.get("has_preview"):
+        info["has_preview"] = True
     # Omitted entirely until the file has parsed at least once: we have not
     # observed whether it exposes parameters, and guessing would make the row
     # change identity the moment it first parses.
@@ -371,10 +468,13 @@ def read_model_file(
     return ast_info
 
 
+_ROLE_SORT_RANK = {"model": 0, "component": 1, "spec": 2}
+
+
 def explorer_sort_key(meta: dict[str, Any]) -> tuple[list[str], int, str]:
-    """Explorer order within a library: by folder, models before components, then by name."""
+    """Explorer order within a library: by folder, models -> components -> specs, then by name."""
     return (
         [f.lower() for f in meta["folders"]],
-        0 if meta.get("role") != "component" else 1,
+        _ROLE_SORT_RANK.get(str(meta.get("role") or "model"), 0),
         meta["name"].lower(),
     )

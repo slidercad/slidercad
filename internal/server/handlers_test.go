@@ -2210,15 +2210,58 @@ func TestStarterModelSourceDeclarations(t *testing.T) {
 
 func TestScaffoldRoleValidation(t *testing.T) {
 	srv := newTestServer(t, nil)
-	for _, tc := range []struct{ field, value, code string }{
-		{"role", "assembly", "invalid_role"},
+	libDir := filepath.Join(t.TempDir(), "spec_lib")
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{Name: "Spec Lib", Path: libDir}}
+		c.OnboardingCompleted = true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	specLibID := cfg.Libraries[0].ID
+
+	for _, tc := range []struct {
+		payload map[string]any
+		code    string
+	}{
+		{map[string]any{"mode": "new", "name": "clip", "role": "assembly"}, "invalid_role"},
+		{map[string]any{"mode": "new", "name": "extrusion", "role": "spec", "template": "script"}, "invalid_template"},
 	} {
-		body, _ := json.Marshal(map[string]any{"mode": "new", "name": "clip", tc.field: tc.value})
+		body, _ := json.Marshal(tc.payload)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
-			t.Fatalf("%s=%q: got %d %s, want 400 %s", tc.field, tc.value, rec.Code, rec.Body.String(), tc.code)
+			t.Fatalf("%v: got %d %s, want 400 %s", tc.payload, rec.Code, rec.Body.String(), tc.code)
 		}
+	}
+
+	// Valid spec scaffold generates data-only @dataclass with __role__ = "spec"
+	body, _ := json.Marshal(map[string]any{
+		"mode":       "new",
+		"name":       "extrusion_profile",
+		"role":       "spec",
+		"template":   "parametric",
+		"library_id": specLibID,
+	})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("spec scaffold got %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	pyPath := filepath.Join(libDir, "models", "extrusion_profile", "extrusion_profile.py")
+	raw, err := os.ReadFile(pyPath)
+	if err != nil {
+		t.Fatalf("read scaffolded spec: %v", err)
+	}
+	src := string(raw)
+	if !strings.Contains(src, `__role__ = "spec"`) || !strings.Contains(src, "class ExtrusionProfileParams:") {
+		t.Fatalf("unexpected spec scaffold source:\n%s", src)
+	}
+	if strings.Contains(src, "def create_") {
+		t.Fatalf("spec scaffold should be data-only without create_*, got:\n%s", src)
 	}
 }
 
@@ -2259,6 +2302,8 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", "0") or 0)
         body = json.loads(self.rfile.read(n)) if n else {}
         if self.path == "/configure": return self._send({"ok": True, "models": [], "library_errors": {}})
+        if self.path.endswith("/render"):
+            return self._send({"ok": True, "echo_include_preview": body.get("include_preview", "omitted")})
         if self.path.endswith("/export-name"):
             return self._send({"ok": True, "export_filename": "bracket_part", "library_id": "lib"})
         if self.path.endswith("/export"):
@@ -2316,10 +2361,36 @@ srv.serve_forever()
 	}
 	for _, body := range badPayloads {
 		rec = httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("lib/bracket", "/export"), bytes.NewBufferString(body)))
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("lib/bracket", "/export"), bytes.NewReader([]byte(body))))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for export payload %s, got %d (%s)", body, rec.Code, rec.Body.String())
 		}
+	}
+
+	// Render forwards include_preview: false when disabled and omits it by default
+	recRenderDefault := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recRenderDefault, newAPIRequest(
+		http.MethodPost,
+		modelPath("lib/bracket", "/render"),
+		bytes.NewBufferString(`{"params":{}}`),
+	))
+	var renderResp struct {
+		EchoIncludePreview any `json:"echo_include_preview"`
+	}
+	if recRenderDefault.Code != http.StatusOK || json.Unmarshal(recRenderDefault.Body.Bytes(), &renderResp) != nil || renderResp.EchoIncludePreview != "omitted" {
+		t.Fatalf("default render include_preview forwarding failed: %d %s", recRenderDefault.Code, recRenderDefault.Body.String())
+	}
+	recRenderNoPrev := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recRenderNoPrev, newAPIRequest(
+		http.MethodPost,
+		modelPath("lib/bracket", "/render"),
+		bytes.NewBufferString(`{"params":{},"include_preview":false}`),
+	))
+	renderResp = struct {
+		EchoIncludePreview any `json:"echo_include_preview"`
+	}{}
+	if recRenderNoPrev.Code != http.StatusOK || json.Unmarshal(recRenderNoPrev.Body.Bytes(), &renderResp) != nil || renderResp.EchoIncludePreview != false {
+		t.Fatalf("include_preview=false render forwarding failed: %d %s", recRenderNoPrev.Code, recRenderNoPrev.Body.String())
 	}
 }
 

@@ -17,7 +17,19 @@ import type {
   ZebraMappingMode,
   ZebraOptions,
 } from 'three-cad-viewer';
+import {
+  clampReferenceOpacity,
+  DEFAULT_REFERENCE_EDGE_OPACITY,
+  DEFAULT_REFERENCE_OPACITY,
+  DEFAULT_SHOW_REFERENCE_EDGES,
+} from './referenceDisplay';
 import { LIGHT_THEMES } from './themes';
+
+export {
+  DEFAULT_REFERENCE_EDGE_OPACITY,
+  DEFAULT_REFERENCE_OPACITY,
+  DEFAULT_SHOW_REFERENCE_EDGES,
+};
 
 const VIEWER_PREFS_STORAGE_KEY = 'slidercad-viewer-prefs';
 
@@ -49,6 +61,54 @@ export interface ViewerDisplayPrefs {
   studioShadowIntensity: number;
   studioShadowSoftness: number;
   studioAOIntensity: number;
+  showReference: boolean;
+  referenceOpacity: number;
+  showReferenceEdges: boolean;
+  referenceEdgeOpacity: number;
+}
+
+function applyReferenceDisplayToShapes(
+  shapes: unknown,
+  referencePartIds: string[],
+  opacity: number,
+  showReference: boolean,
+  showReferenceEdges: boolean
+): unknown {
+  if (referencePartIds.length === 0 || !shapes || typeof shapes !== 'object') {
+    return shapes;
+  }
+  const refSet = new Set(referencePartIds);
+  const refState: VisibilityState = showReference
+    ? [1, showReferenceEdges ? 1 : 0]
+    : [0, 0];
+
+  const visit = (node: unknown): unknown => {
+    if (!node || typeof node !== 'object') return node;
+    const rec = node as Record<string, unknown>;
+    const isRef = typeof rec.id === 'string' && refSet.has(rec.id);
+    let nextParts = rec.parts;
+    let partsChanged = false;
+    if (Array.isArray(rec.parts)) {
+      const mapped = rec.parts.map((child) => {
+        const nextChild = visit(child);
+        if (nextChild !== child) partsChanged = true;
+        return nextChild;
+      });
+      if (partsChanged) {
+        nextParts = mapped;
+      }
+    }
+    if (!isRef && !partsChanged) return node;
+    const cloned: Record<string, unknown> = { ...rec };
+    if (partsChanged) cloned.parts = nextParts;
+    if (isRef) {
+      cloned.alpha = opacity;
+      cloned.state = refState;
+    }
+    return cloned;
+  };
+
+  return visit(shapes);
 }
 
 const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
@@ -79,6 +139,10 @@ const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
   studioShadowIntensity: 0,
   studioShadowSoftness: 0.3,
   studioAOIntensity: 0,
+  showReference: true,
+  referenceOpacity: DEFAULT_REFERENCE_OPACITY,
+  showReferenceEdges: DEFAULT_SHOW_REFERENCE_EDGES,
+  referenceEdgeOpacity: DEFAULT_REFERENCE_EDGE_OPACITY,
 };
 
 const VALID_ZEBRA_SCHEMES = new Set<ZebraColorScheme>(['blackwhite', 'colorful', 'grayscale']);
@@ -158,6 +222,18 @@ function loadDisplayPrefs(): ViewerDisplayPrefs {
     }
     if (typeof obj.studioTextureMapping === 'string' && VALID_TEX_MAPPING.has(obj.studioTextureMapping as StudioTextureMapping)) {
       prefs.studioTextureMapping = obj.studioTextureMapping as StudioTextureMapping;
+    }
+    if (typeof obj.showReference === 'boolean') {
+      prefs.showReference = obj.showReference;
+    }
+    if (typeof obj.referenceOpacity === 'number' && Number.isFinite(obj.referenceOpacity)) {
+      prefs.referenceOpacity = clampReferenceOpacity(obj.referenceOpacity);
+    }
+    if (typeof obj.showReferenceEdges === 'boolean') {
+      prefs.showReferenceEdges = obj.showReferenceEdges;
+    }
+    if (typeof obj.referenceEdgeOpacity === 'number' && Number.isFinite(obj.referenceEdgeOpacity)) {
+      prefs.referenceEdgeOpacity = clampReferenceOpacity(obj.referenceEdgeOpacity);
     }
   } catch {
     // ignore storage errors
@@ -524,7 +600,162 @@ export class CadViewportController {
     document.body.removeAttribute('data-theme');
   }
 
-  renderShapes(modelId: string, shapes: unknown, resetCamera = false): void {
+  getShowReference(): boolean {
+    return this.prefs.showReference;
+  }
+
+  getReferenceOpacity(): number {
+    return this.prefs.referenceOpacity;
+  }
+
+  getShowReferenceEdges(): boolean {
+    return this.prefs.showReferenceEdges;
+  }
+
+  getReferenceEdgeOpacity(): number {
+    return this.prefs.referenceEdgeOpacity;
+  }
+
+  private applyReferenceStates(ids: string[]): void {
+    if (!this.viewer || !this.hasRendered || ids.length === 0) return;
+    try {
+      const current = this.viewer.getStates();
+      const next: Record<string, VisibilityState> = {};
+      const stateVal: VisibilityState = this.prefs.showReference
+        ? [1, this.prefs.showReferenceEdges ? 1 : 0]
+        : [0, 0];
+      for (const id of ids) {
+        if (id in current) {
+          next[id] = stateVal;
+        }
+      }
+      if (Object.keys(next).length > 0) {
+        this.viewer.setStates(next);
+      }
+    } catch (err) {
+      console.warn('applyReferenceStates warning:', err);
+    }
+  }
+
+  private applyReferenceEdgeOpacity(ids: string[]): void {
+    if (!this.viewer || !this.hasRendered || ids.length === 0) return;
+    try {
+      const viewerAny = this.viewer as unknown as {
+        rendered?: {
+          nestedGroup?: {
+            groups?: Record<
+              string,
+              {
+                edgeMaterial?: {
+                  opacity: number;
+                  transparent: boolean;
+                  depthWrite: boolean;
+                  needsUpdate: boolean;
+                } | null;
+              }
+            >;
+          };
+        };
+        update?: (updateMarker?: boolean) => void;
+        updateMarker?: boolean;
+      };
+      const groups = viewerAny.rendered?.nestedGroup?.groups;
+      if (!groups) return;
+      const edgeAlpha = this.prefs.referenceEdgeOpacity;
+      let updated = false;
+      for (const id of ids) {
+        const mat = groups[id]?.edgeMaterial;
+        if (mat) {
+          mat.transparent = true;
+          mat.opacity = edgeAlpha;
+          mat.depthWrite = edgeAlpha >= 1.0;
+          mat.needsUpdate = true;
+          updated = true;
+        }
+      }
+      if (updated) {
+        viewerAny.update?.(viewerAny.updateMarker);
+      }
+    } catch (err) {
+      console.warn('applyReferenceEdgeOpacity warning:', err);
+    }
+  }
+
+  setReferenceVisibility(ids: string[], visible: boolean): void {
+    this.prefs.showReference = visible;
+    this.scheduleSavePrefs();
+    this.applyReferenceStates(ids);
+    if (visible && this.prefs.showReferenceEdges) {
+      this.applyReferenceEdgeOpacity(ids);
+    }
+  }
+
+  setReferenceEdges(ids: string[], showEdges: boolean): void {
+    this.prefs.showReferenceEdges = showEdges;
+    this.scheduleSavePrefs();
+    if (this.prefs.showReference) {
+      this.applyReferenceStates(ids);
+      if (showEdges) {
+        this.applyReferenceEdgeOpacity(ids);
+      }
+    }
+  }
+
+  setReferenceEdgeOpacity(ids: string[], opacity: number): void {
+    const clamped = clampReferenceOpacity(opacity);
+    this.prefs.referenceEdgeOpacity = clamped;
+    this.scheduleSavePrefs();
+    this.applyReferenceEdgeOpacity(ids);
+  }
+
+  setReferenceOpacity(ids: string[], opacity: number): void {
+    const clamped = clampReferenceOpacity(opacity);
+    this.prefs.referenceOpacity = clamped;
+    this.scheduleSavePrefs();
+    if (!this.viewer || !this.hasRendered || ids.length === 0) return;
+    try {
+      const viewerAny = this.viewer as unknown as {
+        rendered?: {
+          nestedGroup?: {
+            groups?: Record<
+              string,
+              {
+                alpha?: number;
+                transparent?: boolean;
+                setTransparent?: (flag: boolean) => void;
+              }
+            >;
+          };
+        };
+        update?: (updateMarker?: boolean) => void;
+        updateMarker?: boolean;
+      };
+      const groups = viewerAny.rendered?.nestedGroup?.groups;
+      if (!groups) return;
+      const isTransparent = Boolean(this.viewer.state?.get('transparent'));
+      let updated = false;
+      for (const id of ids) {
+        const obj = groups[id];
+        if (obj && typeof obj.setTransparent === 'function') {
+          obj.alpha = clamped;
+          obj.setTransparent(isTransparent);
+          updated = true;
+        }
+      }
+      if (updated) {
+        viewerAny.update?.(viewerAny.updateMarker);
+      }
+    } catch (err) {
+      console.warn('setReferenceOpacity warning:', err);
+    }
+  }
+
+  renderShapes(
+    modelId: string,
+    shapes: unknown,
+    resetCamera = false,
+    referencePartIds: string[] = []
+  ): void {
     this.ensureInitialized();
     if (!this.viewer) return;
 
@@ -682,7 +913,14 @@ export class CadViewportController {
         }
       }
 
-      this.viewer.render(shapes as Shapes, renderOptions, viewerOptions);
+      const renderedShapes = applyReferenceDisplayToShapes(
+        shapes,
+        referencePartIds,
+        this.prefs.referenceOpacity,
+        this.prefs.showReference,
+        this.prefs.showReferenceEdges
+      );
+      this.viewer.render(renderedShapes as Shapes, renderOptions, viewerOptions);
       this.hasRendered = true;
       this.lastModelId = modelId;
 
@@ -695,6 +933,12 @@ export class CadViewportController {
         if (hasDiff) {
           this.viewer.setStates(savedStates);
         }
+      }
+      if (!this.prefs.showReference && referencePartIds.length > 0) {
+        this.setReferenceVisibility(referencePartIds, false);
+      }
+      if (referencePartIds.length > 0) {
+        this.applyReferenceEdgeOpacity(referencePartIds);
       }
     } finally {
       this.suppressPrefsNotify = false;

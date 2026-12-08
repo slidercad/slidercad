@@ -10,6 +10,7 @@ with zero external dependencies.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import field, fields, is_dataclass, replace
 import inspect
 import json
@@ -205,6 +206,8 @@ def group(
     label: str | None = None,
     desc: str | None = None,
     when: dict[str, Any] | None = None,
+    show: Sequence[str] | None = None,
+    hide: Sequence[str] | None = None,
 ) -> T: ...
 
 
@@ -218,6 +221,8 @@ def group(
     label: str | None = None,
     desc: str | None = None,
     when: dict[str, Any] | None = None,
+    show: Sequence[str] | None = None,
+    hide: Sequence[str] | None = None,
 ) -> T | None: ...
 
 
@@ -230,6 +235,8 @@ def group(
     label: str | None = None,
     desc: str | None = None,
     when: dict[str, Any] | None = None,
+    show: Sequence[str] | None = None,
+    hide: Sequence[str] | None = None,
 ) -> Any:
     """Define a nested parameter-group dataclass field with optional UI metadata.
 
@@ -237,7 +244,12 @@ def group(
     optional and disabled by default (``None``). Optionally pass ``preset`` (a
     component preset key from the component's ``presets.json``) and/or ``params``
     (sparse per-model overrides) to customize a shared component's defaults.
+    Pass ``show`` (allow-list) or ``hide`` (deny-list) to scope which fields of
+    the nested dataclass appear in the UI.
     """
+    if show is not None and hide is not None:
+        raise ValueError("group() accepts either 'show' or 'hide', not both")
+
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
@@ -245,16 +257,42 @@ def group(
         meta["description"] = desc
     if when is not None:
         meta["when"] = when
+
+    if show is not None or hide is not None:
+        if not is_dataclass(factory):
+            raise ValueError(f"group() 'show'/'hide' requires a dataclass factory, got {factory!r}")
+        raw_seq = show if show is not None else hide
+        if isinstance(raw_seq, (str, bytes)):
+            kw = "show" if show is not None else "hide"
+            raise TypeError(
+                f"group() '{kw}' must be a tuple or list of field names, not a string "
+                f"(did you mean {kw}=({raw_seq!r},)?)"
+            )
+        raw_names = list(raw_seq)  # type: ignore[arg-type]
+        valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
+        unknown = sorted(set(raw_names) - valid_names)
+        if unknown:
+            cls_name = getattr(factory, "__name__", repr(factory))
+            valid_list = ", ".join(sorted(valid_names)) or "(none)"
+            raise ValueError(
+                f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)} "
+                f"(valid fields: {valid_list})"
+            )
+        hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
+        meta["hidden_fields"] = tuple(sorted(hidden_set))
+
     clean_preset = preset.strip() if isinstance(preset, str) else ""
     if clean_preset == "default":
         clean_preset = ""
     if clean_preset:
         meta["component_preset"] = clean_preset
+    overrides = dict(params) if params else None
+    if overrides:
+        meta["group_params"] = dict(overrides)
     if not enabled:
         return field(default=None, metadata=meta)
-    if not clean_preset and not params:
+    if not clean_preset and not overrides:
         return field(default_factory=factory, metadata=meta)
-    overrides = dict(params) if params else None
     return field(
         default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
         metadata=meta,

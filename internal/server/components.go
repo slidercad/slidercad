@@ -76,6 +76,9 @@ func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamFi
 	var walk func(list []worker.ParamField)
 	walk = func(list []worker.ParamField) {
 		for _, f := range list {
+			if f.Hidden {
+				continue
+			}
 			if f.Type == "group" {
 				if strings.TrimSpace(f.ComponentID) != "" {
 					links[f.Path] = f
@@ -101,7 +104,7 @@ func (s *Server) loadComponentBundles(
 	var walk func(list []worker.ParamField)
 	walk = func(list []worker.ParamField) {
 		for _, f := range list {
-			if f.Type != "group" {
+			if f.Hidden || f.Type != "group" {
 				continue
 			}
 			compID := strings.TrimSpace(f.ComponentID)
@@ -185,6 +188,22 @@ func setValueAtPath(root map[string]any, path string, val any) {
 		cur = next
 	}
 	cur[parts[len(parts)-1]] = val
+}
+
+func applyPinnedParams(base map[string]any, pinned map[string]any) map[string]any {
+	if len(pinned) == 0 {
+		return base
+	}
+	for k, v := range pinned {
+		if vMap, ok := v.(map[string]any); ok {
+			if existing, eok := base[k].(map[string]any); eok {
+				base[k] = applyPinnedParams(deepCopyAnyMap(existing), vMap)
+				continue
+			}
+		}
+		base[k] = deepCopyAny(v)
+	}
+	return base
 }
 
 func resolveComponentPresetParams(
@@ -273,6 +292,7 @@ func applyComponentPresetLayer(
 					fallback = existing
 				}
 				base := resolveComponentPresetParams(f.ComponentID, compKey, fallback, bundles, visited)
+				base = applyPinnedParams(base, f.PinnedParams)
 				if hasOverride && overrideIsMap {
 					applyComponentPresetLayer(base, f.Children, nil, overrideMap, bundles, visited)
 				}
@@ -384,6 +404,7 @@ func buildEffectiveSaveDefaults(
 			}
 		}
 		resolved := resolveComponentPresetParams(f.ComponentID, compKey, fallback, bundles, map[string]bool{})
+		resolved = applyPinnedParams(resolved, f.PinnedParams)
 		setValueAtPath(effective, path, resolved)
 	}
 	return effective

@@ -297,7 +297,7 @@ func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	status, raw, err := mgr.RenderRaw(ctx, "lib/big_logs", nil)
+	status, raw, err := mgr.RenderRaw(ctx, "lib/big_logs", nil, true)
 	if err != nil {
 		t.Fatalf("RenderRaw failed: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	go func() {
 		_, _, err := mgr.RenderRaw(context.Background(), "lib/loop", map[string]any{
 			"marker_file": markerFile,
-		})
+		}, true)
 		renderErrCh <- err
 	}()
 
@@ -356,7 +356,7 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	}
 
 	// Subsequent render succeeds cleanly on the respawned worker
-	status, raw, err := mgr.RenderRaw(ctx, "lib/fast", nil)
+	status, raw, err := mgr.RenderRaw(ctx, "lib/fast", nil, true)
 	if err != nil {
 		t.Fatalf("subsequent RenderRaw failed: %v", err)
 	}

@@ -671,7 +671,7 @@ func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaRespons
 
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
 // and JSON response body without unmarshaling or re-marshaling large geometry buffers.
-func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any) (int, []byte, error) {
+func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool) (int, []byte, error) {
 	base, token, err := m.getConnection()
 	if err != nil {
 		return 0, nil, err
@@ -679,7 +679,11 @@ func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[stri
 	if params == nil {
 		params = map[string]any{}
 	}
-	bodyBytes, err := json.Marshal(map[string]any{"params": params})
+	payload := map[string]any{"params": params}
+	if !includePreview {
+		payload["include_preview"] = false
+	}
+	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return 0, nil, err
 	}

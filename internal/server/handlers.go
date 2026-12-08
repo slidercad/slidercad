@@ -756,8 +756,8 @@ func validateScaffoldModelName(raw string) (string, error) {
 // needs. Defaults are left out.
 func starterDeclarations(role string) string {
 	var b strings.Builder
-	if role == "component" {
-		b.WriteString("__role__ = \"component\"\n")
+	if role == "component" || role == "spec" {
+		fmt.Fprintf(&b, "__role__ = %q\n", role)
 	}
 	if b.Len() == 0 {
 		return ""
@@ -858,6 +858,32 @@ func buildStarterModelSource(name, template, role string) string {
 	pascal := toPascalCase(name)
 	snake := toSnakeIdentifier(name)
 	declarations := starterDeclarations(role)
+	if role == "spec" {
+		return fmt.Sprintf(`"""%s — shared parameter specification."""
+%s
+from dataclasses import dataclass
+
+from slidercad import default_preset, param
+
+
+@default_preset("Standard %s", desc="Default specification values")
+@dataclass
+class %sParams:
+    """Shared parameters."""
+
+    width: float = param(
+        40.0,
+        desc="Nominal width",
+        unit="mm", min=5.0, max=300.0, step=1.0,
+    )
+    thickness: float = param(
+        6.0,
+        desc="Nominal thickness",
+        unit="mm", min=1.0, max=50.0, step=0.5,
+    )
+`, name, declarations, pascal, pascal)
+	}
+
 	if template == "script" {
 		return fmt.Sprintf(`"""%s — standalone build123d script."""
 %s
@@ -1282,8 +1308,12 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		if role == "" {
 			role = "model"
 		}
-		if role != "model" && role != "component" {
-			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model' or 'component'")
+		if role != "model" && role != "component" && role != "spec" {
+			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
+			return
+		}
+		if role == "spec" && tmpl == "script" {
+			writeError(w, http.StatusBadRequest, "invalid_template", "Spec files must use the 'parametric' template")
 			return
 		}
 
@@ -1734,7 +1764,8 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Params map[string]any `json:"params"`
+		Params         map[string]any `json:"params"`
+		IncludePreview *bool          `json:"include_preview,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, true) {
 		return
@@ -1742,13 +1773,17 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
+	includePreview := true
+	if req.IncludePreview != nil {
+		includePreview = *req.IncludePreview
+	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
 
-	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params)
+	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, includePreview)
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -1830,6 +1865,15 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.dialogs != nil {
+		if schema, schemaErr := s.worker.GetSchema(r.Context(), modelID); schemaErr == nil && schema != nil && schema.OK {
+			if schema.Model.Role == "spec" && strings.TrimSpace(schema.Model.Entrypoint) == "" {
+				writeError(w, http.StatusBadRequest, "not_renderable", "This specification defines parameters only and has no 3D geometry.")
+				return
+			}
+		}
+	}
+
 	var stem string
 	var libraryID string
 	if customStem := strings.TrimSpace(req.Filename); customStem != "" {
@@ -1865,6 +1909,10 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if strings.Contains(err.Error(), "export failed (HTTP 404)") || strings.Contains(err.Error(), "Unknown model:") {
 				writeError(w, http.StatusNotFound, "model_not_found", err.Error())
+				return
+			}
+			if strings.Contains(err.Error(), "export failed (HTTP 400)") {
+				writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 				return
 			}
 			if strings.Contains(err.Error(), "export failed (HTTP ") {

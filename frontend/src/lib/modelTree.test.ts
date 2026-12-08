@@ -235,4 +235,19 @@ describe('reveal & cross-library helpers', () => {
       'unlisted/tab': 'Unlisted Lib',
     });
   });
+
+  it('sorts specs after components and supports is:spec search token', () => {
+    const models: ModelInfo[] = [
+      makeModel({ id: 'cad/a_spec', name: 'A Spec', role: 'spec', entrypoint: '' }),
+      makeModel({ id: 'cad/b_comp', name: 'B Comp', role: 'component' }),
+      makeModel({ id: 'cad/c_model', name: 'C Model', role: 'model' }),
+    ];
+
+    expect(shape(buildModelTree([CAD], models, {}))).toEqual([
+      ['CAD', ['C Model', 'B Comp', 'A Spec']],
+    ]);
+
+    const filtered = buildModelTree([CAD], models, {}, { query: 'is:spec' });
+    expect(shape(filtered)).toEqual([['CAD', ['A Spec']]]);
+  });
 });

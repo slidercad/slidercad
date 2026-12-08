@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { isModelRenderable } from '../lib/modelTree';
   import { revealActionLabel } from '../lib/paths';
   import { studio } from '../lib/studioState.svelte';
 
@@ -168,11 +169,11 @@
 
   async function handleExportModel(model: ModelInfo) {
     onClose();
-    if (model.parse_error) return;
+    if (model.parse_error || !isModelRenderable(model)) return;
     if (studio.activeModelId !== model.id) {
       await studio.selectModel(model.id);
     }
-    if (studio.activeModelId === model.id && !studio.activeModelBroken) {
+    if (studio.activeModelId === model.id && !studio.activeModelBroken && studio.activeModelRenderable) {
       studio.exportModalOpen = true;
     }
   }
@@ -210,6 +211,7 @@
       {@const filePath = model.path}
       {@const isActive = studio.activeModelId === model.id}
       {@const isError = Boolean(model.parse_error)}
+      {@const isRenderable = isModelRenderable(model)}
 
       {#if studio.hasDesktop && filePath}
         <button
@@ -304,6 +306,7 @@
         <span>Rename…</span>
       </button>
 
+      {#if isRenderable}
       <div class="my-1 border-t border-base-300" role="separator"></div>
 
       <button
@@ -354,6 +357,7 @@
           </svg>
           <span>Rebuild</span>
         </button>
+      {/if}
       {/if}
     {:else}
       {@const node = target.node}

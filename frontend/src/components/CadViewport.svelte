@@ -138,6 +138,14 @@
               </button>
             </div>
           </div>
+        {:else if studio.activeModel && !studio.activeModelRenderable}
+          <div class="text-center space-y-2 max-w-sm">
+            <div class="text-sm font-semibold opacity-80">Parameter Specification</div>
+            <div class="text-xs opacity-60 leading-relaxed">
+              This specification defines shared parameters and presets only (no 3D geometry).
+              Edit presets in the panel or open a model that uses this spec.
+            </div>
+          </div>
         {:else}
           <div class="text-center space-y-3">
             <BrandLogo variant="wordmark" class="mx-auto opacity-85" />

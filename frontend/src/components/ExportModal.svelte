@@ -76,7 +76,9 @@
     exportSuccess = null;
   }
 
-  let isOpen = $derived(studio.exportModalOpen && Boolean(studio.activeModel));
+  let isOpen = $derived(
+    studio.exportModalOpen && Boolean(studio.activeModel) && studio.activeModelRenderable
+  );
 
   let wasOpen = false;
   $effect(() => {

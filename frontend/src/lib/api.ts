@@ -291,11 +291,16 @@ export function getModel(modelId: string): Promise<ModelDetailResponse> {
 export function renderModel(
   modelId: string,
   params: ParamsRecord,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includePreview?: boolean
 ): Promise<RenderResponse> {
+  const payload: { params: ParamsRecord; include_preview?: boolean } = { params };
+  if (includePreview === false) {
+    payload.include_preview = false;
+  }
   return fetchJSON<RenderResponse>(`/api/models/${encodeURIComponent(modelId)}/render`, {
     method: 'POST',
-    body: JSON.stringify({ params }),
+    body: JSON.stringify(payload),
     signal,
   });
 }

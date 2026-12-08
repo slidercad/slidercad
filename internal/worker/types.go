@@ -36,6 +36,7 @@ type ModelInfo struct {
 	Description  string   `json:"description"`
 	ParamsClass  string   `json:"params_class"`
 	Entrypoint   string   `json:"entrypoint"`
+	HasPreview   bool     `json:"has_preview,omitempty"`
 	// Pointer so a plain script (false) survives the round trip, and a file
 	// that has never parsed (absent) stays distinguishable from one that has.
 	Parametric *bool  `json:"parametric,omitempty"`
@@ -59,7 +60,10 @@ type ParamField struct {
 	GroupDefaults   map[string]any `json:"group_defaults,omitempty"`
 	ComponentID     string         `json:"component_id,omitempty"`
 	ComponentName   string         `json:"component_name,omitempty"`
+	ComponentRole   string         `json:"component_role,omitempty"`
 	ComponentPreset string         `json:"component_preset,omitempty"`
+	PinnedParams    map[string]any `json:"pinned_params,omitempty"`
+	Hidden          bool           `json:"hidden,omitempty"`
 	Description     string         `json:"description"`
 	Unit            string         `json:"unit,omitempty"`
 	Nullable        bool           `json:"nullable,omitempty"`
@@ -109,6 +113,10 @@ type RenderResponse struct {
 	TessellateTimeMs float64         `json:"tessellate_time_ms"`
 	BBox             *BBox           `json:"bbox,omitempty"`
 	Shapes           json.RawMessage `json:"shapes,omitempty"`
+	HasPreview       bool            `json:"has_preview,omitempty"`
+	ReferencePartIDs []string        `json:"reference_part_ids,omitempty"`
+	PreviewWarning   string          `json:"preview_warning,omitempty"`
+	PreviewTraceback string          `json:"preview_traceback,omitempty"`
 	ExportFilename   string          `json:"export_filename,omitempty"`
 	Error            string          `json:"error,omitempty"`
 	Traceback        string          `json:"traceback,omitempty"`

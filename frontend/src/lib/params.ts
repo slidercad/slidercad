@@ -58,6 +58,7 @@ export function collectComponentFields(fields: ParamField[]): ParamField[] {
   const result: ParamField[] = [];
   const walk = (list: ParamField[]) => {
     for (const f of list) {
+      if (f.hidden) continue;
       if (f.type === 'group') {
         if (f.component_id) {
           result.push(f);
@@ -116,7 +117,8 @@ export function resolveComponentPresetParams(
   presetKey: string,
   fallbackDefaults: ParamsRecord,
   components: Record<string, ComponentPresetBundle>,
-  visited: ReadonlySet<string> = new Set()
+  visited: ReadonlySet<string> = new Set(),
+  pinnedParams?: ParamsRecord
 ): ParamsRecord {
   const bundle = hasOwn(components, componentId) ? components[componentId] : undefined;
   const baseDefaults =
@@ -124,24 +126,30 @@ export function resolveComponentPresetParams(
       ? deepClone(bundle.defaults)
       : deepClone(fallbackDefaults);
 
+  let resolved: ParamsRecord;
   if (!presetKey || presetKey === 'default' || !bundle || visited.has(componentId)) {
-    return normalizeParamsWithFields(baseDefaults, bundle?.fields ?? []);
+    resolved = normalizeParamsWithFields(baseDefaults, bundle?.fields ?? []);
+  } else {
+    const matched = bundle.presets.find((p) => p.key === presetKey);
+    if (!matched) {
+      resolved = normalizeParamsWithFields(baseDefaults, bundle.fields ?? []);
+    } else {
+      const nextVisited = new Set(visited);
+      nextVisited.add(componentId);
+      resolved = resolvePresetParams(
+        baseDefaults,
+        bundle.fields ?? [],
+        matched,
+        components,
+        nextVisited
+      );
+    }
   }
 
-  const matched = bundle.presets.find((p) => p.key === presetKey);
-  if (!matched) {
-    return normalizeParamsWithFields(baseDefaults, bundle.fields ?? []);
+  if (pinnedParams && isPlainObject(pinnedParams) && Object.keys(pinnedParams).length > 0) {
+    resolved = mergeWithDefaults(resolved, pinnedParams);
   }
-
-  const nextVisited = new Set(visited);
-  nextVisited.add(componentId);
-  return resolvePresetParams(
-    baseDefaults,
-    bundle.fields ?? [],
-    matched,
-    components,
-    nextVisited
-  );
+  return resolved;
 }
 
 function applyPresetLayer(
@@ -182,7 +190,8 @@ function applyPresetLayer(
           compKey,
           fallback,
           components,
-          visited
+          visited,
+          f.pinned_params
         );
         if (hasOverride && isPlainObject(overrideVal)) {
           applyPresetLayer(base, f.children ?? [], undefined, overrideVal, components, visited);

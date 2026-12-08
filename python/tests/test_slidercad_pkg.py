@@ -95,7 +95,7 @@ def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
             "step": 1.0,
         }
         assert meta_by_name["holes"] == {"item_label": "Hole", "unit": "mm"}
-        assert meta_by_name["lip"] == {"component_preset": "tall"}
+        assert meta_by_name["lip"] == {"component_preset": "tall", "group_params": {"bevel": 1.2}}
 
         inst = BoxParams()
         assert inst.width == 40.0
@@ -270,3 +270,136 @@ def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.Monke
     ]
     assert all(p.is_file() for p in out_files)
     assert [kind for kind, _ in exported_calls] == ["stl", "step", "3mf"]
+
+
+def test_group_show_and_hide_field_scoping() -> None:
+    @dataclass
+    class Sub:
+        a: int = 1
+        b: int = 2
+        c: int = 3
+        _internal: int = 99
+
+    f_default = group(Sub)
+    assert "hidden_fields" not in f_default.metadata
+
+    f_show = group(Sub, show=("a", "c"))
+    assert f_show.metadata["hidden_fields"] == ("b",)
+
+    f_hide = group(Sub, hide=("b",))
+    assert f_hide.metadata["hidden_fields"] == ("b",)
+
+    f_hide_empty = group(Sub, hide=())
+    assert f_hide_empty.metadata["hidden_fields"] == ()
+
+    f_empty = group(Sub, show=())
+    assert f_empty.metadata["hidden_fields"] == ("a", "b", "c")
+
+    with pytest.raises(ValueError, match="either 'show' or 'hide'"):
+        group(Sub, show=("a",), hide=("b",))
+
+    with pytest.raises(ValueError, match=r"Unknown field.*valid fields: a, b, c"):
+        group(Sub, show=("a", "missing"))
+
+    with pytest.raises(ValueError, match="Unknown field"):
+        group(Sub, hide=("_internal",))
+
+    with pytest.raises(ValueError, match="requires a dataclass factory"):
+        group(dict, show=("a",))
+
+    with pytest.raises(ValueError, match="requires a dataclass factory"):
+        group(lambda: None, hide=("a",))
+
+    with pytest.raises(TypeError, match=r"not a string.*show=\('a',\)"):
+        group(Sub, show="a")  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError, match=r"not a string.*hide=\('b',\)"):
+        group(Sub, hide="b")  # type: ignore[arg-type]
+
+    # Pinning a hidden field in params= is allowed so authors can fix constants and hide their sliders
+    f_pinned_hidden = group(Sub, show=("a",), params={"b": 5})
+    assert f_pinned_hidden.metadata["hidden_fields"] == ("b", "c")
+    assert f_pinned_hidden.default_factory().b == 5  # type: ignore[misc]
+
+
+def test_show_reference_and_run_model_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from slidercad import DEFAULT_REFERENCE_COLOR, runner, show_reference
+
+    class _Shape:
+        def __init__(self, label: str = "") -> None:
+            self.label = label
+            self.color = None
+
+    part = _Shape("Part")
+    ref = _Shape("Ref Extrusion")
+
+    captured: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    prev = runner._set_reference_capture(lambda *objs, **kw: captured.append((objs, kw)))
+    try:
+        show_reference(ref, names=["Ref Extrusion"])
+    finally:
+        runner._set_reference_capture(prev)
+    assert captured == [((ref,), {"names": ["Ref Extrusion"], "colors": None})]
+
+    shown: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(runner, "show_in_viewer", lambda *objs, **kw: shown.append((objs, kw)))
+    show_reference(ref)
+    assert shown == [((ref,), {"names": None, "colors": [DEFAULT_REFERENCE_COLOR]})]
+
+    lib_root = tmp_path / "lib"
+    lib_root.mkdir()
+    (lib_root / "library.json").write_text(json.dumps({"id": "lib"}), encoding="utf-8")
+    model_file = lib_root / "m.py"
+    model_file.write_text("# m\n", encoding="utf-8")
+
+    exported_objs: list[object] = []
+    fake_b3d = types.ModuleType("build123d")
+    setattr(fake_b3d, "export_stl", lambda obj, p: exported_objs.append(obj) or Path(p).write_text("stl"))
+    monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
+
+    shown.clear()
+    run_model(part, "m_test", preview=ref, stl=True, show_part=True, caller_file=model_file)
+    assert exported_objs == [part]
+    assert shown == [((part, ref), {"colors": [None, DEFAULT_REFERENCE_COLOR]})]
+    # Must not mutate the caller's preview shape in place
+    assert ref.color is None
+
+    # Standalone show_reference flattens nested lists so *objs and colors align 1:1
+    ref_a = _Shape("A")
+    ref_b = _Shape("B")
+    shown.clear()
+    show_reference([ref_a, None, ref_b])
+    assert shown == [((ref_a, ref_b), {"names": None, "colors": [DEFAULT_REFERENCE_COLOR, DEFAULT_REFERENCE_COLOR]})]
+
+    # Standalone run_model with list, dict, or Compound preview passes colors without mutating shapes
+    ref_list_1 = _Shape("L1")
+    ref_list_2 = _Shape("L2")
+    ref_list_2.color = (0.2, 0.5, 0.9, 0.4)
+    shown.clear()
+    run_model(part, "m_test", preview=[ref_list_1, ref_list_2], show_part=True, caller_file=model_file)
+    assert shown == [
+        ((part, ref_list_1, ref_list_2), {"colors": [None, DEFAULT_REFERENCE_COLOR, (0.2, 0.5, 0.9, 0.4)]})
+    ]
+    assert ref_list_1.color is None
+
+    ref_dict_1 = _Shape()
+    shown.clear()
+    run_model(part, "m_test", preview={"Wall": ref_dict_1}, show_part=True, caller_file=model_file)
+    assert shown == [((part, ref_dict_1), {"names": ["Part", "Wall"], "colors": [None, DEFAULT_REFERENCE_COLOR]})]
+    assert ref_dict_1.color is None
+
+    # Inside SliderCAD capture hook, run_model routes preview through show_reference only
+    shown.clear()
+    captured.clear()
+    prev = runner._set_reference_capture(lambda *objs, **kw: captured.append((objs, kw)))
+    try:
+        run_model(part, "m_test", preview=ref, show_part=True, caller_file=model_file)
+    finally:
+        runner._set_reference_capture(prev)
+    assert shown == [((part,), {})]
+    assert captured == [((ref,), {"names": None, "colors": None})]
+
+
+

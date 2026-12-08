@@ -1,0 +1,93 @@
+# SliderCAD — Key Concepts
+
+SliderCAD is a viewer and parameter workbench for [`build123d`](https://github.com/gumyr/build123d) Python models. You author geometry in your editor or AI coding agent, and SliderCAD watches the files, turns your parameters into sliders and dropdowns, tracks preset verification notes, and exports `.stl`, `.step`, and `.3mf` files for your slicer.
+
+---
+
+## 1. Libraries & Discovery
+
+A **library** is any folder you register in SliderCAD. You can keep everything in one library or register several (for example, your own designs alongside a shared reference library).
+
+- **No magic folder names:** A file's role never depends on what folder it sits in — organize by project, domain (`gridfinity/`), or type (`models/`, `components/`), whichever fits your repo.
+- **Zero-config discovery:** SliderCAD inspects `.py` files statically and supports three tiers automatically:
+  1. **Parametric (`<Model>Params` `@dataclass`):** Full structured UI form, presets, conditional fields, and saving defaults back to source.
+  2. **Function Parametric:** Sliders generated from typed `create_*` / `build` / `generate` / `create` arguments.
+  3. **Plain Script:** Any script importing `build123d` or calling `show()` — useful for quick experiments.
+- **Cross-library imports:** Libraries can declare an optional `library.json` (`"id"`, `"source"`, `"requires"`) so a model can import components or specs from another registered library by namespace (e.g. `from slidercad_models.components.pull_tab import ...`).
+
+---
+
+## 2. Models, Components, Specs, and Helpers
+
+Every `.py` file in a library belongs to one of four roles, declared at the top of the file with `__role__ = "..."` (omitting `__role__` defaults to `"model"`):
+
+| Role | `__role__` | Purpose | `create_<stem>` | Linked in a parent by default |
+| --- | --- | --- | --- | --- |
+| **Model** | *(omitted)* or `"model"` | Printable part you export and slice | Required | Top-level |
+| **Component** | `"component"` | Reusable sub-part fused into models (`insert(...)`) | Required | Preset picker + sliders visible |
+| **Spec** | `"spec"` | Shared real-world standard, mating hardware, or machine profile | Optional (data-only or calibration/reference solid) | Preset picker only |
+| **Helper** | `"helper"` | Internal Python utilities | None | Hidden from sidebar |
+
+### Component vs. Spec — The Decision Rule
+
+Ask one question: **does the parent model consume geometry or numbers?**
+
+- **Use a Component** when the parent embeds its **solid geometry** into the printable part (for example, a Gridfinity base, a snap latch, a heat-set boss, or a quarter-turn T-slot lug). Components have their own sliders so you can tune clearances or dimensions per model.
+- **Use a Spec** when the parent reads its **dimensions or settings** to adapt to something external (for example, a T-slot extrusion profile, printer tolerance profile, fastener table, or PCB mounting footprint).
+  - A spec can be **data-only** (`@dataclass` + `presets.json`, with no `create_<stem>`) or **renderable** (defining `create_<stem>` for a calibration test print or reference preview bar).
+  - When a model links a spec, SliderCAD renders it as a **compact preset picker** by default — you pick *which* standard you are targeting (e.g. `40 Series — 10mm Slot`) without accidentally dragging individual profile dimensions out of spec. To add or edit a spec's presets, click the spec in the Explorer sidebar.
+- **Use a Helper** (`__role__ = "helper"`) for support modules, shared math, fixed internal lookup tables (where a model exposes a constrained `Literal[...]` dropdown and looks up dimensions in Python), or reusable inline parameter sections (a small `@dataclass` using `param()` paired with a shared feature builder like fastener cutouts or alignment tabs) — especially if the file imports `build123d` at module level or defines `create_*` utilities that shouldn't appear in the sidebar.
+
+### Practical Composition Patterns
+
+- **Sharing one spec between a model and a child component:** Suppose a mount and the drop-in lug component it embeds both need the same T-slot profile spec. Keep `profile` on the lug so it still works when opened on its own, then declare `profile` once on the parent model, hide the lug's duplicate picker with `group(LugParams, hide=("profile",))`, and pass `params.profile` into `create_lug(...)`. Users only pick the profile in one place.
+- **Keeping preview sizing out of a spec's parameters:** On a renderable spec (such as an extrusion bar), put only the real-world mating dimensions in `<Spec>Params` and take preview-only sizing (like `length=80.0`) as a regular Python keyword argument on `create_<stem>`. That keeps the spec's presets focused strictly on the standard while letting parent models request whatever preview length fits.
+- **Reusable inline controls in a helper:** When several models need the same inline sliders for a feature (such as bolt holes or alignment tabs) that isn't a standalone part or a preset catalog, put a small `@dataclass` with `param()` next to its builder function in a `__role__ = "helper"` file and drop it into models with `group(...)`.
+
+---
+
+## 3. Parameters, Groups, and Field Scoping
+
+Parametric models define a `<Model>Params` `@dataclass` using lightweight helpers from the `slidercad` package (or plain `dataclasses.field(metadata=...)`):
+
+- **`param(...)` / `param_list(...)`:** Attach labels, units (`mm`, `°`, `deg`), bounds (`min`, `max`, `step`), help text (`desc`), and conditional visibility (`when={"shape": ["L", "T"]}`).
+- **`Literal[...]` / `Enum`:** Renders as a dropdown.
+- **`Optional[T]` (`T | None`):** Renders an **Auto** toggle so `create_<stem>` can compute a default when left `None`.
+- **`group(SubParams, ...)`:** Nests a parameter section, linked component, or linked spec:
+  - **Nullable groups** (`SubParams | None = group(SubParams, enabled=False)`) or groups with an `enabled: bool` field get a toggle switch in their section header.
+  - **`preset=` / `params=`:** Pre-select a component/spec preset or pin per-model defaults (`group(FastenerParams, params={"head_style": "through"})`).
+  - **`show=(...)` / `hide=(...)`:** Scope which fields of a nested group appear in the parent's UI. Linked specs hide all fields by default; pass `show=("field_a",)` to expose specific sliders, or `hide=()` to expose all of them. Hidden fields still keep their values and participate in presets.
+
+---
+
+## 4. Presets & Verification
+
+SliderCAD keeps code clean by storing variations outside Python in JSON:
+
+- **Code defaults (`@default_preset`):** The baseline parameters defined in `<Model>Params`, labeled meaningfully in the preset bar.
+- **Project presets (`presets.json`):** Checked in beside the model (or `<stem>.presets.json` in a shared folder). Stores only **sparse diffs** from the defaults, plus an optional `"preferred"` key for the recommended starting preset.
+- **User presets:** Saved in SliderCAD's local config directory so you can save personal variations or pin your own `"preferred"` preset without modifying a shared repo.
+- **Component & spec preset layering:** When a parent preset sets `"component_presets": {"profile": "40_series_10mm"}`, values resolve in order:
+  1. Model defaults (including `group(..., preset=..., params=...)`)
+  2. Referenced component/spec preset
+  3. Parent preset's sparse `params` overrides
+- **Verification badges:** Every preset (and the code defaults) can record a verification status — `unverified`, `unusable`, `usable`, or `verified` — along with a short note (material, nozzle, fit feedback, or datasheet/caliper reference).
+- **Save as Defaults:** Writes edited literal defaults back into `<model>.py` safely without touching surrounding code or comments.
+
+---
+
+## 5. Context Previews
+
+Many parts mate with external hardware (an extrusion bar, a PCB, a wall, or a panel). Defining an optional `preview_<stem>(params)` function alongside `create_<stem>(params)` — or calling `show_reference(...)` in a plain script — lets you see that mating hardware in the 3D viewport:
+
+- Rendered in **translucent slate gray** by default, with a **Reference** toggle in the viewport status bar.
+- **Excluded from the printable bounding box** readout.
+- **Never included in exports** (`.stl`, `.step`, `.3mf`), because `create_<stem>` returns only the printable solid.
+
+---
+
+## Where to Go Next
+
+- [**Model & Library Contract**](MODEL_CONTRACT.md) — Exact specification for discovery, schemas, `presets.json`, AST `update-defaults`, and exports.
+- [**AI Agent Skill**](../skills/slidercad-modeling/) — Authoring rules and `build123d` reference shipped for coding agents.
+- [**Demo Project**](../examples/demo_project/) — Worked parametric examples you can open directly in SliderCAD.

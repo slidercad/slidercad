@@ -10,6 +10,14 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
+### Added
+
+- Support `__role__ = "spec"` for shared parameter specifications (both data-only `@dataclass` specs and renderable reference specs), ranked after components in the Explorer with `is:spec` filtering, picker-only default when linked in parent models, and a Spec role option in New Model scaffolding.
+- Add `show=` and `hide=` field scoping on `group(...)` so models embedding shared components or specs only display relevant sliders while preserving full defaults and preset layering.
+- Add optional `preview_<stem>(params)` context-geometry hook (plus `show_reference(...)` for Tier 1 scripts and `run_model(..., preview=...)`) with a viewport Reference display menu (visibility, live opacity slider, and optional reference edges), printable-only status-bar bounding boxes, and structural exclusion from STL/STEP/3MF exports.
+- Add end-user `docs/KEY_CONCEPTS.md` guide covering libraries, roles (models, components, specs, helpers), field scoping, presets, verification notes, and context previews.
+- Generalize preset verification labels from print-specific wording to "Verification Status" and "Verification Notes" so they apply naturally to models, components, and specs alike.
+
 ## [0.1.0] - 2026-12-06
 
 Initial public alpha. Nothing has been released or tagged before this entry, so everything below is

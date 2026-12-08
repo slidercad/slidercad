@@ -20,6 +20,7 @@ The `group` helper comes from `slidercad`.
 | :--- | :--- |
 | Include it | `tab: TabParams = group(TabParams)` |
 | Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})` |
+| Scope visible fields | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
 | Optional, off by default | `tab: TabParams \| None = group(TabParams, enabled=False)` |
 
 - Import the component's params class and `create_` function.
@@ -38,18 +39,40 @@ Values are layered, later wins:
 
 Store only values that differ.
 
-## Standalone and embedded modes
+## Context geometry (`preview_<stem>`)
 
-A component that attaches to a host has two modes, chosen by whether host-attachment arguments are passed.
+`create_<stem>(params, ...)` always returns **only** the printable component `Part` or `Solid` — never context geometry, so embedding it with `insert(...)` never leaks reference shapes.
 
-**Standalone** (none passed; this is the SliderCAD preview):
+To show mating context (e.g., an extrusion or wall) when previewing the component standalone in SliderCAD, define an optional `preview_<stem>(params)` sibling:
 
-- Return a `Compound` of two separately labelled children: the component and the reference geometry. Never fuse them.
-- Color the reference translucent slate gray: `Color(0.55, 0.58, 0.64, 0.30)`.
-- Size the reference to exercise every placement parameter.
-- Trim the component's overlap so it does not show through the reference.
+- Return only the context shapes in the same coordinate frame (share placement math via a small `_layout(params)` helper if needed).
+- SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.25)` by default), adds a viewport Reference display menu, and never calls `preview_<stem>` during STL/STEP/3MF export.
 
-**Embedded** (host arguments passed): return only the component `Part` or `Solid`.
+## Common composition patterns
+
+### Sharing one spec between a model and a child component
+
+If both a parent model and an embedded component need the same spec (for example, both a mount and its drop-in lug depend on `TSlotProfileParams`), keep `profile: TSlotProfileParams = group(TSlotProfileParams)` on the component so it still works standalone. On the parent model, declare `profile` once, hide the child's duplicate spec picker, and pass the parent's `params.profile` into the child's builder:
+
+```python
+@dataclass
+class MountParams:
+    profile: TSlotProfileParams = group(TSlotProfileParams)
+    lug: QuarterTurnLugParams = group(QuarterTurnLugParams, hide=("profile",))
+
+# Inside create_mount(params):
+insert(create_quarter_turn_lug(params.lug, profile=params.profile))
+```
+
+The user picks the profile once at the top of the model, and both the model and the component stay in sync.
+
+### Renderable specs: keep preview-only arguments out of `*Params`
+
+When a spec (`__role__ = "spec"`) defines `create_<stem>` to build a reference or calibration solid (such as an extrusion bar), keep only the real-world standard/mating dimensions in `<Spec>Params`. Pass display-only arguments like `length` or `centered` as keyword arguments on `create_<stem>(params, *, length: float = 80.0, centered: bool = False)` so they do not clutter the spec's presets.
+
+### Reusable inline controls in a helper (`__role__ = "helper"`)
+
+When several models need the same group of inline sliders for an internal feature (such as fastener cutouts or alignment tabs) that is neither a standalone printable part nor a preset catalog, define a `@dataclass` using `param()` beside its geometry helper function in a `__role__ = "helper"` module and include it via `group(...)` (optionally pinning per-model defaults with `params={...}`). The file stays hidden from the Explorer while avoiding copy-pasted parameter definitions across models.
 
 ## Example
 
@@ -78,36 +101,33 @@ class FingerTabParams:
 def create_finger_tab(
     params: FingerTabParams,
     *,
-    x_attach: float | None = None,
+    x_attach: float = 0.0,
     thickness: float = 2.0,
-) -> Part | Compound:
+) -> Part:
     """Tab along +X. Pass x_attach (the host wall face) to embed it."""
-    standalone = x_attach is None
-    x_wall = 0.0 if standalone else x_attach
     overlap = 1.0  # reaches into the host so the union is one solid
 
     with BuildPart() as tab:
-        with Locations((x_wall - overlap, 0, 0)):
+        with Locations((x_attach - overlap, 0, 0)):
             Box(
                 params.length + overlap,
                 params.width,
                 thickness,
                 align=(Align.MIN, Align.CENTER, Align.MIN),
             )
-    if not standalone:
-        return tab.part
+    return tab.part
 
-    reference = Pos(x_wall - 2.0, 0, 0) * Box(
+
+def preview_finger_tab(params: FingerTabParams) -> Part:
+    """Context wall for standalone preview in SliderCAD."""
+    wall = Pos(-2.0, 0, 0) * Box(
         4.0,
         params.width + 10.0,
-        thickness + 4.0,
+        6.0,
         align=(Align.CENTER, Align.CENTER, Align.MIN),
     )
-    body = tab.part - reference
-    body.label = "Finger Tab"
-    reference.label = "Reference Wall"
-    reference.color = Color(0.55, 0.58, 0.64, 0.30)
-    return Compound(children=[body, reference])
+    wall.label = "Reference Wall"
+    return wall
 
 
 def export_filename(params: FingerTabParams) -> str:

@@ -24,6 +24,10 @@ export interface TreeModelNode {
 
 export type TreeNode = TreeFolderNode | TreeModelNode;
 
+export function isModelRenderable(model: ModelInfo | null | undefined): boolean {
+  return Boolean(model && !(model.role === 'spec' && !model.entrypoint));
+}
+
 export interface TreeFilter {
   query?: string;
 }
@@ -59,15 +63,19 @@ function modelMatchesTokens(model: ModelInfo, tokens: string[]): boolean {
   ]
     .join(' ')
     .toLowerCase();
-  return tokens.every((tok) =>
-    tok === 'is:component' ? model.role === 'component' : haystack.includes(tok)
-  );
+  return tokens.every((tok) => {
+    if (tok === 'is:component') return model.role === 'component';
+    if (tok === 'is:spec') return model.role === 'spec';
+    return haystack.includes(tok);
+  });
 }
 
-/** Groups first, then model rows, then component rows. */
+/** Groups first, then model rows, then component rows, then spec rows. */
 function nodeRank(node: TreeNode): number {
   if (node.kind === 'folder') return 0;
-  return node.model.role === 'component' ? 2 : 1;
+  if (node.model.role === 'component') return 2;
+  if (node.model.role === 'spec') return 3;
+  return 1;
 }
 
 function sortTreeChildren(nodes: TreeNode[]): void {

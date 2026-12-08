@@ -66,21 +66,62 @@ def _is_script_shape(val: Any) -> bool:
     return False
 
 
-def extract_script_geometry(module: Any, captured: list[Any]) -> Any:
+def _collect_ref_ids(ref_captured: Any) -> set[int]:
+    """Collect object identity IDs for all shapes passed to show_reference()."""
+    ref_ids: set[int] = set()
+
+    def _walk(val: Any) -> None:
+        if val is None:
+            return
+        if isinstance(val, tessellate.CapturedShape):
+            val = val.shape
+        if isinstance(val, dict):
+            for v in val.values():
+                _walk(v)
+            return
+        if isinstance(val, (list, tuple)):
+            for sub in val:
+                _walk(sub)
+            return
+        ref_ids.add(id(val))
+        unwrapped = tessellate.unwrap_shape(val)
+        if unwrapped is not None:
+            ref_ids.add(id(unwrapped))
+
+    for item in ref_captured:
+        _walk(item)
+    return ref_ids
+
+
+def extract_script_geometry(
+    module: Any,
+    captured: list[Any],
+    ref_captured: list[Any] | tuple[Any, ...] = (),
+) -> Any:
     """Extract geometry from captured show()/show_object() calls or top-level module bindings."""
     if captured:
         return captured[0] if len(captured) == 1 else list(captured)
 
+    ref_ids = _collect_ref_ids(ref_captured) if ref_captured else set()
+
+    def _is_excluded(val: Any) -> bool:
+        if not ref_ids:
+            return False
+        if id(val) in ref_ids:
+            return True
+        unwrapped = tessellate.unwrap_shape(val)
+        return unwrapped is not None and id(unwrapped) in ref_ids
+
     priority_names = ("result", "part", "model", "compound", "assembly", "solid", "sketch", "shape", "obj")
     mod_dict = getattr(module, "__dict__", {})
     for name in priority_names:
-        if name in mod_dict and _is_script_shape(mod_dict[name]):
+        if name in mod_dict and _is_script_shape(mod_dict[name]) and not _is_excluded(mod_dict[name]):
             return mod_dict[name]
 
     for name, val in reversed(list(mod_dict.items())):
         if name.startswith("_"):
             continue
-        if _is_script_shape(val):
+        if _is_script_shape(val) and not _is_excluded(val):
             return val
 
     raise ValueError(
@@ -136,9 +177,9 @@ def running(meta: dict[str, Any], libraries: library_isolation.Libraries) -> Ite
 
 def load(
     model_id: str, meta: dict[str, Any], libraries: library_isolation.Libraries
-) -> tuple[Any, list[Any] | None]:
-    """Import a model's file. Returns (module, captured): `captured` holds what a plain script
-    passed to show() / show_object(), and is None for a parametric model.
+) -> tuple[Any, tuple[list[Any], list[Any]] | None]:
+    """Import a model's file. Returns (module, captured): `captured` is `(printable, reference)`
+    for a plain script, and None for a parametric model.
 
     The caller activates the model's library first.
     """
@@ -151,7 +192,7 @@ def load(
 
     module = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = module
-    captured: list[Any] | None = None
+    captured: tuple[list[Any], list[Any]] | None = None
     try:
         with running(meta, libraries):
             if meta.get("parametric") is False:
@@ -164,24 +205,37 @@ def load(
     return module, captured
 
 
+def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
+    """Return the optional `preview_<stem>(params)` callable on `module`, or None."""
+    stem = Path(meta["path"]).stem
+    fn = getattr(module, f"preview_{stem}", None)
+    return fn if callable(fn) else None
+
+
 def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
     """Find a parametric model's entrypoint function and its Params dataclass (if any)."""
-    func = getattr(module, meta["entrypoint"], None)
-    if func is None:
-        raise AttributeError(f"Entrypoint {meta['entrypoint']} not found in {meta['path']}")
+    entrypoint_name = str(meta.get("entrypoint") or "").strip()
+    is_data_only_spec = meta.get("role") == "spec" and not entrypoint_name
+
+    func = None
+    if not is_data_only_spec:
+        func = getattr(module, entrypoint_name, None)
+        if func is None:
+            raise AttributeError(f"Entrypoint {entrypoint_name} not found in {meta['path']}")
 
     params_cls = None
     # 1. Explicit type annotation on the first parameter of create_<model>(params: <Model>Params)
-    try:
-        sig = inspect.signature(func)
-        hints = schema.safe_get_type_hints(func)
-        first_param = next(iter(sig.parameters.values()), None)
-        if first_param is not None:
-            ann = hints.get(first_param.name, first_param.annotation)
-            if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
-                params_cls = ann
-    except Exception:
-        pass
+    if func is not None:
+        try:
+            sig = inspect.signature(func)
+            hints = schema.safe_get_type_hints(func)
+            first_param = next(iter(sig.parameters.values()), None)
+            if first_param is not None:
+                ann = hints.get(first_param.name, first_param.annotation)
+                if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
+                    params_cls = ann
+        except Exception:
+            pass
 
     # 2. Discovered params_class name from AST
     if params_cls is None and meta.get("params_class") and hasattr(module, meta["params_class"]):
@@ -220,28 +274,39 @@ def call_entrypoint(func: Any, params_cls: type | None, params_dict: dict[str, A
     return func(**kwargs), None
 
 
-def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
-    """Execute a plain script while capturing its show()/show_object() calls.
+def _exec_capturing_show(spec: Any, module: Any) -> tuple[list[Any], list[Any]]:
+    """Execute a plain script while capturing its show()/show_object()/show_reference() calls.
 
     Scripts written for the OCP CAD Viewer import ocp_vscode (or ocp_viewer) and call show().
     For the length of the import both names resolve to a stand-in that records the shapes
     instead of sending them to a viewer.
     """
     captured: list[Any] = []
+    ref_captured: list[Any] = []
 
-    def _capture_show(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+    def _record(target: list[Any], *objs: Any, names: Any = None, colors: Any = None) -> None:
         name_list = list(names) if isinstance(names, (list, tuple)) else None
         color_list = list(colors) if isinstance(colors, (list, tuple)) else None
         items: list[Any] = []
 
-        def _flatten_into(val: Any) -> None:
+        def _flatten_into(val: Any, dict_label: str = "") -> None:
             if val is None:
+                return
+            if isinstance(val, dict):
+                for k, v in val.items():
+                    _flatten_into(v, str(k))
                 return
             if isinstance(val, (list, tuple)):
                 for sub in val:
-                    _flatten_into(sub)
-            else:
-                items.append(val)
+                    _flatten_into(sub, dict_label)
+                return
+            if dict_label:
+                if isinstance(val, tessellate.CapturedShape):
+                    if not val.label:
+                        val = tessellate.CapturedShape(val.shape, label=dict_label, color=val.color)
+                else:
+                    val = tessellate.CapturedShape(val, label=dict_label)
+            items.append(val)
 
         for obj in objs:
             _flatten_into(obj)
@@ -251,9 +316,15 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
             lbl = str(name_list[idx]) if name_list is not None and idx < len(name_list) and name_list[idx] is not None else ""
             col = color_list[idx] if color_list is not None and idx < len(color_list) else None
             if lbl or col is not None:
-                captured.append(tessellate.CapturedShape(obj, label=lbl, color=col))
+                target.append(tessellate.CapturedShape(obj, label=lbl, color=col))
             else:
-                captured.append(obj)
+                target.append(obj)
+
+    def _capture_show(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+        _record(captured, *objs, names=names, colors=colors)
+
+    def _capture_show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: Any) -> None:
+        _record(ref_captured, *objs, names=names, colors=colors)
 
     def _capture_show_object(obj: Any, name: str | None = None, options: Any = None, **kwargs: Any) -> None:
         if obj is None:
@@ -271,11 +342,21 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
     mock_viewer = types.ModuleType("ocp_vscode")
     mock_viewer.show = _capture_show  # type: ignore[attr-defined]
     mock_viewer.show_object = _capture_show_object  # type: ignore[attr-defined]
+    mock_viewer.show_reference = _capture_show_reference  # type: ignore[attr-defined]
     mock_viewer.set_defaults = _noop  # type: ignore[attr-defined]
     mock_viewer.set_colormap = _noop  # type: ignore[attr-defined]
     mock_viewer.reset_show = _noop  # type: ignore[attr-defined]
     mock_viewer.show_all = _noop  # type: ignore[attr-defined]
     mock_viewer.show_clear = _noop  # type: ignore[attr-defined]
+
+    prev_ref_hook = None
+    runner_mod = None
+    try:
+        import slidercad.runner as runner_mod  # type: ignore[import-not-found]
+
+        prev_ref_hook = runner_mod._set_reference_capture(_capture_show_reference)
+    except Exception:
+        runner_mod = None
 
     orig_vscode = sys.modules.get("ocp_vscode")
     orig_viewer = sys.modules.get("ocp_viewer")
@@ -284,6 +365,8 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
     try:
         spec.loader.exec_module(module)
     finally:
+        if runner_mod is not None:
+            runner_mod._set_reference_capture(prev_ref_hook)
         if orig_vscode is None:
             sys.modules.pop("ocp_vscode", None)
         else:
@@ -292,4 +375,4 @@ def _exec_capturing_show(spec: Any, module: Any) -> list[Any]:
             sys.modules.pop("ocp_viewer", None)
         else:
             sys.modules["ocp_viewer"] = orig_viewer
-    return captured
+    return captured, ref_captured

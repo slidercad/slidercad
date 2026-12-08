@@ -149,7 +149,7 @@
 
       <fieldset class="space-y-1.5">
         <legend class="text-xs font-semibold">Role</legend>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-3 gap-2">
           <label
             class={`flex items-start gap-2 p-2.5 rounded-box border cursor-pointer text-xs ${
               role === 'model'
@@ -167,7 +167,7 @@
             />
             <span class="leading-tight">
               <span class="font-medium block">Model</span>
-              <span class="text-[11px] opacity-60">A part you build on its own.</span>
+              <span class="text-[11px] opacity-60">Built on its own.</span>
             </span>
           </label>
 
@@ -188,7 +188,31 @@
             />
             <span class="leading-tight">
               <span class="font-medium block">Component</span>
-              <span class="text-[11px] opacity-60">A part other models embed.</span>
+              <span class="text-[11px] opacity-60">Embedded part.</span>
+            </span>
+          </label>
+
+          <label
+            class={`flex items-start gap-2 p-2.5 rounded-box border cursor-pointer text-xs ${
+              role === 'spec'
+                ? 'border-primary bg-primary/5'
+                : 'border-base-300 bg-base-100 hover:border-base-content/25'
+            }`}
+          >
+            <input
+              type="radio"
+              name="new-model-role"
+              value="spec"
+              disabled={creating}
+              bind:group={role}
+              onchange={() => {
+                template = 'parametric';
+              }}
+              class="radio radio-xs radio-primary mt-0.5"
+            />
+            <span class="leading-tight">
+              <span class="font-medium block">Spec</span>
+              <span class="text-[11px] opacity-60">Shared standards.</span>
             </span>
           </label>
         </div>
@@ -220,17 +244,19 @@
           </label>
 
           <label
-            class={`flex items-start gap-2 p-2.5 rounded-box border cursor-pointer text-xs ${
-              template === 'script'
-                ? 'border-primary bg-primary/5'
-                : 'border-base-300 bg-base-100 hover:border-base-content/25'
+            class={`flex items-start gap-2 p-2.5 rounded-box border text-xs ${
+              role === 'spec'
+                ? 'opacity-45 cursor-not-allowed border-base-300 bg-base-100'
+                : template === 'script'
+                  ? 'cursor-pointer border-primary bg-primary/5'
+                  : 'cursor-pointer border-base-300 bg-base-100 hover:border-base-content/25'
             }`}
           >
             <input
               type="radio"
               name="new-model-template"
               value="script"
-              disabled={creating}
+              disabled={creating || role === 'spec'}
               bind:group={template}
               class="radio radio-xs radio-primary mt-0.5"
             />
