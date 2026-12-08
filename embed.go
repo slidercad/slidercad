@@ -32,5 +32,5 @@ var slidercadSDKFS embed.FS
 //go:embed examples/demo_project/components/gridfinity_stacking_lip/__init__.py examples/demo_project/components/gridfinity_stacking_lip/*.py examples/demo_project/components/gridfinity_stacking_lip/*.json
 var demoProjectFS embed.FS
 
-//go:embed .agents/skills/slidercad-modeling/SKILL.md .agents/skills/slidercad-modeling/references/*.md
+//go:embed skills/slidercad-modeling/SKILL.md skills/slidercad-modeling/references/*.md
 var modelingSkillFS embed.FS

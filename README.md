@@ -125,7 +125,7 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ## AI Agent Skill
 
-[`.agents/skills/slidercad-modeling`](.agents/skills/slidercad-modeling/) teaches an AI coding agent to write SliderCAD models: the model contract, component composition, `presets.json`, and a `build123d` API reference.
+[`skills/slidercad-modeling`](skills/slidercad-modeling/) teaches an AI coding agent to write SliderCAD models: the model contract, component composition, `presets.json`, and a `build123d` API reference.
 
 **Let SliderCAD install it.** The skill ships inside the app, so you do not need this repository. The setup wizard's **AI Agent** step detects the coding agents you have and installs it for them; you can re-run it any time from **Settings → AI Agents**, which also tells you when a SliderCAD update ships a newer skill. The same panel can install the skill into a custom folder you pick and track it for future updates (removing a custom folder from the list never deletes files on disk).
 

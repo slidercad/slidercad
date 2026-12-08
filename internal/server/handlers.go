@@ -1056,7 +1056,7 @@ it. Models are loaded by path and move freely.
 
 Use the slidercad-modeling skill if it is installed. Otherwise, before writing code, read
 SKILL.md and references/model_contract.md at
-https://github.com/slidercad/slidercad/tree/main/.agents/skills/slidercad-modeling.
+https://github.com/slidercad/slidercad/tree/main/skills/slidercad-modeling.
 `
 
 // handleLibraryInitContext adds AGENTS.md to configured libraries that lack it.

@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var bundledSkillDir = filepath.Join("..", "..", ".agents", "skills", SkillName)
+var bundledSkillDir = filepath.Join("..", "..", "skills", SkillName)
 
 func testSkill(body string) fstest.MapFS {
 	return fstest.MapFS{

@@ -112,6 +112,6 @@ Exception 1.0 notices for `cadquery-ocp`).
 ================================================================================
 
 - build123d documentation, converted to Markdown
-  (.agents/skills/slidercad-modeling/references/api_*.md and cheatsheet_and_faq.md)
+  (skills/slidercad-modeling/references/api_*.md and cheatsheet_and_faq.md)
   License: Apache License 2.0
   https://github.com/gumyr/build123d

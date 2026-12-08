@@ -35,7 +35,7 @@ func main() {
 	}
 	srv.SetScaffoldAssets(subDemo)
 	srv.SetSDKAssets(subSDK)
-	subSkill, err := fs.Sub(modelingSkillFS, ".agents/skills/slidercad-modeling")
+	subSkill, err := fs.Sub(modelingSkillFS, "skills/slidercad-modeling")
 	if err != nil {
 		log.Fatalf("Failed to mount embedded modeling skill: %v", err)
 	}
