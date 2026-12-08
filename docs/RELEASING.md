@@ -130,9 +130,10 @@ Then check that the **Demo Project** works with the network turned off, once Pyt
    git push origin main vX.Y.Z
    ```
 
-3. Wait for `release.yml` to finish. It creates a **draft** GitHub Release.
-4. Edit the draft: title it like `SliderCAD vX.Y.Z (Alpha)`, paste the changelog section as the
-   notes, keep the unsigned-app instructions while builds are unsigned, and check the assets and
+3. Wait for `release.yml` to finish. It creates a **draft** GitHub Release with the
+   matching `CHANGELOG.md` section pre-filled as the release notes.
+4. Edit the draft: title it like `SliderCAD vX.Y.Z (Alpha)`, review the pre-filled notes,
+   keep the unsigned-app instructions while builds are unsigned, and check the assets and
    `SHA256SUMS.txt`. Then publish.
 
 Tags are permanent. Never move or delete a tag that has been pushed; if a release is broken, fix it

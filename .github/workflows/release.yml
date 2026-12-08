@@ -509,11 +509,42 @@ jobs:
           path: dist
           retention-days: 14
 
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
+      - name: Extract changelog section for this tag
+        id: changelog
+        run: |
+          python3 - <<'PYEOF'
+          import os, re, sys
+
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          version = tag.lstrip("v").split("-", 1)[0]
+
+          with open("CHANGELOG.md", encoding="utf-8") as f:
+              text = f.read()
+
+          # Match from "## [X.Y.Z]" to the next "## [" or end of file
+          pattern = rf'## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)'
+          m = re.search(pattern, text, re.DOTALL)
+          if not m:
+              print(f"::warning::Could not find [{version}] section in CHANGELOG.md")
+              sys.exit(0)
+
+          body = m.group(1).strip()
+          # Write to GITHUB_OUTPUT using heredoc delimiter
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"body<<CHANGELOG_EOF\n{body}\nCHANGELOG_EOF\n")
+          PYEOF
+
       - name: Create Draft GitHub Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
           draft: true
           prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          generate_release_notes: true
+          body: ${{ steps.changelog.outputs.body }}
+          generate_release_notes: ${{ steps.changelog.outputs.body == '' }}
           files: dist/*
