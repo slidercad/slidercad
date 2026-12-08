@@ -89,5 +89,5 @@ Many parts mate with external hardware (an extrusion bar, a PCB, a wall, or a pa
 ## Where to Go Next
 
 - [**Model & Library Contract**](MODEL_CONTRACT.md) — Exact specification for discovery, schemas, `presets.json`, AST `update-defaults`, and exports.
-- [**AI Agent Skill**](../.agents/skills/slidercad-modeling/) — Authoring rules and `build123d` reference shipped for coding agents.
+- [**AI Agent Skill**](../skills/slidercad-modeling/) — Authoring rules and `build123d` reference shipped for coding agents.
 - [**Demo Project**](../examples/demo_project/) — Worked parametric examples you can open directly in SliderCAD.
