@@ -18,7 +18,7 @@ SliderCAD watches the files and re-renders on save. It ships an agent skill
 SliderCAD can open, and the model standard is permanently Apache-2.0, so nothing you author is
 locked to this app.
 
-> **Status: Alpha (`v0.1.0`)** — Active pre-release development; on-disk formats and the model contract may still evolve before `1.0.0`. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for release notes, and [slidercad.com](https://slidercad.com) for the project page.
+> **Status: Alpha (`v0.2.0`)** — Active pre-release development; on-disk formats and the model contract may still evolve before `1.0.0`. See [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library contract, [`CHANGELOG.md`](CHANGELOG.md) for release notes, and [slidercad.com](https://slidercad.com) for the project page.
 
 ---
 

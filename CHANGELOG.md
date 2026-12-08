@@ -10,6 +10,8 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
 - Support `__role__ = "spec"` for shared parameter specifications (both data-only `@dataclass` specs and renderable reference specs), ranked after components in the Explorer with `is:spec` filtering, picker-only default when linked in parent models, and a Spec role option in New Model scaffolding.
@@ -17,6 +19,22 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 - Add optional `preview_<stem>(params)` context-geometry hook (plus `show_reference(...)` for Tier 1 scripts and `run_model(..., preview=...)`) with a viewport Reference display menu (visibility, live opacity slider, and optional reference edges), printable-only status-bar bounding boxes, and structural exclusion from STL/STEP/3MF exports.
 - Add end-user `docs/KEY_CONCEPTS.md` guide covering libraries, roles (models, components, specs, helpers), field scoping, presets, verification notes, and context previews.
 - Generalize preset verification labels from print-specific wording to "Verification Status" and "Verification Notes" so they apply naturally to models, components, and specs alike.
+
+### Changed
+
+- Refactor the Python worker from a monolithic `worker.py` into the `slidercad_worker` package with dedicated modules for discovery, introspection, rendering, source editing, and HTTP transport.
+- Move the shipped `slidercad-modeling` agent skill into `skills/slidercad-modeling/`.
+
+### Fixed
+
+- Preserve hidden `pinned_params` when switching presets on models with `show=`/`hide=` scoped groups.
+- Never kill the worker process just because it is busy — wait for the current build to finish or be cancelled.
+- Make model rename and in-place name edits safe for user files by validating the target path.
+- Sanitize viewer tree node names so `three-cad-viewer` CSS selectors work with special characters.
+- Add a space before length units and standardize U casing in preset names (e.g. `10mm` → `10 mm`, `2u` → `2U`).
+- Recreate a managed venv whose Python interpreter has been removed instead of leaving the environment broken.
+- Keep parameter state tied to its source model and defaults when switching between models.
+- Restore pointer cursor on dialog close button.
 
 ## [0.1.0] - 2026-12-06
 
@@ -122,5 +140,6 @@ new rather than changed.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and
   portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/slidercad/slidercad/releases/tag/v0.1.0
