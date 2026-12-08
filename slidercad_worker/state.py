@@ -207,9 +207,6 @@ class WorkerState:
                     self.library_errors[lib["id"]] = f"Folder not found: {root}"
                     continue
 
-                # Refresh import_roots in case components/ or utils/ was newly created
-                lib["import_roots"] = library_isolation.library_import_roots(root)
-
                 lib_models: list[dict[str, Any]] = []
                 for py_file in discovery.iter_model_files(root):
                     seen_files.add(str(py_file))

@@ -2120,7 +2120,8 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 	}
 
 	// 2. Scaffold new model validation + creation + conflict
-	for _, badName := range []string{"", "../escape", "bad/name", `bad\name`, "bad:name", ".hidden", "_private", "setup", "CON"} {
+	// "tests", "exports" and "build" are folders discovery skips at a library root, where new models go.
+	for _, badName := range []string{"", "../escape", "bad/name", `bad\name`, "bad:name", ".hidden", "_private", "setup", "CON", "tests", "exports", "build"} {
 		body, _ := json.Marshal(map[string]any{"mode": "new", "name": badName, "library_id": demoResp.LibraryID})
 		rec = httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
@@ -2147,7 +2148,7 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 			ModelID string `json:"model_id"`
 			PyPath  string `json:"py_path"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &flexResp); err != nil || !flexResp.OK || flexResp.ModelID != demoResp.LibraryID+"/models/"+flexibleName {
+		if err := json.Unmarshal(rec.Body.Bytes(), &flexResp); err != nil || !flexResp.OK || flexResp.ModelID != demoResp.LibraryID+"/"+flexibleName {
 			t.Fatalf("unexpected flexible scaffold resp for %q: %s", flexibleName, rec.Body.String())
 		}
 		rec = httptest.NewRecorder()
@@ -2173,7 +2174,7 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		ModelID string `json:"model_id"`
 		PyPath  string `json:"py_path"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &newResp); err != nil || !newResp.OK || newResp.ModelID != demoResp.LibraryID+"/models/cable_clip" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &newResp); err != nil || !newResp.OK || newResp.ModelID != demoResp.LibraryID+"/cable_clip" {
 		t.Fatalf("unexpected new model scaffold resp: %s", rec.Body.String())
 	}
 	if _, err := os.Stat(newResp.PyPath); err != nil {
@@ -2251,7 +2252,7 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("spec scaffold got %d %s, want 200", rec.Code, rec.Body.String())
 	}
-	pyPath := filepath.Join(libDir, "models", "extrusion_profile", "extrusion_profile.py")
+	pyPath := filepath.Join(libDir, "extrusion_profile", "extrusion_profile.py")
 	raw, err := os.ReadFile(pyPath)
 	if err != nil {
 		t.Fatalf("read scaffolded spec: %v", err)
@@ -2653,7 +2654,7 @@ func TestScaffoldRejectsSymlinks(t *testing.T) {
 		t.Fatalf("expected 409 for demo target under symlinked parent, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// 3. mode: "new" rejects symlinked models/ folder inside configured library
+	// 3. mode: "new" rejects a symlinked model folder inside a configured library
 	libDir := filepath.Join(base, "lib")
 	outsideModels := filepath.Join(base, "outside-models")
 	if err := os.MkdirAll(libDir, 0o755); err != nil {
@@ -2662,7 +2663,7 @@ func TestScaffoldRejectsSymlinks(t *testing.T) {
 	if err := os.MkdirAll(outsideModels, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outsideModels, filepath.Join(libDir, "models")); err != nil {
+	if err := os.Symlink(outsideModels, filepath.Join(libDir, "my_part")); err != nil {
 		t.Fatal(err)
 	}
 	_, err := srv.cfgStore.Update(func(c *config.Config) {
@@ -2681,7 +2682,7 @@ func TestScaffoldRejectsSymlinks(t *testing.T) {
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(newBody)))
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("expected 409 for symlinked models/ in mode=new, got %d (%s)", rec.Code, rec.Body.String())
+		t.Fatalf("expected 409 for a symlinked model folder in mode=new, got %d (%s)", rec.Code, rec.Body.String())
 	}
 	if entries, err := os.ReadDir(outsideModels); err != nil || len(entries) != 0 {
 		t.Fatalf("expected outsideModels to remain empty, entries=%v err=%v", entries, err)

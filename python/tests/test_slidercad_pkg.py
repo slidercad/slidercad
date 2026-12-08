@@ -148,6 +148,101 @@ def test_register_libraries_adds_active_root_and_resolves_siblings(tmp_path: Pat
     assert proc.stdout.strip() == "5.0|12.5|['shared_parts']"
 
 
+def test_register_libraries_keeps_a_namespaced_librarys_own_imports_inside_it(tmp_path: Path) -> None:
+    """Standalone runs resolve a provider's plain imports in the provider, as the app does.
+
+    The consumer has its own `standards/hinge`, which the provider's import must not pick up.
+    Folder names are arbitrary on purpose: nothing depends on `components` or `specs`.
+    """
+    provider = tmp_path / "workshop"
+    (provider / "standards" / "hinge").mkdir(parents=True)
+    (provider / "parts" / "lid").mkdir(parents=True)
+    (provider / "library.json").write_text(json.dumps({"id": "workshop"}), encoding="utf-8")
+    (provider / "standards" / "hinge" / "__init__.py").write_text("PIN = 3.0\n", encoding="utf-8")
+    (provider / "parts" / "lid" / "__init__.py").write_text(
+        "from standards.hinge import PIN\n"
+        "def pin():\n"
+        "    import standards.hinge as lazy\n"
+        "    return lazy.PIN\n",
+        encoding="utf-8",
+    )
+
+    consumer = tmp_path / "garage"
+    (consumer / "standards" / "hinge").mkdir(parents=True)
+    (consumer / "standards" / "hinge" / "__init__.py").write_text("PIN = 99.0\n", encoding="utf-8")
+    (consumer / "library.json").write_text(
+        json.dumps({"id": "garage", "requires": [{"id": "workshop"}]}), encoding="utf-8"
+    )
+    model_file = consumer / "box" / "box.py"
+    model_file.parent.mkdir(parents=True)
+    model_file.write_text(
+        "from slidercad import register_libraries\n"
+        "register_libraries()\n"
+        "from standards.hinge import PIN as OWN_PIN\n"
+        "from workshop.parts.lid import PIN, pin\n"
+        "print(f'{OWN_PIN}|{PIN}|{pin()}')\n",
+        encoding="utf-8",
+    )
+
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("SLIDERCAD_LIB_")}
+    env["PYTHONPATH"] = str(PKG_ROOT)
+    env["APPDATA"] = str(tmp_path / "isolated-cfg")
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "isolated-cfg")
+    proc = subprocess.run([sys.executable, str(model_file)], capture_output=True, text=True, env=env)
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+    assert proc.stdout.strip() == "99.0|3.0|3.0"
+
+
+def test_library_root_ignores_folder_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where a library starts never depends on what its folders are called.
+
+    The repository holds a `components/` and a `utils/` folder below its root; before, either
+    one made its parent the library root.
+    """
+    from slidercad import libraries as lib_mod
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "cad" / "components").mkdir(parents=True)
+    (repo / "cad" / "utils").mkdir(parents=True)
+    model = repo / "cad" / "box" / "box.py"
+    model.parent.mkdir(parents=True)
+    model.write_text("# model\n", encoding="utf-8")
+    config = tmp_path / "config.json"
+    monkeypatch.setattr(lib_mod, "_slidercad_config_path", lambda: config)
+
+    # Unregistered and undeclared: the repository holding the file.
+    assert lib_mod._find_current_library_root(model) == repo.resolve()
+
+    # A library.json declares the library, whatever it contains.
+    (repo / "cad" / "library.json").write_text("{}", encoding="utf-8")
+    assert lib_mod._find_current_library_root(model) == (repo / "cad").resolve()
+
+    # A library registered in SliderCAD is the same library standalone as in the app.
+    config.write_text(json.dumps({"libraries": [{"id": "box-only", "path": str(repo / "cad" / "box")}]}), encoding="utf-8")
+    assert lib_mod._find_current_library_root(model) == (repo / "cad" / "box").resolve()
+
+
+def test_sibling_libraries_are_recognised_without_folder_names(tmp_path: Path) -> None:
+    """A sibling is a library if it declares one or holds Python near its top, whatever its folders are called."""
+    from slidercad.libraries import _looks_like_library
+
+    declared = tmp_path / "declared"
+    declared.mkdir()
+    (declared / "library.json").write_text("{}", encoding="utf-8")
+    grouped = tmp_path / "grouped"
+    (grouped / "brackets").mkdir(parents=True)
+    (grouped / "brackets" / "shelf.py").write_text("# model\n", encoding="utf-8")
+    named_only = tmp_path / "named_only"
+    (named_only / "components").mkdir(parents=True)
+    (named_only / "models").mkdir()
+    (named_only / "utils").mkdir()
+
+    assert _looks_like_library(declared)
+    assert _looks_like_library(grouped)
+    assert not _looks_like_library(named_only)
+
+
 def test_register_libraries_never_shadows_slidercad_or_local_modules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

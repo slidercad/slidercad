@@ -92,7 +92,8 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 		t.Fatalf("expected 0 detected projects, got %d", len(def.DetectedProjects))
 	}
 
-	// Create an existing ~/slidercad-models with flat + nested models, utils (must be skipped), requirements.txt, and .venv
+	// Create an existing ~/slidercad-models with flat + nested models, a utils/ helper (counted like
+	// any other folder), a root tests/ suite (skipped, as discovery does), requirements.txt, and .venv
 	existing := filepath.Join(home, "slidercad-models")
 	if err := os.MkdirAll(filepath.Join(existing, "models", "widget"), 0o755); err != nil {
 		t.Fatalf("mkdir models/widget: %v", err)
@@ -115,6 +116,12 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(existing, "utils", "params.py"), []byte("# helper\n"), 0o644); err != nil {
 		t.Fatalf("write params.py: %v", err)
 	}
+	if err := os.MkdirAll(filepath.Join(existing, "tests"), 0o755); err != nil {
+		t.Fatalf("mkdir tests: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(existing, "tests", "check_models.py"), []byte("# test suite\n"), 0o644); err != nil {
+		t.Fatalf("write check_models.py: %v", err)
+	}
 	if err := os.WriteFile(filepath.Join(existing, "requirements.txt"), []byte("build123d\n"), 0o644); err != nil {
 		t.Fatalf("write requirements.txt: %v", err)
 	}
@@ -130,8 +137,8 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	if !info.Exists || !info.IsDir || info.IsEmpty {
 		t.Fatalf("unexpected info existence flags: %+v", info)
 	}
-	if !info.HasModels || info.ModelCount != 3 {
-		t.Fatalf("expected 3 models (flat + nested + root, excluding utils), got %+v", info)
+	if !info.HasModels || info.ModelCount != 4 {
+		t.Fatalf("expected 4 models (flat + nested + root + utils, excluding tests), got %+v", info)
 	}
 	if !info.HasVenv || info.VenvPython != venvPy {
 		t.Fatalf("expected venv python %q, got %+v", venvPy, info)
@@ -149,8 +156,8 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 		wantExisting = resolved
 	}
 	def2 := Defaults()
-	if len(def2.DetectedProjects) != 1 || def2.DetectedProjects[0].Path != wantExisting || def2.DetectedProjects[0].ModelCount != 3 {
-		t.Fatalf("expected detected project %q with 3 models, got %+v", wantExisting, def2.DetectedProjects)
+	if len(def2.DetectedProjects) != 1 || def2.DetectedProjects[0].Path != wantExisting || def2.DetectedProjects[0].ModelCount != 4 {
+		t.Fatalf("expected detected project %q with 4 models, got %+v", wantExisting, def2.DetectedProjects)
 	}
 	if def2.DetectedProjects[0].HasAgentsMD {
 		t.Fatalf("expected detected project without AGENTS.md, got %+v", def2.DetectedProjects[0])
@@ -287,8 +294,8 @@ func TestDownloadStarterProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DownloadStarterProject: %v", err)
 	}
-	if !res.ProjectInfo.HasModels || res.ProjectInfo.ModelCount != 1 {
-		t.Fatalf("expected 1 model after extraction, got %+v", res.ProjectInfo)
+	if !res.ProjectInfo.HasModels || res.ProjectInfo.ModelCount != 2 { // box.py and utils/params.py
+		t.Fatalf("expected 2 Python files after extraction, got %+v", res.ProjectInfo)
 	}
 	if _, err := os.Stat(filepath.Join(target, "models", "box", "box.py")); err != nil {
 		t.Fatalf("expected root-stripped models/box/box.py: %v", err)

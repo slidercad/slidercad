@@ -65,7 +65,7 @@ Keep the spec to facts about the real thing (a magnet's diameter and thickness).
 
 A spec shares definitions, not selections: each model that links it picks its own preset.
 
-A bare import inside a component (`from specs.magnet import ...`) works within its own library, but fails when another library imports that component through its namespace, because the component's own library root is then off `sys.path`. If a component is meant for other libraries to use, link the spec on the models that embed it and pass the values in.
+A component or spec may import other files from its own library by plain name, whatever the library calls its folders. Those imports keep resolving inside that library when another library imports the file through its namespace, so a component can link its library's specs directly.
 
 ## Common composition patterns
 

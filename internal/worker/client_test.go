@@ -162,8 +162,10 @@ if __name__ == "__main__":
 
 func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 	py := findTestPython(t)
-	// The repository root holds slidercad_worker/, as the embedded filesystem does.
+	// The repository root holds slidercad_worker/, as the embedded filesystem does, and the
+	// worker imports the bundled SDK, which main.go always supplies.
 	mgr := NewManager(os.DirFS(filepath.Join("..", "..")))
+	mgr.SetSDKAssets(os.DirFS(filepath.Join("..", "..", "python")))
 	defer mgr.Stop()
 
 	if err := mgr.Start(py, nil); err != nil {

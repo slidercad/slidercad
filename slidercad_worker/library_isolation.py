@@ -17,17 +17,11 @@ import sys
 import types
 from typing import Any
 
+# The bundled SDK sits beside this package, and standalone runs use the same module, so the
+# rule for resolving a library's own imports exists exactly once.
+from slidercad import _library_imports
+
 from . import discovery, errors
-
-
-def library_import_roots(root: Path) -> list[Path]:
-    """Return sys.path roots for a library (including parent if user selected models/ directly)."""
-    roots = [root]
-    if root.name == "models" and (
-        (root.parent / "components").is_dir() or (root.parent / "utils").is_dir()
-    ):
-        roots.append(root.parent)
-    return roots
 
 
 def normalize_namespace_id(raw: Any) -> str:
@@ -108,7 +102,7 @@ def make_library_namespace_module(alias: str, import_roots: list[Path]) -> types
     spec.submodule_search_locations = locs
     mod = importlib.util.module_from_spec(spec)
     mod.__path__ = list(locs)
-    setattr(mod, "__slidercad_library_namespace__", True)
+    setattr(mod, _library_imports.NAMESPACE_MARKER, True)
     return mod
 
 
@@ -222,7 +216,7 @@ def append_to_sys_path(roots: list[Path]) -> None:
 
 def _is_library_module(mod: Any, roots: list[Path]) -> bool:
     """A module imported from one of `roots`, or a namespace module standing in for a library."""
-    return bool(getattr(mod, "__slidercad_library_namespace__", False)) or module_belongs_to_roots(mod, roots)
+    return bool(getattr(mod, _library_imports.NAMESPACE_MARKER, False)) or module_belongs_to_roots(mod, roots)
 
 
 class Libraries:
@@ -235,7 +229,9 @@ class Libraries:
 
     A library can also import another one by namespace (`import slidercad_models.components`),
     either through a `requires` entry in its library.json or through the other library's own
-    default namespace. Those aliases are synthetic namespace modules installed in sys.modules.
+    default namespace. Those aliases are synthetic namespace modules installed in sys.modules,
+    and code loaded through one resolves its own plain imports inside that library (see
+    slidercad._library_imports), so a file behaves the same whichever library imports it.
     """
 
     def __init__(self) -> None:
@@ -280,7 +276,9 @@ class Libraries:
                 "name": lib_name,
                 "path": str(root),
                 "root": root,
-                "import_roots": library_import_roots(root),
+                # The folder the user added is the library: no folder name inside or around it
+                # changes what is importable.
+                "import_roots": [root],
             }
             next_libs.append(entry)
             next_by_id[lib_id] = entry
@@ -288,6 +286,7 @@ class Libraries:
         self.entries = next_libs
         self.by_id = next_by_id
         self.refresh_manifests()
+        _library_imports.install(self.all_import_roots())
 
     def refresh_manifests(self) -> None:
         """Re-read each library's library.json (namespace id, source, requires)."""
@@ -395,7 +394,7 @@ class Libraries:
                 continue
             existing = sys.modules.get(alias)
             if existing is not None:
-                if getattr(existing, "__slidercad_library_namespace__", False):
+                if getattr(existing, _library_imports.NAMESPACE_MARKER, False):
                     if module_belongs_to_roots(existing, target_lib["import_roots"]):
                         continue
                     sys.modules.pop(alias, None)
@@ -424,6 +423,10 @@ class Libraries:
         lib = self.by_id.get(library_id)
         if lib is None:
             return
+
+        # A library's files may have changed since the last load, adding or removing the
+        # top-level names its own imports resolve to.
+        _library_imports.clear_cache()
 
         if self._active_id == library_id:
             # Keep the roots present and in library order without moving them ahead of
@@ -489,3 +492,4 @@ class Libraries:
         remove_from_sys_path(roots)
         self._snapshots.clear()
         self._active_id = None
+        _library_imports.clear_cache()
