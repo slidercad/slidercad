@@ -15,9 +15,6 @@ from pathlib import Path  # noqa: E402
 import secrets  # noqa: E402
 from typing import Any  # noqa: E402
 
-from . import cad_warmup, http_api  # noqa: E402
-from .state import WorkerState  # noqa: E402
-
 
 def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
     """Ensure the bundled pure-Python slidercad package is importable on sys.path."""
@@ -51,9 +48,14 @@ def main() -> None:
     parser.add_argument("--sdk-dir", default="", help="Path containing the bundled slidercad Python package")
     args = parser.parse_args()
 
-    # Models import slidercad; prefer the copy Go extracted beside the worker (or, when run
-    # from a checkout, the repository's python/ folder) over whatever the venv has installed.
+    # Models and the worker itself import slidercad; prefer the copy Go extracted beside the
+    # worker (or, when run from a checkout, the repository's python/ folder) over whatever the
+    # venv has installed. The worker's own modules are imported only after this, so nothing
+    # caches an older installed copy first.
     _ensure_bundled_sdk(args.sdk_dir or None)
+
+    from . import cad_warmup, http_api
+    from .state import WorkerState
 
     libraries: list[dict[str, Any]] = []
     if args.libraries_json:

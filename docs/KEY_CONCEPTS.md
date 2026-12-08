@@ -13,7 +13,7 @@ A **library** is any folder you register in SliderCAD. You can keep everything i
   1. **Parametric (`<Model>Params` `@dataclass`):** Full structured UI form, presets, conditional fields, and saving defaults back to source.
   2. **Function Parametric:** Sliders generated from typed `create_*` / `build` / `generate` / `create` arguments.
   3. **Plain Script:** Any script importing `build123d` or calling `show()` — useful for quick experiments.
-- **Cross-library imports:** Libraries can declare an optional `library.json` (`"id"`, `"source"`, `"requires"`) so a model can import components or specs from another registered library by namespace (e.g. `from slidercad_models.components.pull_tab import ...`).
+- **Cross-library imports:** Libraries can declare an optional `library.json` (`"id"`, `"source"`, `"requires"`) so a model can import components or specs from another registered library by namespace (e.g. `from slidercad_models.components.pull_tab import ...`). The imported files keep finding their own library's files, so a shared component that uses its library's specs works the same in yours. Folder names are up to each library: SliderCAD attaches no meaning to `components/`, `specs/` or any other.
 
 ---
 

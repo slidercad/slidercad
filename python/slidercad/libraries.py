@@ -15,6 +15,8 @@ import re
 import sys
 from typing import Any
 
+from . import _library_imports
+
 
 def _norm_ns_id(raw: Any) -> str:
     if not isinstance(raw, str):
@@ -160,7 +162,7 @@ def _install_namespace_pkg(alias: str, root: Path, *, active_root: Path | None =
         return False
     existing = sys.modules.get(alias)
     if existing is not None:
-        if not getattr(existing, "__slidercad_library_namespace__", False):
+        if not getattr(existing, _library_imports.NAMESPACE_MARKER, False):
             return False
     elif importlib.util.find_spec(alias) is not None:
         return False
@@ -169,7 +171,7 @@ def _install_namespace_pkg(alias: str, root: Path, *, active_root: Path | None =
     spec.submodule_search_locations = [loc]
     mod = importlib.util.module_from_spec(spec)
     mod.__path__ = [loc]
-    setattr(mod, "__slidercad_library_namespace__", True)
+    setattr(mod, _library_imports.NAMESPACE_MARKER, True)
     sys.modules[alias] = mod
     return True
 
@@ -185,7 +187,9 @@ def register_libraries(
     ``from components.foo import ...`` work during standalone ``python model.py`` runs),
     resolves dependencies declared in ``library.json`` via explicit ``aliases``,
     ``SLIDERCAD_LIB_<ALIAS>`` environment variables, SliderCAD's ``config.json``,
-    and sibling folders, then binds each namespace in ``sys.modules``.
+    and sibling folders, then binds each namespace in ``sys.modules``. Code loaded through a
+    namespace resolves its own plain imports inside its own library, exactly as SliderCAD
+    does, so another library's files work here the same way they do in the app.
 
     Inside SliderCAD's worker process (which manages library roots and per-consumer
     namespaces directly), this function is a safe no-op returning ``{}``.
@@ -306,4 +310,7 @@ def register_libraries(
         if _install_namespace_pkg(ns, group[0]["root"], active_root=current_root):
             resolved_aliases[ns] = group[0]["root"]
 
+    # A library imported by namespace keeps resolving its own imports inside itself.
+    roots = [*resolved_aliases.values(), *([current_root] if current_root is not None else [])]
+    _library_imports.install(roots)
     return resolved_aliases

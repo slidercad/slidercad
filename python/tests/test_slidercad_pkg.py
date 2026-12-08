@@ -148,6 +148,51 @@ def test_register_libraries_adds_active_root_and_resolves_siblings(tmp_path: Pat
     assert proc.stdout.strip() == "5.0|12.5|['shared_parts']"
 
 
+def test_register_libraries_keeps_a_namespaced_librarys_own_imports_inside_it(tmp_path: Path) -> None:
+    """Standalone runs resolve a provider's plain imports in the provider, as the app does.
+
+    The consumer has its own `standards/hinge`, which the provider's import must not pick up.
+    Folder names are arbitrary on purpose: nothing depends on `components` or `specs`.
+    """
+    provider = tmp_path / "workshop"
+    (provider / "standards" / "hinge").mkdir(parents=True)
+    (provider / "parts" / "lid").mkdir(parents=True)
+    (provider / "library.json").write_text(json.dumps({"id": "workshop"}), encoding="utf-8")
+    (provider / "standards" / "hinge" / "__init__.py").write_text("PIN = 3.0\n", encoding="utf-8")
+    (provider / "parts" / "lid" / "__init__.py").write_text(
+        "from standards.hinge import PIN\n"
+        "def pin():\n"
+        "    import standards.hinge as lazy\n"
+        "    return lazy.PIN\n",
+        encoding="utf-8",
+    )
+
+    consumer = tmp_path / "garage"
+    (consumer / "standards" / "hinge").mkdir(parents=True)
+    (consumer / "standards" / "hinge" / "__init__.py").write_text("PIN = 99.0\n", encoding="utf-8")
+    (consumer / "library.json").write_text(
+        json.dumps({"id": "garage", "requires": [{"id": "workshop"}]}), encoding="utf-8"
+    )
+    model_file = consumer / "box" / "box.py"
+    model_file.parent.mkdir(parents=True)
+    model_file.write_text(
+        "from slidercad import register_libraries\n"
+        "register_libraries()\n"
+        "from standards.hinge import PIN as OWN_PIN\n"
+        "from workshop.parts.lid import PIN, pin\n"
+        "print(f'{OWN_PIN}|{PIN}|{pin()}')\n",
+        encoding="utf-8",
+    )
+
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("SLIDERCAD_LIB_")}
+    env["PYTHONPATH"] = str(PKG_ROOT)
+    env["APPDATA"] = str(tmp_path / "isolated-cfg")
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "isolated-cfg")
+    proc = subprocess.run([sys.executable, str(model_file)], capture_output=True, text=True, env=env)
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+    assert proc.stdout.strip() == "99.0|3.0|3.0"
+
+
 def test_register_libraries_never_shadows_slidercad_or_local_modules(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

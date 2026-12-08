@@ -9,6 +9,8 @@ from pathlib import Path
 import sys
 from typing import Any
 
+from slidercad import _library_imports
+
 from . import discovery, library_isolation
 
 
@@ -212,7 +214,7 @@ def _namespace_package_dirs(mod: Any) -> list[Path]:
 
 def _stale_namespace_dirs(mod: Any, roots: list[Path]) -> list[Path]:
     """Return namespace-package directories under `roots` when none contain Python code."""
-    if getattr(mod, "__slidercad_library_namespace__", False):
+    if getattr(mod, _library_imports.NAMESPACE_MARKER, False):
         return []
     dirs = _namespace_package_dirs(mod)
     if not dirs or any(library_isolation.dir_has_python_code(d) for d in dirs):

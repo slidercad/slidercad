@@ -1394,6 +1394,105 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
                 sys.modules.pop(mod_name, None)
 
 
+def _write_workshop_library(root: Path) -> None:
+    """A provider whose files import each other by plain top-level name, as any library may.
+
+    The folder names are deliberately not `components` or `specs`: no name is special.
+    """
+    _write(root / "library.json", json.dumps({"id": "workshop", "source": "example.com/workshop"}))
+    _write(root / "shared_math.py", "SCALE = 2\n")
+    # A folder sharing a standard library name: the standard library must still win.
+    _write(root / "json" / "__init__.py", "SHADOWED = True\n")
+    _write(root / "standards" / "hinge" / "__init__.py", "from .hinge import HingeParams\n")
+    _write(
+        root / "standards" / "hinge" / "hinge.py",
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class HingeParams:\n"
+        "    pin: float = param(3.0, unit='mm')\n",
+    )
+    _write(root / "parts" / "lid" / "__init__.py", "from .lid import LidParams, create_lid\n")
+    _write(
+        root / "parts" / "lid" / "lid.py",
+        "__role__ = 'component'\n"
+        "import json\n"
+        "from dataclasses import dataclass\n"
+        "import shared_math\n"
+        "from slidercad import group, param\n"
+        "from standards.hinge import HingeParams\n"
+        "@dataclass\n"
+        "class LidParams:\n"
+        "    width: float = param(40.0, unit='mm')\n"
+        "    hinge: HingeParams = group(HingeParams)\n"
+        "def create_lid(params: LidParams):\n"
+        "    import standards.hinge.hinge as hinge_module\n"
+        "    return (params.hinge.pin, shared_math.SCALE, hinge_module.__name__, hasattr(json, 'dumps'))\n",
+    )
+
+
+@pytest.mark.parametrize("own_standards", [False, True], ids=["plain-consumer", "consumer-with-same-folder"])
+def test_library_imported_by_namespace_resolves_its_own_imports(
+    tmp_path: Path, cad_warmup_done: None, own_standards: bool
+) -> None:
+    """A provider's plain imports stay inside the provider when another library imports it.
+
+    Without this, a consumer with no `standards/` made the provider's import fail, and a consumer
+    with its own `standards/hinge` silently replaced the provider's spec with its own values.
+    """
+    provider = tmp_path / "workshop"
+    consumer = tmp_path / "garage"
+    _write_workshop_library(provider)
+    _write(consumer / "library.json", json.dumps({"id": "garage", "requires": [{"id": "workshop"}]}))
+    if own_standards:
+        _write(consumer / "standards" / "hinge" / "__init__.py", "from .hinge import HingeParams\n")
+        _write(
+            consumer / "standards" / "hinge" / "hinge.py",
+            "from dataclasses import dataclass\n"
+            "@dataclass\n"
+            "class HingeParams:\n"
+            "    pin: float = 99.0\n",
+        )
+    _write(
+        consumer / "box" / "box.py",
+        "from dataclasses import dataclass\n"
+        "from slidercad import group, param\n"
+        "from workshop.parts.lid import LidParams, create_lid\n"
+        "@dataclass\n"
+        "class BoxParams:\n"
+        "    depth: float = param(20.0, unit='mm')\n"
+        "    lid: LidParams = group(LidParams)\n"
+        "def create_box(params: BoxParams):\n"
+        "    return create_lid(params.lid)\n",
+    )
+
+    orig_sys_path = list(sys.path)
+    state = WorkerState(
+        [
+            {"id": "workshop", "name": "Workshop", "path": str(provider)},
+            {"id": "garage", "name": "Garage", "path": str(consumer)},
+        ]
+    )
+    try:
+        state.discover_models()
+        _meta, mod = state._load_model_module("garage/box")
+        # The lazy import inside create_lid runs here, after loading has finished.
+        assert mod.create_box(mod.BoxParams()) == (3.0, 2, "workshop.standards.hinge.hinge", True)
+        assert type(mod.BoxParams().lid.hinge).__module__ == "workshop.standards.hinge.hinge"
+
+        lid = {f["name"]: f for f in state.get_schema("garage/box")["fields"]}["lid"]
+        assert lid["component_id"] == "workshop/parts/lid"
+        hinge = {f["name"]: f for f in lid["children"]}["hinge"]
+        assert hinge["component_id"] == "workshop/standards/hinge"
+
+        # Opening the provider itself still uses its plain imports directly.
+        assert state.get_schema("workshop/parts/lid")["model"]["id"] == "workshop/parts/lid"
+    finally:
+        state._evict_project_modules()
+        sys.path[:] = orig_sys_path
+
+
 def test_library_namespace_never_shadows_active_library_local_packages(
     tmp_path: Path, cad_warmup_done: None
 ) -> None:

@@ -54,7 +54,7 @@
   - Keep `CadViewport` permanently mounted and lazy-loaded (`three-cad-viewer` in its own chunk, no inline `<script>` in `index.html`) so WebGL state and CSP guarantees are preserved.
 - **Python Worker (`slidercad_worker/`)**:
   - Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y` types), PEP 8 style, explicit type annotations.
-  - Keep the `slidercad_worker` package stdlib-only outside optional `build123d`/`ocp_tessellate` imports. It runs as `python -m slidercad_worker`, from a directory holding only the package and the bundled SDK, because `-m` puts the working directory on `sys.path`; the package name is unique because user model libraries share that `sys.path`.
+  - Keep the `slidercad_worker` package stdlib-only outside optional `build123d`/`ocp_tessellate` imports and the bundled `slidercad` SDK, which it shares logic with (`slidercad._library_imports`) so the app and standalone runs follow one rule. Its own modules are imported only after `__main__` puts the bundled SDK first on `sys.path`. It runs as `python -m slidercad_worker`, from a directory holding only the package and the bundled SDK, because `-m` puts the working directory on `sys.path`; the package name is unique because user model libraries share that `sys.path`.
   - Keep `slidercad_worker/tests/` runnable via `pytest` without `build123d` installed.
 
 ---

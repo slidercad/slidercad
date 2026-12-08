@@ -14,6 +14,10 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 - Explain when something should be a spec rather than a helper, a constant or plain parameters, in `docs/KEY_CONCEPTS.md` and the shipped `slidercad-modeling` skill, and stop giving fastener tables as an example of a spec.
 
+### Fixed
+
+- A component, spec or helper imported from another library can now import the other files of its own library. Previously its plain imports were looked up in the importing library, so they failed, or, when that library had a folder of the same name, silently loaded the wrong file and built with its values. The same applies to standalone runs through `register_libraries()`.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

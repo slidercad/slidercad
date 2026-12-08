@@ -18,7 +18,7 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 - **Skipped Python files**: files starting with `_`, named `setup.py`, or `test_*.py` files that look like Python unit test suites (importing `pytest`/`unittest` or defining `test_*`/`Test*`); maker models like `test_bracket.py` are still discovered.
 - **Layout conventions** (conventions only, not requirements). The starter library's own shape is the recommended default:
   - `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md` beside it. Models are what the library is for, so they sit where the user looks first; a wrapper such as `models/` is not wrong, but it adds a sidebar group that contains everything and distinguishes nothing.
-  - `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). `components/` earns a root slot because its name appears in import statements, which makes it load-bearing in source rather than organisational.
+  - `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). `components/` earns a root slot because its name appears in import statements, which makes it load-bearing in source rather than organisational. The starter library keeps specs in `specs/<spec_name>/<spec_name>.py` for the same reason. These are that library's choices: SliderCAD gives `components/`, `specs/` and every other folder name no meaning, and a library may group its files however suits it.
   - Nest further only when a group of models shares a vocabulary (`gridfinity/`), not to build a taxonomy up front. Any depth is supported.
   - A standalone script anywhere, with optional `<script_name>.presets.json` beside it.
   - When a file sits at `<name>/<name>.py`, the redundant `<name>` directory wrapper is collapsed from both the canonical ID and the sidebar tree.
@@ -28,7 +28,7 @@ A library is a directory registered in SliderCAD's `config.json`. During discove
 
 ### 1.1 Cross-Library Namespaced Imports & `library.json`
 
-While intra-library imports stay bare (`from components.pull_tab import ...`), a model may import components or helpers from **another** registered library using that library's namespace:
+Within a library, files import each other by plain top-level name (`from components.pull_tab import ...`, or whatever the library's own folders are called). A model may import components, specs or helpers from **another** registered library using that library's namespace:
 
 ```python
 from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
@@ -47,7 +47,8 @@ from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
   ```
   - `"id"` / `"source"` identify the provider library regardless of what its folder is named on disk.
   - `"requires"` is optional on consumer libraries; it supports consumer-scoped `"as"` aliases and surfaces an actionable error naming the missing dependency when an imported library is not registered in SliderCAD.
-- **Standalone CLI execution (`python model.py`)**: Call `register_libraries(__file__)` from `slidercad` before local `components.*` or cross-library imports (or set `SLIDERCAD_LIB_<ALIAS>=/path/to/lib`); it appends the active library root to `sys.path` and resolves `library.json` dependencies via env vars, SliderCAD's `config.json`, or sibling folders.
+- **A library's own imports stay inside it.** Code loaded through a namespace resolves its plain imports in its own library first: a provider component that does `from specs.magnet import ...` gets the provider's `specs.magnet` (loaded as `slidercad_models.specs.magnet`) when a consumer imports the component, at any depth and including imports made inside functions. A same-named folder in the importing library is never picked up instead. No top-level name is special; the rule applies to every folder and module a library has, however it is organised. The standard library and installed packages still win a name clash, as they do for the active library. `importlib.import_module()` calls are not redirected; use an `import` statement.
+- **Standalone CLI execution (`python model.py`)**: Call `register_libraries(__file__)` from `slidercad` before local or cross-library imports (or set `SLIDERCAD_LIB_<ALIAS>=/path/to/lib`); it appends the active library root to `sys.path`, resolves `library.json` dependencies via env vars, SliderCAD's `config.json`, or sibling folders, and applies the same own-imports rule as the app.
 
 ---
 
