@@ -61,12 +61,12 @@ var alwaysSkipDirs = map[string]struct{}{
 	"dist":          {},
 }
 
+// rootOnlySkipDirs matches discovery's ROOT_ONLY_SKIP_DIRS (slidercad_worker/discovery.py): tool
+// output and test suites. No other folder name means anything, so utils/ or docs/ count too.
 var rootOnlySkipDirs = map[string]struct{}{
 	"exports": {},
-	"utils":   {},
 	"tests":   {},
 	"test":    {},
-	"docs":    {},
 }
 
 // ExpandPath expands a leading "~" to the user's home directory and cleans the path.
@@ -130,6 +130,19 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 	return info
 }
 
+// SkippedByDiscovery reports whether model discovery ignores a folder with this name, either
+// anywhere or (atRoot) directly in a library root.
+func SkippedByDiscovery(name string, atRoot bool) bool {
+	if strings.HasPrefix(name, ".") {
+		return true
+	}
+	if _, skip := alwaysSkipDirs[name]; skip {
+		return true
+	}
+	_, skip := rootOnlySkipDirs[name]
+	return atRoot && skip
+}
+
 func countLikelyModels(root string) int {
 	count := 0
 	cleanRoot := filepath.Clean(root)
@@ -141,17 +154,8 @@ func countLikelyModels(root string) int {
 			if path == cleanRoot {
 				return nil
 			}
-			name := d.Name()
-			if strings.HasPrefix(name, ".") {
+			if SkippedByDiscovery(d.Name(), filepath.Dir(path) == cleanRoot) {
 				return filepath.SkipDir
-			}
-			if _, skip := alwaysSkipDirs[name]; skip {
-				return filepath.SkipDir
-			}
-			if filepath.Dir(path) == cleanRoot {
-				if _, skip := rootOnlySkipDirs[name]; skip {
-					return filepath.SkipDir
-				}
 			}
 			return nil
 		}
