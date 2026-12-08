@@ -73,26 +73,73 @@ jobs:
           import os
           import re
           import sys
+          import xml.etree.ElementTree as ET
 
           tag = os.environ["TAG_NAME"]
           base = tag.lstrip("v").split("-", 1)[0]
+          errors = []
 
+          # --- Helpers ---
+          def check(label, actual):
+              if actual != base:
+                  errors.append(f"{label}={actual!r}")
+
+          def re_extract(path, pattern, label):
+              with open(path, encoding="utf-8") as f:
+                  m = re.search(pattern, f.read())
+              if not m:
+                  errors.append(f"{label}: pattern not found")
+              else:
+                  check(label, m.group(1))
+
+          def plist_version(path, label):
+              tree = ET.parse(path)
+              keys = list(tree.iter())
+              for i, el in enumerate(keys):
+                  if el.tag == "key" and el.text == "CFBundleShortVersionString":
+                      check(label, keys[i + 1].text)
+                      return
+              errors.append(f"{label}: CFBundleShortVersionString not found")
+
+          # --- Checks (mirrors docs/RELEASING.md step 2) ---
           with open("frontend/package.json", encoding="utf-8") as f:
-              pkg_ver = json.load(f)["version"]
+              check("frontend/package.json", json.load(f)["version"])
 
-          with open("build/config.yml", encoding="utf-8") as f:
-              cfg_text = f.read()
-          m = re.search(r'(?m)^\s*version:\s*"([^"]+)"', cfg_text)
-          if not m:
-              sys.exit("Could not find info.version in build/config.yml")
-          cfg_ver = m.group(1)
+          re_extract("build/config.yml",
+                     r'(?m)^\s*version:\s*"([^"]+)"',
+                     "build/config.yml")
 
-          if pkg_ver != base or cfg_ver != base:
+          with open("build/windows/info.json", encoding="utf-8") as f:
+              info = json.load(f)
+              check("build/windows/info.json (file_version)",
+                    info["fixed"]["file_version"])
+              check("build/windows/info.json (ProductVersion)",
+                    info["info"]["0000"]["ProductVersion"])
+
+          re_extract("build/windows/wails.exe.manifest",
+                     r'version="([0-9]+\.[0-9]+\.[0-9]+)\.0"',
+                     "build/windows/wails.exe.manifest")
+
+          re_extract("build/windows/nsis/wails_tools.nsh",
+                     r'!define INFO_PRODUCTVERSION "([^"]+)"',
+                     "build/windows/nsis/wails_tools.nsh")
+
+          re_extract("build/linux/nfpm/nfpm.yaml",
+                     r'(?m)^version:\s*"([^"]+)"',
+                     "build/linux/nfpm/nfpm.yaml")
+
+          plist_version("build/darwin/Info.plist",
+                        "build/darwin/Info.plist")
+
+          plist_version("build/darwin/Info.dev.plist",
+                        "build/darwin/Info.dev.plist")
+
+          if errors:
               sys.exit(
                   f"Version mismatch for tag {tag!r} (expected base {base!r}): "
-                  f"frontend/package.json={pkg_ver!r}, build/config.yml={cfg_ver!r}"
+                  + ", ".join(errors)
               )
-          print(f"Verified version sync: tag={tag} base={base}")
+          print(f"Verified version sync across all packaging files: tag={tag} base={base}")
           EOF
 
       - name: Check, test, and build frontend
