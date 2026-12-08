@@ -691,7 +691,7 @@
                           {:else}
                             This folder is not empty.
                           {/if}
-                          Choose an empty folder name (e.g., <code>starter-models</code>) or confirm overwriting matching files in <code>models/</code> and <code>utils/</code>.
+                          Choose an empty folder name (e.g., <code>starter-models</code>) or confirm overwriting files with the same names.
                         </p>
                         <label class="flex items-start gap-2 cursor-pointer pt-0.5 text-xs">
                           <input

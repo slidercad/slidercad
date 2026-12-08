@@ -745,6 +745,11 @@ func validateScaffoldModelName(raw string) (string, error) {
 	if name == "setup" {
 		return "", fmt.Errorf("Model name cannot be 'setup' (ignored by model discovery).")
 	}
+	// New models get their own folder at the library root, so a name discovery skips there
+	// would create a model nobody can see.
+	if setup.SkippedByDiscovery(name, true) {
+		return "", fmt.Errorf("Model name %q is reserved (SliderCAD does not list folders with that name at a library root).", name)
+	}
 	baseUpper := strings.ToUpper(strings.SplitN(name, ".", 2)[0])
 	if windowsReservedNames[baseUpper] {
 		return "", fmt.Errorf("Model name %q is a reserved Windows filename.", name)
@@ -1343,7 +1348,9 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		modelDir := filepath.Join(targetLib.Path, "models", name)
+		// Every role gets the documented root-level layout: no folder name carries meaning, so
+		// the app does not invent one. Users move the file wherever suits their library.
+		modelDir := filepath.Join(targetLib.Path, name)
 		pyPath := filepath.Join(modelDir, name+".py")
 		if err := ensureNoSymlinkTree(targetLib.Path, pyPath); err != nil {
 			if errors.Is(err, errSymlinkNotAllowed) {

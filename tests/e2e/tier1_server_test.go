@@ -768,10 +768,10 @@ func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
 		t.Fatalf("POST /api/models/scaffold (new) = %d: %v", code, resp)
 	}
 
-	bracketPath := filepath.Join(target, "models", "my_bracket", "my_bracket.py")
+	bracketPath := filepath.Join(target, "my_bracket", "my_bracket.py")
 	rawBracket, err := os.ReadFile(bracketPath)
 	if err != nil {
-		t.Fatalf("new model scaffold missing models/my_bracket/my_bracket.py: %v", err)
+		t.Fatalf("new model scaffold missing my_bracket/my_bracket.py: %v", err)
 	}
 	if !strings.Contains(string(rawBracket), "from slidercad import") {
 		t.Fatalf("scaffolded my_bracket.py does not import from slidercad:\n%s", string(rawBracket))
@@ -786,7 +786,7 @@ func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
 	for _, item := range models {
 		im := jsonMap(t, item, "m")
 		parametric, _ := jsonBool(im, "parametric")
-		if jsonStr(im, "id") == "custom/models/my_bracket" && parametric {
+		if jsonStr(im, "id") == "custom/my_bracket" && parametric {
 			found = true
 			break
 		}
