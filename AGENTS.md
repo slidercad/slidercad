@@ -100,6 +100,15 @@
 
 ## Code Conventions & Style
 
+- **Formatting** — tools own it, so never hand-format or fight them. Prettier
+  formats JS, TS, Svelte, CSS, HTML, JSON, YAML and Markdown
+  (`prettier.config.mjs`: tabs, 120 columns, Markdown wrapped at 80,
+  `CHANGELOG.md` unwrapped, `SKILL.md` frontmatter untouched); Ruff formats and
+  lints Python (`ruff.toml`: 4 spaces, 120 columns, version pinned in
+  `requirements-dev.txt`); `gofmt` formats Go. Run
+  `npm --prefix frontend run format` and `ruff format . && ruff check --fix .`
+  after editing. The demo library's mirrored files are excluded: format them in
+  `slidercad-models` and sync.
 - **Go (`internal/`, `*.go`)**:
     - Format with `gofmt`; keep `go vet` (desktop + `-tags server`) and
       `go test -race` clean.
@@ -151,7 +160,7 @@
       CSP guarantees are preserved.
 - **Python Worker (`slidercad_worker/`)**:
     - Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y`
-      types), PEP 8 style, explicit type annotations.
+      types), Ruff formatting and lint, explicit type annotations.
     - Keep the `slidercad_worker` package stdlib-only outside optional
       `build123d`/`ocp_tessellate` imports and the bundled `slidercad` SDK,
       which it shares logic with (`slidercad._library_imports`) so the app and
@@ -217,6 +226,9 @@ Run relevant checks from the `slidercad` root before finishing changes (matching
 `.github/workflows/ci.yml`):
 
 ```bash
+# Formatting (Prettier across the repository, Ruff for Python, gofmt for Go)
+npm --prefix frontend run format:check && ruff format --check . && ruff check . && test -z "$(gofmt -l .)"
+
 # Frontend (check + unit tests + production bundle)
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 

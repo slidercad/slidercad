@@ -98,6 +98,22 @@ slidercad/
 Shared whitespace/encoding defaults are defined in
 [`.editorconfig`](../.editorconfig).
 
+### Formatting
+
+Formatting is owned by tools; run them rather than formatting by hand.
+
+- **Prettier** formats JS, TS, Svelte, CSS, HTML, JSON, YAML and Markdown across
+  the repository with the settings in
+  [`prettier.config.mjs`](../prettier.config.mjs): tabs, 120 columns, Markdown
+  wrapped at 80. Run `npm --prefix frontend run format`.
+- **Ruff** formats and lints Python with the settings in
+  [`ruff.toml`](../ruff.toml). Install the pinned version with
+  `python -m pip install -r requirements-dev.txt`, then run
+  `ruff format . && ruff check --fix .`.
+- **gofmt** formats Go.
+- The demo library's mirrored files are formatted in `slidercad-models`, then
+  synced with `python tools/sync_demo_library.py`.
+
 ### Go
 
 - Format all Go files with `gofmt`.
@@ -130,7 +146,7 @@ Shared whitespace/encoding defaults are defined in
 - Start with [`slidercad_worker/README.md`](../slidercad_worker/README.md): what
   each module owns, and where to look for a given problem.
 - Target Python `3.10+` (`from __future__ import annotations`, PEP 604 `X | Y`
-  unions), PEP 8 formatting, and explicit type annotations.
+  unions), Ruff formatting and lint, and explicit type annotations.
 - Keep the `slidercad_worker` package stdlib-only outside optional
   `build123d`/`ocp_tessellate` imports.
 - Ensure `slidercad_worker/tests/` passes with plain `pytest` (no `build123d`
@@ -201,6 +217,9 @@ Run the full local suite matching
 opening a PR:
 
 ```bash
+# Formatting
+npm --prefix frontend run format:check && ruff format --check . && ruff check . && test -z "$(gofmt -l .)"
+
 # Frontend
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
