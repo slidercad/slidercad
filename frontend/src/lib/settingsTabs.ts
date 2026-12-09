@@ -3,15 +3,15 @@ export type SettingsTab = 'general' | 'python' | 'agents';
 export const SETTINGS_TABS: readonly SettingsTab[] = ['general', 'python', 'agents'];
 
 export interface InitialTabState {
-  envReady: boolean;
-  hasPendingSkillUpdate: boolean;
+	envReady: boolean;
+	hasPendingSkillUpdate: boolean;
 }
 
 /** Opens on whatever needs attention: a broken Python env, then a pending skill update. */
 export function pickInitialTab(state: InitialTabState): SettingsTab {
-  if (!state.envReady) return 'python';
-  if (state.hasPendingSkillUpdate) return 'agents';
-  return 'general';
+	if (!state.envReady) return 'python';
+	if (state.hasPendingSkillUpdate) return 'agents';
+	return 'general';
 }
 
 /**
@@ -19,17 +19,17 @@ export function pickInitialTab(state: InitialTabState): SettingsTab {
  * when the key is not a tablist navigation key.
  */
 export function nextTabIndex(key: string, current: number, count: number): number | null {
-  if (count <= 0) return null;
-  switch (key) {
-    case 'ArrowRight':
-      return (current + 1) % count;
-    case 'ArrowLeft':
-      return (current - 1 + count) % count;
-    case 'Home':
-      return 0;
-    case 'End':
-      return count - 1;
-    default:
-      return null;
-  }
+	if (count <= 0) return null;
+	switch (key) {
+		case 'ArrowRight':
+			return (current + 1) % count;
+		case 'ArrowLeft':
+			return (current - 1 + count) % count;
+		case 'Home':
+			return 0;
+		case 'End':
+			return count - 1;
+		default:
+			return null;
+	}
 }

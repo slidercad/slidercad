@@ -2,11 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contract may change
-without a compatibility path. See the pre-release policy in `AGENTS.md`.
+While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contract may change without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
@@ -65,107 +63,61 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [0.1.0] - 2026-12-06
 
-Initial public alpha. Nothing has been released or tagged before this entry, so everything below is
-new rather than changed.
+Initial public alpha. Nothing has been released or tagged before this entry, so everything below is new rather than changed.
 
 ### Added
 
 **Model discovery and the library contract**
 
-- Register multiple `build123d` libraries, browsed in a nested Explorer tree with collision-free
-  canonical `<library_id>/<rel_local_id>` model IDs.
+- Register multiple `build123d` libraries, browsed in a nested Explorer tree with collision-free canonical `<library_id>/<rel_local_id>` model IDs.
 - Three tiers of progressive discovery, with no configuration required:
-  - **Full parametric** — a `<Model>Params` `@dataclass` yields a structured form with collapsible
-    groups, section `enabled: bool` toggles, conditional `when` visibility, `Literal`/`Enum`
-    dropdowns, `Optional[T]` *Auto* fields, list parameters (`param_list`), and `@default_preset`.
-  - **Function parametric** — controls generated from the typed signature of a `create_*`,
-    `create`, `build` or `generate` function.
-  - **Arbitrary scripts** — zero-boilerplate preview capturing `show()` / `show_object()` or
-    top-level shapes, with inline diagnostics for files that fail to parse.
-- `docs/MODEL_CONTRACT.md` as the published contract, paired with the Apache-2.0, zero-dependency
-  `slidercad` Python package (published on PyPI and embedded in the app, exporting `param`,
-  `param_list`, `group`, `@default_preset`, `register_libraries`, `run_model`, `show_in_viewer`,
-  and `get_exports_dir`) that models may use or ignore.
-- A model declares what it is in source: `__role__ = "component"` marks a model as embeddable,
-  and `__role__ = "helper"` opts support modules out of discovery. Directory names carry no
-  meaning, so reclassifying a model is an edit rather than a file move.
-- Namespaced cross-library imports (`from <namespace>.components... import ...`), optional root
-  `library.json` (`id`, `source`, `requires`, and consumer-scoped `as` aliases), standalone
-  `register_libraries()` support, plus moved-module import hints and stale `__pycache__`
-  namespace diagnostics.
-- Safe AST `update-defaults`, writing edited values back into literal defaults in the source file,
-  including `group()` toggles, presets and nested params.
+    - **Full parametric** — a `<Model>Params` `@dataclass` yields a structured form with collapsible groups, section `enabled: bool` toggles, conditional `when` visibility, `Literal`/`Enum` dropdowns, `Optional[T]` _Auto_ fields, list parameters (`param_list`), and `@default_preset`.
+    - **Function parametric** — controls generated from the typed signature of a `create_*`, `create`, `build` or `generate` function.
+    - **Arbitrary scripts** — zero-boilerplate preview capturing `show()` / `show_object()` or top-level shapes, with inline diagnostics for files that fail to parse.
+- `docs/MODEL_CONTRACT.md` as the published contract, paired with the Apache-2.0, zero-dependency `slidercad` Python package (published on PyPI and embedded in the app, exporting `param`, `param_list`, `group`, `@default_preset`, `register_libraries`, `run_model`, `show_in_viewer`, and `get_exports_dir`) that models may use or ignore.
+- A model declares what it is in source: `__role__ = "component"` marks a model as embeddable, and `__role__ = "helper"` opts support modules out of discovery. Directory names carry no meaning, so reclassifying a model is an edit rather than a file move.
+- Namespaced cross-library imports (`from <namespace>.components... import ...`), optional root `library.json` (`id`, `source`, `requires`, and consumer-scoped `as` aliases), standalone `register_libraries()` support, plus moved-module import hints and stale `__pycache__` namespace diagnostics.
+- Safe AST `update-defaults`, writing edited values back into literal defaults in the source file, including `group()` toggles, presets and nested params.
 - **New Model** scaffolding, model rename, and a right-click Explorer context menu.
 
 **Components and presets**
 
-- Reusable components linked with `group(CompParams, enabled=..., preset=..., params={...})`,
-  resolved from the component's own `presets.json`, with an inline component preset picker,
-  sparse `component_presets` overrides, and cross-library component badges with click-to-reveal in
-  the Explorer.
-- Presets stored as sparse diffs in `presets.json` (or `<stem>.presets.json` for shared folders),
-  pinned starting presets (`preferred`), and move-resilient user-local presets keyed to the model
-  file so a library working tree stays clean.
-- Print-verification status per preset (`unverified`, `unusable`, `usable`, `verified`) with notes,
-  and smart default preset naming derived from `export_filename(params)`.
+- Reusable components linked with `group(CompParams, enabled=..., preset=..., params={...})`, resolved from the component's own `presets.json`, with an inline component preset picker, sparse `component_presets` overrides, and cross-library component badges with click-to-reveal in the Explorer.
+- Presets stored as sparse diffs in `presets.json` (or `<stem>.presets.json` for shared folders), pinned starting presets (`preferred`), and move-resilient user-local presets keyed to the model file so a library working tree stays clean.
+- Print-verification status per preset (`unverified`, `unusable`, `usable`, `verified`) with notes, and smart default preset naming derived from `export_filename(params)`.
 
 **Viewport and editing loop**
 
-- Lazy-loaded, permanently mounted `three-cad-viewer` across three resizable layouts, preserving
-  camera pose, clipping planes, ortho/perspective mode, grid and axes, transparency, black edges and
-  part-tree visibility across parameter edits, preset changes, layout switches and hot reloads.
-- Viewport status bar with dimensions, build timing, a live build timer, **Cancel Build**, and an
-  expandable drawer for errors and Python tracebacks.
-- Recursive `fsnotify` hot reload over SSE: editing a `.py` file (including shared components and
-  helpers) or `library.json` refreshes schemas and presets while preserving unsaved tweaks and
-  re-renders in place.
+- Lazy-loaded, permanently mounted `three-cad-viewer` across three resizable layouts, preserving camera pose, clipping planes, ortho/perspective mode, grid and axes, transparency, black edges and part-tree visibility across parameter edits, preset changes, layout switches and hot reloads.
+- Viewport status bar with dimensions, build timing, a live build timer, **Cancel Build**, and an expandable drawer for errors and Python tracebacks.
+- Recursive `fsnotify` hot reload over SSE: editing a `.py` file (including shared components and helpers) or `library.json` refreshes schemas and presets while preserving unsaved tweaks and re-renders in place.
 
 **Python environment and worker**
 
-- First-launch onboarding wizard that detects existing interpreters (gating readiness on
-  `build123d >= 0.12` and `ocp_tessellate`) or provisions an environment with a SHA-256 verified
-  `uv` bootstrap and a managed Python 3.14 venv carrying `build123d`, `ocp_tessellate`, and the
-  embedded `slidercad` package. No system Python setup required.
-- Persistent supervised worker keeping `build123d` / `OCP` warm in memory, with crash auto-recovery
-  and clean process-group / Windows Job Object teardown.
+- First-launch onboarding wizard that detects existing interpreters (gating readiness on `build123d >= 0.12` and `ocp_tessellate`) or provisions an environment with a SHA-256 verified `uv` bootstrap and a managed Python 3.14 venv carrying `build123d`, `ocp_tessellate`, and the embedded `slidercad` package. No system Python setup required.
+- Persistent supervised worker keeping `build123d` / `OCP` warm in memory, with crash auto-recovery and clean process-group / Windows Job Object teardown.
 
 **Exports and maker workflow**
 
-- Export `.stl`, `.step` and `.3mf` with `draft` / `standard` / `fine` / `custom` tessellation
-  quality, and optional `export_filename(params)` naming.
-- Exports default to `<Documents>/slidercad/exports`, outside every model library, with a
-  configurable export folder.
-- Desktop actions **Open in Editor**, **Reveal in Folder** and **Open in Slicer**, each executed
-  without a shell and validated against configured library and export roots.
-- Built-in offline demo library, so the app is usable with no network access once Python is
-  provisioned. It mirrors the reference library's Gridfinity bin and the three components it
-  embeds byte for byte, rather than shipping a simplified stand-in, so adding `slidercad-models`
-  later changes nothing a user has already learned.
+- Export `.stl`, `.step` and `.3mf` with `draft` / `standard` / `fine` / `custom` tessellation quality, and optional `export_filename(params)` naming.
+- Exports default to `<Documents>/slidercad/exports`, outside every model library, with a configurable export folder.
+- Desktop actions **Open in Editor**, **Reveal in Folder** and **Open in Slicer**, each executed without a shell and validated against configured library and export roots.
+- Built-in offline demo library, so the app is usable with no network access once Python is provisioned. It mirrors the reference library's Gridfinity bin and the three components it embeds byte for byte, rather than shipping a simplified stand-in, so adding `slidercad-models` later changes nothing a user has already learned.
 - Six curated daisyUI themes (`slider`, `dark`, `light`, `dracula`, `night`, `emerald`).
 
 **AI coding-agent support**
 
-- A `slidercad-modeling` skill shipped in the binary, covering the model contract, component
-  composition, modeling idioms, self-checks and a `build123d` API reference.
-- Opt-in install from the onboarding wizard or Settings into global agent skill folders (Claude
-  Code, Antigravity, Codex, Cursor, GitHub Copilot, Windsurf, and the shared `~/.agents/skills/`),
-  or custom folders chosen via native dialog and tracked for future updates, written atomically with
-  a manifest, never overwriting an edited copy without a backup. Headless server builds offer only a
-  `.zip` download.
-- `AGENTS.md` scaffolding offered when a library is added or created, plus a workspace-level
-  `AGENTS.md` explaining that each subfolder is an independent library.
+- A `slidercad-modeling` skill shipped in the binary, covering the model contract, component composition, modeling idioms, self-checks and a `build123d` API reference.
+- Opt-in install from the onboarding wizard or Settings into global agent skill folders (Claude Code, Antigravity, Codex, Cursor, GitHub Copilot, Windsurf, and the shared `~/.agents/skills/`), or custom folders chosen via native dialog and tracked for future updates, written atomically with a manifest, never overwriting an edited copy without a backup. Headless server builds offer only a `.zip` download.
+- `AGENTS.md` scaffolding offered when a library is added or created, plus a workspace-level `AGENTS.md` explaining that each subfolder is an independent library.
 
 **Desktop, server and security**
 
-- Native Wails v3 desktop app for Linux, macOS and Windows, or a headless HTTP/SSE server build
-  (`-tags server`, with `Dockerfile.server`) from the same codebase.
-- Loopback `Host` / `Origin` / `Sec-Fetch-Site` / `Content-Type` checks, strict CSP with no inline
-  scripts, a 2 MiB request limit, and per-launch 256-bit bearer-token worker IPC.
-- Atomic `tmp` + `rename` writes for `config.json` and `presets.json`, preserving a backup of a
-  corrupt file rather than overwriting it.
+- Native Wails v3 desktop app for Linux, macOS and Windows, or a headless HTTP/SSE server build (`-tags server`, with `Dockerfile.server`) from the same codebase.
+- Loopback `Host` / `Origin` / `Sec-Fetch-Site` / `Content-Type` checks, strict CSP with no inline scripts, a 2 MiB request limit, and per-launch 256-bit bearer-token worker IPC.
+- Atomic `tmp` + `rename` writes for `config.json` and `presets.json`, preserving a backup of a corrupt file rather than overwriting it.
 - In-app version display with copy-to-clipboard, for bug reports.
-- Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and
-  portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
+- Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
 [Unreleased]: https://github.com/slidercad/slidercad/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0

@@ -1,52 +1,52 @@
 name: Feature request
 description: Suggest a capability or an improvement.
-labels: ["enhancement"]
+labels: ['enhancement']
 body:
-  - type: markdown
-    attributes:
-      value: |
-        SliderCAD is a solo project built in evenings and weekends, so scope discipline is what
-        keeps it alive. The ideas that land are the ones that tighten the core loop — *install →
-        write or generate a model → tune sliders → export → print*. Telling us about the problem
-        you hit is more useful than specifying the feature, because there is often a cheaper way in.
+    - type: markdown
+      attributes:
+          value: |
+              SliderCAD is a solo project built in evenings and weekends, so scope discipline is what
+              keeps it alive. The ideas that land are the ones that tighten the core loop — *install →
+              write or generate a model → tune sliders → export → print*. Telling us about the problem
+              you hit is more useful than specifying the feature, because there is often a cheaper way in.
 
-        Worth a look first: the README covers what already exists, and open issues may already
-        track this.
+              Worth a look first: the README covers what already exists, and open issues may already
+              track this.
 
-  - type: textarea
-    id: problem
-    attributes:
-      label: What problem are you running into?
-      description: What you were trying to do, and where SliderCAD got in the way.
-      placeholder: >
-        I print the same bracket at six different widths. Exporting each one means loading the
-        preset, exporting, then repeating — about a dozen clicks per batch.
-    validations:
-      required: true
-
-  - type: textarea
-    id: proposal
-    attributes:
-      label: What would you like it to do?
-      description: Optional. If you have a specific idea in mind, describe it.
-
-  - type: textarea
-    id: workaround
-    attributes:
-      label: How are you working around it today?
-      description: >
-        Optional, but genuinely useful — a workable workaround changes how urgent something is, and
-        sometimes it turns out to be the better answer.
-
-  - type: checkboxes
-    id: scope
-    attributes:
-      label: Scope check
-      description: >
-        These are explicit non-goals. Requests in these areas will usually be declined, so it saves
-        us both time to confirm first.
-      options:
-        - label: >
-            This is not a request for hosted cloud CAD, a full Python IDE (LSP, debugger, extension
-            marketplace), or mouse-driven sketching with a constraint solver.
+    - type: textarea
+      id: problem
+      attributes:
+          label: What problem are you running into?
+          description: What you were trying to do, and where SliderCAD got in the way.
+          placeholder: >
+              I print the same bracket at six different widths. Exporting each one means loading the preset, exporting,
+              then repeating — about a dozen clicks per batch.
+      validations:
           required: true
+
+    - type: textarea
+      id: proposal
+      attributes:
+          label: What would you like it to do?
+          description: Optional. If you have a specific idea in mind, describe it.
+
+    - type: textarea
+      id: workaround
+      attributes:
+          label: How are you working around it today?
+          description: >
+              Optional, but genuinely useful — a workable workaround changes how urgent something is, and sometimes it
+              turns out to be the better answer.
+
+    - type: checkboxes
+      id: scope
+      attributes:
+          label: Scope check
+          description: >
+              These are explicit non-goals. Requests in these areas will usually be declined, so it saves us both time
+              to confirm first.
+          options:
+              - label: >
+                    This is not a request for hosted cloud CAD, a full Python IDE (LSP, debugger, extension
+                    marketplace), or mouse-driven sketching with a constraint solver.
+                required: true

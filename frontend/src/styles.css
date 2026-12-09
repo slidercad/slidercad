@@ -1,83 +1,84 @@
-@import "tailwindcss";
-@plugin "daisyui" {
-  themes: dark, light, dracula, night, emerald;
-  exclude: themecontroller;
+@import 'tailwindcss';
+@plugin 'daisyui' {
+	themes: dark, light, dracula, night, emerald;
+	exclude: themecontroller;
 }
 
-@plugin "daisyui/theme" {
-  name: "slider";
-  default: true;
-  prefersdark: true;
-  color-scheme: dark;
-  --color-base-100: oklch(28.822% 0.022 277.508);
-  --color-base-200: oklch(26.805% 0.02 277.508);
-  --color-base-300: oklch(24.787% 0.019 277.508);
-  --color-base-content: oklch(97.747% 0.007 106.545);
-  --color-primary: oklch(75% 0.145 245);
-  --color-primary-content: oklch(16% 0.03 245);
-  --color-secondary: oklch(74.202% 0.148 301.883);
-  --color-secondary-content: oklch(14.84% 0.029 301.883);
-  --color-accent: oklch(83.392% 0.124 66.558);
-  --color-accent-content: oklch(16.678% 0.024 66.558);
-  --color-neutral: oklch(39.445% 0.032 275.524);
-  --color-neutral-content: oklch(87.889% 0.006 275.524);
-  --color-info: oklch(80% 0.085 210);
-  --color-info-content: oklch(17% 0.02 210);
-  --color-success: oklch(82% 0.165 150);
-  --color-success-content: oklch(17% 0.035 150);
-  --color-warning: oklch(84% 0.12 85);
-  --color-warning-content: oklch(18% 0.03 85);
-  --color-error: oklch(68.22% 0.206 24.43);
-  --color-error-content: oklch(13.644% 0.041 24.43);
-  --radius-selector: 0.5rem;
-  --radius-field: 0.5rem;
-  --radius-box: 0.5rem;
-  --size-selector: 0.25rem;
-  --size-field: 0.25rem;
-  --border: 1px;
-  --depth: 0;
-  --noise: 0;
+@plugin 'daisyui/theme' {
+	name: 'slider';
+	default: true;
+	prefersdark: true;
+	color-scheme: dark;
+	--color-base-100: oklch(28.822% 0.022 277.508);
+	--color-base-200: oklch(26.805% 0.02 277.508);
+	--color-base-300: oklch(24.787% 0.019 277.508);
+	--color-base-content: oklch(97.747% 0.007 106.545);
+	--color-primary: oklch(75% 0.145 245);
+	--color-primary-content: oklch(16% 0.03 245);
+	--color-secondary: oklch(74.202% 0.148 301.883);
+	--color-secondary-content: oklch(14.84% 0.029 301.883);
+	--color-accent: oklch(83.392% 0.124 66.558);
+	--color-accent-content: oklch(16.678% 0.024 66.558);
+	--color-neutral: oklch(39.445% 0.032 275.524);
+	--color-neutral-content: oklch(87.889% 0.006 275.524);
+	--color-info: oklch(80% 0.085 210);
+	--color-info-content: oklch(17% 0.02 210);
+	--color-success: oklch(82% 0.165 150);
+	--color-success-content: oklch(17% 0.035 150);
+	--color-warning: oklch(84% 0.12 85);
+	--color-warning-content: oklch(18% 0.03 85);
+	--color-error: oklch(68.22% 0.206 24.43);
+	--color-error-content: oklch(13.644% 0.041 24.43);
+	--radius-selector: 0.5rem;
+	--radius-field: 0.5rem;
+	--radius-box: 0.5rem;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
 }
 
 @layer base {
-  :root {
-    color-scheme: light dark;
-  }
+	:root {
+		color-scheme: light dark;
+	}
 }
 
-html, body {
-  height: 100%;
-  overflow: hidden;
+html,
+body {
+	height: 100%;
+	overflow: hidden;
 }
 
 /* Override three-cad-viewer.css global rules (body & input[type="radio"]) regardless of lazy CSS load order */
 html body {
-  user-select: text !important;
-  -webkit-user-select: text !important;
-  background-color: var(--color-base-100);
+	user-select: text !important;
+	-webkit-user-select: text !important;
+	background-color: var(--color-base-100);
 }
 
-html body input[type="radio"] {
-  transform: none;
+html body input[type='radio'] {
+	transform: none;
 }
 
-#cad-viewer-root input[type="radio"] {
-  vertical-align: middle;
-  transform: translateY(-2px);
+#cad-viewer-root input[type='radio'] {
+	vertical-align: middle;
+	transform: translateY(-2px);
 }
 
 /* Keep three-cad-viewer container filling its flex area cleanly with consistent padding,
    and isolate its internal z-index: 100/200 panels so SliderCAD popovers/modals stay on top */
 #cad-viewer-root {
-  position: relative;
-  z-index: 0;
-  isolation: isolate;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  user-select: none;
-  -webkit-user-select: none;
-  background-color: transparent !important;
+	position: relative;
+	z-index: 0;
+	isolation: isolate;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	user-select: none;
+	-webkit-user-select: none;
+	background-color: transparent !important;
 }
 
 /* Let the parent pane's active daisyUI theme background (bg-base-100) show seamlessly
@@ -85,219 +86,219 @@ html body input[type="radio"] {
 #cad-viewer-root .tcv_cad_viewer,
 #cad-viewer-root .tcv_cad_view,
 #cad-viewer-root .tcv_cad_toolbar {
-  background-color: transparent !important;
+	background-color: transparent !important;
 }
 
 /* Remove three-cad-viewer's built-in outer margins & offsets so parent p-2 provides uniform margins */
 #cad-viewer-root .tcv_cad_viewer {
-  margin: 0 !important;
+	margin: 0 !important;
 }
 
 #cad-viewer-root .tcv_cad_toolbar {
-  margin: 0 0 2px 0 !important;
-  overflow: visible !important;
-  z-index: 200;
+	margin: 0 0 2px 0 !important;
+	overflow: visible !important;
+	z-index: 200;
 }
 
 #cad-viewer-root .tcv_cad_toolbar > [data-tooltip]:before {
-  top: calc(100% + 4px);
-  margin-top: 0;
+	top: calc(100% + 4px);
+	margin-top: 0;
 }
 
 #cad-viewer-root [data-tooltip]:before {
-  padding: 3px 6px;
-  border-radius: 4px;
-  line-height: 1.25;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+	padding: 3px 6px;
+	border-radius: 4px;
+	line-height: 1.25;
+	box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
 }
 
 #cad-viewer-root .tcv_cad_toolbar > :last-child[data-tooltip]:before,
 #cad-viewer-root .tcv_cad_toolbar > .tcv_align_right[data-tooltip]:before {
-  right: 2px;
-  left: auto;
+	right: 2px;
+	left: auto;
 }
 
 #cad-viewer-root .tcv_cad_view {
-  margin: 2px 1px !important;
+	margin: 2px 1px !important;
 }
 
 #cad-viewer-root .tcv_cad_view_glass {
-  left: 0 !important;
+	left: 0 !important;
 }
 
 #cad-viewer-root .tcv_shape_filter {
-  right: 2px !important;
+	right: 2px !important;
 }
 
 #cad-viewer-root .tcv_cad_tree {
-  position: relative;
+	position: relative;
 }
 
 #cad-viewer-root .tcv_cad_tree_container {
-  padding-bottom: 14px;
+	padding-bottom: 14px;
 }
 
 #cad-viewer-root .tcv_tree_resize_handle {
-  position: absolute;
-  top: 0;
-  right: -3px;
-  bottom: 0;
-  width: 6px;
-  cursor: col-resize;
-  z-index: 20;
-  touch-action: none;
+	position: absolute;
+	top: 0;
+	right: -3px;
+	bottom: 0;
+	width: 6px;
+	cursor: col-resize;
+	z-index: 20;
+	touch-action: none;
 }
 
 #cad-viewer-root .tcv_tree_resize_handle::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-  width: 2px;
-  background-color: var(--color-primary);
-  opacity: 0;
-  transition: opacity 120ms ease;
-  pointer-events: none;
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 2px;
+	width: 2px;
+	background-color: var(--color-primary);
+	opacity: 0;
+	transition: opacity 120ms ease;
+	pointer-events: none;
 }
 
 #cad-viewer-root .tcv_tree_resize_handle:hover::after,
 #cad-viewer-root .tcv_tree_resize_handle.dragging::after {
-  opacity: 1;
+	opacity: 1;
 }
 
 /* Hide tiny native number spin arrows in favor of our custom stepper buttons */
 input.no-spinner::-webkit-outer-spin-button,
 input.no-spinner::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+	-webkit-appearance: none;
+	margin: 0;
 }
 input.no-spinner {
-  -moz-appearance: textfield;
-  appearance: textfield;
+	-moz-appearance: textfield;
+	appearance: textfield;
 }
 
 /* Compact CAD parameter range slider (one step sleeker than daisyUI range-xs) */
 .range.param-range {
-  --range-thumb-size: 0.75rem;
-  --range-p: 0.1875rem;
-  display: block;
+	--range-thumb-size: 0.75rem;
+	--range-p: 0.1875rem;
+	display: block;
 }
 
 /* Fluid select: matches numeric stepper size (7rem × 1.75rem) by default,
    grows to fit longer choices, and wraps below the label when the row is too narrow */
 .param-select {
-  field-sizing: content;
-  width: auto;
-  min-inline-size: 7rem;
-  max-inline-size: 100%;
-  block-size: 1.75rem;
-  font-size: 0.75rem;
-  flex: 0 1 auto;
-  align-self: center;
+	field-sizing: content;
+	width: auto;
+	min-inline-size: 7rem;
+	max-inline-size: 100%;
+	block-size: 1.75rem;
+	font-size: 0.75rem;
+	flex: 0 1 auto;
+	align-self: center;
 }
 
 /* Frameless window draggable titlebar regions:
  * Windows uses WebView2 native NonClientRegionSupport (app-region: drag) exclusively;
  * Linux/macOS also use Wails' JS --wails-draggable handler (.titlebar-wails-drag). */
 .titlebar-drag {
-  app-region: drag;
-  -webkit-app-region: drag;
-  user-select: none;
-  -webkit-user-select: none;
+	app-region: drag;
+	-webkit-app-region: drag;
+	user-select: none;
+	-webkit-user-select: none;
 }
 
 .titlebar-wails-drag {
-  --wails-draggable: drag;
+	--wails-draggable: drag;
 }
 
 .titlebar-no-drag,
 .titlebar-no-drag * {
-  --wails-draggable: no-drag;
-  app-region: no-drag;
-  -webkit-app-region: no-drag;
+	--wails-draggable: no-drag;
+	app-region: no-drag;
+	-webkit-app-region: no-drag;
 }
 
 .macos-traffic-lights {
-  padding-left: 78px;
+	padding-left: 78px;
 }
 
 /* Resizable splitters: 1px resting hairline, 7px invisible grab target, 3px hover/drag highlight */
 .splitter {
-  position: relative;
-  flex: none;
-  background-color: var(--color-base-300);
-  user-select: none;
-  touch-action: none;
-  z-index: 10;
+	position: relative;
+	flex: none;
+	background-color: var(--color-base-300);
+	user-select: none;
+	touch-action: none;
+	z-index: 10;
 }
 
 .splitter::before {
-  content: '';
-  position: absolute;
+	content: '';
+	position: absolute;
 }
 
 .splitter::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  background-color: var(--color-primary);
-  opacity: 0;
-  transition: opacity 120ms ease;
+	content: '';
+	position: absolute;
+	pointer-events: none;
+	background-color: var(--color-primary);
+	opacity: 0;
+	transition: opacity 120ms ease;
 }
 
 .splitter:hover::after,
 .splitter.dragging::after {
-  opacity: 1;
+	opacity: 1;
 }
 
 .splitter-v {
-  width: 1px;
-  cursor: col-resize;
+	width: 1px;
+	cursor: col-resize;
 }
 
 .splitter-v::before {
-  inset: 0 -3px;
+	inset: 0 -3px;
 }
 
 .splitter-v::after {
-  inset: 0 -1px;
+	inset: 0 -1px;
 }
 
 .splitter-h {
-  height: 1px;
-  width: 100%;
-  cursor: row-resize;
+	height: 1px;
+	width: 100%;
+	cursor: row-resize;
 }
 
 .splitter-h::before {
-  inset: -3px 0;
+	inset: -3px 0;
 }
 
 .splitter-h::after {
-  inset: -1px 0;
+	inset: -1px 0;
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
 dialog:modal {
-  overscroll-behavior: contain;
+	overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background-color: rgb(0 0 0 / 0.55);
-  overflow: hidden;
-  overscroll-behavior: contain;
+	background-color: rgb(0 0 0 / 0.55);
+	overflow: hidden;
+	overscroll-behavior: contain;
 }
 
 dialog.studio-dialog {
-  margin: auto;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  max-width: calc(100vw - 2rem);
-  max-height: calc(100vh - 2rem);
-  overflow: visible;
+	margin: auto;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	max-width: calc(100vw - 2rem);
+	max-height: calc(100vh - 2rem);
+	overflow: visible;
 }
 
 /*
@@ -314,8 +315,8 @@ dialog.studio-dialog {
  */
 .tabs-border > .tab.tab-active::before,
 .tabs-border > .tab[aria-selected='true']::before {
-  background-color: var(--color-secondary);
-  border-top-color: var(--color-secondary);
+	background-color: var(--color-secondary);
+	border-top-color: var(--color-secondary);
 }
 
 /* Refined, theme-aware focus highlight for form fields (replaces bold 2px daisyUI default outline) */
@@ -325,11 +326,11 @@ dialog.studio-dialog {
 .select:focus-within,
 .textarea:focus,
 .textarea:focus-within {
-  outline-width: 1px;
-  outline-style: solid;
-  outline-offset: 1px;
-  outline-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
-  border-color: color-mix(in oklab, var(--color-primary) 65%, transparent);
+	outline-width: 1px;
+	outline-style: solid;
+	outline-offset: 1px;
+	outline-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
+	border-color: color-mix(in oklab, var(--color-primary) 65%, transparent);
 }
 
 .input-error:focus,
@@ -338,17 +339,17 @@ dialog.studio-dialog {
 .select-error:focus-within,
 .textarea-error:focus,
 .textarea-error:focus-within {
-  outline-color: color-mix(in oklab, var(--color-error) 55%, transparent);
-  border-color: color-mix(in oklab, var(--color-error) 70%, transparent);
+	outline-color: color-mix(in oklab, var(--color-error) 55%, transparent);
+	border-color: color-mix(in oklab, var(--color-error) 70%, transparent);
 }
 
 .checkbox:focus-visible,
 .radio:focus-visible,
 .toggle:focus-visible {
-  outline-width: 1px;
-  outline-style: solid;
-  outline-offset: 2px;
-  outline-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
+	outline-width: 1px;
+	outline-style: solid;
+	outline-offset: 2px;
+	outline-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
 }
 
 /*
@@ -374,160 +375,160 @@ dialog.studio-dialog {
  * borders while keeping every icon and text rail pinned to --nav-pane-gutter.
  */
 @layer base {
-  :root {
-    --nav-pane-gutter: 0.75rem;
-    --nav-pane-pad-y: 0.75rem;
-    --nav-pane-header-pad-y: 0.5rem;
-    --nav-tree-row-pad-y: 0.25rem;
-    --nav-tree-row-gap: 0.375rem;
-    --nav-tree-row-inset: 0.25rem;
-    --nav-tree-indent: 0.75rem;
-    --nav-tree-guide-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
-    --list-item-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
-    --list-item-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
-    --list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
-    --window-resize-edge-size: 5px;
-    --window-resize-corner-size: 1rem;
-  }
+	:root {
+		--nav-pane-gutter: 0.75rem;
+		--nav-pane-pad-y: 0.75rem;
+		--nav-pane-header-pad-y: 0.5rem;
+		--nav-tree-row-pad-y: 0.25rem;
+		--nav-tree-row-gap: 0.375rem;
+		--nav-tree-row-inset: 0.25rem;
+		--nav-tree-indent: 0.75rem;
+		--nav-tree-guide-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
+		--list-item-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+		--list-item-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
+		--list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
+		--window-resize-edge-size: 5px;
+		--window-resize-corner-size: 1rem;
+	}
 }
 
 @layer components {
-  .nav-pane__header {
-    padding-inline: var(--nav-pane-gutter);
-    padding-block: var(--nav-pane-header-pad-y);
-  }
+	.nav-pane__header {
+		padding-inline: var(--nav-pane-gutter);
+		padding-block: var(--nav-pane-header-pad-y);
+	}
 
-  .nav-pane__body {
-    padding-inline: var(--nav-pane-gutter);
-    padding-block: var(--nav-pane-pad-y);
-  }
+	.nav-pane__body {
+		padding-inline: var(--nav-pane-gutter);
+		padding-block: var(--nav-pane-pad-y);
+	}
 
-  .nav-pane__notice {
-    padding-inline: var(--nav-pane-gutter);
-    padding-block: var(--nav-pane-pad-y);
-  }
+	.nav-pane__notice {
+		padding-inline: var(--nav-pane-gutter);
+		padding-block: var(--nav-pane-pad-y);
+	}
 
-  .nav-tree__row {
-    margin-inline: var(--nav-tree-row-inset);
-    width: calc(100% - 2 * var(--nav-tree-row-inset));
-    padding-inline: calc(var(--nav-pane-gutter) - var(--nav-tree-row-inset));
-    padding-block: var(--nav-tree-row-pad-y);
-    column-gap: var(--nav-tree-row-gap);
-  }
+	.nav-tree__row {
+		margin-inline: var(--nav-tree-row-inset);
+		width: calc(100% - 2 * var(--nav-tree-row-inset));
+		padding-inline: calc(var(--nav-pane-gutter) - var(--nav-tree-row-inset));
+		padding-block: var(--nav-tree-row-pad-y);
+		column-gap: var(--nav-tree-row-gap);
+	}
 
-  /*
+	/*
    * Hover and selection must differ in hue, not only in strength. They were
    * both base-content at 10%, so an active row next to a hovered one merged
    * into a single block with no seam. A neutral wash for "the pointer is here"
    * and a primary tint for "this is the open model" stay legible side by side,
    * and in every theme, without spacing the rows further apart.
    */
-  .nav-tree__row:hover {
-    background-color: var(--list-item-hover-bg);
-  }
+	.nav-tree__row:hover {
+		background-color: var(--list-item-hover-bg);
+	}
 
-  .nav-tree__row--active {
-    background-color: var(--list-item-active-bg);
-  }
+	.nav-tree__row--active {
+		background-color: var(--list-item-active-bg);
+	}
 
-  .nav-tree__row--active:hover {
-    background-color: var(--list-item-active-hover-bg);
-  }
+	.nav-tree__row--active:hover {
+		background-color: var(--list-item-active-hover-bg);
+	}
 
-  /*
+	/*
    * A library header is a section band, not a tree row: it keeps the rail and
    * the gap but stays full-bleed edge-to-edge, takes the pane header's taller
    * block padding, and has an opaque surface of its own because it is sticky
    * and rows scroll beneath it. Its rules follow the generic row's so they
    * win the tie on equal specificity.
    */
-  .nav-tree__row--library {
-    margin-inline: 0;
-    width: 100%;
-    padding-inline: var(--nav-pane-gutter);
-    padding-block: var(--nav-pane-header-pad-y);
-    background-color: var(--color-base-200);
-  }
+	.nav-tree__row--library {
+		margin-inline: 0;
+		width: 100%;
+		padding-inline: var(--nav-pane-gutter);
+		padding-block: var(--nav-pane-header-pad-y);
+		background-color: var(--color-base-200);
+	}
 
-  .nav-tree__row--library:hover {
-    background-color: var(--color-base-300);
-  }
+	.nav-tree__row--library:hover {
+		background-color: var(--color-base-300);
+	}
 
-  .nav-tree__message {
-    padding-inline: var(--nav-pane-gutter);
-    padding-block: var(--nav-tree-row-pad-y);
-  }
+	.nav-tree__message {
+		padding-inline: var(--nav-pane-gutter);
+		padding-block: var(--nav-tree-row-pad-y);
+	}
 
-  .nav-tree__subtree {
-    position: relative;
-    padding-left: var(--nav-tree-indent);
-  }
+	.nav-tree__subtree {
+		position: relative;
+		padding-left: var(--nav-tree-indent);
+	}
 
-  .nav-tree__subtree::before {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    left: var(--nav-pane-gutter);
-    width: 1px;
-    background-color: var(--nav-tree-guide-color);
-  }
+	.nav-tree__subtree::before {
+		content: '';
+		position: absolute;
+		inset-block: 0;
+		left: var(--nav-pane-gutter);
+		width: 1px;
+		background-color: var(--nav-tree-guide-color);
+	}
 
-  .menu-list__item:hover:not(:disabled),
-  .menu-list__item:focus-visible:not(:disabled) {
-    background-color: var(--list-item-hover-bg);
-  }
+	.menu-list__item:hover:not(:disabled),
+	.menu-list__item:focus-visible:not(:disabled) {
+		background-color: var(--list-item-hover-bg);
+	}
 
-  .menu-list__item--active {
-    background-color: var(--list-item-active-bg);
-  }
+	.menu-list__item--active {
+		background-color: var(--list-item-active-bg);
+	}
 
-  .menu-list__item--active:hover:not(:disabled),
-  .menu-list__item--active:focus-visible:not(:disabled) {
-    background-color: var(--list-item-active-hover-bg);
-  }
+	.menu-list__item--active:hover:not(:disabled),
+	.menu-list__item--active:focus-visible:not(:disabled) {
+		background-color: var(--list-item-active-hover-bg);
+	}
 
-  .menu-list__option--highlighted {
-    background-color: var(--list-item-hover-bg);
-  }
+	.menu-list__option--highlighted {
+		background-color: var(--list-item-hover-bg);
+	}
 
-  .menu-list__option--active {
-    background-color: var(--list-item-active-bg);
-  }
+	.menu-list__option--active {
+		background-color: var(--list-item-active-bg);
+	}
 
-  .menu-list__option--active.menu-list__option--highlighted {
-    background-color: var(--list-item-active-hover-bg);
-  }
+	.menu-list__option--active.menu-list__option--highlighted {
+		background-color: var(--list-item-active-hover-bg);
+	}
 
-  .window-resize__edge--right {
-    top: 2.5rem;
-    bottom: var(--window-resize-corner-size);
-    right: 0;
-    width: var(--window-resize-edge-size);
-  }
+	.window-resize__edge--right {
+		top: 2.5rem;
+		bottom: var(--window-resize-corner-size);
+		right: 0;
+		width: var(--window-resize-edge-size);
+	}
 
-  .window-resize__edge--bottom {
-    bottom: 0;
-    left: 0.75rem;
-    right: var(--window-resize-corner-size);
-    height: var(--window-resize-edge-size);
-  }
+	.window-resize__edge--bottom {
+		bottom: 0;
+		left: 0.75rem;
+		right: var(--window-resize-corner-size);
+		height: var(--window-resize-edge-size);
+	}
 
-  .window-resize__corner {
-    bottom: 0;
-    right: 0;
-    width: var(--window-resize-corner-size);
-    height: var(--window-resize-corner-size);
-  }
+	.window-resize__corner {
+		bottom: 0;
+		right: 0;
+		width: var(--window-resize-corner-size);
+		height: var(--window-resize-corner-size);
+	}
 
-  .viewport-status-bar {
-    padding-inline: 0.75rem;
-  }
+	.viewport-status-bar {
+		padding-inline: 0.75rem;
+	}
 
-  #workspace-root[data-layout='right'][data-window-resize-handles='true'] > #model-workspace {
-    padding-bottom: var(--window-resize-corner-size);
-  }
+	#workspace-root[data-layout='right'][data-window-resize-handles='true'] > #model-workspace {
+		padding-bottom: var(--window-resize-corner-size);
+	}
 
-  #workspace-root[data-window-resize-handles='true']:not([data-layout='right']) .viewport-status-bar {
-    padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
-  }
+	#workspace-root[data-window-resize-handles='true']:not([data-layout='right']) .viewport-status-bar {
+		padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
+	}
 }

@@ -1,549 +1,553 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Optional version override for dry-run artifacts (defaults to dev-<sha>)"
-        required: false
-        default: ""
-        type: string
+    push:
+        tags:
+            - 'v*'
+    workflow_dispatch:
+        inputs:
+            version:
+                description: 'Optional version override for dry-run artifacts (defaults to dev-<sha>)'
+                required: false
+                default: ''
+                type: string
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
 
 jobs:
-  prepare:
-    name: Prepare & Validate Web/Worker
-    runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.meta.outputs.version }}
-      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Resolve release version
-        id: meta
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            ver="${{ github.ref_name }}"
-          elif [ -n "$INPUT_VERSION" ]; then
-            ver="$INPUT_VERSION"
-          else
-            ver="dev-${GITHUB_SHA::7}"
-          fi
-          if [[ "$ver" == *-* ]]; then
-            is_pre="true"
-          else
-            is_pre="false"
-          fi
-          echo "version=$ver" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$is_pre" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Verify tag matches package metadata
-        if: github.ref_type == 'tag'
-        env:
-          TAG_NAME: ${{ github.ref_name }}
-        run: |
-          python3 - <<'EOF'
-          import json
-          import os
-          import re
-          import sys
-          import xml.etree.ElementTree as ET
-
-          tag = os.environ["TAG_NAME"]
-          base = tag.lstrip("v").split("-", 1)[0]
-          errors = []
-
-          # --- Helpers ---
-          def check(label, actual):
-              if actual != base:
-                  errors.append(f"{label}={actual!r}")
-
-          def re_extract(path, pattern, label):
-              with open(path, encoding="utf-8") as f:
-                  m = re.search(pattern, f.read())
-              if not m:
-                  errors.append(f"{label}: pattern not found")
-              else:
-                  check(label, m.group(1))
-
-          def plist_version(path, label):
-              tree = ET.parse(path)
-              keys = list(tree.iter())
-              for i, el in enumerate(keys):
-                  if el.tag == "key" and el.text == "CFBundleShortVersionString":
-                      check(label, keys[i + 1].text)
-                      return
-              errors.append(f"{label}: CFBundleShortVersionString not found")
-
-          # --- Checks (mirrors docs/RELEASING.md step 2) ---
-          with open("frontend/package.json", encoding="utf-8") as f:
-              check("frontend/package.json", json.load(f)["version"])
-
-          re_extract("build/config.yml",
-                     r'(?m)^\s*version:\s*"([^"]+)"',
-                     "build/config.yml")
-
-          with open("build/windows/info.json", encoding="utf-8") as f:
-              info = json.load(f)
-              check("build/windows/info.json (file_version)",
-                    info["fixed"]["file_version"])
-              check("build/windows/info.json (ProductVersion)",
-                    info["info"]["0000"]["ProductVersion"])
-
-          re_extract("build/windows/wails.exe.manifest",
-                     r'version="([0-9]+\.[0-9]+\.[0-9]+)\.0"',
-                     "build/windows/wails.exe.manifest")
-
-          re_extract("build/windows/nsis/wails_tools.nsh",
-                     r'!define INFO_PRODUCTVERSION "([^"]+)"',
-                     "build/windows/nsis/wails_tools.nsh")
-
-          re_extract("build/linux/nfpm/nfpm.yaml",
-                     r'(?m)^version:\s*"([^"]+)"',
-                     "build/linux/nfpm/nfpm.yaml")
-
-          plist_version("build/darwin/Info.plist",
-                        "build/darwin/Info.plist")
-
-          plist_version("build/darwin/Info.dev.plist",
-                        "build/darwin/Info.dev.plist")
-
-          if errors:
-              sys.exit(
-                  f"Version mismatch for tag {tag!r} (expected base {base!r}): "
-                  + ", ".join(errors)
-              )
-          print(f"Verified version sync across all packaging files: tag={tag} base={base}")
-          EOF
-
-      - name: Check, test, and build frontend
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run check
-          npm test
-          npm run build
-
-      - name: Validate Python worker & slidercad package
-        run: |
-          python -m pip install --upgrade pip pytest
-          pytest -v python/tests slidercad_worker/tests
-
-      - name: Upload built frontend assets
-        uses: actions/upload-artifact@v7
-        with:
-          name: frontend-dist
-          path: frontend/dist
-          retention-days: 1
-
-  build-windows:
-    name: Build & Package (Windows x64)
-    needs: [prepare]
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Download built frontend assets
-        uses: actions/download-artifact@v8
-        with:
-          name: frontend-dist
-          path: frontend/dist
-
-      - name: Ensure MinGW gcc on PATH for -race tests
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
-            if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
-              "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            } else {
-              choco install mingw -y
-            }
-          }
-
-      - name: Go vet & test (-race)
-        shell: pwsh
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          go vet ./...
-          go vet -tags server ./...
-          go test -race -count=1 ./...
-
-      - name: Install Wails v3 CLI
-        shell: pwsh
-        run: |
-          $installed = $false
-          for ($i = 1; $i -le 3; $i++) {
-            go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-            if ($LASTEXITCODE -eq 0) {
-              $installed = $true
-              break
-            }
-            if ($i -lt 3) {
-              Write-Warning "wails3 install attempt $i failed (exit $LASTEXITCODE); retrying in 5s..."
-              Start-Sleep -Seconds 5
-            }
-          }
-          if (-not $installed) { exit 1 }
-          $PSNativeCommandUseErrorActionPreference = $true
-          $goBin = Join-Path (go env GOPATH) "bin"
-          $goBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      - name: Ensure NSIS (makensis) on PATH
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-
-          $nsisExe = (Get-Command makensis -ErrorAction SilentlyContinue).Source
-          if (-not $nsisExe) {
-            $nsisExe = @(
-              "C:\Program Files (x86)\NSIS\makensis.exe",
-              "C:\Program Files\NSIS\makensis.exe"
-            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-
-          if (-not $nsisExe) {
-            choco install nsis -y --no-progress
-            $roots = @(
-              "C:\Program Files (x86)\NSIS",
-              "C:\Program Files\NSIS",
-              "C:\ProgramData\chocolatey\lib\nsis"
-            ) | Where-Object { Test-Path $_ }
-            if ($roots) {
-              $nsisExe = Get-ChildItem -Path $roots -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue |
-                Select-Object -First 1 -ExpandProperty FullName
-            }
-          }
-
-          if (-not $nsisExe) { throw "makensis.exe not found after installing NSIS" }
-
-          # The choco nsis package runs the native NSIS installer, so it never shims
-          # makensis into C:\ProgramData\chocolatey\bin, and machine PATH edits do not
-          # reach later steps. Export the resolved directory via GITHUB_PATH instead.
-          Split-Path -Parent $nsisExe | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          & $nsisExe /VERSION
-
-      - name: Build production Windows binary
-        shell: pwsh
-        env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          CGO_ENABLED: "0"
-          GOARCH: "amd64"
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          wails3 task common:generate:icons
-          wails3 task windows:generate:syso ARCH=amd64
-          # Omit -w -s on Windows: stripped unsigned Go GUI binaries commonly trip Windows Defender ML heuristics.
-          go build -tags production -trimpath -buildvcs=false -ldflags="-H windowsgui -X main.appVersion=$env:APP_VERSION" -o bin/slidercad.exe .
-          Remove-Item -Force -ErrorAction SilentlyContinue *.syso
-
-      - name: Package Windows portable zip
-        shell: pwsh
-        env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path bin/slidercad.exe, LICENSE, LICENSE-EXCEPTIONS.md, THIRD_PARTY_NOTICES.txt -DestinationPath "dist/SliderCAD-$env:APP_VERSION-windows-amd64-portable.zip" -Force
-
-      - name: Generate WebView2 bootstrapper
-        shell: pwsh
-        run: wails3 generate webview2bootstrapper -dir "${{ github.workspace }}\build\windows\nsis"
-
-      - name: Build per-user NSIS installer
-        working-directory: build/windows/nsis
-        shell: pwsh
-        run: makensis -DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user "-DARG_WAILS_AMD64_BINARY=${{ github.workspace }}\bin\slidercad.exe" project.nsi
-
-      - name: Collect Windows installer
-        shell: pwsh
-        env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: Move-Item -Force bin/slidercad-amd64-installer.exe "dist/SliderCAD-$env:APP_VERSION-windows-amd64-setup.exe"
-
-      - name: Upload Windows release artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-windows
-          path: dist/*
-          retention-days: 7
-
-  build-macos:
-    name: Build & Package (macOS Universal)
-    needs: [prepare]
-    runs-on: macos-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Download built frontend assets
-        uses: actions/download-artifact@v8
-        with:
-          name: frontend-dist
-          path: frontend/dist
-
-      - name: Go vet & test (-race)
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          go vet ./...
-          go vet -tags server ./...
-          go test -race -count=1 ./...
-
-      - name: Install Wails v3 CLI
-        run: |
-          for i in 1 2 3; do
-            if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0; then
-              break
-            fi
-            if [ "$i" -eq 3 ]; then
-              exit 1
-            fi
-            echo "wails3 install attempt $i failed; retrying in 5s..."
-            sleep 5
-          done
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Build universal macOS binary (amd64 + arm64)
-        env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          CGO_ENABLED: "1"
-          MACOSX_DEPLOYMENT_TARGET: "12.0"
-          CGO_CFLAGS: "-mmacosx-version-min=12.0"
-          CGO_LDFLAGS: "-mmacosx-version-min=12.0"
-        run: |
-          mkdir -p bin
-          GOARCH=amd64 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad-amd64 .
-          GOARCH=arm64 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad-arm64 .
-          lipo -create -output bin/slidercad bin/slidercad-amd64 bin/slidercad-arm64
-          rm -f bin/slidercad-amd64 bin/slidercad-arm64
-
-      - name: Create .app bundle & .dmg
-        env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          wails3 task common:generate:icons
-          wails3 task darwin:create:app:bundle
-          wails3 task darwin:create:dmg
-          mkdir -p dist
-          cp bin/SliderCAD.dmg "dist/SliderCAD-${APP_VERSION}-macos-universal.dmg"
-
-      - name: Verify .app bundle & .dmg
-        run: |
-          set -euo pipefail
-          BIN="bin/SliderCAD.app/Contents/MacOS/slidercad"
-          test -x "$BIN"
-          ARCHS="$(lipo -info "$BIN")"
-          echo "$ARCHS"
-          echo "$ARCHS" | grep -q "x86_64"
-          echo "$ARCHS" | grep -q "arm64"
-          codesign --verify --deep --strict --verbose=2 bin/SliderCAD.app
-          for f in LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt; do
-            test -f "bin/SliderCAD.app/Contents/Resources/$f"
-          done
-
-          MOUNT_DIR="$(mktemp -d)"
-          cleanup() {
-            hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || hdiutil detach -force "$MOUNT_DIR" >/dev/null 2>&1 || true
-            rmdir "$MOUNT_DIR" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" bin/SliderCAD.dmg
-          test -x "$MOUNT_DIR/SliderCAD.app/Contents/MacOS/slidercad"
-          codesign --verify --deep --strict "$MOUNT_DIR/SliderCAD.app"
-
-      - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-macos
-          path: dist/*
-          retention-days: 7
-
-  build-linux:
-    name: Build & Package (Linux x64)
-    needs: [prepare]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
-
-      - name: Download built frontend assets
-        uses: actions/download-artifact@v8
-        with:
-          name: frontend-dist
-          path: frontend/dist
-
-      - name: Go vet & test (-race)
-        env:
-          CGO_ENABLED: "1"
-        run: |
-          go vet ./...
-          go vet -tags server ./...
-          go test -race -count=1 ./...
-
-      - name: Install Wails v3 CLI
-        run: |
-          for i in 1 2 3; do
-            if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0; then
-              break
-            fi
-            if [ "$i" -eq 3 ]; then
-              exit 1
-            fi
-            echo "wails3 install attempt $i failed; retrying in 5s..."
-            sleep 5
-          done
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Build & package Linux binaries (.tar.gz, .deb, .rpm)
-        env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          CGO_ENABLED: "1"
-          GOARCH: "amd64"
-        run: |
-          mkdir -p bin dist
-          go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad .
-          wails3 task linux:generate:dotdesktop
-          wails3 task linux:generate:deb
-          wails3 task linux:generate:rpm
-          tar -czf "dist/SliderCAD-${APP_VERSION}-linux-amd64.tar.gz" -C bin slidercad -C .. LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt
-          cp bin/*.deb "dist/SliderCAD-${APP_VERSION}-linux-amd64.deb"
-          cp bin/*.rpm "dist/SliderCAD-${APP_VERSION}-linux-amd64.rpm"
-
-      - name: Upload Linux release artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-linux
-          path: dist/*
-          retention-days: 7
-
-  publish:
-    name: Assemble Checksums & Draft Release
-    needs: [prepare, build-windows, build-macos, build-linux]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: Download platform artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: dist
-
-      - name: Generate SHA256SUMS.txt
-        working-directory: dist
-        run: sha256sum * > SHA256SUMS.txt
-
-      - name: Upload combined release bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-bundle
-          path: dist
-          retention-days: 14
-
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: CHANGELOG.md
-          sparse-checkout-cone-mode: false
-
-      - name: Extract changelog section for this tag
-        id: changelog
-        run: |
-          python3 - <<'PYEOF'
-          import os, re, sys
-
-          tag = os.environ.get("GITHUB_REF_NAME", "")
-          version = tag.lstrip("v").split("-", 1)[0]
-
-          with open("CHANGELOG.md", encoding="utf-8") as f:
-              text = f.read()
-
-          # Match from "## [X.Y.Z]" to the next "## [" or end of file
-          pattern = rf'## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)'
-          m = re.search(pattern, text, re.DOTALL)
-          if not m:
-              print(f"::warning::Could not find [{version}] section in CHANGELOG.md")
-              sys.exit(0)
-
-          body = m.group(1).strip()
-          # Write to GITHUB_OUTPUT using heredoc delimiter
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"body<<CHANGELOG_EOF\n{body}\nCHANGELOG_EOF\n")
-          PYEOF
-
-      - name: Create Draft GitHub Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
-        with:
-          draft: true
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          body: ${{ steps.changelog.outputs.body }}
-          generate_release_notes: ${{ steps.changelog.outputs.body == '' }}
-          files: dist/*
+    prepare:
+        name: Prepare & Validate Web/Worker
+        runs-on: ubuntu-24.04
+        outputs:
+            version: ${{ steps.meta.outputs.version }}
+            is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Resolve release version
+              id: meta
+              shell: bash
+              env:
+                  INPUT_VERSION: ${{ inputs.version }}
+              run: |
+                  if [ "${{ github.ref_type }}" = "tag" ]; then
+                    ver="${{ github.ref_name }}"
+                  elif [ -n "$INPUT_VERSION" ]; then
+                    ver="$INPUT_VERSION"
+                  else
+                    ver="dev-${GITHUB_SHA::7}"
+                  fi
+                  if [[ "$ver" == *-* ]]; then
+                    is_pre="true"
+                  else
+                    is_pre="false"
+                  fi
+                  echo "version=$ver" >> "$GITHUB_OUTPUT"
+                  echo "is_prerelease=$is_pre" >> "$GITHUB_OUTPUT"
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: '26'
+                  cache: npm
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
+
+            - name: Verify tag matches package metadata
+              if: github.ref_type == 'tag'
+              env:
+                  TAG_NAME: ${{ github.ref_name }}
+              run: |
+                  python3 - <<'EOF'
+                  import json
+                  import os
+                  import re
+                  import sys
+                  import xml.etree.ElementTree as ET
+
+                  tag = os.environ["TAG_NAME"]
+                  base = tag.lstrip("v").split("-", 1)[0]
+                  errors = []
+
+                  # --- Helpers ---
+                  def check(label, actual):
+                      if actual != base:
+                          errors.append(f"{label}={actual!r}")
+
+                  def re_extract(path, pattern, label):
+                      with open(path, encoding="utf-8") as f:
+                          m = re.search(pattern, f.read())
+                      if not m:
+                          errors.append(f"{label}: pattern not found")
+                      else:
+                          check(label, m.group(1))
+
+                  def plist_version(path, label):
+                      tree = ET.parse(path)
+                      keys = list(tree.iter())
+                      for i, el in enumerate(keys):
+                          if el.tag == "key" and el.text == "CFBundleShortVersionString":
+                              check(label, keys[i + 1].text)
+                              return
+                      errors.append(f"{label}: CFBundleShortVersionString not found")
+
+                  # --- Checks (mirrors docs/RELEASING.md step 2) ---
+                  with open("frontend/package.json", encoding="utf-8") as f:
+                      check("frontend/package.json", json.load(f)["version"])
+
+                  re_extract("build/config.yml",
+                             r'(?m)^\s*version:\s*"([^"]+)"',
+                             "build/config.yml")
+
+                  with open("build/windows/info.json", encoding="utf-8") as f:
+                      info = json.load(f)
+                      check("build/windows/info.json (file_version)",
+                            info["fixed"]["file_version"])
+                      check("build/windows/info.json (ProductVersion)",
+                            info["info"]["0000"]["ProductVersion"])
+
+                  re_extract("build/windows/wails.exe.manifest",
+                             r'version="([0-9]+\.[0-9]+\.[0-9]+)\.0"',
+                             "build/windows/wails.exe.manifest")
+
+                  re_extract("build/windows/nsis/wails_tools.nsh",
+                             r'!define INFO_PRODUCTVERSION "([^"]+)"',
+                             "build/windows/nsis/wails_tools.nsh")
+
+                  re_extract("build/linux/nfpm/nfpm.yaml",
+                             r'(?m)^version:\s*"([^"]+)"',
+                             "build/linux/nfpm/nfpm.yaml")
+
+                  plist_version("build/darwin/Info.plist",
+                                "build/darwin/Info.plist")
+
+                  plist_version("build/darwin/Info.dev.plist",
+                                "build/darwin/Info.dev.plist")
+
+                  if errors:
+                      sys.exit(
+                          f"Version mismatch for tag {tag!r} (expected base {base!r}): "
+                          + ", ".join(errors)
+                      )
+                  print(f"Verified version sync across all packaging files: tag={tag} base={base}")
+                  EOF
+
+            - name: Check, test, and build frontend
+              working-directory: frontend
+              run: |
+                  npm ci
+                  npm run check
+                  npm test
+                  npm run build
+
+            - name: Validate Python worker & slidercad package
+              run: |
+                  python -m pip install --upgrade pip pytest
+                  pytest -v python/tests slidercad_worker/tests
+
+            - name: Upload built frontend assets
+              uses: actions/upload-artifact@v7
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
+                  retention-days: 1
+
+    build-windows:
+        name: Build & Package (Windows x64)
+        needs: [prepare]
+        runs-on: windows-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
+
+            - name: Download built frontend assets
+              uses: actions/download-artifact@v8
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
+
+            - name: Ensure MinGW gcc on PATH for -race tests
+              shell: pwsh
+              run: |
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+                    if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
+                      "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                    } else {
+                      choco install mingw -y
+                    }
+                  }
+
+            - name: Go vet & test (-race)
+              shell: pwsh
+              env:
+                  CGO_ENABLED: '1'
+              run: |
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  go vet ./...
+                  go vet -tags server ./...
+                  go test -race -count=1 ./...
+
+            - name: Install Wails v3 CLI
+              shell: pwsh
+              run: |
+                  $installed = $false
+                  for ($i = 1; $i -le 3; $i++) {
+                    go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+                    if ($LASTEXITCODE -eq 0) {
+                      $installed = $true
+                      break
+                    }
+                    if ($i -lt 3) {
+                      Write-Warning "wails3 install attempt $i failed (exit $LASTEXITCODE); retrying in 5s..."
+                      Start-Sleep -Seconds 5
+                    }
+                  }
+                  if (-not $installed) { exit 1 }
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  $goBin = Join-Path (go env GOPATH) "bin"
+                  $goBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+            - name: Ensure NSIS (makensis) on PATH
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = "Stop"
+
+                  $nsisExe = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+                  if (-not $nsisExe) {
+                    $nsisExe = @(
+                      "C:\Program Files (x86)\NSIS\makensis.exe",
+                      "C:\Program Files\NSIS\makensis.exe"
+                    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+                  }
+
+                  if (-not $nsisExe) {
+                    choco install nsis -y --no-progress
+                    $roots = @(
+                      "C:\Program Files (x86)\NSIS",
+                      "C:\Program Files\NSIS",
+                      "C:\ProgramData\chocolatey\lib\nsis"
+                    ) | Where-Object { Test-Path $_ }
+                    if ($roots) {
+                      $nsisExe = Get-ChildItem -Path $roots -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue |
+                        Select-Object -First 1 -ExpandProperty FullName
+                    }
+                  }
+
+                  if (-not $nsisExe) { throw "makensis.exe not found after installing NSIS" }
+
+                  # The choco nsis package runs the native NSIS installer, so it never shims
+                  # makensis into C:\ProgramData\chocolatey\bin, and machine PATH edits do not
+                  # reach later steps. Export the resolved directory via GITHUB_PATH instead.
+                  Split-Path -Parent $nsisExe | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                  & $nsisExe /VERSION
+
+            - name: Build production Windows binary
+              shell: pwsh
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+                  CGO_ENABLED: '0'
+                  GOARCH: 'amd64'
+              run: |
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  wails3 task common:generate:icons
+                  wails3 task windows:generate:syso ARCH=amd64
+                  # Omit -w -s on Windows: stripped unsigned Go GUI binaries commonly trip Windows Defender ML heuristics.
+                  go build -tags production -trimpath -buildvcs=false -ldflags="-H windowsgui -X main.appVersion=$env:APP_VERSION" -o bin/slidercad.exe .
+                  Remove-Item -Force -ErrorAction SilentlyContinue *.syso
+
+            - name: Package Windows portable zip
+              shell: pwsh
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  New-Item -ItemType Directory -Force -Path dist | Out-Null
+                  Compress-Archive -Path bin/slidercad.exe, LICENSE, LICENSE-EXCEPTIONS.md, THIRD_PARTY_NOTICES.txt -DestinationPath "dist/SliderCAD-$env:APP_VERSION-windows-amd64-portable.zip" -Force
+
+            - name: Generate WebView2 bootstrapper
+              shell: pwsh
+              run: wails3 generate webview2bootstrapper -dir "${{ github.workspace }}\build\windows\nsis"
+
+            - name: Build per-user NSIS installer
+              working-directory: build/windows/nsis
+              shell: pwsh
+              run:
+                  makensis -DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user "-DARG_WAILS_AMD64_BINARY=${{
+                  github.workspace }}\bin\slidercad.exe" project.nsi
+
+            - name: Collect Windows installer
+              shell: pwsh
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run:
+                  Move-Item -Force bin/slidercad-amd64-installer.exe
+                  "dist/SliderCAD-$env:APP_VERSION-windows-amd64-setup.exe"
+
+            - name: Upload Windows release artifacts
+              uses: actions/upload-artifact@v7
+              with:
+                  name: release-windows
+                  path: dist/*
+                  retention-days: 7
+
+    build-macos:
+        name: Build & Package (macOS Universal)
+        needs: [prepare]
+        runs-on: macos-latest
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
+
+            - name: Download built frontend assets
+              uses: actions/download-artifact@v8
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
+
+            - name: Go vet & test (-race)
+              env:
+                  CGO_ENABLED: '1'
+              run: |
+                  go vet ./...
+                  go vet -tags server ./...
+                  go test -race -count=1 ./...
+
+            - name: Install Wails v3 CLI
+              run: |
+                  for i in 1 2 3; do
+                    if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0; then
+                      break
+                    fi
+                    if [ "$i" -eq 3 ]; then
+                      exit 1
+                    fi
+                    echo "wails3 install attempt $i failed; retrying in 5s..."
+                    sleep 5
+                  done
+                  echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+            - name: Build universal macOS binary (amd64 + arm64)
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+                  CGO_ENABLED: '1'
+                  MACOSX_DEPLOYMENT_TARGET: '12.0'
+                  CGO_CFLAGS: '-mmacosx-version-min=12.0'
+                  CGO_LDFLAGS: '-mmacosx-version-min=12.0'
+              run: |
+                  mkdir -p bin
+                  GOARCH=amd64 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad-amd64 .
+                  GOARCH=arm64 go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad-arm64 .
+                  lipo -create -output bin/slidercad bin/slidercad-amd64 bin/slidercad-arm64
+                  rm -f bin/slidercad-amd64 bin/slidercad-arm64
+
+            - name: Create .app bundle & .dmg
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  wails3 task common:generate:icons
+                  wails3 task darwin:create:app:bundle
+                  wails3 task darwin:create:dmg
+                  mkdir -p dist
+                  cp bin/SliderCAD.dmg "dist/SliderCAD-${APP_VERSION}-macos-universal.dmg"
+
+            - name: Verify .app bundle & .dmg
+              run: |
+                  set -euo pipefail
+                  BIN="bin/SliderCAD.app/Contents/MacOS/slidercad"
+                  test -x "$BIN"
+                  ARCHS="$(lipo -info "$BIN")"
+                  echo "$ARCHS"
+                  echo "$ARCHS" | grep -q "x86_64"
+                  echo "$ARCHS" | grep -q "arm64"
+                  codesign --verify --deep --strict --verbose=2 bin/SliderCAD.app
+                  for f in LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt; do
+                    test -f "bin/SliderCAD.app/Contents/Resources/$f"
+                  done
+
+                  MOUNT_DIR="$(mktemp -d)"
+                  cleanup() {
+                    hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || hdiutil detach -force "$MOUNT_DIR" >/dev/null 2>&1 || true
+                    rmdir "$MOUNT_DIR" 2>/dev/null || true
+                  }
+                  trap cleanup EXIT
+                  hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" bin/SliderCAD.dmg
+                  test -x "$MOUNT_DIR/SliderCAD.app/Contents/MacOS/slidercad"
+                  codesign --verify --deep --strict "$MOUNT_DIR/SliderCAD.app"
+
+            - name: Upload macOS release artifacts
+              uses: actions/upload-artifact@v7
+              with:
+                  name: release-macos
+                  path: dist/*
+                  retention-days: 7
+
+    build-linux:
+        name: Build & Package (Linux x64)
+        needs: [prepare]
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
+
+            - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
+              run: |
+                  sudo apt-get -o Acquire::Retries=3 update
+                  sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+
+            - name: Download built frontend assets
+              uses: actions/download-artifact@v8
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
+
+            - name: Go vet & test (-race)
+              env:
+                  CGO_ENABLED: '1'
+              run: |
+                  go vet ./...
+                  go vet -tags server ./...
+                  go test -race -count=1 ./...
+
+            - name: Install Wails v3 CLI
+              run: |
+                  for i in 1 2 3; do
+                    if go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0; then
+                      break
+                    fi
+                    if [ "$i" -eq 3 ]; then
+                      exit 1
+                    fi
+                    echo "wails3 install attempt $i failed; retrying in 5s..."
+                    sleep 5
+                  done
+                  echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+            - name: Build & package Linux binaries (.tar.gz, .deb, .rpm)
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+                  CGO_ENABLED: '1'
+                  GOARCH: 'amd64'
+              run: |
+                  mkdir -p bin dist
+                  go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad .
+                  wails3 task linux:generate:dotdesktop
+                  wails3 task linux:generate:deb
+                  wails3 task linux:generate:rpm
+                  tar -czf "dist/SliderCAD-${APP_VERSION}-linux-amd64.tar.gz" -C bin slidercad -C .. LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt
+                  cp bin/*.deb "dist/SliderCAD-${APP_VERSION}-linux-amd64.deb"
+                  cp bin/*.rpm "dist/SliderCAD-${APP_VERSION}-linux-amd64.rpm"
+
+            - name: Upload Linux release artifacts
+              uses: actions/upload-artifact@v7
+              with:
+                  name: release-linux
+                  path: dist/*
+                  retention-days: 7
+
+    publish:
+        name: Assemble Checksums & Draft Release
+        needs: [prepare, build-windows, build-macos, build-linux]
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: write
+        steps:
+            - name: Download platform artifacts
+              uses: actions/download-artifact@v8
+              with:
+                  pattern: release-*
+                  merge-multiple: true
+                  path: dist
+
+            - name: Generate SHA256SUMS.txt
+              working-directory: dist
+              run: sha256sum * > SHA256SUMS.txt
+
+            - name: Upload combined release bundle
+              uses: actions/upload-artifact@v7
+              with:
+                  name: release-bundle
+                  path: dist
+                  retention-days: 14
+
+            - uses: actions/checkout@v4
+              with:
+                  sparse-checkout: CHANGELOG.md
+                  sparse-checkout-cone-mode: false
+
+            - name: Extract changelog section for this tag
+              id: changelog
+              run: |
+                  python3 - <<'PYEOF'
+                  import os, re, sys
+
+                  tag = os.environ.get("GITHUB_REF_NAME", "")
+                  version = tag.lstrip("v").split("-", 1)[0]
+
+                  with open("CHANGELOG.md", encoding="utf-8") as f:
+                      text = f.read()
+
+                  # Match from "## [X.Y.Z]" to the next "## [" or end of file
+                  pattern = rf'## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)'
+                  m = re.search(pattern, text, re.DOTALL)
+                  if not m:
+                      print(f"::warning::Could not find [{version}] section in CHANGELOG.md")
+                      sys.exit(0)
+
+                  body = m.group(1).strip()
+                  # Write to GITHUB_OUTPUT using heredoc delimiter
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                      out.write(f"body<<CHANGELOG_EOF\n{body}\nCHANGELOG_EOF\n")
+                  PYEOF
+
+            - name: Create Draft GitHub Release
+              if: github.ref_type == 'tag'
+              uses: softprops/action-gh-release@v3
+              with:
+                  draft: true
+                  prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+                  body: ${{ steps.changelog.outputs.body }}
+                  generate_release_notes: ${{ steps.changelog.outputs.body == '' }}
+                  files: dist/*

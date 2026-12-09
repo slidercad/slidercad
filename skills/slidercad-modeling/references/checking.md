@@ -1,6 +1,7 @@
 # Checking a Model
 
-Save this snippet outside the library (for example in a temp folder) and run it with the interpreter SliderCAD uses (see `SKILL.md`, "Which Python to use"):
+Save this snippet outside the library (for example in a temp folder) and run it
+with the interpreter SliderCAD uses (see `SKILL.md`, "Which Python to use"):
 
 ```bash
 <python> check_model.py path/to/models/<name>/<name>.py
@@ -107,7 +108,13 @@ sys.exit(1 if failed else 0)
 
 Notes:
 
-- `SKIP` lines are not passes. Open those presets in SliderCAD and confirm they build.
-- The filename check covers lowercase, spaces and extensions. Confirm yourself that the stem reads as `snake_case`.
-- It only sees output written through Python and new files inside the library. Confirm that importing opens no viewer.
-- The `size` line is not a pass or fail. Compare it with the dimensions the user asked for. More than one solid in `create_<stem>` usually means pieces that do not touch, unless the model deliberately returns several printable parts (context/reference geometry belongs in `preview_<stem>`, not `create_<stem>`).
+- `SKIP` lines are not passes. Open those presets in SliderCAD and confirm they
+  build.
+- The filename check covers lowercase, spaces and extensions. Confirm yourself
+  that the stem reads as `snake_case`.
+- It only sees output written through Python and new files inside the library.
+  Confirm that importing opens no viewer.
+- The `size` line is not a pass or fail. Compare it with the dimensions the user
+  asked for. More than one solid in `create_<stem>` usually means pieces that do
+  not touch, unless the model deliberately returns several printable parts
+  (context/reference geometry belongs in `preview_<stem>`, not `create_<stem>`).

@@ -1,35 +1,49 @@
 # SliderCAD Components
 
-A component is a reusable parametric part that models compose. Read [`model_contract.md`](model_contract.md) first; its rules also apply to components.
+A component is a reusable parametric part that models compose. Read
+[`model_contract.md`](model_contract.md) first; its rules also apply to
+components.
 
 ## What a component is
 
-- A module-level `__role__ = "component"` declaration. This is what makes it a component — the folder it lives in does not.
+- A module-level `__role__ = "component"` declaration. This is what makes it a
+  component — the folder it lives in does not.
 - Its own `<Name>Params` and `create_<name>(...)`, exactly as a model has.
 - Optional `presets.json` beside it.
 
-Place it wherever the library's layout suggests: `components/<name>/<name>.py` (with an optional `__init__.py` re-exporting the public names), the flat `components/<name>.py` (presets file `<name>.presets.json`), or beside the models that embed it, such as `gridfinity/clip.py`. Co-locating keeps a domain's parts together in the sidebar; a shared `components/` folder suits parts used across domains.
+Place it wherever the library's layout suggests: `components/<name>/<name>.py`
+(with an optional `__init__.py` re-exporting the public names), the flat
+`components/<name>.py` (presets file `<name>.presets.json`), or beside the
+models that embed it, such as `gridfinity/clip.py`. Co-locating keeps a domain's
+parts together in the sidebar; a shared `components/` folder suits parts used
+across domains.
 
-To promote a component to a standalone model, delete its `__role__` line. Do not move the file: that would change its ID and break models that import it.
+To promote a component to a standalone model, delete its `__role__` line. Do not
+move the file: that would change its ID and break models that import it.
 
 ## Using a component in a model
 
 The `group` helper comes from `slidercad`.
 
-| Need | Declaration |
-| :--- | :--- |
-| Include it | `tab: TabParams = group(TabParams)` |
-| Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})` |
-| Scope visible fields | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
-| Optional, off by default | `tab: TabParams \| None = group(TabParams, enabled=False)` |
+| Need                                             | Declaration                                                                                                                                                           |
+| :----------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Include it                                       | `tab: TabParams = group(TabParams)`                                                                                                                                   |
+| Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})`                                                                                                     |
+| Scope visible fields                             | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
+| Optional, off by default                         | `tab: TabParams \| None = group(TabParams, enabled=False)`                                                                                                            |
 
 - Import the component's params class and `create_` function.
-- When the params class is defined in a discovered component of the same library or another registered library (imported via its library namespace, e.g. `from slidercad_models.components.pull_tab import PullTabParams`), SliderCAD links the group and shows a component preset picker.
-- Never edit a shared component file to suit one model. Override through `group(..., params={...})` or the model's presets.
+- When the params class is defined in a discovered component of the same library
+  or another registered library (imported via its library namespace, e.g.
+  `from slidercad_models.components.pull_tab import PullTabParams`), SliderCAD
+  links the group and shows a component preset picker.
+- Never edit a shared component file to suit one model. Override through
+  `group(..., params={...})` or the model's presets.
 
 ## Model presets that use component presets
 
-A model preset can name a component preset: `"component_presets": {"<group_path>": "<preset_key>"}`.
+A model preset can name a component preset:
+`"component_presets": {"<group_path>": "<preset_key>"}`.
 
 Values are layered, later wins:
 
@@ -41,37 +55,63 @@ Store only values that differ.
 
 ## Context geometry (`preview_<stem>`)
 
-`create_<stem>(params, ...)` always returns **only** the printable component `Part` or `Solid` — never context geometry, so embedding it with `insert(...)` never leaks reference shapes.
+`create_<stem>(params, ...)` always returns **only** the printable component
+`Part` or `Solid` — never context geometry, so embedding it with `insert(...)`
+never leaks reference shapes.
 
-To show mating context (e.g., an extrusion or wall) when previewing the component standalone in SliderCAD, define an optional `preview_<stem>(params)` sibling:
+To show mating context (e.g., an extrusion or wall) when previewing the
+component standalone in SliderCAD, define an optional `preview_<stem>(params)`
+sibling:
 
-- Return only the context shapes in the same coordinate frame (share placement math via a small `_layout(params)` helper if needed).
-- SliderCAD renders `preview_<stem>` in translucent slate gray (`(0.55, 0.58, 0.64, 0.25)` by default), adds a viewport Reference display menu, and never calls `preview_<stem>` during STL/STEP/3MF export.
+- Return only the context shapes in the same coordinate frame (share placement
+  math via a small `_layout(params)` helper if needed).
+- SliderCAD renders `preview_<stem>` in translucent slate gray
+  (`(0.55, 0.58, 0.64, 0.25)` by default), adds a viewport Reference display
+  menu, and never calls `preview_<stem>` during STL/STEP/3MF export.
 
 ## Spec, helper, or plain parameters?
 
-A part's simplicity does not decide it: a two-field magnet size makes a good spec, and a bolt clearance table is rightly a helper. Decide with two questions:
+A part's simplicity does not decide it: a two-field magnet size makes a good
+spec, and a bolt clearance table is rightly a helper. Decide with two questions:
 
-1. **Code or data?** Geometry builders, layout math and `"auto"` resolution are code and belong in a helper, even when a lookup table rides along with them.
-2. **Will users add or correct entries for the parts they own** (magnets that measure under nominal, a non-standard rack, an unlisted extrusion vendor)? If so, and more than one model reads the values, make it a spec. Users add presets in the app without editing code, and a parent preset that names a spec preset follows later corrections to it.
+1. **Code or data?** Geometry builders, layout math and `"auto"` resolution are
+   code and belong in a helper, even when a lookup table rides along with them.
+2. **Will users add or correct entries for the parts they own** (magnets that
+   measure under nominal, a non-standard rack, an unlisted extrusion vendor)? If
+   so, and more than one model reads the values, make it a spec. Users add
+   presets in the app without editing code, and a parent preset that names a
+   spec preset follows later corrections to it.
 
 Otherwise:
 
 - Used by one model only: plain parameters on that model.
-- A published standard nobody should change (Gridfinity's 42 mm pitch): a module constant.
-- A fixed table users only pick from (ISO bolt clearances): a `Literal[...]` field and a lookup table in a helper.
+- A published standard nobody should change (Gridfinity's 42 mm pitch): a module
+  constant.
+- A fixed table users only pick from (ISO bolt clearances): a `Literal[...]`
+  field and a lookup table in a helper.
 
-Keep the spec to facts about the real thing (a magnet's diameter and thickness). How a model uses it (fit clearance, recess, polarity) stays on the model, because the same magnet press-fits into one part and is glued into another.
+Keep the spec to facts about the real thing (a magnet's diameter and thickness).
+How a model uses it (fit clearance, recess, polarity) stays on the model,
+because the same magnet press-fits into one part and is glued into another.
 
-A spec shares definitions, not selections: each model that links it picks its own preset.
+A spec shares definitions, not selections: each model that links it picks its
+own preset.
 
-A component or spec may import other files from its own library by plain name, whatever the library calls its folders. Those imports keep resolving inside that library when another library imports the file through its namespace, so a component can link its library's specs directly.
+A component or spec may import other files from its own library by plain name,
+whatever the library calls its folders. Those imports keep resolving inside that
+library when another library imports the file through its namespace, so a
+component can link its library's specs directly.
 
 ## Common composition patterns
 
 ### Sharing one spec between a model and a child component
 
-If both a parent model and an embedded component need the same spec (for example, both a mount and its drop-in lug depend on `TSlotProfileParams`), keep `profile: TSlotProfileParams = group(TSlotProfileParams)` on the component so it still works standalone. On the parent model, declare `profile` once, hide the child's duplicate spec picker, and pass the parent's `params.profile` into the child's builder:
+If both a parent model and an embedded component need the same spec (for
+example, both a mount and its drop-in lug depend on `TSlotProfileParams`), keep
+`profile: TSlotProfileParams = group(TSlotProfileParams)` on the component so it
+still works standalone. On the parent model, declare `profile` once, hide the
+child's duplicate spec picker, and pass the parent's `params.profile` into the
+child's builder:
 
 ```python
 @dataclass
@@ -83,15 +123,27 @@ class MountParams:
 insert(create_quarter_turn_lug(params.lug, profile=params.profile))
 ```
 
-The user picks the profile once at the top of the model, and both the model and the component stay in sync.
+The user picks the profile once at the top of the model, and both the model and
+the component stay in sync.
 
 ### Renderable specs: keep preview-only arguments out of `*Params`
 
-When a spec (`__role__ = "spec"`) defines `create_<stem>` to build a reference or calibration solid (such as an extrusion bar), keep only the real-world standard/mating dimensions in `<Spec>Params`. Pass display-only arguments like `length` or `centered` as keyword arguments on `create_<stem>(params, *, length: float = 80.0, centered: bool = False)` so they do not clutter the spec's presets.
+When a spec (`__role__ = "spec"`) defines `create_<stem>` to build a reference
+or calibration solid (such as an extrusion bar), keep only the real-world
+standard/mating dimensions in `<Spec>Params`. Pass display-only arguments like
+`length` or `centered` as keyword arguments on
+`create_<stem>(params, *, length: float = 80.0, centered: bool = False)` so they
+do not clutter the spec's presets.
 
 ### Reusable inline controls in a helper (`__role__ = "helper"`)
 
-When several models need the same group of inline sliders for an internal feature (such as fastener cutouts or alignment tabs) that is neither a standalone printable part nor a preset catalog, define a `@dataclass` using `param()` beside its geometry helper function in a `__role__ = "helper"` module and include it via `group(...)` (optionally pinning per-model defaults with `params={...}`). The file stays hidden from the Explorer while avoiding copy-pasted parameter definitions across models.
+When several models need the same group of inline sliders for an internal
+feature (such as fastener cutouts or alignment tabs) that is neither a
+standalone printable part nor a preset catalog, define a `@dataclass` using
+`param()` beside its geometry helper function in a `__role__ = "helper"` module
+and include it via `group(...)` (optionally pinning per-model defaults with
+`params={...}`). The file stays hidden from the Explorer while avoiding
+copy-pasted parameter definitions across models.
 
 ## Example
 
@@ -165,9 +217,9 @@ __all__ = ["FingerTabParams", "create_finger_tab"]
 
 ```json
 {
-  "presets": {
-    "wide": { "label": "Wide", "params": { "width": 24.0 } }
-  }
+	"presets": {
+		"wide": { "label": "Wide", "params": { "width": 24.0 } }
+	}
 }
 ```
 
@@ -217,12 +269,12 @@ def export_filename(params: TrayLidParams) -> str:
 
 ```json
 {
-  "presets": {
-    "large": {
-      "label": "Large",
-      "component_presets": { "tab": "wide" },
-      "params": { "length": 90.0, "width": 70.0 }
-    }
-  }
+	"presets": {
+		"large": {
+			"label": "Large",
+			"component_presets": { "tab": "wide" },
+			"params": { "length": 90.0, "width": 70.0 }
+		}
+	}
 }
 ```
