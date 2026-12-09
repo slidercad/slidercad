@@ -20,6 +20,7 @@
 
 <!-- Summarize the checks/tests you ran locally. -->
 
+- [ ] `npm --prefix frontend run format:check && ruff format --check . && ruff check . && test -z "$(gofmt -l .)"`
 - [ ] `npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build`
 - [ ] `pytest -v python/tests slidercad_worker/tests && python tools/sync_demo_library.py --check`
 - [ ] `go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...`
