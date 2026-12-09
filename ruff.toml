@@ -15,13 +15,14 @@ extend-exclude = [
 # The defaults, plus import sorting and modern syntax for Python 3.10.
 extend-select = ["I", "UP"]
 ignore = [
-    # The worker runs arbitrary user code and must keep serving and report what went wrong,
-    # so broad catches, and catches that only skip a failing item, are deliberate there.
+    # A validator or worker that must keep going and report each failure catches broadly on purpose.
     "BLE001",
     "S110",
     "S112",
     # Separate branches name separate cases; one merged condition reads worse.
     "SIM114",
+    # Nested `with` blocks mirror the build123d builder hierarchy, the way its docs write them.
+    "SIM117",
 ]
 
 [lint.per-file-ignores]
