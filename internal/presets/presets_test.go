@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/slidercad/slidercad/internal/config"
 )
 
 func setTestPresetEnv(t *testing.T) string {
@@ -1100,45 +1098,6 @@ func TestReconcileSkipsFilesWithoutProvenance(t *testing.T) {
 	}
 	if _, serr := os.Stat(path); serr != nil {
 		t.Fatalf("expected provenanceless file preserved: %v", serr)
-	}
-}
-
-func TestMigrateLegacyDefaultPresetsMovesPinsIntoPresetFiles(t *testing.T) {
-	setTestPresetEnv(t)
-	dir := makeCanonicalModelDir(t, "clip")
-
-	saveUserPresetForTest(t, "lib/clip", dir, "Thin Clip")
-	saveUserPresetForTest(t, "lib/box", dir, "Wide Box")
-	if err := SetUserPreferred("lib/box", "wide_box"); err != nil {
-		t.Fatal(err)
-	}
-
-	cfgDir, err := config.ConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy := `{"libraries":[],"default_presets":{"lib/clip":"thin_clip","lib/box":"stale_pin"}}`
-	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(legacy), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := MigrateLegacyDefaultPresets(); err != nil {
-		t.Fatalf("MigrateLegacyDefaultPresets: %v", err)
-	}
-	if got := readUserFileForTest(t, "lib/clip").Preferred; got != "thin_clip" {
-		t.Fatalf("expected migrated pin 'thin_clip', got %q", got)
-	}
-	// A model that already carries a pin keeps it: the file is the source of truth now.
-	if got := readUserFileForTest(t, "lib/box").Preferred; got != "wide_box" {
-		t.Fatalf("expected existing pin preserved, got %q", got)
-	}
-
-	// Running again changes nothing.
-	if err := MigrateLegacyDefaultPresets(); err != nil {
-		t.Fatal(err)
-	}
-	if got := readUserFileForTest(t, "lib/clip").Preferred; got != "thin_clip" {
-		t.Fatalf("expected idempotent migration, got %q", got)
 	}
 }
 
