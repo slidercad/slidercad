@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal
+
 from build123d import *
 from OCP.StdFail import StdFail_NotDone
 from slidercad import default_preset, group, param, register_libraries
@@ -40,8 +41,8 @@ from components.gridfinity_stacking_lip import (
 # ==============================================================================
 # Standardized Export Configuration
 # ==============================================================================
-EXPORT_STL: bool = False     # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False    # Save .step to repo-root exports/ (default: False)
+EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
+EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 
 @dataclass
@@ -52,19 +53,25 @@ class CoreParams:
         2,
         label="Grid X (Width)",
         desc="Number of grid units along X",
-        min=1, max=8, step=1,
+        min=1,
+        max=8,
+        step=1,
     )
     grid_y: int = param(
         2,
         label="Grid Y (Depth)",
         desc="Number of grid units along Y",
-        min=1, max=8, step=1,
+        min=1,
+        max=8,
+        step=1,
     )
     grid_z: int = param(
         6,
         label="Grid Z (Height)",
         desc="Number of 7 mm height units along Z",
-        min=2, max=12, step=1,
+        min=2,
+        max=12,
+        step=1,
     )
     unit_size: float = param(
         42.0,
@@ -85,17 +92,26 @@ class CoreParams:
     wall_thickness: float = param(
         1.2,
         desc="Exterior wall thickness",
-        unit="mm", min=0.8, max=4.0, step=0.2,
+        unit="mm",
+        min=0.8,
+        max=4.0,
+        step=0.2,
     )
     floor_thickness: float = param(
         2.0,
         desc="Solid floor thickness above base feet",
-        unit="mm", min=1.0, max=6.0, step=0.2,
+        unit="mm",
+        min=1.0,
+        max=6.0,
+        step=0.2,
     )
     corner_radius: float = param(
         3.75,
         desc="Outer vertical corner radius",
-        unit="mm", min=1.0, max=8.0, step=0.25,
+        unit="mm",
+        min=1.0,
+        max=8.0,
+        step=0.25,
     )
 
 
@@ -114,27 +130,47 @@ class ScoopParams:
     bowl_radius: float = param(
         8.0,
         desc="All-around floor fillet radius",
-        unit="mm", min=0.0, max=25.0, step=0.5, when={"style": "bowl"},
+        unit="mm",
+        min=0.0,
+        max=25.0,
+        step=0.5,
+        when={"style": "bowl"},
     )
     front_radius: float = param(
         12.0,
         desc="Front (-Y) finger scoop radius (0 = off)",
-        unit="mm", min=0.0, max=25.0, step=0.5, when={"style": "directional"},
+        unit="mm",
+        min=0.0,
+        max=25.0,
+        step=0.5,
+        when={"style": "directional"},
     )
     back_radius: float = param(
         6.0,
         desc="Back (+Y) finger scoop radius (0 = off)",
-        unit="mm", min=0.0, max=25.0, step=0.5, when={"style": "directional"},
+        unit="mm",
+        min=0.0,
+        max=25.0,
+        step=0.5,
+        when={"style": "directional"},
     )
     left_radius: float = param(
         0.0,
         desc="Left (-X) finger scoop radius (0 = off)",
-        unit="mm", min=0.0, max=25.0, step=0.5, when={"style": "directional"},
+        unit="mm",
+        min=0.0,
+        max=25.0,
+        step=0.5,
+        when={"style": "directional"},
     )
     right_radius: float = param(
         0.0,
         desc="Right (+X) finger scoop radius (0 = off)",
-        unit="mm", min=0.0, max=25.0, step=0.5, when={"style": "directional"},
+        unit="mm",
+        min=0.0,
+        max=25.0,
+        step=0.5,
+        when={"style": "directional"},
     )
 
 
@@ -150,18 +186,25 @@ class DividersParams:
         1,
         label="X Dividers",
         desc="Divider walls along X (0 = undivided)",
-        min=0, max=6, step=1,
+        min=0,
+        max=6,
+        step=1,
     )
     y: int = param(
         0,
         label="Y Dividers",
         desc="Divider walls along Y (0 = undivided)",
-        min=0, max=6, step=1,
+        min=0,
+        max=6,
+        step=1,
     )
     thickness: float = param(
         1.2,
         desc="Dividing wall thickness",
-        unit="mm", min=0.8, max=3.0, step=0.2,
+        unit="mm",
+        min=0.8,
+        max=3.0,
+        step=0.2,
     )
 
 
@@ -176,27 +219,42 @@ class OverhangParams:
     front: float = param(
         0.0,
         desc="Extension past front (-Y) grid boundary",
-        unit="mm", min=0.0, max=40.0, step=0.5,
+        unit="mm",
+        min=0.0,
+        max=40.0,
+        step=0.5,
     )
     back: float = param(
         0.0,
         desc="Extension past back (+Y) grid boundary",
-        unit="mm", min=0.0, max=40.0, step=0.5,
+        unit="mm",
+        min=0.0,
+        max=40.0,
+        step=0.5,
     )
     left: float = param(
         0.0,
         desc="Extension past left (-X) grid boundary",
-        unit="mm", min=0.0, max=40.0, step=0.5,
+        unit="mm",
+        min=0.0,
+        max=40.0,
+        step=0.5,
     )
     right: float = param(
         0.0,
         desc="Extension past right (+X) grid boundary",
-        unit="mm", min=0.0, max=40.0, step=0.5,
+        unit="mm",
+        min=0.0,
+        max=40.0,
+        step=0.5,
     )
     chamfer_angle: float = param(
         45.0,
         desc="Underside transition angle (flattened if the bin is too short)",
-        unit="°", min=30.0, max=65.0, step=1.0,
+        unit="°",
+        min=30.0,
+        max=65.0,
+        step=1.0,
     )
 
 
@@ -232,6 +290,7 @@ class GridfinityBinParams:
 @dataclass
 class _BinEnvelope:
     """Internal pre-calculated envelope dimensions shared across components."""
+
     gx: int
     gy: int
     gz: int
@@ -436,21 +495,21 @@ def _create_tapered_inner_envelope(env: _BinEnvelope) -> Part:
 
     with BuildPart() as cav_builder:
         if env.has_overhang and env.z_trans > env.floor_z:
-            with BuildSketch(Plane.XY.offset(env.floor_z)) as sk_fl:
+            with BuildSketch(Plane.XY.offset(env.floor_z)):
                 with Locations([(env.floor_inner_cx, env.floor_inner_cy)]):
                     RectangleRounded(env.floor_inner_w, env.floor_inner_l, r_fl)
-            with BuildSketch(Plane.XY.offset(env.z_trans)) as sk_tr:
+            with BuildSketch(Plane.XY.offset(env.z_trans)):
                 with Locations([(env.top_cx, env.top_cy)]):
                     RectangleRounded(env.inner_w, env.inner_l, env.r_inner)
             loft(ruled=True)
 
             if env.body_h > env.z_trans:
-                with BuildSketch(Plane.XY.offset(env.z_trans)) as sk_up:
+                with BuildSketch(Plane.XY.offset(env.z_trans)):
                     with Locations([(env.top_cx, env.top_cy)]):
                         RectangleRounded(env.inner_w, env.inner_l, env.r_inner)
                 extrude(amount=env.body_h - env.z_trans)
         else:
-            with BuildSketch(Plane.XY.offset(env.floor_z)) as sk_full:
+            with BuildSketch(Plane.XY.offset(env.floor_z)):
                 with Locations([(env.top_cx, env.top_cy)]):
                     RectangleRounded(env.inner_w, env.inner_l, env.r_inner)
             extrude(amount=env.body_h - env.floor_z)
@@ -461,7 +520,7 @@ def _create_tapered_inner_envelope(env: _BinEnvelope) -> Part:
 # ==============================================================================
 # Component 1: Standard Gridfinity Base Feet (via components/gridfinity_base)
 # ==============================================================================
-def create_base_feet(params: GridfinityBinParams) -> Optional[Part]:
+def create_base_feet(params: GridfinityBinParams) -> Part | None:
     """
     Generates the N x M array of standard 3-stage Gridfinity base feet (z = 0 to 4.75mm),
     including optional magnet pockets and mounting screw through-holes.
@@ -492,19 +551,19 @@ def create_bin_body(params: GridfinityBinParams) -> Part:
     with BuildPart() as body_builder:
         # 1. Outer solid body (from foot_h up to body_h)
         if not env.has_overhang:
-            with BuildSketch(Plane.XY.offset(env.foot_h)) as sk_body:
+            with BuildSketch(Plane.XY.offset(env.foot_h)):
                 RectangleRounded(env.base_w, env.base_l, env.r_corner)
             extrude(amount=env.body_h - env.foot_h)
         else:
-            with BuildSketch(Plane.XY.offset(env.foot_h)) as sk_base:
+            with BuildSketch(Plane.XY.offset(env.foot_h)):
                 RectangleRounded(env.base_w, env.base_l, env.r_corner)
-            with BuildSketch(Plane.XY.offset(env.z_trans)) as sk_trans:
+            with BuildSketch(Plane.XY.offset(env.z_trans)):
                 with Locations([(env.top_cx, env.top_cy)]):
                     RectangleRounded(env.top_w, env.top_l, env.r_corner)
             loft(ruled=True)
 
             if env.body_h > env.z_trans:
-                with BuildSketch(Plane.XY.offset(env.z_trans)) as sk_upper:
+                with BuildSketch(Plane.XY.offset(env.z_trans)):
                     with Locations([(env.top_cx, env.top_cy)]):
                         RectangleRounded(env.top_w, env.top_l, env.r_corner)
                 extrude(amount=env.body_h - env.z_trans)
@@ -519,22 +578,12 @@ def create_bin_body(params: GridfinityBinParams) -> Part:
                 insert(inner_env_part, mode=Mode.SUBTRACT)
             else:
                 with BuildPart() as prisms_builder:
-                    with BuildSketch(Plane.XY.offset(env.floor_z)) as comp_sk:
+                    with BuildSketch(Plane.XY.offset(env.floor_z)):
                         locs = []
                         for icx in range(env.cx_count):
                             for icy in range(env.cy_count):
-                                ccx = (
-                                    env.top_cx
-                                    - env.inner_w / 2.0
-                                    + env.comp_w / 2.0
-                                    + icx * (env.comp_w + t_div)
-                                )
-                                ccy = (
-                                    env.top_cy
-                                    - env.inner_l / 2.0
-                                    + env.comp_l / 2.0
-                                    + icy * (env.comp_l + t_div)
-                                )
+                                ccx = env.top_cx - env.inner_w / 2.0 + env.comp_w / 2.0 + icx * (env.comp_w + t_div)
+                                ccy = env.top_cy - env.inner_l / 2.0 + env.comp_l / 2.0 + icy * (env.comp_l + t_div)
                                 locs.append((ccx, ccy))
                         with Locations(locs):
                             RectangleRounded(env.comp_w, env.comp_l, env.r_inner)
@@ -557,7 +606,7 @@ def create_bin_body(params: GridfinityBinParams) -> Part:
 # ==============================================================================
 # Component 3: Concentric Top Stacking Lip (via components/gridfinity_stacking_lip)
 # ==============================================================================
-def create_stacking_lip(params: GridfinityBinParams) -> Optional[Part]:
+def create_stacking_lip(params: GridfinityBinParams) -> Part | None:
     """
     Generates the continuous Gridfinity stacking lip around the entire top perimeter.
     """
@@ -585,25 +634,13 @@ def create_stacking_lip(params: GridfinityBinParams) -> Optional[Part]:
 # ==============================================================================
 # Component 4: Ergonomic Compartment Finger Scoops
 # ==============================================================================
-def _compartment_centres(
-    env: _BinEnvelope, t_div: float
-) -> list[tuple[int, int, float, float]]:
+def _compartment_centres(env: _BinEnvelope, t_div: float) -> list[tuple[int, int, float, float]]:
     """Return ``(icx, icy, ccx, ccy)`` for every compartment in the grid."""
     out: list[tuple[int, int, float, float]] = []
     for icx in range(env.cx_count):
         for icy in range(env.cy_count):
-            ccx = (
-                env.top_cx
-                - env.inner_w / 2.0
-                + env.comp_w / 2.0
-                + icx * (env.comp_w + t_div)
-            )
-            ccy = (
-                env.top_cy
-                - env.inner_l / 2.0
-                + env.comp_l / 2.0
-                + icy * (env.comp_l + t_div)
-            )
+            ccx = env.top_cx - env.inner_w / 2.0 + env.comp_w / 2.0 + icx * (env.comp_w + t_div)
+            ccy = env.top_cy - env.inner_l / 2.0 + env.comp_l / 2.0 + icy * (env.comp_l + t_div)
             out.append((icx, icy, ccx, ccy))
     return out
 
@@ -638,7 +675,7 @@ def _build_bowl_scoop(
     comp_fl_l: float,
     cavity_h: float,
     inner_env_part: Part,
-) -> Optional[Part]:
+) -> Part | None:
     """Return the fill that turns one compartment's floor into a 360° dish."""
     r_bowl = min(req_bowl_r, min(comp_fl_w, comp_fl_l) * 0.42, cavity_h * 0.75)
     if r_bowl <= 0.5:
@@ -692,7 +729,7 @@ def _build_directional_scoop(
     req_radius: float,
     cavity_h: float,
     inner_env_part: Part,
-) -> Optional[Part]:
+) -> Part | None:
     """Return the fill that ramps one compartment wall down to its floor."""
     if d_slope > 1e-4 and env.z_trans > env.floor_z:
         dz_slope = env.z_trans - env.floor_z
@@ -767,7 +804,7 @@ def _build_directional_scoop(
     return comp_scoop.part
 
 
-def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
+def create_compartment_scoops(params: GridfinityBinParams) -> Part | None:
     """
     Generates ergonomic compartment finger scoops in one of two styles:
       - `scoop.style == "bowl"`: 360° all-around floor fillet of radius `scoop.bowl_radius`.
@@ -798,7 +835,7 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
     centres = _compartment_centres(env, t_div)
     scoop_solids: list[Part] = []
 
-    def _reuse_key(icx: int, icy: int) -> Optional[tuple[bool, bool]]:
+    def _reuse_key(icx: int, icy: int) -> tuple[bool, bool] | None:
         """Return the class of compartments whose scoop is this one's, moved.
 
         A compartment on the outside of the grid is clipped by the cavity wall, so it is a
@@ -821,9 +858,7 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
 
         bowl_cache: dict[tuple[bool, bool], tuple[Part, tuple[float, float]]] = {}
         for icx, icy, ccx, ccy in centres:
-            x_left, x_right, y_front, y_back = _compartment_floor_bounds(
-                env, icx, icy, ccx, ccy
-            )
+            x_left, x_right, y_front, y_back = _compartment_floor_bounds(env, icx, icy, ccx, ccy)
             comp_fl_w = x_right - x_left
             comp_fl_l = y_back - y_front
             if min(comp_fl_w, comp_fl_l) <= 2.5:
@@ -835,9 +870,7 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
                 scoop_solids.append(_place(cached[0], cached[1], ccx, ccy))
                 continue
 
-            part = _build_bowl_scoop(
-                env, ccx, ccy, req_bowl_r, comp_fl_w, comp_fl_l, cavity_h, inner_env_part
-            )
+            part = _build_bowl_scoop(env, ccx, ccy, req_bowl_r, comp_fl_w, comp_fl_l, cavity_h, inner_env_part)
             if part is None:
                 continue
             if key is not None:
@@ -877,9 +910,7 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
     protos: dict[tuple[tuple[bool, bool], str], tuple[Part, tuple[float, float]]] = {}
 
     for icx, icy, ccx, ccy in centres:
-        x_left, x_right, y_front, y_back = _compartment_floor_bounds(
-            env, icx, icy, ccx, ccy
-        )
+        x_left, x_right, y_front, y_back = _compartment_floor_bounds(env, icx, icy, ccx, ccy)
         comp_floor_w = x_right - x_left
         comp_floor_l = y_back - y_front
         if comp_floor_w <= 2.0 or comp_floor_l <= 2.0:
@@ -915,8 +946,18 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
                 continue
 
             part = _build_directional_scoop(
-                env, ccx, ccy, axis, s, corner, slope, span, max_frac, req_radius,
-                cavity_h, inner_env_part,
+                env,
+                ccx,
+                ccy,
+                axis,
+                s,
+                corner,
+                slope,
+                span,
+                max_frac,
+                req_radius,
+                cavity_h,
+                inner_env_part,
             )
             if part is None:
                 continue
@@ -936,9 +977,7 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Optional[Part]:
 # ==============================================================================
 # Component 5: Printable Label Holder (via components/gridfinity_label_holder)
 # ==============================================================================
-def _compartment_y_spans(
-    params: GridfinityBinParams, env: _BinEnvelope
-) -> list[tuple[float, float]]:
+def _compartment_y_spans(params: GridfinityBinParams, env: _BinEnvelope) -> list[tuple[float, float]]:
     """Return ``(y_front, y_back)`` spans for each compartment row along Y."""
     t_div = params.dividers.thickness
     y0 = env.top_cy - env.inner_l / 2.0
@@ -949,9 +988,7 @@ def _compartment_y_spans(
     return spans
 
 
-def _bin_label_slot_cutouts(
-    params: GridfinityBinParams, env: _BinEnvelope
-) -> Optional[Part]:
+def _bin_label_slot_cutouts(params: GridfinityBinParams, env: _BinEnvelope) -> Part | None:
     """Delegate two-tier label pocket & undercut tab slot cutouts to shared component."""
     if params.label is None:
         return None
@@ -965,7 +1002,7 @@ def _bin_label_slot_cutouts(
     )
 
 
-def create_label_holders(params: GridfinityBinParams) -> Optional[Part]:
+def create_label_holders(params: GridfinityBinParams) -> Part | None:
     """Generate the Pred-compatible printable label holder shelf and recessed socket."""
     if params.label is None:
         return None

@@ -9,7 +9,6 @@ export via `create_gridfinity_stacking_lip(...)`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from build123d import *
 from slidercad import default_preset, param
@@ -22,8 +21,8 @@ __role__ = "component"
 # ==============================================================================
 # Standardized Export Configuration
 # ==============================================================================
-EXPORT_STL: bool = False      # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False     # Save .step to repo-root exports/ (default: False)
+EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
+EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 STACKING_LIP_DEPTH: float = 2.6
 STACKING_LIP_STEP_INSET: float = 1.9
@@ -45,22 +44,25 @@ class GridfinityStackingLipParams:
     top_flat: float = param(
         0.6,
         desc="Flat top rim width; wider is sturdier and slightly shorter",
-        unit="mm", min=0.4, max=1.2, step=0.05,
+        unit="mm",
+        min=0.4,
+        max=1.2,
+        step=0.05,
     )
 
 
 def create_gridfinity_stacking_lip(
     params: GridfinityStackingLipParams,
     *,
-    outer_w: Optional[float] = None,
-    outer_l: Optional[float] = None,
+    outer_w: float | None = None,
+    outer_l: float | None = None,
     corner_radius: float = 3.75,
     wall_thickness: float = 1.2,
-    z_body_top: Optional[float] = None,
-    floor_z: Optional[float] = None,
+    z_body_top: float | None = None,
+    floor_z: float | None = None,
     center_x: float = 0.0,
     center_y: float = 0.0,
-    cutout: Optional[Part | Solid] = None,
+    cutout: Part | Solid | None = None,
 ) -> Part | Compound:
     """Generate the continuous Gridfinity stacking lip around the top perimeter.
 
@@ -112,7 +114,7 @@ def create_gridfinity_stacking_lip(
                     RectangleRounded(w_s, l_s, r_s)
         loft(ruled=True)
 
-    ref_part: Optional[Part] = None
+    ref_part: Part | None = None
     if standalone:
         r_inner = max(0.3, r_corner - t_wall)
         with BuildPart() as ref_builder:
