@@ -377,7 +377,6 @@ jobs:
           wails3 task darwin:create:dmg
           mkdir -p dist
           cp bin/SliderCAD.dmg "dist/SliderCAD-${APP_VERSION}-macos-universal.dmg"
-          ditto -c -k --sequesterRsrc --keepParent bin/SliderCAD.app "dist/SliderCAD-${APP_VERSION}-macos-universal.app.zip"
 
       - name: Verify .app bundle & .dmg
         run: |

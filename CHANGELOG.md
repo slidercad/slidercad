@@ -16,6 +16,10 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 - No folder name changes how a library is read. A library added as its `models/` folder no longer also imports from the folder above it when that folder has `components/` or `utils/`; add the folder above instead. Standalone `register_libraries()` finds the library by its SliderCAD registration, then its `library.json`, then its git repository, and never by folders named `components/` or `utils/`.
 - New Model creates `<name>/<name>.py` at the library root for every role, instead of under `models/`. Names that SliderCAD skips at a library root, such as `tests`, `exports` or `build`, are refused.
 
+### Removed
+
+- The macOS `.app.zip` download. Use the `.dmg`, which opens with SliderCAD next to an Applications folder to drag it into.
+
 ### Fixed
 
 - A component, spec or helper imported from another library can now import the other files of its own library. Previously its plain imports were looked up in the importing library, so they failed, or, when that library had a folder of the same name, silently loaded the wrong file and built with its values. The same applies to standalone runs through `register_libraries()`.

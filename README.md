@@ -31,21 +31,22 @@ Python, Go or Node — the first-launch wizard provisions an isolated Python env
 | Platform | Download | Notes |
 | :--- | :--- | :--- |
 | **Windows** | `SliderCAD-<ver>-windows-amd64-setup.exe` | Installs per-user, no admin needed. `...-windows-amd64-portable.zip` is also published. |
-| **macOS** | `SliderCAD-<ver>-macos-universal.dmg` | Universal (Apple Silicon + Intel). A `.app.zip` is also published. |
+| **macOS** | `SliderCAD-<ver>-macos-universal.dmg` | Runs on Apple Silicon and Intel. Open it and drag SliderCAD onto the Applications folder. |
 | **Linux** | `SliderCAD-<ver>-linux-amd64.deb` / `.rpm` / `.tar.gz` | `sudo apt install ./SliderCAD-*-linux-amd64.deb`, or `sudo dnf install ./SliderCAD-*-linux-amd64.rpm`. |
 
 Verify your download against `SHA256SUMS.txt` from the same release if you want to.
 
 ### Alpha builds are unsigned
 
-Code-signing certificates cost a few hundred dollars a year, and the alpha is for validating the
-product before spending that. So the OS will warn you on first launch. This is expected, and it will
-go away once alpha traction justifies code-signing and notarization.
+Windows builds are not code-signed, and macOS builds are not notarized by Apple, so the OS will warn
+you on first launch. This is expected.
 
 - **Windows:** SmartScreen shows "Windows protected your PC" → **More info** → **Run anyway**.
 - **macOS:** open the app once (Gatekeeper will block it), then go to **System Settings → Privacy &
   Security → Open Anyway** (on macOS 14 and earlier, right-click the app → **Open** also works). If
-  Gatekeeper still blocks it, run `xattr -cr /Applications/SliderCAD.app`.
+  Gatekeeper still blocks it, run `xattr -cr /Applications/SliderCAD.app`. To update, quit
+  SliderCAD first, then drag the new version into Applications to replace the old one; you may need
+  to repeat these steps.
 - **Linux:** nothing to bypass. For the `.tar.gz`, `chmod +x` the binary first.
 
 Prefer to build it yourself? See [Quick Start](#quick-start) below.
