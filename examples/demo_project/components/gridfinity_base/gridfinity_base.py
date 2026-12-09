@@ -2,8 +2,11 @@
 Standard 42 mm Gridfinity base feet with optional magnet pockets.
 
 Shared geometry component intended to be imported and composed into other models
-(such as `rc_battery_caddy`), while also supporting standalone preview and export
-via `create_gridfinity_base(...)`.
+(such as `gridfinity_bin` and `bottle_caddy`), while also supporting standalone preview
+and export via `create_gridfinity_base(...)`.
+
+Magnet pockets are sized from the `magnet_disc` spec plus this component's own fit
+clearance and recess, so a measured magnet saved once in the spec sizes every base.
 """
 
 from __future__ import annotations
@@ -12,7 +15,11 @@ import math
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import default_preset, param
+from slidercad import default_preset, group, param, register_libraries
+
+register_libraries(__file__)
+
+from specs.magnet_disc import MagnetDiscParams
 
 # ==============================================================================
 # SliderCAD Discovery
@@ -62,22 +69,28 @@ class GridfinityBaseParams:
         label="Base Magnet Pockets",
         desc="Cut 4 corner magnet pockets per Gridfinity foot cell",
     )
-    magnet_diameter: float = param(
-        6.1,
-        desc="Magnet pocket diameter",
-        unit="mm",
-        min=4.0,
-        max=12.0,
-        step=0.1,
+    magnet: MagnetDiscParams = group(
+        MagnetDiscParams,
+        desc="The magnets you are using: pick a size, or add your own measured size to the Magnet Disc spec",
         when={"magnets": True},
     )
-    magnet_depth: float = param(
-        2.2,
-        desc="Magnet pocket depth",
+    magnet_clearance: float = param(
+        0.1,
+        label="Magnet Diametral Clearance",
+        desc="Extra pocket diameter over the magnet (lower for a press fit, higher for glue)",
         unit="mm",
-        min=1.0,
-        max=4.0,
-        step=0.1,
+        min=-0.2,
+        max=0.6,
+        step=0.05,
+        when={"magnets": True},
+    )
+    magnet_recess: float = param(
+        0.2,
+        desc="Extra pocket depth so magnets sit just below the foot's bottom face",
+        unit="mm",
+        min=0.0,
+        max=1.0,
+        step=0.05,
         when={"magnets": True},
     )
     screws: bool = param(
@@ -121,6 +134,13 @@ def compute_gridfinity_footprint(
     return (gx, gy, outer_x, outer_y)
 
 
+def magnet_pocket_size(params: GridfinityBaseParams) -> tuple[float, float]:
+    """Return the magnet pocket (diameter, depth): the magnet plus clearance and recess."""
+    diameter = round(params.magnet.diameter + params.magnet_clearance, 4)
+    depth = round(params.magnet.thickness + params.magnet_recess, 4)
+    return (diameter, depth)
+
+
 def create_gridfinity_base(
     params: GridfinityBaseParams,
     *,
@@ -161,11 +181,12 @@ def create_gridfinity_base(
             mo = magnet_offset
             hole_locs = [(-mo, -mo), (mo, -mo), (-mo, mo), (mo, mo)]
 
-            if params.magnets and params.magnet_depth > 0.0 and params.magnet_diameter > 0.0:
+            pocket_diameter, pocket_depth = magnet_pocket_size(params)
+            if params.magnets and pocket_depth > 0.0 and pocket_diameter > 0.0:
                 with BuildSketch(Plane.XY):
                     with Locations(hole_locs):
-                        Circle(params.magnet_diameter / 2.0)
-                extrude(amount=params.magnet_depth, mode=Mode.SUBTRACT)
+                        Circle(pocket_diameter / 2.0)
+                extrude(amount=pocket_depth, mode=Mode.SUBTRACT)
 
             if params.screws and params.screw_diameter > 0.0:
                 with BuildSketch(Plane.XY):
@@ -187,7 +208,8 @@ def export_filename(params: GridfinityBaseParams) -> str:
     gy = params.grid_y if params.grid_y is not None else 1
     parts: list[str] = []
     if params.magnets:
-        parts.append(f"mag{params.magnet_diameter:g}x{params.magnet_depth:g}mm")
+        pocket_diameter, pocket_depth = magnet_pocket_size(params)
+        parts.append(f"mag{pocket_diameter:g}x{pocket_depth:g}mm")
     if params.screws:
         parts.append(f"screw{params.screw_diameter:g}mm")
     variant = "_".join(parts) if parts else "solid"

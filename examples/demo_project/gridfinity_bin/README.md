@@ -10,7 +10,7 @@ Each geometric feature is implemented as an independent, standalone component fu
 
 1. **[`create_base_feet(params)`](gridfinity_bin.py)** *(via [`components/gridfinity_base`](../components/gridfinity_base/))*:
    - Builds the $N \times M$ array of 3-stage Gridfinity stacking feet ($0.8\,\text{mm}$ $45^\circ$ bottom chamfer, $1.8\,\text{mm}$ vertical step, $2.15\,\text{mm}$ $45^\circ$ upper chamfer).
-   - Cuts optional corner magnet pockets ($\varnothing 6.1 \times 2.2\,\text{mm}$ at $26\,\text{mm}$ spacing) and mounting screw through-holes (or disable `base` for a flat-bottom bin starting at $z = 0$).
+   - Cuts optional corner magnet pockets at $26\,\text{mm}$ spacing, sized from the `magnet_disc` spec ($\varnothing 6.1 \times 2.2\,\text{mm}$ for the default $6\times 2\,\text{mm}$ magnet), and mounting screw through-holes (or disable `base` for a flat-bottom bin starting at $z = 0$).
 2. **[`create_bin_body(params)`](gridfinity_bin.py)**:
    - Generates the outer bin shell from $z = 4.75\,\text{mm}$ up to $z = \text{grid\_z} \times \text{unit\_z}$.
    - Incorporates optional asymmetric drawer-spacer overhangs (`overhang.front`, `overhang.back`, `overhang.left`, `overhang.right`) with angled underside chamfers (`overhang.chamfer_angle`, $45^\circ$ by default; short bins with large overhangs flatten it to fit).
@@ -53,9 +53,10 @@ All geometric parameters are defined in [`GridfinityBinParams`](gridfinity_bin.p
 | `core.floor_thickness` | `float` | `2.0` | Solid floor thickness above base feet sockets in mm |
 | `core.corner_radius` | `float` | `3.75` | Outer vertical corner radius in mm ($4.0\,\text{mm} - 0.25\,\text{mm}$ inset) |
 | `base` (`GridfinityBaseParams \| None`) | `group(...)` | Enabled | Base feet component (`components/gridfinity_base`; disable for a flat-bottom bin starting at $z = 0$) |
-| `base.magnets` | `bool` | `False` | Cuts 4 corner pockets per foot cell for $6\times 2\,\text{mm}$ magnets |
-| `base.magnet_diameter` | `float` | `6.1` | Magnet pocket diameter in mm |
-| `base.magnet_depth` | `float` | `2.2` | Magnet pocket depth in mm |
+| `base.magnets` | `bool` | `False` | Cuts 4 corner magnet pockets per foot cell |
+| `base.magnet` (`MagnetDiscParams`) | `group(...)` | $6\times 2\,\text{mm}$ | Magnet size from the [`magnet_disc`](../specs/magnet_disc/) spec; add your own measured size there |
+| `base.magnet_clearance` | `float` | `0.1` | Extra pocket diameter over the magnet in mm |
+| `base.magnet_recess` | `float` | `0.2` | Extra pocket depth in mm, so magnets sit just below the foot |
 | `base.screws` | `bool` | `False` | Cuts through-holes for mounting screws |
 | `base.screw_diameter` | `float` | `3.0` | Screw through-hole diameter in mm |
 | `stacking_lip` (`GridfinityStackingLipParams \| None`) | `group(...)` | Enabled | Stacking lip component (`components/gridfinity_stacking_lip`) |

@@ -4,9 +4,10 @@ This folder is a [SliderCAD](https://github.com/slidercad/slidercad) model
 library of parametric `build123d` models. It ships inside SliderCAD so there is
 something to open with no network.
 
-The bin and its components are the same files the reference library
-[`slidercad-models`](https://github.com/slidercad/models) ships, not simplified
-copies, so what you learn here still applies once you add that library.
+The bin, its components and the magnet spec are the same files the reference
+library [`slidercad-models`](https://github.com/slidercad/models) ships, not
+simplified copies, so what you learn here still applies once you add that
+library.
 
 ## Layout
 
@@ -18,11 +19,14 @@ model's ID comes from its path. These are conventions, not rules:
   look first.
 - `components/<component_name>/<component_name>.py`: reusable parts that models
   import, with an `__init__.py` re-exporting the public names.
+- `specs/<spec_name>/<spec_name>.py`: specs, the measured size of something a
+  model has to fit (such as a magnet), which models link and never print.
 
-`components/` earns a root slot because its name appears in `import` statements.
-That is also the one rule that constrains where a file may move: **if a file's
-name appears in an import, its folder is part of its name**, so moving it means
-updating whatever imports it. Models are loaded by path and move freely.
+`components/` and `specs/` earn a root slot because their names appear in
+`import` statements. That is also the one rule that constrains where a file may
+move: **if a file's name appears in an import, its folder is part of its name**,
+so moving it means updating whatever imports it. Models are loaded by path and
+move freely.
 
 ## Rules
 
@@ -34,6 +38,8 @@ updating whatever imports it. Models are loaded by path and move freely.
   `components/` across libraries.
 - A reusable part declares `__role__ = "component"` at module level. The folder
   it sits in does not make it one.
+- A spec declares `__role__ = "spec"`. Models link it with `group(...)` and keep
+  their own fit clearances.
 - A support module that would otherwise look like a model declares
   `__role__ = "helper"`.
 - Put geometry into a builder with `insert(...)`. `add(...)` is the same

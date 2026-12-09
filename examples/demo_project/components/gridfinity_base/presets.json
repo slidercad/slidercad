@@ -28,8 +28,10 @@
       "label": "6×3 mm Magnets",
       "description": "Deeper 3.2 mm pockets for 6×3 mm neodymium magnets",
       "params": {
-        "magnet_depth": 3.2,
         "magnets": true
+      },
+      "component_presets": {
+        "magnet": "disc_6x3"
       }
     },
     "magnets_tight": {
@@ -39,8 +41,8 @@
         "status": "verified"
       },
       "params": {
-        "magnet_depth": 2.1,
-        "magnet_diameter": 6,
+        "magnet_clearance": 0.0,
+        "magnet_recess": 0.1,
         "magnets": true
       }
     }

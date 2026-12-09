@@ -26,8 +26,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEMO = REPO_ROOT / "examples" / "demo_project"
 
-# Mirrored file -> path in the slidercad-models checkout. The demo carries the bin and the three
-# components it imports; the library's other models stay upstream.
+# Mirrored file -> path in the slidercad-models checkout. The demo carries the bin, the three
+# components it imports and the magnet spec its base links; the library's other models stay upstream.
 MIRRORED: dict[str, str] = {
     "gridfinity_bin/gridfinity_bin.py": "gridfinity_bin/gridfinity_bin.py",
     "gridfinity_bin/presets.json": "gridfinity_bin/presets.json",
@@ -41,6 +41,9 @@ MIRRORED: dict[str, str] = {
     "components/gridfinity_stacking_lip/__init__.py": "components/gridfinity_stacking_lip/__init__.py",
     "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py": "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
     "components/gridfinity_stacking_lip/presets.json": "components/gridfinity_stacking_lip/presets.json",
+    "specs/magnet_disc/__init__.py": "specs/magnet_disc/__init__.py",
+    "specs/magnet_disc/magnet_disc.py": "specs/magnet_disc/magnet_disc.py",
+    "specs/magnet_disc/presets.json": "specs/magnet_disc/presets.json",
 }
 
 

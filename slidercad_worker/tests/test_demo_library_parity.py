@@ -36,6 +36,9 @@ MIRRORED = (
     "components/gridfinity_stacking_lip/__init__.py",
     "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
     "components/gridfinity_stacking_lip/presets.json",
+    "specs/magnet_disc/__init__.py",
+    "specs/magnet_disc/magnet_disc.py",
+    "specs/magnet_disc/presets.json",
 )
 
 
@@ -86,3 +89,5 @@ def test_the_bin_declares_no_role_and_components_declare_component() -> None:
     for rel in MIRRORED:
         if rel.startswith("components/") and rel.endswith(".py") and "__init__" not in rel:
             assert role(rel) == "component", f"{rel} must declare __role__ = 'component'"
+        if rel.startswith("specs/") and rel.endswith(".py") and "__init__" not in rel:
+            assert role(rel) == "spec", f"{rel} must declare __role__ = 'spec'"
