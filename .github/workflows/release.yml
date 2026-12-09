@@ -494,6 +494,13 @@ jobs:
         permissions:
             contents: write
         steps:
+            # Check out first: checkout cleans the workspace, so running it after the download
+            # deleted dist/ and the v0.3.0 draft was created with no assets.
+            - uses: actions/checkout@v4
+              with:
+                  sparse-checkout: CHANGELOG.md
+                  sparse-checkout-cone-mode: false
+
             - name: Download platform artifacts
               uses: actions/download-artifact@v8
               with:
@@ -511,11 +518,6 @@ jobs:
                   name: release-bundle
                   path: dist
                   retention-days: 14
-
-            - uses: actions/checkout@v4
-              with:
-                  sparse-checkout: CHANGELOG.md
-                  sparse-checkout-cone-mode: false
 
             - name: Extract changelog section for this tag
               id: changelog
@@ -551,3 +553,4 @@ jobs:
                   body: ${{ steps.changelog.outputs.body }}
                   generate_release_notes: ${{ steps.changelog.outputs.body == '' }}
                   files: dist/*
+                  fail_on_unmatched_files: true
