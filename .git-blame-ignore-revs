@@ -1,0 +1,5 @@
+# Commits that only reformat code, skipped by git blame. GitHub reads this file
+# automatically; locally, run once: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: format the repository with prettier and ruff (#4)
+475c43ebbabf2d32526519db26ff129570ac61db
