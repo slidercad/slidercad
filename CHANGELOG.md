@@ -25,6 +25,7 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ### Removed
 
+- Downloading the official library into a folder that already has files, which mixed it into your own work. It now always gets a folder of its own.
 - The macOS `.app.zip` download. Use the `.dmg`, which opens with SliderCAD next to an Applications folder to drag it into.
 
 ### Fixed

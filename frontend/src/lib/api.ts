@@ -170,15 +170,13 @@ export function probeSetup(
 
 export function downloadStarterProject(
   targetDir: string,
-  archiveUrl = '',
-  allowOverwrite = false
+  archiveUrl = ''
 ): Promise<SetupDownloadResponse> {
   return fetchJSON<SetupDownloadResponse>('/api/setup/download-project', {
     method: 'POST',
     body: JSON.stringify({
       target_dir: targetDir,
       archive_url: archiveUrl,
-      allow_overwrite: allowOverwrite,
     }),
   });
 }

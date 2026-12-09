@@ -118,8 +118,6 @@ export interface SetupDownloadResponse {
   cancelled?: boolean;
   project_info?: ProjectDirInfo;
   files_added?: number;
-  files_overwritten?: number;
-  merged?: boolean;
   error?: string;
 }
 

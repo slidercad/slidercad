@@ -76,7 +76,6 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		TargetDir      string `json:"target_dir"`
 		ArchiveURL     string `json:"archive_url"`
-		AllowOverwrite bool   `json:"allow_overwrite"`
 		ExpectedSHA256 string `json:"expected_sha256"`
 	}
 	if !decodeJSON(w, r, &req, false) {
@@ -93,7 +92,6 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	res, err := setup.DownloadStarterProject(ctx, setup.DownloadOptions{
 		ArchiveURL:     req.ArchiveURL,
 		TargetDir:      req.TargetDir,
-		AllowOverwrite: req.AllowOverwrite,
 		ExpectedSHA256: req.ExpectedSHA256,
 	}, func(p setup.DownloadProgress) {
 		s.broadcastSSE("setup-progress", map[string]any{
@@ -117,11 +115,9 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	ensureWorkspaceContext(res.ProjectInfo.Path)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                true,
-		"project_info":      res.ProjectInfo,
-		"files_added":       res.FilesAdded,
-		"files_overwritten": res.FilesOverwritten,
-		"merged":            res.Merged,
+		"ok":           true,
+		"project_info": res.ProjectInfo,
+		"files_added":  res.FilesAdded,
 	})
 }
 

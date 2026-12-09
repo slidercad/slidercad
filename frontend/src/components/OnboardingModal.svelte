@@ -39,7 +39,6 @@
   let starterDirInfo = $state<ProjectDirInfo | null>(null);
   let inspectingStarter = $state(false);
   let starterDownloadedPath = $state('');
-  let allowOverwriteStarter = $state(false);
   let downloading = $state(false);
   let demoTargetDir = $state('');
   let step1Error = $state('');
@@ -150,9 +149,7 @@
     if (validManualLibs === 0 && !hasStarter && !hasDemo && !hasMyModels) return true;
     if (needsStarterDownload) {
       if (starterDirInfo?.exists && !starterDirInfo.is_dir) return true;
-      if (starterDirInfo?.exists && !starterDirInfo.is_empty && !allowOverwriteStarter) {
-        return true;
-      }
+      if (starterDirInfo?.exists && !starterDirInfo.is_empty) return true;
     }
     return false;
   });
@@ -228,7 +225,6 @@
     step = 1;
     step1Error = '';
     starterDownloadedPath = '';
-    allowOverwriteStarter = false;
     includeDemo = false;
     includeMyModels = false;
     autoDetectedOnOpen = false;
@@ -326,7 +322,6 @@
   function handleStarterDirInput(val: string) {
     starterDir = val;
     step1Error = '';
-    allowOverwriteStarter = false;
     if (!pathsEqual(starterDownloadedPath, val, currentOs)) {
       starterDownloadedPath = '';
     }
@@ -336,7 +331,6 @@
   function toggleIncludeStarter() {
     includeStarter = !includeStarter;
     step1Error = '';
-    allowOverwriteStarter = false;
     if (includeStarter && starterDir) {
       void runInspectStarterDir(starterDir);
     }
@@ -431,8 +425,7 @@
       try {
         const resp = await api.downloadStarterProject(
           starterDir.trim(),
-          defaults?.default_archive_url ?? '',
-          allowOverwriteStarter
+          defaults?.default_archive_url ?? ''
         );
         if (!resp.ok) {
           if (!resp.cancelled) {
@@ -775,17 +768,10 @@
                           {:else}
                             This folder is not empty.
                           {/if}
-                          Choose an empty folder name (e.g., <code>slidercad-models-2</code>) or confirm overwriting files with the same names.
+                          The library downloads into a folder of its own, so it never mixes with
+                          your files. Choose a new folder name, such as
+                          <code>slidercad-models-2</code>.
                         </p>
-                        <label class="flex items-start gap-2 cursor-pointer pt-0.5 text-xs">
-                          <input
-                            type="checkbox"
-                            class="checkbox checkbox-xs checkbox-warning mt-0.5"
-                            disabled={busy}
-                            bind:checked={allowOverwriteStarter}
-                          />
-                          <span>Allow overwriting matching files in this folder</span>
-                        </label>
                       </Alert>
                     {/if}
                   </div>
