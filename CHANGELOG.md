@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
 
 - Read-only libraries. SliderCAD does not change files in one: no new models, renames, saving defaults to source or library presets, while presets saved to your own settings still work. Setup marks the official SliderCAD Models library read-only when it downloads it, and a folder you add starts read-only when its `library.json` declares a `"source"`; toggle either with the padlock in Manage Libraries, for example if you maintain that library. A padlock marks read-only libraries in the Explorer.
@@ -121,6 +123,7 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/slidercad/slidercad/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/slidercad/slidercad/releases/tag/v0.1.0
