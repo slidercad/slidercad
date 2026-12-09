@@ -110,6 +110,25 @@
             {/if}
           </span>
 
+          {#if isLibrary && studio.readOnlyLibraryIds.has(node.libraryId)}
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="h-3 w-3 shrink-0 opacity-55"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              role="img"
+              aria-label="Read-only"
+            >
+              <title>Read-only: SliderCAD will not change files in this library</title>
+              <rect x="5" y="11" width="14" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+          {/if}
+
           {#if node.error}
             <span
               class="badge badge-xs badge-warning shrink-0"

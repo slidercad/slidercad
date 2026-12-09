@@ -1141,3 +1141,70 @@ func TestMigrateLegacyDefaultPresetsMovesPinsIntoPresetFiles(t *testing.T) {
 		t.Fatalf("expected idempotent migration, got %q", got)
 	}
 }
+
+// A user-scope rename or delete never writes the library's presets.json, even when its pin names
+// the renamed key or names nothing that exists. The library may be read-only, and its pin is the
+// author's.
+func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "bin")
+	projPath := ProjectPresetPath("lib/bin", dir)
+	shipped := []byte(`{"preferred":"2x2x6u","presets":{"2x2x6u":{"label":"2x2x6u"}}}`)
+	if err := os.WriteFile(projPath, shipped, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unchanged := func(step string) {
+		t.Helper()
+		got, err := os.ReadFile(projPath)
+		if err != nil || string(got) != string(shipped) {
+			t.Fatalf("%s rewrote the library's presets.json: %s (err %v)", step, got, err)
+		}
+	}
+
+	// The user's own copy under the library's key, then renamed.
+	saveUserPresetForTest(t, "lib/bin", dir, "2x2x6u")
+	if _, err := Rename("lib/bin", dir, "2x2x6u", "user", "My 2x2x6u", ""); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	unchanged("user-scope rename")
+	if got := PreferredKey("lib/bin", dir); got != "2x2x6u" {
+		t.Fatalf("library pin = %q, want it still on the library's 2x2x6u", got)
+	}
+
+	if err := Delete("lib/bin", dir, "my_2x2x6u", "user"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	unchanged("user-scope delete")
+
+	// A stale library pin is left for its author, not cleared by the user's delete.
+	shipped = []byte(`{"preferred":"gone","presets":{"2x2x6u":{"label":"2x2x6u"}}}`)
+	if err := os.WriteFile(projPath, shipped, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveUserPresetForTest(t, "lib/bin", dir, "Tall")
+	if err := Delete("lib/bin", dir, "tall", "user"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	unchanged("user-scope delete with a stale library pin")
+}
+
+// Renaming the library's preset moves the user's pin with it, unless the user has their own
+// preset under that key: the pin names that copy, which still exists.
+func TestProjectRenameKeepsUserPinOnUsersOwnCopy(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "clip")
+	projPath := ProjectPresetPath("lib/clip", dir)
+	if err := os.WriteFile(projPath, []byte(`{"presets":{"thin":{"label":"Thin"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saveUserPresetForTest(t, "lib/clip", dir, "Thin")
+	if err := SetUserPreferred("lib/clip", "thin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rename("lib/clip", dir, "thin", "project", "Slim", ""); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "thin" {
+		t.Fatalf("PreferredKey = %q, want thin (the user's own copy)", got)
+	}
+}

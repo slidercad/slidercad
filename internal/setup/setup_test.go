@@ -74,14 +74,14 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	home := t.TempDir()
 	setTestHomeEnv(t, home)
 
-	// Fresh home with Documents folder -> suggests ~/Documents/slidercad/models as default download dir
+	// Fresh home with Documents folder -> suggests ~/Documents/slidercad/slidercad-models as default download dir
 	docsDir := filepath.Join(home, "Documents")
 	if err := os.MkdirAll(docsDir, 0o755); err != nil {
 		t.Fatalf("mkdir Documents: %v", err)
 	}
 
 	def := Defaults()
-	wantDownload := filepath.Join(docsDir, "slidercad", "models")
+	wantDownload := filepath.Join(docsDir, "slidercad", "slidercad-models")
 	if def.DefaultDownloadDir != wantDownload {
 		t.Fatalf("DefaultDownloadDir = %q, want %q", def.DefaultDownloadDir, wantDownload)
 	}
@@ -195,8 +195,11 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 		t.Fatalf("config.DefaultWorkspaceDir() without Documents = %q, want %q", got, wantFallbackBase)
 	}
 	defNoDocs := Defaults()
-	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "models") {
-		t.Fatalf("DefaultDownloadDir without Documents = %q, want %q", defNoDocs.DefaultDownloadDir, filepath.Join(wantFallbackBase, "models"))
+	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "slidercad-models") {
+		t.Fatalf("DefaultDownloadDir without Documents = %q, want %q", defNoDocs.DefaultDownloadDir, filepath.Join(wantFallbackBase, "slidercad-models"))
+	}
+	if defNoDocs.DefaultMyModelsDir != filepath.Join(wantFallbackBase, "my-models") {
+		t.Fatalf("DefaultMyModelsDir without Documents = %q, want %q", defNoDocs.DefaultMyModelsDir, filepath.Join(wantFallbackBase, "my-models"))
 	}
 
 	// With Documents folder -> <home>/Documents/slidercad
@@ -209,12 +212,12 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 		t.Fatalf("config.DefaultWorkspaceDir() with Documents = %q, want %q", got, wantDocsBase)
 	}
 	defDocs := Defaults()
-	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "models") {
-		t.Fatalf("DefaultDownloadDir = %q, want %q", defDocs.DefaultDownloadDir, filepath.Join(wantDocsBase, "models"))
+	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "slidercad-models") {
+		t.Fatalf("DefaultDownloadDir = %q, want %q", defDocs.DefaultDownloadDir, filepath.Join(wantDocsBase, "slidercad-models"))
 	}
 
-	// Populate ~/Documents/slidercad/models (non-empty) -> fallback to starter-models
-	managedStarter := filepath.Join(wantDocsBase, "models")
+	// Populate ~/Documents/slidercad/slidercad-models (non-empty) -> fallback to slidercad-models-2
+	managedStarter := filepath.Join(wantDocsBase, "slidercad-models")
 	if err := os.MkdirAll(filepath.Join(managedStarter, "models", "box"), 0o755); err != nil {
 		t.Fatalf("mkdir managed models: %v", err)
 	}
@@ -241,7 +244,7 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 	}
 
 	defPopulated := Defaults()
-	wantStarterFallback := filepath.Join(wantDocsBase, "starter-models")
+	wantStarterFallback := filepath.Join(wantDocsBase, "slidercad-models-2")
 	if defPopulated.DefaultDownloadDir != wantStarterFallback {
 		t.Fatalf("DefaultDownloadDir when models non-empty = %q, want %q", defPopulated.DefaultDownloadDir, wantStarterFallback)
 	}
@@ -304,74 +307,12 @@ func TestDownloadStarterProject(t *testing.T) {
 		t.Fatalf("expected final progress stage 'done', got %v", stages)
 	}
 
-	// Re-downloading into non-empty target without AllowOverwrite must fail cleanly
+	// Re-downloading into a non-empty target must fail cleanly: a library gets a folder of its own
 	if _, err := DownloadStarterProject(context.Background(), DownloadOptions{
 		ArchiveURL: srv.URL,
 		TargetDir:  target,
 	}, nil); err == nil || !strings.Contains(err.Error(), "not empty") {
 		t.Fatalf("expected non-empty directory error, got %v", err)
-	}
-}
-
-func TestDownloadStarterProjectOverwriteExistingFolder(t *testing.T) {
-	zipBytes := buildTestZip(t, map[string]string{
-		"code-cad-main/README.md":           "# starter readme\n",
-		"code-cad-main/.gitignore":          "*.stl\n",
-		"code-cad-main/models/box/box.py":   "# starter box\n",
-		"code-cad-main/models/clip/clip.py": "# starter clip\n",
-		"code-cad-main/utils/params.py":     "# starter params\n",
-	})
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(zipBytes)
-	}))
-	defer srv.Close()
-
-	target := filepath.Join(t.TempDir(), "existing-project")
-	if err := os.MkdirAll(filepath.Join(target, "models", "box"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(target, "models", "custom"), 0o755); err != nil {
-		t.Fatalf("mkdir custom: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(target, "models", "box", "box.py"), []byte("# old box\n"), 0o644); err != nil {
-		t.Fatalf("write existing box: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(target, "models", "custom", "custom.py"), []byte("# my custom\n"), 0o644); err != nil {
-		t.Fatalf("write custom model: %v", err)
-	}
-
-	res, err := DownloadStarterProject(context.Background(), DownloadOptions{
-		ArchiveURL:     srv.URL,
-		TargetDir:      target,
-		AllowOverwrite: true,
-	}, nil)
-	if err != nil {
-		t.Fatalf("DownloadStarterProject overwrite: %v", err)
-	}
-	if !res.Merged || res.FilesAdded != 2 || res.FilesOverwritten != 1 {
-		t.Fatalf("unexpected overwrite counts: %+v", res)
-	}
-
-	gotBox, err := os.ReadFile(filepath.Join(target, "models", "box", "box.py"))
-	if err != nil || string(gotBox) != "# starter box\n" {
-		t.Fatalf("expected box.py to be overwritten, got %q, err=%v", string(gotBox), err)
-	}
-	gotCustom, err := os.ReadFile(filepath.Join(target, "models", "custom", "custom.py"))
-	if err != nil || string(gotCustom) != "# my custom\n" {
-		t.Fatalf("custom model should remain intact, got %q, err=%v", string(gotCustom), err)
-	}
-	if _, err := os.Stat(filepath.Join(target, "models", "clip", "clip.py")); err != nil {
-		t.Fatalf("expected models/clip/clip.py: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(target, "utils", "params.py")); err != nil {
-		t.Fatalf("expected utils/params.py: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(target, "README.md")); !os.IsNotExist(err) {
-		t.Fatalf("README.md should not be copied into existing folder")
-	}
-	if _, err := os.Stat(filepath.Join(target, ".gitignore")); !os.IsNotExist(err) {
-		t.Fatalf(".gitignore should not be copied into existing folder")
 	}
 }
 
@@ -497,45 +438,6 @@ func TestDownloadStarterProjectSecurityHardening(t *testing.T) {
 		}, nil)
 		if err == nil || !strings.Contains(err.Error(), "single-file limit") {
 			t.Fatalf("expected single-file limit error, got %v", err)
-		}
-	})
-
-	t.Run("rejects on-disk symlink in merge mode via os.Lstat", func(t *testing.T) {
-		zipBytes := buildTestZip(t, map[string]string{
-			"code-cad-main/models/box/box.py": "# overwrite attempt\n",
-		})
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(zipBytes)
-		}))
-		defer srv.Close()
-
-		root := t.TempDir()
-		outside := filepath.Join(root, "outside.txt")
-		if err := os.WriteFile(outside, []byte("precious\n"), 0o644); err != nil {
-			t.Fatalf("write outside: %v", err)
-		}
-
-		target := filepath.Join(root, "project")
-		if err := os.MkdirAll(filepath.Join(target, "models", "box"), 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		linkPath := filepath.Join(target, "models", "box", "box.py")
-		if err := os.Symlink(outside, linkPath); err != nil {
-			t.Skipf("symlink creation not supported in this environment: %v", err)
-		}
-
-		_, err := DownloadStarterProject(context.Background(), DownloadOptions{
-			ArchiveURL:     srv.URL,
-			TargetDir:      target,
-			AllowOverwrite: true,
-		}, nil)
-		if err == nil || !strings.Contains(err.Error(), "symlink") {
-			t.Fatalf("expected symlink rejection error, got %v", err)
-		}
-
-		gotOutside, _ := os.ReadFile(outside)
-		if string(gotOutside) != "precious\n" {
-			t.Fatalf("outside target file was modified through symlink: %q", string(gotOutside))
 		}
 	})
 
@@ -827,11 +729,11 @@ func TestDownloadStarterProjectRejectsJunctions(t *testing.T) {
 	download := func(t *testing.T, target, outside string) {
 		t.Helper()
 		_, err := DownloadStarterProject(context.Background(), DownloadOptions{
-			ArchiveURL:     srv.URL,
-			TargetDir:      target,
-			AllowOverwrite: true,
+			ArchiveURL: srv.URL,
+			TargetDir:  target,
 		}, nil)
-		if err == nil || !strings.Contains(err.Error(), "symlink") {
+		// A linked target is refused as a link; a link inside one makes it non-empty.
+		if err == nil || !(strings.Contains(err.Error(), "symlink") || strings.Contains(err.Error(), "not empty")) {
 			t.Fatalf("expected link rejection, got %v", err)
 		}
 		if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
@@ -851,86 +753,6 @@ func TestDownloadStarterProjectRejectsJunctions(t *testing.T) {
 		junction(t, outside, filepath.Join(target, "models"))
 		download(t, target, outside)
 	})
-}
-
-func TestDownloadStarterProjectMergesRootLevelModels(t *testing.T) {
-	// The starter library keeps its models at the root, beside components/ and utils/. No
-	// directory name identifies content, so merging must copy them all the same.
-	zipBytes := buildTestZip(t, map[string]string{
-		"models-main/README.md":                       "# starter readme\n",
-		"models-main/LICENSE":                         "Apache-2.0\n",
-		"models-main/AGENTS.md":                       "# authoring notes\n",
-		"models-main/.gitignore":                      "*.stl\n",
-		"models-main/.github/workflows/validate.yml":  "name: validate\n",
-		"models-main/tests/validate_library.py":       "# starter test harness\n",
-		"models-main/can_lid/can_lid.py":              "# starter can lid\n",
-		"models-main/can_lid/presets.json":            "{}\n",
-		"models-main/spacer/spacer.py":                "# starter spacer\n",
-		"models-main/components/pull_tab/pull_tab.py": "# starter pull tab\n",
-		"models-main/utils/params.py":                 "# starter params\n",
-	})
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(zipBytes)
-	}))
-	defer srv.Close()
-
-	target := filepath.Join(t.TempDir(), "existing-library")
-	if err := os.MkdirAll(filepath.Join(target, "my_bracket"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	for path, body := range map[string]string{
-		filepath.Join(target, "my_bracket", "my_bracket.py"): "# mine\n",
-		filepath.Join(target, "README.md"):                   "# my own readme\n",
-		filepath.Join(target, "AGENTS.md"):                   "# my own notes\n",
-	} {
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
-	}
-
-	res, err := DownloadStarterProject(context.Background(), DownloadOptions{
-		ArchiveURL:     srv.URL,
-		TargetDir:      target,
-		AllowOverwrite: true,
-	}, nil)
-	if err != nil {
-		t.Fatalf("DownloadStarterProject: %v", err)
-	}
-	if !res.Merged {
-		t.Fatalf("expected a merge into a non-empty directory, got %+v", res)
-	}
-
-	// Root-level models, nested components and helpers all arrive.
-	for _, rel := range []string{
-		filepath.Join("can_lid", "can_lid.py"),
-		filepath.Join("can_lid", "presets.json"),
-		filepath.Join("spacer", "spacer.py"),
-		filepath.Join("components", "pull_tab", "pull_tab.py"),
-		filepath.Join("utils", "params.py"),
-	} {
-		if _, err := os.Stat(filepath.Join(target, rel)); err != nil {
-			t.Fatalf("expected %s to be merged in: %v", rel, err)
-		}
-	}
-
-	// The user's own work is untouched.
-	if got, _ := os.ReadFile(filepath.Join(target, "my_bracket", "my_bracket.py")); string(got) != "# mine\n" {
-		t.Fatalf("user model was modified, got %q", string(got))
-	}
-
-	// The archive's repository furniture stays out.
-	if got, _ := os.ReadFile(filepath.Join(target, "README.md")); string(got) != "# my own readme\n" {
-		t.Fatalf("user README was overwritten, got %q", string(got))
-	}
-	if got, _ := os.ReadFile(filepath.Join(target, "AGENTS.md")); string(got) != "# my own notes\n" {
-		t.Fatalf("user AGENTS.md was overwritten, got %q", string(got))
-	}
-	for _, rel := range []string{"LICENSE", ".gitignore", ".github", "tests"} {
-		if _, err := os.Stat(filepath.Join(target, rel)); !os.IsNotExist(err) {
-			t.Fatalf("expected %s to be skipped when merging, stat err = %v", rel, err)
-		}
-	}
 }
 
 func TestInstallEnvironmentRemovesVenvMissingItsInterpreter(t *testing.T) {
@@ -955,5 +777,55 @@ func TestInstallEnvironmentRemovesVenvMissingItsInterpreter(t *testing.T) {
 	_, err := InstallEnvironment(t.Context(), InstallOptions{TargetVenvDir: venvDir, UVPath: fakeUV}, nil)
 	if err == nil || !strings.Contains(err.Error(), "removed") {
 		t.Fatalf("expected the broken venv to be removed before uv ran, got %v", err)
+	}
+}
+
+func TestInspectProjectDirReadsPublishedSource(t *testing.T) {
+	dir := t.TempDir()
+	if got := InspectProjectDir(dir).Source; got != "" {
+		t.Fatalf("no library.json: Source = %q, want empty", got)
+	}
+	for body, want := range map[string]string{
+		`{"id": "mine"}`: "",
+		`{"id": "slidercad_models", "source": " github.com/slidercad/models "}`: "github.com/slidercad/models",
+		`not json`: "",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "library.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := InspectProjectDir(dir).Source; got != want {
+			t.Fatalf("library.json %s: Source = %q, want %q", body, got, want)
+		}
+	}
+}
+
+func TestFreeDirSkipsTakenPaths(t *testing.T) {
+	base := t.TempDir()
+	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib") {
+		t.Fatalf("nothing there: got %q", got)
+	}
+	// An empty real directory is free.
+	if err := os.Mkdir(filepath.Join(base, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib") {
+		t.Fatalf("empty dir: got %q", got)
+	}
+	// A folder with anything in it is taken, and so is a file.
+	writeTestFileSetup(t, filepath.Join(base, "lib", "x.txt"))
+	writeTestFileSetup(t, filepath.Join(base, "lib-2"))
+	// A broken link is taken too: the download refuses to extract through it.
+	if err := os.Symlink(filepath.Join(base, "missing"), filepath.Join(base, "lib-3")); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib-4") {
+		t.Fatalf("got %q, want lib-4", got)
+	}
+}
+
+func writeTestFileSetup(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

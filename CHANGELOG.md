@@ -10,18 +10,27 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ## [Unreleased]
 
+### Added
+
+- Read-only libraries. SliderCAD does not change files in one: no new models, renames, saving defaults to source or library presets, while presets saved to your own settings still work. Setup marks the official SliderCAD Models library read-only when it downloads it, and a folder you add starts read-only when its `library.json` declares a `"source"`; toggle either with the padlock in Manage Libraries, for example if you maintain that library. A padlock marks read-only libraries in the Explorer.
+- First-time setup offers to create **My Models**, an empty library of your own, and puts it first so New Model and AI assistants use it. Its `AGENTS.md` tells agents to put new work there and never in a read-only library.
+
 ### Changed
 
 - Explain when something should be a spec rather than a helper, a constant or plain parameters, in `docs/KEY_CONCEPTS.md` and the shipped `slidercad-modeling` skill, and stop giving fastener tables as an example of a spec.
 - No folder name changes how a library is read. A library added as its `models/` folder no longer also imports from the folder above it when that folder has `components/` or `utils/`; add the folder above instead. Standalone `register_libraries()` finds the library by its SliderCAD registration, then its `library.json`, then its git repository, and never by folders named `components/` or `utils/`.
+- The official library now downloads into `slidercad-models/` instead of `models/`, so its folder is not mistaken for the place for your own models.
+- The `slidercad-modeling` skill asks which values should be adjustable when a request does not say, keeps new files out of read-only libraries, and points to the official library on GitHub when it is not installed.
 - New Model creates `<name>/<name>.py` at the library root for every role, instead of under `models/`. Names that SliderCAD skips at a library root, such as `tests`, `exports` or `build`, are refused.
 
 ### Removed
 
+- Downloading the official library into a folder that already has files, which mixed it into your own work. It now always gets a folder of its own.
 - The macOS `.app.zip` download. Use the `.dmg`, which opens with SliderCAD next to an Applications folder to drag it into.
 
 ### Fixed
 
+- Renaming or deleting one of your own presets no longer rewrites the library's `presets.json`. It could move the library's default preset onto your copy, or clear it.
 - A component, spec or helper imported from another library can now import the other files of its own library. Previously its plain imports were looked up in the importing library, so they failed, or, when that library had a folder of the same name, silently loaded the wrong file and built with its values. The same applies to standalone runs through `register_libraries()`.
 
 ## [0.2.0] - 2026-12-08

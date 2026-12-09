@@ -2,6 +2,11 @@ export interface Library {
   id: string;
   name: string;
   path: string;
+  /**
+   * SliderCAD will not write into the folder: no new models, renames, source default updates
+   * or library presets. Presets saved to the user's settings still work.
+   */
+  read_only?: boolean;
 }
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
@@ -52,6 +57,8 @@ export interface DetectedProject {
   model_count: number;
   has_venv: boolean;
   has_agents_md?: boolean;
+  /** Where its library.json says the library is published; such folders start read-only. */
+  source?: string;
 }
 
 export interface ProjectDirInfo {
@@ -65,10 +72,13 @@ export interface ProjectDirInfo {
   venv_python?: string;
   has_requirements: boolean;
   has_agents_md?: boolean;
+  /** Where its library.json says the library is published; such folders start read-only. */
+  source?: string;
 }
 
 export interface SetupDefaultsResponse {
   default_download_dir: string;
+  default_my_models_dir: string;
   studio_venv_dir: string;
   detected_projects: DetectedProject[];
   default_repo_url: string;
@@ -112,8 +122,6 @@ export interface SetupDownloadResponse {
   cancelled?: boolean;
   project_info?: ProjectDirInfo;
   files_added?: number;
-  files_overwritten?: number;
-  merged?: boolean;
   error?: string;
 }
 

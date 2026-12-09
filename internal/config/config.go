@@ -27,6 +27,10 @@ type Library struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// ReadOnly stops SliderCAD writing into the library: no new models, renames, source default
+	// updates or project-scope presets. User-scope presets live in the config folder and still work.
+	// Setup sets it on libraries it downloads; the user can clear it.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // Config holds persisted user settings for SliderCAD.
@@ -141,6 +145,7 @@ func NormalizeLibraries(libs []Library) []Library {
 		id        string
 		name      string
 		path      string
+		readOnly  bool
 		autoNamed bool
 	}
 
@@ -172,6 +177,7 @@ func NormalizeLibraries(libs []Library) []Library {
 			id:        strings.TrimSpace(lib.ID),
 			name:      name,
 			path:      p,
+			readOnly:  lib.ReadOnly,
 			autoNamed: autoNamed,
 		})
 	}
@@ -223,9 +229,10 @@ func NormalizeLibraries(libs []Library) []Library {
 			usedIDs[id] = struct{}{}
 		}
 		out = append(out, Library{
-			ID:   id,
-			Name: it.name,
-			Path: it.path,
+			ID:       id,
+			Name:     it.name,
+			Path:     it.path,
+			ReadOnly: it.readOnly,
 		})
 	}
 
@@ -524,6 +531,14 @@ func (c Config) FindLibrary(id string) (Library, bool) {
 		}
 	}
 	return Library{}, false
+}
+
+// LibraryReadOnly reports whether the library holding modelID (a canonical
+// "<library_id>/<rel_local_id>" ID, or a bare library ID) is read-only. An unknown library is not.
+func (c Config) LibraryReadOnly(modelID string) (Library, bool) {
+	libID, _, _ := strings.Cut(modelID, "/")
+	lib, ok := c.FindLibrary(libID)
+	return lib, ok && lib.ReadOnly
 }
 
 // LibraryRoots returns all configured library root paths in order.

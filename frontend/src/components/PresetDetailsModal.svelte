@@ -25,8 +25,16 @@
   const current = $derived(getPresetVerification(preset));
   const modified = $derived(studio.paramsModified);
 
+  /** Library presets and the base preset's note are stored in a read-only library's files. */
+  const locked = $derived(Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user'));
+
   const canEditMeta = $derived(
-    Boolean(preset && preset.key !== 'default' && (preset.source === 'project' || preset.source === 'user'))
+    Boolean(
+      preset &&
+        !locked &&
+        preset.key !== 'default' &&
+        (preset.source === 'project' || preset.source === 'user')
+    )
   );
 
   const isStartupDefault = $derived(
@@ -201,12 +209,16 @@
             <div class="rounded-box bg-base-200/50 border border-base-300/80 px-3.5 py-2.5 space-y-1.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <h3 class="text-sm font-semibold break-words leading-snug">{preset.label}</h3>
-                <span
-                  class="badge badge-xs badge-secondary badge-soft shrink-0"
-                  title="Base defaults defined in the model's Python source file"
-                >
-                  Base
-                </span>
+                {#if preset.key === 'default'}
+                  <span
+                    class="badge badge-xs badge-secondary badge-soft shrink-0"
+                    title="Base defaults defined in the model's Python source file"
+                  >
+                    Base
+                  </span>
+                {:else}
+                  <span class="badge badge-xs badge-soft shrink-0">Project</span>
+                {/if}
                 {#if isStartupDefault}
                   <span class="badge badge-xs badge-primary badge-soft shrink-0">Default</span>
                 {/if}
@@ -221,28 +233,39 @@
               {/if}
             </div>
 
-            <div class="space-y-1">
-              <Alert
-                variant="info"
-                title="Base model metadata and parameters are defined in the source code"
-              />
-              {#if model.parametric}
-                <div class="flex justify-end">
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
-                    disabled={saving}
-                    onclick={() => studio.openUpdateSourceModal('metadata')}
-                  >
-                    Update source file…
-                  </button>
-                </div>
-              {/if}
-            </div>
+            {#if preset.key === 'default'}
+              <div class="space-y-1">
+                <Alert
+                  variant="info"
+                  title="Base model metadata and parameters are defined in the source code"
+                />
+                {#if model.parametric && !studio.activeLibraryReadOnly}
+                  <div class="flex justify-end">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
+                      disabled={saving}
+                      onclick={() => studio.openUpdateSourceModal('metadata')}
+                    >
+                      Update source file…
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </div>
         {/if}
 
-        <fieldset class="space-y-1.5">
+        {#if locked}
+          <Alert variant="info" title="This library is read-only">
+            <p>
+              Its presets and verification notes cannot be changed here. Save your own copy as a
+              preset, or turn off read-only in Manage Libraries.
+            </p>
+          </Alert>
+        {/if}
+
+        <fieldset class="space-y-1.5" disabled={locked}>
           <legend class="text-xs font-semibold">Verification Status</legend>
           {#if modified}
             <Alert variant="warning" title="Parameters modified from saved preset">
@@ -255,9 +278,9 @@
               <button
                 type="button"
                 aria-pressed={active}
-                class="flex items-start gap-2 px-2.5 py-2 rounded-field border text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+                class="flex items-start gap-2 px-2.5 py-2 rounded-field border text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
                   ? opt.selectedButtonClass
-                  : 'border-base-300 hover:border-base-content/30 bg-base-100'}"
+                  : 'border-base-300 enabled:hover:border-base-content/30 bg-base-100'}"
                 onclick={() => {
                   draftStatus = opt.value;
                 }}
@@ -282,6 +305,7 @@
             id="preset-details-verification-note"
             bind:value={draftNote}
             rows="3"
+            disabled={locked}
             placeholder="Material, measurements, tolerances, fit feedback, or known issues..."
             class="textarea textarea-bordered w-full text-xs leading-relaxed py-1.5"
           ></textarea>

@@ -36,10 +36,9 @@ var defaultAllowedArchiveHosts = []string{
 // DownloadOptions configures downloading the default SliderCAD starter repository.
 type DownloadOptions struct {
 	ArchiveURL string
-	TargetDir  string
-	// AllowOverwrite permits extracting into a non-empty existing directory by copying
-	// models/ and utils/ and overwriting any matching files in those folders.
-	AllowOverwrite bool
+	// TargetDir must not exist or be empty: a downloaded library gets a folder of its own, so it
+	// is never mixed into the user's files.
+	TargetDir      string
 	ExpectedSHA256 string
 	AllowedHosts   []string
 }
@@ -54,12 +53,10 @@ type DownloadProgress struct {
 	TotalFiles      int    `json:"total_files,omitempty"`
 }
 
-// DownloadResult summarizes the downloaded/merged starter project.
+// DownloadResult summarizes the downloaded starter project.
 type DownloadResult struct {
-	ProjectInfo      ProjectDirInfo `json:"project_info"`
-	FilesAdded       int            `json:"files_added"`
-	FilesOverwritten int            `json:"files_overwritten"`
-	Merged           bool           `json:"merged"`
+	ProjectInfo ProjectDirInfo `json:"project_info"`
+	FilesAdded  int            `json:"files_added"`
 }
 
 func isLoopbackHost(host string) bool {
@@ -145,7 +142,6 @@ func DownloadStarterProject(
 		}
 	}
 
-	mergeMode := false
 	if st, err := os.Stat(absDest); err == nil {
 		if !st.IsDir() {
 			return DownloadResult{}, fmt.Errorf("target path exists and is not a directory: %s", absDest)
@@ -155,10 +151,7 @@ func DownloadStarterProject(
 			return DownloadResult{}, fmt.Errorf("read target directory: %w", rerr)
 		}
 		if len(entries) > 0 {
-			if !opts.AllowOverwrite {
-				return DownloadResult{}, fmt.Errorf("target directory is not empty: %s", absDest)
-			}
-			mergeMode = true
+			return DownloadResult{}, fmt.Errorf("target directory is not empty: %s", absDest)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return DownloadResult{}, fmt.Errorf("check target directory: %w", err)
@@ -268,64 +261,17 @@ func DownloadStarterProject(
 		return DownloadResult{}, fmt.Errorf("close temp archive: %w", err)
 	}
 
-	added, overwritten, err := extractZipSafe(ctx, tmpPath, absDest, mergeMode, emit)
+	added, err := extractZipSafe(ctx, tmpPath, absDest, emit)
 	if err != nil {
 		return DownloadResult{}, err
 	}
 
 	info := InspectProjectDir(absDest)
-	doneMsg := fmt.Sprintf("Downloaded starter library (%d models found).", info.ModelCount)
-	if mergeMode {
-		doneMsg = fmt.Sprintf("Downloaded starter models (%d added, %d overwritten).", added, overwritten)
-	}
 	emit(DownloadProgress{
 		Stage:   "done",
-		Message: doneMsg,
+		Message: fmt.Sprintf("Downloaded starter library (%d models found).", info.ModelCount),
 	})
-	return DownloadResult{
-		ProjectInfo:      info,
-		FilesAdded:       added,
-		FilesOverwritten: overwritten,
-		Merged:           mergeMode,
-	}, nil
-}
-
-// mergeSkippedRootEntries names the starter archive's own repository furniture: entries that
-// belong to it as a repository rather than to the library it carries. Merging into a directory
-// the user already has content in must not overwrite their readme, licence or authoring notes.
-var mergeSkippedRootEntries = map[string]bool{
-	"AGENTS.md":    true,
-	"CODEOWNERS":   true,
-	"library.json": true,
-	"tests":        true,
-	"test":         true,
-}
-
-// isMergeAllowedPath reports whether an archive entry is copied when merging the starter library
-// into a directory that already holds files. Everything is copied except the archive's own
-// repository furniture at its root, because no directory name identifies a library's content:
-// models may sit at the root, under models/, or inside domain folders, and all three must merge.
-func isMergeAllowedPath(relName string) bool {
-	root := relName
-	if idx := strings.Index(relName, "/"); idx >= 0 {
-		root = relName[:idx]
-	}
-	if root == "" {
-		return false
-	}
-	// Dot-prefixed entries are tooling config (.github/, .gitignore, .editorconfig).
-	if strings.HasPrefix(root, ".") {
-		return false
-	}
-	if mergeSkippedRootEntries[root] {
-		return false
-	}
-	// Readme and licence files carry the archive's identity, whatever extension they use.
-	upper := strings.ToUpper(root)
-	if strings.HasPrefix(upper, "README") || strings.HasPrefix(upper, "LICENSE") || strings.HasPrefix(upper, "LICENCE") {
-		return false
-	}
-	return true
+	return DownloadResult{ProjectInfo: info, FilesAdded: added}, nil
 }
 
 // ensureNoSymlink verifies via os.Lstat that neither absDest nor any intermediate
@@ -370,26 +316,25 @@ func extractZipSafe(
 	ctx context.Context,
 	zipPath string,
 	absDest string,
-	mergeMode bool,
 	emit func(DownloadProgress),
-) (filesAdded int, filesOverwritten int, err error) {
+) (filesAdded int, err error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return 0, 0, fmt.Errorf("open zip archive: %w", err)
+		return 0, fmt.Errorf("open zip archive: %w", err)
 	}
 	defer zr.Close()
 
 	if len(zr.File) > maxZipEntries {
-		return 0, 0, fmt.Errorf("archive contains too many entries (%d > %d)", len(zr.File), maxZipEntries)
+		return 0, fmt.Errorf("archive contains too many entries (%d > %d)", len(zr.File), maxZipEntries)
 	}
 
 	stripPrefix := detectSingleRootPrefix(zr.File)
 
 	if err := ensureNoSymlink(absDest, absDest); err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	if err := os.MkdirAll(absDest, 0o755); err != nil {
-		return 0, 0, fmt.Errorf("create target directory: %w", err)
+		return 0, fmt.Errorf("create target directory: %w", err)
 	}
 
 	totalFiles := len(zr.File)
@@ -399,18 +344,18 @@ func extractZipSafe(
 
 	for _, f := range zr.File {
 		if err := ctx.Err(); err != nil {
-			return filesAdded, filesOverwritten, err
+			return filesAdded, err
 		}
 
 		// Reject symlink entries inside the zip
 		if f.Mode()&os.ModeSymlink != 0 {
-			return filesAdded, filesOverwritten, fmt.Errorf("archive contains unsupported symlink entry: %q", f.Name)
+			return filesAdded, fmt.Errorf("archive contains unsupported symlink entry: %q", f.Name)
 		}
 
 		// Normalize zip entry name (zip spec uses forward slashes)
 		rawName := strings.ReplaceAll(f.Name, `\`, "/")
 		if err := validateZipEntryPath(rawName); err != nil {
-			return filesAdded, filesOverwritten, err
+			return filesAdded, err
 		}
 
 		relName := rawName
@@ -425,58 +370,45 @@ func extractZipSafe(
 			continue
 		}
 		if err := validateZipEntryPath(relName); err != nil {
-			return filesAdded, filesOverwritten, err
-		}
-
-		// In merge mode, copy the library's content but not the archive's repo furniture.
-		if mergeMode && !isMergeAllowedPath(relName) {
-			processed++
-			continue
+			return filesAdded, err
 		}
 
 		outPath := filepath.Join(absDest, filepath.FromSlash(relName))
 		relCheck, err := filepath.Rel(absDest, outPath)
 		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) || filepath.IsAbs(relCheck) {
-			return filesAdded, filesOverwritten, fmt.Errorf("unsafe archive path detected: %q", f.Name)
+			return filesAdded, fmt.Errorf("unsafe archive path detected: %q", f.Name)
 		}
 
 		// Unconditionally verify no component in absDest..outPath is an on-disk symlink.
 		if err := ensureNoSymlink(absDest, outPath); err != nil {
-			return filesAdded, filesOverwritten, err
+			return filesAdded, err
 		}
 
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(outPath, 0o755); err != nil {
-				return filesAdded, filesOverwritten, fmt.Errorf("create directory %s: %w", relName, err)
+				return filesAdded, fmt.Errorf("create directory %s: %w", relName, err)
 			}
 			processed++
 			continue
 		}
 
 		if f.UncompressedSize64 > uint64(maxSingleFileBytes) {
-			return filesAdded, filesOverwritten, fmt.Errorf("archive entry %q exceeds single-file limit (%d bytes)", relName, maxSingleFileBytes)
+			return filesAdded, fmt.Errorf("archive entry %q exceeds single-file limit (%d bytes)", relName, maxSingleFileBytes)
 		}
 		if totalExtracted+int64(f.UncompressedSize64) > maxTotalExtractedBytes {
-			return filesAdded, filesOverwritten, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
+			return filesAdded, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
 		}
 
-		_, lstatErr := os.Lstat(outPath)
-		existed := lstatErr == nil
-
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-			return filesAdded, filesOverwritten, fmt.Errorf("create parent directory for %s: %w", relName, err)
+			return filesAdded, fmt.Errorf("create parent directory for %s: %w", relName, err)
 		}
 
 		written, err := copyZipEntryToFile(f, outPath, maxTotalExtractedBytes-totalExtracted)
 		if err != nil {
-			return filesAdded, filesOverwritten, fmt.Errorf("extract %s: %w", relName, err)
+			return filesAdded, fmt.Errorf("extract %s: %w", relName, err)
 		}
 		totalExtracted += written
-		if existed {
-			filesOverwritten++
-		} else {
-			filesAdded++
-		}
+		filesAdded++
 		processed++
 
 		if time.Since(lastEmit) >= 100*time.Millisecond {
@@ -492,11 +424,11 @@ func extractZipSafe(
 
 	emit(DownloadProgress{
 		Stage:          "extracting",
-		Message:        fmt.Sprintf("Extracted %d files.", filesAdded+filesOverwritten),
+		Message:        fmt.Sprintf("Extracted %d files.", filesAdded),
 		FilesExtracted: processed,
 		TotalFiles:     totalFiles,
 	})
-	return filesAdded, filesOverwritten, nil
+	return filesAdded, nil
 }
 
 func validateZipEntryPath(p string) error {

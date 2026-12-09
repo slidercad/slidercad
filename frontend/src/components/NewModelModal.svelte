@@ -24,6 +24,11 @@
   let creating = $state(false);
   let formError = $state('');
 
+  let targetLibraryName = $derived.by(() => {
+    const lib = studio.writableLibraries.find((l) => l.id === libraryId);
+    return lib?.name || lib?.id || 'the library';
+  });
+
   let previewName = $derived.by(() => {
     const trimmed = modelName.trim();
     if (!trimmed) return '<name>';
@@ -36,7 +41,7 @@
     template = 'parametric';
     role = 'model';
     formError = '';
-    const libs = studio.config.libraries ?? [];
+    const libs = studio.writableLibraries;
     const activeLib = studio.activeModel?.library_id;
     if (initialLibraryId && libs.some((l) => l.id === initialLibraryId)) {
       libraryId = initialLibraryId;
@@ -67,6 +72,7 @@
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
+    if (studio.writableLibraries.length === 0) return;
     const trimmed = modelName.trim();
     if (!trimmed) {
       formError = 'Model name is required.';
@@ -125,11 +131,19 @@
           class:input-error={Boolean(formError)}
         />
         <span id="new-model-name-hint" class="text-[11px] opacity-60 mt-1 break-all">
-          Creates <code>{previewName}/{previewName}.py</code> at the library root. Move it anywhere afterwards.
+          Creates <code>{previewName}/{previewName}.py</code> at the root of
+          <strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
         </span>
       </div>
 
-      {#if (studio.config.libraries?.length ?? 0) > 1}
+      {#if studio.writableLibraries.length === 0}
+        <Alert variant="warning" title="No library you can add models to">
+          <p>
+            Every library is read-only. Add a folder of your own in Manage Libraries, or turn off
+            read-only for one of them.
+          </p>
+        </Alert>
+      {:else if studio.writableLibraries.length > 1}
         <div class="form-control">
           <label class="label py-1" for="new-model-library-select">
             <span class="label-text text-xs font-semibold">Library</span>
@@ -140,7 +154,7 @@
             disabled={creating}
             class="select select-bordered select-sm w-full text-xs"
           >
-            {#each studio.config.libraries as lib (lib.id)}
+            {#each studio.writableLibraries as lib (lib.id)}
               <option value={lib.id}>{lib.name || lib.id}</option>
             {/each}
           </select>
@@ -285,7 +299,7 @@
       >
         Cancel
       </button>
-      <button type="submit" form={formId} class="btn btn-sm btn-primary" disabled={creating}>
+      <button type="submit" form={formId} class="btn btn-sm btn-primary" disabled={creating || studio.writableLibraries.length === 0}>
         {#if creating}
           <span class="loading loading-spinner loading-xs"></span>
           Creating…

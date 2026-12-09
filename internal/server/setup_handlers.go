@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -74,7 +76,6 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		TargetDir      string `json:"target_dir"`
 		ArchiveURL     string `json:"archive_url"`
-		AllowOverwrite bool   `json:"allow_overwrite"`
 		ExpectedSHA256 string `json:"expected_sha256"`
 	}
 	if !decodeJSON(w, r, &req, false) {
@@ -91,7 +92,6 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	res, err := setup.DownloadStarterProject(ctx, setup.DownloadOptions{
 		ArchiveURL:     req.ArchiveURL,
 		TargetDir:      req.TargetDir,
-		AllowOverwrite: req.AllowOverwrite,
 		ExpectedSHA256: req.ExpectedSHA256,
 	}, func(p setup.DownloadProgress) {
 		s.broadcastSSE("setup-progress", map[string]any{
@@ -115,11 +115,9 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	ensureWorkspaceContext(res.ProjectInfo.Path)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                true,
-		"project_info":      res.ProjectInfo,
-		"files_added":       res.FilesAdded,
-		"files_overwritten": res.FilesOverwritten,
-		"merged":            res.Merged,
+		"ok":           true,
+		"project_info": res.ProjectInfo,
+		"files_added":  res.FilesAdded,
 	})
 }
 
@@ -181,6 +179,40 @@ func (s *Server) handleSetupCancel(w http.ResponseWriter, r *http.Request) {
 		"ok":        true,
 		"cancelled": cancelled,
 	})
+}
+
+// handleSetupCreateLibrary creates a folder for the user's own models, with an AGENTS.md telling
+// agents to put new work there. An existing folder is reused and its AGENTS.md is never replaced.
+func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	dir := setup.ExpandPath(req.Path)
+	if dir == "" || !filepath.IsAbs(dir) {
+		writeError(w, http.StatusBadRequest, "invalid_path", "An absolute folder path is required")
+		return
+	}
+	if err := rejectSymlinkTarget(dir); err != nil {
+		writeLibraryContextError(w, err)
+		return
+	}
+	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
+		writeLibraryContextError(w, fmt.Errorf("%w: %s", errTargetNotDir, dir))
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		writeError(w, http.StatusInternalServerError, "create_library_failed", err.Error())
+		return
+	}
+	if err := writeExclusiveFile(filepath.Join(dir, "AGENTS.md"), []byte(libraryAgentsMD)); err != nil && !errors.Is(err, os.ErrExist) {
+		writeError(w, http.StatusInternalServerError, "create_library_failed", err.Error())
+		return
+	}
+	ensureWorkspaceContext(dir)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "info": setup.InspectProjectDir(dir)})
 }
 
 func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {

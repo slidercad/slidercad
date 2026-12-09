@@ -1,6 +1,10 @@
 package setup
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -8,11 +12,18 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
 	DefaultRepoURL    = "https://github.com/slidercad/models"
 	DefaultArchiveURL = "https://github.com/slidercad/models/archive/refs/heads/main.zip"
+
+	// StarterDirName is the folder the official library downloads into. It names the library
+	// rather than saying "models", so it never reads as the place for the user's own work.
+	StarterDirName = "slidercad-models"
+	// MyModelsDirName is the folder setup creates for the user's own models.
+	MyModelsDirName = "my-models"
 )
 
 // DetectedProject represents an existing build123d project folder discovered on disk.
@@ -22,6 +33,7 @@ type DetectedProject struct {
 	ModelCount  int    `json:"model_count"`
 	HasVenv     bool   `json:"has_venv"`
 	HasAgentsMD bool   `json:"has_agents_md"`
+	Source      string `json:"source,omitempty"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
@@ -36,11 +48,15 @@ type ProjectDirInfo struct {
 	VenvPython      string `json:"venv_python,omitempty"`
 	HasRequirements bool   `json:"has_requirements"`
 	HasAgentsMD     bool   `json:"has_agents_md"`
+	// Source is the "source" its library.json declares: where the library is published. A
+	// folder that declares one was most likely downloaded, so it is added read-only by default.
+	Source string `json:"source,omitempty"`
 }
 
 // DefaultsResult holds OS-aware onboarding defaults and any auto-detected projects.
 type DefaultsResult struct {
 	DefaultDownloadDir string            `json:"default_download_dir"`
+	DefaultMyModelsDir string            `json:"default_my_models_dir"`
 	StudioVenvDir      string            `json:"studio_venv_dir"`
 	DetectedProjects   []DetectedProject `json:"detected_projects"`
 	DefaultRepoURL     string            `json:"default_repo_url"`
@@ -125,9 +141,31 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 		info.HasAgentsMD = true
 	}
 
+	info.Source = librarySource(clean)
 	info.ModelCount = countLikelyModels(clean)
 	info.HasModels = info.ModelCount > 0
 	return info
+}
+
+// librarySource returns the "source" declared by <root>/library.json, or "" when there is no
+// readable manifest or it declares none.
+func librarySource(root string) string {
+	path := filepath.Join(root, "library.json")
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 64*1024 {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var manifest struct {
+		Source string `json:"source"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return ""
+	}
+	return strings.TrimSpace(manifest.Source)
 }
 
 // SkippedByDiscovery reports whether model discovery ignores a folder with this name, either
@@ -256,15 +294,44 @@ func Defaults() DefaultsResult {
 			ModelCount:  info.ModelCount,
 			HasVenv:     info.HasVenv,
 			HasAgentsMD: info.HasAgentsMD,
+			Source:      info.Source,
 		})
 	}
 
 	if baseDir != "" {
-		downloadDir := filepath.Join(baseDir, "models")
-		if info := InspectProjectDir(downloadDir); info.Exists && !info.IsEmpty {
-			downloadDir = filepath.Join(baseDir, "starter-models")
-		}
-		res.DefaultDownloadDir = downloadDir
+		res.DefaultDownloadDir = freeDir(baseDir, StarterDirName)
+		// An existing my-models folder is the user's own library from an earlier setup: reuse it.
+		res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
 	}
 	return res
+}
+
+// freeDir returns <base>/<name>, or <base>/<name>-2, -3, ... when that path is taken. A path is
+// free when nothing is there, or an empty real directory is. A link, even a broken one, is
+// taken, because the download refuses to extract through one.
+func freeDir(base, name string) string {
+	dir := filepath.Join(base, name)
+	for n := 2; ; n++ {
+		if isFreeDir(dir) {
+			return dir
+		}
+		dir = filepath.Join(base, fmt.Sprintf("%s-%d", name, n))
+	}
+}
+
+func isFreeDir(dir string) bool {
+	st, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || !st.IsDir() || fsutil.IsLink(dir, st) {
+		return false
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	return errors.Is(err, io.EOF)
 }

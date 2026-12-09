@@ -130,3 +130,24 @@ export function revealActionLabel(os?: string): string {
       return 'Reveal in File Manager';
   }
 }
+
+export interface FolderTarget {
+  label: string;
+  path: string;
+}
+
+/**
+ * Describes the first pair of targets that resolve to the same folder, or returns '' when
+ * they are all distinct. Targets with an empty path are ignored.
+ */
+export function findFolderClash(targets: FolderTarget[], os?: string): string {
+  const used = targets.filter((t) => t.path.trim() !== '');
+  for (let i = 0; i < used.length; i++) {
+    for (let j = i + 1; j < used.length; j++) {
+      if (pathsEqual(used[i].path.trim(), used[j].path.trim(), os)) {
+        return `${used[i].label} and ${used[j].label} need different folders.`;
+      }
+    }
+  }
+  return '';
+}

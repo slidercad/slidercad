@@ -8,6 +8,9 @@ SliderCAD is a viewer and parameter workbench for [`build123d`](https://github.c
 
 A **library** is any folder you register in SliderCAD. You can keep everything in one library or register several (for example, your own designs alongside a shared reference library).
 
+- **Your library and downloaded ones:** first-time setup creates **My Models** (`my-models/`) for your own designs and anything your AI assistant writes, and can download the official **SliderCAD Models** library (`slidercad-models/`) to use and learn from.
+- **Read-only libraries:** SliderCAD does not change files in a read-only library: no new models, renames, saving defaults to source, or library presets. Presets you save to your own settings still work, so you can keep your own sizes for any model. Setup marks the libraries it downloads read-only, because an update would replace your changes. A folder you add yourself starts read-only when its `library.json` declares a `"source"`, the address it is published at, since it was most likely downloaded too. Click the padlock in Manage Libraries to change either, for example if you maintain that library yourself.
+
 - **No magic folder names:** A file's role never depends on what folder it sits in — organize by project, domain (`gridfinity/`), or type (`models/`, `components/`), whichever fits your repo.
 - **Zero-config discovery:** SliderCAD inspects `.py` files statically and supports three tiers automatically:
   1. **Parametric (`<Model>Params` `@dataclass`):** Full structured UI form, presets, conditional fields, and saving defaults back to source.

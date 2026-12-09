@@ -181,8 +181,8 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 	if sCode != http.StatusOK {
 		t.Fatalf("scaffold new model failed (%d): %v", sCode, sResp)
 	}
-	if _, err := os.Stat(filepath.Join(libDir, "models", "my_part", "my_part.py")); err != nil {
-		t.Fatalf("scaffolded models/my_part/my_part.py missing: %v", err)
+	if _, err := os.Stat(filepath.Join(libDir, "my_part", "my_part.py")); err != nil {
+		t.Fatalf("scaffolded my_part/my_part.py missing: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(libDir, "utils", "params.py")); !os.IsNotExist(err) {
 		t.Fatalf("scaffolded library should not vendor utils/params.py")
@@ -192,16 +192,16 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 	models := jsonSlice(t, list["models"], "models")
 	firstModel := jsonMap(t, models[0], "m")
 	firstParametric, _ := jsonBool(firstModel, "parametric")
-	if len(models) != 1 || jsonStr(firstModel, "id") != "fresh/models/my_part" || !firstParametric {
+	if len(models) != 1 || jsonStr(firstModel, "id") != "fresh/my_part" || !firstParametric {
 		t.Fatalf("unexpected discovered models: %v", models)
 	}
 
-	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "fresh/models/my_part", ""))
+	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", ""))
 	if dCode != http.StatusOK || !detail["ok"].(bool) {
 		t.Fatalf("GET detail failed (%d): %v", dCode, detail)
 	}
 
-	rCode, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/models/my_part", "/render"), map[string]any{"params": map[string]any{}})
+	rCode, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", "/render"), map[string]any{"params": map[string]any{}})
 	if rCode != http.StatusOK || !rResp["ok"].(bool) {
 		t.Fatalf("render failed (%d): %v", rCode, rResp)
 	}
@@ -210,13 +210,13 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 	}
 
 	expPayload, _ := json.Marshal(map[string]any{"params": map[string]any{}, "format": "stl", "quality": "fine"})
-	expResp, expRaw, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "fresh/models/my_part", "/export"), expPayload, nil, "")
+	expResp, expRaw, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "fresh/my_part", "/export"), expPayload, nil, "")
 	if err != nil || expResp.StatusCode != http.StatusOK || len(expRaw) == 0 {
 		t.Fatalf("export STL failed (%v, %v): %s", err, expResp, string(expRaw))
 	}
 	_ = decodeSTLTriangleCount(t, expRaw)
 
-	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/models/my_part", "/presets"), map[string]any{
+	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", "/presets"), map[string]any{
 		"label":        "Verified Fine",
 		"scope":        "project",
 		"params":       jsonMap(t, detail["defaults"], "defaults"),

@@ -170,16 +170,22 @@ export function probeSetup(
 
 export function downloadStarterProject(
   targetDir: string,
-  archiveUrl = '',
-  allowOverwrite = false
+  archiveUrl = ''
 ): Promise<SetupDownloadResponse> {
   return fetchJSON<SetupDownloadResponse>('/api/setup/download-project', {
     method: 'POST',
     body: JSON.stringify({
       target_dir: targetDir,
       archive_url: archiveUrl,
-      allow_overwrite: allowOverwrite,
     }),
+  });
+}
+
+/** Creates (or reuses) a folder for the user's own models, with an AGENTS.md for agents. */
+export function createLibrary(path: string): Promise<SetupInspectDirResponse> {
+  return fetchJSON<SetupInspectDirResponse>('/api/setup/create-library', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
   });
 }
 
