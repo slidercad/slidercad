@@ -5,16 +5,16 @@ Read the Libraries class first; the functions above it are the mechanics it uses
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import importlib.machinery
 import importlib.util
 import json
 import keyword
 import os
-from pathlib import Path
 import re
 import sys
 import types
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 # The bundled SDK sits beside this package, and standalone runs use the same module, so the
@@ -43,7 +43,7 @@ def _normalize_source(raw: Any) -> str:
         return ""
     for prefix in ("https://", "http://", "ssh://", "git://"):
         if s.lower().startswith(prefix):
-            s = s[len(prefix):]
+            s = s[len(prefix) :]
             break
     if s.startswith("git@") and ":" in s:
         host, rest = s[4:].split(":", 1)
@@ -83,11 +83,7 @@ def parse_library_manifest(root: Path) -> tuple[dict[str, Any], str]:
                 continue
             req_id = normalize_namespace_id(item.get("id"))
             req_source = _normalize_source(item.get("source"))
-            alias = (
-                normalize_namespace_id(item.get("as"))
-                or req_id
-                or _repo_name_from_source(req_source)
-            )
+            alias = normalize_namespace_id(item.get("as")) or req_id or _repo_name_from_source(req_source)
             if not alias or (not req_id and not req_source):
                 continue
             requires.append({"id": req_id, "source": req_source, "alias": alias})
@@ -159,9 +155,7 @@ def dir_has_python_code(directory: Path) -> bool:
     if not directory.is_dir():
         return False
     for _dirpath, dirnames, filenames in os.walk(directory):
-        dirnames[:] = [
-            d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith(".")
-        ]
+        dirnames[:] = [d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith(".")]
         for fname in filenames:
             if fname.lower().endswith(_PYTHON_MODULE_SUFFIXES):
                 return True

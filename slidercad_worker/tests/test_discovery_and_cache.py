@@ -3,13 +3,14 @@ from __future__ import annotations
 import ast
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
 import types
-import pytest
+from pathlib import Path
 
+import pytest
 from conftest import http_request, running_worker_server
+
 from slidercad_worker import errors, import_diagnostics, library_isolation, model_loader, tessellate
 from slidercad_worker.state import WorkerState
 
@@ -88,10 +89,7 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         assert Path(by_id["code-cad/models/box_part"]["presets_path"]).name == "presets.json"
 
         assert by_id["code-cad/models/shared/script_show"]["parametric"] is False
-        assert (
-            Path(by_id["code-cad/models/shared/script_show"]["presets_path"]).name
-            == "script_show.presets.json"
-        )
+        assert Path(by_id["code-cad/models/shared/script_show"]["presets_path"]).name == "script_show.presets.json"
 
         # A file that has never parsed reports no interface at all, only the error
         broken = by_id["code-cad/models/shared/broken"]
@@ -99,7 +97,9 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         assert "SyntaxError" in broken["parse_error"]
 
         # Tier 1 script schema returns empty fields without executing the script
-        status, _, raw = http_request(port, "GET", "/models/code-cad%2Fmodels%2Fshared%2Fscript_show/schema", headers=auth)
+        status, _, raw = http_request(
+            port, "GET", "/models/code-cad%2Fmodels%2Fshared%2Fscript_show/schema", headers=auth
+        )
         assert status == 200
         schema = json.loads(raw)
         assert schema["fields"] == []
@@ -121,7 +121,9 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         assert status == 422
 
 
-def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
+def test_tier1_script_show_capture_and_toplevel_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
+) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
 
@@ -133,8 +135,7 @@ def test_tier1_script_show_capture_and_toplevel_fallback(tmp_path: Path, monkeyp
         encoding="utf-8",
     )
     (lib_dir / "models" / "via_var.py").write_text(
-        "from build123d import Box\n"
-        "result = Box(4, 5, 6)\n",
+        "from build123d import Box\nresult = Box(4, 5, 6)\n",
         encoding="utf-8",
     )
 
@@ -194,7 +195,9 @@ def test_ast_discovery_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: p
     assert str(p1) not in state._ast_cache
 
 
-def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
+def test_render_cache_byte_cap_and_deterministic_cache_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
+) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
     p1 = lib_dir / "models" / "cube.py"
@@ -224,7 +227,17 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
             "bb": {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0},
             "parts": [{"shape": {"vertices": {"dtype": "float32", "codec": "b64", "buffer": payload_buf}}}],
         }
-        bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0, "dx": 1.0, "dy": 1.0, "dz": 1.0}
+        bbox = {
+            "xmin": 0.0,
+            "xmax": 1.0,
+            "ymin": 0.0,
+            "ymax": 1.0,
+            "zmin": 0.0,
+            "zmax": 1.0,
+            "dx": 1.0,
+            "dy": 1.0,
+            "dz": 1.0,
+        }
         return shapes, bbox, []
 
     monkeypatch.setattr(tessellate, "tessellate_result", fake_tessellate)
@@ -255,7 +268,9 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(tmp_path: Path, monke
     assert len(state._render_cache) == 0
 
 
-def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
+def test_tier1_show_list_flattening_and_pos_exclusion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
+) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
 
@@ -270,16 +285,12 @@ def test_tier1_show_list_flattening_and_pos_exclusion(tmp_path: Path, monkeypatc
         encoding="utf-8",
     )
     (lib_dir / "models" / "with_pos.py").write_text(
-        "from build123d import Box, Pos\n"
-        "my_part = Box(1, 2, 3)\n"
-        "my_pos = Pos(10, 0, 0)\n",
+        "from build123d import Box, Pos\nmy_part = Box(1, 2, 3)\nmy_pos = Pos(10, 0, 0)\n",
         encoding="utf-8",
     )
     # Non-CAD script using plt.show() must NOT be discovered as a CAD model
     (lib_dir / "models" / "plot_helper.py").write_text(
-        "import matplotlib.pyplot as plt\n"
-        "plt.plot([1, 2], [3, 4])\n"
-        "plt.show()\n",
+        "import matplotlib.pyplot as plt\nplt.plot([1, 2], [3, 4])\nplt.show()\n",
         encoding="utf-8",
     )
 
@@ -417,7 +428,6 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         encoding="utf-8",
     )
 
-
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     try:
         models, _ = state.discover_models()
@@ -438,8 +448,10 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         assert by_id["lib/models/can_lid"]["role"] == "model"
         assert by_id["lib/components/pull_tab"]["role"] == "component"
         assert by_id["lib/components/pull_tab"]["folders"] == ["components"]
-        assert by_id["lib/components/pull_tab"]["presets_path"].replace(os.sep, "/").endswith(
-            "components/pull_tab/presets.json"
+        assert (
+            by_id["lib/components/pull_tab"]["presets_path"]
+            .replace(os.sep, "/")
+            .endswith("components/pull_tab/presets.json")
         )
         assert by_id["lib/components/hardware/knob"]["role"] == "component"
         assert by_id["lib/components/hardware/knob"]["folders"] == ["components", "hardware"]
@@ -483,7 +495,9 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         assert schema["defaults"]["spacer"] is None
 
         # Update-defaults supports group() toggles and overrides on linked component groups
-        plan = state.update_defaults("lib/models/can_lid", {"pull_tab": None, "spacer": {"thickness": 5.0}}, dry_run=True)
+        plan = state.update_defaults(
+            "lib/models/can_lid", {"pull_tab": None, "spacer": {"thickness": 5.0}}, dry_run=True
+        )
         assert plan["unsupported"] == []
         changes_by_path = {c["path"]: c for c in plan["changes"]}
         assert changes_by_path["pull_tab"]["new_literal"] == "enabled=False"
@@ -693,10 +707,7 @@ def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None
 
         # The root must sit behind whatever entry carries the standard library.
         stdlib_dir = Path(os.__file__).resolve().parent
-        stdlib_positions = [
-            i for i, entry in enumerate(sys.path)
-            if entry and Path(entry).resolve() == stdlib_dir
-        ]
+        stdlib_positions = [i for i, entry in enumerate(sys.path) if entry and Path(entry).resolve() == stdlib_dir]
         assert stdlib_positions, "expected the standard library directory on sys.path"
         assert sys.path.index(str(lib_dir)) > min(stdlib_positions)
 
@@ -875,7 +886,6 @@ def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) 
         encoding="utf-8",
     )
 
-
     orig_sys_path = list(sys.path)
     state = WorkerState(
         [
@@ -922,9 +932,7 @@ def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) 
         sys.path[:] = orig_sys_path
 
 
-def test_stale_pycache_namespace_package_diagnostic_and_recovery(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_stale_pycache_namespace_package_diagnostic_and_recovery(tmp_path: Path, cad_warmup_done: None) -> None:
     shared_dir = tmp_path / "shared"
     user_dir = tmp_path / "user"
 
@@ -965,7 +973,6 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(
         "    return params\n",
     )
 
-
     orig_sys_path = list(sys.path)
     state = WorkerState(
         [
@@ -997,9 +1004,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(
         sys.path[:] = orig_sys_path
 
 
-def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(tmp_path: Path, cad_warmup_done: None) -> None:
     lib_dir = tmp_path / "lib"
     _write(lib_dir / "gridfinity" / "clip.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
     stale_dir = lib_dir / "components" / "clip"
@@ -1014,7 +1019,6 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
         "def create_bin(params: BinParams):\n"
         "    return None\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
@@ -1033,9 +1037,7 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(
         sys.path[:] = orig_sys_path
 
 
-def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_real_package_missing_symbol_not_flagged_as_stale_namespace(tmp_path: Path, cad_warmup_done: None) -> None:
     lib_dir = tmp_path / "lib"
     _write(lib_dir / "components" / "__init__.py", "")
     _write(lib_dir / "components" / "clip.py", "EXISTING = 1\n")
@@ -1049,7 +1051,6 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
         "def create_bin(params: BinParams):\n"
         "    return None\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
@@ -1068,9 +1069,7 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(
         sys.path[:] = orig_sys_path
 
 
-def test_namespaced_cross_library_imports_and_warm_reload(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_namespaced_cross_library_imports_and_warm_reload(tmp_path: Path, cad_warmup_done: None) -> None:
     provider_dir = tmp_path / "official-dir"
     user_dir = tmp_path / "user"
 
@@ -1109,7 +1108,6 @@ def test_namespaced_cross_library_imports_and_warm_reload(
         "def create_my_lid(params: MyLidParams):\n"
         "    return params\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState(
@@ -1154,9 +1152,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(
         sys.path[:] = orig_sys_path
 
 
-def test_consumer_scoped_requires_alias_is_isolated(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_consumer_scoped_requires_alias_is_isolated(tmp_path: Path, cad_warmup_done: None) -> None:
     provider_dir = tmp_path / "provider"
     user_a = tmp_path / "user_a"
     user_b = tmp_path / "user_b"
@@ -1216,7 +1212,6 @@ def test_consumer_scoped_requires_alias_is_isolated(
         "    return params\n",
     )
 
-
     orig_sys_path = list(sys.path)
     state = WorkerState(
         [
@@ -1239,9 +1234,7 @@ def test_consumer_scoped_requires_alias_is_isolated(
         sys.path[:] = orig_sys_path
 
 
-def test_missing_required_library_reports_actionable_error(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_missing_required_library_reports_actionable_error(tmp_path: Path, cad_warmup_done: None) -> None:
     user_dir = tmp_path / "user"
     _write(
         user_dir / "library.json",
@@ -1268,7 +1261,6 @@ def test_missing_required_library_reports_actionable_error(
         "    return params\n",
     )
 
-
     orig_sys_path = list(sys.path)
     state = WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
     try:
@@ -1284,9 +1276,7 @@ def test_missing_required_library_reports_actionable_error(
         sys.path[:] = orig_sys_path
 
 
-def test_ambiguous_default_namespace_reports_both_libraries(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_ambiguous_default_namespace_reports_both_libraries(tmp_path: Path, cad_warmup_done: None) -> None:
     lib_one = tmp_path / "one"
     lib_two = tmp_path / "two"
     user_dir = tmp_path / "user"
@@ -1305,7 +1295,6 @@ def test_ambiguous_default_namespace_reports_both_libraries(
         "def create_bin(params: BinParams):\n"
         "    return params\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState(
@@ -1331,6 +1320,7 @@ def test_standalone_register_libraries_resolves_env_sibling_and_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import importlib
+
     from slidercad import libraries as lib_mod
 
     # 1. Sibling directory resolution via library.json
@@ -1449,10 +1439,7 @@ def test_library_imported_by_namespace_resolves_its_own_imports(
         _write(consumer / "standards" / "hinge" / "__init__.py", "from .hinge import HingeParams\n")
         _write(
             consumer / "standards" / "hinge" / "hinge.py",
-            "from dataclasses import dataclass\n"
-            "@dataclass\n"
-            "class HingeParams:\n"
-            "    pin: float = 99.0\n",
+            "from dataclasses import dataclass\n@dataclass\nclass HingeParams:\n    pin: float = 99.0\n",
         )
     _write(
         consumer / "box" / "box.py",
@@ -1504,9 +1491,7 @@ def test_library_root_is_the_folder_added_whatever_it_is_called(tmp_path: Path) 
     assert libraries.get("repo-models")["import_roots"] == [(repo / "models").resolve()]
 
 
-def test_library_namespace_never_shadows_active_library_local_packages(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_library_namespace_never_shadows_active_library_local_packages(tmp_path: Path, cad_warmup_done: None) -> None:
     """A registered library named `utils` or `components` must not shadow another library's own."""
     utils_lib = tmp_path / "utils-lib"
     comp_lib = tmp_path / "components-lib"
@@ -1531,7 +1516,6 @@ def test_library_namespace_never_shadows_active_library_local_packages(
         "def create_box(params: BoxParams):\n"
         "    return CLIP_OK + HELPER_OK\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState(
@@ -1560,9 +1544,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(
         sys.path[:] = orig_sys_path
 
 
-def test_requires_source_takes_precedence_over_sourceless_id_match(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_requires_source_takes_precedence_over_sourceless_id_match(tmp_path: Path, cad_warmup_done: None) -> None:
     """A `requires` entry with both `id` and `source` resolves to the exact source match."""
     official_dir = tmp_path / "official"
     fork_dir = tmp_path / "fork"
@@ -1603,7 +1585,6 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(
         "    return ORIGIN\n",
     )
 
-
     orig_sys_path = list(sys.path)
     state = WorkerState(
         [
@@ -1627,9 +1608,7 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(
         sys.path[:] = orig_sys_path
 
 
-def test_build_shape_enriches_lazy_cross_library_import_failure(
-    tmp_path: Path, cad_available: None
-) -> None:
+def test_build_shape_enriches_lazy_cross_library_import_failure(tmp_path: Path, cad_available: None) -> None:
     """A lazy bare import inside create_*() fails cleanly with a namespaced import hint."""
     shared_dir = tmp_path / "shared"
     user_dir = tmp_path / "user"
@@ -1651,7 +1630,6 @@ def test_build_shape_enriches_lazy_cross_library_import_failure(
         "    from components.clip import VAL\n"
         "    return VAL\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState(
@@ -1677,6 +1655,7 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
 ) -> None:
     """No-arg register_libraries() uses caller's library.json, skips non-libraries, and prefers source."""
     import importlib.util
+
     from slidercad import libraries as lib_mod
 
     workspace = tmp_path / "workspace"
@@ -1720,8 +1699,7 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
     caller_script = consumer_dir / "models" / "caller.py"
     _write(
         caller_script,
-        "from slidercad import register_libraries\n"
-        "RESOLVED = register_libraries()\n",
+        "from slidercad import register_libraries\nRESOLVED = register_libraries()\n",
     )
 
     monkeypatch.setattr(lib_mod, "_slidercad_config_path", lambda: tmp_path / "missing_config.json")
@@ -1743,9 +1721,7 @@ def test_standalone_register_libraries_no_arg_source_precedence_and_sibling_filt
                 sys.modules.pop(mod_name, None)
 
 
-def test_worker_suppresses_top_level_register_libraries(
-    tmp_path: Path, cad_warmup_done: None
-) -> None:
+def test_worker_suppresses_top_level_register_libraries(tmp_path: Path, cad_warmup_done: None) -> None:
     """Calling register_libraries(__file__) in a model is a no-op inside WorkerState."""
     unregistered = tmp_path / "unregistered_sib"
     user_dir = tmp_path / "user"
@@ -1765,7 +1741,6 @@ def test_worker_suppresses_top_level_register_libraries(
         "def create_box(params: BoxParams):\n"
         "    return CLIP\n",
     )
-
 
     orig_sys_path = list(sys.path)
     state = WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
@@ -1875,9 +1850,7 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     )
     # Spec without @dataclass *Params must be skipped.
     (lib_dir / "specs" / "bad_spec.py").write_text(
-        '__role__ = "spec"\n'
-        "class BadSpecParams:\n"
-        "    x: int = 1\n",
+        '__role__ = "spec"\nclass BadSpecParams:\n    x: int = 1\n',
         encoding="utf-8",
     )
     # Parent model linking the data-only spec (default picker-only, partial show=, and explicit hide=()).
@@ -1964,5 +1937,3 @@ def test_main_guard_preview_does_not_mark_script_has_preview(tmp_path: Path) -> 
     by_id = {m["id"]: m for m in models}
     assert by_id["lib/plain_box"]["parametric"] is False
     assert not by_id["lib/plain_box"].get("has_preview")
-
-

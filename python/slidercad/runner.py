@@ -10,8 +10,9 @@ and STL/STEP/3MF exports into the library's ``exports/`` folder.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from .libraries import _find_current_library_root
 

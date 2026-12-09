@@ -80,7 +80,7 @@ func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pluginBlock := regexp.MustCompile(`(?s)@plugin\s+"daisyui"\s*\{(.*?)\}`).FindStringSubmatch(string(stylesRaw))
+	pluginBlock := regexp.MustCompile(`(?s)@plugin\s+["']daisyui["']\s*\{(.*?)\}`).FindStringSubmatch(string(stylesRaw))
 	if len(pluginBlock) < 2 {
 		t.Fatalf("frontend/src/styles.css has no @plugin \"daisyui\" block to read the theme allowlist from")
 	}

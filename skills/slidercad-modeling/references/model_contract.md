@@ -1,49 +1,108 @@
 # SliderCAD Model Contract: Authoring Guide
 
-How to write a model that SliderCAD opens with a full parameter form. The complete specification is [`MODEL_CONTRACT.md`](https://github.com/slidercad/slidercad/blob/main/docs/MODEL_CONTRACT.md).
+How to write a model that SliderCAD opens with a full parameter form. The
+complete specification is
+[`MODEL_CONTRACT.md`](https://github.com/slidercad/slidercad/blob/main/docs/MODEL_CONTRACT.md).
 
 ## Layout
 
-A library is any folder added to SliderCAD. **No directory name carries meaning**: a model is found wherever it sits, and its role is declared in the file itself. Follow the layout the library already uses.
+A library is any folder added to SliderCAD. **No directory name carries
+meaning**: a model is found wherever it sits, and its role is declared in the
+file itself. Follow the layout the library already uses.
 
-- Models: `<model_name>/<model_name>.py` at the library root, with optional `presets.json` and `README.md`. A `models/` wrapper is supported but no longer the default, so match whatever the library already does.
-- Reusable sub-components: `components/<component_name>/<component_name>.py`, or beside the models that embed them (`gridfinity/clip.py`). Either way they declare `__role__ = "component"`. See [`components.md`](components.md).
-- Helpers: library-specific helpers can live anywhere (e.g. `helpers.py` or beside the models they serve). No folder name hides a file, so a helper that would otherwise look like a model declares `__role__ = "helper"` to stay out of the sidebar. That means a module-level `build123d` import or `show()` call, a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A helper can also define a reusable `@dataclass` with `param()` for shared inline controls (like fastener holes or alignment tabs) that models include via `group(...)`. A helper that imports `build123d` only inside its functions is never mistaken for a model and needs no declaration.
-- Nest deeper only when several models share a vocabulary (`gridfinity/`). Any depth works.
+- Models: `<model_name>/<model_name>.py` at the library root, with optional
+  `presets.json` and `README.md`. A `models/` wrapper is supported but no longer
+  the default, so match whatever the library already does.
+- Reusable sub-components: `components/<component_name>/<component_name>.py`, or
+  beside the models that embed them (`gridfinity/clip.py`). Either way they
+  declare `__role__ = "component"`. See [`components.md`](components.md).
+- Helpers: library-specific helpers can live anywhere (e.g. `helpers.py` or
+  beside the models they serve). No folder name hides a file, so a helper that
+  would otherwise look like a model declares `__role__ = "helper"` to stay out
+  of the sidebar. That means a module-level `build123d` import or `show()` call,
+  a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A
+  helper can also define a reusable `@dataclass` with `param()` for shared
+  inline controls (like fastener holes or alignment tabs) that models include
+  via `group(...)`. A helper that imports `build123d` only inside its functions
+  is never mistaken for a model and needs no declaration.
+- Nest deeper only when several models share a vocabulary (`gridfinity/`). Any
+  depth works.
 
-If a file's name appears in an `import`, its folder is part of its name: moving it means updating every importer, and every folder on that path must be a valid Python identifier. A model nobody imports can be moved anywhere, whatever its folders are called.
+If a file's name appears in an `import`, its folder is part of its name: moving
+it means updating every importer, and every folder on that path must be a valid
+Python identifier. A model nobody imports can be moved anywhere, whatever its
+folders are called.
 
-The library root is on `sys.path`, so sibling folders within the same library import by their directory name (`from components.pull_tab import PullTabParams`, `from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root is appended, not prepended, so the standard library and installed packages always win a name clash: do not give a root-level folder an `__init__.py` and a name like `platform`, `socket`, or `slidercad`, because nothing could import it.
+The library root is on `sys.path`, so sibling folders within the same library
+import by their directory name (`from components.pull_tab import PullTabParams`,
+`from gridfinity.clip import ClipParams`) with no `__init__.py` needed. The root
+is appended, not prepended, so the standard library and installed packages
+always win a name clash: do not give a root-level folder an `__init__.py` and a
+name like `platform`, `socket`, or `slidercad`, because nothing could import it.
 
-To import from **another** registered library, use its library namespace (`from slidercad_models.components.pull_tab import ...`) rather than bare `components.*`, and call `register_libraries(__file__)` from `slidercad` if the file also runs standalone via `python model.py` (it also adds the active library root to `sys.path` for intra-library `components.*` imports). An optional `library.json` at the library root declares `{"id": "...", "source": "...", "requires": [...]}` so imports remain independent of folder names. A file's own plain imports keep resolving inside its own library when another library imports it, so files written for one library work unchanged when shared.
+To import from **another** registered library, use its library namespace
+(`from slidercad_models.components.pull_tab import ...`) rather than bare
+`components.*`, and call `register_libraries(__file__)` from `slidercad` if the
+file also runs standalone via `python model.py` (it also adds the active library
+root to `sys.path` for intra-library `components.*` imports). An optional
+`library.json` at the library root declares
+`{"id": "...", "source": "...", "requires": [...]}` so imports remain
+independent of folder names. A file's own plain imports keep resolving inside
+its own library when another library imports it, so files written for one
+library work unchanged when shared.
 
 ## Declaring role
 
-An optional module-level string literal, read without executing the file. Omit it for a regular model — no directory name changes a file's role.
+An optional module-level string literal, read without executing the file. Omit
+it for a regular model — no directory name changes a file's role.
 
 ```python
-__role__ = "component"   # or "spec"; omit for "model", the default
+__role__ = "component"  # or "spec"; omit for "model", the default
 ```
 
-- `__role__ = "component"` marks a printable part meant to be embedded in other models.
-- `__role__ = "spec"` marks a shared parameter specification or physical standard (parents consume its values and may use its geometry only as a visual reference). A spec must define a `@dataclass` `*Params` class, and may omit `create_<name>` (data-only) or define an exact `create_<name>` (renderable reference/calibration part; pass preview-only sizing like `length` as keyword arguments rather than `*Params` fields). When linked in a parent via `group(SpecParams)`, its sliders are hidden by default so the parent shows a compact preset picker unless `show=` or `hide=` is passed. Whether something should be a spec at all is covered in [`components.md`](components.md#spec-helper-or-plain-parameters).
-- Both affect the sidebar's row icon, sort order (models → components → specs), and `is:component` / `is:spec` searches, not importability.
+- `__role__ = "component"` marks a printable part meant to be embedded in other
+  models.
+- `__role__ = "spec"` marks a shared parameter specification or physical
+  standard (parents consume its values and may use its geometry only as a visual
+  reference). A spec must define a `@dataclass` `*Params` class, and may omit
+  `create_<name>` (data-only) or define an exact `create_<name>` (renderable
+  reference/calibration part; pass preview-only sizing like `length` as keyword
+  arguments rather than `*Params` fields). When linked in a parent via
+  `group(SpecParams)`, its sliders are hidden by default so the parent shows a
+  compact preset picker unless `show=` or `hide=` is passed. Whether something
+  should be a spec at all is covered in
+  [`components.md`](components.md#spec-helper-or-plain-parameters).
+- Both affect the sidebar's row icon, sort order (models → components → specs),
+  and `is:component` / `is:spec` searches, not importability.
 
-It does not change the model's ID, so adding or removing it is safe at any time. Moving the file does change its ID.
+It does not change the model's ID, so adding or removing it is safe at any time.
+Moving the file does change its ID.
 
 ## Required shape
 
 - A `<Model>Params` `@dataclass` is the single source of truth for parameters.
-- A syntax error never hides a model: SliderCAD keeps the row, shows the error, and restores the parameter form once the file parses again. Do not work around a broken file by renaming or moving it.
-- No command-line argument parsing: no `argparse`, no `click`, no `sys.argv`. Parameters live solely in the `<Model>Params` dataclass.
-- `create_<model>(params: <Model>Params) -> Part | Compound | Solid` returns geometry with no side effects.
-- Importing the file does nothing else: no top-level geometry, file writes or viewer imports. Standalone code goes under `if __name__ == "__main__":`.
-- Optional `export_filename(params) -> str` returns a lowercase `snake_case` name without extension.
-- Define top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False`, always `False` by default.
+- A syntax error never hides a model: SliderCAD keeps the row, shows the error,
+  and restores the parameter form once the file parses again. Do not work around
+  a broken file by renaming or moving it.
+- No command-line argument parsing: no `argparse`, no `click`, no `sys.argv`.
+  Parameters live solely in the `<Model>Params` dataclass.
+- `create_<model>(params: <Model>Params) -> Part | Compound | Solid` returns
+  geometry with no side effects.
+- Importing the file does nothing else: no top-level geometry, file writes or
+  viewer imports. Standalone code goes under `if __name__ == "__main__":`.
+- Optional `export_filename(params) -> str` returns a lowercase `snake_case`
+  name without extension.
+- Define top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False`,
+  always `False` by default.
 
 ## File skeleton
 
-Import parameter and runner helpers directly from the zero-dependency `slidercad` package (bundled in SliderCAD, installed automatically in its managed Python environment, and available on PyPI via `pip install slidercad`). If the model also imports local `components.*` or another library and should run standalone with `python <model>/<model>.py`, call `register_libraries(__file__)` before those imports.
+Import parameter and runner helpers directly from the zero-dependency
+`slidercad` package (bundled in SliderCAD, installed automatically in its
+managed Python environment, and available on PyPI via `pip install slidercad`).
+If the model also imports local `components.*` or another library and should run
+standalone with `python <model>/<model>.py`, call `register_libraries(__file__)`
+before those imports.
 
 ```python
 from __future__ import annotations
@@ -77,39 +136,54 @@ if __name__ == "__main__":
     run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 ```
 
-`run_model`'s signature is `run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`. It exports requested formats to `<library_root>/exports/` (exporting `part` only) and previews in `ocp_viewer` / `ocp_vscode` when installed.
+`run_model`'s signature is
+`run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`.
+It exports requested formats to `<library_root>/exports/` (exporting `part`
+only) and previews in `ocp_viewer` / `ocp_vscode` when installed.
 
 ## Parameters
 
 Use the helpers from `slidercad`:
 
-- `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`, `unit`, `min`, `max`, `step`, `item_label` and `when`.
-- `group(SubParams, ...)` nests a parameter group, reusable component, or spec; `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
-- Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts) returns translucent context geometry in the same coordinate frame; SliderCAD excludes it from exports and printable bounding boxes. Share placement math via a small `_layout(params)` helper.
-- `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params` class only and names defaults that match a real object.
+- `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`,
+  `unit`, `min`, `max`, `step`, `item_label` and `when`.
+- `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
+  `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
+- Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts)
+  returns translucent context geometry in the same coordinate frame; SliderCAD
+  excludes it from exports and printable bounding boxes. Share placement math
+  via a small `_layout(params)` helper.
+- `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params`
+  class only and names defaults that match a real object.
 
-If you need zero third-party imports (not even `slidercad`), plain `dataclasses.field(metadata=...)` works identically — the help text key there is `description`, not `desc`. See [Example without helpers](#example-without-helpers).
+If you need zero third-party imports (not even `slidercad`), plain
+`dataclasses.field(metadata=...)` works identically — the help text key there is
+`description`, not `desc`. See
+[Example without helpers](#example-without-helpers).
 
 SliderCAD reads types and field metadata, never `#` comments.
 
 - `Literal[...]` or an `Enum` becomes a dropdown.
 - `Optional[T]` with a `None` default becomes an automatic value.
-- A nested dataclass becomes a section. Give optional features an `enabled: bool` field, or declare the group nullable (`SubParams | None = group(SubParams, enabled=False)`).
-- `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See [`when` paths](#when-paths).
+- A nested dataclass becomes a section. Give optional features an
+  `enabled: bool` field, or declare the group nullable
+  (`SubParams | None = group(SubParams, enabled=False)`).
+- `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See
+  [`when` paths](#when-paths).
 
 ## Parameter conventions
 
 These apply to the `slidercad` helpers.
 
-| Item | Rule |
-| :--- | :--- |
-| `desc` | Help text. |
-| `label` | Overrides the automatic field label. Use it only when the automatic one reads badly. |
-| `unit` | Shown as a badge. |
-| `step` | `0.1` for mm lengths. |
-| Auto values | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`. |
-| Lists | `param_list(...)`. |
-| Long calls | Put `param(...)` on multiple lines when it has more than about 3 keywords. |
+| Item        | Rule                                                                                 |
+| :---------- | :----------------------------------------------------------------------------------- |
+| `desc`      | Help text.                                                                           |
+| `label`     | Overrides the automatic field label. Use it only when the automatic one reads badly. |
+| `unit`      | Shown as a badge.                                                                    |
+| `step`      | `0.1` for mm lengths.                                                                |
+| Auto values | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`.      |
+| Lists       | `param_list(...)`.                                                                   |
+| Long calls  | Put `param(...)` on multiple lines when it has more than about 3 keywords.           |
 
 ### `when` paths
 
@@ -156,7 +230,8 @@ class KnobParams:
 
 ## Defaults SliderCAD can save back
 
-SliderCAD can write changed defaults into the model file. Keep field defaults as plain literals: numbers, strings, booleans, `None`, and flat lists or tuples.
+SliderCAD can write changed defaults into the model file. Keep field defaults as
+plain literals: numbers, strings, booleans, `None`, and flat lists or tuples.
 
 These cannot be updated from the app:
 
@@ -205,25 +280,36 @@ if __name__ == "__main__":
 
 ```json
 {
-  "presets": {
-    "tall": { "label": "Tall", "description": "10 mm standoff", "params": { "height": 10.0 } }
-  }
+	"presets": {
+		"tall": {
+			"label": "Tall",
+			"description": "10 mm standoff",
+			"params": { "height": 10.0 }
+		}
+	}
 }
 ```
 
 Optional keys:
 
-| Key | Where | Value |
-| :--- | :--- | :--- |
-| `default.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the code defaults |
-| `verification` | Inside a preset | Same shape, for that preset |
-| `component_presets` | Inside a preset | Group path to component preset key. See [`components.md`](components.md). |
-| `preferred` | Top level, beside `presets` | Preset key to open the model with instead of the code defaults. Omit it to use the defaults; `"default"` is not a valid value. A user's own pin overrides it. |
+| Key                    | Where                       | Value                                                                                                                                                         |
+| :--------------------- | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `default.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the code defaults                                                                                                    |
+| `verification`         | Inside a preset             | Same shape, for that preset                                                                                                                                   |
+| `component_presets`    | Inside a preset             | Group path to component preset key. See [`components.md`](components.md).                                                                                     |
+| `preferred`            | Top level, beside `presets` | Preset key to open the model with instead of the code defaults. Omit it to use the defaults; `"default"` is not a valid value. A user's own pin overrides it. |
 
-`status` is `unverified`, `unusable`, `usable` or `verified`. It records a real-world verification result (such as a test print or datasheet/caliper check), so do not claim one the user has not reported.
+`status` is `unverified`, `unusable`, `usable` or `verified`. It records a
+real-world verification result (such as a test print or datasheet/caliper
+check), so do not claim one the user has not reported.
 
-Store only values that differ from the defaults. Do not put preset dictionaries in Python. Never commit generated `.stl`, `.step`, `.stp` or `.3mf` files.
+Store only values that differ from the defaults. Do not put preset dictionaries
+in Python. Never commit generated `.stl`, `.step`, `.stp` or `.3mf` files.
 
-Keep the initial set small: 2–4 presets that demonstrate the model's core capabilities, not a large speculative catalog. Ask the user before adding more.
+Keep the initial set small: 2–4 presets that demonstrate the model's core
+capabilities, not a large speculative catalog. Ask the user before adding more.
 
-For fit-critical parts (enclosures, caddies, caps, clips, brackets), include a fast **test-fit** preset where feasible, such as a thin ring, collar or cross-section slice that checks the fit against the real object before the full part is printed.
+For fit-critical parts (enclosures, caddies, caps, clips, brackets), include a
+fast **test-fit** preset where feasible, such as a thin ring, collar or
+cross-section slice that checks the fit against the real object before the full
+part is printed.

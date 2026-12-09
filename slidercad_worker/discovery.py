@@ -6,15 +6,14 @@ Discovery must stay cheap and safe: it parses each file's AST and never executes
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator
 import os
-from pathlib import Path
 import re
 import sys
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from . import presets
-
 
 ALWAYS_SKIP_DIRS = {
     ".git",
@@ -131,15 +130,12 @@ def _tree_uses_show_reference(tree: ast.AST) -> bool:
                 return True
             if isinstance(func, ast.Attribute) and func.attr == "show_reference":
                 return True
-            is_run_model = (
-                (isinstance(func, ast.Name) and func.id == "run_model")
-                or (isinstance(func, ast.Attribute) and func.attr == "run_model")
+            is_run_model = (isinstance(func, ast.Name) and func.id == "run_model") or (
+                isinstance(func, ast.Attribute) and func.attr == "run_model"
             )
             if is_run_model:
                 for kw in call.keywords:
-                    if kw.arg == "preview" and not (
-                        isinstance(kw.value, ast.Constant) and kw.value.value is None
-                    ):
+                    if kw.arg == "preview" and not (isinstance(kw.value, ast.Constant) and kw.value.value is None):
                         return True
     return False
 
@@ -253,13 +249,14 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 is_unit_test = True
                 break
             if isinstance(node, ast.Import) and any(
-                a.name in ("pytest", "unittest") or a.name.startswith(("pytest.", "unittest."))
-                for a in node.names
+                a.name in ("pytest", "unittest") or a.name.startswith(("pytest.", "unittest.")) for a in node.names
             ):
                 is_unit_test = True
                 break
-            if isinstance(node, ast.ImportFrom) and node.module and (
-                node.module in ("pytest", "unittest") or node.module.startswith(("pytest.", "unittest."))
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module
+                and (node.module in ("pytest", "unittest") or node.module.startswith(("pytest.", "unittest.")))
             ):
                 is_unit_test = True
                 break
@@ -280,7 +277,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             # A typo must not cost the maker their model; warn and fall back.
             _warn(
                 f"{py_file}: unknown __role__ {declared_role!r} "
-                f"(expected one of {', '.join(MODEL_ROLES)}); treating as \"model\""
+                f'(expected one of {", ".join(MODEL_ROLES)}); treating as "model"'
             )
 
     if role == SPEC_ROLE:
@@ -299,11 +296,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         entrypoint = expected_fn if expected_fn in create_funcs else ""
         has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)
         expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
-        params_class = (
-            expected_cls
-            if expected_cls in dataclass_params_classes
-            else dataclass_params_classes[-1]
-        )
+        params_class = expected_cls if expected_cls in dataclass_params_classes else dataclass_params_classes[-1]
         return {
             "parametric": True,
             "parse_error": "",
@@ -412,7 +405,6 @@ def build_model_info(
     return info
 
 
-
 def iter_model_files(root: Path) -> Iterator[Path]:
     """Every file under a library root that could be a model, in a stable order.
 
@@ -422,9 +414,7 @@ def iter_model_files(root: Path) -> Iterator[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
         is_root = Path(dirpath) == root
         skip = (ALWAYS_SKIP_DIRS | ROOT_ONLY_SKIP_DIRS) if is_root else ALWAYS_SKIP_DIRS
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in skip and not d.startswith(".")
-        )
+        dirnames[:] = sorted(d for d in dirnames if d not in skip and not d.startswith("."))
         for fname in sorted(filenames):
             if not fname.endswith(".py"):
                 continue

@@ -10,13 +10,13 @@ with zero external dependencies.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import field, fields, is_dataclass, replace
 import inspect
 import json
-from pathlib import Path
 import types
-from typing import Any, Callable, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
+from collections.abc import Callable, Sequence
+from dataclasses import field, fields, is_dataclass, replace
+from pathlib import Path
+from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
 
 T = TypeVar("T")
 
@@ -32,7 +32,7 @@ def default_preset(
         meta: dict[str, str] = {"label": label.strip()}
         if desc is not None and desc.strip():
             meta["description"] = desc.strip()
-        setattr(cls, "__default_preset__", meta)
+        cls.__default_preset__ = meta
         return cls
 
     return _decorator
@@ -45,9 +45,9 @@ def param(
     desc: str | None = None,
     item_label: str | None = None,
     unit: str | None = None,
-    min: int | float | None = None,
-    max: int | float | None = None,
-    step: int | float | None = None,
+    min: float | None = None,
+    max: float | None = None,
+    step: float | None = None,
     when: dict[str, Any] | None = None,
 ) -> T:
     """Define a parametric dataclass field with structured UI metadata."""
@@ -78,9 +78,9 @@ def param_list(
     desc: str | None = None,
     item_label: str | None = None,
     unit: str | None = None,
-    min: int | float | None = None,
-    max: int | float | None = None,
-    step: int | float | None = None,
+    min: float | None = None,
+    max: float | None = None,
+    step: float | None = None,
     when: dict[str, Any] | None = None,
 ) -> list[T]:
     """Define a list-of-items parameter field with structured UI metadata."""
@@ -114,11 +114,7 @@ def _load_component_preset_params(factory: Callable[[], Any], preset_key: str) -
         return {}
     src_path = Path(src).resolve()
     parent = src_path.parent
-    presets_path = (
-        parent / "presets.json"
-        if parent.name == src_path.stem
-        else parent / f"{src_path.stem}.presets.json"
-    )
+    presets_path = parent / "presets.json" if parent.name == src_path.stem else parent / f"{src_path.stem}.presets.json"
     if not presets_path.is_file():
         return {}
     try:
@@ -275,8 +271,7 @@ def group(
             cls_name = getattr(factory, "__name__", repr(factory))
             valid_list = ", ".join(sorted(valid_names)) or "(none)"
             raise ValueError(
-                f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)} "
-                f"(valid fields: {valid_list})"
+                f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)} (valid fields: {valid_list})"
             )
         hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
         meta["hidden_fields"] = tuple(sorted(hidden_set))

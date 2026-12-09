@@ -1,6 +1,7 @@
 # Checking a Model
 
-Save this snippet outside the library (for example in a temp folder) and run it with the interpreter SliderCAD uses (see `SKILL.md`, "Which Python to use"):
+Save this snippet outside the library (for example in a temp folder) and run it
+with the interpreter SliderCAD uses (see `SKILL.md`, "Which Python to use"):
 
 ```bash
 <python> check_model.py path/to/models/<name>/<name>.py
@@ -9,6 +10,7 @@ Save this snippet outside the library (for example in a temp folder) and run it 
 ```python
 import contextlib, dataclasses, enum, importlib.util, io, json, sys
 from pathlib import Path
+
 path = Path(sys.argv[1]).resolve()
 root = next(
     (
@@ -23,6 +25,8 @@ root = next(
 )
 sys.path.insert(0, str(root))
 sys.dont_write_bytecode, failed = True, False
+
+
 def check(name, test):
     global failed
     try:
@@ -31,6 +35,8 @@ def check(name, test):
         ok, note = False, f" ({type(e).__name__}: {e})"
     failed |= not ok
     print("PASS" if ok else "FAIL", name + note)
+
+
 def merge(obj, values):
     changes = {}
     for key, new in values.items():
@@ -43,6 +49,8 @@ def merge(obj, values):
             new = type(old)(new)
         changes[key] = new
     return dataclasses.replace(obj, **changes)
+
+
 def check_geom(obj, label=""):
     objs = list(obj.values()) if isinstance(obj, dict) else (list(obj) if isinstance(obj, (list, tuple)) else [obj])
     ok = bool(objs)
@@ -53,8 +61,12 @@ def check_geom(obj, label=""):
         print(f"     {tag}size {size.X:.1f} x {size.Y:.1f} x {size.Z:.1f} mm, {len(part.solids())} solid(s)")
         ok = ok and part.is_valid and max(size.X, size.Y, size.Z) > 0
     return ok
+
+
 def build(params):
     return check_geom(create(params))
+
+
 files = lambda: {p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
 before, output = files(), io.StringIO()
 spec = importlib.util.spec_from_file_location(path.stem, path)
@@ -64,16 +76,25 @@ with contextlib.redirect_stdout(output):
 check("import has no output or new files", lambda: not output.getvalue() and files() == before)
 role = getattr(module, "__role__", "model")
 own = {k: v for k, v in vars(module).items() if getattr(v, "__module__", "") == path.stem}
-create = own.get(f"create_{path.stem}") if role == "spec" else (own.get(f"create_{path.stem}") or next((v for k, v in own.items() if k.startswith("create_")), None))
+create = (
+    own.get(f"create_{path.stem}")
+    if role == "spec"
+    else (own.get(f"create_{path.stem}") or next((v for k, v in own.items() if k.startswith("create_")), None))
+)
 preview = own.get(f"preview_{path.stem}")
 if create is not None or hasattr(module, "EXPORT_STL") or hasattr(module, "EXPORT_STEP"):
-    check("EXPORT_STL and EXPORT_STEP are False", lambda: getattr(module, "EXPORT_STL", False) is False and getattr(module, "EXPORT_STEP", False) is False)
+    check(
+        "EXPORT_STL and EXPORT_STEP are False",
+        lambda: getattr(module, "EXPORT_STL", False) is False and getattr(module, "EXPORT_STEP", False) is False,
+    )
 if create is not None and getattr(create, "__annotations__", None):
     defaults_cls = next(iter(create.__annotations__.values()))
     defaults = (own[defaults_cls] if isinstance(defaults_cls, str) else defaults_cls)()
 else:
     expected_cls = "".join(p.capitalize() for p in path.stem.split("_")) + "Params"
-    params_cls = own.get(expected_cls) or next(v for k, v in own.items() if k.endswith("Params") and dataclasses.is_dataclass(v))
+    params_cls = own.get(expected_cls) or next(
+        v for k, v in own.items() if k.endswith("Params") and dataclasses.is_dataclass(v)
+    )
     defaults = params_cls()
 if create is not None:
     check("defaults build a valid, non-empty part", lambda: build(defaults))
@@ -83,7 +104,12 @@ else:
     check("data-only spec defaults instantiate", lambda: dataclasses.is_dataclass(defaults))
 if hasattr(module, "export_filename"):
     stem = lambda: module.export_filename(defaults)
-    check("export_filename is a lowercase stem", lambda: stem() == stem().lower() and " " not in stem() and not stem().endswith((".stl", ".step", ".stp", ".3mf")))
+    check(
+        "export_filename is a lowercase stem",
+        lambda: (
+            stem() == stem().lower() and " " not in stem() and not stem().endswith((".stl", ".step", ".stp", ".3mf"))
+        ),
+    )
 presets = path.with_name("presets.json" if path.parent.name == path.stem else f"{path.stem}.presets.json")
 data = json.loads(presets.read_text(encoding="utf-8-sig")) if presets.exists() else {}
 for key, preset in data.get("presets", {}).items():
@@ -107,7 +133,13 @@ sys.exit(1 if failed else 0)
 
 Notes:
 
-- `SKIP` lines are not passes. Open those presets in SliderCAD and confirm they build.
-- The filename check covers lowercase, spaces and extensions. Confirm yourself that the stem reads as `snake_case`.
-- It only sees output written through Python and new files inside the library. Confirm that importing opens no viewer.
-- The `size` line is not a pass or fail. Compare it with the dimensions the user asked for. More than one solid in `create_<stem>` usually means pieces that do not touch, unless the model deliberately returns several printable parts (context/reference geometry belongs in `preview_<stem>`, not `create_<stem>`).
+- `SKIP` lines are not passes. Open those presets in SliderCAD and confirm they
+  build.
+- The filename check covers lowercase, spaces and extensions. Confirm yourself
+  that the stem reads as `snake_case`.
+- It only sees output written through Python and new files inside the library.
+  Confirm that importing opens no viewer.
+- The `size` line is not a pass or fail. Compare it with the dimensions the user
+  asked for. More than one solid in `create_<stem>` usually means pieces that do
+  not touch, unless the model deliberately returns several printable parts
+  (context/reference geometry belongs in `preview_<stem>`, not `create_<stem>`).

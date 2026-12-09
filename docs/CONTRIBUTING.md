@@ -1,18 +1,21 @@
 # Contributing to SliderCAD
 
-Thanks for your interest in contributing to **SliderCAD**! This guide covers local development, code style, commit conventions, versioning, and pull request expectations.
+Thanks for your interest in contributing to **SliderCAD**! This guide covers
+local development, code style, commit conventions, versioning, and pull request
+expectations.
 
 ## Contributing during the alpha
 
-SliderCAD is a solo-maintained project in early alpha, and its direction is still settling. That
-shapes what helps most:
+SliderCAD is a solo-maintained project in early alpha, and its direction is
+still settling. That shapes what helps most:
 
 - **Bug reports and feature ideas are very welcome.** Open an
-  [issue](https://github.com/slidercad/slidercad/issues). For bugs, include the SliderCAD version
-  and your operating system.
-- **Open an issue before starting a pull request**, unless it's a small, obvious fix (a typo, a
-  broken link, a one-line bug). Pull requests for changes that weren't discussed first may be
-  closed, however good they are, simply because they don't fit where the project is going.
+  [issue](https://github.com/slidercad/slidercad/issues). For bugs, include the
+  SliderCAD version and your operating system.
+- **Open an issue before starting a pull request**, unless it's a small, obvious
+  fix (a typo, a broken link, a one-line bug). Pull requests for changes that
+  weren't discussed first may be closed, however good they are, simply because
+  they don't fit where the project is going.
 - **Security problems** go through private reporting, never a public issue. See
   [`SECURITY.md`](SECURITY.md).
 
@@ -24,9 +27,10 @@ shapes what helps most:
 
 - **Go** `1.26+` (see [`go.mod`](../go.mod))
 - **Node.js** `22+` and `npm`
-- **Python** `3.10+` (`pytest` for worker unit tests; `build123d` + `ocp_tessellate` for live 3D rendering and strict E2E geometry tests)
+- **Python** `3.10+` (`pytest` for worker unit tests; `build123d` +
+  `ocp_tessellate` for live 3D rendering and strict E2E geometry tests)
 - **Wails v3** (`wails3`) for desktop dev/packaging
-  - **Linux**: `libgtk-4-dev`, `libwebkitgtk-6.0-dev`, `pkg-config`
+    - **Linux**: `libgtk-4-dev`, `libwebkitgtk-6.0-dev`, `pkg-config`
 
 ### Common Commands
 
@@ -76,41 +80,84 @@ slidercad/
 ```
 
 **Key architectural rules:**
-- Keep `internal/server` free of Wails imports; `internal/desktop` is the only package that may import Wails. Both default desktop and `-tags server` builds must compile and pass `go vet`.
-- Keep `python/slidercad/` zero-dependency, stdlib-only, and Apache-2.0 licensed.
-- Preserve all security invariants documented in [`docs/SECURITY.md`](SECURITY.md) (loopback/Origin/CSP middleware, bearer-token worker IPC, shell-free desktop actions with symlink-resolved path checks, atomic file writes).
+
+- Keep `internal/server` free of Wails imports; `internal/desktop` is the only
+  package that may import Wails. Both default desktop and `-tags server` builds
+  must compile and pass `go vet`.
+- Keep `python/slidercad/` zero-dependency, stdlib-only, and Apache-2.0
+  licensed.
+- Preserve all security invariants documented in
+  [`docs/SECURITY.md`](SECURITY.md) (loopback/Origin/CSP middleware,
+  bearer-token worker IPC, shell-free desktop actions with symlink-resolved path
+  checks, atomic file writes).
 
 ---
 
 ## 3. Code Style & Conventions
 
-Shared whitespace/encoding defaults are defined in [`.editorconfig`](../.editorconfig).
+Shared whitespace/encoding defaults are defined in
+[`.editorconfig`](../.editorconfig).
+
+### Formatting
+
+Formatting is owned by tools; run them rather than formatting by hand.
+
+- **Prettier** formats JS, TS, Svelte, CSS, HTML, JSON, YAML and Markdown across
+  the repository with the settings in
+  [`prettier.config.mjs`](../prettier.config.mjs): tabs, 120 columns, Markdown
+  wrapped at 80. Run `npm --prefix frontend run format`.
+- **Ruff** formats and lints Python with the settings in
+  [`ruff.toml`](../ruff.toml). Install the pinned version with
+  `python -m pip install -r requirements-dev.txt`, then run
+  `ruff format . && ruff check --fix .`.
+- **gofmt** formats Go.
+- The demo library's mirrored files are formatted in `slidercad-models`, then
+  synced with `python tools/sync_demo_library.py`.
 
 ### Go
+
 - Format all Go files with `gofmt`.
-- Keep `go vet ./...`, `go vet -tags server ./...`, and `go test -race -count=1 ./...` completely clean.
-- Wrap errors with `%w` and contextual messages; avoid adding third-party dependencies when the standard library suffices.
-- Isolate OS-specific code using build-constrained files (`*_linux.go`, `*_unix.go`, `*_windows.go`, `*_other.go`).
-- Isolate filesystem/environment state in tests with `t.TempDir()` and overridden env vars—never touch the developer's `~/.config/slidercad`.
+- Keep `go vet ./...`, `go vet -tags server ./...`, and
+  `go test -race -count=1 ./...` completely clean.
+- Wrap errors with `%w` and contextual messages; avoid adding third-party
+  dependencies when the standard library suffices.
+- Isolate OS-specific code using build-constrained files (`*_linux.go`,
+  `*_unix.go`, `*_windows.go`, `*_other.go`).
+- Isolate filesystem/environment state in tests with `t.TempDir()` and
+  overridden env vars—never touch the developer's `~/.config/slidercad`.
 
 ### Frontend (Svelte 5 + TypeScript + Tailwind v4 + daisyUI v5)
-- Use **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`); avoid legacy Svelte 4 `$:` or `export let` patterns.
-- Maintain strict TypeScript (`strict: true`); avoid `any` escapes; place shared API/domain types in `frontend/src/lib/types.ts`.
-- Keep pure logic and API clients in `frontend/src/lib/*.ts` with co-located `*.test.ts` Vitest tests; keep `.svelte` components focused on UI.
-- Use daisyUI v5 semantic theme tokens (`bg-base-100`, `text-base-content`, `btn-primary`, etc.) so all 6 curated themes work consistently. Scope `three-cad-viewer` overrides under `#cad-viewer-root` in `frontend/src/styles.css`.
-- Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>` in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
+
+- Use **Svelte 5 runes** (`$state`, `$derived`, `$effect`, `$props`); avoid
+  legacy Svelte 4 `$:` or `export let` patterns.
+- Maintain strict TypeScript (`strict: true`); avoid `any` escapes; place shared
+  API/domain types in `frontend/src/lib/types.ts`.
+- Keep pure logic and API clients in `frontend/src/lib/*.ts` with co-located
+  `*.test.ts` Vitest tests; keep `.svelte` components focused on UI.
+- Use daisyUI v5 semantic theme tokens (`bg-base-100`, `text-base-content`,
+  `btn-primary`, etc.) so all 6 curated themes work consistently. Scope
+  `three-cad-viewer` overrides under `#cad-viewer-root` in
+  `frontend/src/styles.css`.
+- Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>`
+  in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
 
 ### Python Worker (`slidercad_worker/`)
-- Start with [`slidercad_worker/README.md`](../slidercad_worker/README.md): what each module owns, and where to look for a given problem.
-- Target Python `3.10+` (`from __future__ import annotations`, PEP 604 `X | Y` unions), PEP 8 formatting, and explicit type annotations.
-- Keep the `slidercad_worker` package stdlib-only outside optional `build123d`/`ocp_tessellate` imports.
-- Ensure `slidercad_worker/tests/` passes with plain `pytest` (no `build123d` dependency).
+
+- Start with [`slidercad_worker/README.md`](../slidercad_worker/README.md): what
+  each module owns, and where to look for a given problem.
+- Target Python `3.10+` (`from __future__ import annotations`, PEP 604 `X | Y`
+  unions), Ruff formatting and lint, and explicit type annotations.
+- Keep the `slidercad_worker` package stdlib-only outside optional
+  `build123d`/`ocp_tessellate` imports.
+- Ensure `slidercad_worker/tests/` passes with plain `pytest` (no `build123d`
+  dependency).
 
 ---
 
 ## 4. Commit Message Format
 
-This repository follows [**Conventional Commits v1.0.0**](https://www.conventionalcommits.org/):
+This repository follows
+[**Conventional Commits v1.0.0**](https://www.conventionalcommits.org/):
 
 ```text
 <type>(<scope>): <imperative lowercase subject>
@@ -120,39 +167,59 @@ This repository follows [**Conventional Commits v1.0.0**](https://www.convention
 [optional footer(s)]
 ```
 
-- Keep the subject line ≤ 72 characters, imperative mood ("add", "fix", "harden", not "added"), lowercase, and without a trailing period.
-- **Allowed types**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `chore`, `build`, `ci`.
-- **Canonical scopes**: `frontend`, `ui`, `viewport`, `server`, `worker`, `presets`, `storage`, `watcher`, `setup`, `e2e`, `packaging`, `ci`, `docs`, `deps`.
-- **Do not mark breaking changes while SliderCAD is in pre-release (`0.y.z`)**: no `!` after the type/scope, and no `BREAKING CHANGE:` footer. Breaking internal APIs, worker IPC, and frontend state is the expected mode before `1.0.0` (see the pre-release policy in [`AGENTS.md`](../AGENTS.md)), so the marker adds nothing. Explain the change in the commit body instead. Once `1.0.0` is tagged, indicate breaking changes with `!` after the type/scope (e.g., `feat(storage)!: ...`) and/or a `BREAKING CHANGE:` footer.
+- Keep the subject line ≤ 72 characters, imperative mood ("add", "fix",
+  "harden", not "added"), lowercase, and without a trailing period.
+- **Allowed types**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`,
+  `chore`, `build`, `ci`.
+- **Canonical scopes**: `frontend`, `ui`, `viewport`, `server`, `worker`,
+  `presets`, `storage`, `watcher`, `setup`, `e2e`, `packaging`, `ci`, `docs`,
+  `deps`.
+- **Do not mark breaking changes while SliderCAD is in pre-release (`0.y.z`)**:
+  no `!` after the type/scope, and no `BREAKING CHANGE:` footer. Breaking
+  internal APIs, worker IPC, and frontend state is the expected mode before
+  `1.0.0` (see the pre-release policy in [`AGENTS.md`](../AGENTS.md)), so the
+  marker adds nothing. Explain the change in the commit body instead. Once
+  `1.0.0` is tagged, indicate breaking changes with `!` after the type/scope
+  (e.g., `feat(storage)!: ...`) and/or a `BREAKING CHANGE:` footer.
 
 ---
 
 ## 5. Branching & Pull Requests
 
-`main` is always releasable: any commit on it could become the next release, so it never holds a
-half-finished feature that a user can reach. That one rule decides where work goes.
+`main` is always releasable: any commit on it could become the next release, so
+it never holds a half-finished feature that a user can reach. That one rule
+decides where work goes.
 
-- **Small, self-contained changes** — a fix, a docs edit, a refactor finished in one sitting — can
-  go straight to `main` (maintainer only).
-- **Anything that spans several sessions**, or leaves the app half-working partway through, lives on
-  a branch until it is done. Name it `<type>/<short-kebab-slug>` (e.g., `feat/preset-tags`,
-  `fix/watcher-shutdown`), and run `git rebase main` on it regularly so it doesn't drift.
+- **Small, self-contained changes** — a fix, a docs edit, a refactor finished in
+  one sitting — can go straight to `main` (maintainer only).
+- **Anything that spans several sessions**, or leaves the app half-working
+  partway through, lives on a branch until it is done. Name it
+  `<type>/<short-kebab-slug>` (e.g., `feat/preset-tags`,
+  `fix/watcher-shutdown`), and run `git rebase main` on it regularly so it
+  doesn't drift.
 - Keep each PR focused on a single feature, fix, or cohesive refactor.
-- Use a **Conventional Commit** title for the PR. PRs are squash-merged, so the title becomes the
-  commit message on `main`.
-- Add a line under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) for every change a user
-  would notice, in the same PR (see [`RELEASING.md`](RELEASING.md#day-to-day)). Don't change any
-  version numbers; that only happens when a release is cut.
-- Fill out the PR template (`.github/pull_request_template.md`) with what changed, why, and how you verified it.
+- Use a **Conventional Commit** title for the PR. PRs are squash-merged, so the
+  title becomes the commit message on `main`.
+- Add a line under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) for
+  every change a user would notice, in the same PR (see
+  [`RELEASING.md`](RELEASING.md#day-to-day)). Don't change any version numbers;
+  that only happens when a release is cut.
+- Fill out the PR template (`.github/pull_request_template.md`) with what
+  changed, why, and how you verified it.
 - Ensure all CI checks pass before requesting review.
 
 ---
 
 ## 6. Validation Checklist
 
-Run the full local suite matching [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) before pushing or opening a PR:
+Run the full local suite matching
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) before pushing or
+opening a PR:
 
 ```bash
+# Formatting
+npm --prefix frontend run format:check && ruff format --check . && ruff check . && test -z "$(gofmt -l .)"
+
 # Frontend
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
@@ -166,7 +233,9 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 ```
 
-The opaque-box E2E suite is a release gate (not required on every routine PR, though changes that alter behaviour the suite asserts must update the affected E2E tests in the same commit; see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
+The opaque-box E2E suite is a release gate (not required on every routine PR,
+though changes that alter behaviour the suite asserts must update the affected
+E2E tests in the same commit; see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
 
 ```bash
 go test -tags e2e -v -count=1 ./tests/e2e/...
@@ -176,21 +245,32 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ## 7. Semantic Versioning & Releases
 
-SliderCAD follows [**Semantic Versioning 2.0.0**](https://semver.org/). While in pre-release
-(`0.y.z`), a minor release (`0.2.0`) brings new features and may break things; a patch release
-(`0.2.1`) only fixes bugs. The `python/` PyPI package is versioned separately with `py-vX.Y.Z` tags.
+SliderCAD follows [**Semantic Versioning 2.0.0**](https://semver.org/). While in
+pre-release (`0.y.z`), a minor release (`0.2.0`) brings new features and may
+break things; a patch release (`0.2.1`) only fixes bugs. The `python/` PyPI
+package is versioned separately with `py-vX.Y.Z` tags.
 
-On-disk files (`config.json`, `presets.json`) carry no version number. Readers take the keys they
-know and ignore the rest; an incompatible change is allowed to break during the `0.y.z` alpha.
+On-disk files (`config.json`, `presets.json`) carry no version number. Readers
+take the keys they know and ignore the rest; an incompatible change is allowed
+to break during the `0.y.z` alpha.
 
-How a version is chosen, when releases happen, and every step of cutting one are in
-[**`RELEASING.md`**](RELEASING.md).
+How a version is chosen, when releases happen, and every step of cutting one are
+in [**`RELEASING.md`**](RELEASING.md).
 
 ---
 
 ## 8. Security & Licensing
 
-- Please report security vulnerabilities privately as described in [`docs/SECURITY.md`](SECURITY.md).
-- SliderCAD is **source-available, not open source**: the app is under [PolyForm Noncommercial 1.0.0](../LICENSE), while `docs/`, `examples/` and `python/` stay Apache 2.0. See the License section of [`README.md`](../README.md).
-- By contributing, you agree that your contribution is licensed under the same terms as the part of the repository it touches, and that the maintainer may relicense and sell it — including under a commercial license — without further permission or compensation. This is what keeps commercial licensing possible; there is no CLA to sign.
-- Only contribute work you have the right to contribute. Do not paste code from a source whose license you have not checked.
+- Please report security vulnerabilities privately as described in
+  [`docs/SECURITY.md`](SECURITY.md).
+- SliderCAD is **source-available, not open source**: the app is under
+  [PolyForm Noncommercial 1.0.0](../LICENSE), while `docs/`, `examples/` and
+  `python/` stay Apache 2.0. See the License section of
+  [`README.md`](../README.md).
+- By contributing, you agree that your contribution is licensed under the same
+  terms as the part of the repository it touches, and that the maintainer may
+  relicense and sell it — including under a commercial license — without further
+  permission or compensation. This is what keeps commercial licensing possible;
+  there is no CLA to sign.
+- Only contribute work you have the right to contribute. Do not paste code from
+  a source whose license you have not checked.

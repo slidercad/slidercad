@@ -1,153 +1,167 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  frontend:
-    name: Frontend (check, test, build)
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+    frontend:
+        name: Frontend (check, test, build)
+        runs-on: ubuntu-24.04
+        defaults:
+            run:
+                working-directory: frontend
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: '26'
+                  cache: npm
+                  cache-dependency-path: frontend/package-lock.json
 
-      - name: Install dependencies
-        run: npm ci
+            - name: Install dependencies
+              run: npm ci
 
-      - name: Typecheck & Svelte check
-        run: npm run check
+            - name: Check formatting (Prettier, whole repository)
+              run: npm run format:check
 
-      - name: Run Vitest suite
-        run: npm test
+            - name: Typecheck & Svelte check
+              run: npm run check
 
-      - name: Build production bundle
-        run: npm run build
+            - name: Run Vitest suite
+              run: npm test
 
-      - name: Upload built frontend assets
-        uses: actions/upload-artifact@v7
-        with:
-          name: frontend-dist
-          path: frontend/dist
-          retention-days: 1
+            - name: Build production bundle
+              run: npm run build
 
-  python:
-    name: Python Worker & slidercad Package (pytest)
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+            - name: Upload built frontend assets
+              uses: actions/upload-artifact@v7
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
+                  retention-days: 1
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
+    python:
+        name: Python Worker & slidercad Package (ruff, pytest)
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
 
-      - name: Install pytest
-        run: python -m pip install --upgrade pip pytest
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
 
-      - name: Run Python pytest suites
-        run: pytest -v python/tests slidercad_worker/tests
+            - name: Install development tools
+              run: python -m pip install --upgrade pip -r requirements-dev.txt
 
-      - name: Checkout the reference library
-        uses: actions/checkout@v7
-        with:
-          repository: slidercad/models
-          path: slidercad-models
+            - name: Check formatting (ruff format)
+              run: |
+                  python -m ruff --version
+                  python -m ruff format --check .
 
-      - name: Check the demo library mirror
-        run: python tools/sync_demo_library.py --check --models-repo slidercad-models
+            - name: Lint (ruff check)
+              run: python -m ruff check .
 
-  go:
-    name: Go (${{ matrix.os }})
-    needs: [frontend]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+            - name: Run Python pytest suites
+              run: pytest -v python/tests slidercad_worker/tests
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
+            - name: Checkout the reference library
+              uses: actions/checkout@v7
+              with:
+                  repository: slidercad/models
+                  path: slidercad-models
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
+            - name: Check the demo library mirror
+              run: python tools/sync_demo_library.py --check --models-repo slidercad-models
 
-      - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+    go:
+        name: Go (${{ matrix.os }})
+        needs: [frontend]
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-24.04, macos-latest, windows-latest]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
 
-      - name: Ensure MinGW gcc on PATH for Windows -race tests
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
-            if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
-              "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            } else {
-              choco install mingw -y
-            }
-          }
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+                  cache: true
 
-      - name: Download built frontend assets
-        uses: actions/download-artifact@v8
-        with:
-          name: frontend-dist
-          path: frontend/dist
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
 
-      - name: Go vet (desktop)
-        run: go vet ./...
+            - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
+              if: runner.os == 'Linux'
+              run: |
+                  sudo apt-get -o Acquire::Retries=3 update
+                  sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
 
-      - name: Go vet (server)
-        run: go vet -tags server ./...
+            - name: Ensure MinGW gcc on PATH for Windows -race tests
+              if: runner.os == 'Windows'
+              shell: pwsh
+              run: |
+                  if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+                    if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
+                      "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                    } else {
+                      choco install mingw -y
+                    }
+                  }
 
-      - name: Go test (-race)
-        env:
-          CGO_ENABLED: "1"
-        run: go test -race -count=1 ./...
+            - name: Download built frontend assets
+              uses: actions/download-artifact@v8
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
 
-      - name: Build desktop binary
-        if: runner.os != 'Windows'
-        run: go build -o bin/slidercad .
+            - name: Check formatting (gofmt)
+              if: runner.os == 'Linux'
+              run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
-      - name: Build desktop binary (Windows)
-        if: runner.os == 'Windows'
-        run: go build -o bin/slidercad.exe .
+            - name: Go vet (desktop)
+              run: go vet ./...
 
-      - name: Build headless server binary
-        if: runner.os != 'Windows'
-        run: go build -tags server -o bin/slidercad-server .
+            - name: Go vet (server)
+              run: go vet -tags server ./...
 
-      - name: Build headless server binary (Windows)
-        if: runner.os == 'Windows'
-        run: go build -tags server -o bin/slidercad-server.exe .
+            - name: Go test (-race)
+              env:
+                  CGO_ENABLED: '1'
+              run: go test -race -count=1 ./...
 
+            - name: Build desktop binary
+              if: runner.os != 'Windows'
+              run: go build -o bin/slidercad .
+
+            - name: Build desktop binary (Windows)
+              if: runner.os == 'Windows'
+              run: go build -o bin/slidercad.exe .
+
+            - name: Build headless server binary
+              if: runner.os != 'Windows'
+              run: go build -tags server -o bin/slidercad-server .
+
+            - name: Build headless server binary (Windows)
+              if: runner.os == 'Windows'
+              run: go build -tags server -o bin/slidercad-server.exe .

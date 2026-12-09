@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 import importlib
 import inspect
 import json
-from pathlib import Path
 import sys
 import tempfile
 import threading
 import time
 import traceback
+from collections import OrderedDict
+from pathlib import Path
 from typing import Any
 
 from . import (
@@ -277,10 +277,7 @@ class WorkerState:
             except OSError:
                 continue
             existing = index.get(resolved)
-            if existing is None or (
-                meta.get("library_id") == library_id
-                and existing.get("library_id") != library_id
-            ):
+            if existing is None or (meta.get("library_id") == library_id and existing.get("library_id") != library_id):
                 index[resolved] = meta
         return index
 
@@ -450,9 +447,7 @@ class WorkerState:
                 "library_id": meta["library_id"],
             }
 
-    def _build_shape(
-        self, model_id: str, params_dict: dict[str, Any]
-    ) -> tuple[dict[str, Any], Any, float, str]:
+    def _build_shape(self, model_id: str, params_dict: dict[str, Any]) -> tuple[dict[str, Any], Any, float, str]:
         """Run the model with `params_dict`. Returns (meta, result, build_ms, export_stem)."""
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
@@ -517,9 +512,7 @@ class WorkerState:
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
 
-            want_preview = bool(include_preview) and (
-                bool(meta.get("has_preview")) or meta.get("parametric") is False
-            )
+            want_preview = bool(include_preview) and (bool(meta.get("has_preview")) or meta.get("parametric") is False)
             cache_key = (model_id, params_key, want_preview)
 
             cached = self._render_cache.get(cache_key)

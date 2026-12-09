@@ -1,232 +1,232 @@
 export interface Library {
-  id: string;
-  name: string;
-  path: string;
-  /**
-   * SliderCAD will not write into the folder: no new models, renames, source default updates
-   * or library presets. Presets saved to the user's settings still work.
-   */
-  read_only?: boolean;
+	id: string;
+	name: string;
+	path: string;
+	/**
+	 * SliderCAD will not write into the folder: no new models, renames, source default updates
+	 * or library presets. Presets saved to the user's settings still work.
+	 */
+	read_only?: boolean;
 }
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
 
 export interface Config {
-  libraries: Library[];
-  python_path: string;
-  export_dir?: string;
-  theme: string;
-  preset_save_scope?: 'user' | 'project' | string;
-  onboarding_completed?: boolean;
-  onboarding_skipped?: boolean;
-  editor_command?: string;
-  slicer_command?: string;
-  export_quality?: ExportQuality;
-  dismissed_skill_hash?: string;
-  custom_skill_dirs?: string[];
+	libraries: Library[];
+	python_path: string;
+	export_dir?: string;
+	theme: string;
+	preset_save_scope?: 'user' | 'project' | string;
+	onboarding_completed?: boolean;
+	onboarding_skipped?: boolean;
+	editor_command?: string;
+	slicer_command?: string;
+	export_quality?: ExportQuality;
+	dismissed_skill_hash?: string;
+	custom_skill_dirs?: string[];
 }
 
 export interface HealthResponse {
-  ok: boolean;
-  python: string;
-  build123d: boolean;
-  build123d_error: string;
-  ocp_tessellate: boolean;
-  libraries?: Library[];
+	ok: boolean;
+	python: string;
+	build123d: boolean;
+	build123d_error: string;
+	ocp_tessellate: boolean;
+	libraries?: Library[];
 }
 
 export interface ConfigResponse {
-  config: Config;
-  resolved_python: string;
-  resolved_export_dir: string;
-  default_export_dir: string;
-  needs_onboarding?: boolean;
-  has_desktop: boolean;
-  os?: string;
-  version?: string;
-  worker_running: boolean;
-  worker_starting?: boolean;
-  worker_error: string;
-  health?: HealthResponse | null;
-  health_error?: string;
+	config: Config;
+	resolved_python: string;
+	resolved_export_dir: string;
+	default_export_dir: string;
+	needs_onboarding?: boolean;
+	has_desktop: boolean;
+	os?: string;
+	version?: string;
+	worker_running: boolean;
+	worker_starting?: boolean;
+	worker_error: string;
+	health?: HealthResponse | null;
+	health_error?: string;
 }
 
 export interface DetectedProject {
-  path: string;
-  name: string;
-  model_count: number;
-  has_venv: boolean;
-  has_agents_md?: boolean;
-  /** Where its library.json says the library is published; such folders start read-only. */
-  source?: string;
+	path: string;
+	name: string;
+	model_count: number;
+	has_venv: boolean;
+	has_agents_md?: boolean;
+	/** Where its library.json says the library is published; such folders start read-only. */
+	source?: string;
 }
 
 export interface ProjectDirInfo {
-  path: string;
-  exists: boolean;
-  is_dir: boolean;
-  is_empty: boolean;
-  has_models: boolean;
-  model_count: number;
-  has_venv: boolean;
-  venv_python?: string;
-  has_requirements: boolean;
-  has_agents_md?: boolean;
-  /** Where its library.json says the library is published; such folders start read-only. */
-  source?: string;
+	path: string;
+	exists: boolean;
+	is_dir: boolean;
+	is_empty: boolean;
+	has_models: boolean;
+	model_count: number;
+	has_venv: boolean;
+	venv_python?: string;
+	has_requirements: boolean;
+	has_agents_md?: boolean;
+	/** Where its library.json says the library is published; such folders start read-only. */
+	source?: string;
 }
 
 export interface SetupDefaultsResponse {
-  default_download_dir: string;
-  default_my_models_dir: string;
-  studio_venv_dir: string;
-  detected_projects: DetectedProject[];
-  default_repo_url: string;
-  default_archive_url: string;
-  os: string;
+	default_download_dir: string;
+	default_my_models_dir: string;
+	studio_venv_dir: string;
+	detected_projects: DetectedProject[];
+	default_repo_url: string;
+	default_archive_url: string;
+	os: string;
 }
 
 export interface SetupInspectDirResponse {
-  ok: boolean;
-  info: ProjectDirInfo;
-  error?: string;
+	ok: boolean;
+	info: ProjectDirInfo;
+	error?: string;
 }
 
 export interface PythonCandidate {
-  path: string;
-  source: string;
-  source_detail?: string;
-  version: string;
-  version_ok: boolean;
-  has_build123d: boolean;
-  build123d_version?: string;
-  build123d_version_ok?: boolean;
-  has_ocp_tessellate: boolean;
-  sys_prefix?: string;
-  error?: string;
+	path: string;
+	source: string;
+	source_detail?: string;
+	version: string;
+	version_ok: boolean;
+	has_build123d: boolean;
+	build123d_version?: string;
+	build123d_version_ok?: boolean;
+	has_ocp_tessellate: boolean;
+	sys_prefix?: string;
+	error?: string;
 }
 
 export interface SetupProbeResponse {
-  candidates: PythonCandidate[];
-  recommended?: PythonCandidate | null;
-  has_uv: boolean;
-  uv_path?: string;
-  managed_python_version: string;
-  os: string;
-  studio_venv_dir: string;
-  requirements_files: string[];
+	candidates: PythonCandidate[];
+	recommended?: PythonCandidate | null;
+	has_uv: boolean;
+	uv_path?: string;
+	managed_python_version: string;
+	os: string;
+	studio_venv_dir: string;
+	requirements_files: string[];
 }
 
 export interface SetupDownloadResponse {
-  ok: boolean;
-  cancelled?: boolean;
-  project_info?: ProjectDirInfo;
-  files_added?: number;
-  error?: string;
+	ok: boolean;
+	cancelled?: boolean;
+	project_info?: ProjectDirInfo;
+	files_added?: number;
+	error?: string;
 }
 
 export interface SetupInstallEnvResponse {
-  ok: boolean;
-  cancelled?: boolean;
-  venv_dir?: string;
-  python_path?: string;
-  candidate?: PythonCandidate;
-  uv_path?: string;
-  error?: string;
+	ok: boolean;
+	cancelled?: boolean;
+	venv_dir?: string;
+	python_path?: string;
+	candidate?: PythonCandidate;
+	uv_path?: string;
+	error?: string;
 }
 
 export interface SetupProgressEvent {
-  task: 'download' | 'install' | string;
-  stage: string;
-  message: string;
-  bytes_downloaded?: number;
-  total_bytes?: number;
-  files_extracted?: number;
-  total_files?: number;
+	task: 'download' | 'install' | string;
+	stage: string;
+	message: string;
+	bytes_downloaded?: number;
+	total_bytes?: number;
+	files_extracted?: number;
+	total_files?: number;
 }
 
 export interface SetupLogEvent {
-  task: string;
-  stage: string;
-  line: string;
+	task: string;
+	stage: string;
+	line: string;
 }
 
 export interface HealthCheckResponse {
-  worker_running: boolean;
-  worker_starting?: boolean;
-  worker_error: string;
-  health?: HealthResponse | null;
-  health_error?: string;
+	worker_running: boolean;
+	worker_starting?: boolean;
+	worker_error: string;
+	health?: HealthResponse | null;
+	health_error?: string;
 }
 
 export interface DialogResponse {
-  path: string;
-  cancelled: boolean;
-  error?: string;
+	path: string;
+	cancelled: boolean;
+	error?: string;
 }
 
 export type ModelRole = 'model' | 'component' | 'spec';
 
 export interface ModelInfo {
-  id: string;
-  local_id: string;
-  library_id: string;
-  library_name: string;
-  /** The part this model plays in composition; declared via `__role__`. */
-  role?: ModelRole;
-  folders: string[];
-  folder_labels: string[];
-  name: string;
-  path: string;
-  rel_path: string;
-  presets_path?: string;
-  /**
-   * Whether the model exposes a parameter schema. `undefined` means the file
-   * has never parsed, so nothing is known yet -- test `=== false` for a plain
-   * script rather than `!parametric`.
-   */
-  parametric?: boolean;
-  parse_error?: string;
-  description: string;
-  params_class: string;
-  entrypoint: string;
-  has_preview?: boolean;
-  dir: string;
+	id: string;
+	local_id: string;
+	library_id: string;
+	library_name: string;
+	/** The part this model plays in composition; declared via `__role__`. */
+	role?: ModelRole;
+	folders: string[];
+	folder_labels: string[];
+	name: string;
+	path: string;
+	rel_path: string;
+	presets_path?: string;
+	/**
+	 * Whether the model exposes a parameter schema. `undefined` means the file
+	 * has never parsed, so nothing is known yet -- test `=== false` for a plain
+	 * script rather than `!parametric`.
+	 */
+	parametric?: boolean;
+	parse_error?: string;
+	description: string;
+	params_class: string;
+	entrypoint: string;
+	has_preview?: boolean;
+	dir: string;
 }
 
 export interface ModelsResponse {
-  ok: boolean;
-  libraries: Library[];
-  models: ModelInfo[];
-  library_errors?: Record<string, string>;
-  error?: string;
+	ok: boolean;
+	libraries: Library[];
+	models: ModelInfo[];
+	library_errors?: Record<string, string>;
+	error?: string;
 }
 
 export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';
 
 export interface ParamField {
-  name: string;
-  path: string;
-  label: string;
-  type: ParamFieldType;
-  default: unknown;
-  group_defaults?: ParamsRecord;
-  component_id?: string;
-  component_name?: string;
-  component_role?: ModelRole;
-  component_preset?: string;
-  pinned_params?: ParamsRecord;
-  hidden?: boolean;
-  description: string;
-  unit?: string;
-  nullable?: boolean;
-  when?: Record<string, unknown>;
-  choices?: string[];
-  min?: number;
-  max?: number;
-  step?: number;
-  children?: ParamField[];
-  item?: ParamField;
+	name: string;
+	path: string;
+	label: string;
+	type: ParamFieldType;
+	default: unknown;
+	group_defaults?: ParamsRecord;
+	component_id?: string;
+	component_name?: string;
+	component_role?: ModelRole;
+	component_preset?: string;
+	pinned_params?: ParamsRecord;
+	hidden?: boolean;
+	description: string;
+	unit?: string;
+	nullable?: boolean;
+	when?: Record<string, unknown>;
+	choices?: string[];
+	min?: number;
+	max?: number;
+	step?: number;
+	children?: ParamField[];
+	item?: ParamField;
 }
 
 export type ParamsRecord = Record<string, unknown>;
@@ -236,329 +236,324 @@ export type ParamUpdateMode = 'debounced' | 'immediate' | 'preview';
 export type VerificationStatus = 'unverified' | 'unusable' | 'usable' | 'verified';
 
 export interface PresetVerification {
-  status: VerificationStatus;
-  note?: string;
+	status: VerificationStatus;
+	note?: string;
 }
 
 export interface Preset {
-  key: string;
-  label: string;
-  description: string;
-  source: 'default' | 'project' | 'user' | string;
-  verification?: PresetVerification | null;
-  component_presets?: Record<string, string>;
-  params: ParamsRecord;
+	key: string;
+	label: string;
+	description: string;
+	source: 'default' | 'project' | 'user' | string;
+	verification?: PresetVerification | null;
+	component_presets?: Record<string, string>;
+	params: ParamsRecord;
 }
 
 export interface ComponentPresetBundle {
-  id: string;
-  name: string;
-  defaults: ParamsRecord;
-  fields?: ParamField[];
-  presets: Preset[];
-  presets_error?: string;
+	id: string;
+	name: string;
+	defaults: ParamsRecord;
+	fields?: ParamField[];
+	presets: Preset[];
+	presets_error?: string;
 }
 
 export interface ModelDetailResponse {
-  ok: boolean;
-  model?: ModelInfo;
-  description?: string;
-  fields?: ParamField[];
-  defaults?: ParamsRecord;
-  presets?: Preset[];
-  components?: Record<string, ComponentPresetBundle>;
-  default_preset_key?: string;
-  error?: string;
-  code?: string;
-  traceback?: string;
+	ok: boolean;
+	model?: ModelInfo;
+	description?: string;
+	fields?: ParamField[];
+	defaults?: ParamsRecord;
+	presets?: Preset[];
+	components?: Record<string, ComponentPresetBundle>;
+	default_preset_key?: string;
+	error?: string;
+	code?: string;
+	traceback?: string;
 }
 
 export interface BBox {
-  xmin: number;
-  xmax: number;
-  ymin: number;
-  ymax: number;
-  zmin: number;
-  zmax: number;
-  dx: number;
-  dy: number;
-  dz: number;
+	xmin: number;
+	xmax: number;
+	ymin: number;
+	ymax: number;
+	zmin: number;
+	zmax: number;
+	dx: number;
+	dy: number;
+	dz: number;
 }
 
 export interface RenderResponse {
-  ok: boolean;
-  superseded?: boolean;
-  cached?: boolean;
-  model_id?: string;
-  build_time_ms?: number;
-  tessellate_time_ms?: number;
-  bbox?: BBox | null;
-  shapes?: unknown;
-  has_preview?: boolean;
-  reference_part_ids?: string[];
-  preview_warning?: string;
-  preview_traceback?: string;
-  export_filename?: string;
-  error?: string;
-  code?: string;
-  traceback?: string;
+	ok: boolean;
+	superseded?: boolean;
+	cached?: boolean;
+	model_id?: string;
+	build_time_ms?: number;
+	tessellate_time_ms?: number;
+	bbox?: BBox | null;
+	shapes?: unknown;
+	has_preview?: boolean;
+	reference_part_ids?: string[];
+	preview_warning?: string;
+	preview_traceback?: string;
+	export_filename?: string;
+	error?: string;
+	code?: string;
+	traceback?: string;
 }
 
 export interface CancelRenderResponse {
-  ok: boolean;
-  cancelled?: boolean;
-  error?: string;
-  code?: string;
+	ok: boolean;
+	cancelled?: boolean;
+	error?: string;
+	code?: string;
 }
 
 export interface ExportResult {
-  ok: boolean;
-  cancelled?: boolean;
-  path?: string;
-  size?: number;
-  error?: string;
-  code?: string;
-  traceback?: string;
+	ok: boolean;
+	cancelled?: boolean;
+	path?: string;
+	size?: number;
+	error?: string;
+	code?: string;
+	traceback?: string;
 }
 
 export interface ScaffoldRequest {
-  mode: 'demo' | 'new';
-  target_dir?: string;
-  library_id?: string;
-  name?: string;
-  template?: string;
-  role?: ModelRole;
+	mode: 'demo' | 'new';
+	target_dir?: string;
+	library_id?: string;
+	name?: string;
+	template?: string;
+	role?: ModelRole;
 }
 
 export interface ScaffoldResponse {
-  ok: boolean;
-  target_dir?: string;
-  library_id?: string;
-  model_id?: string;
-  py_path?: string;
-  config?: ConfigResponse;
-  error?: string;
-  code?: string;
+	ok: boolean;
+	target_dir?: string;
+	library_id?: string;
+	model_id?: string;
+	py_path?: string;
+	config?: ConfigResponse;
+	error?: string;
+	code?: string;
 }
 
 export interface DesktopActionResponse {
-  ok: boolean;
-  error?: string;
-  code?: string;
+	ok: boolean;
+	error?: string;
+	code?: string;
 }
 
 export interface PresetsResponse {
-  ok: boolean;
-  presets: Preset[];
-  components?: Record<string, ComponentPresetBundle>;
-  default_preset_key?: string;
-  error?: string;
+	ok: boolean;
+	presets: Preset[];
+	components?: Record<string, ComponentPresetBundle>;
+	default_preset_key?: string;
+	error?: string;
 }
 
 export interface SavePresetResponse {
-  ok: boolean;
-  selected_key?: string;
-  presets?: Preset[];
-  components?: Record<string, ComponentPresetBundle>;
-  preset_save_scope?: string;
-  error?: string;
+	ok: boolean;
+	selected_key?: string;
+	presets?: Preset[];
+	components?: Record<string, ComponentPresetBundle>;
+	preset_save_scope?: string;
+	error?: string;
 }
 
 export interface DeletePresetResponse {
-  ok: boolean;
-  presets?: Preset[];
-  default_preset_key?: string;
-  error?: string;
+	ok: boolean;
+	presets?: Preset[];
+	default_preset_key?: string;
+	error?: string;
 }
 
 export interface RenamePresetResponse {
-  ok: boolean;
-  key?: string;
-  presets?: Preset[];
-  default_preset_key?: string;
-  error?: string;
+	ok: boolean;
+	key?: string;
+	presets?: Preset[];
+	default_preset_key?: string;
+	error?: string;
 }
 
 export interface SetDefaultPresetResponse {
-  ok: boolean;
-  default_preset_key?: string;
-  error?: string;
+	ok: boolean;
+	default_preset_key?: string;
+	error?: string;
 }
 
 export interface SetPresetVerificationResponse {
-  ok: boolean;
-  presets?: Preset[];
-  error?: string;
+	ok: boolean;
+	presets?: Preset[];
+	error?: string;
 }
 
 export interface DefaultChange {
-  path: string;
-  line: number;
-  old_value: unknown;
-  new_value: unknown;
-  old_literal: string;
-  new_literal: string;
+	path: string;
+	line: number;
+	old_value: unknown;
+	new_value: unknown;
+	old_literal: string;
+	new_literal: string;
 }
 
 export interface UnsupportedDefaultChange {
-  path: string;
-  reason: string;
-  reason_code?: string;
-  owner_class?: string;
-  source_file?: string;
-  source_rel_path?: string;
-  in_library?: boolean;
+	path: string;
+	reason: string;
+	reason_code?: string;
+	owner_class?: string;
+	source_file?: string;
+	source_rel_path?: string;
+	in_library?: boolean;
 }
 
 export interface DefaultPresetUpdate {
-  label: string;
-  description: string;
+	label: string;
+	description: string;
 }
 
 export interface DefaultPresetInfo {
-  label: string;
-  description: string;
-  can_edit: boolean;
-  unsupported_reason?: string;
+	label: string;
+	description: string;
+	can_edit: boolean;
+	unsupported_reason?: string;
 }
 
 export interface DefaultPresetChange {
-  action: 'add' | 'update' | 'remove';
-  line: number;
-  old_label: string;
-  new_label: string;
-  old_description: string;
-  new_description: string;
+	action: 'add' | 'update' | 'remove';
+	line: number;
+	old_label: string;
+	new_label: string;
+	old_description: string;
+	new_description: string;
 }
 
 export interface UpdateDefaultsResponse {
-  ok: boolean;
-  file?: string;
-  rel_path?: string;
-  sha256?: string;
-  updated?: number;
-  default_preset?: DefaultPresetInfo;
-  default_preset_change?: DefaultPresetChange;
-  default_preset_updated?: boolean;
-  changes: DefaultChange[];
-  unsupported: UnsupportedDefaultChange[];
-  error?: string;
-  code?: string;
-  traceback?: string;
+	ok: boolean;
+	file?: string;
+	rel_path?: string;
+	sha256?: string;
+	updated?: number;
+	default_preset?: DefaultPresetInfo;
+	default_preset_change?: DefaultPresetChange;
+	default_preset_updated?: boolean;
+	changes: DefaultChange[];
+	unsupported: UnsupportedDefaultChange[];
+	error?: string;
+	code?: string;
+	traceback?: string;
 }
 
 export interface RenameModelRequest {
-  name?: string;
-  file_stem?: string;
+	name?: string;
+	file_stem?: string;
 }
 
 export interface RenameModelResponse {
-  ok: boolean;
-  old_model_id?: string;
-  model_id?: string;
-  name?: string;
-  rel_path?: string;
-  path?: string;
-  changed?: boolean;
-  error?: string;
-  code?: string;
+	ok: boolean;
+	old_model_id?: string;
+	model_id?: string;
+	name?: string;
+	rel_path?: string;
+	path?: string;
+	changed?: boolean;
+	error?: string;
+	code?: string;
 }
 
 export type LayoutMode = 'stacked' | 'side-by-side' | 'right';
 
 export interface LayoutState {
-  mode: LayoutMode;
-  sidebarWidth: number;
-  modelsHeight: number;
-  modelsWidth: number;
-  paramsWidth: number;
+	mode: LayoutMode;
+	sidebarWidth: number;
+	modelsHeight: number;
+	modelsWidth: number;
+	paramsWidth: number;
 }
 
 export type ExportFormat = 'step' | 'stl' | '3mf';
 
 export type StatusState =
-  | { kind: 'idle' }
-  | {
-      kind: 'ok';
-      bbox: BBox | null;
-      buildTimeMs: number;
-      tessellateTimeMs: number;
-      cached?: boolean;
-      previewWarning?: string;
-      previewTraceback?: string;
-    }
-  | { kind: 'message'; message: string }
-  | { kind: 'error'; error: string; traceback?: string };
+	| { kind: 'idle' }
+	| {
+			kind: 'ok';
+			bbox: BBox | null;
+			buildTimeMs: number;
+			tessellateTimeMs: number;
+			cached?: boolean;
+			previewWarning?: string;
+			previewTraceback?: string;
+	  }
+	| { kind: 'message'; message: string }
+	| { kind: 'error'; error: string; traceback?: string };
 
 export type SkillTargetStatus =
-  | 'not_installed'
-  | 'up_to_date'
-  | 'update_available'
-  | 'modified'
-  | 'symlink'
-  | 'missing';
+	'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';
 
 export interface SkillTarget {
-  id: string;
-  label: string;
-  path: string;
-  detected: boolean;
-  /** True when this agent also loads skills from the shared folder. */
-  reads_shared: boolean;
-  custom?: boolean;
-  status: SkillTargetStatus;
-  /** For a symlinked agent folder, the tracked custom folder it resolves to. */
-  linked_to?: string;
+	id: string;
+	label: string;
+	path: string;
+	detected: boolean;
+	/** True when this agent also loads skills from the shared folder. */
+	reads_shared: boolean;
+	custom?: boolean;
+	status: SkillTargetStatus;
+	/** For a symlinked agent folder, the tracked custom folder it resolves to. */
+	linked_to?: string;
 }
 
 export interface SkillsStatusResponse {
-  has_desktop: boolean;
-  targets: SkillTarget[];
-  has_updates: boolean;
-  embedded_hash: string;
-  dismissed_hash?: string;
-  app_version: string;
-  build123d_version: string;
+	has_desktop: boolean;
+	targets: SkillTarget[];
+	has_updates: boolean;
+	embedded_hash: string;
+	dismissed_hash?: string;
+	app_version: string;
+	build123d_version: string;
 }
 
 /** A single installed copy. Installs are all-or-nothing, so there is no per-target error. */
 export interface SkillInstallResult {
-  target_id?: string;
-  path: string;
-  backup_path?: string;
+	target_id?: string;
+	path: string;
+	backup_path?: string;
 }
 
 export interface SkillInstallResponse {
-  ok: boolean;
-  results: SkillInstallResult[];
-  status: SkillsStatusResponse;
+	ok: boolean;
+	results: SkillInstallResult[];
+	status: SkillsStatusResponse;
 }
 
 export interface SkillInstallCustomResponse {
-  ok: boolean;
-  cancelled: boolean;
-  action?: 'installed' | 'tracked' | 'modified';
-  result?: SkillInstallResult;
-  status?: SkillsStatusResponse;
+	ok: boolean;
+	cancelled: boolean;
+	action?: 'installed' | 'tracked' | 'modified';
+	result?: SkillInstallResult;
+	status?: SkillsStatusResponse;
 }
 
 export interface SkillRemoveCustomResponse {
-  ok: boolean;
-  status: SkillsStatusResponse;
+	ok: boolean;
+	status: SkillsStatusResponse;
 }
 
 export interface SkillDismissUpdateResponse {
-  ok: boolean;
-  status: SkillsStatusResponse;
+	ok: boolean;
+	status: SkillsStatusResponse;
 }
 
 export interface LibraryInitContextResult {
-  library_id: string;
-  wrote_agents_md: boolean;
-  skipped: string[];
+	library_id: string;
+	wrote_agents_md: boolean;
+	skipped: string[];
 }
 
 export interface LibraryInitContextResponse {
-  ok: boolean;
-  results: LibraryInitContextResult[];
+	ok: boolean;
+	results: LibraryInitContextResult[];
 }

@@ -56,12 +56,14 @@ def _color_to_hex(color: Any, fallback: str, fallback_alpha: float = 1.0) -> tup
             vals = list(color)
         except TypeError:
             vals = None
-    if vals is not None and len(vals) >= 3 and all(
-        isinstance(c, (int, float)) and not isinstance(c, bool) for c in vals[:3]
+    if (
+        vals is not None
+        and len(vals) >= 3
+        and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in vals[:3])
     ):
         rgb = [float(c) for c in vals[:3]]
         scale = 255.0 if max(rgb) <= 1.0 else 1.0
-        r, g, b = [max(0, min(255, int(round(c * scale)))) for c in rgb]
+        r, g, b = [max(0, min(255, round(c * scale))) for c in rgb]
         a = (
             float(vals[3])
             if len(vals) > 3 and isinstance(vals[3], (int, float)) and not isinstance(vals[3], bool)
@@ -75,11 +77,11 @@ def unwrap_shape(obj: Any) -> Any:
     """Unwrap CapturedShape / BuildPart / BuildSketch / BuildLine or Shape wrappers."""
     if isinstance(obj, CapturedShape):
         obj = obj.shape
-    if hasattr(obj, "part") and getattr(obj, "part") is not None:
+    if hasattr(obj, "part") and obj.part is not None:
         return obj.part
-    if hasattr(obj, "sketch") and getattr(obj, "sketch") is not None:
+    if hasattr(obj, "sketch") and obj.sketch is not None:
         return obj.sketch
-    if hasattr(obj, "line") and getattr(obj, "line") is not None:
+    if hasattr(obj, "line") and obj.line is not None:
         return obj.line
     return obj
 
@@ -287,9 +289,7 @@ def tessellate_result(
     if not printable_parts:
         raise ValueError("Model returned no geometry.")
     preview_parts = (
-        collect_named_parts(preview_result, "Reference", is_reference=True)
-        if preview_result is not None
-        else []
+        collect_named_parts(preview_result, "Reference", is_reference=True) if preview_result is not None else []
     )
     named_parts = printable_parts + preview_parts
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 import ast
 import importlib
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 from slidercad import _library_imports
@@ -40,15 +40,17 @@ def _find_module_candidates(dotted: str, roots: list[Path], limit: int = 3) -> l
         if not root.is_dir():
             continue
         for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted(
-                d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith(".")
-            )
+            dirnames[:] = sorted(d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith("."))
             rel_parts = Path(dirpath).relative_to(root).parts
             if any(not part.isidentifier() for part in rel_parts):
                 # Not reachable by any import statement, so not worth suggesting.
                 continue
             for name in dirnames:
-                if name == target and name.isidentifier() and library_isolation.dir_has_python_code(Path(dirpath) / name):
+                if (
+                    name == target
+                    and name.isidentifier()
+                    and library_isolation.dir_has_python_code(Path(dirpath) / name)
+                ):
                     found.add(".".join([*rel_parts, name]))
             for fname in filenames:
                 if not fname.endswith(".py") or fname.startswith("_"):
@@ -73,10 +75,7 @@ def _missing_module_hint(missing: str, roots: list[Path]) -> str:
     if len(candidates) == 1:
         return f"{missing!r} is now at {candidates[0]!r}; update the import."
     joined = ", ".join(repr(c) for c in candidates)
-    return (
-        f"{missing!r} was not found; modules named {leaf!r} exist at {joined}; "
-        "update the import to the right one."
-    )
+    return f"{missing!r} was not found; modules named {leaf!r} exist at {joined}; update the import to the right one."
 
 
 def _module_level_import_names(tree: ast.AST) -> list[str]:
@@ -133,15 +132,9 @@ def _cross_library_namespace_hint(
     if not suggestions:
         return ""
     if len(suggestions) == 1:
-        return (
-            f"'{missing}' exists in another registered library; "
-            f"import it via its namespace ({suggestions[0]})."
-        )
+        return f"'{missing}' exists in another registered library; import it via its namespace ({suggestions[0]})."
     joined = ", ".join(suggestions)
-    return (
-        f"'{missing}' exists in other registered libraries; "
-        f"import it via a library namespace (e.g. {joined})."
-    )
+    return f"'{missing}' exists in other registered libraries; import it via a library namespace (e.g. {joined})."
 
 
 def enrich_missing_module(
@@ -177,7 +170,7 @@ def enrich_missing_module(
         names = ", ".join(repr(n) for n in ambiguous_aliases[top])
         hint = (
             f"Multiple registered libraries share namespace {top!r} ({names}). "
-            "Set a distinct \"id\" in library.json or an \"as\" alias in \"requires\"."
+            'Set a distinct "id" in library.json or an "as" alias in "requires".'
         )
         return ModuleNotFoundError(f"{exc}. {hint}", name=name)
 
@@ -260,8 +253,7 @@ def evict_stale_namespace_modules(before_modules: set[str], roots: list[Path]) -
     to_evict = [
         m_name
         for m_name in list(sys.modules.keys())
-        if m_name not in before_modules
-        and _stale_namespace_dirs(sys.modules.get(m_name), roots)
+        if m_name not in before_modules and _stale_namespace_dirs(sys.modules.get(m_name), roots)
     ]
     for m_name in to_evict:
         sys.modules.pop(m_name, None)

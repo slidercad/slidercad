@@ -34,7 +34,7 @@ def _coerce_union_value(
         if has_float:
             return val
         if has_int:
-            return int(round(val))
+            return round(val)
     elif isinstance(val, str):
         stripped = val.strip()
         if stripped == "":
@@ -73,7 +73,7 @@ def _coerce_union_value(
             except ValueError:
                 if not has_float:
                     try:
-                        return int(round(float(stripped)))
+                        return round(float(stripped))
                     except ValueError:
                         pass
         if has_float:
@@ -142,15 +142,11 @@ def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
             elem_args = get_args(unwrapped) if origin in (list, tuple) else ()
             if seq_type is tuple and elem_args and not (len(elem_args) == 2 and elem_args[1] is Ellipsis):
                 coerced_items = [
-                    coerce_value(item, elem_args[i] if i < len(elem_args) else Any, None)
-                    for i, item in enumerate(val)
+                    coerce_value(item, elem_args[i] if i < len(elem_args) else Any, None) for i, item in enumerate(val)
                 ]
                 return tuple(coerced_items)
             elem_type = elem_args[0] if elem_args else Any
-            coerced_items = [
-                coerce_value(item, elem_type, None) if elem_type is not Any else item
-                for item in val
-            ]
+            coerced_items = [coerce_value(item, elem_type, None) if elem_type is not Any else item for item in val]
             return tuple(coerced_items) if seq_type is tuple else coerced_items
         return None if is_nullable else default_val
 
@@ -167,7 +163,7 @@ def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
     if unwrapped is int or (isinstance(default_val, int) and not isinstance(default_val, bool)):
         if val == "":
             return None if (is_nullable or default_val is None) else default_val
-        return int(round(float(val)))
+        return round(float(val))
 
     if unwrapped is float or isinstance(default_val, float):
         if val == "":

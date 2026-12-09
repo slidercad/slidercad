@@ -8,12 +8,12 @@ import sys
 # in them. This has to run before the imports below so it covers the worker's own modules.
 sys.dont_write_bytecode = True
 
-import argparse  # noqa: E402
-import json  # noqa: E402
-import os  # noqa: E402
-from pathlib import Path  # noqa: E402
-import secrets  # noqa: E402
-from typing import Any  # noqa: E402
+import argparse
+import json
+import os
+import secrets
+from pathlib import Path
+from typing import Any
 
 
 def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
@@ -32,9 +32,7 @@ def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
     cand_str = str(candidate)
     norm_cand = os.path.normcase(os.path.normpath(cand_str))
     sys.path[:] = [
-        entry
-        for entry in sys.path
-        if not (entry and os.path.normcase(os.path.normpath(entry)) == norm_cand)
+        entry for entry in sys.path if not (entry and os.path.normcase(os.path.normpath(entry)) == norm_cand)
     ]
     sys.path.insert(0, cand_str)
     return candidate
@@ -68,7 +66,9 @@ def main() -> None:
 
     auth_token = os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
     state = WorkerState(libraries)
-    server = http_api.LoopbackThreadingHTTPServer(("127.0.0.1", args.port), http_api.make_handler(state, auth_token=auth_token))
+    server = http_api.LoopbackThreadingHTTPServer(
+        ("127.0.0.1", args.port), http_api.make_handler(state, auth_token=auth_token)
+    )
     actual_port = server.server_address[1]
 
     # Signal readiness to the Go supervisor immediately, then warm up CAD imports

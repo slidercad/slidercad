@@ -60,12 +60,7 @@ def _format_default_preset_decorator(
         single = f"@{callee}({label_lit}, desc={desc_lit})"
         if len(indent) + len(single) <= 88 and "\n" not in label and "\n" not in description:
             return single
-        return (
-            f"@{callee}({nl}"
-            f"{indent}    {label_lit},{nl}"
-            f"{indent}    desc={desc_lit},{nl}"
-            f"{indent})"
-        )
+        return f"@{callee}({nl}{indent}    {label_lit},{nl}{indent}    desc={desc_lit},{nl}{indent})"
     single = f"@{callee}({label_lit})"
     if len(indent) + len(single) <= 88 and "\n" not in label:
         return single
@@ -215,7 +210,12 @@ def plan_default_preset_updates(
         return dp_info, None, [], None
 
     if not dp_info["can_edit"]:
-        return dp_info, None, [], dp_info.get("unsupported_reason") or "Base preset metadata cannot be updated automatically"
+        return (
+            dp_info,
+            None,
+            [],
+            dp_info.get("unsupported_reason") or "Base preset metadata cannot be updated automatically",
+        )
 
     nl = src.newline
     class_node = class_defs[params_cls.__name__][0]
@@ -224,12 +224,7 @@ def plan_default_preset_updates(
 
     if decs:
         dec, callee = decs[0]
-        if (
-            dec.lineno is None
-            or dec.col_offset is None
-            or dec.end_lineno is None
-            or dec.end_col_offset is None
-        ):
+        if dec.lineno is None or dec.col_offset is None or dec.end_lineno is None or dec.end_col_offset is None:
             return dp_info, None, [], "@default_preset source span unavailable"
 
         line_start_b = src.line_start(dec.lineno)
@@ -277,18 +272,13 @@ def plan_default_preset_updates(
     indent = src.indent_of(first_line)
 
     formatted = _format_default_preset_decorator(new_label, new_desc, indent=indent, nl=nl)
-    spans.append((insert_b, insert_b, f"{indent}{formatted}{nl}".encode("utf-8")))
+    spans.append((insert_b, insert_b, f"{indent}{formatted}{nl}".encode()))
 
     already_defined, sdk_imports = _collect_slidercad_imports(tree)
     if not already_defined:
         if sdk_imports:
             for imp in sdk_imports:
-                if (
-                    imp.lineno is None
-                    or imp.col_offset is None
-                    or imp.end_lineno is None
-                    or imp.end_col_offset is None
-                ):
+                if imp.lineno is None or imp.col_offset is None or imp.end_lineno is None or imp.end_col_offset is None:
                     continue
                 if any(a.name in ("default_preset", "*") for a in imp.names):
                     continue

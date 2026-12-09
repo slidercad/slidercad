@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
 
 from build123d import *
 from slidercad import default_preset, param
@@ -23,8 +22,8 @@ __role__ = "component"
 # ==============================================================================
 # Standardized Export Configuration
 # ==============================================================================
-EXPORT_STL: bool = False      # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False     # Save .step to repo-root exports/ (default: False)
+EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
+EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 GRIDFINITY_UNIT_XY: float = 42.0
 GRIDFINITY_CLEARANCE: float = 0.5
@@ -40,17 +39,23 @@ GRIDFINITY_CORNER_RADIUS: float = 3.75
 class GridfinityBaseParams:
     """Standard 42 mm Gridfinity-compatible modular base feet."""
 
-    grid_x: Optional[int] = param(
+    grid_x: int | None = param(
         None,
         label="Gridfinity X Override",
         desc="Feet along X for standalone or auto-sized models (Gridfinity Bin uses Grid X)",
-        unit="U", min=1, max=12, step=1,
+        unit="U",
+        min=1,
+        max=12,
+        step=1,
     )
-    grid_y: Optional[int] = param(
+    grid_y: int | None = param(
         None,
         label="Gridfinity Y Override",
         desc="Feet along Y for standalone or auto-sized models (Gridfinity Bin uses Grid Y)",
-        unit="U", min=1, max=12, step=1,
+        unit="U",
+        min=1,
+        max=12,
+        step=1,
     )
     magnets: bool = param(
         False,
@@ -60,13 +65,19 @@ class GridfinityBaseParams:
     magnet_diameter: float = param(
         6.1,
         desc="Magnet pocket diameter",
-        unit="mm", min=4.0, max=12.0, step=0.1,
+        unit="mm",
+        min=4.0,
+        max=12.0,
+        step=0.1,
         when={"magnets": True},
     )
     magnet_depth: float = param(
         2.2,
         desc="Magnet pocket depth",
-        unit="mm", min=1.0, max=4.0, step=0.1,
+        unit="mm",
+        min=1.0,
+        max=4.0,
+        step=0.1,
         when={"magnets": True},
     )
     screws: bool = param(
@@ -77,7 +88,10 @@ class GridfinityBaseParams:
     screw_diameter: float = param(
         3.0,
         desc="Screw through-hole diameter",
-        unit="mm", min=2.0, max=6.0, step=0.1,
+        unit="mm",
+        min=2.0,
+        max=6.0,
+        step=0.1,
         when={"screws": True},
     )
 
@@ -88,8 +102,8 @@ def compute_gridfinity_footprint(
     *,
     unit_size: float = GRIDFINITY_UNIT_XY,
     clearance: float = GRIDFINITY_CLEARANCE,
-    grid_x: Optional[int] = None,
-    grid_y: Optional[int] = None,
+    grid_x: int | None = None,
+    grid_y: int | None = None,
 ) -> tuple[int, int, float, float]:
     """Compute Gridfinity (grid_x, grid_y, outer_x, outer_y) enclosing (min_x, min_y).
 
@@ -110,8 +124,8 @@ def compute_gridfinity_footprint(
 def create_gridfinity_base(
     params: GridfinityBaseParams,
     *,
-    grid_x: Optional[int] = None,
-    grid_y: Optional[int] = None,
+    grid_x: int | None = None,
+    grid_y: int | None = None,
     unit_size: float = GRIDFINITY_UNIT_XY,
     clearance: float = GRIDFINITY_CLEARANCE,
     corner_radius: float = GRIDFINITY_CORNER_RADIUS,

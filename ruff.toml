@@ -1,0 +1,34 @@
+# Formatting and lint for the slidercad package, the worker and repository tools.
+# The version is pinned in requirements-dev.txt; formatting can change between releases.
+
+target-version = "py310"
+line-length = 120
+
+extend-exclude = [
+    # Mirrored byte for byte from slidercad-models: format it there, then sync.
+    "examples/demo_project",
+    # Test inputs whose exact bytes are the test (syntax errors, a BOM, source edits).
+    "tests/e2e/fixtures",
+]
+
+[lint]
+# The defaults, plus import sorting and modern syntax for Python 3.10.
+extend-select = ["I", "UP"]
+ignore = [
+    # A validator or worker that must keep going and report each failure catches broadly on purpose.
+    "BLE001",
+    "S110",
+    "S112",
+    # Separate branches name separate cases; one merged condition reads worse.
+    "SIM114",
+    # Nested `with` blocks mirror the build123d builder hierarchy, the way its docs write them.
+    "SIM117",
+]
+
+[lint.per-file-ignores]
+# Exercises Optional[...], quoted and TYPE_CHECKING-only annotations on purpose.
+"slidercad_worker/tests/test_typing_and_coercion.py" = ["UP", "F821"]
+
+[lint.flake8-bugbear]
+# The SDK's helpers return dataclasses.field(), so they are dataclass defaults by design.
+extend-immutable-calls = ["slidercad.param", "slidercad.param_list", "slidercad.group"]

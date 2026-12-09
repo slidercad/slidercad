@@ -11,16 +11,16 @@ sys.path afterwards.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 import dataclasses
 import hashlib
 import importlib.util
 import inspect
-from pathlib import Path
 import re
 import sys
 import types
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from . import cad_warmup, coercion, import_diagnostics, library_isolation, schema, tessellate
@@ -30,11 +30,11 @@ from . import cad_warmup, coercion, import_diagnostics, library_isolation, schem
 def worker_exec_context() -> Iterator[None]:
     """Mark model execution as inside SliderCAD's worker so register_libraries() no-ops."""
     prev = getattr(sys, "_slidercad_worker", False)
-    setattr(sys, "_slidercad_worker", True)
+    sys._slidercad_worker = True
     try:
         yield
     finally:
-        setattr(sys, "_slidercad_worker", prev)
+        sys._slidercad_worker = prev
 
 
 def _is_script_shape(val: Any) -> bool:
@@ -46,7 +46,8 @@ def _is_script_shape(val: Any) -> bool:
             import build123d as b3d
 
             b3d_types = tuple(
-                t for t in (
+                t
+                for t in (
                     getattr(b3d, "Shape", None),
                     getattr(b3d, "BuildPart", None),
                     getattr(b3d, "BuildSketch", None),
@@ -313,7 +314,11 @@ def _exec_capturing_show(spec: Any, module: Any) -> tuple[list[Any], list[Any]]:
         for idx, obj in enumerate(items):
             if obj is None:
                 continue
-            lbl = str(name_list[idx]) if name_list is not None and idx < len(name_list) and name_list[idx] is not None else ""
+            lbl = (
+                str(name_list[idx])
+                if name_list is not None and idx < len(name_list) and name_list[idx] is not None
+                else ""
+            )
             col = color_list[idx] if color_list is not None and idx < len(color_list) else None
             if lbl or col is not None:
                 target.append(tessellate.CapturedShape(obj, label=lbl, color=col))
