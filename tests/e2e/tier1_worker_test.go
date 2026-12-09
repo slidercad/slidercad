@@ -699,10 +699,10 @@ func TestT1_F6_01_ScaffoldUsesBundledSlidercadPackage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("POST /api/models/scaffold status = %d: %v", code, resp)
 	}
-	modelPath := filepath.Join(targetDir, "models", "sdk_check", "sdk_check.py")
+	modelPath := filepath.Join(targetDir, "sdk_check", "sdk_check.py")
 	rawModel, err := os.ReadFile(modelPath)
 	if err != nil {
-		t.Fatalf("scaffolded models/sdk_check/sdk_check.py missing: %v", err)
+		t.Fatalf("scaffolded sdk_check/sdk_check.py missing: %v", err)
 	}
 	if !strings.Contains(string(rawModel), "from slidercad import") {
 		t.Fatalf("scaffolded model should import from slidercad:\n%s", string(rawModel))
@@ -710,7 +710,7 @@ func TestT1_F6_01_ScaffoldUsesBundledSlidercadPackage(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(targetDir, "utils", "params.py")); !os.IsNotExist(err) {
 		t.Fatalf("scaffolded library should not contain vendored utils/params.py")
 	}
-	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "scaffolded/models/sdk_check", ""))
+	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "scaffolded/sdk_check", ""))
 	if dCode != http.StatusOK || !detail["ok"].(bool) {
 		t.Fatalf("GET detail on scaffolded model failed (%d): %v", dCode, detail)
 	}
