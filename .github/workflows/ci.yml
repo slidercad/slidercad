@@ -34,6 +34,9 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
+            - name: Check formatting (Prettier, whole repository)
+              run: npm run format:check
+
             - name: Typecheck & Svelte check
               run: npm run check
 
@@ -51,7 +54,7 @@ jobs:
                   retention-days: 1
 
     python:
-        name: Python Worker & slidercad Package (pytest)
+        name: Python Worker & slidercad Package (ruff, pytest)
         runs-on: ubuntu-24.04
         steps:
             - name: Checkout
@@ -62,8 +65,14 @@ jobs:
               with:
                   python-version: '3.12'
 
-            - name: Install pytest
-              run: python -m pip install --upgrade pip pytest
+            - name: Install development tools
+              run: python -m pip install --upgrade pip -r requirements-dev.txt
+
+            - name: Check formatting (ruff format)
+              run: ruff format --check .
+
+            - name: Lint (ruff check)
+              run: ruff check .
 
             - name: Run Python pytest suites
               run: pytest -v python/tests slidercad_worker/tests
@@ -123,6 +132,10 @@ jobs:
               with:
                   name: frontend-dist
                   path: frontend/dist
+
+            - name: Check formatting (gofmt)
+              if: runner.os == 'Linux'
+              run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 
             - name: Go vet (desktop)
               run: go vet ./...

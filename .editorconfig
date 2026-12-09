@@ -18,10 +18,10 @@ indent_style = tab
 indent_size = 4
 max_line_length = 120
 
-# YAML forbids tab indentation
+# YAML forbids tab indentation; Prettier uses tabWidth spaces instead
 [*.{yml,yaml}]
 indent_style = space
-indent_size = 2
+indent_size = 4
 
 [*.py]
 indent_style = space
