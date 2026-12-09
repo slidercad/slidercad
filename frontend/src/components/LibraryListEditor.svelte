@@ -220,8 +220,8 @@
               <button
                 type="button"
                 class="btn btn-ghost btn-xs btn-square h-6 w-6 min-h-0 hover:opacity-100 {lib.readOnly
-                  ? 'opacity-70'
-                  : 'opacity-25'}"
+                  ? 'opacity-35'
+                  : 'opacity-80'}"
                 title={lib.readOnly
                   ? 'Read-only: SliderCAD will not change files here. Presets you save go to your settings. Click to allow editing.'
                   : 'Editable. Click to make read-only, so SliderCAD will not change files here.'}
