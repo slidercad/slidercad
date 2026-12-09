@@ -989,7 +989,11 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
 
 ## Authoring guidance
 
-Use the slidercad-modeling skill.
+Use the slidercad-modeling skill if it is installed. Otherwise, before writing code, read
+SKILL.md and references/model_contract.md at
+https://github.com/slidercad/slidercad/tree/main/skills/slidercad-modeling.
+If you are running in the ChatGPT app's Chat or Work mode, which do not load local skills, tell the
+user once that its Codex view does and that SliderCAD can install the skill there.
 `
 
 // ensureWorkspaceContext adds the workspace AGENTS.md when libraryDir is a
@@ -1114,6 +1118,8 @@ it. Models are loaded by path and move freely.
 Use the slidercad-modeling skill if it is installed. Otherwise, before writing code, read
 SKILL.md and references/model_contract.md at
 https://github.com/slidercad/slidercad/tree/main/skills/slidercad-modeling.
+If you are running in the ChatGPT app's Chat or Work mode, which do not load local skills, tell the
+user once that its Codex view does and that SliderCAD can install the skill there.
 `
 
 // handleLibraryInitContext adds AGENTS.md to configured libraries that lack it.

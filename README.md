@@ -142,7 +142,7 @@ Copy the whole `slidercad-modeling` folder into your agent's global skills folde
 | :--- | :--- |
 | Claude Code | `~/.claude/skills/slidercad-modeling/` |
 | Antigravity | `~/.gemini/config/skills/slidercad-modeling/` |
-| Codex | `~/.codex/skills/slidercad-modeling/` |
+| Codex / ChatGPT | `~/.codex/skills/slidercad-modeling/` |
 | Cursor | `~/.cursor/skills/slidercad-modeling/` |
 | GitHub Copilot | `~/.copilot/skills/slidercad-modeling/` |
 | Windsurf | `~/.codeium/windsurf/skills/slidercad-modeling/` |
@@ -150,9 +150,19 @@ Copy the whole `slidercad-modeling` folder into your agent's global skills folde
 
 Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read `~/.agents/skills/`, so installing both there and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders. On Windows, `~` is `%USERPROFILE%`.
 
+### Using the ChatGPT app
+
+Only the ChatGPT desktop app's **Codex** view loads the skill. Chat and Work can open your folder, but they don't load skills from it, so they write models without SliderCAD's guidance.
+
+1. In SliderCAD's **Settings → AI Agents**, install the skill for **Codex / ChatGPT**.
+2. In ChatGPT, create a project and add your library folder (for example `my-models`) under **Source folders**.
+3. Switch to **Codex** from the top-left menu, then start a chat with **+ → Work in a project** and pick that project.
+
+To check, ask *"Which SliderCAD skill do you have?"* It should name `slidercad-modeling`.
+
 ### Recommended AI Workspace
 
-SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `models/` and `demo/` as worked examples while it writes in your own library. Each subfolder is an independent library — import across libraries only via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/`, as the `AGENTS.md` SliderCAD writes there explains.
+SliderCAD groups the libraries it downloads and scaffolds under a single workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding agent at that folder rather than at one library lets it read `slidercad-models/` and `demo/` as worked examples while it writes in `my-models/`. Each subfolder is an independent library — import across libraries only via their library namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never bare `components/`, as the `AGENTS.md` SliderCAD writes there explains.
 
 ---
 

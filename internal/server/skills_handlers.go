@@ -126,6 +126,7 @@ func (s *Server) desktopSkillsStatus(homeDir, embeddedHash string) skillsStatusR
 		skills.Inspect(homeDir, embeddedHash),
 		skills.InspectCustom(cfg.CustomSkillDirs, homeDir, embeddedHash)...,
 	)
+	skills.LinkTargets(status.Targets)
 	status.HasUpdates = slices.ContainsFunc(status.Targets, func(t skills.TargetStatus) bool {
 		return t.Status == skills.StatusUpdateAvailable
 	})

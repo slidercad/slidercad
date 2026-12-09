@@ -78,6 +78,9 @@ type TargetStatus struct {
 	ReadsShared bool   `json:"reads_shared"`
 	Custom      bool   `json:"custom,omitempty"`
 	Status      Status `json:"status"`
+	// LinkedTo is the ID of the tracked custom folder a symlinked target
+	// resolves to, so the agent's real state can be read from that folder.
+	LinkedTo string `json:"linked_to,omitempty"`
 }
 
 // InstallOptions configures an install.
@@ -118,7 +121,7 @@ const CustomIDPrefix = "custom:"
 var targets = []target{
 	{id: "claude", label: "Claude Code", detect: []string{".claude"}, root: ".claude"},
 	{id: "antigravity", label: "Antigravity", detect: []string{".gemini/config", ".gemini/antigravity"}, root: ".gemini/config"},
-	{id: "codex", label: "Codex", detect: []string{".codex"}, root: ".codex", readsShared: true},
+	{id: "codex", label: "Codex / ChatGPT", detect: []string{".codex"}, root: ".codex", readsShared: true},
 	{id: "cursor", label: "Cursor", detect: []string{".cursor"}, root: ".cursor", readsShared: true},
 	{id: "copilot", label: "GitHub Copilot", detect: []string{".copilot"}, root: ".copilot", readsShared: true},
 	{id: "windsurf", label: "Windsurf", detect: []string{".codeium/windsurf", ".windsurf"}, root: ".codeium/windsurf", readsShared: true},
@@ -446,6 +449,40 @@ func InspectCustom(customDirs []string, homeDir, embeddedHash string) []TargetSt
 		})
 	}
 	return out
+}
+
+// LinkTargets sets LinkedTo on every symlinked built-in target whose resolved
+// skill folder is one of the tracked custom folders in statuses. SliderCAD still
+// never writes through the link; it only reports what the agent will load.
+func LinkTargets(statuses []TargetStatus) {
+	resolved := make(map[string]string)
+	for _, s := range statuses {
+		if !s.Custom {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(s.Path); err == nil {
+			resolved[s.ID] = real
+		}
+	}
+	if len(resolved) == 0 {
+		return
+	}
+	for i := range statuses {
+		s := &statuses[i]
+		if s.Custom || s.Status != StatusSymlink {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(s.Path)
+		if err != nil {
+			continue
+		}
+		for _, c := range statuses {
+			if c.Custom && resolved[c.ID] != "" && samePath(resolved[c.ID], real) {
+				s.LinkedTo = c.ID
+				break
+			}
+		}
+	}
 }
 
 // InstallToTargets installs the skill into allowlisted agent folders under

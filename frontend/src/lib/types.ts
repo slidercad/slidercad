@@ -507,6 +507,8 @@ export interface SkillTarget {
   reads_shared: boolean;
   custom?: boolean;
   status: SkillTargetStatus;
+  /** For a symlinked agent folder, the tracked custom folder it resolves to. */
+  linked_to?: string;
 }
 
 export interface SkillsStatusResponse {

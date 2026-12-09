@@ -13,10 +13,14 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 ### Added
 
 - Read-only libraries. SliderCAD does not change files in one: no new models, renames, saving defaults to source or library presets, while presets saved to your own settings still work. Setup marks the official SliderCAD Models library read-only when it downloads it, and a folder you add starts read-only when its `library.json` declares a `"source"`; toggle either with the padlock in Manage Libraries, for example if you maintain that library. A padlock marks read-only libraries in the Explorer.
+- **Update All** in **Settings → AI Agents** updates the modeling skill everywhere it is out of date in one click, instead of ticking each agent. Copies you changed by hand are still left for you to select.
+- **Settings → AI Agents** shows which agents have the skill: agents without it say **Not installed**; an agent that reads an installed shared skills folder says **Via Shared** and is no longer offered a second copy of its own; and an agent folder that is a symlink to a folder you track shows that folder's status, such as **Up to date**, instead of only **Symlink**.
+- Setup and **Settings → AI Agents** explain how to use the skill from the ChatGPT app, in an info icon beside Codex: only its Codex view loads skills, and the icon lists the steps to open your library there. The README has the same steps, and the `AGENTS.md` SliderCAD writes tells an agent in ChatGPT's Chat or Work mode to point you to Codex.
 - First-time setup offers to create **My Models**, an empty library of your own, and puts it first so New Model and AI assistants use it. Its `AGENTS.md` tells agents to put new work there and never in a read-only library.
 
 ### Changed
 
+- The Codex skill target is labelled **Codex / ChatGPT**, since the ChatGPT desktop app's Codex view is where many people meet it.
 - Explain when something should be a spec rather than a helper, a constant or plain parameters, in `docs/KEY_CONCEPTS.md` and the shipped `slidercad-modeling` skill, and stop giving fastener tables as an example of a spec.
 - No folder name changes how a library is read. A library added as its `models/` folder no longer also imports from the folder above it when that folder has `components/` or `utils/`; add the folder above instead. Standalone `register_libraries()` finds the library by its SliderCAD registration, then its `library.json`, then its git repository, and never by folders named `components/` or `utils/`.
 - The official library now downloads into `slidercad-models/` instead of `models/`, so its folder is not mistaken for the place for your own models.

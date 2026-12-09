@@ -1,13 +1,17 @@
 <script lang="ts">
   import * as api from '../lib/api';
   import {
+    CODEX_SKILL_TARGET_ID,
     isSkillTargetCovered,
     isSkillTargetInactive,
     isSkillTargetSelectable,
+    isSkillTargetViaShared,
     listAnd,
     partitionSkillTargets,
     SHARED_SKILL_TARGET_ID,
-    SKILL_STATUS_BADGES,
+    skillCoverage,
+    skillTargetBadge,
+    updatableSkillTargetIds,
   } from '../lib/agentSkills';
   import { studio } from '../lib/studioState.svelte';
   import type { SkillTarget } from '../lib/types';
@@ -65,16 +69,19 @@
   // Picking the shared folder already covers every agent that reads it, so those
   // rows are locked out until it is unticked rather than writing a second copy.
   let sharedSelected = $derived(selectedIds.includes(SHARED_SKILL_TARGET_ID));
+  // An installed shared folder already gives the skill to every agent that reads it.
+  let coverage = $derived(skillCoverage(targets, sharedSelected));
   let coveredLabels = $derived(
     agentTargets.filter((t) => t.reads_shared).map((t) => t.label)
   );
   let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
   let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
   let canInstall = $derived(selectedIds.length > 0 && !installing && !needsBackupConsent);
+  let updatableIds = $derived(updatableSkillTargetIds(targets));
 
   $effect(() => {
     const selectableIds = new Set(
-      targets.filter((t) => isSkillTargetSelectable(t, sharedSelected)).map((t) => t.id)
+      targets.filter((t) => isSkillTargetSelectable(t, coverage)).map((t) => t.id)
     );
     const filtered = selectedIds.filter((id) => selectableIds.has(id));
     if (filtered.length !== selectedIds.length) {
@@ -108,12 +115,26 @@
       error = 'Confirm the backup option before replacing a modified skill folder.';
       return false;
     }
+    return installTargets(selectedIds, backupModified, 'Installed');
+  }
+
+  /** Updates every location holding an older copy, whatever is ticked. */
+  async function updateAll(): Promise<void> {
+    if (updatableIds.length === 0) return;
+    await installTargets(updatableIds, false, 'Updated');
+  }
+
+  async function installTargets(
+    ids: string[],
+    backup: boolean,
+    verb: 'Installed' | 'Updated'
+  ): Promise<boolean> {
     error = '';
     notice = '';
-    const hasCustom = selectedTargets.some((t) => t.custom);
+    const hasCustom = targets.some((t) => t.custom && ids.includes(t.id));
     installing = true;
     try {
-      const resp = await api.installSkills(selectedIds, backupModified);
+      const resp = await api.installSkills(ids, backup);
       studio.skillsStatus = resp.status;
       clearSelection();
       backupModified = false;
@@ -125,7 +146,7 @@
         : count === 1
           ? 'agent'
           : 'agents';
-      notice = `Installed the modeling skill for ${count} ${noun}.`;
+      notice = `${verb} the modeling skill for ${count} ${noun}.`;
       return true;
     } catch (err) {
       error = describeError(err);
@@ -188,11 +209,15 @@
     }
   }
 
+  // The ChatGPT desktop app loads skills only in its Codex view.
+  const CHATGPT_CODEX_HINT =
+    "In the ChatGPT app, only the Codex view loads skills; Chat and Work don't. Create a project with your library folder as a source folder, switch to Codex from the top-left menu, then use + → Work in a project.";
+
   const SERVER_PATHS: Array<[string, string]> = [
     ['Claude Code', '~/.claude/skills/'],
     ['Antigravity', '~/.gemini/config/skills/'],
     ['Windsurf', '~/.codeium/windsurf/skills/'],
-    ['Codex', '~/.codex/skills/'],
+    ['Codex / ChatGPT', '~/.codex/skills/'],
     ['Cursor', '~/.cursor/skills/'],
     ['GitHub Copilot', '~/.copilot/skills/'],
     ['Shared', '~/.agents/skills/'],
@@ -200,26 +225,34 @@
 </script>
 
 {#snippet targetRow(target: SkillTarget, label: string = target.label)}
-  {@const badge = SKILL_STATUS_BADGES[target.status]}
-  {@const covered = isSkillTargetCovered(target, sharedSelected)}
-  {@const inactive = isSkillTargetInactive(target, sharedSelected)}
-  {@const selectable = isSkillTargetSelectable(target, sharedSelected)}
+  {@const badge = skillTargetBadge(target, targets, coverage)}
+  {@const covered = isSkillTargetCovered(target, coverage)}
+  {@const viaShared = isSkillTargetViaShared(target, coverage)}
+  {@const inactive = isSkillTargetInactive(target, coverage)}
+  {@const selectable = isSkillTargetSelectable(target, coverage)}
+  {@const linkedPath = target.linked_to
+    ? targets.find((t) => t.id === target.linked_to)?.path
+    : undefined}
   {@const rowTitle = covered
     ? `Covered by the shared skills folder. Deselect it to give ${target.label} its own skill.`
-    : target.status === 'symlink'
-      ? 'Reached through a symlink, so SliderCAD will not write here. Use "Manually select skills folder…" to track the real folder instead.'
-      : target.status === 'missing'
-        ? 'This folder no longer exists on disk.'
-        : target.status === 'up_to_date'
-          ? 'Already up to date.'
-          : undefined}
+    : viaShared
+      ? `${target.label} loads the skill from the shared skills folder, so it needs no copy of its own.`
+      : linkedPath
+        ? `Reached through a symlink to ${linkedPath}, which SliderCAD keeps up to date.`
+        : target.status === 'symlink'
+          ? 'Reached through a symlink, so SliderCAD will not write here. Use "Manually select skills folder…" to track the real folder instead.'
+          : target.status === 'missing'
+            ? 'This folder no longer exists on disk.'
+            : target.status === 'up_to_date'
+              ? 'Already up to date.'
+              : undefined}
   <div class="flex items-center gap-1.5 min-w-0">
     <label
       class="flex-1 min-w-0 flex items-center gap-2 py-1 {inactive
         ? 'opacity-50 cursor-not-allowed'
-        : target.status === 'up_to_date'
-          ? 'cursor-default'
-          : 'cursor-pointer'}"
+        : selectable
+          ? 'cursor-pointer'
+          : 'cursor-default'}"
       title={rowTitle}
     >
       <input
@@ -230,6 +263,9 @@
         onchange={(e) => toggle(target.id, e.currentTarget.checked)}
       />
       <span class="text-xs font-semibold shrink-0">{label}</span>
+      {#if target.id === CODEX_SKILL_TARGET_ID && !target.custom}
+        <InfoTooltip label="ChatGPT app" text={CHATGPT_CODEX_HINT} />
+      {/if}
       <span class="min-w-0 flex-1 truncate text-[11px] opacity-60 font-mono" title={target.path}>
         {target.path}
       </span>
@@ -240,9 +276,11 @@
     {#if badge && target.status === 'symlink'}
       <InfoTooltip
         label={target.label}
-        text={target.custom
-          ? 'Reached through a symlink, so SliderCAD will not write here. Remove it and select the real folder instead.'
-          : 'Reached through a symlink, so SliderCAD will not write here directly. Use "Manually select skills folder…" to track the real folder instead.'}
+        text={linkedPath
+          ? `Reached through a symlink to ${linkedPath}. SliderCAD keeps the skill up to date there, so this agent loads the same copy.`
+          : target.custom
+            ? 'Reached through a symlink, so SliderCAD will not write here. Remove it and select the real folder instead.'
+            : 'Reached through a symlink, so SliderCAD will not write here directly. Use "Manually select skills folder…" to track the real folder instead.'}
       >
         <span class="badge badge-xs gap-1 {badge.cls} opacity-70 hover:opacity-100">
           {badge.label}
@@ -397,6 +435,17 @@
             </button>
           {/if}
         </div>
+        {#if variant === 'settings' && updatableIds.length > 0}
+          <button
+            type="button"
+            class="btn btn-sm"
+            title="Update every location that has an older copy of the skill. Modified copies are left alone."
+            disabled={installing}
+            onclick={() => void updateAll()}
+          >
+            Update All ({updatableIds.length})
+          </button>
+        {/if}
         {#if variant === 'settings'}
           <button
             type="button"

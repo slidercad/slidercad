@@ -700,6 +700,36 @@ func TestCustomHelpersAndInspectCustom(t *testing.T) {
 	}
 }
 
+func TestLinkTargets(t *testing.T) {
+	home := t.TempDir()
+	dotfiles := filepath.Join(t.TempDir(), "dotfiles", "skills")
+	mkdirAll(t, dotfiles)
+	skill := testSkill("v1")
+	hash := mustHash(t, skill)
+	if _, err := InstallToDir(skill, dotfiles, testOptions(t, false)); err != nil {
+		t.Fatal(err)
+	}
+	symlinkDir(t, dotfiles, filepath.Join(home, ".claude", "skills"))
+	symlinkDir(t, dotfiles, filepath.Join(home, ".agents", "skills"))
+	// A link to a folder SliderCAD does not track stays unlinked.
+	symlinkDir(t, t.TempDir(), filepath.Join(home, ".cursor", "skills"))
+
+	statuses := append(Inspect(home, hash), InspectCustom([]string{dotfiles}, home, hash)...)
+	LinkTargets(statuses)
+
+	customID := CustomTargetID(ResolveCustomDest(dotfiles))
+	got := map[string]string{}
+	for _, s := range statuses {
+		got[s.ID] = s.LinkedTo
+	}
+	if got["claude"] != customID || got["agents"] != customID {
+		t.Fatalf("linked targets = %v, want claude and agents linked to %s", got, customID)
+	}
+	if got["cursor"] != "" || got["codex"] != "" || got[customID] != "" {
+		t.Fatalf("unexpected links: %v", got)
+	}
+}
+
 func TestInstallToTargetsWithCustomDirs(t *testing.T) {
 	home := t.TempDir()
 	customParent := filepath.Join(t.TempDir(), "custom-agent", "skills")

@@ -1003,7 +1003,8 @@
         <div class="space-y-1">
           <p class="text-xs opacity-80">
             SliderCAD ships a skill that teaches a local coding agent how to write its models.
-            Install it now, or skip and do it later from Settings.
+            Install it for the agent you use, then open your library folder in that agent. Or skip
+            and do it later from Settings.
           </p>
         </div>
 
