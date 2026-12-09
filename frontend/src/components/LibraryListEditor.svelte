@@ -219,14 +219,13 @@
             <div class="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                class="btn btn-ghost btn-xs btn-square h-6 w-6 min-h-0 {lib.readOnly
-                  ? 'text-warning'
-                  : 'opacity-40 hover:opacity-100'}"
+                class="btn btn-ghost btn-xs btn-square h-6 w-6 min-h-0 hover:opacity-100 {lib.readOnly
+                  ? 'opacity-70'
+                  : 'opacity-25'}"
                 title={lib.readOnly
                   ? 'Read-only: SliderCAD will not change files here. Presets you save go to your settings. Click to allow editing.'
                   : 'Editable. Click to make read-only, so SliderCAD will not change files here.'}
                 aria-label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
-                aria-pressed={Boolean(lib.readOnly)}
                 disabled={busy}
                 onclick={() => toggleReadOnly(lib)}
               >
