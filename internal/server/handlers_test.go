@@ -3528,3 +3528,67 @@ func TestSetupCreateLibrary(t *testing.T) {
 		t.Fatalf("file path: got %d, want 409", code)
 	}
 }
+
+// A read-only library still takes user-scope presets, and none of that work writes into it;
+// New Model with no library chosen skips it for the first writable library.
+func TestReadOnlyLibraryAllowsUserWork(t *testing.T) {
+	pyExe := findTestPython(t)
+	roDir := t.TempDir()
+	mineDir := t.TempDir()
+	modelDir := filepath.Join(roDir, "lid")
+	writeTestFile(t, filepath.Join(modelDir, "lid.py"), `from dataclasses import dataclass
+
+@dataclass
+class LidParams:
+    diameter: float = 150.0
+
+def create_lid(params: LidParams):
+    return None
+`)
+	shipped := `{"preferred":"medium","presets":{"medium":{"label":"Medium","params":{"diameter":120.0}}}}`
+	libPresets := filepath.Join(modelDir, "presets.json")
+	writeTestFile(t, libPresets, shipped)
+
+	srv := newTestServer(t, &stubDialogs{})
+	saveBody, _ := json.Marshal(map[string]any{
+		"libraries": []config.Library{
+			{ID: "ro", Name: "Official", Path: roDir, ReadOnly: true},
+			{ID: "mine", Name: "My Models", Path: mineDir},
+		},
+		"python_path":       pyExe,
+		"preset_save_scope": "project",
+	})
+	do := func(method, target, body string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(method, target, bytes.NewBufferString(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, target, rec.Code, rec.Body.String())
+		}
+	}
+	untouched := func(step string) {
+		t.Helper()
+		wantFileContent(t, libPresets, []byte(shipped))
+		if entries, _ := os.ReadDir(roDir); len(entries) != 1 {
+			t.Fatalf("%s: read-only library gained files: %v", step, entries)
+		}
+	}
+	do(http.MethodPost, "/api/config", string(saveBody))
+
+	// The user's own copy under the library preset's key.
+	do(http.MethodPost, modelPath("ro/lid", "/presets"), `{"label":"Medium","scope":"user","params":{"diameter":99.0}}`)
+	untouched("user save")
+	if got := srv.cfgStore.Get().PresetSaveScope; got != "project" {
+		t.Fatalf("preset_save_scope = %q, want project left alone", got)
+	}
+	do(http.MethodPatch, modelPath("ro/lid", "/presets/medium"), `{"scope":"user","label":"My Medium"}`)
+	untouched("user rename")
+	do(http.MethodDelete, modelPath("ro/lid", "/presets/my_medium?scope=user"), ``)
+	untouched("user delete")
+
+	do(http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip"}`)
+	if _, err := os.Stat(filepath.Join(mineDir, "clip", "clip.py")); err != nil {
+		t.Fatalf("New Model did not land in the first writable library: %v", err)
+	}
+	untouched("new model")
+}
