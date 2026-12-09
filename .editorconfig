@@ -12,13 +12,21 @@ trim_trailing_whitespace = true
 indent_style = tab
 indent_size = 4
 
-[*.{ts,js,mjs,cjs,svelte,css,html,json,yml,yaml}]
+# Prettier owns these; keep editors in step with prettier.config.mjs
+[*.{ts,js,mjs,cjs,svelte,css,html,json}]
+indent_style = tab
+indent_size = 4
+max_line_length = 120
+
+# YAML forbids tab indentation
+[*.{yml,yaml}]
 indent_style = space
 indent_size = 2
 
 [*.py]
 indent_style = space
 indent_size = 4
+max_line_length = 120
 
 [*.md]
 trim_trailing_whitespace = false
