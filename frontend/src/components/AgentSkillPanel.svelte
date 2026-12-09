@@ -19,6 +19,7 @@
 	import type { SkillTarget } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
+	import RowActionButton from './RowActionButton.svelte';
 
 	interface Props {
 		/** 'wizard' hides the action button so the wizard footer drives it. */
@@ -264,33 +265,21 @@
 				{/if}
 				<span class="truncate {view.source.kind === 'shared' ? '' : 'font-mono'}">{view.source.text}</span>
 			</span>
-			<!-- Left of the badge, so every badge ends on the same right edge. -->
-			{#if target.custom}
-				<button
-					type="button"
-					class="btn btn-square h-5 min-h-0 w-5 shrink-0 btn-ghost opacity-60 btn-xs hover:opacity-100"
-					disabled={installing}
-					aria-label="Stop tracking {target.path}"
-					title="Remove from list (files on disk are kept)"
-					onclick={() => void handleRemoveCustom(target)}
-				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3 w-3"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						aria-hidden="true"
-					>
-						<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-					</svg>
-				</button>
-			{/if}
-			{#if view.badge && !untrackedLink}
-				<span class="badge shrink-0 badge-xs {view.badge.cls}" title={view.badge.hint}>{view.badge.label}</span>
-			{/if}
 		</label>
+		<!-- Outside the label, so neither the remove button nor a badge toggles the row, and
+		     left of the badge, so every badge ends on the same right edge. -->
+		{#if target.custom}
+			<RowActionButton
+				kind="remove"
+				label="Stop tracking {target.display_path || target.path}"
+				title="Remove from list (files on disk are kept)"
+				disabled={installing}
+				onclick={() => void handleRemoveCustom(target)}
+			/>
+		{/if}
+		{#if view.badge && !untrackedLink}
+			<span class="badge shrink-0 badge-xs {view.badge.cls}" title={view.badge.hint}>{view.badge.label}</span>
+		{/if}
 		{#if view.badge && untrackedLink}
 			<InfoTooltip
 				label={target.label}

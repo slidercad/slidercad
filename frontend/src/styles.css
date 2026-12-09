@@ -391,6 +391,12 @@ dialog.studio-dialog {
 		--window-resize-corner-size: 1rem;
 		/* Secondary text in the AI Agents list: paths, and status another row owns. */
 		--agent-skills-secondary-opacity: 0.6;
+		/* Height of a parameter's inline controls: number input, steppers, reset, list remove. */
+		--param-control-height: 1.75rem;
+		/* Row actions (RowActionButton) default to daisyUI's btn-xs, the buttons they sit beside. */
+		--row-action-size: calc(var(--size-field, 0.25rem) * 6);
+		--row-action-icon-size: 0.75rem;
+		--row-action-rest-opacity: 0.6;
 	}
 }
 
@@ -528,6 +534,54 @@ dialog.studio-dialog {
 
 	.agent-skills__secondary {
 		opacity: var(--agent-skills-secondary-opacity);
+	}
+
+	/*
+	 * Remove (✕) and delete (trash) buttons on list rows; always rendered by
+	 * RowActionButton. Self-contained rather than built on daisyUI's btn, whose
+	 * sizing sits in a later layer and would override any size set here.
+	 */
+	.row-action {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: var(--row-action-size);
+		height: var(--row-action-size);
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-field);
+		background-color: transparent;
+		color: inherit;
+		opacity: var(--row-action-rest-opacity);
+		cursor: pointer;
+		transition:
+			opacity 0.15s,
+			color 0.15s,
+			background-color 0.15s;
+	}
+
+	/* Both kinds remove something, so both turn to the error color when aimed at. */
+	.row-action:hover:not(:disabled),
+	.row-action:focus-visible {
+		opacity: 1;
+		color: var(--color-error);
+		background-color: var(--list-item-hover-bg);
+	}
+
+	.row-action:focus-visible {
+		outline: 2px solid currentColor;
+		outline-offset: 1px;
+	}
+
+	.row-action:disabled {
+		cursor: not-allowed;
+		opacity: 0.25;
+	}
+
+	.row-action__icon {
+		width: var(--row-action-icon-size);
+		height: var(--row-action-icon-size);
 	}
 
 	#workspace-root[data-layout='right'][data-window-resize-handles='true'] > #model-workspace {

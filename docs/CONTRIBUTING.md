@@ -140,6 +140,9 @@ Formatting is owned by tools; run them rather than formatting by hand.
   `frontend/src/styles.css`.
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>`
   in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
+- Render every remove or delete button in a list with `RowActionButton`: ✕
+  (`kind="remove"`) when nothing is lost, trash (`kind="delete"`) when content
+  is lost.
 
 ### Python Worker (`slidercad_worker/`)
 

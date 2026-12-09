@@ -886,7 +886,7 @@
 					{#if field.nullable && numValue !== null}
 						<button
 							type="button"
-							class="btn h-7 min-h-0 w-5 btn-ghost px-0 text-xs opacity-60 btn-xs hover:opacity-100"
+							class="btn h-(--param-control-height) min-h-0 w-5 btn-ghost px-0 text-xs opacity-60 btn-xs hover:opacity-100"
 							title="Reset to Auto"
 							aria-label="Reset {field.label} to Auto"
 							onclick={handleClearNullable}
@@ -897,7 +897,7 @@
 					<div class="join w-28 items-center">
 						<button
 							type="button"
-							class="btn join-item h-7 min-h-0 w-6 shrink-0 border border-base-300 btn-ghost px-0 font-mono text-xs leading-none btn-xs"
+							class="btn join-item h-(--param-control-height) min-h-0 w-6 shrink-0 border border-base-300 btn-ghost px-0 font-mono text-xs leading-none btn-xs"
 							aria-label="Decrease {field.label}"
 							onclick={() => handleStep(-1)}
 						>
@@ -911,7 +911,7 @@
 							step={stepVal}
 							min={field.min}
 							max={field.max}
-							class="input-bordered no-spinner input join-item h-7 min-w-0 flex-1 px-1.5 text-center font-mono text-xs input-xs"
+							class="input-bordered no-spinner input join-item h-(--param-control-height) min-w-0 flex-1 px-1.5 text-center font-mono text-xs input-xs"
 							oninput={(e) => handleNumberInput((e.currentTarget as HTMLInputElement).value)}
 							onblur={(e) => commitNormalizedNumber(e.currentTarget as HTMLInputElement, 'immediate')}
 							onkeydown={(e) => {
@@ -925,7 +925,7 @@
 						/>
 						<button
 							type="button"
-							class="btn join-item h-7 min-h-0 w-6 shrink-0 border border-base-300 btn-ghost px-0 font-mono text-xs leading-none btn-xs"
+							class="btn join-item h-(--param-control-height) min-h-0 w-6 shrink-0 border border-base-300 btn-ghost px-0 font-mono text-xs leading-none btn-xs"
 							aria-label="Increase {field.label}"
 							onclick={() => handleStep(1)}
 						>

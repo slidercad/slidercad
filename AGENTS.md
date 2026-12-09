@@ -155,6 +155,14 @@
       `block__element--modifier` (`.nav-pane__header`, `.nav-tree__row`,
       `.nav-tree__row--library`). daisyUI and Tailwind class names stay as they
       are; BEM governs what we author, not what we consume.
+    - **Row actions** — a button that takes something out of a list is always
+      `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
+      nothing is lost (a library or skills folder stays on disk) and
+      `kind="delete"` (trash) when content is lost (a preset, a list item's
+      values); confirm a delete that cannot be undone. Both rest quiet and turn
+      to the error color on hover. It defaults to daisyUI's `btn-xs` size, the
+      buttons it sits beside; pass `size` as a token when its neighbours differ.
+      Close buttons use the same ✕ glyph, `XIcon`.
     - Keep `CadViewport` permanently mounted and lazy-loaded (`three-cad-viewer`
       in its own chunk, no inline `<script>` in `index.html`) so WebGL state and
       CSP guarantees are preserved.

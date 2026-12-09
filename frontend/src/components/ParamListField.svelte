@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RowActionButton from './RowActionButton.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
 	import ParamField from './ParamField.svelte';
 	import {
@@ -370,29 +371,11 @@
 									<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
 								</svg>
 							</button>
-							<button
-								type="button"
-								class="btn btn-square h-6 min-h-6 w-6 min-w-6 btn-ghost opacity-60 btn-xs hover:text-error hover:opacity-100"
-								title="Remove {itemLabel} {index + 1}"
-								aria-label="Remove {itemLabel} {index + 1}"
+							<RowActionButton
+								kind="delete"
+								label="Delete {itemLabel} {index + 1}"
 								onclick={() => handleRemoveItem(index)}
-							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
-									class="h-3 w-3"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<path d="M3 6h18" />
-									<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-									<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-								</svg>
-							</button>
+							/>
 						</div>
 					</div>
 
@@ -428,29 +411,12 @@
 							{onPreviewCommit}
 						/>
 					</div>
-					<button
-						type="button"
-						class="btn btn-square h-7 min-h-7 w-7 min-w-7 shrink-0 btn-ghost opacity-60 btn-xs hover:text-error hover:opacity-100"
-						title="Remove {itemLabel} {index + 1}"
-						aria-label="Remove {itemLabel} {index + 1}"
+					<RowActionButton
+						kind="delete"
+						label="Delete {itemLabel} {index + 1}"
+						size="var(--param-control-height)"
 						onclick={() => handleRemoveItem(index)}
-					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3 w-3"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M3 6h18" />
-							<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-							<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-						</svg>
-					</button>
+					/>
 				</li>
 			{/each}
 		</ul>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RowActionButton from './RowActionButton.svelte';
 	import { untrack } from 'svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Preset, VerificationStatus } from '../lib/types';
@@ -629,34 +630,17 @@
 											</svg>
 										</button>
 
-										<button
-											type="button"
-											class="btn btn-square btn-ghost text-error/80 btn-xs hover:text-error"
-											disabled={actionBusy || locked(preset)}
+										<RowActionButton
+											kind="delete"
+											label={`Delete ${preset.label}`}
 											title={locked(preset) ? READ_ONLY_TITLE : 'Delete preset'}
-											aria-label={`Delete ${preset.label}`}
+											disabled={actionBusy || locked(preset)}
 											onclick={() => {
 												editingKey = null;
 												verifyingKey = null;
 												deletingKey = preset.key;
 											}}
-										>
-											<svg
-												xmlns="http://www.w3.org/2000/svg"
-												class="h-3.5 w-3.5"
-												viewBox="0 0 24 24"
-												fill="none"
-												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												aria-hidden="true"
-											>
-												<path d="M3 6h18" />
-												<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-												<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-											</svg>
-										</button>
+										/>
 									{/if}
 								</div>
 							</div>

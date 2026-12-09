@@ -18,6 +18,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- Remove and delete buttons look the same everywhere: ✕ takes something off a list without deleting it (a library, a skills folder), a trash can deletes it (a preset, a list item), and both stay quiet until you point at them. The preset trash can is no longer red all the time.
 - The Codex skill target is labelled **Codex / ChatGPT**, since the ChatGPT desktop app's Codex view is where many people meet it.
 - Explain when something should be a spec rather than a helper, a constant or plain parameters, in `docs/KEY_CONCEPTS.md` and the shipped `slidercad-modeling` skill, and stop giving fastener tables as an example of a spec.
 - No folder name changes how a library is read. A library added as its `models/` folder no longer also imports from the folder above it when that folder has `components/` or `utils/`; add the folder above instead. Standalone `register_libraries()` finds the library by its SliderCAD registration, then its `library.json`, then its git repository, and never by folders named `components/` or `utils/`.
