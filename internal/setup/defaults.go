@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -29,6 +30,7 @@ type DetectedProject struct {
 	ModelCount  int    `json:"model_count"`
 	HasVenv     bool   `json:"has_venv"`
 	HasAgentsMD bool   `json:"has_agents_md"`
+	Source      string `json:"source,omitempty"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
@@ -43,6 +45,9 @@ type ProjectDirInfo struct {
 	VenvPython      string `json:"venv_python,omitempty"`
 	HasRequirements bool   `json:"has_requirements"`
 	HasAgentsMD     bool   `json:"has_agents_md"`
+	// Source is the "source" its library.json declares: where the library is published. A
+	// folder that declares one was most likely downloaded, so it is added read-only by default.
+	Source string `json:"source,omitempty"`
 }
 
 // DefaultsResult holds OS-aware onboarding defaults and any auto-detected projects.
@@ -133,9 +138,31 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 		info.HasAgentsMD = true
 	}
 
+	info.Source = librarySource(clean)
 	info.ModelCount = countLikelyModels(clean)
 	info.HasModels = info.ModelCount > 0
 	return info
+}
+
+// librarySource returns the "source" declared by <root>/library.json, or "" when there is no
+// readable manifest or it declares none.
+func librarySource(root string) string {
+	path := filepath.Join(root, "library.json")
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 64*1024 {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var manifest struct {
+		Source string `json:"source"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return ""
+	}
+	return strings.TrimSpace(manifest.Source)
 }
 
 // SkippedByDiscovery reports whether model discovery ignores a folder with this name, either
@@ -264,6 +291,7 @@ func Defaults() DefaultsResult {
 			ModelCount:  info.ModelCount,
 			HasVenv:     info.HasVenv,
 			HasAgentsMD: info.HasAgentsMD,
+			Source:      info.Source,
 		})
 	}
 

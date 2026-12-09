@@ -79,6 +79,8 @@
         path: resolvedPath,
         modelCount: inspect?.ok ? inspect.info.model_count : undefined,
         hasAgentsMD: inspect?.ok ? inspect.info.has_agents_md : undefined,
+        // A folder that says where it is published was most likely downloaded, not written here.
+        readOnly: Boolean(inspect?.ok && inspect.info.source),
       },
     ];
     onChange?.();

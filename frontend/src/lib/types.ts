@@ -57,6 +57,8 @@ export interface DetectedProject {
   model_count: number;
   has_venv: boolean;
   has_agents_md?: boolean;
+  /** Where its library.json says the library is published; such folders start read-only. */
+  source?: string;
 }
 
 export interface ProjectDirInfo {
@@ -70,6 +72,8 @@ export interface ProjectDirInfo {
   venv_python?: string;
   has_requirements: boolean;
   has_agents_md?: boolean;
+  /** Where its library.json says the library is published; such folders start read-only. */
+  source?: string;
 }
 
 export interface SetupDefaultsResponse {

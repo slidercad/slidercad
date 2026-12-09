@@ -779,3 +779,22 @@ func TestInstallEnvironmentRemovesVenvMissingItsInterpreter(t *testing.T) {
 		t.Fatalf("expected the broken venv to be removed before uv ran, got %v", err)
 	}
 }
+
+func TestInspectProjectDirReadsPublishedSource(t *testing.T) {
+	dir := t.TempDir()
+	if got := InspectProjectDir(dir).Source; got != "" {
+		t.Fatalf("no library.json: Source = %q, want empty", got)
+	}
+	for body, want := range map[string]string{
+		`{"id": "mine"}`: "",
+		`{"id": "slidercad_models", "source": " github.com/slidercad/models "}`: "github.com/slidercad/models",
+		`not json`: "",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "library.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := InspectProjectDir(dir).Source; got != want {
+			t.Fatalf("library.json %s: Source = %q, want %q", body, got, want)
+		}
+	}
+}

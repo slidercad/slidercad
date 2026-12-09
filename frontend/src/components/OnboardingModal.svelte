@@ -269,6 +269,7 @@
           path: p.path,
           modelCount: p.model_count,
           hasAgentsMD: p.has_agents_md,
+          readOnly: Boolean(p.source),
         }));
         includeStarter = false;
       } else {
@@ -351,6 +352,7 @@
         path: proj.path,
         modelCount: proj.model_count,
         hasAgentsMD: proj.has_agents_md,
+        readOnly: Boolean(proj.source),
       },
     ];
   }

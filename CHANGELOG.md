@@ -12,7 +12,7 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ### Added
 
-- Read-only libraries. SliderCAD does not change files in one: no new models, renames, saving defaults to source or library presets, while presets saved to your own settings still work. Setup marks the official SliderCAD Models library read-only when it downloads it; toggle it with the padlock in Manage Libraries, for example if you maintain that library. A padlock marks read-only libraries in the Explorer.
+- Read-only libraries. SliderCAD does not change files in one: no new models, renames, saving defaults to source or library presets, while presets saved to your own settings still work. Setup marks the official SliderCAD Models library read-only when it downloads it, and a folder you add starts read-only when its `library.json` declares a `"source"`; toggle either with the padlock in Manage Libraries, for example if you maintain that library. A padlock marks read-only libraries in the Explorer.
 - First-time setup offers to create **My Models**, an empty library of your own, and puts it first so New Model and AI assistants use it. Its `AGENTS.md` tells agents to put new work there and never in a read-only library.
 
 ### Changed
