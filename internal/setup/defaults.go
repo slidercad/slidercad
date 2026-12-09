@@ -2,7 +2,9 @@ package setup
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
@@ -303,13 +306,32 @@ func Defaults() DefaultsResult {
 	return res
 }
 
-// freeDir returns <base>/<name>, or <base>/<name>-2, -3, ... when that folder already has files.
+// freeDir returns <base>/<name>, or <base>/<name>-2, -3, ... when that path is taken. A path is
+// free when nothing is there, or an empty real directory is. A link, even a broken one, is
+// taken, because the download refuses to extract through one.
 func freeDir(base, name string) string {
 	dir := filepath.Join(base, name)
 	for n := 2; ; n++ {
-		if info := InspectProjectDir(dir); !info.Exists || info.IsEmpty {
+		if isFreeDir(dir) {
 			return dir
 		}
 		dir = filepath.Join(base, fmt.Sprintf("%s-%d", name, n))
 	}
+}
+
+func isFreeDir(dir string) bool {
+	st, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || !st.IsDir() || fsutil.IsLink(dir, st) {
+		return false
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	return errors.Is(err, io.EOF)
 }

@@ -798,3 +798,34 @@ func TestInspectProjectDirReadsPublishedSource(t *testing.T) {
 		}
 	}
 }
+
+func TestFreeDirSkipsTakenPaths(t *testing.T) {
+	base := t.TempDir()
+	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib") {
+		t.Fatalf("nothing there: got %q", got)
+	}
+	// An empty real directory is free.
+	if err := os.Mkdir(filepath.Join(base, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib") {
+		t.Fatalf("empty dir: got %q", got)
+	}
+	// A folder with anything in it is taken, and so is a file.
+	writeTestFileSetup(t, filepath.Join(base, "lib", "x.txt"))
+	writeTestFileSetup(t, filepath.Join(base, "lib-2"))
+	// A broken link is taken too: the download refuses to extract through it.
+	if err := os.Symlink(filepath.Join(base, "missing"), filepath.Join(base, "lib-3")); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib-4") {
+		t.Fatalf("got %q, want lib-4", got)
+	}
+}
+
+func writeTestFileSetup(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
