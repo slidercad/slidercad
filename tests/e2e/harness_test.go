@@ -257,7 +257,9 @@ func referenceLibraryDir(t *testing.T) string {
 	}
 	candidates = append(candidates, repoPath("..", "slidercad-models"))
 	for _, c := range candidates {
-		if st, err := os.Stat(filepath.Join(c, "models")); err == nil && st.IsDir() {
+		// Recognised by its library.json id, not by any folder inside it: no folder name carries
+		// meaning, and the library dropped its models/ wrapper.
+		if raw, err := os.ReadFile(filepath.Join(c, "library.json")); err == nil && strings.Contains(string(raw), `"slidercad_models"`) {
 			abs, err := filepath.Abs(c)
 			if err != nil {
 				t.Fatalf("resolve reference library %q: %v", c, err)

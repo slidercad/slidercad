@@ -22,6 +22,12 @@ class GeomType(enum.Enum):
     LINE = "line"
 
 
+class Align(enum.Enum):
+    MIN = "min"
+    CENTER = "center"
+    MAX = "max"
+
+
 class Axis:
     X = "X"
     Y = "Y"
@@ -94,7 +100,7 @@ class Box(Part):
 
 
 class Cylinder(Part):
-    def __init__(self, radius: float = 5.0, height: float = 10.0, label: str = "") -> None:
+    def __init__(self, radius: float = 5.0, height: float = 10.0, label: str = "", **_: Any) -> None:
         r = float(radius)
         hz = float(height) / 2.0
         super().__init__(bbox=(-r, -r, -hz, r, r, hz), label=label)
@@ -197,3 +203,42 @@ class Mesher:
                 "3D/3dmodel.model",
                 '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources/><build/></model>',
             )
+
+
+class _StubMeta(type):
+    def __getattr__(cls, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return _Stub()
+
+
+class _Stub(metaclass=_StubMeta):
+    """Stands in for any build123d name the mock does not model, so a real library imports cleanly.
+
+    Discovery and schema loading only import a model; geometry built from a stub is never checked,
+    because the tests that inspect geometry run against real build123d.
+    """
+
+    def __init__(self, *_: Any, **__: Any) -> None:
+        pass
+
+    def __call__(self, *_: Any, **__: Any) -> _Stub:
+        return _Stub()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return _Stub()
+
+    def __enter__(self) -> _Stub:
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        return None
+
+
+def __getattr__(name: str) -> Any:
+    """Answer `from build123d import X` for any X the mock does not define (PEP 562)."""
+    if name.startswith("__"):
+        raise AttributeError(name)
+    return type(name, (_Stub,), {})
