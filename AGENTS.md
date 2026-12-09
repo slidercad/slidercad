@@ -70,7 +70,7 @@
   - Keep commits atomic and cleanly scoped; never commit `bin/` outputs, `.venv/`, or local scratch files.
 - **Commit & Push Policy**:
   - Local commits do not require prior approval once validation passes.
-  - Never push to a remote without presenting a summary and receiving explicit user approval (invoking `/ship` counts as approval).
+  - Never push to a remote without presenting a summary and receiving explicit user approval (asking to push counts as approval).
 - **Changelog & Versioning** (the full process is in [`docs/RELEASING.md`](docs/RELEASING.md), the single source for it):
   - Every change a user would notice adds a line under `## [Unreleased]` in `CHANGELOG.md` in the **same commit** (Keep a Changelog 1.1.0 headings). Internal refactors and test-only changes don't need one.
   - Never change a version number in a feature or fix commit. Versions change only in a `chore: release vX.Y.Z` commit, following `docs/RELEASING.md`.
