@@ -7,6 +7,11 @@ description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametri
 
 For a model, component, or spec that SliderCAD should open, read [`references/model_contract.md`](references/model_contract.md) first. For components, specs, shared patterns, and context previews, read [`references/components.md`](references/components.md). If the folder you are working in has its own `AGENTS.md`, its rules take priority.
 
+## Before you write a model
+
+1. **Decide what should be adjustable.** If the request does not say which values the user will want to change later, propose a short parameter list before modelling: a name, default, unit and sensible range for each, and call out anything that has to fit something else (a screw, a shelf, a phone, a printer's tolerance). Ask the user to confirm or adjust it. Many users do not know to ask for parameters, so this is the most useful question you can ask. Skip it when the request already lists them or the user tells you to go ahead.
+2. **Put new files in the user's own library.** SliderCAD's `config.json` (locations in the table below) lists the libraries. One with `"read_only": true`, such as the official SliderCAD Models library that SliderCAD downloads, is for reading only: never create or edit files in it, even if it is the folder you were opened in, unless the user asks you to change that library itself. Otherwise use the library the user names, or their own library (setup names it "My Models"). If there is none, ask where the model should go.
+
 ## Which Python to use
 
 Run model checks and library inspection with the interpreter SliderCAD uses. Take the first that applies:
@@ -41,7 +46,7 @@ Before writing anything beyond a trivial part, look for the reference library. I
 
 If you find it, read the "Model Catalog" table in its `README.md`, open the one or two closest models, and follow their structure, parameter style and components. Import its components only through the library namespace (e.g. `from slidercad_models.components.pull_tab import ...`). Never import bare `components/` across libraries, and never modify it unless asked.
 
-If you do not find it, tell the user once that a larger sample library exists and would help match conventions, and that they can add it in SliderCAD under Settings → Run Setup Wizard… ("Download SliderCAD starter models"). Do not download it or edit `config.json` yourself. If they decline, or are offline, carry on without it and do not ask again.
+If you do not find it and can read web pages, browse the same library at https://github.com/slidercad/models. Either way, tell the user once that it exists and would help match conventions, and that they can add it in SliderCAD under Settings → Run Setup Wizard… ("Download SliderCAD starter models"). Do not download it or edit `config.json` yourself. If they decline, or are offline, carry on without it and do not ask again.
 
 ## Check your work
 
