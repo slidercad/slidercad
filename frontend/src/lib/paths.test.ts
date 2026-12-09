@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  findFolderClash,
   normalizePathKey,
   pathBasename,
   pathDirname,
@@ -171,5 +172,45 @@ describe('revealActionLabel', () => {
     expect(revealActionLabel('linux')).toBe('Reveal in File Manager');
     expect(revealActionLabel(undefined)).toBe('Reveal in File Manager');
     expect(revealActionLabel('')).toBe('Reveal in File Manager');
+  });
+});
+
+describe('findFolderClash', () => {
+  it('names the first two targets sharing a folder', () => {
+    expect(
+      findFolderClash(
+        [
+          { label: 'My Models', path: '/docs/slidercad/x' },
+          { label: 'SliderCAD Models', path: '/docs/slidercad/y' },
+          { label: 'the demo library', path: '/docs/slidercad/x/' },
+        ],
+        'linux'
+      )
+    ).toBe('My Models and the demo library need different folders.');
+  });
+
+  it('ignores empty paths and accepts distinct folders', () => {
+    expect(
+      findFolderClash(
+        [
+          { label: 'A', path: '' },
+          { label: 'B', path: '' },
+          { label: 'C', path: '/c' },
+        ],
+        'linux'
+      )
+    ).toBe('');
+  });
+
+  it('compares case-insensitively on Windows', () => {
+    expect(
+      findFolderClash(
+        [
+          { label: 'A', path: 'C:\\Docs\\Lib' },
+          { label: 'B', path: 'c:\\docs\\lib' },
+        ],
+        'windows'
+      )
+    ).toBe('A and B need different folders.');
   });
 });

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import * as api from '../lib/api';
   import {
+    findFolderClash,
     normalizePathKey,
     pathBasename,
     pathsEqual,
@@ -140,6 +141,21 @@
   );
   let needsMyModels = $derived(includeMyModels && myModelsDir.trim() !== '' && !myModelsAdded);
 
+  /**
+   * Two of the folders Step 1 is about to create or fill are the same. Only the ones in use
+   * count, so an unchecked option's default path never blocks the step.
+   */
+  let folderClash = $derived(
+    findFolderClash(
+      [
+        ...(needsMyModels ? [{ label: 'My Models', path: myModelsDir }] : []),
+        ...(needsStarterDownload ? [{ label: 'SliderCAD Models', path: starterDir }] : []),
+        ...(needsDemoScaffold ? [{ label: 'the demo library', path: demoDir }] : []),
+      ],
+      currentOs
+    )
+  );
+
   let step1Blocked = $derived.by(() => {
     if (busy) return true;
     const validManualLibs = libraries.filter((l) => l.path.trim() !== '').length;
@@ -147,6 +163,7 @@
     const hasDemo = (includeDemo && demoDir.trim() !== '') || demoAdded;
     const hasMyModels = includeMyModels && myModelsDir.trim() !== '';
     if (validManualLibs === 0 && !hasStarter && !hasDemo && !hasMyModels) return true;
+    if (folderClash) return true;
     if (needsStarterDownload) {
       if (starterDirInfo?.exists && !starterDirInfo.is_dir) return true;
       if (starterDirInfo?.exists && !starterDirInfo.is_empty) return true;
@@ -276,10 +293,10 @@
         libraries = [];
         includeStarter = true;
       }
-      // First setup: give the user a library of their own unless they already have one there.
+      // First setup: give the user a library of their own unless one they can edit was detected.
+      // Detected published libraries start read-only, so they do not count.
       includeMyModels =
-        (studio.config.libraries?.length ?? 0) === 0 &&
-        !libraries.some((l) => pathsEqual(l.path, myModelsDir, currentOs));
+        (studio.config.libraries?.length ?? 0) === 0 && !libraries.some((l) => !l.readOnly);
 
       if (includeStarter && starterDir) {
         void runInspectStarterDir(starterDir);
@@ -362,6 +379,18 @@
       const resp = await api.browseProject(starterDir);
       if (!resp.cancelled && resp.path) {
         handleStarterDirInput(resp.path);
+      }
+    } catch (err) {
+      step1Error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function handleBrowseMyModelsDir() {
+    try {
+      const resp = await api.browseProject(myModelsDir);
+      if (!resp.cancelled && resp.path) {
+        myModelsDir = resp.path;
+        step1Error = '';
       }
     } catch (err) {
       step1Error = err instanceof Error ? err.message : String(err);
@@ -688,16 +717,28 @@
               </label>
               {#if includeMyModels}
                 <div class="pl-6">
-                  <input
-                    id="onboarding-my-models-dir"
-                    type="text"
-                    bind:value={myModelsDir}
-                    oninput={() => (step1Error = '')}
-                    disabled={busy}
-                    aria-label="Folder for your own models"
-                    class="input input-bordered input-xs w-full font-mono text-[11px]"
-                    placeholder="/path/to/my-models"
-                  />
+                  <div class="join w-full">
+                    <input
+                      id="onboarding-my-models-dir"
+                      type="text"
+                      bind:value={myModelsDir}
+                      oninput={() => (step1Error = '')}
+                      disabled={busy}
+                      aria-label="Folder for your own models"
+                      class="input input-bordered input-xs join-item w-full font-mono text-[11px]"
+                      placeholder="/path/to/my-models"
+                    />
+                    {#if studio.hasDesktop}
+                      <button
+                        type="button"
+                        class="btn btn-xs btn-neutral join-item"
+                        disabled={busy}
+                        onclick={handleBrowseMyModelsDir}
+                      >
+                        Browse
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               {/if}
             </div>
@@ -919,6 +960,9 @@
             </div>
           {/if}
 
+          {#if folderClash}
+            <Alert variant="warning">{folderClash}</Alert>
+          {/if}
           {#if step1Error}
             <Alert variant="error">{step1Error}</Alert>
           {/if}
