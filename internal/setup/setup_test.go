@@ -74,14 +74,14 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	home := t.TempDir()
 	setTestHomeEnv(t, home)
 
-	// Fresh home with Documents folder -> suggests ~/Documents/slidercad/models as default download dir
+	// Fresh home with Documents folder -> suggests ~/Documents/slidercad/slidercad-models as default download dir
 	docsDir := filepath.Join(home, "Documents")
 	if err := os.MkdirAll(docsDir, 0o755); err != nil {
 		t.Fatalf("mkdir Documents: %v", err)
 	}
 
 	def := Defaults()
-	wantDownload := filepath.Join(docsDir, "slidercad", "models")
+	wantDownload := filepath.Join(docsDir, "slidercad", "slidercad-models")
 	if def.DefaultDownloadDir != wantDownload {
 		t.Fatalf("DefaultDownloadDir = %q, want %q", def.DefaultDownloadDir, wantDownload)
 	}
@@ -195,8 +195,11 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 		t.Fatalf("config.DefaultWorkspaceDir() without Documents = %q, want %q", got, wantFallbackBase)
 	}
 	defNoDocs := Defaults()
-	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "models") {
-		t.Fatalf("DefaultDownloadDir without Documents = %q, want %q", defNoDocs.DefaultDownloadDir, filepath.Join(wantFallbackBase, "models"))
+	if defNoDocs.DefaultDownloadDir != filepath.Join(wantFallbackBase, "slidercad-models") {
+		t.Fatalf("DefaultDownloadDir without Documents = %q, want %q", defNoDocs.DefaultDownloadDir, filepath.Join(wantFallbackBase, "slidercad-models"))
+	}
+	if defNoDocs.DefaultMyModelsDir != filepath.Join(wantFallbackBase, "my-models") {
+		t.Fatalf("DefaultMyModelsDir without Documents = %q, want %q", defNoDocs.DefaultMyModelsDir, filepath.Join(wantFallbackBase, "my-models"))
 	}
 
 	// With Documents folder -> <home>/Documents/slidercad
@@ -209,12 +212,12 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 		t.Fatalf("config.DefaultWorkspaceDir() with Documents = %q, want %q", got, wantDocsBase)
 	}
 	defDocs := Defaults()
-	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "models") {
-		t.Fatalf("DefaultDownloadDir = %q, want %q", defDocs.DefaultDownloadDir, filepath.Join(wantDocsBase, "models"))
+	if defDocs.DefaultDownloadDir != filepath.Join(wantDocsBase, "slidercad-models") {
+		t.Fatalf("DefaultDownloadDir = %q, want %q", defDocs.DefaultDownloadDir, filepath.Join(wantDocsBase, "slidercad-models"))
 	}
 
-	// Populate ~/Documents/slidercad/models (non-empty) -> fallback to starter-models
-	managedStarter := filepath.Join(wantDocsBase, "models")
+	// Populate ~/Documents/slidercad/slidercad-models (non-empty) -> fallback to slidercad-models-2
+	managedStarter := filepath.Join(wantDocsBase, "slidercad-models")
 	if err := os.MkdirAll(filepath.Join(managedStarter, "models", "box"), 0o755); err != nil {
 		t.Fatalf("mkdir managed models: %v", err)
 	}
@@ -241,7 +244,7 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 	}
 
 	defPopulated := Defaults()
-	wantStarterFallback := filepath.Join(wantDocsBase, "starter-models")
+	wantStarterFallback := filepath.Join(wantDocsBase, "slidercad-models-2")
 	if defPopulated.DefaultDownloadDir != wantStarterFallback {
 		t.Fatalf("DefaultDownloadDir when models non-empty = %q, want %q", defPopulated.DefaultDownloadDir, wantStarterFallback)
 	}

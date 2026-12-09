@@ -3446,3 +3446,85 @@ func TestDialogProjectDefaultsToManagedLibrariesDir(t *testing.T) {
 		t.Fatalf("expected picker to start at %q, got %q", elsewhere, dialogs.lastDirStart)
 	}
 }
+
+// A read-only library refuses every write into its folder before the worker is involved.
+func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
+	srv := newTestServer(t, nil)
+	ro := t.TempDir()
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = append(c.Libraries, config.Library{ID: "ro", Name: "Starter", Path: ro, ReadOnly: true})
+		c.PresetSaveScope = "project"
+	}); err != nil {
+		t.Fatalf("configure libraries: %v", err)
+	}
+
+	model := "ro/widget/widget"
+	cases := []struct {
+		name   string
+		method string
+		target string
+		body   string
+	}{
+		{"new model in it", http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip","library_id":"ro"}`},
+		{"new model with no writable library", http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip"}`},
+		{"agents context", http.MethodPost, "/api/libraries/init-context", `{"library_ids":["ro"]}`},
+		{"project preset", http.MethodPost, modelPath(model, "/presets"), `{"label":"A","scope":"project","params":{}}`},
+		{"project verification", http.MethodPut, modelPath(model, "/presets/a/verification"), `{"scope":"project","status":"verified"}`},
+		{"default verification", http.MethodPut, modelPath(model, "/presets/default/verification"), `{"status":"verified"}`},
+		{"project preset rename", http.MethodPatch, modelPath(model, "/presets/a"), `{"scope":"project","label":"B"}`},
+		{"project preset delete", http.MethodDelete, modelPath(model, "/presets/a?scope=project"), ``},
+		{"source defaults", http.MethodPost, modelPath(model, "/update-defaults"), `{"params":{},"dry_run":true}`},
+		{"model rename", http.MethodPost, modelPath(model, "/rename"), `{"name":"Other"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, newAPIRequest(tc.method, tc.target, bytes.NewBufferString(tc.body)))
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "library_read_only") {
+				t.Fatalf("got %d %s, want 403 library_read_only", rec.Code, rec.Body.String())
+			}
+		})
+	}
+	if entries, _ := os.ReadDir(ro); len(entries) != 0 {
+		t.Fatalf("read-only library was written to: %v", entries)
+	}
+	if got := srv.cfgStore.Get().PresetSaveScope; got != "project" {
+		t.Fatalf("preset_save_scope = %q, want it left at project", got)
+	}
+	if lib, _ := srv.cfgStore.Get().FindLibrary("ro"); !lib.ReadOnly {
+		t.Fatalf("read_only did not survive the config round trip")
+	}
+}
+
+func TestSetupCreateLibrary(t *testing.T) {
+	srv := newTestServer(t, nil)
+	post := func(path string) (int, string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"path": path})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/setup/create-library", bytes.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+
+	dir := filepath.Join(t.TempDir(), "my-models")
+	if code, body := post(dir); code != http.StatusOK {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	wantFileContent(t, filepath.Join(dir, "AGENTS.md"), []byte(libraryAgentsMD))
+
+	// An existing folder is reused, and its AGENTS.md is the user's to keep.
+	writeTestFile(t, filepath.Join(dir, "AGENTS.md"), "mine")
+	if code, body := post(dir); code != http.StatusOK {
+		t.Fatalf("reuse: %d %s", code, body)
+	}
+	wantFileContent(t, filepath.Join(dir, "AGENTS.md"), []byte("mine"))
+
+	if code, _ := post("relative/path"); code != http.StatusBadRequest {
+		t.Fatalf("relative path: got %d, want 400", code)
+	}
+	file := filepath.Join(t.TempDir(), "a-file")
+	writeTestFile(t, file, "x")
+	if code, _ := post(file); code != http.StatusConflict {
+		t.Fatalf("file path: got %d, want 409", code)
+	}
+}

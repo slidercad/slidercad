@@ -30,7 +30,7 @@
   // Libraries whose folders are missing AGENTS.md. Undefined means not yet
   // inspected, so those are left alone.
   let librariesNeedingContext = $derived(
-    libraries.filter((l) => l.hasAgentsMD === false)
+    libraries.filter((l) => l.hasAgentsMD === false && !l.readOnly)
   );
 
   // Guards against a slow inspect pass landing after the modal reopened.
@@ -43,6 +43,7 @@
       name: lib.name,
       path: lib.path,
       modelCount: countModelsForLibrary(lib.id),
+      readOnly: Boolean(lib.read_only),
     }));
     exportDir = studio.config.export_dir ?? '';
     resolvedExportDir = studio.resolvedExportDir;
@@ -92,6 +93,7 @@
         id: l.id,
         name: l.name.trim(),
         path: l.path.trim(),
+        read_only: Boolean(l.readOnly),
       }));
   }
 

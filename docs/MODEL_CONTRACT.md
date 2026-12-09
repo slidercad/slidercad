@@ -209,6 +209,7 @@ is allowed to break rather than being negotiated through a version number.
   - Shared-directory standalone script (`parent.name != file.stem`): `<dir>/<stem>.presets.json`.
   - User scope: `<config>/presets/<library_slug>/<model_slug>--<hash8>.json`, where the name is derived from the canonical model ID. These files additionally carry `"model": "<library_id>/<rel_local_id>"`, recording the model they belong to; project-scope files sit beside their model and so never carry it.
 - **Moving a model**: project-scope presets travel with the file. A user-scope file is keyed by a path, so when discovery no longer reports the ID it records, it is adopted by a discovered model in the same library with the same file stem and no user presets of its own. Only an unambiguous match is adopted, and a file holding presets is never deleted — an unmatched file stays on disk until its model reappears.
+- **Read-only libraries**: a library with `"read_only": true` in SliderCAD's `config.json` takes user-scope presets only. SliderCAD refuses to write its project-scope preset files (including the base preset's verification) or its source.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`, `"verified"`.
 - **Fail-closed parsing**: Malformed preset files raise an explicit error and are never silently overwritten.
 

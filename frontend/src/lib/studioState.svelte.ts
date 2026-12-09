@@ -117,6 +117,14 @@ export class StudioState {
   // Config & environment
   config = $state<Config>({ libraries: [], python_path: '', export_dir: '', theme: DEFAULT_THEME });
   hasLibraries = $derived((this.config.libraries?.length ?? 0) > 0);
+
+  /** Libraries SliderCAD must not write into (see `Library.read_only`). */
+  readOnlyLibraryIds = $derived(
+    new Set((this.config.libraries ?? []).filter((l) => l.read_only).map((l) => l.id))
+  );
+
+  /** Libraries that can take new models, in configured order. */
+  writableLibraries = $derived((this.config.libraries ?? []).filter((l) => !l.read_only));
   resolvedPython = $state('');
   resolvedExportDir = $state('');
   defaultExportDir = $state('');
@@ -281,6 +289,11 @@ export class StudioState {
   /** The active model is a plain build123d script with no parameter schema. */
   activeModelIsScript = $derived(this.activeModel?.parametric === false);
   activeModelRenderable = $derived(isModelRenderable(this.activeModel));
+
+  /** The active model sits in a read-only library: only user-scope presets can change. */
+  activeLibraryReadOnly = $derived(
+    Boolean(this.activeModel && this.readOnlyLibraryIds.has(this.activeModel.library_id))
+  );
 
   selectedPreset = $derived(
     this.presets.find((p) => p.key === this.selectedPresetKey) ?? null

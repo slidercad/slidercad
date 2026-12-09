@@ -36,7 +36,7 @@
     template = 'parametric';
     role = 'model';
     formError = '';
-    const libs = studio.config.libraries ?? [];
+    const libs = studio.writableLibraries;
     const activeLib = studio.activeModel?.library_id;
     if (initialLibraryId && libs.some((l) => l.id === initialLibraryId)) {
       libraryId = initialLibraryId;
@@ -129,7 +129,14 @@
         </span>
       </div>
 
-      {#if (studio.config.libraries?.length ?? 0) > 1}
+      {#if studio.writableLibraries.length === 0}
+        <Alert variant="warning" title="No library you can add models to">
+          <p>
+            Every library is read-only. Add a folder of your own in Manage Libraries, or turn off
+            read-only for one of them.
+          </p>
+        </Alert>
+      {:else if studio.writableLibraries.length > 1}
         <div class="form-control">
           <label class="label py-1" for="new-model-library-select">
             <span class="label-text text-xs font-semibold">Library</span>
@@ -140,7 +147,7 @@
             disabled={creating}
             class="select select-bordered select-sm w-full text-xs"
           >
-            {#each studio.config.libraries as lib (lib.id)}
+            {#each studio.writableLibraries as lib (lib.id)}
               <option value={lib.id}>{lib.name || lib.id}</option>
             {/each}
           </select>
@@ -285,7 +292,7 @@
       >
         Cancel
       </button>
-      <button type="submit" form={formId} class="btn btn-sm btn-primary" disabled={creating}>
+      <button type="submit" form={formId} class="btn btn-sm btn-primary" disabled={creating || studio.writableLibraries.length === 0}>
         {#if creating}
           <span class="loading loading-spinner loading-xs"></span>
           Creating…

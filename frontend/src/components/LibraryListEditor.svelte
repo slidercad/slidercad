@@ -7,6 +7,7 @@
     modelCount?: number;
     /** Undefined when the folder has not been inspected yet. */
     hasAgentsMD?: boolean;
+    readOnly?: boolean;
   }
 
   let uidCounter = 0;
@@ -138,6 +139,11 @@
     onChange?.();
   }
 
+  function toggleReadOnly(lib: LibraryDraft) {
+    lib.readOnly = !lib.readOnly;
+    onChange?.();
+  }
+
   function removeLibrary(uid: string) {
     libraries = libraries.filter((l) => l.uid !== uid);
     onChange?.();
@@ -211,6 +217,28 @@
               </span>
             {/if}
             <div class="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs btn-square h-6 w-6 min-h-0 {lib.readOnly
+                  ? 'text-warning'
+                  : 'opacity-40 hover:opacity-100'}"
+                title={lib.readOnly
+                  ? 'Read-only: SliderCAD will not change files here. Presets you save go to your settings. Click to allow editing.'
+                  : 'Editable. Click to make read-only, so SliderCAD will not change files here.'}
+                aria-label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
+                aria-pressed={Boolean(lib.readOnly)}
+                disabled={busy}
+                onclick={() => toggleReadOnly(lib)}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="11" width="14" height="10" rx="2" />
+                  {#if lib.readOnly}
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                  {:else}
+                    <path d="M8 11V7a4 4 0 0 1 7.5-2" />
+                  {/if}
+                </svg>
+              </button>
               {#if reorderable && libraries.length > 1}
                 <button
                   type="button"

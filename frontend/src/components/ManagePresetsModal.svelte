@@ -37,6 +37,13 @@
     studio.presets.find((p) => p.key === 'default') ?? null
   );
 
+  const READ_ONLY_TITLE = 'Read-only library: its own presets cannot be changed';
+
+  /** Library presets (and the base preset's note) live in a read-only library's files. */
+  function locked(preset: Preset): boolean {
+    return studio.activeLibraryReadOnly && preset.source !== 'user';
+  }
+
   function initializeState() {
     editingKey = null;
     verifyingKey = null;
@@ -311,8 +318,10 @@
                       class="btn btn-ghost btn-xs btn-square {defaultVer.status === 'unverified' && !defaultVer.note
                         ? 'opacity-60 hover:opacity-100'
                         : 'opacity-90 hover:opacity-100'}"
-                      disabled={actionBusy}
-                      title={formatVerificationTooltip(defaultVer.status, defaultVer.note)}
+                      disabled={actionBusy || locked(canonicalDefault)}
+                      title={locked(canonicalDefault)
+                        ? READ_ONLY_TITLE
+                        : formatVerificationTooltip(defaultVer.status, defaultVer.note)}
                       aria-label={`Verification (${defaultVerLabel}): edit for ${canonicalDefault.label}`}
                       onclick={() => startVerify(canonicalDefault)}
                     >
@@ -357,7 +366,7 @@
                         {/if}
                       </svg>
                     </button>
-                    {#if studio.activeModel?.parametric}
+                    {#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
                       <button
                         type="button"
                         class="btn btn-ghost btn-xs btn-square opacity-75 hover:opacity-100"
@@ -548,8 +557,10 @@
                             class="btn btn-ghost btn-xs btn-square {ver.status === 'unverified' && !ver.note
                               ? 'opacity-60 hover:opacity-100'
                               : 'opacity-90 hover:opacity-100'}"
-                            disabled={actionBusy}
-                            title={formatVerificationTooltip(ver.status, ver.note)}
+                            disabled={actionBusy || locked(preset)}
+                            title={locked(preset)
+                              ? READ_ONLY_TITLE
+                              : formatVerificationTooltip(ver.status, ver.note)}
                             aria-label={`Verification (${verLabel}): edit for ${preset.label}`}
                             onclick={() => startVerify(preset)}
                           >
@@ -601,8 +612,8 @@
                           <button
                             type="button"
                             class="btn btn-ghost btn-xs btn-square opacity-75 hover:opacity-100"
-                            disabled={actionBusy}
-                            title="Rename preset"
+                            disabled={actionBusy || locked(preset)}
+                            title={locked(preset) ? READ_ONLY_TITLE : 'Rename preset'}
                             aria-label={`Rename ${preset.label}`}
                             onclick={() => startRename(preset)}
                           >
@@ -627,8 +638,8 @@
                           <button
                             type="button"
                             class="btn btn-ghost btn-xs btn-square text-error/80 hover:text-error"
-                            disabled={actionBusy}
-                            title="Delete preset"
+                            disabled={actionBusy || locked(preset)}
+                            title={locked(preset) ? READ_ONLY_TITLE : 'Delete preset'}
                             aria-label={`Delete ${preset.label}`}
                             onclick={() => {
                               editingKey = null;

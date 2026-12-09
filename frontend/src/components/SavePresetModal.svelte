@@ -178,6 +178,8 @@
       description = '';
       scope = studio.config.preset_save_scope === 'project' ? 'project' : 'user';
     }
+    // A read-only library takes no project presets; the user's own settings always can.
+    if (studio.activeLibraryReadOnly) scope = 'user';
   }
 
   let isOpen = $derived(studio.savePresetModalOpen && Boolean(studio.activeModel));
@@ -340,10 +342,12 @@
             </label>
 
             <label
-              class={`flex items-start gap-2 p-2.5 rounded-box border cursor-pointer text-xs ${
-                scope === 'project'
-                  ? 'border-primary bg-primary/5'
-                  : 'border-base-300 bg-base-100 hover:border-base-content/25'
+              class={`flex items-start gap-2 p-2.5 rounded-box border text-xs ${
+                studio.activeLibraryReadOnly
+                  ? 'border-base-300 bg-base-100 opacity-60 cursor-not-allowed'
+                  : scope === 'project'
+                    ? 'border-primary bg-primary/5 cursor-pointer'
+                    : 'border-base-300 bg-base-100 hover:border-base-content/25 cursor-pointer'
               }`}
             >
               <input
@@ -351,11 +355,16 @@
                 name="preset-scope"
                 value="project"
                 bind:group={scope}
+                disabled={studio.activeLibraryReadOnly}
                 class="radio radio-xs radio-primary mt-0.5"
               />
               <span class="leading-tight">
                 <span class="font-medium block">Project</span>
-                <span class="text-[11px] opacity-60">Saved with the project so it can be shared.</span>
+                <span class="text-[11px] opacity-60">
+                  {studio.activeLibraryReadOnly
+                    ? 'Unavailable: this library is read-only.'
+                    : 'Saved with the project so it can be shared.'}
+                </span>
               </span>
             </label>
           </div>
@@ -420,7 +429,7 @@
   {#snippet footer()}
     <div class="flex items-center justify-between gap-2">
       <div>
-        {#if studio.activeModel?.parametric}
+        {#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
           <button
             type="button"
             class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"

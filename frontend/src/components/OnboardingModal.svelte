@@ -44,6 +44,11 @@
   let demoTargetDir = $state('');
   let step1Error = $state('');
 
+  // The user's own library, created empty so new models and agent work have somewhere that is theirs.
+  let includeMyModels = $state(false);
+  let myModelsDir = $state('');
+  let creatingMyModels = $state(false);
+
   let exportDir = $state('');
 
   // Step 3: AI agent skill
@@ -55,7 +60,7 @@
   // Libraries whose folders are missing AGENTS.md. An undefined flag means
   // the folder was never inspected, so it is left alone.
   let librariesNeedingContext = $derived(
-    libraries.filter((l) => l.hasAgentsMD === false)
+    libraries.filter((l) => l.hasAgentsMD === false && !l.readOnly)
   );
 
   // Step 2: Python environment
@@ -72,7 +77,9 @@
   let inspectTimer: ReturnType<typeof setTimeout> | null = null;
 
   let currentOs = $derived(studio.os || defaults?.os || '');
-  let busy = $derived(downloading || installing || completing || scaffoldingDemo || installingSkills);
+  let busy = $derived(
+    downloading || installing || completing || scaffoldingDemo || installingSkills || creatingMyModels
+  );
   let showSkipButton = $derived(studio.needsOnboarding);
   let detectedProjects = $derived<DetectedProject[]>(defaults?.detected_projects ?? []);
   let unaddedDetectedProjects = $derived(
@@ -128,13 +135,19 @@
       !pathsEqual(starterDownloadedPath, starterDir, currentOs)
   );
   let needsDemoScaffold = $derived(includeDemo && !demoAdded);
+  let myModelsAdded = $derived(
+    Boolean(myModelsDir.trim()) &&
+      libraries.some((l) => pathsEqual(l.path, myModelsDir.trim(), currentOs))
+  );
+  let needsMyModels = $derived(includeMyModels && myModelsDir.trim() !== '' && !myModelsAdded);
 
   let step1Blocked = $derived.by(() => {
     if (busy) return true;
     const validManualLibs = libraries.filter((l) => l.path.trim() !== '').length;
     const hasStarter = includeStarter && starterDir.trim() !== '';
     const hasDemo = (includeDemo && demoDir.trim() !== '') || demoAdded;
-    if (validManualLibs === 0 && !hasStarter && !hasDemo) return true;
+    const hasMyModels = includeMyModels && myModelsDir.trim() !== '';
+    if (validManualLibs === 0 && !hasStarter && !hasDemo && !hasMyModels) return true;
     if (needsStarterDownload) {
       if (starterDirInfo?.exists && !starterDirInfo.is_dir) return true;
       if (starterDirInfo?.exists && !starterDirInfo.is_empty && !allowOverwriteStarter) {
@@ -180,19 +193,16 @@
       const key = normalizePathKey(p, currentOs);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      out.push({ id: lib.id, name: lib.name.trim(), path: p });
+      out.push({ id: lib.id, name: lib.name.trim(), path: p, read_only: Boolean(lib.readOnly) });
     }
     if (includeStarter) {
       const sp = (starterDownloadedPath || starterDir).trim();
       const key = normalizePathKey(sp, currentOs);
       if (key && !seen.has(key)) {
         seen.add(key);
-        const hasModelsName = out.some((l) => l.name.trim().toLowerCase() === 'models');
-        out.push({
-          id: '',
-          name: hasModelsName ? 'Starter Models' : 'SliderCAD Models',
-          path: sp,
-        });
+        // Downloaded, so not the user's to edit: an update replaces it, and agents must not
+        // put the user's work in it. The user can clear this in Manage Libraries.
+        out.push({ id: '', name: 'SliderCAD Models', path: sp, read_only: true });
       }
     }
     return out;
@@ -220,6 +230,7 @@
     starterDownloadedPath = '';
     allowOverwriteStarter = false;
     includeDemo = false;
+    includeMyModels = false;
     autoDetectedOnOpen = false;
     demoTargetDir = '';
     completeError = '';
@@ -233,6 +244,7 @@
       const def = await api.getSetupDefaults();
       defaults = def;
       starterDir = def.default_download_dir;
+      myModelsDir = def.default_my_models_dir;
       demoDir = defaultDemoDir;
       exportDir = studio.config.export_dir ?? '';
       selectedPythonPath = studio.config.python_path || '';
@@ -249,6 +261,7 @@
           path: lib.path,
           modelCount: inspected[idx]?.ok ? inspected[idx].info.model_count : undefined,
           hasAgentsMD: inspected[idx]?.ok ? inspected[idx].info.has_agents_md : undefined,
+          readOnly: Boolean(lib.read_only),
         }));
         includeStarter = false;
       } else if (def.detected_projects.length > 0) {
@@ -266,6 +279,10 @@
         libraries = [];
         includeStarter = true;
       }
+      // First setup: give the user a library of their own unless they already have one there.
+      includeMyModels =
+        (studio.config.libraries?.length ?? 0) === 0 &&
+        !libraries.some((l) => pathsEqual(l.path, myModelsDir, currentOs));
 
       if (includeStarter && starterDir) {
         void runInspectStarterDir(starterDir);
@@ -381,6 +398,32 @@
   async function handleStep1Next() {
     step1Error = '';
     if (step1Blocked) return;
+
+    if (needsMyModels) {
+      creatingMyModels = true;
+      try {
+        const resp = await api.createLibrary(myModelsDir.trim());
+        const path = resp.info?.path || myModelsDir.trim();
+        // First in the list, so New Model and the starter prompt default to it.
+        libraries = [
+          {
+            uid: nextLibraryDraftUid(),
+            id: '',
+            name: 'My Models',
+            path,
+            modelCount: resp.info?.model_count,
+            hasAgentsMD: resp.info?.has_agents_md,
+          },
+          ...libraries,
+        ];
+        myModelsDir = path;
+      } catch (err) {
+        step1Error = err instanceof Error ? err.message : String(err);
+        return;
+      } finally {
+        creatingMyModels = false;
+      }
+    }
 
     if (needsStarterDownload) {
       downloading = true;
@@ -625,6 +668,46 @@
             </div>
           {/if}
 
+          <!-- The user's own library: where new models and agent work go -->
+          {#if !myModelsAdded}
+            <div
+              class="rounded-box border p-3 space-y-2.5 transition-colors {includeMyModels
+                ? 'border-primary bg-base-200/50'
+                : 'border-base-300'}"
+            >
+              <label class="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-xs checkbox-primary mt-0.5 shrink-0"
+                  bind:checked={includeMyModels}
+                  disabled={busy}
+                  onchange={() => (step1Error = '')}
+                />
+                <div class="space-y-0.5 min-w-0">
+                  <div class="font-semibold text-xs">Create a library for your own models</div>
+                  <p class="text-[11px] opacity-70 leading-snug">
+                    An empty <strong>My Models</strong> folder. Models you create, and the ones your
+                    AI assistant writes for you, go here.
+                  </p>
+                </div>
+              </label>
+              {#if includeMyModels}
+                <div class="pl-6">
+                  <input
+                    id="onboarding-my-models-dir"
+                    type="text"
+                    bind:value={myModelsDir}
+                    oninput={() => (step1Error = '')}
+                    disabled={busy}
+                    aria-label="Folder for your own models"
+                    class="input input-bordered input-xs w-full font-mono text-[11px]"
+                    placeholder="/path/to/my-models"
+                  />
+                </div>
+              {/if}
+            </div>
+          {/if}
+
           <!-- Starter Library Option (primary recommended path) -->
           <div
             class="rounded-box border p-3 space-y-2.5 transition-colors {includeStarter
@@ -644,7 +727,8 @@
                   Download SliderCAD starter models
                 </div>
                 <p class="text-[11px] opacity-70 leading-snug">
-                  Download the official starter models from GitHub into a new library folder.
+                  Download the official SliderCAD models from GitHub to use and learn from. It is
+                  read-only, so updates never overwrite your work; your presets still save.
                 </p>
               </div>
             </label>
@@ -659,7 +743,7 @@
                     oninput={(e) => handleStarterDirInput((e.currentTarget as HTMLInputElement).value)}
                     disabled={busy}
                     class="input input-bordered input-xs join-item w-full font-mono text-[11px]"
-                    placeholder="/path/to/models"
+                    placeholder="/path/to/slidercad-models"
                   />
                   {#if studio.hasDesktop}
                     <button
@@ -691,7 +775,7 @@
                           {:else}
                             This folder is not empty.
                           {/if}
-                          Choose an empty folder name (e.g., <code>starter-models</code>) or confirm overwriting files with the same names.
+                          Choose an empty folder name (e.g., <code>slidercad-models-2</code>) or confirm overwriting files with the same names.
                         </p>
                         <label class="flex items-start gap-2 cursor-pointer pt-0.5 text-xs">
                           <input

@@ -2,6 +2,11 @@ export interface Library {
   id: string;
   name: string;
   path: string;
+  /**
+   * SliderCAD will not write into the folder: no new models, renames, source default updates
+   * or library presets. Presets saved to the user's settings still work.
+   */
+  read_only?: boolean;
 }
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
@@ -69,6 +74,7 @@ export interface ProjectDirInfo {
 
 export interface SetupDefaultsResponse {
   default_download_dir: string;
+  default_my_models_dir: string;
   studio_venv_dir: string;
   detected_projects: DetectedProject[];
   default_repo_url: string;

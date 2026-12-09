@@ -263,6 +263,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/setup/inspect-dir", s.handleSetupInspectDir)
 	s.mux.HandleFunc("POST /api/setup/probe", s.handleSetupProbe)
 	s.mux.HandleFunc("POST /api/setup/download-project", s.handleSetupDownloadProject)
+	s.mux.HandleFunc("POST /api/setup/create-library", s.handleSetupCreateLibrary)
 	s.mux.HandleFunc("POST /api/setup/install-env", s.handleSetupInstallEnv)
 	s.mux.HandleFunc("POST /api/setup/cancel", s.handleSetupCancel)
 	s.mux.HandleFunc("POST /api/setup/complete", s.handleSetupComplete)

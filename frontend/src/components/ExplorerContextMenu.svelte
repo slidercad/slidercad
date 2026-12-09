@@ -25,6 +25,7 @@
   let { open, x, y, target, onClose, onNewModel, onRenameModel }: Props = $props();
 
   const VIEWPORT_MARGIN = 8;
+  const READ_ONLY_TITLE = 'This library is read-only. Turn that off in Manage Libraries to change it.';
 
   let menuEl: HTMLDivElement | undefined = $state();
   let posX = $state(0);
@@ -286,7 +287,9 @@
       <button
         type="button"
         role="menuitem"
-        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
+        disabled={studio.readOnlyLibraryIds.has(model.library_id)}
+        title={studio.readOnlyLibraryIds.has(model.library_id) ? READ_ONLY_TITLE : undefined}
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
         onclick={() => handleRenameModel(model)}
       >
         <svg
@@ -365,7 +368,9 @@
       <button
         type="button"
         role="menuitem"
-        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none"
+        disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
+        title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
+        class="menu-list__item w-full flex items-center gap-2 px-2 py-1.5 rounded-field text-left text-base-content transition-colors cursor-pointer focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed"
         onclick={() => handleNewModel(node.libraryId)}
       >
         <svg

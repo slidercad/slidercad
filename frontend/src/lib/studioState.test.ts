@@ -938,3 +938,24 @@ describe('StudioState agent skill update badge', () => {
     expect(setReferenceEdges).toHaveBeenLastCalledWith(['/lug/Ref'], true);
   });
 });
+
+describe('StudioState read-only libraries', () => {
+  it('tracks which libraries and active model are read-only', () => {
+    const state = new StudioState();
+    state.config = {
+      libraries: [
+        { id: 'mine', name: 'My Models', path: '/mine' },
+        { id: 'official', name: 'SliderCAD Models', path: '/official', read_only: true },
+      ],
+      python_path: '',
+      theme: 'dark',
+    };
+    expect(state.writableLibraries.map((l) => l.id)).toEqual(['mine']);
+    expect(state.readOnlyLibraryIds.has('official')).toBe(true);
+
+    state.activeModel = makeModel('official/bin', '/official/bin/bin.py');
+    expect(state.activeLibraryReadOnly).toBe(true);
+    state.activeModel = makeModel('mine/clip', '/mine/clip/clip.py');
+    expect(state.activeLibraryReadOnly).toBe(false);
+  });
+});

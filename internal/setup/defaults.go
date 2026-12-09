@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +14,12 @@ import (
 const (
 	DefaultRepoURL    = "https://github.com/slidercad/models"
 	DefaultArchiveURL = "https://github.com/slidercad/models/archive/refs/heads/main.zip"
+
+	// StarterDirName is the folder the official library downloads into. It names the library
+	// rather than saying "models", so it never reads as the place for the user's own work.
+	StarterDirName = "slidercad-models"
+	// MyModelsDirName is the folder setup creates for the user's own models.
+	MyModelsDirName = "my-models"
 )
 
 // DetectedProject represents an existing build123d project folder discovered on disk.
@@ -41,6 +48,7 @@ type ProjectDirInfo struct {
 // DefaultsResult holds OS-aware onboarding defaults and any auto-detected projects.
 type DefaultsResult struct {
 	DefaultDownloadDir string            `json:"default_download_dir"`
+	DefaultMyModelsDir string            `json:"default_my_models_dir"`
 	StudioVenvDir      string            `json:"studio_venv_dir"`
 	DetectedProjects   []DetectedProject `json:"detected_projects"`
 	DefaultRepoURL     string            `json:"default_repo_url"`
@@ -260,11 +268,20 @@ func Defaults() DefaultsResult {
 	}
 
 	if baseDir != "" {
-		downloadDir := filepath.Join(baseDir, "models")
-		if info := InspectProjectDir(downloadDir); info.Exists && !info.IsEmpty {
-			downloadDir = filepath.Join(baseDir, "starter-models")
-		}
-		res.DefaultDownloadDir = downloadDir
+		res.DefaultDownloadDir = freeDir(baseDir, StarterDirName)
+		// An existing my-models folder is the user's own library from an earlier setup: reuse it.
+		res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
 	}
 	return res
+}
+
+// freeDir returns <base>/<name>, or <base>/<name>-2, -3, ... when that folder already has files.
+func freeDir(base, name string) string {
+	dir := filepath.Join(base, name)
+	for n := 2; ; n++ {
+		if info := InspectProjectDir(dir); !info.Exists || info.IsEmpty {
+			return dir
+		}
+		dir = filepath.Join(base, fmt.Sprintf("%s-%d", name, n))
+	}
 }

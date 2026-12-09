@@ -980,9 +980,11 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
 
 ## Rules for agents
 
+- Put the user's new models in my-models/ unless they name another library.
+- Never create or edit files in slidercad-models/ (the official library SliderCAD downloaded) or in
+  any library with "read_only": true in SliderCAD's config.json. Read them as examples only.
 - You may read sibling libraries, but only as geometry and style examples.
 - Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ across libraries.
-- Do not edit downloaded starter libraries unless asked.
 - Work in one library at a time and follow its AGENTS.md if it has one.
 
 ## Authoring guidance
@@ -1051,6 +1053,22 @@ func writeLibraryContextError(w http.ResponseWriter, err error) {
 	}
 }
 
+// refuseReadOnly writes a 403 and reports true when id (a model ID or a library ID) belongs to
+// a read-only library. Handlers call it before touching anything inside the library.
+func (s *Server) refuseReadOnly(w http.ResponseWriter, id string) bool {
+	lib, readOnly := s.cfgStore.Get().LibraryReadOnly(id)
+	if !readOnly {
+		return false
+	}
+	writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
+	return true
+}
+
+func readOnlyMessage(lib config.Library) string {
+	return fmt.Sprintf("%q is read-only, so SliderCAD will not change its files. Presets saved to "+
+		"your settings still work. To edit this library, turn off read-only in Manage Libraries.", lib.Name)
+}
+
 const libraryAgentsMD = `# SliderCAD Model Library
 
 This folder is a [SliderCAD](https://github.com/slidercad/slidercad) model library of parametric
@@ -1070,6 +1088,14 @@ from its path. These are conventions, not rules:
 components/ earns a root slot because its name appears in import statements. If a file's name
 appears in an import, its folder is part of its name, so moving it means updating whatever imports
 it. Models are loaded by path and move freely.
+
+## Before writing a model
+
+- If the request does not say which dimensions should be adjustable, propose a short parameter
+  list (name, default, unit, sensible range) and ask before modelling.
+- Create new models in this library. Never create or edit files in a library that has
+  "read_only": true in SliderCAD's config.json, such as the downloaded SliderCAD Models library;
+  read those as examples only.
 
 ## Rules
 
@@ -1119,6 +1145,10 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 		lib, ok := cfg.FindLibrary(id)
 		if !ok {
 			writeError(w, http.StatusNotFound, "library_not_found", fmt.Sprintf("Library %q is not configured", id))
+			return
+		}
+		if lib.ReadOnly {
+			writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
 			return
 		}
 		st, err := os.Stat(lib.Path)
@@ -1334,9 +1364,24 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusNotFound, "library_not_found", fmt.Sprintf("Library %q not found", libID))
 				return
 			}
+			if lib.ReadOnly {
+				writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
+				return
+			}
 			targetLib = lib
 		} else {
-			targetLib = cfg.Libraries[0]
+			found := false
+			for _, lib := range cfg.Libraries {
+				if !lib.ReadOnly {
+					targetLib, found = lib, true
+					break
+				}
+			}
+			if !found {
+				writeError(w, http.StatusForbidden, "library_read_only",
+					"Every configured library is read-only. Add a library of your own, or turn off read-only in Manage Libraries.")
+				return
+			}
 		}
 
 		if err := rejectSymlinkTarget(targetLib.Path); err != nil {
@@ -2067,6 +2112,9 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 	if scope != "project" {
 		scope = "user"
 	}
+	if scope == "project" && s.refuseReadOnly(w, modelID) {
+		return
+	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
@@ -2110,9 +2158,12 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = s.cfgStore.Update(func(c *config.Config) {
-		c.PresetSaveScope = scope
-	})
+	// A read-only library only takes user-scope saves, which says nothing about the user's choice.
+	if _, readOnly := s.cfgStore.Get().LibraryReadOnly(modelID); !readOnly {
+		_, _ = s.cfgStore.Update(func(c *config.Config) {
+			c.PresetSaveScope = scope
+		})
+	}
 
 	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaDefaultPresetMeta(schema))
 	if err != nil {
@@ -2124,7 +2175,7 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		"selected_key":      key,
 		"presets":           presetList,
 		"components":        componentBundles,
-		"preset_save_scope": scope,
+		"preset_save_scope": s.cfgStore.Get().PresetSaveScope,
 	})
 }
 
@@ -2154,6 +2205,10 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		scope = "default"
 	} else if scope != "project" {
 		scope = "user"
+	}
+	// The default preset's verification is stored in the library's presets.json.
+	if scope != "user" && s.refuseReadOnly(w, modelID) {
+		return
 	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
@@ -2204,6 +2259,9 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 	if scope != "project" {
 		scope = "user"
 	}
+	if scope == "project" && s.refuseReadOnly(w, modelID) {
+		return
+	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
@@ -2245,6 +2303,9 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
 	if scope != "project" {
 		scope = "user"
+	}
+	if scope == "project" && s.refuseReadOnly(w, modelID) {
+		return
 	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
@@ -2329,6 +2390,9 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
+	if s.refuseReadOnly(w, modelID) {
+		return
+	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
@@ -2384,6 +2448,9 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Name == nil && req.FileStem == nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "name or file_stem is required")
+		return
+	}
+	if s.refuseReadOnly(w, modelID) {
 		return
 	}
 

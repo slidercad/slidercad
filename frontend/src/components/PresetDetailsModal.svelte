@@ -25,8 +25,16 @@
   const current = $derived(getPresetVerification(preset));
   const modified = $derived(studio.paramsModified);
 
+  /** Library presets and the base preset's note are stored in a read-only library's files. */
+  const locked = $derived(Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user'));
+
   const canEditMeta = $derived(
-    Boolean(preset && preset.key !== 'default' && (preset.source === 'project' || preset.source === 'user'))
+    Boolean(
+      preset &&
+        !locked &&
+        preset.key !== 'default' &&
+        (preset.source === 'project' || preset.source === 'user')
+    )
   );
 
   const isStartupDefault = $derived(
@@ -226,7 +234,7 @@
                 variant="info"
                 title="Base model metadata and parameters are defined in the source code"
               />
-              {#if model.parametric}
+              {#if model.parametric && !studio.activeLibraryReadOnly}
                 <div class="flex justify-end">
                   <button
                     type="button"
@@ -242,7 +250,16 @@
           </div>
         {/if}
 
-        <fieldset class="space-y-1.5">
+        {#if locked}
+          <Alert variant="info" title="This library is read-only">
+            <p>
+              Its presets and verification notes cannot be changed here. Save your own copy as a
+              preset, or turn off read-only in Manage Libraries.
+            </p>
+          </Alert>
+        {/if}
+
+        <fieldset class="space-y-1.5" disabled={locked}>
           <legend class="text-xs font-semibold">Verification Status</legend>
           {#if modified}
             <Alert variant="warning" title="Parameters modified from saved preset">
@@ -282,6 +299,7 @@
             id="preset-details-verification-note"
             bind:value={draftNote}
             rows="3"
+            disabled={locked}
             placeholder="Material, measurements, tolerances, fit feedback, or known issues..."
             class="textarea textarea-bordered w-full text-xs leading-relaxed py-1.5"
           ></textarea>

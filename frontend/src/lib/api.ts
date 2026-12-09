@@ -183,6 +183,14 @@ export function downloadStarterProject(
   });
 }
 
+/** Creates (or reuses) a folder for the user's own models, with an AGENTS.md for agents. */
+export function createLibrary(path: string): Promise<SetupInspectDirResponse> {
+  return fetchJSON<SetupInspectDirResponse>('/api/setup/create-library', {
+    method: 'POST',
+    body: JSON.stringify({ path }),
+  });
+}
+
 export function installSetupEnv(payload: {
   library_roots: string[];
 }): Promise<SetupInstallEnvResponse> {
