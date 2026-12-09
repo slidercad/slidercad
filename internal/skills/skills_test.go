@@ -629,6 +629,26 @@ func TestBuildZip(t *testing.T) {
 	}
 }
 
+func TestDisplayPath(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	sep := string(filepath.Separator)
+	cases := map[string]string{
+		filepath.Join(home, ".claude", "skills", SkillName):             "~" + sep + filepath.Join(".claude", "skills"),
+		filepath.Join(home, SkillName):                                  "~",
+		filepath.Join(filepath.Dir(home), "other", "skills", SkillName): filepath.Join(filepath.Dir(home), "other", "skills"),
+		// A sibling whose name merely starts with "home" is not inside it.
+		filepath.Join(home+"2", "skills", SkillName): filepath.Join(home+"2", "skills"),
+	}
+	for dest, want := range cases {
+		if got := DisplayPath(home, dest); got != want {
+			t.Errorf("DisplayPath(%q) = %q, want %q", dest, got, want)
+		}
+	}
+	if got, want := DisplayPath("", filepath.Join(home, "x", SkillName)), filepath.Join(home, "x"); got != want {
+		t.Errorf("DisplayPath without home = %q, want %q", got, want)
+	}
+}
+
 func TestCustomHelpersAndInspectCustom(t *testing.T) {
 	home := t.TempDir()
 	parent := filepath.Join(t.TempDir(), "dotfiles", "skills")
@@ -659,7 +679,7 @@ func TestCustomHelpersAndInspectCustom(t *testing.T) {
 		filepath.Join(home, ".claude", "skills", SkillName), // built-in duplicate should be skipped
 	}
 	list := InspectCustom(customDirs, home, h1)
-	if len(list) != 1 || !list[0].Custom || list[0].Status != StatusNotInstalled || list[0].Label != "dotfiles/skills" {
+	if len(list) != 1 || !list[0].Custom || list[0].Status != StatusNotInstalled || list[0].Label != filepath.Dir(destFromParent) {
 		t.Fatalf("unexpected initial InspectCustom: %+v", list)
 	}
 

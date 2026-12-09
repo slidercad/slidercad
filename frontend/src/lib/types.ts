@@ -504,6 +504,8 @@ export interface SkillTarget {
 	status: SkillTargetStatus;
 	/** For a symlinked agent folder, the tracked custom folder it resolves to. */
 	linked_to?: string;
+	/** The folder holding the skill, shortened to ~ under the home directory. */
+	display_path: string;
 }
 
 export interface SkillsStatusResponse {

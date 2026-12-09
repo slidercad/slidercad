@@ -1,16 +1,18 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import {
 		CODEX_SKILL_TARGET_ID,
 		isSkillTargetCovered,
 		isSkillTargetInactive,
 		isSkillTargetSelectable,
-		isSkillTargetViaShared,
 		listAnd,
 		partitionSkillTargets,
 		SHARED_SKILL_TARGET_ID,
+		skillAction,
 		skillCoverage,
-		skillTargetBadge,
+		skillRowView,
+		skillSummary,
 		updatableSkillTargetIds,
 	} from '../lib/agentSkills';
 	import { studio } from '../lib/studioState.svelte';
@@ -19,7 +21,7 @@
 	import InfoTooltip from './InfoTooltip.svelte';
 
 	interface Props {
-		/** 'wizard' hides the primary install button so the wizard footer drives it. */
+		/** 'wizard' hides the action button so the wizard footer drives it. */
 		variant?: 'wizard' | 'settings';
 		selectedIds?: string[];
 		backupModified?: boolean;
@@ -39,27 +41,35 @@
 
 	let status = $derived(studio.skillsStatus);
 	let targets = $derived<SkillTarget[]>(status?.targets ?? []);
-	// The shared ~/.agents/skills folder is read by several agents, so it is pinned
-	// above the per-agent list instead of being grouped by config-folder detection.
 	let partitioned = $derived(partitionSkillTargets(targets));
 	let sharedTarget = $derived(partitioned.sharedTarget);
 	let detectedTargets = $derived(partitioned.detectedTargets);
 	let otherTargets = $derived(partitioned.otherTargets);
 	let customTargets = $derived(partitioned.customTargets);
 	let agentTargets = $derived([...detectedTargets, ...otherTargets]);
+	// Gemini CLI reads the shared folder too but has no folder of its own to list.
+	let sharedReaders = $derived(
+		listAnd([...agentTargets.filter((t) => t.reads_shared).map((t) => t.label), 'Gemini CLI']),
+	);
 
 	/**
-	 * Nothing is ever pre-checked. A config folder in the home directory only
-	 * proves an agent ran there once, and an unticked box already means "install
-	 * here", so the user opts in explicitly.
+	 * Copies with an update start ticked, so the button says exactly what it will
+	 * do. A fresh install never does: a config folder in the home directory only
+	 * proves an agent ran here once. Once the user ticks or unticks anything, the
+	 * selection is theirs until the dialog is reset or an install finishes.
 	 */
-	function clearSelection(): void {
-		selectedIds = [];
-	}
+	let pristine = true;
+	$effect(() => {
+		const updatable = updatableSkillTargetIds(targets);
+		untrack(() => {
+			if (pristine) selectedIds = updatable;
+		});
+	});
 
 	/** Clears selection and messages so a reopened dialog starts clean. */
 	export function reset(): void {
-		clearSelection();
+		pristine = true;
+		selectedIds = updatableSkillTargetIds(targets);
 		backupModified = false;
 		error = '';
 		notice = '';
@@ -71,11 +81,12 @@
 	let sharedSelected = $derived(selectedIds.includes(SHARED_SKILL_TARGET_ID));
 	// An installed shared folder already gives the skill to every agent that reads it.
 	let coverage = $derived(skillCoverage(targets, sharedSelected));
-	let coveredLabels = $derived(agentTargets.filter((t) => t.reads_shared).map((t) => t.label));
+	let coveredLabels = $derived(agentTargets.filter((t) => isSkillTargetCovered(t, coverage)).map((t) => t.label));
 	let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
 	let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
-	let canInstall = $derived(selectedIds.length > 0 && !installing && !needsBackupConsent);
-	let updatableIds = $derived(updatableSkillTargetIds(targets));
+	let action = $derived(skillAction(selectedTargets));
+	let summary = $derived(skillSummary(targets, coverage));
+	let canInstall = $derived(!!action && !installing && !needsBackupConsent);
 
 	$effect(() => {
 		const selectableIds = new Set(targets.filter((t) => isSkillTargetSelectable(t, coverage)).map((t) => t.id));
@@ -86,10 +97,13 @@
 	});
 
 	function toggle(id: string, checked: boolean): void {
+		pristine = false;
 		let next = checked ? [...selectedIds, id] : selectedIds.filter((x) => x !== id);
 		// Ticking the shared folder drops the agents it already covers.
 		if (checked && id === SHARED_SKILL_TARGET_ID) {
-			const covered = new Set(agentTargets.filter((t) => t.reads_shared).map((t) => t.id));
+			const covered = new Set(
+				agentTargets.filter((t) => t.reads_shared && t.status === 'not_installed').map((t) => t.id),
+			);
 			next = next.filter((x) => !covered.has(x));
 		}
 		selectedIds = next;
@@ -101,38 +115,29 @@
 	}
 
 	/**
-	 * Installs the selected targets. The backend validates every target before
-	 * writing any, so this succeeds for all of them or fails as a whole.
+	 * Installs or updates the ticked rows. The backend validates every target
+	 * before writing any, so this succeeds for all of them or fails as a whole.
 	 * Returns true on success so the wizard can decide whether to advance.
 	 */
 	export async function install(): Promise<boolean> {
-		if (selectedIds.length === 0) return true;
+		if (!action) return true;
 		if (needsBackupConsent) {
 			error = 'Confirm the backup option before replacing a modified skill folder.';
 			return false;
 		}
-		return installTargets(selectedIds, backupModified, 'Installed');
-	}
-
-	/** Updates every location holding an older copy, whatever is ticked. */
-	async function updateAll(): Promise<void> {
-		if (updatableIds.length === 0) return;
-		await installTargets(updatableIds, false, 'Updated');
-	}
-
-	async function installTargets(ids: string[], backup: boolean, verb: 'Installed' | 'Updated'): Promise<boolean> {
+		const done = action.done;
+		const hasCustom = selectedTargets.some((t) => t.custom);
 		error = '';
 		notice = '';
-		const hasCustom = targets.some((t) => t.custom && ids.includes(t.id));
 		installing = true;
 		try {
-			const resp = await api.installSkills(ids, backup);
+			const resp = await api.installSkills(selectedIds, backupModified);
+			pristine = true;
 			studio.skillsStatus = resp.status;
-			clearSelection();
 			backupModified = false;
 			const count = resp.results.length;
 			const noun = hasCustom ? (count === 1 ? 'location' : 'locations') : count === 1 ? 'agent' : 'agents';
-			notice = `${verb} the modeling skill for ${count} ${noun}.`;
+			notice = `${done} the modeling skill for ${count} ${noun}.`;
 			return true;
 		} catch (err) {
 			error = describeError(err);
@@ -150,8 +155,8 @@
 			const resp = await api.installSkillCustom(backupModified);
 			if (resp.cancelled) return;
 			if (resp.status) {
+				pristine = true;
 				studio.skillsStatus = resp.status;
-				clearSelection();
 			}
 			if (resp.action === 'tracked') {
 				notice = resp.result
@@ -184,20 +189,11 @@
 		}
 	}
 
-	async function handleDismiss(): Promise<void> {
-		error = '';
-		try {
-			const resp = await api.dismissSkillUpdate();
-			studio.skillsStatus = resp.status;
-			notice = 'Update notice dismissed.';
-		} catch (err) {
-			error = describeError(err);
-		}
-	}
-
-	// The ChatGPT desktop app loads skills only in its Codex view.
-	const CHATGPT_CODEX_HINT =
-		"In the ChatGPT app, only the Codex view loads skills; Chat and Work don't. Create a project with your library folder as a source folder, switch to Codex from the top-left menu, then use + → Work in a project.";
+	const ROW_HINTS: Record<string, string> = {
+		// The ChatGPT desktop app loads skills only in its Codex view.
+		[CODEX_SKILL_TARGET_ID]:
+			"In the ChatGPT app, only the Codex view loads skills; Chat and Work don't. Create a project with your library folder as a source folder, switch to Codex from the top-left menu, then use + → Work in a project.",
+	};
 
 	const SERVER_PATHS: Array<[string, string]> = [
 		['Claude Code', '~/.claude/skills/'],
@@ -211,63 +207,99 @@
 </script>
 
 {#snippet targetRow(target: SkillTarget, label: string = target.label)}
-	{@const badge = skillTargetBadge(target, targets, coverage)}
+	{@const view = skillRowView(target, targets, coverage)}
 	{@const covered = isSkillTargetCovered(target, coverage)}
-	{@const viaShared = isSkillTargetViaShared(target, coverage)}
 	{@const inactive = isSkillTargetInactive(target, coverage)}
-	{@const selectable = isSkillTargetSelectable(target, coverage)}
-	{@const linkedPath = target.linked_to ? targets.find((t) => t.id === target.linked_to)?.path : undefined}
-	{@const rowTitle = covered
-		? `Covered by the shared skills folder. Deselect it to give ${target.label} its own skill.`
-		: viaShared
-			? `${target.label} loads the skill from the shared skills folder, so it needs no copy of its own.`
-			: linkedPath
-				? `Reached through a symlink to ${linkedPath}, which SliderCAD keeps up to date.`
-				: target.status === 'symlink'
-					? 'Reached through a symlink, so SliderCAD will not write here. Use "Manually select skills folder…" to track the real folder instead.'
-					: target.status === 'missing'
-						? 'This folder no longer exists on disk.'
-						: target.status === 'up_to_date'
-							? 'Already up to date.'
-							: undefined}
+	{@const hint = target.custom ? undefined : ROW_HINTS[target.id]}
+	{@const untrackedLink = view.status === 'symlink'}
+	<!-- Only rows SliderCAD can act on show a checkbox; the rest keep its space so the columns line up. -->
+	{@const showCheckbox = view.selectable || covered}
 	<div class="flex min-w-0 items-center gap-1.5">
 		<label
 			class="flex min-w-0 flex-1 items-center gap-2 py-1 {inactive
 				? 'cursor-not-allowed opacity-50'
-				: selectable
+				: view.selectable
 					? 'cursor-pointer'
 					: 'cursor-default'}"
-			title={rowTitle}
+			title={covered
+				? `Covered by the shared skills folder. Deselect it to give ${target.label} its own skill.`
+				: view.source.title}
 		>
 			<input
 				type="checkbox"
-				class="checkbox shrink-0 checkbox-xs"
-				disabled={installing || !selectable}
+				class="checkbox shrink-0 checkbox-xs {showCheckbox ? '' : 'invisible'}"
+				disabled={installing || !view.selectable}
+				tabindex={showCheckbox ? undefined : -1}
 				checked={selectedIds.includes(target.id)}
 				onchange={(e) => toggle(target.id, e.currentTarget.checked)}
 			/>
-			<span class="shrink-0 text-xs font-semibold">{label}</span>
-			{#if target.id === CODEX_SKILL_TARGET_ID && !target.custom}
-				<InfoTooltip label="ChatGPT app" text={CHATGPT_CODEX_HINT} />
+			<!-- A custom folder has no name of its own: its path is what identifies it. -->
+			{#if !target.custom}
+				<span class="shrink-0 text-xs font-semibold">{label}</span>
 			{/if}
-			<span class="min-w-0 flex-1 truncate font-mono text-[11px] opacity-60" title={target.path}>
-				{target.path}
+			{#if hint}
+				<InfoTooltip {label} text={hint} />
+			{/if}
+			<span
+				class="flex min-w-0 flex-1 items-center gap-1 text-[11px] {target.custom
+					? ''
+					: 'agent-skills__secondary'}"
+			>
+				{#if view.source.kind === 'link'}
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						class="size-3 shrink-0"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-label="links to"
+					>
+						<path d="M9 17H7A5 5 0 0 1 7 7h2" />
+						<path d="M15 7h2a5 5 0 1 1 0 10h-2" />
+						<line x1="8" x2="16" y1="12" y2="12" />
+					</svg>
+				{/if}
+				<span class="truncate {view.source.kind === 'shared' ? '' : 'font-mono'}">{view.source.text}</span>
 			</span>
-			{#if badge && target.status !== 'symlink'}
-				<span class="badge shrink-0 badge-xs {badge.cls}" title={badge.hint}>{badge.label}</span>
+			<!-- Left of the badge, so every badge ends on the same right edge. -->
+			{#if target.custom}
+				<button
+					type="button"
+					class="btn btn-square h-5 min-h-0 w-5 shrink-0 btn-ghost opacity-60 btn-xs hover:opacity-100"
+					disabled={installing}
+					aria-label="Stop tracking {target.path}"
+					title="Remove from list (files on disk are kept)"
+					onclick={() => void handleRemoveCustom(target)}
+				>
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						class="h-3 w-3"
+						fill="none"
+						viewBox="0 0 24 24"
+						stroke="currentColor"
+						stroke-width="2"
+						aria-hidden="true"
+					>
+						<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+					</svg>
+				</button>
+			{/if}
+			{#if view.badge && !untrackedLink}
+				<span class="badge shrink-0 badge-xs {view.badge.cls}" title={view.badge.hint}>{view.badge.label}</span>
 			{/if}
 		</label>
-		{#if badge && target.status === 'symlink'}
+		{#if view.badge && untrackedLink}
 			<InfoTooltip
 				label={target.label}
-				text={linkedPath
-					? `Reached through a symlink to ${linkedPath}. SliderCAD keeps the skill up to date there, so this agent loads the same copy.`
-					: target.custom
-						? 'Reached through a symlink, so SliderCAD will not write here. Remove it and select the real folder instead.'
-						: 'Reached through a symlink, so SliderCAD will not write here directly. Use "Manually select skills folder…" to track the real folder instead.'}
+				text={target.custom
+					? 'Reached through a symlink, so SliderCAD will not write here. Remove it and add the real folder instead.'
+					: 'Reached through a symlink, so SliderCAD cannot tell what is installed there or write to it. Use "Add folder…" on the folder it links to, and SliderCAD will track and update it.'}
 			>
-				<span class="badge gap-1 badge-xs {badge.cls} opacity-70 hover:opacity-100">
-					{badge.label}
+				<span class="badge gap-1 badge-xs {view.badge.cls} opacity-70 hover:opacity-100">
+					{view.badge.label}
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						class="h-2.5 w-2.5 opacity-70"
@@ -286,28 +318,6 @@
 				</span>
 			</InfoTooltip>
 		{/if}
-		{#if target.custom}
-			<button
-				type="button"
-				class="btn btn-square h-5 min-h-0 w-5 shrink-0 btn-ghost opacity-60 btn-xs hover:opacity-100"
-				disabled={installing}
-				aria-label="Stop tracking {target.path}"
-				title="Remove from list (files on disk are kept)"
-				onclick={() => void handleRemoveCustom(target)}
-			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3 w-3"
-					fill="none"
-					viewBox="0 0 24 24"
-					stroke="currentColor"
-					stroke-width="2"
-					aria-hidden="true"
-				>
-					<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-				</svg>
-			</button>
-		{/if}
 	</div>
 {/snippet}
 
@@ -320,49 +330,35 @@
 				Checking installed agent skills…
 			</div>
 		{:else}
+			<p class="text-xs font-semibold" role="status">{summary}</p>
+
 			{#if sharedTarget}
-				<div class="space-y-1.5">
-					<div class="flex items-center gap-1 text-xs font-semibold">
-						<span>Shared skills folder</span>
-						<InfoTooltip
-							label="shared skills folder"
-							text="One copy read by Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI. Installing here and into one of those agents leaves two copies. Claude Code and Antigravity use their own folders and never read this one."
-						/>
-					</div>
-					{@render targetRow(sharedTarget, 'Shared')}
+				<div class="space-y-0.5">
+					{@render targetRow(sharedTarget, 'Shared skills folder')}
+					<p class="ps-6 text-[11px] opacity-70">
+						Read by {sharedReaders}. Claude Code and Antigravity use their own folders.
+					</p>
 				</div>
 			{/if}
 
-			<div class="space-y-1.5">
-				<div class="flex items-center gap-1 text-xs font-semibold">
-					<span>Agents with a config folder in your home folder</span>
-					<InfoTooltip
-						label="detected agents"
-						text="A config folder only shows an agent was run on this machine at some point. It may have been uninstalled since, so nothing is pre-selected."
-					/>
-				</div>
-
-				{#if sharedSelected && coveredLabels.length > 0}
-					<p class="text-[11px] opacity-70">
-						{listAnd(coveredLabels)} will use the shared skills folder. Deselect the shared skills folder to give
-						each their own skill.
-					</p>
-				{/if}
-
-				{#if detectedTargets.length === 0}
-					<div class="text-xs opacity-75">
-						None found. Pick an agent below or install to a folder you choose.
-					</div>
-				{/if}
-
+			<div class="space-y-1.5 border-t border-base-300 pt-3">
 				{#each detectedTargets as target (target.id)}
 					{@render targetRow(target)}
 				{/each}
 
+				{#if sharedSelected && coveredLabels.length > 0}
+					<p class="text-[11px] opacity-70">
+						{listAnd(coveredLabels)} will use the shared skills folder. Deselect it to give each their own skill.
+					</p>
+				{/if}
+
 				{#if otherTargets.length > 0}
 					<details class="mt-1" bind:open={showOthers}>
-						<summary class="cursor-pointer py-1 text-xs opacity-75 select-none">
-							Agents without a config folder ({otherTargets.length})
+						<summary
+							class="cursor-pointer py-1 text-xs opacity-75 select-none"
+							title="Agents with no config folder in your home folder, so probably not installed here"
+						>
+							Other agents ({otherTargets.length})
 						</summary>
 						<div class="mt-1.5 space-y-1.5 ps-1">
 							{#each otherTargets as target (target.id)}
@@ -373,20 +369,27 @@
 				{/if}
 			</div>
 
-			{#if customTargets.length > 0}
-				<div class="space-y-1.5">
-					<div class="flex items-center gap-1 text-xs font-semibold">
-						<span>Custom folders</span>
-						<InfoTooltip
-							label="custom folders"
-							text="Manually selected folders tracked for updates. Removing a folder from this list does not delete any files on disk."
-						/>
-					</div>
-					{#each customTargets as target (target.id)}
-						{@render targetRow(target)}
-					{/each}
+			<div class="space-y-1.5">
+				<div class="flex items-center gap-1 text-xs font-semibold">
+					<span>Custom folders</span>
+					<InfoTooltip
+						label="custom folders"
+						text="Skills folders you chose, tracked for updates. Removing one from this list does not delete any files on disk."
+					/>
+					<button
+						type="button"
+						class="btn ms-auto btn-ghost px-2 font-normal opacity-75 btn-xs hover:opacity-100"
+						title="Choose a skills folder on your computer to install into and track"
+						disabled={installing}
+						onclick={() => void handleCustomFolder()}
+					>
+						Add folder…
+					</button>
 				</div>
-			{/if}
+				{#each customTargets as target (target.id)}
+					{@render targetRow(target)}
+				{/each}
+			</div>
 
 			{#if hasModifiedSelected}
 				<label class="flex cursor-pointer items-start gap-2">
@@ -403,42 +406,8 @@
 				</label>
 			{/if}
 
-			<!-- Subdued escape hatches on the left, primary action rightmost, as in
-           the Python panel and every dialog footer. -->
-			<div class="flex flex-wrap items-center justify-end gap-2">
-				<div class="me-auto flex flex-wrap items-center gap-2">
-					<button
-						type="button"
-						class="btn btn-ghost px-2 font-normal opacity-75 btn-xs hover:opacity-100"
-						title="Choose a skills folder on your computer to install into"
-						disabled={installing}
-						onclick={() => void handleCustomFolder()}
-					>
-						Manually select skills folder…
-					</button>
-					{#if variant === 'settings' && studio.hasPendingSkillUpdate}
-						<button
-							type="button"
-							class="btn btn-ghost px-2 font-normal opacity-60 btn-xs hover:opacity-100"
-							disabled={installing}
-							onclick={() => void handleDismiss()}
-						>
-							Dismiss notice
-						</button>
-					{/if}
-				</div>
-				{#if variant === 'settings' && updatableIds.length > 0}
-					<button
-						type="button"
-						class="btn btn-sm"
-						title="Update every location that has an older copy of the skill. Modified copies are left alone."
-						disabled={installing}
-						onclick={() => void updateAll()}
-					>
-						Update All ({updatableIds.length})
-					</button>
-				{/if}
-				{#if variant === 'settings'}
+			{#if variant === 'settings'}
+				<div class="flex justify-end">
 					<button
 						type="button"
 						class="btn btn-primary btn-sm"
@@ -447,13 +416,13 @@
 					>
 						{#if installing}
 							<span class="loading loading-xs loading-spinner"></span>
-							Installing…
+							{action?.progress ?? 'Installing…'}
 						{:else}
-							Install / Update Selected
+							{action?.label ?? 'Install'}
 						{/if}
 					</button>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		{/if}
 	{:else}
 		<!-- Server mode: a web client must never write into the host's home folder. -->

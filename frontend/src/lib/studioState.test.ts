@@ -23,6 +23,7 @@ const mockApi = vi.hoisted(() => ({
 	openInSlicer: vi.fn(),
 	subscribeEvents: vi.fn(() => () => {}),
 	getSkillsStatus: vi.fn(),
+	dismissSkillUpdate: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
@@ -746,6 +747,28 @@ describe('StudioState agent skill update badge', () => {
 		await state.refreshSkillsStatus();
 		expect(mockApi.getSkillsStatus).not.toHaveBeenCalled();
 		expect(state.skillsStatus).toBeNull();
+	});
+
+	it('clears the update dot once the AI Agents tab has been seen', async () => {
+		const pending = {
+			has_desktop: true,
+			targets: [],
+			has_updates: true,
+			embedded_hash: 'sha256:bbb',
+			dismissed_hash: 'sha256:aaa',
+			app_version: '0.1.0-alpha',
+			build123d_version: '0.13.0',
+		};
+		state.skillsStatus = pending;
+		mockApi.dismissSkillUpdate.mockResolvedValue({ status: { ...pending, dismissed_hash: 'sha256:bbb' } });
+
+		await state.acknowledgeSkillUpdate();
+		expect(mockApi.dismissSkillUpdate).toHaveBeenCalledTimes(1);
+		expect(state.hasPendingSkillUpdate).toBe(false);
+
+		// Nothing pending, nothing to send.
+		await state.acknowledgeSkillUpdate();
+		expect(mockApi.dismissSkillUpdate).toHaveBeenCalledTimes(1);
 	});
 
 	it('leaves the badge off when the status request fails', async () => {

@@ -85,6 +85,13 @@
 		}
 	}
 
+	// Seeing the AI Agents tab acknowledges a skill update; its rows still list what is out of date.
+	$effect(() => {
+		if (studio.settingsOpen && activeTab === 'agents' && studio.hasPendingSkillUpdate) {
+			untrack(() => void studio.acknowledgeSkillUpdate());
+		}
+	});
+
 	let wasOpen = false;
 	$effect(() => {
 		const isOpen = studio.settingsOpen;

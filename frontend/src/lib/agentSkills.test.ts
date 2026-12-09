@@ -9,10 +9,11 @@ import {
 	resolvedSkillStatus,
 	SHARED_SKILL_TARGET_ID,
 	SKILL_STATUS_BADGES,
+	skillAction,
 	skillCoverage,
-	skillTargetBadge,
+	skillRowView,
+	skillSummary,
 	updatableSkillTargetIds,
-	VIA_SHARED_BADGE,
 } from './agentSkills';
 import type { SkillTarget } from './types';
 
@@ -25,6 +26,7 @@ function makeTarget(overrides: Partial<SkillTarget> = {}): SkillTarget {
 		id: 'claude',
 		label: 'Claude Code',
 		path: '/home/user/.claude/skills/slidercad-modeling',
+		display_path: '~/.claude/skills',
 		detected: true,
 		reads_shared: false,
 		status: 'not_installed',
@@ -97,7 +99,6 @@ describe('agentSkills helpers', () => {
 		expect(isSkillTargetViaShared(codex, INSTALLED)).toBe(true);
 		expect(isSkillTargetSelectable(codex, INSTALLED)).toBe(false);
 		expect(isSkillTargetInactive(codex, INSTALLED)).toBe(false);
-		expect(skillTargetBadge(codex, [codex], INSTALLED)).toBe(VIA_SHARED_BADGE);
 
 		// An agent's own copy stays visible and updatable.
 		const ownCopy = makeTarget({ id: 'codex', reads_shared: true, status: 'update_available' });
@@ -113,7 +114,13 @@ describe('agentSkills helpers', () => {
 	});
 
 	it('reads a symlinked folder through the tracked folder it resolves to', () => {
-		const custom = makeTarget({ id: 'custom:abc', custom: true, status: 'update_available' });
+		const custom = makeTarget({
+			id: 'custom:abc',
+			label: 'agents/skills',
+			display_path: '~/Repos/dotfiles/agents/skills',
+			custom: true,
+			status: 'update_available',
+		});
 		const claude = makeTarget({ id: 'claude', status: 'symlink', linked_to: 'custom:abc' });
 		const shared = makeTarget({
 			id: SHARED_SKILL_TARGET_ID,
@@ -125,7 +132,6 @@ describe('agentSkills helpers', () => {
 
 		expect(resolvedSkillStatus(claude, targets)).toBe('update_available');
 		expect(resolvedSkillStatus(loose, targets)).toBe('symlink');
-		expect(skillTargetBadge(claude, targets, NONE)).toBe(SKILL_STATUS_BADGES.update_available);
 
 		// Linked rows are shown, not dimmed, but are updated through the tracked folder.
 		expect(isSkillTargetInactive(claude, NONE)).toBe(false);
@@ -134,6 +140,95 @@ describe('agentSkills helpers', () => {
 
 		expect(skillCoverage(targets, false)).toEqual(INSTALLED);
 		expect(skillCoverage([custom, loose], true)).toEqual(TICKED);
+	});
+
+	it('shows each row the state and location of the copy its agent loads', () => {
+		const custom = makeTarget({
+			id: 'custom:abc',
+			label: 'agents/skills',
+			path: '/home/u/dotfiles/agents/skills/slidercad-modeling',
+			display_path: '~/dotfiles/agents/skills',
+			custom: true,
+			status: 'update_available',
+		});
+		const claude = makeTarget({ id: 'claude', status: 'symlink', linked_to: 'custom:abc' });
+		const shared = makeTarget({
+			id: SHARED_SKILL_TARGET_ID,
+			path: '/home/u/.agents/skills/slidercad-modeling',
+			display_path: '~/.agents/skills',
+			status: 'symlink',
+			linked_to: 'custom:abc',
+		});
+		const codex = makeTarget({ id: 'codex', reads_shared: true, display_path: '~/.codex/skills' });
+		const loose = makeTarget({ id: 'cursor', status: 'symlink', display_path: '~/.cursor/skills' });
+		const own = makeTarget({ id: 'windsurf', status: 'up_to_date', display_path: '~/.windsurf/skills' });
+		const targets = [custom, claude, shared, codex, loose, own];
+		const coverage = skillCoverage(targets, false);
+
+		// A link shows the folder it reaches and that folder's state, not "Symlink".
+		const linked = skillRowView(claude, targets, coverage);
+		expect(linked).toMatchObject({ status: 'update_available', selectable: false });
+		expect(linked.source).toMatchObject({ kind: 'link', text: '~/dotfiles/agents/skills' });
+		// The same badge as the copy it comes from, at secondary strength.
+		expect(linked.inherited).toBe(true);
+		expect(linked.badge).toEqual({
+			...SKILL_STATUS_BADGES.update_available,
+			cls: 'badge-soft badge-info agent-skills__secondary',
+		});
+
+		// An agent reading the shared folder reports the shared copy's state.
+		const reader = skillRowView(codex, targets, coverage);
+		expect(reader).toMatchObject({ status: 'update_available', selectable: false });
+		expect(reader.source).toMatchObject({ kind: 'shared', text: 'Shared skills folder' });
+		expect(reader.badge?.cls).toBe('badge-soft badge-info agent-skills__secondary');
+
+		// The folder SliderCAD actually updates is the one row that can be ticked.
+		expect(skillRowView(custom, targets, coverage)).toMatchObject({ status: 'update_available', selectable: true });
+		expect(skillRowView(custom, targets, coverage).source.kind).toBe('own');
+		expect(skillRowView(custom, targets, coverage)).toMatchObject({
+			inherited: false,
+			badge: SKILL_STATUS_BADGES.update_available,
+		});
+
+		// A link to a folder SliderCAD does not track has no readable state.
+		const untracked = skillRowView(loose, targets, coverage);
+		expect(untracked.status).toBe('symlink');
+		expect(untracked.source).toMatchObject({ kind: 'link', text: '~/.cursor/skills' });
+
+		expect(skillRowView(own, targets, coverage)).toMatchObject({ status: 'up_to_date', selectable: false });
+	});
+
+	it('summarises whether the agents found here need anything', () => {
+		const agent = (id: string, overrides: Partial<SkillTarget> = {}) =>
+			makeTarget({ id, label: id, detected: true, ...overrides });
+		const summarise = (targets: SkillTarget[]) => skillSummary(targets, skillCoverage(targets, false));
+
+		expect(summarise([agent('cursor', { detected: false })])).toBe('No coding agents found on this computer yet.');
+		expect(summarise([agent('claude', { status: 'up_to_date' }), agent('codex', { status: 'up_to_date' })])).toBe(
+			'2 agents found · all up to date',
+		);
+		expect(summarise([agent('claude', { status: 'up_to_date' }), agent('codex')])).toBe(
+			'2 agents found · 1 without the skill',
+		);
+		expect(summarise([agent('claude', { status: 'modified' })])).toBe('1 agent found · 1 with local changes');
+
+		// Three agents sharing one outdated copy need one folder updated.
+		const custom = makeTarget({ id: 'custom:abc', custom: true, detected: true, status: 'update_available' });
+		const shared = makeTarget({
+			id: SHARED_SKILL_TARGET_ID,
+			detected: true,
+			status: 'symlink',
+			linked_to: 'custom:abc',
+		});
+		expect(
+			summarise([
+				custom,
+				shared,
+				agent('claude', { status: 'symlink', linked_to: 'custom:abc' }),
+				agent('codex', { reads_shared: true }),
+				agent('copilot', { reads_shared: true }),
+			]),
+		).toBe('3 agents found · 3 on an outdated copy · 1 folder to update');
 	});
 
 	it('partitions targets into shared, detected, other, and custom groups', () => {
@@ -147,6 +242,31 @@ describe('agentSkills helpers', () => {
 		expect(groups.detectedTargets.map((t) => t.id)).toEqual(['claude']);
 		expect(groups.otherTargets.map((t) => t.id)).toEqual(['cursor']);
 		expect(groups.customTargets.map((t) => t.id)).toEqual(['custom:abc']);
+	});
+
+	it('names the one action after what is ticked', () => {
+		const fresh = makeTarget({ id: 'cursor', status: 'not_installed' });
+		const stale = makeTarget({ id: 'claude', status: 'update_available' });
+		const edited = makeTarget({ id: 'custom:abc', custom: true, status: 'modified' });
+		expect(skillAction([])).toBeNull();
+		expect(skillAction([fresh])?.label).toBe('Install (1)');
+		expect(skillAction([stale, edited])).toMatchObject({
+			label: 'Update (2)',
+			progress: 'Updating…',
+			done: 'Updated',
+		});
+		expect(skillAction([fresh, stale])).toMatchObject({
+			label: 'Install & update (2)',
+			done: 'Installed and updated',
+		});
+	});
+
+	it('only covers agents without a copy of their own when Shared is ticked', () => {
+		const fresh = makeTarget({ id: 'codex', reads_shared: true, status: 'not_installed' });
+		const ownCopy = makeTarget({ id: 'codex', reads_shared: true, status: 'update_available' });
+		expect(isSkillTargetCovered(fresh, TICKED)).toBe(true);
+		expect(isSkillTargetCovered(ownCopy, TICKED)).toBe(false);
+		expect(isSkillTargetSelectable(ownCopy, TICKED)).toBe(true);
 	});
 
 	it('collects every location with an update, leaving modified copies alone', () => {

@@ -389,6 +389,8 @@ dialog.studio-dialog {
 		--list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
 		--window-resize-edge-size: 5px;
 		--window-resize-corner-size: 1rem;
+		/* Secondary text in the AI Agents list: paths, and status another row owns. */
+		--agent-skills-secondary-opacity: 0.6;
 	}
 }
 
@@ -522,6 +524,10 @@ dialog.studio-dialog {
 
 	.viewport-status-bar {
 		padding-inline: 0.75rem;
+	}
+
+	.agent-skills__secondary {
+		opacity: var(--agent-skills-secondary-opacity);
 	}
 
 	#workspace-root[data-layout='right'][data-window-resize-handles='true'] > #model-workspace {

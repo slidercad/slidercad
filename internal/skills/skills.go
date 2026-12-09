@@ -81,6 +81,26 @@ type TargetStatus struct {
 	// LinkedTo is the ID of the tracked custom folder a symlinked target
 	// resolves to, so the agent's real state can be read from that folder.
 	LinkedTo string `json:"linked_to,omitempty"`
+	// DisplayPath is the folder holding the skill, shortened to ~ under the home
+	// directory, for a compact list; Path stays the exact destination.
+	DisplayPath string `json:"display_path"`
+}
+
+// DisplayPath returns the folder that holds the skill at dest, written relative
+// to homeDir as ~/... (with the OS separator) when it lies inside it.
+func DisplayPath(homeDir, dest string) string {
+	dir := filepath.Dir(filepath.Clean(dest))
+	if homeDir == "" {
+		return dir
+	}
+	rel, err := filepath.Rel(filepath.Clean(homeDir), dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return dir
+	}
+	if rel == "." {
+		return "~"
+	}
+	return "~" + string(filepath.Separator) + rel
 }
 
 // InstallOptions configures an install.
@@ -323,6 +343,7 @@ func Inspect(homeDir, embeddedHash string) []TargetStatus {
 			ID:          t.id,
 			Label:       t.label,
 			Path:        dest,
+			DisplayPath: DisplayPath(homeDir, dest),
 			Detected:    t.detected(homeDir),
 			ReadsShared: t.readsShared,
 			Status:      status,
@@ -375,21 +396,6 @@ func MatchBuiltInTarget(homeDir, destDir string) (string, bool) {
 	return "", false
 }
 
-func customFolderLabel(destDir string) string {
-	parent := filepath.Dir(destDir)
-	base := filepath.Base(parent)
-	if strings.EqualFold(base, "skills") {
-		gp := filepath.Base(filepath.Dir(parent))
-		if gp != "" && gp != "." && gp != string(os.PathSeparator) {
-			return gp + "/" + base
-		}
-	}
-	if base == "" || base == "." || base == string(os.PathSeparator) {
-		return destDir
-	}
-	return base
-}
-
 // InspectCustomDir inspects one tracked custom folder, anchored at its parent
 // directory so OS-level links above it (such as /var -> /private/var) are allowed.
 func InspectCustomDir(destDir, embeddedHash string) (Status, error) {
@@ -440,12 +446,13 @@ func InspectCustom(customDirs []string, homeDir, embeddedHash string) []TargetSt
 		seen[id] = struct{}{}
 		status, _ := InspectCustomDir(dest, embeddedHash)
 		out = append(out, TargetStatus{
-			ID:       id,
-			Label:    customFolderLabel(dest),
-			Path:     dest,
-			Detected: true,
-			Custom:   true,
-			Status:   status,
+			ID:          id,
+			Label:       DisplayPath(homeDir, dest),
+			Path:        dest,
+			DisplayPath: DisplayPath(homeDir, dest),
+			Detected:    true,
+			Custom:      true,
+			Status:      status,
 		})
 	}
 	return out
@@ -531,7 +538,7 @@ func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, target
 		if dest, ok := customByID[id]; ok {
 			selected = append(selected, resolvedTarget{
 				id:          id,
-				label:       customFolderLabel(dest),
+				label:       DisplayPath(homeDir, dest),
 				base:        filepath.Dir(dest),
 				dest:        dest,
 				backupLabel: "custom",

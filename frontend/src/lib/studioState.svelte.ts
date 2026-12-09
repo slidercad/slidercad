@@ -482,6 +482,24 @@ export class StudioState {
 		}
 	}
 
+	private acknowledgingSkillUpdate = false;
+
+	/**
+	 * Clears the update dot once the user has seen the AI Agents tab. The rows
+	 * there still say what is out of date, so nothing is lost by clearing it.
+	 */
+	async acknowledgeSkillUpdate(): Promise<void> {
+		if (!this.hasPendingSkillUpdate || this.acknowledgingSkillUpdate) return;
+		this.acknowledgingSkillUpdate = true;
+		try {
+			this.skillsStatus = (await api.dismissSkillUpdate()).status;
+		} catch {
+			// The dot simply stays; it must never block the dialog.
+		} finally {
+			this.acknowledgingSkillUpdate = false;
+		}
+	}
+
 	destroy(): void {
 		if (this.debounceTimer) {
 			clearTimeout(this.debounceTimer);

@@ -42,12 +42,6 @@ export const SKILL_STATUS_BADGES: Partial<Record<SkillTargetStatus, SkillStatusB
 	},
 };
 
-export const VIA_SHARED_BADGE: SkillStatusBadge = {
-	label: 'Via Shared',
-	cls: 'badge-ghost',
-	hint: 'Loads the skill from the shared skills folder, so it needs no copy of its own',
-};
-
 /** What the shared folder means for the agents that read it. */
 export interface SkillCoverage {
 	/** The shared folder is ticked for install. */
@@ -80,9 +74,12 @@ export function skillCoverage(targets: SkillTarget[], sharedSelected: boolean): 
 	};
 }
 
-/** Ticking the shared folder already covers every agent that reads it. */
+/**
+ * Ticking the shared folder already covers every agent that reads it and has no
+ * copy of its own. An agent that does have one can still be updated.
+ */
 export function isSkillTargetCovered(target: SkillTarget, coverage: SkillCoverage): boolean {
-	return coverage.sharedSelected && target.reads_shared && !target.custom;
+	return coverage.sharedSelected && target.reads_shared && !target.custom && target.status === 'not_installed';
 }
 
 /**
@@ -117,19 +114,133 @@ export function isSkillTargetSelectable(target: SkillTarget, coverage: SkillCove
 	);
 }
 
-/** The badge for a row, or undefined for a plain symlink, which has its own. */
-export function skillTargetBadge(
-	target: SkillTarget,
-	targets: SkillTarget[],
-	coverage: SkillCoverage,
-): SkillStatusBadge | undefined {
-	if (isSkillTargetViaShared(target, coverage)) return VIA_SHARED_BADGE;
-	return SKILL_STATUS_BADGES[resolvedSkillStatus(target, targets)];
+/** Where the copy an agent loads lives, for the row's path column. */
+export interface SkillSource {
+	/** 'own': the agent's own folder; 'link': reached through a link; 'shared': the shared folder. */
+	kind: 'own' | 'link' | 'shared';
+	text: string;
+	title: string;
+}
+
+/** Everything a row shows, worked out from what the agent will actually load. */
+export interface SkillRowView {
+	/** State of the copy the agent loads, wherever that copy lives. */
+	status: SkillTargetStatus;
+	badge: SkillStatusBadge | undefined;
+	source: SkillSource;
+	/** SliderCAD can install or update this row's own folder. */
+	selectable: boolean;
+	/** The state comes from another row's copy (a link or the shared folder), not this one. */
+	inherited: boolean;
 }
 
 /**
- * IDs of every location holding an older copy SliderCAD wrote, for Update All.
- * A modified copy is left out: replacing it needs the user's backup consent.
+ * The same badge at the list's secondary strength, like the paths: an inherited
+ * state reads like the copy it comes from, while the one full-strength badge
+ * marks the copy that is actually updated.
+ */
+function inheritedBadge(badge: SkillStatusBadge | undefined): SkillStatusBadge | undefined {
+	if (!badge?.cls.includes('badge-soft')) return badge;
+	return { ...badge, cls: `${badge.cls} agent-skills__secondary` };
+}
+
+/**
+ * The badge reports the state of the copy the agent loads, so a row that links
+ * to, or reads, another folder shows that folder's state; the path column names
+ * that folder, so rows sharing one copy are visibly the same copy.
+ */
+export function skillRowView(target: SkillTarget, targets: SkillTarget[], coverage: SkillCoverage): SkillRowView {
+	const shared = targets.find((t) => t.id === SHARED_SKILL_TARGET_ID && !t.custom);
+	const linked =
+		target.status === 'symlink' && target.linked_to ? targets.find((t) => t.id === target.linked_to) : undefined;
+	let status: SkillTargetStatus;
+	let source: SkillSource;
+	let inherited = true;
+	if (isSkillTargetViaShared(target, coverage) && shared) {
+		status = resolvedSkillStatus(shared, targets);
+		source = {
+			kind: 'shared',
+			text: 'Shared skills folder',
+			title: `Loads the copy in the shared skills folder, ${shared.path}`,
+		};
+	} else if (linked) {
+		status = linked.status;
+		source = {
+			kind: 'link',
+			text: linked.display_path || linked.path,
+			title: `${target.path} links to ${linked.path}`,
+		};
+	} else {
+		inherited = false;
+		status = target.status;
+		const kind = target.status === 'symlink' ? 'link' : 'own';
+		source = { kind, text: target.display_path || target.path, title: target.path };
+	}
+	return {
+		status,
+		badge: inherited ? inheritedBadge(SKILL_STATUS_BADGES[status]) : SKILL_STATUS_BADGES[status],
+		source,
+		inherited,
+		selectable: isSkillTargetSelectable(target, coverage),
+	};
+}
+
+function plural(n: number, word: string): string {
+	return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * One line answering "does anything need doing?" for the agents found on this
+ * computer, counting what each actually loads; agents without a config folder
+ * are probably not installed, so they do not count against it.
+ */
+export function skillSummary(targets: SkillTarget[], coverage: SkillCoverage): string {
+	const agents = partitionSkillTargets(targets).detectedTargets;
+	if (agents.length === 0) return 'No coding agents found on this computer yet.';
+	const statuses = agents.map((t) => skillRowView(t, targets, coverage).status);
+	const count = (s: SkillTargetStatus) => statuses.filter((x) => x === s).length;
+	// Noun phrases, so the line reads right for one agent as well as many.
+	const found = `${plural(agents.length, 'agent')} found`;
+	const all = agents.length === 1 ? '' : 'all ';
+	const outdated = count('update_available');
+	if (outdated > 0) {
+		const folders = updatableSkillTargetIds(targets).length;
+		return `${found} · ${outdated} on an outdated copy · ${plural(folders, 'folder')} to update`;
+	}
+	const missing = count('not_installed') + count('missing');
+	if (missing > 0) return `${found} · ${missing} without the skill`;
+	const untracked = count('symlink');
+	if (untracked > 0) return `${found} · ${untracked} through a folder SliderCAD does not track`;
+	const modified = count('modified');
+	if (modified > 0) return `${found} · ${modified} with local changes`;
+	return `${found} · ${all}up to date`;
+}
+
+export interface SkillAction {
+	/** Button label, e.g. "Install & update (3)". */
+	label: string;
+	/** Shown while it runs. */
+	progress: string;
+	/** Past tense for the success notice. */
+	done: string;
+}
+
+/** What the one action button does for the ticked rows, or null when none are. */
+export function skillAction(selected: SkillTarget[]): SkillAction | null {
+	if (selected.length === 0) return null;
+	const installs = selected.some((t) => t.status === 'not_installed');
+	const updates = selected.some((t) => t.status !== 'not_installed');
+	const count = ` (${selected.length})`;
+	if (installs && updates) {
+		return { label: `Install & update${count}`, progress: 'Installing…', done: 'Installed and updated' };
+	}
+	if (updates) return { label: `Update${count}`, progress: 'Updating…', done: 'Updated' };
+	return { label: `Install${count}`, progress: 'Installing…', done: 'Installed' };
+}
+
+/**
+ * IDs of every location holding an older copy SliderCAD wrote; these start
+ * ticked. A modified copy is left out: replacing it needs backup consent.
  */
 export function updatableSkillTargetIds(targets: SkillTarget[]): string[] {
 	return targets.filter((t) => t.status === 'update_available').map((t) => t.id);
