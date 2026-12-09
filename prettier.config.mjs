@@ -24,5 +24,11 @@ export default {
 			files: ['CHANGELOG.md'],
 			options: { proseWrap: 'never' },
 		},
+		{
+			// Agents read a skill's frontmatter with parsers of varying strictness,
+			// so its one-line description stays exactly as written.
+			files: ['**/SKILL.md'],
+			options: { embeddedLanguageFormatting: 'off' },
+		},
 	],
 };
