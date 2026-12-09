@@ -69,6 +69,13 @@ Then read `## [Unreleased]`. If it has any `Added` or `Removed` entries, or a
 `Changed` entry that breaks something, it's a minor release. If it only has
 fixes, it's a patch.
 
+If anything breaks what an existing install already has on disk (a library
+download, `config.json`, saved presets, a model's parameters), open the
+release's changelog section with a short **Upgrading from X.Y** paragraph saying
+what existing users will notice and what, if anything, to do about it. The
+release workflow copies that section into the release notes, so it reaches the
+people upgrading.
+
 ### 2. Update the version everywhere
 
 Every one of these must carry the new version before tagging:
@@ -77,14 +84,29 @@ Every one of these must carry the new version before tagging:
    it: `build/darwin/Info.plist`, `build/darwin/Info.dev.plist`,
    `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`,
    `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`
-2. `frontend/package.json` (`version`)
-3. `CHANGELOG.md`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
+2. `frontend/package.json` (`version`) and `frontend/package-lock.json` (the two
+   `"version"` entries for the root package; run `npm --prefix frontend install`
+   to update them rather than editing by hand)
+3. `README.md`: the `Status: Alpha (vX.Y.Z)` line near the top
+4. `CHANGELOG.md`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
    open a fresh, empty `## [Unreleased]` above it. Then update the links at the
    bottom of the file: point `[Unreleased]` at `compare/vX.Y.Z...HEAD`, and add
    a line for the new version comparing it with the previous one, e.g.
    `[0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0`
-4. `docs/SECURITY.md`: the Supported Versions section, when a new minor (or
+5. `docs/SECURITY.md`: the Supported Versions section, when a new minor (or
    major) line starts
+
+Finally, search for the old version to catch anything this list misses, and add
+it here if you find one:
+
+```bash
+git grep -n "X\.Y\.Z" -- ':!CHANGELOG.md' ':!examples/'   # the previous version
+```
+
+The hits that should stay are examples in prose (`docs/RELEASING.md`,
+`docs/CONTRIBUTING.md`). If `python/slidercad/` changed since its last
+`py-vX.Y.Z` tag, release the Python package in the same commit (see
+[The `slidercad` Python package](#the-slidercad-python-package)).
 
 Commit these together as `chore: release vX.Y.Z`.
 
