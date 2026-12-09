@@ -30,6 +30,7 @@ without a compatibility path. See the pre-release policy in `AGENTS.md`.
 
 ### Fixed
 
+- Renaming or deleting one of your own presets no longer rewrites the library's `presets.json`. It could move the library's default preset onto your copy, or clear it.
 - A component, spec or helper imported from another library can now import the other files of its own library. Previously its plain imports were looked up in the importing library, so they failed, or, when that library had a folder of the same name, silently loaded the wrong file and built with its values. The same applies to standalone runs through `register_libraries()`.
 
 ## [0.2.0] - 2026-12-08

@@ -1040,7 +1040,7 @@ func Delete(modelID, modelDir, key, scope string) error {
 	if err := writePresetFile(targetPath, existing); err != nil {
 		return err
 	}
-	prunePinsLocked(modelID, modelDir)
+	prunePinsLocked(modelID, modelDir, scope)
 	return nil
 }
 
@@ -1108,48 +1108,57 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 	if err := writePresetFile(targetPath, existing); err != nil {
 		return "", err
 	}
-	repointPinsLocked(modelID, modelDir, oldKey, newKey)
-	prunePinsLocked(modelID, modelDir)
+	repointPinsLocked(modelID, modelDir, scope, oldKey, newKey)
+	prunePinsLocked(modelID, modelDir, scope)
 	return newKey, nil
 }
 
-// repointPinsLocked moves any Preferred pin naming oldKey to newKey in both scopes, because a
-// pin may live in one scope and name a preset that lives in the other.
-func repointPinsLocked(modelID, modelDir, oldKey, newKey string) {
+// repointPinsLocked moves Preferred pins naming oldKey to newKey after a rename in scope. A pin
+// may name a preset in the other scope, so the user's pin follows a project-scope rename, except
+// when the user has their own preset under oldKey, which the pin then names and which still
+// exists. The project file's pin is the library author's: only a project-scope rename moves it,
+// so a user-scope operation never writes into the library.
+func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 	oldKey = strings.TrimSpace(oldKey)
 	newKey = strings.TrimSpace(newKey)
 	if oldKey == "" || oldKey == newKey {
 		return
 	}
 
-	userPath, userPathErr := userPresetPath(modelID)
-	paths := make([]string, 0, 2)
-	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-		paths = append(paths, projPath)
-	}
-	if userPathErr == nil {
-		paths = append(paths, userPath)
+	if scope == "project" {
+		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+			if file, err := readPresetFile(projPath); err == nil && strings.TrimSpace(file.Preferred) == oldKey {
+				file.Preferred = newKey
+				if werr := writePresetFile(projPath, file); werr != nil {
+					log.Printf("presets: repointing pin in %s: %v", projPath, werr)
+				}
+			}
+		}
 	}
 
-	for _, path := range paths {
-		file, rerr := readPresetFile(path)
-		if rerr != nil || strings.TrimSpace(file.Preferred) != oldKey {
-			continue
-		}
-		file.Preferred = newKey
-		if userPathErr == nil && path == userPath {
-			file.Model = strings.TrimSpace(modelID)
-		}
-		if werr := writePresetFile(path, file); werr != nil {
-			log.Printf("presets: repointing pin in %s: %v", path, werr)
-		}
+	userPath, err := userPresetPath(modelID)
+	if err != nil {
+		return
+	}
+	file, err := readPresetFile(userPath)
+	if err != nil || strings.TrimSpace(file.Preferred) != oldKey {
+		return
+	}
+	if _, ownCopy := file.Presets[oldKey]; scope == "project" && ownCopy {
+		return
+	}
+	file.Preferred = newKey
+	file.Model = strings.TrimSpace(modelID)
+	if werr := writePresetFile(userPath, file); werr != nil {
+		log.Printf("presets: repointing pin in %s: %v", userPath, werr)
 	}
 }
 
 // prunePinsLocked clears any Preferred pin that no longer names an existing preset in either
 // scope, so deleting or renaming a preset cannot leave a model pinned to something gone.
 // A pin is kept when the key still exists in the opposite scope, since pins cross scopes.
-func prunePinsLocked(modelID, modelDir string) {
+// The project file's pin is only cleared by a project-scope change (see repointPinsLocked).
+func prunePinsLocked(modelID, modelDir, scope string) {
 	projPath := ProjectPresetPath(modelID, modelDir)
 	userPath, userPathErr := userPresetPath(modelID)
 
@@ -1183,7 +1192,7 @@ func prunePinsLocked(modelID, modelDir string) {
 		return false
 	}
 
-	if projOK && !keyExists(strings.TrimSpace(projFile.Preferred)) {
+	if scope == "project" && projOK && !keyExists(strings.TrimSpace(projFile.Preferred)) {
 		projFile.Preferred = ""
 		if err := writePresetFile(projPath, projFile); err != nil {
 			log.Printf("presets: clearing stale pin in %s: %v", projPath, err)
