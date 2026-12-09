@@ -5,13 +5,12 @@ from __future__ import annotations
 import dataclasses
 import enum
 import inspect
-from pathlib import Path
 import sys
 import types
+from pathlib import Path
 from typing import Any, ForwardRef, Literal, Union, get_args, get_origin, get_type_hints
 
 from . import discovery
-
 
 try:
     import annotationlib as _annotationlib
@@ -35,7 +34,7 @@ def unwrap_optional(tp: Any) -> tuple[Any, bool]:
             if len(non_none) == 1:
                 return non_none[0], True
             if len(non_none) > 1:
-                return Union[tuple(non_none)], True
+                return Union[tuple(non_none)], True  # noqa: UP007 -- built from a runtime tuple
     return tp, False
 
 
@@ -116,17 +115,14 @@ def serialize_default(val: Any) -> Any:
     return val
 
 
-def _infer_numeric_bounds(name: str, default: float | int, is_int: bool) -> dict[str, Any]:
+def _infer_numeric_bounds(name: str, default: float, is_int: bool) -> dict[str, Any]:
     """Provide sensible UI step values for numeric inputs."""
     step: float | int = 1 if is_int else 0.1
-    if not is_int:
-        if isinstance(default, (int, float)):
-            if abs(default) >= 50:
-                step = 0.5
-            elif abs(default) >= 10:
-                step = 0.5
-            elif abs(default) < 1 and default != 0:
-                step = 0.05
+    if not is_int and isinstance(default, (int, float)):
+        if abs(default) >= 10:
+            step = 0.5
+        elif abs(default) < 1 and default != 0:
+            step = 0.05
     return {"step": step}
 
 
@@ -406,8 +402,10 @@ def introspect_dataclass(
             if item_schema is not None:
                 field_info["type"] = "list"
                 field_info["item"] = item_schema
-                field_info["default"] = None if (is_nullable and serialized_default is None) else (
-                    serialized_default if isinstance(serialized_default, list) else []
+                field_info["default"] = (
+                    None
+                    if (is_nullable and serialized_default is None)
+                    else (serialized_default if isinstance(serialized_default, list) else [])
                 )
                 fields_schema.append(field_info)
                 continue
@@ -458,7 +456,11 @@ def introspect_dataclass(
                 field_info["max"] = meta["max"]
         else:
             field_info["type"] = "str"
-            field_info["default"] = None if (is_nullable and serialized_default is None) else ("" if serialized_default is None else str(serialized_default))
+            field_info["default"] = (
+                None
+                if (is_nullable and serialized_default is None)
+                else ("" if serialized_default is None else str(serialized_default))
+            )
 
         fields_schema.append(field_info)
 
@@ -505,15 +507,25 @@ def introspect_function_signature(func: Any) -> tuple[list[dict[str, Any]], dict
             field_info["choices"] = [str(m.value) for m in unwrapped]
         elif unwrapped is bool or isinstance(default_val, bool):
             field_info["type"] = "bool"
-            field_info["default"] = None if (is_nullable and default_val is None) else (bool(default_val) if default_val is not None else False)
+            field_info["default"] = (
+                None
+                if (is_nullable and default_val is None)
+                else (bool(default_val) if default_val is not None else False)
+            )
         elif unwrapped is int or (isinstance(default_val, int) and not isinstance(default_val, bool)):
             field_info["type"] = "int"
             field_info["step"] = 1
-            field_info["default"] = None if (is_nullable and default_val is None) else (int(default_val) if default_val is not None else 0)
+            field_info["default"] = (
+                None if (is_nullable and default_val is None) else (int(default_val) if default_val is not None else 0)
+            )
         elif unwrapped is float or isinstance(default_val, float):
             field_info["type"] = "float"
             field_info["step"] = 0.5
-            field_info["default"] = None if (is_nullable and default_val is None) else (float(default_val) if default_val is not None else 0.0)
+            field_info["default"] = (
+                None
+                if (is_nullable and default_val is None)
+                else (float(default_val) if default_val is not None else 0.0)
+            )
         elif is_union_type(unwrapped) and all(m in (int, float) for m in get_args(unwrapped)):
             is_float_union = float in get_args(unwrapped)
             field_info["type"] = "float" if is_float_union else "int"
@@ -529,7 +541,9 @@ def introspect_function_signature(func: Any) -> tuple[list[dict[str, Any]], dict
             )
         else:
             field_info["type"] = "str"
-            field_info["default"] = None if (is_nullable and default_val is None) else ("" if default_val is None else str(default_val))
+            field_info["default"] = (
+                None if (is_nullable and default_val is None) else ("" if default_val is None else str(default_val))
+            )
 
         fields_schema.append(field_info)
 

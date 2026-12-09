@@ -7,9 +7,7 @@ arguments to one WorkerState method and sends back what that returns.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import hmac
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
@@ -17,12 +15,13 @@ import secrets
 import socketserver
 import sys
 import traceback
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import unquote, urlparse
 
 from . import cad_warmup, errors
 from .state import WorkerState
-
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
@@ -225,10 +224,14 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                         "python": sys.executable,
                         "python_version": sys.version.split()[0],
                         "build123d": cad_warmup.HAS_BUILD123D,
-                        "build123d_version": cad_warmup.package_version("build123d") if cad_warmup.HAS_BUILD123D else "",
+                        "build123d_version": cad_warmup.package_version("build123d")
+                        if cad_warmup.HAS_BUILD123D
+                        else "",
                         "build123d_error": cad_warmup.BUILD123D_ERROR,
                         "ocp_tessellate": cad_warmup.HAS_OCP_TESSELLATE,
-                        "ocp_tessellate_version": cad_warmup.package_version("ocp_tessellate") if cad_warmup.HAS_OCP_TESSELLATE else "",
+                        "ocp_tessellate_version": cad_warmup.package_version("ocp_tessellate")
+                        if cad_warmup.HAS_OCP_TESSELLATE
+                        else "",
                         "libraries": libs,
                     }
                 )

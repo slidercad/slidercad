@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import base64
-import json
 from pathlib import Path
-import pytest
 
+import pytest
 from conftest import REPO_ROOT, http_request, running_worker_server
+
 from slidercad_worker import cad_warmup, errors, export, tessellate
 from slidercad_worker.state import WorkerState
 
@@ -26,7 +26,9 @@ def test_bundled_slidercad_package_importable() -> None:
         assert hasattr(slidercad, name), f"slidercad missing {name}"
 
 
-def test_export_quality_presets_and_format_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
+def test_export_quality_presets_and_format_allowlist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
+) -> None:
     assert export.resolve_export_deflection("draft") == (0.02, 0.3)
     assert export.resolve_export_deflection("standard") == (0.001, 0.1)
     assert export.resolve_export_deflection("fine") == (0.0005, 0.05)
@@ -161,8 +163,7 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     tier1_dir = tmp_path / "tier1"
     (tier1_dir / "models").mkdir(parents=True)
     (tier1_dir / "models" / "quick_box.py").write_text(
-        "from build123d import Box\n"
-        "part = Box(5, 6, 7)\n",
+        "from build123d import Box\npart = Box(5, 6, 7)\n",
         encoding="utf-8",
     )
 
@@ -238,7 +239,7 @@ def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.M
 def test_preview_hook_and_show_reference_excluded_from_export(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
 ) -> None:
-    from slidercad_worker import discovery, state as state_mod
+    from slidercad_worker import state as state_mod
 
     class _FakeShape:
         def __init__(self, label: str = "") -> None:
@@ -315,9 +316,9 @@ def test_preview_hook_and_show_reference_excluded_from_export(
 
     exported: list[object] = []
     fake_b3d = types.ModuleType("build123d")
-    setattr(fake_b3d, "Compound", _FakeCompound)
-    setattr(fake_b3d, "Box", lambda *a: _FakeShape("Box"))
-    setattr(fake_b3d, "export_step", lambda obj, path: exported.append(obj) or Path(path).write_text("STEP"))
+    fake_b3d.Compound = _FakeCompound
+    fake_b3d.Box = lambda *a: _FakeShape("Box")
+    fake_b3d.export_step = lambda obj, path: exported.append(obj) or Path(path).write_text("STEP")
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
     worker = state_mod.WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
@@ -380,6 +381,7 @@ def test_preview_edge_cases_and_script_isolation(
 ) -> None:
     import sys
     import types
+
     from slidercad_worker import state as state_mod
 
     class _FakeShape:
@@ -413,15 +415,17 @@ def test_preview_edge_cases_and_script_isolation(
     monkeypatch.setattr(
         tessellate,
         "unwrap_shape",
-        lambda obj: obj.part if hasattr(obj, "part") else (obj.shape if isinstance(obj, tessellate.CapturedShape) else obj),
+        lambda obj: (
+            obj.part if hasattr(obj, "part") else (obj.shape if isinstance(obj, tessellate.CapturedShape) else obj)
+        ),
     )
 
     exported: list[object] = []
     fake_b3d = types.ModuleType("build123d")
-    setattr(fake_b3d, "Compound", _FakeCompound)
-    setattr(fake_b3d, "Shape", _FakeShape)
-    setattr(fake_b3d, "BuildPart", _FakeBuilder)
-    setattr(fake_b3d, "export_step", lambda obj, path: exported.append(obj) or Path(path).write_text("STEP"))
+    fake_b3d.Compound = _FakeCompound
+    fake_b3d.Shape = _FakeShape
+    fake_b3d.BuildPart = _FakeBuilder
+    fake_b3d.export_step = lambda obj, path: exported.append(obj) or Path(path).write_text("STEP")
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
     lib1 = tmp_path / "lib1"

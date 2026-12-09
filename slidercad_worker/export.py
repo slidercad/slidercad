@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import math
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 
 from . import coercion, errors, tessellate
-
 
 ALLOWED_EXPORT_FORMATS = {"stl", "step", "stp", "3mf"}
 EXPORT_QUALITY_PRESETS: dict[str, tuple[float, float]] = {
@@ -47,7 +46,9 @@ def resolve_export_deflection(
             lin = float(linear_deflection)
             ang = float(angular_deflection)
         except (TypeError, ValueError):
-            raise errors.HttpError(400, "custom export quality requires numeric linear_deflection and angular_deflection")
+            raise errors.HttpError(
+                400, "custom export quality requires numeric linear_deflection and angular_deflection"
+            )
         if not (math.isfinite(lin) and math.isfinite(ang)):
             raise errors.HttpError(400, "custom export deflection values must be finite")
         if not (1e-5 <= lin <= 10.0) or not (1e-3 <= ang <= 3.15):
@@ -112,7 +113,6 @@ def export_shape_to_file(
             angular_deflection=angular_deflection,
         )
         mesher.write(str(out_path))
-
 
 
 def filename_stem(

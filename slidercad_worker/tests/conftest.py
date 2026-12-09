@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
 import http.client
 import json
-from pathlib import Path
 import sys
 import threading
-from typing import Any, Iterator
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_PKG_DIR = REPO_ROOT / "python"
@@ -16,10 +17,10 @@ for _p in (PYTHON_PKG_DIR, REPO_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import pytest  # noqa: E402
+import pytest
 
-from slidercad_worker import cad_warmup, http_api  # noqa: E402
-from slidercad_worker.state import WorkerState  # noqa: E402
+from slidercad_worker import cad_warmup, http_api
+from slidercad_worker.state import WorkerState
 
 
 @pytest.fixture
@@ -85,9 +86,8 @@ def http_request(
             raw_body = body
 
         conn.putrequest(method, path, skip_host=host_header is not None)
-        if host_header is not None:
-            if host_header != "":
-                conn.putheader("Host", host_header)
+        if host_header:
+            conn.putheader("Host", host_header)
         if raw_body is not None and "Content-Length" not in req_headers and "Transfer-Encoding" not in req_headers:
             req_headers["Content-Length"] = str(len(raw_body))
         for k, v in req_headers.items():

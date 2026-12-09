@@ -6,9 +6,8 @@ on a background thread. Anything that needs CAD calls wait() first.
 
 from __future__ import annotations
 
-from importlib import metadata as importlib_metadata
 import threading
-
+from importlib import metadata as importlib_metadata
 
 # Warmed up on a background thread right after the HTTP server prints READY,
 # so directory discovery (GET /models) returns immediately without blocking on

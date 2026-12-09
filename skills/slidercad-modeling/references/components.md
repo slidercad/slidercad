@@ -119,6 +119,7 @@ class MountParams:
     profile: TSlotProfileParams = group(TSlotProfileParams)
     lug: QuarterTurnLugParams = group(QuarterTurnLugParams, hide=("profile",))
 
+
 # Inside create_mount(params):
 insert(create_quarter_turn_lug(params.lug, profile=params.profile))
 ```

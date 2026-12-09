@@ -3,11 +3,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
 import time
-import pytest
+from pathlib import Path
 
+import pytest
 from conftest import http_request, running_worker_server
+
 from slidercad_worker import errors, source_edit
 from slidercad_worker.state import WorkerState
 
@@ -149,7 +150,9 @@ def test_update_defaults_requires_expected_sha256_on_apply(tmp_path: Path) -> No
         assert py_path.read_text(encoding="utf-8") == original
 
 
-def test_replace_with_retry_recovers_from_transient_permission_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_replace_with_retry_recovers_from_transient_permission_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     src = tmp_path / "src.tmp"
     dst = tmp_path / "dst.py"
     src.write_text("new", encoding="utf-8")

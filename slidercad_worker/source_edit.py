@@ -11,13 +11,15 @@ from __future__ import annotations
 import ast
 import codecs
 import hashlib
+import itertools
 import json
 import math
 import os
-from pathlib import Path
 import tempfile
 import time
+from pathlib import Path
 from typing import Any
+
 
 class SourceFile:
     """A Python file's bytes and syntax tree, with tree positions mapped to byte offsets.
@@ -32,7 +34,7 @@ class SourceFile:
     def __init__(self, raw: bytes, filename: str = "<source>") -> None:
         self.raw = raw
         self.bom_len = len(codecs.BOM_UTF8) if raw.startswith(codecs.BOM_UTF8) else 0
-        body = raw[self.bom_len:]
+        body = raw[self.bom_len :]
         self.tree = ast.parse(body.decode("utf-8"), filename=filename)
         self.newline = "\r\n" if b"\r\n" in body else "\n"
         # self._line_starts[i] is where line i+1 starts; the last entry is the end of the file.
@@ -109,7 +111,7 @@ def apply_spans(src: SourceFile, spans: list[Span], filename: str) -> bytes:
     longer parses, are refused with EditRejected rather than written.
     """
     ordered = sorted(spans, key=lambda s: (s[0], s[1]), reverse=True)
-    for later, earlier in zip(ordered, ordered[1:]):
+    for later, earlier in itertools.pairwise(ordered):
         if later[0] < earlier[1]:
             raise EditRejected("Overlapping source spans detected; aborted without modifying file.")
 
@@ -169,8 +171,7 @@ def format_python_literal(val: Any) -> str:
         return "[" + ", ".join(format_python_literal(v) for v in val) + "]"
     if isinstance(val, dict):
         items = ", ".join(
-            f"{json.dumps(str(k), ensure_ascii=False)}: {format_python_literal(v)}"
-            for k, v in val.items()
+            f"{json.dumps(str(k), ensure_ascii=False)}: {format_python_literal(v)}" for k, v in val.items()
         )
         return "{" + items + "}"
     raise ValueError(f"unsupported literal type: {type(val).__name__}")

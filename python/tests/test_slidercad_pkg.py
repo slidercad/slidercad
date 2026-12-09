@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
 import importlib
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
 import types
+from dataclasses import dataclass, fields
+from pathlib import Path
 
 import pytest
 
@@ -15,8 +15,8 @@ PKG_ROOT = Path(__file__).resolve().parents[1]
 if str(PKG_ROOT) not in sys.path:
     sys.path.insert(0, str(PKG_ROOT))
 
-import slidercad  # noqa: E402
-from slidercad import (  # noqa: E402
+import slidercad
+from slidercad import (
     default_preset,
     get_exports_dir,
     group,
@@ -84,7 +84,7 @@ def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
             lip: LipParams = group(LipParams, preset="tall", params={"bevel": 1.2})
             optional_lip: LipParams | None = group(LipParams, enabled=False)
 
-        assert getattr(BoxParams, "__default_preset__") == {"label": "Standard", "description": "Baseline box"}
+        assert BoxParams.__default_preset__ == {"label": "Standard", "description": "Baseline box"}
         meta_by_name = {f.name: dict(f.metadata) for f in fields(BoxParams)}
         assert meta_by_name["width"] == {
             "label": "Width",
@@ -143,6 +143,7 @@ def test_register_libraries_adds_active_root_and_resolves_siblings(tmp_path: Pat
         capture_output=True,
         text=True,
         env=env,
+        check=False,
     )
     assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
     assert proc.stdout.strip() == "5.0|12.5|['shared_parts']"
@@ -160,10 +161,7 @@ def test_register_libraries_keeps_a_namespaced_librarys_own_imports_inside_it(tm
     (provider / "library.json").write_text(json.dumps({"id": "workshop"}), encoding="utf-8")
     (provider / "standards" / "hinge" / "__init__.py").write_text("PIN = 3.0\n", encoding="utf-8")
     (provider / "parts" / "lid" / "__init__.py").write_text(
-        "from standards.hinge import PIN\n"
-        "def pin():\n"
-        "    import standards.hinge as lazy\n"
-        "    return lazy.PIN\n",
+        "from standards.hinge import PIN\ndef pin():\n    import standards.hinge as lazy\n    return lazy.PIN\n",
         encoding="utf-8",
     )
 
@@ -188,7 +186,7 @@ def test_register_libraries_keeps_a_namespaced_librarys_own_imports_inside_it(tm
     env["PYTHONPATH"] = str(PKG_ROOT)
     env["APPDATA"] = str(tmp_path / "isolated-cfg")
     env["XDG_CONFIG_HOME"] = str(tmp_path / "isolated-cfg")
-    proc = subprocess.run([sys.executable, str(model_file)], capture_output=True, text=True, env=env)
+    proc = subprocess.run([sys.executable, str(model_file)], capture_output=True, text=True, env=env, check=False)
     assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
     assert proc.stdout.strip() == "99.0|3.0|3.0"
 
@@ -219,7 +217,9 @@ def test_library_root_ignores_folder_names(tmp_path: Path, monkeypatch: pytest.M
     assert lib_mod._find_current_library_root(model) == (repo / "cad").resolve()
 
     # A library registered in SliderCAD is the same library standalone as in the app.
-    config.write_text(json.dumps({"libraries": [{"id": "box-only", "path": str(repo / "cad" / "box")}]}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"libraries": [{"id": "box-only", "path": str(repo / "cad" / "box")}]}), encoding="utf-8"
+    )
     assert lib_mod._find_current_library_root(model) == (repo / "cad" / "box").resolve()
 
 
@@ -316,8 +316,8 @@ def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.Monke
     shown: list[tuple[tuple[object, ...], dict[str, object]]] = []
     defaults_set: list[dict[str, object]] = []
     fake_viewer = types.ModuleType("ocp_viewer")
-    setattr(fake_viewer, "set_defaults", lambda **kw: defaults_set.append(kw))
-    setattr(fake_viewer, "show", lambda *a, **kw: shown.append((a, kw)))
+    fake_viewer.set_defaults = lambda **kw: defaults_set.append(kw)
+    fake_viewer.show = lambda *a, **kw: shown.append((a, kw))
     monkeypatch.setitem(sys.modules, "ocp_viewer", fake_viewer)
     sentinel = object()
     show_in_viewer(sentinel, names=["part"])
@@ -344,9 +344,9 @@ def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.Monke
             Path(path).write_bytes(b"PK\x03\x04")
             exported_calls.append(("3mf", path))
 
-    setattr(fake_b3d, "export_stl", _export_stl)
-    setattr(fake_b3d, "export_step", _export_step)
-    setattr(fake_b3d, "Mesher", _FakeMesher)
+    fake_b3d.export_stl = _export_stl
+    fake_b3d.export_step = _export_step
+    fake_b3d.Mesher = _FakeMesher
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
     out_files = run_model(
@@ -417,9 +417,7 @@ def test_group_show_and_hide_field_scoping() -> None:
     assert f_pinned_hidden.default_factory().b == 5  # type: ignore[misc]
 
 
-def test_show_reference_and_run_model_preview(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from slidercad import DEFAULT_REFERENCE_COLOR, runner, show_reference
 
     class _Shape:
@@ -451,7 +449,7 @@ def test_show_reference_and_run_model_preview(
 
     exported_objs: list[object] = []
     fake_b3d = types.ModuleType("build123d")
-    setattr(fake_b3d, "export_stl", lambda obj, p: exported_objs.append(obj) or Path(p).write_text("stl"))
+    fake_b3d.export_stl = lambda obj, p: exported_objs.append(obj) or Path(p).write_text("stl")
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
     shown.clear()
@@ -495,6 +493,3 @@ def test_show_reference_and_run_model_preview(
         runner._set_reference_capture(prev)
     assert shown == [((part,), {})]
     assert captured == [((ref,), {"names": None, "colors": None})]
-
-
-

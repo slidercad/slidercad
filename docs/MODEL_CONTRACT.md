@@ -191,7 +191,7 @@ test `parametric === false` for "plain script", never `!parametric`.
 ### 2.3 Role (`__role__`)
 
 ```python
-__role__ = "component"   # or "spec"; omit for "model", the default
+__role__ = "component"  # or "spec"; omit for "model", the default
 ```
 
 - **Component (`"component"`)**: a reusable printable part intended to be

@@ -91,7 +91,7 @@ def _rewrite_group_call_source(
         args_out.append(f"params={source_edit.format_params_dict_literal(params_dict, arg_indent)}")
     args_out.extend(other_kwargs)
 
-    was_multiline = (call.lineno != call.end_lineno)
+    was_multiline = call.lineno != call.end_lineno
     if not was_multiline and not params_dict:
         return f"{callee_src}({', '.join(args_out)})"
 
@@ -174,12 +174,21 @@ def _collect_sparse_component_overrides(
         coerced = coercion.coerce_value(val_override, target_type, base_val)
         if not _values_equal(coerced, base_val):
             if isinstance(coerced, enum.Enum):
-                unsupported.append({"path": field_path, "reason": "Enum defaults cannot be updated automatically", "reason_code": "enum_default", "owner_class": cls})
+                unsupported.append(
+                    {
+                        "path": field_path,
+                        "reason": "Enum defaults cannot be updated automatically",
+                        "reason_code": "enum_default",
+                        "owner_class": cls,
+                    }
+                )
                 continue
             try:
                 source_edit.format_python_literal(coerced)
             except Exception as exc:
-                unsupported.append({"path": field_path, "reason": str(exc), "reason_code": "unsupported_value", "owner_class": cls})
+                unsupported.append(
+                    {"path": field_path, "reason": str(exc), "reason_code": "unsupported_value", "owner_class": cls}
+                )
                 continue
             sparse[f.name] = coerced
 

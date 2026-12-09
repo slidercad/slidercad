@@ -47,11 +47,7 @@ def test_every_mirrored_file_is_present() -> None:
 def test_demo_holds_nothing_unmirrored() -> None:
     """A file here that is not in MIRRORED is either unembedded or an accidental fork."""
     allowed = set(MIRRORED) | {"AGENTS.md"}
-    found = {
-        p.relative_to(DEMO).as_posix()
-        for p in DEMO.rglob("*")
-        if p.is_file() and "__pycache__" not in p.parts
-    }
+    found = {p.relative_to(DEMO).as_posix() for p in DEMO.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     assert found - allowed == set(), f"unexpected files in the demo library: {sorted(found - allowed)}"
 
 
@@ -63,9 +59,7 @@ def test_mirrored_python_parses_and_uses_insert(rel: str) -> None:
     bare_add = [
         node.lineno
         for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "add"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "add"
     ]
     assert not bare_add, f"{rel} calls deprecated add() at lines {bare_add}; use insert()"
 

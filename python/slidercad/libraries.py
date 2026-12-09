@@ -10,9 +10,9 @@ import inspect
 import json
 import keyword
 import os
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from . import _library_imports
@@ -35,7 +35,7 @@ def _norm_lib_source(raw: Any) -> str:
         return ""
     for prefix in ("https://", "http://", "ssh://", "git://"):
         if s.lower().startswith(prefix):
-            s = s[len(prefix):]
+            s = s[len(prefix) :]
             break
     if s.startswith("git@") and ":" in s:
         host, rest = s[4:].split(":", 1)
@@ -304,9 +304,7 @@ def register_libraries(
                 if req_id and req_id in {c["manifest_id"], c["default_ns"], c["cfg_id"]}:
                     id_matches.append(c)
             matches = source_matches if source_matches else id_matches
-            if len(matches) == 1 and _install_namespace_pkg(
-                alias, matches[0]["root"], active_root=current_root
-            ):
+            if len(matches) == 1 and _install_namespace_pkg(alias, matches[0]["root"], active_root=current_root):
                 resolved_aliases[alias] = matches[0]["root"]
 
     by_ns: dict[str, list[dict[str, Any]]] = {}

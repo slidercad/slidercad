@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import types
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, get_args
 
 from slidercad import default_preset, group, param, param_list
+
 from slidercad_worker import coercion, schema
 
 
@@ -258,23 +259,17 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
 
     sys.path.insert(0, str(tmp_path / "comp_lib"))
     try:
-        from components.widget.widget import WidgetParams  # type: ignore[import-not-found]
         from dataclasses import dataclass
 
         import slidercad as sdk_mod
+        from components.widget.widget import WidgetParams  # type: ignore[import-not-found]
 
         @dataclass
         class ParentWithGroup:
             from_preset: WidgetParams = sdk_mod.group(WidgetParams, preset="heavy")
-            layered: WidgetParams = sdk_mod.group(
-                WidgetParams, preset="heavy", params={"count": 8}
-            )
-            missing: WidgetParams = sdk_mod.group(
-                WidgetParams, preset="nonexistent", params={"size": 12.0}
-            )
-            disabled: WidgetParams | None = sdk_mod.group(
-                WidgetParams, enabled=False, preset="heavy"
-            )
+            layered: WidgetParams = sdk_mod.group(WidgetParams, preset="heavy", params={"count": 8})
+            missing: WidgetParams = sdk_mod.group(WidgetParams, preset="nonexistent", params={"size": 12.0})
+            disabled: WidgetParams | None = sdk_mod.group(WidgetParams, enabled=False, preset="heavy")
 
         p = ParentWithGroup()
         assert p.from_preset == WidgetParams(enabled_feature=True, size=25.0, count=4)
@@ -311,4 +306,3 @@ def test_group_show_hide_schema_marks_hidden_children_and_keeps_defaults() -> No
     assert "hidden" not in children["width"]
     assert "hidden" not in children["opening"]
     assert children["depth"]["hidden"] is True
-

@@ -10,11 +10,10 @@ from __future__ import annotations
 import ast
 import json
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 from . import discovery, errors, presets, source_edit
-
 
 VALID_MODEL_STEM_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
@@ -56,7 +55,12 @@ def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem
 
     insert_after_line = 0
     for idx, node in enumerate(src.tree.body):
-        if idx == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+        if (
+            idx == 0
+            and isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
             insert_after_line = max(insert_after_line, node.end_lineno or node.lineno)
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             insert_after_line = max(insert_after_line, node.end_lineno or node.lineno)
@@ -71,7 +75,7 @@ def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem
 
     offset = src.line_start(insert_after_line + 1)
     # The last import may end the file without a newline.
-    lead = nl if src.raw[src.bom_len:offset] and not src.raw[:offset].endswith(b"\n") else ""
+    lead = nl if src.raw[src.bom_len : offset] and not src.raw[:offset].endswith(b"\n") else ""
     return offset, offset, (lead + nl + stmt).encode("utf-8")
 
 

@@ -25,10 +25,11 @@ from __future__ import annotations
 import builtins
 import importlib.machinery
 import os
-from pathlib import Path
 import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Iterable
+from typing import Any
 
 # Set on the synthetic package that stands in for a library under its namespace.
 NAMESPACE_MARKER = "__slidercad_library_namespace__"

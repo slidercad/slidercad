@@ -57,7 +57,7 @@ An optional module-level string literal, read without executing the file. Omit
 it for a regular model — no directory name changes a file's role.
 
 ```python
-__role__ = "component"   # or "spec"; omit for "model", the default
+__role__ = "component"  # or "spec"; omit for "model", the default
 ```
 
 - `__role__ = "component"` marks a printable part meant to be embedded in other
