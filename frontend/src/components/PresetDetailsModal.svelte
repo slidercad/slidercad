@@ -209,12 +209,16 @@
             <div class="rounded-box bg-base-200/50 border border-base-300/80 px-3.5 py-2.5 space-y-1.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <h3 class="text-sm font-semibold break-words leading-snug">{preset.label}</h3>
-                <span
-                  class="badge badge-xs badge-secondary badge-soft shrink-0"
-                  title="Base defaults defined in the model's Python source file"
-                >
-                  Base
-                </span>
+                {#if preset.key === 'default'}
+                  <span
+                    class="badge badge-xs badge-secondary badge-soft shrink-0"
+                    title="Base defaults defined in the model's Python source file"
+                  >
+                    Base
+                  </span>
+                {:else}
+                  <span class="badge badge-xs badge-soft shrink-0">Project</span>
+                {/if}
                 {#if isStartupDefault}
                   <span class="badge badge-xs badge-primary badge-soft shrink-0">Default</span>
                 {/if}
@@ -229,24 +233,26 @@
               {/if}
             </div>
 
-            <div class="space-y-1">
-              <Alert
-                variant="info"
-                title="Base model metadata and parameters are defined in the source code"
-              />
-              {#if model.parametric && !studio.activeLibraryReadOnly}
-                <div class="flex justify-end">
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
-                    disabled={saving}
-                    onclick={() => studio.openUpdateSourceModal('metadata')}
-                  >
-                    Update source file…
-                  </button>
-                </div>
-              {/if}
-            </div>
+            {#if preset.key === 'default'}
+              <div class="space-y-1">
+                <Alert
+                  variant="info"
+                  title="Base model metadata and parameters are defined in the source code"
+                />
+                {#if model.parametric && !studio.activeLibraryReadOnly}
+                  <div class="flex justify-end">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-xs h-6 min-h-0 px-2 text-[11px] font-normal opacity-70 hover:opacity-100"
+                      disabled={saving}
+                      onclick={() => studio.openUpdateSourceModal('metadata')}
+                    >
+                      Update source file…
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </div>
         {/if}
 
@@ -272,9 +278,9 @@
               <button
                 type="button"
                 aria-pressed={active}
-                class="flex items-start gap-2 px-2.5 py-2 rounded-field border text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+                class="flex items-start gap-2 px-2.5 py-2 rounded-field border text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
                   ? opt.selectedButtonClass
-                  : 'border-base-300 hover:border-base-content/30 bg-base-100'}"
+                  : 'border-base-300 enabled:hover:border-base-content/30 bg-base-100'}"
                 onclick={() => {
                   draftStatus = opt.value;
                 }}

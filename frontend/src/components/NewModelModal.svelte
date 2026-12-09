@@ -24,6 +24,11 @@
   let creating = $state(false);
   let formError = $state('');
 
+  let targetLibraryName = $derived.by(() => {
+    const lib = studio.writableLibraries.find((l) => l.id === libraryId);
+    return lib?.name || lib?.id || 'the library';
+  });
+
   let previewName = $derived.by(() => {
     const trimmed = modelName.trim();
     if (!trimmed) return '<name>';
@@ -67,6 +72,7 @@
 
   async function handleSubmit(e: SubmitEvent) {
     e.preventDefault();
+    if (studio.writableLibraries.length === 0) return;
     const trimmed = modelName.trim();
     if (!trimmed) {
       formError = 'Model name is required.';
@@ -125,7 +131,8 @@
           class:input-error={Boolean(formError)}
         />
         <span id="new-model-name-hint" class="text-[11px] opacity-60 mt-1 break-all">
-          Creates <code>{previewName}/{previewName}.py</code> at the library root. Move it anywhere afterwards.
+          Creates <code>{previewName}/{previewName}.py</code> at the root of
+          <strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
         </span>
       </div>
 

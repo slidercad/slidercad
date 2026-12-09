@@ -320,7 +320,7 @@
                         : 'opacity-90 hover:opacity-100'}"
                       disabled={actionBusy || locked(canonicalDefault)}
                       title={locked(canonicalDefault)
-                        ? READ_ONLY_TITLE
+                        ? `${formatVerificationTooltip(defaultVer.status, defaultVer.note)} — ${READ_ONLY_TITLE}`
                         : formatVerificationTooltip(defaultVer.status, defaultVer.note)}
                       aria-label={`Verification (${defaultVerLabel}): edit for ${canonicalDefault.label}`}
                       onclick={() => startVerify(canonicalDefault)}
@@ -559,7 +559,7 @@
                               : 'opacity-90 hover:opacity-100'}"
                             disabled={actionBusy || locked(preset)}
                             title={locked(preset)
-                              ? READ_ONLY_TITLE
+                              ? `${formatVerificationTooltip(ver.status, ver.note)} — ${READ_ONLY_TITLE}`
                               : formatVerificationTooltip(ver.status, ver.note)}
                             aria-label={`Verification (${verLabel}): edit for ${preset.label}`}
                             onclick={() => startVerify(preset)}
