@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { libraryRowAction, librarySourceIcon, shortCommit } from './libraryStatus';
+import { libraryBadges, libraryRowAction, librarySourceIcon, shortCommit } from './libraryStatus';
 import type { LibraryStatus } from './types';
 
 const sha2 = '2'.repeat(40);
@@ -57,9 +57,36 @@ describe('libraryRowAction', () => {
 			'update',
 		);
 		expect(libraryRowAction(status({ updatable: true, latest_commit: sha2 }))).toBeNull();
+		const installed = { source: 'github.com/o/r', commit: '1'.repeat(40) };
+		expect(libraryRowAction(status({ updatable: true, locally_modified: true, origin: installed }))).toBe(
+			'restore',
+		);
+		// A newer version takes precedence: updating also replaces the edits.
+		expect(
+			libraryRowAction(
+				status({
+					updatable: true,
+					locally_modified: true,
+					origin: installed,
+					update_available: true,
+					latest_commit: sha2,
+				}),
+			),
+		).toBe('update');
 		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r' }))).toBe('track');
 		expect(libraryRowAction(status({ is_git_repo: true, adoptable: true }))).toBeNull();
 		expect(libraryRowAction(undefined)).toBeNull();
 		expect(shortCommit(sha2)).toBe('2222222');
+	});
+});
+
+describe('libraryBadges', () => {
+	it('flags updates and edits, but not edits inside a git checkout', () => {
+		expect(libraryBadges(undefined)).toEqual({ updateAvailable: false, edited: false });
+		expect(libraryBadges(status({ updatable: true, update_available: true, locally_modified: true }))).toEqual({
+			updateAvailable: true,
+			edited: true,
+		});
+		expect(libraryBadges(status({ is_git_repo: true, locally_modified: true })).edited).toBe(false);
 	});
 });

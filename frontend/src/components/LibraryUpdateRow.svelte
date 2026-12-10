@@ -4,7 +4,6 @@
 	import { libraryRowAction, shortCommit } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
-	import Badge from './Badge.svelte';
 
 	interface Props {
 		libraryId: string;
@@ -14,7 +13,11 @@
 
 	let { libraryId, readOnly }: Props = $props();
 
-	type Confirm = { commit: string; reason: 'edited' | 'unlocked' | 'differs' };
+	/**
+	 * A pending replacement of the library's files, awaiting the user's yes.
+	 * `restore` puts back the installed commit; otherwise it installs a newer one.
+	 */
+	type Confirm = { commit: string; reason: 'edited' | 'unlocked' | 'differs'; restore: boolean };
 
 	let busy = $state<'' | 'checking' | 'adopting' | 'updating'>('');
 	let confirm = $state<Confirm | null>(null);
@@ -22,13 +25,12 @@
 	let notice = $state('');
 
 	let status = $derived(studio.libraryStatuses[libraryId]);
-	// Where the library comes from is the icon beside its padlock; this line only
-	// appears when there is something to do, and shows a version only for an update.
+	// Where the library comes from is the icon beside its padlock and its state is
+	// the badges beside its count; this line holds only what can be done about it.
 	let rowAction = $derived.by(() => {
 		const a = libraryRowAction(status);
 		return a === 'track' && !studio.hasDesktop ? null : a;
 	});
-	let edited = $derived(Boolean(status?.locally_modified && !status.is_git_repo));
 
 	function message(err: unknown): string {
 		return err instanceof Error ? err.message : String(err);
@@ -38,16 +40,21 @@
 		return err instanceof ApiRequestError ? (err.code ?? '') : '';
 	}
 
-	function finished(backupPath: string | undefined): void {
-		notice = backupPath ? `Updated. Your previous files are kept in ${backupPath}.` : '';
+	function finished(backupPath: string | undefined, restored: boolean): void {
+		const done = restored ? 'Restored' : 'Updated';
+		notice = backupPath ? `${done}. Your previous files are kept in ${backupPath}.` : '';
 	}
 
-	/** Updates to the commit the user saw. Asks first when local files would be replaced. */
-	async function update(commit: string, confirmed = false): Promise<void> {
+	/**
+	 * Installs exactly the commit the user saw: a newer one, or with `restore` the
+	 * one already installed, putting back files that were edited or deleted. Asks
+	 * first whenever local files would be replaced.
+	 */
+	async function update(commit: string, confirmed = false, restore = false): Promise<void> {
 		error = '';
 		notice = '';
-		if (!confirmed && (status?.locally_modified || !readOnly)) {
-			confirm = { commit, reason: status?.locally_modified ? 'edited' : 'unlocked' };
+		if (!confirmed && (restore || status?.locally_modified || !readOnly)) {
+			confirm = { commit, reason: !readOnly && !status?.locally_modified ? 'unlocked' : 'edited', restore };
 			return;
 		}
 		confirm = null;
@@ -58,11 +65,11 @@
 				backup_modified: confirmed,
 				force: confirmed && !readOnly,
 			});
-			finished(resp.backup_path);
+			finished(resp.backup_path, restore);
 		} catch (err) {
 			const code = errorCode(err);
 			if (code === 'library_modified' || code === 'library_writable') {
-				confirm = { commit, reason: code === 'library_writable' ? 'unlocked' : 'edited' };
+				confirm = { commit, reason: code === 'library_writable' ? 'unlocked' : 'edited', restore };
 			} else {
 				error = message(err);
 			}
@@ -88,7 +95,7 @@
 				await studio.adoptLibrary(libraryId, commit);
 			} catch (err) {
 				if (errorCode(err) === 'library_modified') {
-					confirm = { commit, reason: 'differs' };
+					confirm = { commit, reason: 'differs', restore: false };
 				} else {
 					throw err;
 				}
@@ -109,19 +116,26 @@
 		}
 	}
 
-	const CONFIRM_TEXT: Record<Confirm['reason'], string> = {
+	const CONFIRM_REASON: Record<Confirm['reason'], string> = {
 		edited: 'Files in this library were changed after SliderCAD installed it.',
 		unlocked: 'This library is not read-only, so it may hold your own work.',
 		differs:
 			'This folder does not match the latest version on GitHub, so SliderCAD cannot tell your changes from upstream ones.',
 	};
+
+	function confirmText(c: Confirm): string {
+		const version = shortCommit(c.commit);
+		const what = c.restore
+			? `Restoring puts back the version SliderCAD installed (${version}), including any files that were deleted.`
+			: `Updating replaces its files with the version from GitHub (${version}).`;
+		return `${CONFIRM_REASON[c.reason]} ${what} SliderCAD keeps your current files in its library backups.`;
+	}
 </script>
 
-{#if rowAction || edited}
+{#if rowAction}
 	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs">
 		{#if rowAction === 'update' && status?.latest_commit}
 			{@const latest = status.latest_commit}
-			<Badge tone="info">Update available</Badge>
 			{#if studio.hasDesktop}
 				<button
 					type="button"
@@ -147,16 +161,24 @@
 					</a>
 				{/if}
 			{/if}
+		{:else if rowAction === 'restore' && status?.origin && studio.hasDesktop}
+			{@const installed = status.origin.commit}
+			<button
+				type="button"
+				class="btn btn-ghost btn-xs"
+				title="Put back the files SliderCAD installed, backing up the current ones"
+				disabled={busy !== ''}
+				onclick={() => void update(installed, false, true)}
+			>
+				{busy === 'updating' ? 'Restoring…' : `Restore ${shortCommit(installed)}`}
+			</button>
 		{:else if rowAction === 'track'}
-			<span class="opacity-60" title="SliderCAD does not know which version this folder holds">
+			<span class="hint" title="SliderCAD does not know which version this folder holds">
 				Updates not tracked
 			</span>
 			<button type="button" class="btn btn-ghost btn-xs" disabled={busy !== ''} onclick={() => void adopt()}>
 				{busy === 'checking' || busy === 'adopting' ? 'Checking…' : 'Check for updates'}
 			</button>
-		{/if}
-		{#if edited}
-			<Badge tone="warning" title="Files differ from the version SliderCAD installed">Edited</Badge>
 		{/if}
 	</div>
 {/if}
@@ -164,9 +186,7 @@
 {#if confirm}
 	{@const pending = confirm}
 	<Alert variant="warning" compact>
-		{CONFIRM_TEXT[pending.reason]} Updating replaces its files with the version from GitHub ({shortCommit(
-			pending.commit,
-		)}). SliderCAD keeps your current files in its library backups.
+		{confirmText(pending)}
 		{#snippet action()}
 			<div class="flex gap-1">
 				<button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirm = null)}>Cancel</button>
@@ -174,9 +194,9 @@
 					type="button"
 					class="btn btn-warning btn-xs"
 					disabled={busy !== ''}
-					onclick={() => void update(pending.commit, true)}
+					onclick={() => void update(pending.commit, true, pending.restore)}
 				>
-					Back up my changes and update
+					{pending.restore ? 'Back up my changes and restore' : 'Back up my changes and update'}
 				</button>
 			</div>
 		{/snippet}

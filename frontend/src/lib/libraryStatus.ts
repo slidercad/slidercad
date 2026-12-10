@@ -45,12 +45,25 @@ export function librarySourceIcon(status: LibraryStatus | undefined): LibrarySou
 	return null;
 }
 
-/** What the line under a Manage Libraries row offers, if anything. */
-export type LibraryRowAction = 'update' | 'track' | null;
+/**
+ * What the line under a Manage Libraries row offers, if anything: an update to
+ * a newer commit, restoring the installed commit over local edits, or tracking
+ * a library installed before SliderCAD recorded where libraries came from.
+ */
+export type LibraryRowAction = 'update' | 'restore' | 'track' | null;
 
 export function libraryRowAction(status: LibraryStatus | undefined): LibraryRowAction {
 	if (!status || status.is_git_repo) return null;
 	if (status.updatable && status.update_available && status.latest_commit) return 'update';
+	if (status.updatable && status.locally_modified && status.origin?.commit) return 'restore';
 	if (status.adoptable) return 'track';
 	return null;
+}
+
+/** The badges beside a library's count: an available update, and edits to a downloaded library. */
+export function libraryBadges(status: LibraryStatus | undefined): { updateAvailable: boolean; edited: boolean } {
+	return {
+		updateAvailable: Boolean(status?.updatable && status.update_available),
+		edited: Boolean(status?.locally_modified && !status.is_git_repo),
+	};
 }

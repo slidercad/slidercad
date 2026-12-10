@@ -8,6 +8,7 @@
 	import DialogShell from './DialogShell.svelte';
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
+	import LibraryUpdateBadges from './LibraryUpdateBadges.svelte';
 	import LibraryUpdateRow from './LibraryUpdateRow.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
@@ -201,6 +202,11 @@
 					<span class="inline-flex h-6 w-6 items-center justify-center">
 						<LibrarySourceIcon status={studio.libraryStatuses[lib.id]} class="h-3.5 w-3.5 opacity-60" />
 					</span>
+				{/if}
+			{/snippet}
+			{#snippet rowBadges(lib)}
+				{#if lib.id}
+					<LibraryUpdateBadges libraryId={lib.id} />
 				{/if}
 			{/snippet}
 			{#snippet rowFooter(lib)}

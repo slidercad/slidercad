@@ -49,6 +49,8 @@
 		rowFooter?: Snippet<[LibraryDraft]>;
 		/** Status icons shown just before a row's padlock, such as where it came from. */
 		rowIcons?: Snippet<[LibraryDraft]>;
+		/** Badges shown just before a row's model count, such as its update state. */
+		rowBadges?: Snippet<[LibraryDraft]>;
 		onChange?: () => void;
 		onError?: (message: string) => void;
 	}
@@ -65,6 +67,7 @@
 		headerActions,
 		rowFooter,
 		rowIcons,
+		rowBadges,
 		onChange,
 		onError,
 	}: Props = $props();
@@ -205,11 +208,11 @@
 							oninput={() => onChange?.()}
 							placeholder={pathBasename(lib.path) || 'Library name'}
 							aria-label="Library display name"
-							class="input-bordered input w-36 shrink-0 text-xs font-medium input-xs"
+							class="input-bordered input min-w-0 flex-1 text-xs font-medium input-xs"
 						/>
-						<span class="path-text min-w-0 flex-1 truncate" title={lib.path}>
-							{lib.path}
-						</span>
+						{#if rowBadges}
+							{@render rowBadges(lib)}
+						{/if}
 						{#if lib.modelCount !== undefined && !libErr}
 							<CountPill
 								count={lib.modelCount}
@@ -220,25 +223,23 @@
 							{#if rowIcons}
 								{@render rowIcons(lib)}
 							{/if}
-							<button
-								type="button"
-								class="btn btn-square h-6 min-h-0 w-6 btn-ghost btn-xs hover:opacity-100 {lib.readOnly
-									? 'opacity-80'
-									: 'opacity-35'}"
+							<!-- Locked reads strongly and unlocked dimmed: most libraries are downloaded and locked. -->
+							<IconButton
+								label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
 								title={lib.readOnly
 									? 'Read-only: SliderCAD will not change files here. Presets you save go to your settings. Click to allow editing.'
 									: 'Editable. Click to make read-only, so SliderCAD will not change files here.'}
-								aria-label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
-								aria-pressed={Boolean(lib.readOnly)}
+								pressed={Boolean(lib.readOnly)}
 								disabled={busy}
+								class="hover:opacity-100 {lib.readOnly ? 'opacity-80' : 'opacity-35'}"
 								onclick={() => toggleReadOnly(lib)}
 							>
 								{#if lib.readOnly}
-									<LucideLock class="h-3.5 w-3.5" aria-hidden="true" />
+									<LucideLock aria-hidden="true" />
 								{:else}
-									<LucideLockOpen class="h-3.5 w-3.5" aria-hidden="true" />
+									<LucideLockOpen aria-hidden="true" />
 								{/if}
-							</button>
+							</IconButton>
 							{#if reorderable && libraries.length > 1}
 								<IconButton
 									icon={LucideChevronUp}
@@ -265,6 +266,7 @@
 							/>
 						</div>
 					</div>
+					<div class="path-text truncate" title={lib.path}>{lib.path}</div>
 					{#if libErr}
 						<div class="hint hint--warning">{libErr}</div>
 					{/if}
