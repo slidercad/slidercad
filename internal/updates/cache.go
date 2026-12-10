@@ -68,7 +68,7 @@ func (c *cache) loadLocked() {
 	}
 	if err := json.Unmarshal(raw, &c.data); err != nil {
 		c.data = cacheFile{}
-		backup := fmt.Sprintf("%s.corrupt.%s", c.path, time.Now().UTC().Format("20060102T150405Z"))
+		backup := fsutil.UniquePath(fmt.Sprintf("%s.corrupt.%s", c.path, time.Now().UTC().Format("20060102T150405Z")))
 		if rerr := fsutil.RenameWithRetry(c.path, backup); rerr != nil {
 			log.Printf("Update cache corrupt (%v); could not move it aside: %v", err, rerr)
 		}

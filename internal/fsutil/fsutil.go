@@ -3,6 +3,7 @@ package fsutil
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -93,4 +94,17 @@ func RenameWithRetry(src, dst string) error {
 		time.Sleep(time.Duration(attempt+1) * 15 * time.Millisecond)
 	}
 	return err
+}
+
+// UniquePath returns base when nothing exists there, and otherwise base.1,
+// base.2, ... for the first name that is free. Backups are named from a
+// timestamp, so two made in the same second must not overwrite each other.
+func UniquePath(base string) string {
+	candidate := base
+	for i := 1; ; i++ {
+		if _, err := os.Lstat(candidate); err != nil {
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s.%d", base, i)
+	}
 }

@@ -236,7 +236,7 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 
 	result := UpdateResult{Origin: origin}
 	if clash {
-		dest := filepath.Join(opts.BackupRoot, tag+"-"+time.Now().UTC().Format("20060102T150405Z"))
+		dest := fsutil.UniquePath(filepath.Join(opts.BackupRoot, tag+"-"+time.Now().UTC().Format("20060102T150405Z")))
 		if err := moveDir(old, dest); err != nil {
 			// The update stands; the previous version stays beside the library,
 			// where SweepLeftovers moves it into the backups at next start.
@@ -304,7 +304,7 @@ func SweepLeftovers(parents []string, backupRoot string) {
 					log.Printf("Could not remove interrupted library update %s: %v", p, err)
 				}
 			case strings.HasPrefix(name, oldPrefix):
-				dest := filepath.Join(backupRoot, strings.TrimPrefix(name, oldPrefix))
+				dest := fsutil.UniquePath(filepath.Join(backupRoot, strings.TrimPrefix(name, oldPrefix)))
 				if err := moveDir(p, dest); err != nil {
 					log.Printf("Could not move interrupted library update %s into backups: %v", p, err)
 				}
