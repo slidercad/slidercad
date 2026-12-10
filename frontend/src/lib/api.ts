@@ -168,13 +168,11 @@ export function probeSetup(libraryRoots: string[], pythonPath = ''): Promise<Set
 	});
 }
 
-export function downloadStarterProject(targetDir: string, archiveUrl = ''): Promise<SetupDownloadResponse> {
+/** Downloads the official starter library into `targetDir`; the server decides what is fetched. */
+export function downloadStarterProject(targetDir: string): Promise<SetupDownloadResponse> {
 	return fetchJSON<SetupDownloadResponse>('/api/setup/download-project', {
 		method: 'POST',
-		body: JSON.stringify({
-			target_dir: targetDir,
-			archive_url: archiveUrl,
-		}),
+		body: JSON.stringify({ target_dir: targetDir }),
 	});
 }
 

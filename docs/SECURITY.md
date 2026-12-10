@@ -55,10 +55,11 @@ workstation:
       unless the request opts in to a backup, which is written to SliderCAD's
       own config directory rather than beside the installed skill, where an
       agent would load it as a second skill.
-    - Starter archive downloads (`internal/setup`) enforce HTTPS (outside local
-      loopback tests), host allowlisting across redirects, optional SHA-256
-      verification, decompression entry/size limits, and link checks that cover
-      symlinks as well as Windows junctions.
+    - Library archive downloads (`internal/remote`) fetch only URLs the server
+      chooses, never one a client supplies, and enforce HTTPS (outside local
+      loopback tests), host allowlisting across redirects, decompression
+      entry/size limits, and link checks that cover symlinks as well as Windows
+      junctions.
 - **Outbound Update Checks:** Besides downloads the user starts (the starter
   library, `uv`, Python packages), the desktop app asks `api.github.com` for the
   latest SliderCAD release when it starts and when Settings opens, at most once

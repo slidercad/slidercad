@@ -1,6 +1,7 @@
 // Package remote holds SliderCAD's outbound network access: the GitHub REST
-// client used for update checks. Every request goes to a fixed host over HTTPS
-// with a short timeout and a capped response size.
+// client used for update checks, and the safe download and extraction of
+// archives. API requests go to a fixed host over HTTPS with a short timeout and
+// a capped response size.
 package remote
 
 import (
@@ -71,6 +72,38 @@ func (g *GitHub) LatestRelease(ctx context.Context, owner, repo, etag string) (r
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases/latest", g.baseURL, url.PathEscape(owner), url.PathEscape(repo))
 	newETag, notModified, err = g.getJSON(ctx, endpoint, etag, &rel)
 	return rel, newETag, notModified, err
+}
+
+// Commit is the latest commit on a repository's default branch.
+type Commit struct {
+	SHA  string    `json:"sha"`
+	Date time.Time `json:"date"`
+}
+
+// LatestCommit fetches the newest commit on the default branch. It lists one
+// commit rather than reading commits/HEAD, which would also return its diff.
+func (g *GitHub) LatestCommit(ctx context.Context, owner, repo, etag string) (c Commit, newETag string, notModified bool, err error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/commits?per_page=1", g.baseURL, url.PathEscape(owner), url.PathEscape(repo))
+	var list []struct {
+		SHA    string `json:"sha"`
+		Commit struct {
+			Committer struct {
+				Date time.Time `json:"date"`
+			} `json:"committer"`
+		} `json:"commit"`
+	}
+	newETag, notModified, err = g.getJSON(ctx, endpoint, etag, &list)
+	if err != nil || notModified {
+		return Commit{}, newETag, notModified, err
+	}
+	if len(list) == 0 {
+		return Commit{}, "", false, ErrNotFound
+	}
+	sha := strings.ToLower(list[0].SHA)
+	if !ValidCommitSHA(sha) {
+		return Commit{}, "", false, fmt.Errorf("GitHub returned an invalid commit ID %q", list[0].SHA)
+	}
+	return Commit{SHA: sha, Date: list[0].Commit.Committer.Date}, newETag, false, nil
 }
 
 func (g *GitHub) getJSON(ctx context.Context, endpoint, etag string, out any) (string, bool, error) {

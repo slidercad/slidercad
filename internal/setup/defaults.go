@@ -16,7 +16,9 @@ import (
 )
 
 const (
-	DefaultRepoURL    = "https://github.com/slidercad/models"
+	DefaultRepoURL = "https://github.com/slidercad/models"
+	// DefaultArchiveURL is the starter library's default branch, used only when
+	// GitHub's API cannot say which commit that is.
 	DefaultArchiveURL = "https://github.com/slidercad/models/archive/refs/heads/main.zip"
 
 	// StarterDirName is the folder the official library downloads into. It names the library
@@ -60,7 +62,6 @@ type DefaultsResult struct {
 	StudioVenvDir      string            `json:"studio_venv_dir"`
 	DetectedProjects   []DetectedProject `json:"detected_projects"`
 	DefaultRepoURL     string            `json:"default_repo_url"`
-	DefaultArchiveURL  string            `json:"default_archive_url"`
 	OS                 string            `json:"os"`
 }
 
@@ -217,11 +218,10 @@ func Defaults() DefaultsResult {
 	home, _ := os.UserHomeDir()
 	studioVenv, _ := config.StudioVenvDir()
 	res := DefaultsResult{
-		StudioVenvDir:     studioVenv,
-		DetectedProjects:  []DetectedProject{},
-		DefaultRepoURL:    DefaultRepoURL,
-		DefaultArchiveURL: DefaultArchiveURL,
-		OS:                runtime.GOOS,
+		StudioVenvDir:    studioVenv,
+		DetectedProjects: []DetectedProject{},
+		DefaultRepoURL:   DefaultRepoURL,
+		OS:               runtime.GOOS,
 	}
 
 	if home == "" {

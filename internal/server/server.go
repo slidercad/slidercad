@@ -84,6 +84,9 @@ type Server struct {
 
 	desktopRunner func(name string, args ...string) error
 
+	// starterURL is the starter library archive; tests point it at a local server.
+	starterURL string
+
 	sseMu               sync.Mutex
 	sseClients          map[*sseClient]struct{}
 	sseKeepaliveTimeout time.Duration
@@ -189,6 +192,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		desktopRunner:       defaultDesktopRunner,
+		starterURL:          setup.DefaultArchiveURL,
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",

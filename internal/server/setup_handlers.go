@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/setup"
 )
 
@@ -72,13 +73,18 @@ func (s *Server) handleSetupProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleSetupDownloadProject downloads the official starter library into the
+// chosen folder. What is downloaded is the server's decision, never the client's.
 func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		TargetDir      string `json:"target_dir"`
-		ArchiveURL     string `json:"archive_url"`
-		ExpectedSHA256 string `json:"expected_sha256"`
+		TargetDir string `json:"target_dir"`
 	}
 	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	target := setup.ExpandPath(req.TargetDir)
+	if target == "" {
+		writeError(w, http.StatusBadRequest, "invalid_path", "A target folder is required")
 		return
 	}
 
@@ -89,11 +95,38 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	}
 	defer cleanup()
 
-	res, err := setup.DownloadStarterProject(ctx, setup.DownloadOptions{
-		ArchiveURL:     req.ArchiveURL,
-		TargetDir:      req.TargetDir,
-		ExpectedSHA256: req.ExpectedSHA256,
-	}, func(p setup.DownloadProgress) {
+	progress := s.downloadProgressBroadcaster()
+	added, err := remote.DownloadArchive(ctx, remote.DownloadOptions{
+		URL:       s.starterURL,
+		TargetDir: target,
+		Label:     "SliderCAD Models",
+	}, progress)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
+			return
+		}
+		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
+		return
+	}
+	info := setup.InspectProjectDir(target)
+	progress(remote.DownloadProgress{
+		Stage:   "done",
+		Message: fmt.Sprintf("Downloaded starter library (%d models found).", info.ModelCount),
+	})
+	ensureWorkspaceContext(info.Path)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"project_info": info,
+		"files_added":  added,
+	})
+}
+
+// downloadProgressBroadcaster relays archive download progress to the
+// frontend's setup-progress stream.
+func (s *Server) downloadProgressBroadcaster() func(remote.DownloadProgress) {
+	return func(p remote.DownloadProgress) {
 		s.broadcastSSE("setup-progress", map[string]any{
 			"task":             "download",
 			"stage":            p.Stage,
@@ -103,22 +136,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 			"files_extracted":  p.FilesExtracted,
 			"total_files":      p.TotalFiles,
 		})
-	})
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
-			return
-		}
-		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
-		return
 	}
-	ensureWorkspaceContext(res.ProjectInfo.Path)
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"project_info": res.ProjectInfo,
-		"files_added":  res.FilesAdded,
-	})
 }
 
 func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {

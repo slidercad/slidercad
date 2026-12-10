@@ -88,7 +88,6 @@ export interface SetupDefaultsResponse {
 	studio_venv_dir: string;
 	detected_projects: DetectedProject[];
 	default_repo_url: string;
-	default_archive_url: string;
 	os: string;
 }
 

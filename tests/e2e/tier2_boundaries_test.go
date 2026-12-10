@@ -3,7 +3,6 @@
 package e2e_test
 
 import (
-	"archive/zip"
 	"bufio"
 	"bytes"
 	"encoding/json"
@@ -11,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -703,90 +701,6 @@ func TestT2_19_CancelWhenIdleSafe(t *testing.T) {
 	code, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{"params": map[string]any{}})
 	if code != http.StatusOK || !rResp["ok"].(bool) {
 		t.Fatalf("render after idle cancel failed (%d): %v", code, rResp)
-	}
-}
-
-// T2-20: Runtime-generated malicious zip fixtures (symlink, ../../escape, zip-bomb) + setup security tests.
-func TestT2_20_ArchiveExtractionSecurity(t *testing.T) {
-	tmp := t.TempDir()
-
-	// 1. Symlink zip
-	symZip := filepath.Join(tmp, "symlink.zip")
-	func() {
-		f, _ := os.Create(symZip)
-		defer f.Close()
-		zw := zip.NewWriter(f)
-		hdr := &zip.FileHeader{Name: "link.txt", Method: zip.Deflate}
-		hdr.SetMode(os.ModeSymlink | 0o777)
-		w, _ := zw.CreateHeader(hdr)
-		_, _ = w.Write([]byte("/etc/passwd"))
-		_ = zw.Close()
-	}()
-
-	// 2. Path traversal zip
-	travZip := filepath.Join(tmp, "traversal.zip")
-	func() {
-		f, _ := os.Create(travZip)
-		defer f.Close()
-		zw := zip.NewWriter(f)
-		w, _ := zw.Create("../../escape.txt")
-		_, _ = w.Write([]byte("pwn"))
-		_ = zw.Close()
-	}()
-
-	// 3. Compressible zero-byte zip bomb (> 150 MiB uncompressed)
-	bombZip := filepath.Join(tmp, "bomb.zip")
-	func() {
-		f, _ := os.Create(bombZip)
-		defer f.Close()
-		zw := zip.NewWriter(f)
-		w, _ := zw.Create("big_zero.bin")
-		zeros := make([]byte, 1024*1024)
-		for i := 0; i < 160; i++ {
-			_, _ = w.Write(zeros)
-		}
-		_ = zw.Close()
-	}()
-
-	// Serve locally to verify HTTP download endpoint also blocks malicious zips if loopback allowed
-	srv := startServer(t, serverOpts{})
-	for _, zp := range []string{symZip, travZip, bombZip} {
-		data, err := os.ReadFile(zp)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/zip")
-			_, _ = w.Write(data)
-		}))
-		targetDir := filepath.Join(tmp, "extract_"+filepath.Base(zp))
-		_ = os.MkdirAll(targetDir, 0o755)
-		_, resp := srv.postJSON(t, "/api/setup/download-project", map[string]any{
-			"target_dir":  targetDir,
-			"archive_url": ts.URL + "/" + filepath.Base(zp),
-		})
-		ts.Close()
-		if ok, _ := jsonBool(resp, "ok"); ok {
-			t.Fatalf("malicious zip %s unexpectedly succeeded extraction: %v", filepath.Base(zp), resp)
-		}
-		if _, err := os.Stat(filepath.Join(tmp, "escape.txt")); err == nil {
-			t.Fatalf("path traversal zip wrote outside targetDir!")
-		}
-	}
-}
-
-// T2-21: Non-HTTPS http:// non-loopback URL rejected & SHA-256 verification covered in setup tests.
-func TestT2_21_NonHTTPSDownloadRejected(t *testing.T) {
-	srv := startServer(t, serverOpts{})
-	targetDir := filepath.Join(t.TempDir(), "dl_target")
-	_ = os.MkdirAll(targetDir, 0o755)
-
-	_, resp := srv.postJSON(t, "/api/setup/download-project", map[string]any{
-		"target_dir":  targetDir,
-		"archive_url": "http://example.com/archive.zip",
-	})
-	if ok, _ := jsonBool(resp, "ok"); ok {
-		t.Fatalf("non-HTTPS archive_url should be rejected, got ok=true: %v", resp)
 	}
 }
 
