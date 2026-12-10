@@ -511,9 +511,7 @@ def test_nested_register_libraries_via_aliases_keeps_consumer_root_isolated(
     (consumer / "specs" / "disc.py").write_text("VALUE = 'consumer-disc'\n", encoding="utf-8")
     (provider / "specs" / "disc.py").write_text("VALUE = 'provider-disc'\n", encoding="utf-8")
     (provider / "components" / "base.py").write_text(
-        "from slidercad import register_libraries\n"
-        "register_libraries(__file__)\n"
-        "from specs.disc import VALUE\n",
+        "from slidercad import register_libraries\nregister_libraries(__file__)\nfrom specs.disc import VALUE\n",
         encoding="utf-8",
     )
     consumer_model = consumer / "my_bin.py"
