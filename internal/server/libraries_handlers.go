@@ -370,6 +370,7 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 
 	origin, modified, err := libraries.Adopt(ctx, libraries.AdoptOptions{
 		Root: lib.Path, Owner: owner, Repo: repo, Commit: req.Commit, ArchiveURL: s.archiveURL,
+		UserAgent: remote.UserAgent(s.Version()),
 	}, s.libraryProgressBroadcaster("library-adopt"))
 	if err != nil {
 		writeLibraryChangeError(w, err)
@@ -433,6 +434,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		DiscardModified: req.DiscardModified, Force: req.Force,
 		BackupRoot: filepath.Join(configDir, libraryBackupDirName),
 		ArchiveURL: s.archiveURL,
+		UserAgent:  remote.UserAgent(s.Version()),
 		BeforeSwap: func() error {
 			// Library saves wait while the folder is swapped, so nothing re-watches it
 			// mid-way. Released in AfterSwap, which always follows.

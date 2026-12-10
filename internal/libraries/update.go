@@ -73,6 +73,8 @@ type AdoptOptions struct {
 	Owner, Repo string
 	Commit      string
 	ArchiveURL  ArchiveURLFunc
+	// UserAgent is sent with the download.
+	UserAgent string
 }
 
 // Adopt compares an untracked library with a commit of its upstream without
@@ -94,6 +96,7 @@ func Adopt(ctx context.Context, opts AdoptOptions, onProgress func(remote.Downlo
 	origin, err = Fetch(ctx, FetchOptions{
 		Owner: opts.Owner, Repo: opts.Repo, Commit: opts.Commit,
 		TargetDir: staging, Label: opts.Owner + "/" + opts.Repo, ArchiveURL: opts.ArchiveURL,
+		UserAgent: opts.UserAgent,
 	}, onProgress)
 	if err != nil {
 		return config.LibraryOrigin{}, false, err
@@ -115,6 +118,8 @@ type UpdateOptions struct {
 	// BackupRoot is <configDir>/library-backups.
 	BackupRoot string
 	ArchiveURL ArchiveURLFunc
+	// UserAgent is sent with the download.
+	UserAgent string
 	// BeforeSwap and AfterSwap bracket the moment the folder is replaced: the
 	// caller stops whatever holds handles inside it (the watcher, a worker whose
 	// Python lives there) and restarts it. BeforeSwap runs after the download,
@@ -189,6 +194,7 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	origin, err := Fetch(ctx, FetchOptions{
 		Owner: opts.Owner, Repo: opts.Repo, Commit: opts.Commit,
 		TargetDir: staging, Label: lib.Name, ArchiveURL: opts.ArchiveURL,
+		UserAgent: opts.UserAgent,
 	}, onProgress)
 	if err != nil {
 		return UpdateResult{}, err
