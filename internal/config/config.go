@@ -31,6 +31,20 @@ type Library struct {
 	// updates or project-scope presets. User-scope presets live in the config folder and still work.
 	// Setup sets it on libraries it downloads; the user can clear it.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Origin records where SliderCAD downloaded the library from. Only the server
+	// sets it, when it installs, adopts or updates the library; it is never taken
+	// from a request.
+	Origin LibraryOrigin `json:"origin,omitzero"`
+}
+
+// LibraryOrigin is the upstream a downloaded library tracks.
+type LibraryOrigin struct {
+	// Source is "github.com/<owner>/<repo>".
+	Source string `json:"source"`
+	// Commit is the full SHA the folder was installed or updated at.
+	Commit string `json:"commit"`
+	// TreeHash is libraries.TreeHash of the folder as installed, used to detect local edits.
+	TreeHash string `json:"tree_hash,omitempty"`
 }
 
 // Config holds persisted user settings for SliderCAD.
@@ -165,6 +179,7 @@ func NormalizeLibraries(libs []Library) []Library {
 		name      string
 		path      string
 		readOnly  bool
+		origin    LibraryOrigin
 		autoNamed bool
 	}
 
@@ -197,6 +212,7 @@ func NormalizeLibraries(libs []Library) []Library {
 			name:      name,
 			path:      p,
 			readOnly:  lib.ReadOnly,
+			origin:    lib.Origin,
 			autoNamed: autoNamed,
 		})
 	}
@@ -252,6 +268,7 @@ func NormalizeLibraries(libs []Library) []Library {
 			Name:     it.name,
 			Path:     it.path,
 			ReadOnly: it.readOnly,
+			Origin:   it.origin,
 		})
 	}
 

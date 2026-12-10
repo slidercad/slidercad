@@ -232,3 +232,14 @@ func TestUpdatesStatusFallsBackToCacheWhenOffline(t *testing.T) {
 	// The user's own check still reports the failure.
 	doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status?force=1", "", http.StatusBadGateway)
 }
+
+// offlineGitHub answers every GitHub call as if the network were down.
+type offlineGitHub struct{}
+
+func (offlineGitHub) LatestRelease(context.Context, string, string, string) (remote.Release, string, bool, error) {
+	return remote.Release{}, "", false, errors.New("offline (test)")
+}
+
+func (offlineGitHub) LatestCommit(context.Context, string, string, string) (remote.Commit, string, bool, error) {
+	return remote.Commit{}, "", false, errors.New("offline (test)")
+}

@@ -96,11 +96,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	defer cleanup()
 
 	progress := s.downloadProgressBroadcaster()
-	added, err := remote.DownloadArchive(ctx, remote.DownloadOptions{
-		URL:       s.starterURL,
-		TargetDir: target,
-		Label:     "SliderCAD Models",
-	}, progress)
+	origin, err := s.downloadStarter(ctx, target, progress)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
@@ -108,6 +104,9 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 		}
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
 		return
+	}
+	if origin != (config.LibraryOrigin{}) {
+		s.rememberPendingOrigin(target, origin)
 	}
 	info := setup.InspectProjectDir(target)
 	progress(remote.DownloadProgress{
@@ -119,7 +118,6 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"project_info": info,
-		"files_added":  added,
 	})
 }
 
@@ -276,15 +274,14 @@ func resolvePathWithMissingTail(path string) string {
 
 func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Libraries  []config.Library `json:"libraries"`
-		ExportDir  string           `json:"export_dir"`
-		PythonPath string           `json:"python_path"`
+		Libraries  []libraryInput `json:"libraries"`
+		ExportDir  string         `json:"export_dir"`
+		PythonPath string         `json:"python_path"`
 	}
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
 
-	libraries := config.NormalizeLibraries(req.Libraries)
 	exportDir := setup.ExpandPath(req.ExportDir)
 	pythonPath := setup.ExpandPath(req.PythonPath)
 
@@ -298,7 +295,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		c.Libraries = libraries
+		c.Libraries = s.librariesFromInput(c.Libraries, req.Libraries)
 		c.ExportDir = exportDir
 		c.PythonPath = pythonPath
 		c.OnboardingCompleted = true
@@ -307,6 +304,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
 		return
 	}
+	s.clearPendingOrigins()
 
 	var workerErr error
 	if roots := cfg.LibraryRoots(); len(roots) > 0 {

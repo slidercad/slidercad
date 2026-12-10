@@ -247,16 +247,16 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Libraries         *[]config.Library `json:"libraries"`
-		PythonPath        *string           `json:"python_path"`
-		ExportDir         *string           `json:"export_dir"`
-		Theme             *string           `json:"theme"`
-		PresetSaveScope   *string           `json:"preset_save_scope"`
-		OnboardingSkipped *bool             `json:"onboarding_skipped"`
-		EditorCommand     *string           `json:"editor_command"`
-		SlicerCommand     *string           `json:"slicer_command"`
-		ExportQuality     *string           `json:"export_quality"`
-		CheckForUpdates   *bool             `json:"check_for_updates"`
+		Libraries         *[]libraryInput `json:"libraries"`
+		PythonPath        *string         `json:"python_path"`
+		ExportDir         *string         `json:"export_dir"`
+		Theme             *string         `json:"theme"`
+		PresetSaveScope   *string         `json:"preset_save_scope"`
+		OnboardingSkipped *bool           `json:"onboarding_skipped"`
+		EditorCommand     *string         `json:"editor_command"`
+		SlicerCommand     *string         `json:"slicer_command"`
+		ExportQuality     *string         `json:"export_quality"`
+		CheckForUpdates   *bool           `json:"check_for_updates"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -275,7 +275,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := s.cfgStore.Update(func(c *config.Config) {
 		if req.Libraries != nil {
-			libs := config.NormalizeLibraries(*req.Libraries)
+			libs := s.librariesFromInput(c.Libraries, *req.Libraries)
 			c.Libraries = libs
 			if len(libs) > 0 {
 				c.OnboardingCompleted = true

@@ -7,6 +7,17 @@ export interface Library {
 	 * or library presets. Presets saved to the user's settings still work.
 	 */
 	read_only?: boolean;
+	/** Where SliderCAD downloaded the library from. Set only by the server; never sent back. */
+	origin?: LibraryOrigin;
+}
+
+/** The GitHub upstream a downloaded library tracks. */
+export interface LibraryOrigin {
+	/** "github.com/<owner>/<repo>" */
+	source: string;
+	/** Full commit SHA the folder was installed or updated at. */
+	commit: string;
+	tree_hash?: string;
 }
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
@@ -126,7 +137,6 @@ export interface SetupDownloadResponse {
 	ok: boolean;
 	cancelled?: boolean;
 	project_info?: ProjectDirInfo;
-	files_added?: number;
 	error?: string;
 }
 

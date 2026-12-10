@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
-	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/updates"
 )
 
@@ -25,7 +24,7 @@ func (s *Server) updateChecker() *updates.Checker {
 		} else {
 			log.Printf("Update cache disabled: %v", err)
 		}
-		s.updates = updates.NewChecker(cachePath, remote.NewGitHub("SliderCAD/"+s.Version()))
+		s.updates = updates.NewChecker(cachePath, s.githubClient())
 	})
 	return s.updates
 }

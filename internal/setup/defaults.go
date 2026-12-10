@@ -17,9 +17,6 @@ import (
 
 const (
 	DefaultRepoURL = "https://github.com/slidercad/models"
-	// DefaultArchiveURL is the starter library's default branch, used only when
-	// GitHub's API cannot say which commit that is.
-	DefaultArchiveURL = "https://github.com/slidercad/models/archive/refs/heads/main.zip"
 
 	// StarterDirName is the folder the official library downloads into. It names the library
 	// rather than saying "models", so it never reads as the place for the user's own work.

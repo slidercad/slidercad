@@ -519,3 +519,25 @@ func TestCloneConfigDoesNotShareCheckForUpdates(t *testing.T) {
 		t.Fatal("clone aliases CheckForUpdates")
 	}
 }
+
+func TestLibraryOriginRoundTripsAndOmitsWhenUnset(t *testing.T) {
+	origin := LibraryOrigin{Source: "github.com/slidercad/models", Commit: strings.Repeat("a", 40), TreeHash: "sha256:x"}
+	libs := NormalizeLibraries([]Library{
+		{ID: "models", Name: "Models", Path: filepath.Join(t.TempDir(), "models"), ReadOnly: true, Origin: origin},
+		{ID: "mine", Name: "Mine", Path: filepath.Join(t.TempDir(), "mine")},
+	})
+	if libs[0].Origin != origin {
+		t.Fatalf("NormalizeLibraries dropped origin: %+v", libs[0])
+	}
+	data, err := json.Marshal(libs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(data), `"origin"`) != 1 {
+		t.Fatalf("an unset origin should be omitted: %s", data)
+	}
+	var back []Library
+	if err := json.Unmarshal(data, &back); err != nil || back[0].Origin != origin {
+		t.Fatalf("round trip = %+v, %v", back, err)
+	}
+}

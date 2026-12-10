@@ -159,6 +159,8 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	mgr := worker.NewManager(os.DirFS(filepath.Join("..", "..")))
 	mgr.SetSDKAssets(sdkFS)
 	srv := New(cfgStore, mgr, dialogs)
+	// Unit tests never reach GitHub; tests that need answers replace this.
+	srv.github = offlineGitHub{}
 	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")))
 	srv.SetSDKAssets(sdkFS)
 	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", "skills", "slidercad-modeling")))
@@ -3297,7 +3299,7 @@ func TestDownloadStarterWritesWorkspaceAgentsMD(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	srv.starterURL = upstream.URL
+	srv.archiveURL = func(string, string, string) string { return upstream.URL }
 	download := func(targetDir string) {
 		t.Helper()
 		body, err := json.Marshal(map[string]any{"target_dir": targetDir})

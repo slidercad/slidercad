@@ -75,9 +75,10 @@ func ValidCommitSHA(sha string) bool {
 	return commitSHA.MatchString(sha)
 }
 
-// ArchiveURL is the zip of one exact commit.
-func ArchiveURL(owner, repo, sha string) string {
-	return fmt.Sprintf("https://github.com/%s/%s/archive/%s.zip", owner, repo, sha)
+// ArchiveURL is the zip of a repository at ref: a commit SHA, or "HEAD" for
+// the default branch.
+func ArchiveURL(owner, repo, ref string) string {
+	return fmt.Sprintf("https://github.com/%s/%s/archive/%s.zip", owner, repo, ref)
 }
 
 // RepoURL is the repository's GitHub page.
