@@ -98,6 +98,23 @@ slidercad/
 Shared whitespace/encoding defaults are defined in
 [`.editorconfig`](../.editorconfig).
 
+### Principles
+
+These apply to every change, whoever or whatever writes it.
+
+- **Write for the next developer.** Prefer the plain, conventional solution;
+  name things for what they mean; keep functions and components short; comment
+  why, not what; remove dead code. A change should make sense without the
+  conversation that produced it.
+- **Say it once.** Reuse an existing component, helper or token before writing a
+  new one. Anything that would otherwise be repeated becomes a reusable
+  component, function or token, and duplicates you come across get consolidated
+  rather than copied again.
+- **Values that must match are tokens.** When two or more places have to agree
+  on a style (badges, spacing, font and icon sizes, radii), they read one CSS
+  custom property in `frontend/src/styles.css`. That keeps them in step, and it
+  is how the app will be restyled and themed later.
+
 ### Formatting
 
 Formatting is owned by tools; run them rather than formatting by hand.

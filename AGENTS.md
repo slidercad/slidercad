@@ -100,6 +100,30 @@
 
 ## Code Conventions & Style
 
+These three principles come first and apply to every language in the repo.
+
+- **Write for the human who maintains it next.** Every change will be read,
+  reviewed and refactored by a human developer. Choose the plain, conventional
+  solution a developer would expect over a clever one; name things for what they
+  mean; keep functions and components small enough to read in one go; comment
+  why, not what; leave no dead code. If a reviewer would need the chat that
+  produced a change to understand it, the code, its comments or its commit
+  message are missing something.
+- **Say it once.** Before writing markup, logic or a style, search for an
+  existing component, helper or token that already does it, and use it. When
+  something would appear a second time, make it reusable instead of copying it:
+  a Svelte component for repeated markup, a `src/lib/*.ts` function for repeated
+  logic, a CSS custom property for a repeated value, a Go or Python helper for
+  repeated code. A duplicate found while working counts too: consolidate it in
+  the same change when it is small, otherwise record it as a follow-up.
+- **Values that must stay in sync are tokens.** Any visual property two or more
+  places have to agree on is a CSS custom property in `frontend/src/styles.css`
+  that every one of them reads: a badge's style, spacing, font sizes, icon
+  sizes, radii, the opacity of quiet glyphs. Matching numbers typed in several
+  places drift apart; a token cannot. Tokens are also how users will restyle the
+  app, so a value worth keeping consistent is a value worth naming (see the
+  styling ladder and "Promote one-offs to tokens" below).
+
 - **Formatting** — tools own it, so never hand-format or fight them. Prettier
   formats JS, TS, Svelte, CSS, HTML, JSON, YAML and Markdown
   (`prettier.config.mjs`: tabs, 120 columns, Markdown wrapped at 80,
@@ -155,6 +179,14 @@
       `block__element--modifier` (`.nav-pane__header`, `.nav-tree__row`,
       `.nav-tree__row--library`). daisyUI and Tailwind class names stay as they
       are; BEM governs what we author, not what we consume.
+    - **Icons** — import icons as components from Iconify through
+      `unplugin-icons` (`import LucideX from '~icons/lucide/x'`), at Lucide's
+      default size and stroke, sized with Tailwind classes. Use Lucide first;
+      take another Iconify set only when Lucide has nothing that fits, and add
+      that set's license to `THIRD_PARTY_NOTICES.txt`. Never hand-write an
+      `<svg>` for a standard icon: only drawings of SliderCAD's own (the brand
+      logo, `LayoutModeIcon`, the window controls, the resize grip) are inline.
+      Icons are compiled into the bundle, never fetched at runtime.
     - **Row actions** — a button that takes something out of a list is always
       `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
       nothing is lost (a library or skills folder stays on disk) and

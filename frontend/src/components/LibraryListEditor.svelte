@@ -24,6 +24,11 @@
 	import * as api from '../lib/api';
 	import { pathBasename, pathDirname, pathsEqual, suggestLibraryName } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
+	import LucideChevronDown from '~icons/lucide/chevron-down';
+	import LucideChevronUp from '~icons/lucide/chevron-up';
+	import LucidePlus from '~icons/lucide/plus';
+	import LucideLock from '~icons/lucide/lock';
+	import LucideLockOpen from '~icons/lucide/lock-open';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -164,20 +169,7 @@
 				disabled={busy}
 				onclick={handleAddFolder}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3 w-3"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.4"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M12 5v14" />
-					<path d="M5 12h14" />
-				</svg>
+				<LucidePlus class="h-3 w-3" aria-hidden="true" />
 				<span>Add Library</span>
 			</button>
 		{/if}
@@ -227,24 +219,11 @@
 								disabled={busy}
 								onclick={() => toggleReadOnly(lib)}
 							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
-									class="h-3.5 w-3.5"
-									fill="none"
-									viewBox="0 0 24 24"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<rect x="5" y="11" width="14" height="10" rx="2" />
-									{#if lib.readOnly}
-										<path d="M8 11V7a4 4 0 0 1 8 0v4" />
-									{:else}
-										<path d="M8 11V7a4 4 0 0 1 7.5-2" />
-									{/if}
-								</svg>
+								{#if lib.readOnly}
+									<LucideLock class="h-3.5 w-3.5" aria-hidden="true" />
+								{:else}
+									<LucideLockOpen class="h-3.5 w-3.5" aria-hidden="true" />
+								{/if}
 							</button>
 							{#if reorderable && libraries.length > 1}
 								<button
@@ -255,17 +234,7 @@
 									disabled={busy || idx === 0}
 									onclick={() => moveLibrary(idx, -1)}
 								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										class="h-3 w-3"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2.2"
-										aria-hidden="true"
-									>
-										<polyline points="18 15 12 9 6 15" />
-									</svg>
+									<LucideChevronUp class="h-3 w-3" aria-hidden="true" />
 								</button>
 								<button
 									type="button"
@@ -275,17 +244,7 @@
 									disabled={busy || idx === libraries.length - 1}
 									onclick={() => moveLibrary(idx, 1)}
 								>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										class="h-3 w-3"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2.2"
-										aria-hidden="true"
-									>
-										<polyline points="6 9 12 15 18 9" />
-									</svg>
+									<LucideChevronDown class="h-3 w-3" aria-hidden="true" />
 								</button>
 							{/if}
 							<RowActionButton

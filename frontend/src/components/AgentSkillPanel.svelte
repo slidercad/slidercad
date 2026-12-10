@@ -20,6 +20,8 @@
 	import Alert from './Alert.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
 	import RowActionButton from './RowActionButton.svelte';
+	import LucideInfo from '~icons/lucide/info';
+	import LucideLink2 from '~icons/lucide/link-2';
 
 	interface Props {
 		/** 'wizard' hides the action button so the wizard footer drives it. */
@@ -252,21 +254,7 @@
 					: 'agent-skills__secondary'}"
 			>
 				{#if view.source.kind === 'link'}
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="size-3 shrink-0"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-label="links to"
-					>
-						<path d="M9 17H7A5 5 0 0 1 7 7h2" />
-						<path d="M15 7h2a5 5 0 1 1 0 10h-2" />
-						<line x1="8" x2="16" y1="12" y2="12" />
-					</svg>
+					<LucideLink2 class="size-3 shrink-0" aria-label="links to" />
 				{/if}
 				<span class="truncate {view.source.kind === 'shared' ? '' : 'font-mono'}">{view.source.text}</span>
 			</span>
@@ -294,21 +282,7 @@
 			>
 				<span class="badge gap-1 badge-xs {view.badge.cls} opacity-70 hover:opacity-100">
 					{view.badge.label}
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-2.5 w-2.5 opacity-70"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2.2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<circle cx="12" cy="12" r="10" />
-						<path d="M12 16v-4" />
-						<path d="M12 8h.01" />
-					</svg>
+					<LucideInfo class="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
 				</span>
 			</InfoTooltip>
 		{/if}

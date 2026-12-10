@@ -3,6 +3,8 @@
 	import type { Preset } from '../lib/types';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import VerificationIcon from './VerificationIcon.svelte';
+	import LucideCheck from '~icons/lucide/check';
+	import LucideChevronDown from '~icons/lucide/chevron-down';
 
 	interface Props {
 		presets: Preset[];
@@ -294,20 +296,10 @@
 			</span>
 		{/if}
 
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			class="h-3 w-3 shrink-0 text-base-content/70"
-			class:rotate-180={open}
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.25"
-			stroke-linecap="round"
-			stroke-linejoin="round"
+		<LucideChevronDown
+			class="h-3 w-3 shrink-0 text-base-content/70 {open ? 'rotate-180' : ''}"
 			aria-hidden="true"
-		>
-			<path d="m6 9 6 6 6-6" />
-		</svg>
+		/>
 	</button>
 </div>
 
@@ -353,19 +345,7 @@
 			>
 				<div class="flex h-4 w-3.5 shrink-0 items-center justify-center">
 					{#if isSelected}
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5 text-primary"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M20 6 9 17l-5-5" />
-						</svg>
+						<LucideCheck class="h-3.5 w-3.5 text-primary" aria-hidden="true" />
 					{/if}
 				</div>
 

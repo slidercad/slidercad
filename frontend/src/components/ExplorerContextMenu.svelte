@@ -9,6 +9,13 @@
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
+	import LucideCode from '~icons/lucide/code';
+	import LucideCopy from '~icons/lucide/copy';
+	import LucideDownload from '~icons/lucide/download';
+	import LucideFilePlus from '~icons/lucide/file-plus';
+	import LucideFolderOpen from '~icons/lucide/folder-open';
+	import LucidePenLine from '~icons/lucide/pen-line';
+	import LucideRotateCw from '~icons/lucide/rotate-cw';
 
 	interface Props {
 		open: boolean;
@@ -219,20 +226,7 @@
 					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
 					onclick={() => handleOpenInEditor(filePath)}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5 shrink-0 opacity-75"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<polyline points="16 18 22 12 16 6" />
-						<polyline points="8 6 2 12 8 18" />
-					</svg>
+					<LucideCode class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 					<span>Open in Editor</span>
 				</button>
 
@@ -242,21 +236,7 @@
 					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
 					onclick={() => handleRevealPath(filePath)}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5 shrink-0 opacity-75"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path
-							d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
-						/>
-					</svg>
+					<LucideFolderOpen class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 					<span>{revealLabel}</span>
 				</button>
 			{/if}
@@ -267,20 +247,7 @@
 				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
 				onclick={() => handleCopyRelativePath(model.rel_path)}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5 shrink-0 opacity-75"
-					fill="none"
-					viewBox="0 0 24 24"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-					<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-				</svg>
+				<LucideCopy class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 				<span>Copy Relative Path</span>
 			</button>
 
@@ -292,22 +259,7 @@
 				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={() => handleRenameModel(model)}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5 shrink-0 opacity-75"
-					fill="none"
-					viewBox="0 0 24 24"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M12 20h9" />
-					<path
-						d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"
-					/>
-				</svg>
+				<LucidePenLine class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 				<span>Rename…</span>
 			</button>
 
@@ -321,21 +273,7 @@
 					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
 					onclick={() => void handleExportModel(model)}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5 shrink-0 opacity-75"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-						<polyline points="7 10 12 15 17 10" />
-						<line x1="12" y1="15" x2="12" y2="3" />
-					</svg>
+					<LucideDownload class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 					<span>Export…</span>
 				</button>
 
@@ -346,20 +284,7 @@
 						class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
 						onclick={handleRebuild}
 					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5 shrink-0 opacity-75"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-							<path d="M21 3v5h-5" />
-						</svg>
+						<LucideRotateCw class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 						<span>Rebuild</span>
 					</button>
 				{/if}
@@ -375,22 +300,7 @@
 				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={() => handleNewModel(node.libraryId)}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5 shrink-0 opacity-75"
-					fill="none"
-					viewBox="0 0 24 24"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-					<path d="M14 2v4a2 2 0 0 0 2 2h4" />
-					<path d="M9 15h6" />
-					<path d="M12 18v-6" />
-				</svg>
+				<LucideFilePlus class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 				<span>New Model…</span>
 			</button>
 
@@ -401,21 +311,7 @@
 					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
 					onclick={() => handleRevealPath(node.path ?? '')}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5 shrink-0 opacity-75"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path
-							d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
-						/>
-					</svg>
+					<LucideFolderOpen class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 					<span>{revealLabel}</span>
 				</button>
 			{/if}
@@ -426,20 +322,7 @@
 				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
 				onclick={handleRefreshLibraries}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5 shrink-0 opacity-75"
-					fill="none"
-					viewBox="0 0 24 24"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-					<path d="M21 3v5h-5" />
-				</svg>
+				<LucideRotateCw class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
 				<span>Refresh Libraries</span>
 			</button>
 		{/if}

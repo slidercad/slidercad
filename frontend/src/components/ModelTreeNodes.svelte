@@ -3,6 +3,14 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
+	import LucideCheck from '~icons/lucide/check';
+	import LucideBox from '~icons/lucide/box';
+	import LucideComponent from '~icons/lucide/component';
+	import LucideFolder from '~icons/lucide/folder';
+	import LucideFolderOpen from '~icons/lucide/folder-open';
+	import LucideLayers from '~icons/lucide/layers';
+	import LucideLock from '~icons/lucide/lock';
+	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 
 	interface Props {
 		nodes: TreeNode[];
@@ -65,44 +73,16 @@
             under it. The whole row stays clickable to collapse.
           -->
 					{#if isLibrary}
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5 shrink-0 opacity-75"
-							class:text-warning={Boolean(node.error)}
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="1.9"
-							stroke-linecap="round"
-							stroke-linejoin="round"
+						<LucideLayers
+							class="h-3.5 w-3.5 shrink-0 opacity-75 {node.error ? 'text-warning' : ''}"
 							aria-hidden="true"
-						>
-							<path d="M12 2 2 7l10 5 10-5-10-5Z" />
-							<path d="m2 17 10 5 10-5" />
-							<path d="m2 12 10 5 10-5" />
-						</svg>
+						/>
 					{:else}
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5 shrink-0 opacity-70"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="1.9"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							{#if collapsed}
-								<path
-									d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"
-								/>
-							{:else}
-								<path
-									d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
-								/>
-							{/if}
-						</svg>
+						{#if collapsed}
+							<LucideFolder class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+						{:else}
+							<LucideFolderOpen class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+						{/if}
 					{/if}
 
 					<span class="min-w-0 flex-1 truncate text-xs {isLibrary ? 'font-semibold' : 'font-medium'}">
@@ -113,22 +93,12 @@
 					</span>
 
 					{#if isLibrary && studio.readOnlyLibraryIds.has(node.libraryId)}
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3 w-3 shrink-0 opacity-55"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							role="img"
-							aria-label="Read-only"
+						<span
+							class="inline-flex shrink-0"
+							title="Read-only: SliderCAD will not change files in this library"
 						>
-							<title>Read-only: SliderCAD will not change files in this library</title>
-							<rect x="5" y="11" width="14" height="10" rx="2" />
-							<path d="M8 11V7a4 4 0 0 1 8 0v4" />
-						</svg>
+							<LucideLock class="h-3 w-3 opacity-55" role="img" aria-label="Read-only" />
+						</span>
 					{/if}
 
 					{#if node.error}
@@ -164,6 +134,7 @@
 			{@const isSpec = node.model.role === 'spec'}
 			{@const roleLabel = isComponent ? 'Component' : isSpec ? 'Spec' : 'Model'}
 			{@const hasError = Boolean(node.model.parse_error)}
+			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'text-error' : isComponent ? 'text-secondary/90' : isSpec ? 'text-accent/85' : 'text-primary'}`}
 			<!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
 			<button
 				type="button"
@@ -181,43 +152,13 @@
 			>
 				<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
 				<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5 shrink-0 {hasError
-							? 'text-error'
-							: isComponent
-								? 'text-secondary/90'
-								: isSpec
-									? 'text-accent/85'
-									: 'text-primary'}"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="1.9"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						{#if isComponent}
-							<path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
-							<path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
-							<path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
-							<path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
-						{:else if isSpec}
-							<line x1="4" x2="20" y1="6" y2="6" />
-							<line x1="4" x2="20" y1="12" y2="12" />
-							<line x1="4" x2="20" y1="18" y2="18" />
-							<circle cx="9" cy="6" r="2" />
-							<circle cx="15" cy="12" r="2" />
-							<circle cx="10" cy="18" r="2" />
-						{:else}
-							<path
-								d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"
-							/>
-							<path d="m3.3 7 8.7 5 8.7-5" />
-							<path d="M12 22V12" />
-						{/if}
-					</svg>
+					{#if isComponent}
+						<LucideComponent class={roleIconClass} aria-hidden="true" />
+					{:else if isSpec}
+						<LucideSlidersHorizontal class={roleIconClass} aria-hidden="true" />
+					{:else}
+						<LucideBox class={roleIconClass} aria-hidden="true" />
+					{/if}
 					<span class="sr-only">{roleLabel}</span>
 				</span>
 
@@ -240,19 +181,7 @@
 							</span>
 						{/if}
 						{#if isActive}
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-3.5 w-3.5 shrink-0 text-primary"
-								fill="none"
-								viewBox="0 0 24 24"
-								stroke="currentColor"
-								stroke-width="2.5"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<path d="M20 6 9 17l-5-5" />
-							</svg>
+							<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
 						{/if}
 					</span>
 					<!--

@@ -80,6 +80,14 @@ Compiled Frontend Frameworks / Styling (compiled at build time):
 - tailwindcss (4.3.5) — MIT License (https://github.com/tailwindlabs/tailwindcss)
 - daisyui (5.8.1) — MIT License (https://github.com/saadeghi/daisyui)
 
+Icons (the icons used are compiled into frontend/dist as inline SVG at build time):
+
+- Lucide icons (via @iconify-json/lucide 1.2.165)
+  License: ISC License
+  Copyright (c) 2026 Lucide Icons and Contributors
+  Portions from Feather (MIT License): Copyright (c) 2013-present Cole Bemis
+  https://github.com/lucide-icons/lucide
+
 ================================================================================
 3. Externally Provisioned Python / CAD Runtime (NOT bundled in desktop binary)
 ================================================================================
