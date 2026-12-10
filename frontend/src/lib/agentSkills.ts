@@ -164,7 +164,7 @@ export function skillRowView(target: SkillTarget, targets: SkillTarget[], covera
 			title: `Loads the copy in the shared skills folder, ${shared.path}`,
 		};
 	} else if (linked) {
-		status = linked.status;
+		status = resolvedSkillStatus(linked, targets);
 		source = {
 			kind: 'link',
 			text: linked.display_path || linked.path,

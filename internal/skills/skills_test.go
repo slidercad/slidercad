@@ -750,6 +750,49 @@ func TestLinkTargets(t *testing.T) {
 	}
 }
 
+func TestLinkTargetsDetectsBuiltInAndUninstalledTargets(t *testing.T) {
+	home := t.TempDir()
+	hash := "unused"
+
+	// Built-in -> built-in (~/.claude/skills -> ~/.agents/skills), before install.
+	agentsSkills := filepath.Join(home, ".agents", "skills")
+	mkdirAll(t, agentsSkills)
+	mkdirAll(t, filepath.Join(home, ".claude"))
+	symlinkDir(t, agentsSkills, filepath.Join(home, ".claude", "skills"))
+
+	// Built-in -> custom folder, before install.
+	customSkills := filepath.Join(t.TempDir(), "shared-custom", "skills")
+	mkdirAll(t, customSkills)
+	mkdirAll(t, filepath.Join(home, ".codex"))
+	symlinkDir(t, customSkills, filepath.Join(home, ".codex", "skills"))
+
+	customID := CustomTargetID(ResolveCustomDest(customSkills))
+	check := func(phase string) {
+		t.Helper()
+		statuses := append(Inspect(home, hash), InspectCustom([]string{customSkills}, home, hash)...)
+		LinkTargets(statuses)
+		got := map[string]string{}
+		for _, s := range statuses {
+			got[s.ID] = s.LinkedTo
+		}
+		if got["claude"] != "agents" {
+			t.Fatalf("%s: claude LinkedTo = %q, want %q", phase, got["claude"], "agents")
+		}
+		if got["codex"] != customID {
+			t.Fatalf("%s: codex LinkedTo = %q, want %q", phase, got["codex"], customID)
+		}
+	}
+
+	check("not installed")
+
+	// After installing into both destinations, LinkedTo still resolves.
+	v1 := testSkill("v1")
+	if _, err := InstallToTargets(v1, home, []string{customSkills}, []string{"agents", customID}, testOptions(t, false)); err != nil {
+		t.Fatalf("InstallToTargets: %v", err)
+	}
+	check("installed")
+}
+
 func TestInstallToTargetsWithCustomDirs(t *testing.T) {
 	home := t.TempDir()
 	customParent := filepath.Join(t.TempDir(), "custom-agent", "skills")

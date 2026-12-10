@@ -459,15 +459,16 @@ func InspectCustom(customDirs []string, homeDir, embeddedHash string) []TargetSt
 }
 
 // LinkTargets sets LinkedTo on every symlinked built-in target whose resolved
-// skill folder is one of the tracked custom folders in statuses. SliderCAD still
-// never writes through the link; it only reports what the agent will load.
+// skill folder is another target in statuses (either a tracked custom folder or
+// a built-in folder such as ~/.agents/skills). SliderCAD still never writes
+// through the link; it only reports what the agent will load.
 func LinkTargets(statuses []TargetStatus) {
 	resolved := make(map[string]string)
 	for _, s := range statuses {
-		if !s.Custom {
+		if s.Status == StatusSymlink {
 			continue
 		}
-		if real, err := filepath.EvalSymlinks(s.Path); err == nil {
+		if real, err := resolveTargetRealPath(s.Path); err == nil {
 			resolved[s.ID] = real
 		}
 	}
@@ -479,17 +480,32 @@ func LinkTargets(statuses []TargetStatus) {
 		if s.Custom || s.Status != StatusSymlink {
 			continue
 		}
-		real, err := filepath.EvalSymlinks(s.Path)
+		real, err := resolveTargetRealPath(s.Path)
 		if err != nil {
 			continue
 		}
 		for _, c := range statuses {
-			if c.Custom && resolved[c.ID] != "" && samePath(resolved[c.ID], real) {
+			if c.ID != s.ID && resolved[c.ID] != "" && samePath(resolved[c.ID], real) {
 				s.LinkedTo = c.ID
 				break
 			}
 		}
 	}
+}
+
+func resolveTargetRealPath(path string) (string, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return real, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	parentReal, perr := filepath.EvalSymlinks(filepath.Dir(path))
+	if perr != nil {
+		return "", perr
+	}
+	return filepath.Join(parentReal, filepath.Base(path)), nil
 }
 
 // InstallToTargets installs the skill into allowlisted agent folders under
