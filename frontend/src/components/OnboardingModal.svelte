@@ -10,6 +10,7 @@
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
+	import LucideCheck from '~icons/lucide/check';
 
 	type Step = 1 | 2 | 3;
 
@@ -610,17 +611,7 @@
 								: 'bg-base-300 text-base-content'}"
 					>
 						{#if done}
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-2.5 w-2.5"
-								fill="none"
-								viewBox="0 0 24 24"
-								stroke="currentColor"
-								stroke-width="3.2"
-								aria-hidden="true"
-							>
-								<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-							</svg>
+							<LucideCheck class="h-2.5 w-2.5" aria-hidden="true" />
 						{:else}
 							{n}
 						{/if}

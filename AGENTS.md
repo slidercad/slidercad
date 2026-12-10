@@ -155,6 +155,14 @@
       `block__element--modifier` (`.nav-pane__header`, `.nav-tree__row`,
       `.nav-tree__row--library`). daisyUI and Tailwind class names stay as they
       are; BEM governs what we author, not what we consume.
+    - **Icons** — import icons as components from Iconify through
+      `unplugin-icons` (`import LucideX from '~icons/lucide/x'`), at Lucide's
+      default size and stroke, sized with Tailwind classes. Use Lucide first;
+      take another Iconify set only when Lucide has nothing that fits, and add
+      that set's license to `THIRD_PARTY_NOTICES.txt`. Never hand-write an
+      `<svg>` for a standard icon: only drawings of SliderCAD's own (the brand
+      logo, `LayoutModeIcon`, the window controls, the resize grip) are inline.
+      Icons are compiled into the bundle, never fetched at runtime.
     - **Row actions** — a button that takes something out of a list is always
       `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
       nothing is lost (a library or skills folder stays on disk) and

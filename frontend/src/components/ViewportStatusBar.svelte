@@ -2,6 +2,17 @@
 	import { pathBasename, revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
+	import LucideCheck from '~icons/lucide/check';
+	import LucideChevronUp from '~icons/lucide/chevron-up';
+	import LucideCircleAlert from '~icons/lucide/circle-alert';
+	import LucideCode from '~icons/lucide/code';
+	import LucideCopy from '~icons/lucide/copy';
+	import LucideDownload from '~icons/lucide/download';
+	import LucideFolder from '~icons/lucide/folder';
+	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
+	import LucideEye from '~icons/lucide/eye';
+	import LucideEyeOff from '~icons/lucide/eye-off';
 
 	let elapsedMs = $state(0);
 	let errorDrawerOpen = $state(false);
@@ -178,34 +189,9 @@
 						onclick={copyError}
 					>
 						{#if copied}
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-3.5 w-3.5"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<path d="M20 6 9 17l-5-5" />
-							</svg>
+							<LucideCheck class="h-3.5 w-3.5" aria-hidden="true" />
 						{:else}
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-3.5 w-3.5"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-								<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-							</svg>
+							<LucideCopy class="h-3.5 w-3.5" aria-hidden="true" />
 						{/if}
 					</button>
 				{/snippet}
@@ -243,34 +229,9 @@
 						onclick={copyWarning}
 					>
 						{#if copiedWarning}
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-3.5 w-3.5"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<path d="M20 6 9 17l-5-5" />
-							</svg>
+							<LucideCheck class="h-3.5 w-3.5" aria-hidden="true" />
 						{:else}
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-3.5 w-3.5"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-								<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-							</svg>
+							<LucideCopy class="h-3.5 w-3.5" aria-hidden="true" />
 						{/if}
 					</button>
 				{/snippet}
@@ -309,20 +270,7 @@
 					aria-label="Open model in editor"
 					onclick={() => void studio.openActiveModelInEditor()}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<polyline points="16 18 22 12 16 6" />
-						<polyline points="8 6 2 12 8 18" />
-					</svg>
+					<LucideCode class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 				<button
 					type="button"
@@ -331,21 +279,7 @@
 					aria-label={revealLabel}
 					onclick={() => void studio.revealActiveModel()}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path
-							d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-						/>
-					</svg>
+					<LucideFolder class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			{/if}
 			{#if !hasModelError && !isBusy && studio.activeModelRenderable}
@@ -356,20 +290,7 @@
 					aria-label="Rebuild model"
 					onclick={() => void studio.triggerRender(false, true)}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-						<path d="M21 3v5h-5" />
-					</svg>
+					<LucideRotateCw class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			{/if}
 		</div>
@@ -397,21 +318,7 @@
 					title={`${hasModelError ? 'Model Error' : 'Build Error'}: ${errorSummary}`}
 					onclick={() => (errorDrawerOpen = !errorDrawerOpen)}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5 shrink-0"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<circle cx="12" cy="12" r="10" />
-						<line x1="12" x2="12" y1="8" y2="12" />
-						<line x1="12" x2="12.01" y1="16" y2="16" />
-					</svg>
+					<LucideCircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 					<span class="hidden text-[11px] @[440px]:inline">
 						{hasModelError ? 'Model Error' : 'Build Error'}
 					</span>
@@ -474,21 +381,7 @@
 						title={studio.status.previewWarning}
 						onclick={() => (warningDrawerOpen = !warningDrawerOpen)}
 					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5 shrink-0"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-							<path d="M12 9v4" />
-							<path d="M12 17h.01" />
-						</svg>
+						<LucideTriangleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 						<span class="hidden text-[11px] @[520px]:inline">Preview warning</span>
 					</button>
 				{/if}
@@ -509,43 +402,16 @@
 						title="Reference geometry display options"
 						onclick={() => (referenceMenuOpen = !referenceMenuOpen)}
 					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							{#if studio.showReference}
-								<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-								<circle cx="12" cy="12" r="3" />
-							{:else}
-								<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-								<path
-									d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
-								/>
-								<path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-								<line x1="2" x2="22" y1="2" y2="22" />
-							{/if}
-						</svg>
+						{#if studio.showReference}
+							<LucideEye class="h-3.5 w-3.5" aria-hidden="true" />
+						{:else}
+							<LucideEyeOff class="h-3.5 w-3.5" aria-hidden="true" />
+						{/if}
 						<span class="hidden @[360px]:inline">Reference</span>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
+						<LucideChevronUp
 							class="h-3 w-3 opacity-60 transition-transform {referenceMenuOpen ? 'rotate-180' : ''}"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
 							aria-hidden="true"
-						>
-							<path d="m18 15-6-6-6 6" />
-						</svg>
+						/>
 					</button>
 
 					{#if referenceMenuOpen}
@@ -649,21 +515,7 @@
 				aria-label="Export model"
 				onclick={() => (studio.exportModalOpen = true)}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-					<polyline points="7 10 12 15 17 10" />
-					<line x1="12" x2="12" y1="15" y2="3" />
-				</svg>
+				<LucideDownload class="h-3.5 w-3.5" aria-hidden="true" />
 				<span class="hidden @[360px]:inline">Export…</span>
 			</button>
 		</div>

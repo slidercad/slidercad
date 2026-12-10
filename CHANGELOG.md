@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- Icons throughout the app now come from the current Lucide icon set, drawn at one consistent stroke weight.
+
 ## [0.3.1] - 2026-12-09
 
 ### Fixed

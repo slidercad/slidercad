@@ -8,6 +8,12 @@
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import NewModelModal from './NewModelModal.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
+	import LucideFilePlus from '~icons/lucide/file-plus';
+	import LucideFolderPlus from '~icons/lucide/folder-plus';
+	import LucideSearch from '~icons/lucide/search';
+	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
+	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
+	import LucideRotateCw from '~icons/lucide/rotate-cw';
 
 	interface Props {
 		style?: string;
@@ -125,20 +131,7 @@
 						aria-pressed={studio.searchOpen}
 						onclick={toggleSearch}
 					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<circle cx="11" cy="11" r="8" />
-							<path d="m21 21-4.3-4.3" />
-						</svg>
+						<LucideSearch class="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
 
 					<button
@@ -148,22 +141,7 @@
 						aria-label="New Model"
 						onclick={() => openNewModel()}
 					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
-							<path d="M14 2v4a2 2 0 0 0 2 2h4" />
-							<path d="M9 15h6" />
-							<path d="M12 18v-6" />
-						</svg>
+						<LucideFilePlus class="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
 				{/if}
 
@@ -175,25 +153,11 @@
 						aria-label={allCollapsed ? 'Expand all folders' : 'Collapse all folders'}
 						onclick={() => (allCollapsed ? studio.expandAllFolders() : studio.collapseAllFolders())}
 					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							class="h-3.5 w-3.5"
-							fill="none"
-							viewBox="0 0 24 24"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							{#if allCollapsed}
-								<path d="m7 15 5 5 5-5" />
-								<path d="m7 9 5-5 5 5" />
-							{:else}
-								<path d="m7 20 5-5 5 5" />
-								<path d="m7 4 5 5 5-5" />
-							{/if}
-						</svg>
+						{#if allCollapsed}
+							<LucideChevronsUpDown class="h-3.5 w-3.5" aria-hidden="true" />
+						{:else}
+							<LucideChevronsDownUp class="h-3.5 w-3.5" aria-hidden="true" />
+						{/if}
 					</button>
 				{/if}
 
@@ -205,21 +169,10 @@
 					disabled={studio.modelsLoading}
 					onclick={() => studio.refreshModels()}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5"
-						class:animate-spin={studio.modelsLoading}
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
+					<LucideRotateCw
+						class="h-3.5 w-3.5 {studio.modelsLoading ? 'animate-spin' : ''}"
 						aria-hidden="true"
-					>
-						<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-						<path d="M21 3v5h-5" />
-					</svg>
+					/>
 				</button>
 
 				<button
@@ -229,23 +182,7 @@
 					aria-label="Manage libraries"
 					onclick={() => (studio.librariesOpen = true)}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3.5 w-3.5"
-						fill="none"
-						viewBox="0 0 24 24"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M12 10v6" />
-						<path d="M9 13h6" />
-						<path
-							d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-						/>
-					</svg>
+					<LucideFolderPlus class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			</div>
 		</div>

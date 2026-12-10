@@ -11,6 +11,10 @@
 		prefixFieldPaths,
 	} from '../lib/params';
 	import type { ParamField as ParamFieldType, ParamsRecord, ParamUpdateMode } from '../lib/types';
+	import LucideChevronDown from '~icons/lucide/chevron-down';
+	import LucideCopy from '~icons/lucide/copy';
+	import LucidePlus from '~icons/lucide/plus';
+	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 
 	interface Props {
 		field: ParamFieldType;
@@ -237,20 +241,7 @@
 					aria-label={resetActionLabel}
 					onclick={handleResetList}
 				>
-					<svg
-						xmlns="http://www.w3.org/2000/svg"
-						class="h-3 w-3"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2.2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-						<path d="M3 3v5h5" />
-					</svg>
+					<LucideRotateCcw class="h-3 w-3" aria-hidden="true" />
 				</button>
 			{/if}
 		</div>
@@ -274,20 +265,7 @@
 				aria-label="Add {itemLabel}"
 				onclick={handleAddItem}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3 w-3"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2.4"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M12 5v14" />
-					<path d="M5 12h14" />
-				</svg>
+				<LucidePlus class="h-3 w-3" aria-hidden="true" />
 				<span>Add</span>
 			</button>
 		</div>
@@ -324,21 +302,12 @@
 							aria-controls={panelId}
 							onclick={() => toggleItemOpen(key)}
 						>
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
+							<LucideChevronDown
 								class="h-3 w-3 shrink-0 opacity-65 transition-transform duration-150 motion-reduce:transition-none {isOpen
 									? 'rotate-0'
 									: '-rotate-90'}"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2.4"
-								stroke-linecap="round"
-								stroke-linejoin="round"
 								aria-hidden="true"
-							>
-								<path d="m6 9 6 6 6-6" />
-							</svg>
+							/>
 							<span class="shrink-0 text-xs leading-tight font-semibold">
 								{itemLabel}
 								{index + 1}
@@ -356,20 +325,7 @@
 								aria-label="Duplicate {itemLabel} {index + 1}"
 								onclick={() => handleDuplicateItem(index)}
 							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
-									class="h-3 w-3"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-									<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-								</svg>
+								<LucideCopy class="h-3 w-3" aria-hidden="true" />
 							</button>
 							<RowActionButton
 								kind="delete"

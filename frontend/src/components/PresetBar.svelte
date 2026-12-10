@@ -3,6 +3,9 @@
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import PresetPicker from './PresetPicker.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
+	import LucideEllipsis from '~icons/lucide/ellipsis';
+	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
+	import LucideSave from '~icons/lucide/save';
 
 	const selectedPreset = $derived(studio.selectedPreset);
 	const current = $derived(getPresetVerification(selectedPreset));
@@ -59,20 +62,7 @@
 					: 'Reset parameters to selected preset'}
 				onclick={() => studio.resetParams()}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-					<path d="M3 3v5h5" />
-				</svg>
+				<LucideRotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
 			<button
@@ -84,23 +74,7 @@
 					studio.savePresetModalOpen = true;
 				}}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path
-						d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"
-					/>
-					<path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
-					<path d="M7 3v4a1 1 0 0 0 1 1h7" />
-				</svg>
+				<LucideSave class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
 			<button
@@ -112,21 +86,7 @@
 					studio.managePresetsModalOpen = true;
 				}}
 			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<circle cx="12" cy="12" r="1" />
-					<circle cx="19" cy="12" r="1" />
-					<circle cx="5" cy="12" r="1" />
-				</svg>
+				<LucideEllipsis class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 		</div>
 	</div>

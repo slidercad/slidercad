@@ -15,6 +15,10 @@
 		stepNumber,
 	} from '../lib/params';
 	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode } from '../lib/types';
+	import LucideChevronDown from '~icons/lucide/chevron-down';
+	import LucideComponent from '~icons/lucide/component';
+	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
+	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 
 	interface Props {
 		field: ParamField;
@@ -391,20 +395,7 @@
 		aria-label={actionLabel}
 		onclick={onReset}
 	>
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			class="h-3 w-3"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.2"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			aria-hidden="true"
-		>
-			<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-			<path d="M3 3v5h5" />
-		</svg>
+		<LucideRotateCcw class="h-3 w-3" aria-hidden="true" />
 	</button>
 {/snippet}
 
@@ -419,41 +410,9 @@
 		onclick={() => onOpenComponent?.(componentId)}
 	>
 		{#if isSpecLink}
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				class="h-2.5 w-2.5 shrink-0"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<line x1="4" x2="20" y1="6" y2="6" />
-				<line x1="4" x2="20" y1="12" y2="12" />
-				<line x1="4" x2="20" y1="18" y2="18" />
-				<circle cx="9" cy="6" r="2" />
-				<circle cx="15" cy="12" r="2" />
-				<circle cx="10" cy="18" r="2" />
-			</svg>
+			<LucideSlidersHorizontal class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 		{:else}
-			<svg
-				xmlns="http://www.w3.org/2000/svg"
-				class="h-2.5 w-2.5 shrink-0"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<path d="M5.5 8.5 9 12l-3.5 3.5L2 12l3.5-3.5Z" />
-				<path d="m12 2 3.5 3.5L12 9 8.5 5.5 12 2Z" />
-				<path d="M18.5 8.5 22 12l-3.5 3.5L15 12l3.5-3.5Z" />
-				<path d="m12 15 3.5 3.5L12 22l-3.5-3.5L12 15Z" />
-			</svg>
+			<LucideComponent class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 		{/if}
 		<span class="max-w-28 truncate">{componentExternalLibrary || linkKindLabel}</span>
 	</button>
@@ -550,21 +509,12 @@
 								aria-expanded={valuesPeekOpen}
 								onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
 							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
+								<LucideChevronDown
 									class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
 										? 'rotate-0'
 										: '-rotate-90'}"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2.2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
 									aria-hidden="true"
-								>
-									<path d="m6 9 6 6 6-6" />
-								</svg>
+								/>
 								<span>Values ({hiddenValueEntries.length})</span>
 							</button>
 							{#if valuesPeekOpen}
@@ -639,21 +589,12 @@
 							aria-expanded={valuesPeekOpen}
 							onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
 						>
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
+							<LucideChevronDown
 								class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
 									? 'rotate-0'
 									: '-rotate-90'}"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2.2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
 								aria-hidden="true"
-							>
-								<path d="m6 9 6 6 6-6" />
-							</svg>
+							/>
 							<span>Values ({hiddenValueEntries.length})</span>
 						</button>
 						{#if valuesPeekOpen}

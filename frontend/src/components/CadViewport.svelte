@@ -4,6 +4,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import BrandLogo from './BrandLogo.svelte';
 	import ViewportStatusBar from './ViewportStatusBar.svelte';
+	import LucideCircleAlert from '~icons/lucide/circle-alert';
 
 	let containerEl: HTMLDivElement | undefined = $state();
 	let viewportLoading = $state(true);
@@ -100,21 +101,7 @@
 						<div
 							class="inline-flex items-center justify-center gap-1.5 text-lg font-semibold text-error/85"
 						>
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								class="h-5 w-5 shrink-0"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<circle cx="12" cy="12" r="10" />
-								<line x1="12" x2="12" y1="8" y2="12" />
-								<line x1="12" x2="12.01" y1="16" y2="16" />
-							</svg>
+							<LucideCircleAlert class="h-5 w-5 shrink-0" aria-hidden="true" />
 							<span>Failed to render 3D model</span>
 						</div>
 						<div class="text-xs opacity-60">
