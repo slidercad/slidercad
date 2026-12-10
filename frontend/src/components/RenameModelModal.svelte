@@ -131,7 +131,7 @@
 				class="input-bordered input w-full text-xs input-sm"
 				placeholder="e.g. RC Battery Caddy"
 			/>
-			<span class="mt-1 text-[11px] opacity-60">
+			<span class="mt-1 text-2xs opacity-60">
 				Stored as <code>MODEL_NAME</code> in the source script.
 			</span>
 		</div>
@@ -156,9 +156,9 @@
 				</span>
 			</div>
 			{#if stemError}
-				<span class="mt-1 text-[11px] text-error">{stemError}</span>
+				<span class="mt-1 text-2xs text-error">{stemError}</span>
 			{:else if previewRelPath}
-				<span class="mt-1 text-[11px] opacity-60">
+				<span class="mt-1 text-2xs opacity-60">
 					Path: <code class="font-mono break-all">{previewRelPath}</code>
 				</span>
 			{/if}

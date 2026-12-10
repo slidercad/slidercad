@@ -215,7 +215,7 @@
 					<label class="text-xs font-semibold" for="settings-export-quality">
 						Default STL / 3MF Quality
 					</label>
-					<p class="text-[11px] opacity-70">
+					<p class="text-2xs opacity-70">
 						Mesh detail used when exporting STL or 3MF files. You can still change it for each export.
 					</p>
 				</div>
@@ -240,7 +240,7 @@
 						<label class="text-xs font-semibold" for="settings-editor-command">
 							Editor Command (optional)
 						</label>
-						<p class="text-[11px] opacity-70">
+						<p class="text-2xs opacity-70">
 							Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.
 						</p>
 					</div>
@@ -260,7 +260,7 @@
 						<label class="text-xs font-semibold" for="settings-slicer-command">
 							Slicer Command (optional)
 						</label>
-						<p class="text-[11px] opacity-70">
+						<p class="text-2xs opacity-70">
 							Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.
 						</p>
 					</div>
@@ -329,13 +329,13 @@
 				Run Setup Wizard…
 			</button>
 			<span
-				class="min-w-0 justify-self-center truncate font-mono text-[11px] opacity-60 select-text"
+				class="min-w-0 justify-self-center truncate font-mono text-2xs opacity-60 select-text"
 				title={versionLabel}
 			>
 				{versionLabel}
 			</span>
 			<div class="flex items-center justify-end gap-2 justify-self-end">
-				<span class="text-[11px] opacity-60" aria-live="polite">
+				<span class="text-2xs opacity-60" aria-live="polite">
 					{#if saving}
 						Saving…
 					{:else if justSaved}

@@ -228,7 +228,7 @@
 								<div class="flex justify-end">
 									<button
 										type="button"
-										class="btn h-6 min-h-0 btn-ghost px-2 text-[11px] font-normal opacity-70 btn-xs hover:opacity-100"
+										class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
 										disabled={saving}
 										onclick={() => studio.openUpdateSourceModal('metadata')}
 									>
@@ -275,7 +275,7 @@
 								<div class="text-xs leading-tight {active ? 'font-semibold' : 'font-medium'}">
 									{opt.label}
 								</div>
-								<div class="text-[10px] leading-tight opacity-65">{opt.hint}</div>
+								<div class="text-3xs leading-tight opacity-65">{opt.hint}</div>
 							</div>
 						</button>
 					{/each}

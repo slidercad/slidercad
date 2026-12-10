@@ -264,7 +264,7 @@
 					<!-- Base Model Metadata -->
 					<section class="space-y-2.5">
 						{#if !canEditMeta && dpInfo?.unsupported_reason}
-							<p class="text-[11px] opacity-70">{dpInfo.unsupported_reason}.</p>
+							<p class="text-2xs opacity-70">{dpInfo.unsupported_reason}.</p>
 						{/if}
 
 						<div class="space-y-2.5">
@@ -299,9 +299,9 @@
 							</div>
 
 							{#if metaValidationError}
-								<p class="text-[11px] text-error">{metaValidationError}</p>
+								<p class="text-2xs text-error">{metaValidationError}</p>
 							{:else if metaActionHint}
-								<p class="text-[11px] opacity-65">{metaActionHint}</p>
+								<p class="text-2xs opacity-65">{metaActionHint}</p>
 							{/if}
 						</div>
 					</section>
@@ -324,7 +324,7 @@
 									? "Changed parameters can't be updated in this model file"
 									: 'Some changed parameters will be skipped'}
 							>
-								<div class="space-y-2 text-[11px]">
+								<div class="space-y-2 text-2xs">
 									{#each unsupportedGroups as group (group.key)}
 										{#if group.kind === 'external'}
 											<div class="space-y-1">
@@ -390,7 +390,7 @@
 											<th>Change</th>
 										</tr>
 									</thead>
-									<tbody class="font-mono text-[11px]">
+									<tbody class="font-mono text-2xs">
 										{#each previewData.changes as ch (ch.path)}
 											<tr>
 												<td class="break-all">{ch.path}</td>
@@ -432,7 +432,7 @@
 			</div>
 		{:else if previewData}
 			<div class="flex items-center justify-between gap-3">
-				<span class="truncate text-[11px] opacity-60">{footerSummary}</span>
+				<span class="truncate text-2xs opacity-60">{footerSummary}</span>
 				<div class="flex shrink-0 items-center gap-2">
 					<button type="button" class="btn btn-ghost btn-sm" disabled={applying} onclick={closeModal}>
 						{applySuccess && !metaDirty && !willApplyParams ? 'Close' : 'Cancel'}

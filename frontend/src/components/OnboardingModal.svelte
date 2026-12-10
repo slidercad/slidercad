@@ -605,7 +605,7 @@
 					onclick={() => goToStep(n)}
 				>
 					<span
-						class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold {done
+						class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-3xs font-bold {done
 							? 'bg-success text-success-content'
 							: step === n
 								? 'bg-primary text-primary-content'
@@ -640,7 +640,7 @@
 					<!-- Unadded detected local libraries -->
 					{#if unaddedDetectedProjects.length > 0}
 						<div class="space-y-1.5">
-							<div class="text-[11px] font-semibold opacity-75">
+							<div class="text-2xs font-semibold opacity-75">
 								Detected local {unaddedDetectedProjects.length === 1 ? 'library' : 'libraries'}
 							</div>
 							<div class="space-y-1.5">
@@ -685,7 +685,7 @@
 								/>
 								<div class="min-w-0 space-y-0.5">
 									<div class="text-xs font-semibold">Create a library for your own models</div>
-									<p class="text-[11px] leading-snug opacity-70">
+									<p class="text-2xs leading-snug opacity-70">
 										An empty <strong>My Models</strong> folder. Models you create, and the ones your AI
 										assistant writes for you, go here.
 									</p>
@@ -701,7 +701,7 @@
 											oninput={() => (step1Error = '')}
 											disabled={busy}
 											aria-label="Folder for your own models"
-											class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
+											class="input-bordered input join-item w-full font-mono text-2xs input-xs"
 											placeholder="/path/to/my-models"
 										/>
 										{#if studio.hasDesktop}
@@ -736,7 +736,7 @@
 							/>
 							<div class="min-w-0 space-y-0.5">
 								<div class="text-xs font-semibold">Download SliderCAD starter models</div>
-								<p class="text-[11px] leading-snug opacity-70">
+								<p class="text-2xs leading-snug opacity-70">
 									Download the official SliderCAD models from GitHub to use and learn from. It is
 									read-only, so updates never overwrite your work; your presets still save.
 								</p>
@@ -753,7 +753,7 @@
 										oninput={(e) =>
 											handleStarterDirInput((e.currentTarget as HTMLInputElement).value)}
 										disabled={busy}
-										class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
+										class="input-bordered input join-item w-full font-mono text-2xs input-xs"
 										placeholder="/path/to/slidercad-models"
 									/>
 									{#if studio.hasDesktop}
@@ -769,7 +769,7 @@
 								</div>
 
 								{#if inspectingStarter || (starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)) || (starterDirInfo?.exists && (!starterDirInfo.is_dir || !starterDirInfo.is_empty))}
-									<div class="text-[11px]">
+									<div class="text-2xs">
 										{#if inspectingStarter}
 											<span class="opacity-60">Checking destination folder…</span>
 										{:else if starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)}
@@ -825,7 +825,7 @@
 										<Badge tone="success" variant="outline">Added</Badge>
 									{/if}
 								</div>
-								<p class="text-[11px] leading-snug opacity-70">
+								<p class="text-2xs leading-snug opacity-70">
 									Create the built-in parametric demo library locally (no internet required).
 								</p>
 							</div>
@@ -840,7 +840,7 @@
 										bind:value={demoDir}
 										oninput={() => (step1Error = '')}
 										disabled={busy}
-										class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
+										class="input-bordered input join-item w-full font-mono text-2xs input-xs"
 										placeholder="/path/to/demo"
 									/>
 									{#if studio.hasDesktop}
@@ -861,7 +861,7 @@
 					<!-- Selected Local Libraries List -->
 					{#snippet localLibrariesSubtitle()}
 						{#if autoDetectedOnOpen && libraries.length > 0}
-							<p class="mt-0.5 text-[11px] opacity-65">
+							<p class="mt-0.5 text-2xs opacity-65">
 								Setup automatically detected and added the local libraries below.
 							</p>
 						{/if}
@@ -925,7 +925,7 @@
 								<progress class="progress w-full progress-primary"></progress>
 							{/if}
 							{#if studio.setupProgress?.bytes_downloaded}
-								<div class="font-mono text-[11px] opacity-70">
+								<div class="font-mono text-2xs opacity-70">
 									{formatBytes(studio.setupProgress.bytes_downloaded)}
 									{#if studio.setupProgress.total_bytes && studio.setupProgress.total_bytes > 0}
 										/ {formatBytes(studio.setupProgress.total_bytes)}
@@ -997,7 +997,7 @@
 						disabled={busy}
 						bind:checked={addLibraryContext}
 					/>
-					<span class="text-[11px]">
+					<span class="text-2xs">
 						Add <code>AGENTS.md</code> to
 						{librariesNeedingContext.length === 1
 							? '1 library that is missing it'

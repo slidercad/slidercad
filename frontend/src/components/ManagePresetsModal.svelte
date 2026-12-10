@@ -251,7 +251,7 @@
 									type="button"
 									aria-pressed={active}
 									title={opt.hint}
-									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-[11px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
 										? `${opt.selectedButtonClass} font-semibold`
 										: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 									onclick={() => {
@@ -296,10 +296,10 @@
 								{/if}
 							</div>
 							{#if canonicalDefault.description}
-								<p class="truncate text-[11px] opacity-60">{canonicalDefault.description}</p>
+								<p class="truncate text-2xs opacity-60">{canonicalDefault.description}</p>
 							{/if}
 							{#if defaultVer.note}
-								<p class="truncate text-[11px] italic opacity-70" title={defaultVer.note}>
+								<p class="truncate text-2xs italic opacity-70" title={defaultVer.note}>
 									{defaultVer.note}
 								</p>
 							{/if}
@@ -375,7 +375,7 @@
 								}}
 							>
 								<label class="block space-y-1">
-									<span class="block text-[11px] font-medium opacity-75">Preset Name</span>
+									<span class="block text-2xs font-medium opacity-75">Preset Name</span>
 									<input
 										type="text"
 										bind:value={editLabel}
@@ -384,7 +384,7 @@
 									/>
 								</label>
 								<label class="block space-y-1">
-									<span class="block text-[11px] font-medium opacity-75">Description</span>
+									<span class="block text-2xs font-medium opacity-75">Description</span>
 									<textarea
 										bind:value={editDescription}
 										rows="2"
@@ -429,7 +429,7 @@
 											type="button"
 											aria-pressed={active}
 											title={opt.hint}
-											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-[11px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
 												? `${opt.selectedButtonClass} font-semibold`
 												: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 											onclick={() => {
@@ -476,10 +476,10 @@
 										{/if}
 									</div>
 									{#if preset.description}
-										<p class="truncate text-[11px] opacity-60">{preset.description}</p>
+										<p class="truncate text-2xs opacity-60">{preset.description}</p>
 									{/if}
 									{#if ver.note}
-										<p class="truncate text-[11px] italic opacity-70" title={ver.note}>
+										<p class="truncate text-2xs italic opacity-70" title={ver.note}>
 											{ver.note}
 										</p>
 									{/if}

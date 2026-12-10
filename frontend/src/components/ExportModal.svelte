@@ -190,7 +190,7 @@
 							/>
 							<span class="min-w-0 leading-tight">
 								<span class="block font-mono font-semibold">{opt.label}</span>
-								<span class="mt-0.5 block text-[11px] opacity-65">{opt.subtitle}</span>
+								<span class="mt-0.5 block text-2xs opacity-65">{opt.subtitle}</span>
 							</span>
 						</label>
 					{/each}
@@ -204,7 +204,7 @@
 					{#if studio.exportFilenameEdited}
 						<button
 							type="button"
-							class="btn h-5 min-h-0 btn-ghost px-1.5 text-[11px] text-primary btn-xs"
+							class="btn h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary btn-xs"
 							disabled={studio.exporting}
 							onclick={() => studio.resetExportFilename()}
 						>
@@ -243,9 +243,7 @@
 				<fieldset class="space-y-2" disabled={studio.exporting}>
 					<div>
 						<legend class="text-xs font-semibold">Mesh Quality (Tessellation)</legend>
-						<p class="mt-0.5 text-[11px] opacity-65">
-							Controls how finely curved surfaces are triangulated.
-						</p>
+						<p class="mt-0.5 text-2xs opacity-65">Controls how finely curved surfaces are triangulated.</p>
 					</div>
 					<div class="grid grid-cols-2 gap-2">
 						{#each QUALITY_OPTIONS as opt (opt.value)}
@@ -266,7 +264,7 @@
 								/>
 								<span class="min-w-0 leading-tight">
 									<span class="block font-medium">{opt.label}</span>
-									<span class="mt-0.5 block text-[11px] opacity-65">{opt.detail}</span>
+									<span class="mt-0.5 block text-2xs opacity-65">{opt.detail}</span>
 								</span>
 							</label>
 						{/each}
@@ -275,7 +273,7 @@
 					{#if quality === 'custom'}
 						<div class="grid grid-cols-2 gap-2.5 rounded-box border border-base-300 bg-base-200/60 p-3">
 							<div class="space-y-1">
-								<label class="block text-[11px] font-medium" for="export-linear-deflection">
+								<label class="block text-2xs font-medium" for="export-linear-deflection">
 									Linear Deflection (mm)
 								</label>
 								<input
@@ -289,7 +287,7 @@
 								/>
 							</div>
 							<div class="space-y-1">
-								<label class="block text-[11px] font-medium" for="export-angular-deflection">
+								<label class="block text-2xs font-medium" for="export-angular-deflection">
 									Angular Deflection (rad)
 								</label>
 								<input
@@ -308,7 +306,7 @@
 			{/if}
 
 			<!-- Destination hint -->
-			<div class="flex min-w-0 items-start gap-1.5 text-[11px] opacity-65">
+			<div class="flex min-w-0 items-start gap-1.5 text-2xs opacity-65">
 				{#if studio.hasDesktop}
 					<span class="shrink-0">Destination:</span>
 					<span class="min-w-0">
@@ -332,11 +330,11 @@
 					<p class="font-mono break-words whitespace-pre-wrap select-text">{exportError}</p>
 					{#if exportTraceback}
 						<details class="w-full pt-1">
-							<summary class="cursor-pointer text-[10px] opacity-75 select-none">
+							<summary class="cursor-pointer text-3xs opacity-75 select-none">
 								Show Python traceback
 							</summary>
 							<pre
-								class="mt-1 max-h-40 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-[10px] whitespace-pre-wrap select-text">{exportTraceback}</pre>
+								class="mt-1 max-h-40 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{exportTraceback}</pre>
 						</details>
 					{/if}
 				</Alert>

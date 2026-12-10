@@ -24,7 +24,7 @@
 
 <div class="min-w-0 space-y-1">
 	<div class="flex items-center justify-between gap-2">
-		<span class="text-[11px] font-medium opacity-60 select-none">Preset</span>
+		<span class="text-2xs font-medium opacity-60 select-none">Preset</span>
 		<div class="flex shrink-0 items-center gap-0.5">
 			<button
 				type="button"

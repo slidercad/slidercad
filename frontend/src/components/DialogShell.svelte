@@ -317,7 +317,7 @@
 					<p class="mt-0.5 truncate text-xs opacity-70">{subtitle}</p>
 				{/if}
 				{#if subtitleMono}
-					<p class="mt-0.5 font-mono text-[11px] break-all opacity-60">{subtitleMono}</p>
+					<p class="mt-0.5 font-mono text-2xs break-all opacity-60">{subtitleMono}</p>
 				{/if}
 			</div>
 			<button

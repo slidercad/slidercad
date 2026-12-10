@@ -114,7 +114,7 @@
 		id={tooltipId}
 		popover="manual"
 		role="tooltip"
-		class="pointer-events-none fixed inset-auto z-[60] m-0 max-w-[260px] overflow-visible rounded-md border border-base-content/15 bg-neutral px-2.5 py-1.5 text-[11px] leading-snug font-normal break-words whitespace-normal text-neutral-content shadow-lg"
+		class="pointer-events-none fixed inset-auto z-[60] m-0 max-w-[260px] overflow-visible rounded-md border border-base-content/15 bg-neutral px-2.5 py-1.5 text-2xs leading-snug font-normal break-words whitespace-normal text-neutral-content shadow-lg"
 		style="left: {left}px; top: {top}px; visibility: {positioned ? 'visible' : 'hidden'};"
 	>
 		{text}

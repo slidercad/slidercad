@@ -250,9 +250,7 @@
 				<InfoTooltip {label} text={hint} />
 			{/if}
 			<span
-				class="flex min-w-0 flex-1 items-center gap-1 text-[11px] {target.custom
-					? ''
-					: 'agent-skills__secondary'}"
+				class="flex min-w-0 flex-1 items-center gap-1 text-2xs {target.custom ? '' : 'agent-skills__secondary'}"
 			>
 				{#if view.source.kind === 'link'}
 					<LucideLink2 class="size-3 shrink-0" aria-label="links to" />
@@ -305,7 +303,7 @@
 <div class="space-y-4 text-xs">
 	{#if studio.hasDesktop}
 		{#if !status}
-			<div class="flex items-center gap-2 text-[11px] opacity-75">
+			<div class="flex items-center gap-2 text-2xs opacity-75">
 				<span class="loading loading-xs loading-spinner"></span>
 				Checking installed agent skills…
 			</div>
@@ -315,7 +313,7 @@
 			{#if sharedTarget}
 				<div class="space-y-0.5">
 					{@render targetRow(sharedTarget, 'Shared skills folder')}
-					<p class="ps-6 text-[11px] opacity-70">
+					<p class="ps-6 text-2xs opacity-70">
 						Read by {sharedReaders}. Claude Code and Antigravity use their own folders.
 					</p>
 				</div>
@@ -327,7 +325,7 @@
 				{/each}
 
 				{#if sharedSelected && coveredLabels.length > 0}
-					<p class="text-[11px] opacity-70">
+					<p class="text-2xs opacity-70">
 						{listAnd(coveredLabels)} will use the shared skills folder. Deselect it to give each their own skill.
 					</p>
 				{/if}
@@ -379,7 +377,7 @@
 						disabled={busy}
 						bind:checked={backupModified}
 					/>
-					<span class="text-[11px]">
+					<span class="text-2xs">
 						Back up existing modified folders before replacing. A copy is kept in SliderCAD's config folder,
 						outside the agent's skills directory.
 					</span>
@@ -407,11 +405,11 @@
 	{:else}
 		<!-- Server mode: a web client must never write into the host's home folder. -->
 		<div class="space-y-2">
-			<p class="text-[11px] opacity-75">
+			<p class="text-2xs opacity-75">
 				Installing directly is only available in the desktop app. Download the skill and copy the
 				<code>slidercad-modeling</code> folder into your agent's global skills folder.
 			</p>
-			<ul class="space-y-0.5 text-[11px] opacity-75">
+			<ul class="space-y-0.5 text-2xs opacity-75">
 				{#each SERVER_PATHS as [label, dir] (dir)}
 					<li class="flex flex-wrap items-baseline gap-2">
 						<span class="font-semibold">{label}</span>

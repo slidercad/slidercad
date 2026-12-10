@@ -206,7 +206,7 @@
 					disabled={busy}
 					bind:checked={addLibraryContext}
 				/>
-				<span class="text-[11px]">
+				<span class="text-2xs">
 					Add <code>AGENTS.md</code> to
 					{librariesNeedingContext.length === 1
 						? '1 library that is missing it'

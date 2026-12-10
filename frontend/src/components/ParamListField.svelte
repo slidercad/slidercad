@@ -251,7 +251,7 @@
 			{#if field.nullable && !isAutoNull}
 				<button
 					type="button"
-					class="btn h-6 min-h-6 border border-base-300 btn-ghost px-1.5 text-[11px] opacity-75 btn-xs hover:opacity-100"
+					class="btn h-6 min-h-6 border border-base-300 btn-ghost px-1.5 text-2xs opacity-75 btn-xs hover:opacity-100"
 					title="Reset {field.label} to Auto"
 					aria-label="Auto — reset {field.label} to automatic"
 					onclick={handleSetAuto}
@@ -261,7 +261,7 @@
 			{/if}
 			<button
 				type="button"
-				class="btn h-6 min-h-6 gap-1 border border-base-300 btn-ghost px-2 text-[11px] btn-xs"
+				class="btn h-6 min-h-6 gap-1 border border-base-300 btn-ghost px-2 text-2xs btn-xs"
 				title="Add {itemLabel}"
 				aria-label="Add {itemLabel}"
 				onclick={handleAddItem}
@@ -275,13 +275,13 @@
 	<!-- Body: Auto / Empty / List of Items -->
 	{#if isAutoNull}
 		<div
-			class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-base-300 bg-base-100/40 px-2.5 py-2 text-[11px] opacity-70"
+			class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-base-300 bg-base-100/40 px-2.5 py-2 text-2xs opacity-70"
 		>
 			<span class="truncate">Auto (calculated)</span>
 		</div>
 	{:else if items.length === 0}
 		<div
-			class="rounded-lg border border-dashed border-base-300 bg-base-100/40 px-3 py-2.5 text-center text-[11px] opacity-65"
+			class="rounded-lg border border-dashed border-base-300 bg-base-100/40 px-3 py-2.5 text-center text-2xs opacity-65"
 		>
 			No items configured. Click <span class="font-medium">Add</span> to create a {itemLabel.toLowerCase()}.
 		</div>
@@ -314,7 +314,7 @@
 								{index + 1}
 							</span>
 							{#if summaryText}
-								<span class="truncate font-mono text-[11px] opacity-55">{summaryText}</span>
+								<span class="truncate font-mono text-2xs opacity-55">{summaryText}</span>
 							{/if}
 						</button>
 

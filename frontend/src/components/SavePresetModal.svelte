@@ -269,7 +269,7 @@
 						<p>{overwriteNotice.detail}</p>
 					</Alert>
 				{:else if isSavingFromBase}
-					<p class="mt-1.5 text-[11px] opacity-60">
+					<p class="mt-1.5 text-2xs opacity-60">
 						Saves as a new preset without modifying
 						<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
 					</p>
@@ -309,7 +309,7 @@
 						/>
 						<span class="leading-tight">
 							<span class="block font-medium">User</span>
-							<span class="text-[11px] opacity-60">Saved only for you on this device.</span>
+							<span class="text-2xs opacity-60">Saved only for you on this device.</span>
 						</span>
 					</label>
 
@@ -332,7 +332,7 @@
 						/>
 						<span class="leading-tight">
 							<span class="block font-medium">Project</span>
-							<span class="text-[11px] opacity-60">
+							<span class="text-2xs opacity-60">
 								{studio.activeLibraryReadOnly
 									? 'Unavailable: this library is read-only.'
 									: 'Saved with the project so it can be shared.'}
@@ -359,7 +359,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Save only changed parameters</span>
-						<span class="text-[11px] opacity-60">
+						<span class="text-2xs opacity-60">
 							Uncheck to save every setting, preventing future model updates from affecting this preset.
 						</span>
 					</span>
@@ -403,7 +403,7 @@
 				{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
 					<button
 						type="button"
-						class="btn h-6 min-h-0 btn-ghost px-2 text-[11px] font-normal opacity-70 btn-xs hover:opacity-100"
+						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
 						disabled={saving}
 						onclick={() => studio.openUpdateSourceModal('params')}
 					>

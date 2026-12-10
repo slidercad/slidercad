@@ -166,7 +166,7 @@
 		{#if studio.hasDesktop}
 			<button
 				type="button"
-				class="btn h-6 min-h-6 shrink-0 gap-1 border border-base-300 btn-ghost px-2 text-[11px] btn-xs"
+				class="btn h-6 min-h-6 shrink-0 gap-1 border border-base-300 btn-ghost px-2 text-2xs btn-xs"
 				disabled={busy}
 				onclick={handleAddFolder}
 			>
@@ -195,7 +195,7 @@
 							aria-label="Library display name"
 							class="input-bordered input w-36 shrink-0 text-xs font-medium input-xs"
 						/>
-						<span class="min-w-0 flex-1 truncate font-mono text-[11px] opacity-75" title={lib.path}>
+						<span class="min-w-0 flex-1 truncate font-mono text-2xs opacity-75" title={lib.path}>
 							{lib.path}
 						</span>
 						{#if lib.modelCount !== undefined && !libErr}
@@ -255,7 +255,7 @@
 						</div>
 					</div>
 					{#if libErr}
-						<div class="text-[11px] text-warning">{libErr}</div>
+						<div class="text-2xs text-warning">{libErr}</div>
 					{/if}
 				</div>
 			{/each}
@@ -277,7 +277,7 @@
 				}}
 				placeholder="Enter library folder path (e.g. ~/Documents/my-cad-models)..."
 				aria-label="Library folder path"
-				class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
+				class="input-bordered input join-item w-full font-mono text-2xs input-xs"
 			/>
 			<button
 				type="button"

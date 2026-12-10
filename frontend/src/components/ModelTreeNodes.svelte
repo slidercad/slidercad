@@ -117,11 +117,11 @@
 					<!-- A library's children are not indented; nav-tree__subtree steps the rest. -->
 					<div class={isLibrary ? '' : 'nav-tree__subtree'}>
 						{#if node.error}
-							<div class="nav-tree__message text-[11px] break-words text-warning/90">
+							<div class="nav-tree__message text-2xs break-words text-warning/90">
 								{node.error}
 							</div>
 						{:else if node.children.length === 0}
-							<div class="nav-tree__message text-[11px] italic opacity-50">No models found</div>
+							<div class="nav-tree__message text-2xs italic opacity-50">No models found</div>
 						{:else}
 							<ModelTreeNodes nodes={node.children} {onModelContextMenu} {onLibraryContextMenu} />
 						{/if}
@@ -191,7 +191,7 @@
             is exactly what you should not have to hover to find out about.
           -->
 					{#if hasError}
-						<span class="w-full truncate text-[11px] font-normal text-error/85">
+						<span class="w-full truncate text-2xs font-normal text-error/85">
 							{node.model.parse_error}
 						</span>
 					{/if}

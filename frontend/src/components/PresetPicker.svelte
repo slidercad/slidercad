@@ -348,7 +348,7 @@
 						{preset.label}
 					</div>
 					{#if preset.description}
-						<p class="mt-0.5 truncate text-[10px] leading-tight opacity-55">
+						<p class="mt-0.5 truncate text-3xs leading-tight opacity-55">
 							{preset.description}
 						</p>
 					{/if}
