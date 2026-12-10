@@ -4,6 +4,7 @@
 	import { libraryRowAction, shortCommit } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
+	import Badge from './Badge.svelte';
 
 	interface Props {
 		libraryId: string;
@@ -120,7 +121,7 @@
 	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
 		{#if rowAction === 'update' && status?.latest_commit}
 			{@const latest = status.latest_commit}
-			<span class="badge badge-soft badge-xs badge-info">Update available</span>
+			<Badge tone="info">Update available</Badge>
 			{#if studio.hasDesktop}
 				<button
 					type="button"
@@ -155,12 +156,7 @@
 			</button>
 		{/if}
 		{#if edited}
-			<span
-				class="badge badge-soft badge-xs badge-warning"
-				title="Files differ from the version SliderCAD installed"
-			>
-				Edited
-			</span>
+			<Badge tone="warning" title="Files differ from the version SliderCAD installed">Edited</Badge>
 		{/if}
 	</div>
 {/if}

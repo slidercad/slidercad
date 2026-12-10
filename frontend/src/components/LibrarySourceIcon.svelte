@@ -5,6 +5,7 @@
 	import OcticonGitBranch from '~icons/octicon/git-branch-16';
 	import { librarySourceIcon } from '../lib/libraryStatus';
 	import type { LibraryStatus } from '../lib/types';
+	import NoticeDot from './NoticeDot.svelte';
 
 	interface Props {
 		status: LibraryStatus | undefined;
@@ -27,10 +28,7 @@
 			<OcticonCloud class={className} role="img" aria-label={icon.title} />
 		{/if}
 		{#if showUpdateDot && icon.updateAvailable}
-			<span
-				class="absolute -top-0.5 -right-0.5 badge h-1.5 w-1.5 border-0 p-0 badge-xs badge-warning"
-				aria-hidden="true"
-			></span>
+			<NoticeDot />
 		{/if}
 	</span>
 {/if}
