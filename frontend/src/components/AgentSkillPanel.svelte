@@ -253,7 +253,7 @@
 				class="flex min-w-0 flex-1 items-center gap-1 text-2xs {target.custom ? '' : 'agent-skills__secondary'}"
 			>
 				{#if view.source.kind === 'link'}
-					<LucideLink2 class="size-3 shrink-0" aria-label="links to" />
+					<LucideLink2 class="size-3 shrink-0" role="img" aria-label="links to" />
 				{/if}
 				<span class="truncate {view.source.kind === 'shared' ? '' : 'font-mono'}">{view.source.text}</span>
 			</span>
@@ -289,7 +289,7 @@
 				<Badge
 					tone={view.badge.tone}
 					variant={view.badge.variant}
-					class="gap-1 opacity-70 hover:opacity-100 {view.badge.secondary ? 'agent-skills__secondary' : ''}"
+					class="gap-1 hover:opacity-100 {view.badge.secondary ? 'agent-skills__secondary' : 'opacity-70'}"
 				>
 					{view.badge.label}
 					<LucideInfo class="h-2.5 w-2.5 opacity-70" aria-hidden="true" />

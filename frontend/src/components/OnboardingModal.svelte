@@ -727,6 +727,7 @@
 								<PathInput
 									bind:value={starterDir}
 									id="onboarding-starter-dir"
+									label="Folder for the starter library"
 									placeholder="/path/to/slidercad-models"
 									disabled={busy}
 									size="xs"
@@ -802,6 +803,7 @@
 								<PathInput
 									bind:value={demoDir}
 									id="onboarding-demo-dir"
+									label="Folder for the demo library"
 									placeholder="/path/to/demo"
 									disabled={busy}
 									size="xs"
