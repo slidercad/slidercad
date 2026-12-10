@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
+	import { formatAppVersion } from '../lib/appVersion';
 	import { nextTabIndex, pickInitialTab, SETTINGS_TABS, type SettingsTab } from '../lib/settingsTabs';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportQuality } from '../lib/types';
@@ -51,7 +52,9 @@
 
 	let libraryRoots = $derived((studio.config.libraries ?? []).map((l) => l.path));
 	let busy = $derived(saving || installingPython || installingSkills);
-	let versionLabel = $derived(`SliderCAD ${studio.appVersion}${studio.os ? ` (${studio.os})` : ''}`);
+	let versionLabel = $derived(
+		`SliderCAD ${formatAppVersion(studio.appVersion)}${studio.os ? ` (${studio.os})` : ''}`,
+	);
 
 	function selectTab(tab: SettingsTab) {
 		activeTab = tab;
@@ -342,7 +345,10 @@
 			>
 				Run Setup Wizard…
 			</button>
-			<span class="path-text min-w-0 justify-self-center truncate select-text" title={versionLabel}>
+			<span
+				class="path-text min-w-0 justify-self-center truncate select-text"
+				title="SliderCAD {studio.appVersion}"
+			>
 				{versionLabel}
 			</span>
 			<div class="flex items-center justify-end gap-2 justify-self-end">

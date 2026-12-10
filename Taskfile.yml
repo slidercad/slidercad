@@ -9,6 +9,12 @@ vars:
     # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
     # tasks below dispatch to the matching platform Taskfile via this variable.
     GOOS: '{{.GOOS | default OS}}'
+    # What a dev build reports as its version: the nearest release tag, commits
+    # since it, the commit, and -dirty for uncommitted changes (v0.3.1-22-ge29c537).
+    # Dev builds stamp it as dev-<this>, which the update checker never treats as
+    # a release; release builds stamp the tag instead (see .github/workflows/release.yml).
+    DEV_VERSION:
+        sh: git describe --tags --always --dirty --match "v*" 2>/dev/null || echo unknown
 
 includes:
     common: ./build/Taskfile.yml
