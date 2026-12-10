@@ -217,12 +217,13 @@
 							<button
 								type="button"
 								class="btn btn-square h-6 min-h-0 w-6 btn-ghost btn-xs hover:opacity-100 {lib.readOnly
-									? 'opacity-35'
-									: 'opacity-80'}"
+									? 'opacity-80'
+									: 'opacity-35'}"
 								title={lib.readOnly
 									? 'Read-only: SliderCAD will not change files here. Presets you save go to your settings. Click to allow editing.'
 									: 'Editable. Click to make read-only, so SliderCAD will not change files here.'}
 								aria-label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
+								aria-pressed={Boolean(lib.readOnly)}
 								disabled={busy}
 								onclick={() => toggleReadOnly(lib)}
 							>
@@ -261,6 +262,7 @@
 										viewBox="0 0 24 24"
 										stroke="currentColor"
 										stroke-width="2.2"
+										aria-hidden="true"
 									>
 										<polyline points="18 15 12 9 6 15" />
 									</svg>
@@ -280,6 +282,7 @@
 										viewBox="0 0 24 24"
 										stroke="currentColor"
 										stroke-width="2.2"
+										aria-hidden="true"
 									>
 										<polyline points="6 9 12 15 18 9" />
 									</svg>

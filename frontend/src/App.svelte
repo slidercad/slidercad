@@ -288,7 +288,7 @@
 
 		if (mod && !e.altKey && key === 's') {
 			e.preventDefault();
-			if (studio.activeModel && !studio.activeModelBroken) {
+			if (studio.activeModel && !studio.activeModelBroken && !studio.activeModelIsScript) {
 				studio.savePresetModalOpen = true;
 			}
 			return;

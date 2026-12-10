@@ -645,6 +645,9 @@ export class StudioState {
 		this.exportFilenameEdited = false;
 		this.presetDetailsModalOpen = false;
 		this.exportModalOpen = false;
+		this.savePresetModalOpen = false;
+		this.managePresetsModalOpen = false;
+		this.updateSourceModalOpen = false;
 		this.lastExportPath = '';
 		this.modelLoadError = '';
 		this.modelLoadTraceback = '';

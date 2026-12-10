@@ -957,4 +957,21 @@ describe('StudioState read-only libraries', () => {
 		state.activeModel = makeModel('mine/clip', '/mine/clip/clip.py');
 		expect(state.activeLibraryReadOnly).toBe(false);
 	});
+
+	it('clearActiveModel closes all model-scoped modals', () => {
+		const state = new StudioState();
+		state.savePresetModalOpen = true;
+		state.managePresetsModalOpen = true;
+		state.updateSourceModalOpen = true;
+		state.presetDetailsModalOpen = true;
+		state.exportModalOpen = true;
+
+		state.clearActiveModel();
+
+		expect(state.savePresetModalOpen).toBe(false);
+		expect(state.managePresetsModalOpen).toBe(false);
+		expect(state.updateSourceModalOpen).toBe(false);
+		expect(state.presetDetailsModalOpen).toBe(false);
+		expect(state.exportModalOpen).toBe(false);
+	});
 });

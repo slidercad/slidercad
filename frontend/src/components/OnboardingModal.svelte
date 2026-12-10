@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
+	import { skillAction } from '../lib/agentSkills';
 	import { findFolderClash, normalizePathKey, pathBasename, pathsEqual, suggestLibraryName } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { DetectedProject, Library, ProjectDirInfo, SetupDefaultsResponse } from '../lib/types';
@@ -40,8 +41,17 @@
 	// Step 3: AI agent skill
 	let skillPanel: AgentSkillPanel | undefined = $state();
 	let selectedSkillIds = $state<string[]>([]);
+	let backupModifiedSkills = $state(false);
 	let installingSkills = $state(false);
 	let addLibraryContext = $state(true);
+
+	let selectedSkillTargets = $derived(
+		(studio.skillsStatus?.targets ?? []).filter((t) => selectedSkillIds.includes(t.id)),
+	);
+	let skillInstallAction = $derived(skillAction(selectedSkillTargets));
+	let needsSkillBackupConsent = $derived(
+		selectedSkillTargets.some((t) => t.status === 'modified') && !backupModifiedSkills,
+	);
 
 	// Libraries whose folders are missing AGENTS.md. An undefined flag means
 	// the folder was never inspected, so it is left alone.
@@ -216,6 +226,10 @@
 		busyNotice = '';
 		justInstalledVenv = false;
 		starterDirInfo = null;
+		addLibraryContext = true;
+		backupModifiedSkills = false;
+		skillPanel?.reset();
+		void studio.refreshSkillsStatus();
 		studio.clearSetupStream();
 
 		loadingDefaults = true;
@@ -964,47 +978,47 @@
 					<Alert variant="error">{completeError}</Alert>
 				{/if}
 			</div>
-		{:else}
-			<!-- STEP 3: AI Coding Agent Skill -->
-			<div class="space-y-4">
-				<div class="space-y-1">
-					<p class="text-xs opacity-80">
-						SliderCAD ships a skill that teaches a local coding agent how to write its models. Install it
-						for the agent you use, then open your library folder in that agent. Or skip and do it later from
-						Settings.
-					</p>
-				</div>
-
-				<AgentSkillPanel
-					bind:this={skillPanel}
-					variant="wizard"
-					bind:selectedIds={selectedSkillIds}
-					bind:installing={installingSkills}
-				/>
-
-				{#if librariesNeedingContext.length > 0}
-					<label class="flex cursor-pointer items-start gap-2 border-t border-base-300/70 pt-1">
-						<input
-							type="checkbox"
-							class="checkbox mt-0.5 shrink-0 checkbox-xs"
-							disabled={busy}
-							bind:checked={addLibraryContext}
-						/>
-						<span class="text-[11px]">
-							Add <code>AGENTS.md</code> to
-							{librariesNeedingContext.length === 1
-								? '1 library that is missing it'
-								: `${librariesNeedingContext.length} libraries that are missing it`}. Existing files are
-							never overwritten.
-						</span>
-					</label>
-				{/if}
-
-				{#if completeError}
-					<Alert variant="error">{completeError}</Alert>
-				{/if}
-			</div>
 		{/if}
+		<!-- STEP 3: AI Coding Agent Skill (kept mounted across Step 2 <-> Step 3 so choices survive Back) -->
+		<div class="space-y-4" class:hidden={step !== 3}>
+			<div class="space-y-1">
+				<p class="text-xs opacity-80">
+					SliderCAD ships a skill that teaches a local coding agent how to write its models. Install it for
+					the agent you use, then open your library folder in that agent. Or skip and do it later from
+					Settings.
+				</p>
+			</div>
+
+			<AgentSkillPanel
+				bind:this={skillPanel}
+				variant="wizard"
+				bind:selectedIds={selectedSkillIds}
+				bind:backupModified={backupModifiedSkills}
+				bind:installing={installingSkills}
+			/>
+
+			{#if librariesNeedingContext.length > 0}
+				<label class="flex cursor-pointer items-start gap-2 border-t border-base-300/70 pt-1">
+					<input
+						type="checkbox"
+						class="checkbox mt-0.5 shrink-0 checkbox-xs"
+						disabled={busy}
+						bind:checked={addLibraryContext}
+					/>
+					<span class="text-[11px]">
+						Add <code>AGENTS.md</code> to
+						{librariesNeedingContext.length === 1
+							? '1 library that is missing it'
+							: `${librariesNeedingContext.length} libraries that are missing it`}. Existing files are
+						never overwritten.
+					</span>
+				</label>
+			{/if}
+
+			{#if completeError}
+				<Alert variant="error">{completeError}</Alert>
+			{/if}
+		</div>
 	</div>
 
 	{#snippet footer()}
@@ -1072,27 +1086,29 @@
 					<button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={() => goToStep(2)}>
 						Back
 					</button>
-					<button
-						type="button"
-						class="btn btn-ghost opacity-75 btn-sm"
-						disabled={busy}
-						onclick={() => void handleFinish(false)}
-					>
-						Skip &amp; Finish
-					</button>
+					{#if selectedSkillIds.length > 0}
+						<button
+							type="button"
+							class="btn btn-ghost opacity-75 btn-sm"
+							disabled={busy}
+							onclick={() => void handleFinish(false)}
+						>
+							Skip &amp; Finish
+						</button>
+					{/if}
 				</div>
 
 				<button
 					type="button"
 					class="btn btn-primary btn-sm"
-					disabled={busy}
+					disabled={busy || (selectedSkillIds.length > 0 && needsSkillBackupConsent)}
 					onclick={() => void handleFinish(true)}
 				>
 					{#if completing || installingSkills}
 						<span class="loading loading-xs loading-spinner"></span>
-						{installingSkills ? 'Installing…' : 'Saving…'}
+						{installingSkills ? (skillInstallAction?.progress ?? 'Installing…') : 'Saving…'}
 					{:else if selectedSkillIds.length > 0}
-						Install &amp; Finish
+						{skillInstallAction?.progress === 'Updating…' ? 'Update & Finish' : 'Install & Finish'}
 					{:else}
 						Finish
 					{/if}

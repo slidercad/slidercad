@@ -79,15 +79,15 @@
 		activeTab = picked;
 		await pythonPanel?.runProbe(pythonPath);
 		await tick();
-		envKnown = true;
 		if (studio.settingsOpen && !userPickedTab && !envReady) {
 			activeTab = 'python';
 		}
+		envKnown = true;
 	}
 
 	// Seeing the AI Agents tab acknowledges a skill update; its rows still list what is out of date.
 	$effect(() => {
-		if (studio.settingsOpen && activeTab === 'agents' && studio.hasPendingSkillUpdate) {
+		if (studio.settingsOpen && envKnown && activeTab === 'agents' && studio.hasPendingSkillUpdate) {
 			untrack(() => void studio.acknowledgeSkillUpdate());
 		}
 	});

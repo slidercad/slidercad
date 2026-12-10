@@ -39,6 +39,8 @@
 	let error = $state('');
 	let notice = $state('');
 	let showOthers = $state(false);
+	let removing = $state(false);
+	let busy = $derived(installing || removing);
 
 	let status = $derived(studio.skillsStatus);
 	let targets = $derived<SkillTarget[]>(status?.targets ?? []);
@@ -153,10 +155,9 @@
 		notice = '';
 		installing = true;
 		try {
-			const resp = await api.installSkillCustom(backupModified);
+			const resp = await api.installSkillCustom(false);
 			if (resp.cancelled) return;
 			if (resp.status) {
-				pristine = true;
 				studio.skillsStatus = resp.status;
 			}
 			if (resp.action === 'tracked') {
@@ -178,8 +179,10 @@
 	}
 
 	async function handleRemoveCustom(target: SkillTarget): Promise<void> {
+		if (busy) return;
 		error = '';
 		notice = '';
+		removing = true;
 		try {
 			const resp = await api.removeSkillCustom(target.id);
 			studio.skillsStatus = resp.status;
@@ -187,6 +190,8 @@
 			notice = 'Removed folder from list (files on disk were kept).';
 		} catch (err) {
 			error = describeError(err);
+		} finally {
+			removing = false;
 		}
 	}
 
@@ -229,7 +234,7 @@
 			<input
 				type="checkbox"
 				class="checkbox shrink-0 checkbox-xs {showCheckbox ? '' : 'invisible'}"
-				disabled={installing || !view.selectable}
+				disabled={busy || !view.selectable}
 				tabindex={showCheckbox ? undefined : -1}
 				checked={selectedIds.includes(target.id)}
 				onchange={(e) => toggle(target.id, e.currentTarget.checked)}
@@ -273,7 +278,7 @@
 				kind="remove"
 				label="Stop tracking {target.display_path || target.path}"
 				title="Remove from list (files on disk are kept)"
-				disabled={installing}
+				disabled={busy}
 				onclick={() => void handleRemoveCustom(target)}
 			/>
 		{/if}
@@ -369,7 +374,7 @@
 						type="button"
 						class="btn ms-auto btn-ghost px-2 font-normal opacity-75 btn-xs hover:opacity-100"
 						title="Choose a skills folder on your computer to install into and track"
-						disabled={installing}
+						disabled={busy}
 						onclick={() => void handleCustomFolder()}
 					>
 						Add folder…
@@ -385,7 +390,7 @@
 					<input
 						type="checkbox"
 						class="checkbox mt-0.5 shrink-0 checkbox-xs"
-						disabled={installing}
+						disabled={busy}
 						bind:checked={backupModified}
 					/>
 					<span class="text-[11px]">
@@ -400,7 +405,7 @@
 					<button
 						type="button"
 						class="btn btn-primary btn-sm"
-						disabled={!canInstall}
+						disabled={!canInstall || busy}
 						onclick={() => void install()}
 					>
 						{#if installing}
