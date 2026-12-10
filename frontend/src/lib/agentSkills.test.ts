@@ -20,6 +20,7 @@ import type { SkillTarget } from './types';
 const NONE = { sharedSelected: false, sharedInstalled: false };
 const TICKED = { sharedSelected: true, sharedInstalled: false };
 const INSTALLED = { sharedSelected: false, sharedInstalled: true };
+const INSTALLED_AND_TICKED = { sharedSelected: true, sharedInstalled: true };
 
 function makeTarget(overrides: Partial<SkillTarget> = {}): SkillTarget {
 	return {
@@ -111,6 +112,13 @@ describe('agentSkills helpers', () => {
 		expect(isSkillTargetViaShared(claude, INSTALLED)).toBe(false);
 		expect(isSkillTargetViaShared(custom, INSTALLED)).toBe(false);
 		expect(isSkillTargetViaShared(codex, NONE)).toBe(false);
+
+		// When an installed shared folder is ticked for update or modified replacement,
+		// shared readers still inherit its state rather than appearing not installed or covered.
+		expect(isSkillTargetCovered(codex, INSTALLED_AND_TICKED)).toBe(false);
+		expect(isSkillTargetViaShared(codex, INSTALLED_AND_TICKED)).toBe(true);
+		expect(isSkillTargetInactive(codex, INSTALLED_AND_TICKED)).toBe(false);
+		expect(isSkillTargetSelectable(codex, INSTALLED_AND_TICKED)).toBe(false);
 	});
 
 	it('reads a symlinked folder through the tracked folder it resolves to', () => {
@@ -229,6 +237,41 @@ describe('agentSkills helpers', () => {
 				agent('copilot', { reads_shared: true }),
 			]),
 		).toBe('3 agents found · 3 on an outdated copy · 1 folder to update');
+
+		// When the shared folder itself has an update and is auto-ticked, shared readers
+		// still report the outdated shared copy rather than "without the skill".
+		const sharedOutdated = makeTarget({
+			id: SHARED_SKILL_TARGET_ID,
+			detected: true,
+			status: 'update_available',
+		});
+		const codexReader = agent('codex', { reads_shared: true });
+		const cursorReader = agent('cursor', { reads_shared: true });
+		const outdatedTargets = [sharedOutdated, codexReader, cursorReader];
+		const outdatedCoverage = skillCoverage(outdatedTargets, true);
+		expect(skillRowView(codexReader, outdatedTargets, outdatedCoverage)).toMatchObject({
+			status: 'update_available',
+			inherited: true,
+			selectable: false,
+			source: { kind: 'shared', text: 'Shared skills folder' },
+		});
+		expect(skillSummary(outdatedTargets, outdatedCoverage)).toBe(
+			'2 agents found · 2 on an outdated copy · 1 folder to update',
+		);
+
+		const sharedModified = makeTarget({
+			id: SHARED_SKILL_TARGET_ID,
+			detected: true,
+			status: 'modified',
+		});
+		const modifiedTargets = [sharedModified, codexReader];
+		const modifiedCoverage = skillCoverage(modifiedTargets, true);
+		expect(skillRowView(codexReader, modifiedTargets, modifiedCoverage)).toMatchObject({
+			status: 'modified',
+			inherited: true,
+			selectable: false,
+			source: { kind: 'shared', text: 'Shared skills folder' },
+		});
 	});
 
 	it('partitions targets into shared, detected, other, and custom groups', () => {

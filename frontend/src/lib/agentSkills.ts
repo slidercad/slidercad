@@ -79,7 +79,13 @@ export function skillCoverage(targets: SkillTarget[], sharedSelected: boolean): 
  * copy of its own. An agent that does have one can still be updated.
  */
 export function isSkillTargetCovered(target: SkillTarget, coverage: SkillCoverage): boolean {
-	return coverage.sharedSelected && target.reads_shared && !target.custom && target.status === 'not_installed';
+	return (
+		!coverage.sharedInstalled
+		&& coverage.sharedSelected
+		&& target.reads_shared
+		&& !target.custom
+		&& target.status === 'not_installed'
+	);
 }
 
 /**
@@ -87,13 +93,7 @@ export function isSkillTargetCovered(target: SkillTarget, coverage: SkillCoverag
  * already has the skill; a second copy would only leave two to keep in step.
  */
 export function isSkillTargetViaShared(target: SkillTarget, coverage: SkillCoverage): boolean {
-	return (
-		!coverage.sharedSelected
-		&& coverage.sharedInstalled
-		&& target.reads_shared
-		&& !target.custom
-		&& target.status === 'not_installed'
-	);
+	return coverage.sharedInstalled && target.reads_shared && !target.custom && target.status === 'not_installed';
 }
 
 /** Dimmed rows: nothing SliderCAD can act on and nothing to report. */

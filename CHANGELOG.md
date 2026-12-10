@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings → AI Agents** now shows agents that read `~/.agents/skills/` as inheriting the shared copy's state even when the shared folder is ticked for an update or replacement, instead of reporting them as missing the skill.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
