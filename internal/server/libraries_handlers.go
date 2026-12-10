@@ -378,7 +378,6 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Commit          string `json:"commit"`
-		BackupModified  bool   `json:"backup_modified"`
 		DiscardModified bool   `json:"discard_modified"`
 		Force           bool   `json:"force"`
 	}
@@ -387,10 +386,6 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !remote.ValidCommitSHA(req.Commit) {
 		writeError(w, http.StatusBadRequest, "invalid_commit", "A full commit ID is required")
-		return
-	}
-	if req.BackupModified && req.DiscardModified {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Choose either to back up local changes or to discard them")
 		return
 	}
 	lib, owner, repo, ok := s.libraryForChange(w, r.PathValue("id"))
@@ -413,7 +408,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	swapped := false
 	res, err := libraries.Update(ctx, libraries.UpdateOptions{
 		Library: lib, Owner: owner, Repo: repo, Commit: req.Commit,
-		BackupModified: req.BackupModified, DiscardModified: req.DiscardModified, Force: req.Force,
+		DiscardModified: req.DiscardModified, Force: req.Force,
 		BackupRoot: filepath.Join(configDir, libraryBackupDirName),
 		ArchiveURL: s.archiveURL,
 		BeforeSwap: func() {

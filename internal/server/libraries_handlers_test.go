@@ -158,15 +158,9 @@ func TestLibraryStatusAndUpdate(t *testing.T) {
 	}
 	postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": "main"}, http.StatusBadRequest)
 
-	postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "backup_modified": true, "discard_modified": true}, http.StatusBadRequest)
-	out = postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "backup_modified": true}, http.StatusOK)
-	backup, _ := out["backup_path"].(string)
-	cfgDir, _ := config.ConfigDir()
-	if !strings.HasPrefix(backup, filepath.Join(cfgDir, libraryBackupDirName)) {
-		t.Fatalf("backup_path = %q", backup)
-	}
-	if data, _ := os.ReadFile(filepath.Join(backup, "box", "box.py")); string(data) != "my edit\n" {
-		t.Fatalf("backup content = %q", data)
+	out = postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "discard_modified": true}, http.StatusOK)
+	if out["backup_path"] != nil && out["backup_path"] != "" {
+		t.Fatalf("discarded edits were backed up: %v", out["backup_path"])
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "box", "box.py")); string(data) != "v = 2\n" {
 		t.Fatalf("library content = %q", data)

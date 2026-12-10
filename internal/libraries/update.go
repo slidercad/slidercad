@@ -104,10 +104,8 @@ type UpdateOptions struct {
 	Owner, Repo string
 	// Commit is the exact commit the user approved.
 	Commit string
-	// BackupModified lets an update replace local edits, keeping them under BackupRoot.
-	BackupModified bool
-	// DiscardModified lets an update replace local edits without keeping them,
-	// for a user who wants the library exactly as upstream has it.
+	// DiscardModified lets an update replace local edits. The user was told to
+	// copy anything worth keeping; the library ends up exactly as upstream has it.
 	DiscardModified bool
 	// Force lets an update replace a library that is not read-only.
 	Force bool
@@ -153,7 +151,7 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	}
 	// No recorded hash means nothing proves the folder unmodified.
 	modified := lib.Origin.TreeHash == "" || current != lib.Origin.TreeHash
-	if modified && !opts.BackupModified && !opts.DiscardModified {
+	if modified && !opts.DiscardModified {
 		return UpdateResult{}, ErrModified
 	}
 
@@ -237,7 +235,7 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	}
 
 	result := UpdateResult{Origin: origin}
-	if (modified && opts.BackupModified) || clash {
+	if clash {
 		dest := filepath.Join(opts.BackupRoot, tag+"-"+time.Now().UTC().Format("20060102T150405Z"))
 		if err := moveDir(old, dest); err != nil {
 			// The update stands; the previous version stays beside the library,

@@ -560,7 +560,7 @@ export class StudioState {
 	/** Updates a library to `commit`. The worker reloads and the model list refreshes through file-changed. */
 	async updateLibrary(
 		id: string,
-		opts: { commit: string; backup_modified?: boolean; discard_modified?: boolean; force?: boolean },
+		opts: { commit: string; discard_modified?: boolean; force?: boolean },
 	): Promise<LibraryChangeResponse> {
 		const resp = await api.updateLibrary(id, opts);
 		await this.afterLibraryChange(resp);

@@ -167,26 +167,6 @@ func TestUpdateRefusals(t *testing.T) {
 	})
 }
 
-func TestUpdateBacksUpLocalEditsWhenAsked(t *testing.T) {
-	archive := upstream(t, testVersions)
-	lib := installed(t, archive)
-	writeTree(t, lib.Path, map[string]string{"box/box.py": "my edit\n"})
-	backups := filepath.Join(t.TempDir(), "library-backups")
-	opts := updateOpts(lib, archive, backups)
-	opts.BackupModified = true
-	res, err := Update(context.Background(), opts, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(res.BackupPath, backups) || readFile(t, filepath.Join(res.BackupPath, "box", "box.py")) != "my edit\n" {
-		t.Fatalf("backup = %q", res.BackupPath)
-	}
-	if readFile(t, filepath.Join(lib.Path, "box", "box.py")) != "v = 2\n" {
-		t.Fatal("update not applied")
-	}
-	noLeftovers(t, filepath.Dir(lib.Path))
-}
-
 func TestUpdateKeepsUsersDotDirectoryWhenUpstreamShipsOne(t *testing.T) {
 	versions := map[string]map[string]string{
 		shaV1: testVersions[shaV1],
@@ -247,9 +227,13 @@ func TestUpdateRollsBack(t *testing.T) {
 }
 
 func TestUpdateBacksUpAcrossVolumes(t *testing.T) {
-	archive := upstream(t, testVersions)
+	versions := map[string]map[string]string{
+		shaV1: testVersions[shaV1],
+		shaV2: {"library.json": `{"id":"m"}`, ".agents/skills/upstream/SKILL.md": "upstream\n"},
+	}
+	archive := upstream(t, versions)
 	lib := installed(t, archive)
-	writeTree(t, lib.Path, map[string]string{"box/box.py": "my edit\n"})
+	writeTree(t, lib.Path, map[string]string{".agents/skills/mine/SKILL.md": "mine\n"})
 	backups := filepath.Join(t.TempDir(), "backups")
 	real := rename
 	t.Cleanup(func() { rename = real })
@@ -259,13 +243,11 @@ func TestUpdateBacksUpAcrossVolumes(t *testing.T) {
 		}
 		return real(src, dst)
 	}
-	opts := updateOpts(lib, archive, backups)
-	opts.BackupModified = true
-	res, err := Update(context.Background(), opts, nil)
+	res, err := Update(context.Background(), updateOpts(lib, archive, backups), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if readFile(t, filepath.Join(res.BackupPath, "box", "box.py")) != "my edit\n" {
+	if readFile(t, filepath.Join(res.BackupPath, ".agents", "skills", "mine", "SKILL.md")) != "mine\n" {
 		t.Fatal("copy fallback did not back up")
 	}
 	noLeftovers(t, filepath.Dir(lib.Path))
