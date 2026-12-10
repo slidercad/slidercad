@@ -289,6 +289,11 @@ These three principles come first and apply to every language in the repo.
       that spans several sessions, or breaks the app partway through, goes on a
       `<type>/<short-slug>` branch, rebased on `main` and squash-merged with a
       Conventional Commit PR title.
+    - One piece of work is one branch and one PR, opened from `main`. Never
+      stack PRs (a PR based on another PR's branch) unless the user asks for a
+      stack: squash merges leave the branch above needing a `rebase --onto` and
+      a force-push after every merge. Work too big for one PR is split into
+      parts that each start from `main`, each merged before the next begins.
     - A fix for an older release lands on `main` first and is cherry-picked onto
       a `release/0.Y` branch, created from the tag only when needed.
 
