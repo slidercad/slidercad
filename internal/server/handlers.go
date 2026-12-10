@@ -2357,9 +2357,6 @@ func (s *Server) handleSetDefaultPreset(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	key := strings.TrimSpace(req.Key)
-	if key == "default" {
-		key = ""
-	}
 
 	if err := s.ensureWorkerRunning(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
@@ -2371,7 +2368,7 @@ func (s *Server) handleSetDefaultPreset(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := presets.SetUserPreferred(modelID, key); err != nil {
+	if err := presets.SetUserPreferred(modelID, schema.Model.Dir, key); err != nil {
 		writeError(w, http.StatusInternalServerError, "preset_pin_error", err.Error())
 		return
 	}

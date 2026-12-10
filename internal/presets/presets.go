@@ -355,10 +355,6 @@ func writePresetFile(path string, file PresetFile) error {
 	delete(file.Presets, "default")
 
 	file.Preferred = strings.TrimSpace(file.Preferred)
-	if file.Preferred == "default" {
-		// The canonical default is the implicit state; recording it as a pin says nothing.
-		file.Preferred = ""
-	}
 
 	// A recorded model ID is provenance for the data in the file, so it never keeps an
 	// otherwise-empty file alive. A pin on its own does: it may name a preset in the
@@ -1176,7 +1172,7 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 	}
 
 	keyExists := func(key string) bool {
-		if key == "" {
+		if key == "" || key == "default" {
 			return true
 		}
 		if projOK {
@@ -1208,7 +1204,8 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 }
 
 // PreferredKey returns the preset key pinned as this model's default. A user-scope pin wins
-// over a project-scope one; an empty result means the model's canonical code defaults.
+// over a project-scope one (including an explicit "default" pin overriding a library default
+// back to base); an empty result means the model's canonical code defaults.
 func PreferredKey(modelID, modelDir string) string {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -1216,13 +1213,16 @@ func PreferredKey(modelID, modelDir string) string {
 	if userPath, err := userPresetPath(modelID); err == nil {
 		if f, rerr := readPresetFile(userPath); rerr == nil {
 			if k := strings.TrimSpace(f.Preferred); k != "" {
+				if k == "default" {
+					return ""
+				}
 				return k
 			}
 		}
 	}
 	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
 		if f, rerr := readPresetFile(projPath); rerr == nil {
-			if k := strings.TrimSpace(f.Preferred); k != "" {
+			if k := strings.TrimSpace(f.Preferred); k != "" && k != "default" {
 				return k
 			}
 		}
@@ -1230,10 +1230,12 @@ func PreferredKey(modelID, modelDir string) string {
 	return ""
 }
 
-// SetUserPreferred pins the model's default preset in user scope, or clears that pin when key
-// is empty or names the canonical default. Project-scope pins are authored by a library and
-// are only ever read, never written here.
-func SetUserPreferred(modelID, key string) error {
+// SetUserPreferred pins the model's default preset in user scope, or resets it to the base
+// defaults when key is empty or "default". When the library's own preset file pins a different
+// default, resetting to base records "default" in user scope so the library pin stays overridden;
+// otherwise the user pin is cleared. Project-scope pins are authored by a library and are only
+// ever read, never written here.
+func SetUserPreferred(modelID, modelDir, key string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
@@ -1245,7 +1247,18 @@ func SetUserPreferred(modelID, key string) error {
 	if err != nil {
 		return err
 	}
-	file.Preferred = strings.TrimSpace(key)
+	k := strings.TrimSpace(key)
+	if k == "" || k == "default" {
+		k = ""
+		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+			if projFile, rerr := readPresetFile(projPath); rerr == nil {
+				if pk := strings.TrimSpace(projFile.Preferred); pk != "" && pk != "default" {
+					k = "default"
+				}
+			}
+		}
+	}
+	file.Preferred = k
 	file.Model = strings.TrimSpace(modelID)
 	return writePresetFile(path, file)
 }

@@ -907,7 +907,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	}
 
 	// A user pin overrides it, and is kept even though the user file holds no presets of its own.
-	if err := SetUserPreferred("lib/clip", "shipped"); err != nil {
+	if err := SetUserPreferred("lib/clip", dir, "shipped"); err != nil {
 		t.Fatal(err)
 	}
 	userFile := readUserFileForTest(t, "lib/clip")
@@ -918,8 +918,33 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 		t.Fatalf("expected provenance 'lib/clip', got %q", userFile.Model)
 	}
 
-	// Pinning the canonical default is the same as no pin, and leaves no file behind.
-	if err := SetUserPreferred("lib/clip", "default"); err != nil {
+	// Resetting to Base while the library ships a project pin records "default" in user scope
+	// so PreferredKey returns "" (Base) rather than falling back to the library pin.
+	if err := SetUserPreferred("lib/clip", dir, "default"); err != nil {
+		t.Fatal(err)
+	}
+	userFile = readUserFileForTest(t, "lib/clip")
+	if userFile.Preferred != "default" {
+		t.Fatalf("expected explicit 'default' override, got %#v", userFile)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "" {
+		t.Fatalf("after resetting to base: PreferredKey = %q, want empty", got)
+	}
+
+	// Deleting an unrelated user preset preserves the explicit "default" override.
+	saveUserPresetForTest(t, "lib/clip", dir, "Temp")
+	if err := Delete("lib/clip", dir, "temp", "user"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "" {
+		t.Fatalf("after deleting unrelated preset: PreferredKey = %q, want empty", got)
+	}
+
+	// Without a project pin, resetting to Base clears the user pin and leaves no empty file behind.
+	if err := os.WriteFile(projPath, []byte(`{"presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetUserPreferred("lib/clip", dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	path, err := userPresetPath("lib/clip")
@@ -929,8 +954,8 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	if _, serr := os.Stat(path); !os.IsNotExist(serr) {
 		t.Fatalf("expected empty user preset file to be removed, stat err = %v", serr)
 	}
-	if got := PreferredKey("lib/clip", dir); got != "shipped" {
-		t.Fatalf("after clearing user pin: PreferredKey = %q, want project pin", got)
+	if got := PreferredKey("lib/clip", dir); got != "" {
+		t.Fatalf("without project pin: PreferredKey = %q, want empty", got)
 	}
 }
 
@@ -940,7 +965,7 @@ func TestDeleteClearsPinAndRenameCarriesItAcrossScopes(t *testing.T) {
 	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
 
 	saveUserPresetForTest(t, "lib/clip", dir, "Thin Clip")
-	if err := SetUserPreferred("lib/clip", "thin_clip"); err != nil {
+	if err := SetUserPreferred("lib/clip", dir, "thin_clip"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -988,7 +1013,7 @@ func TestReconcileUserPresetsAdoptsMovedModel(t *testing.T) {
 	dir := makeCanonicalModelDir(t, "can_lid")
 
 	saveUserPresetForTest(t, "lib/models/can_lid", dir, "Tall Lid")
-	if err := SetUserPreferred("lib/models/can_lid", "tall_lid"); err != nil {
+	if err := SetUserPreferred("lib/models/can_lid", dir, "tall_lid"); err != nil {
 		t.Fatal(err)
 	}
 	oldPath, err := userPresetPath("lib/models/can_lid")
@@ -1157,7 +1182,7 @@ func TestProjectRenameKeepsUserPinOnUsersOwnCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	saveUserPresetForTest(t, "lib/clip", dir, "Thin")
-	if err := SetUserPreferred("lib/clip", "thin"); err != nil {
+	if err := SetUserPreferred("lib/clip", dir, "thin"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Rename("lib/clip", dir, "thin", "project", "Slim", ""); err != nil {

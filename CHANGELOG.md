@@ -15,6 +15,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - Standalone `register_libraries()` calls inside an imported library's modules no longer leak that library onto `sys.path` or drop the consumer library's import isolation when dependencies are wired with `aliases=` or `SLIDERCAD_LIB_*`.
 - **Settings → AI Agents** now recognises agent skill folders symlinked to another built-in folder (such as `~/.claude/skills` → `~/.agents/skills`) or to a target where the skill is not installed yet.
 - **Settings → AI Agents**, **Setup Wizard**, and **Manage Libraries** polish: **Add folder…** no longer reuses backup consent or wipes ticked rows, **Settings** waits for the Python check before clearing the skill update dot, the wizard keeps Step 3 selections across Back/Continue and honours backup consent, and the read-only padlock opacity now highlights locked libraries.
+- Resetting a model's default preset back to **Base** now overrides a library-pinned default preset instead of falling back to the library pin.
 
 ## [0.3.0] - 2026-12-09
 
