@@ -241,13 +241,28 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 		st.LatestCommit = head.Commit
 		st.LatestCommitDate = head.Date
 		if st.Origin != nil && head.Commit != st.Origin.Commit {
-			st.UpdateAvailable = true
-			if owner, repo, ok := remote.ParseGitHubSource(st.Source); ok {
-				st.CompareURL = remote.CompareURL(owner, repo, st.Origin.Commit, head.Commit)
-			}
+			// A library that cannot be replaced (a git checkout, a linked folder)
+			// is not offered an update it could not install.
+			st.UpdateAvailable = st.Updatable
+			st.CompareURL = compareURL(st.Source, st.Origin.Commit, head.Commit)
 		}
 	}
 	return out
+}
+
+// compareURL is the GitHub compare page between two commits, or empty unless
+// both are full commit IDs: the origin comes from config.json and the head from
+// a cache file, and both are plain files that end up in a link.
+func compareURL(source, from, to string) string {
+	owner, repo, ok := remote.ParseGitHubSource(source)
+	if !ok || !remote.ValidCommitSHA(from) || !remote.ValidCommitSHA(to) {
+		return ""
+	}
+	clean, err := remote.StrictGitHubURL(remote.CompareURL(owner, repo, from, to))
+	if err != nil {
+		return ""
+	}
+	return clean
 }
 
 // handleLibrariesStatus serves GET /api/libraries/status. ?check_remote=1 is

@@ -28,6 +28,12 @@ func (v Version) String() string {
 func ParseSemver(raw string) (Version, bool) {
 	s := strings.TrimPrefix(strings.TrimSpace(raw), "v")
 	if i := strings.IndexByte(s, '+'); i >= 0 {
+		// Build metadata never affects precedence, but it must still be well formed.
+		for _, id := range strings.Split(s[i+1:], ".") {
+			if !validBuildIdentifier(id) {
+				return Version{}, false
+			}
+		}
 		s = s[:i]
 	}
 	core, pre, hasPre := strings.Cut(s, "-")
@@ -122,7 +128,8 @@ func allDigits(s string) bool {
 	return s != ""
 }
 
-func validPrereleaseIdentifier(s string) bool {
+// validBuildIdentifier accepts a non-empty run of [0-9A-Za-z-].
+func validBuildIdentifier(s string) bool {
 	if s == "" {
 		return false
 	}
@@ -132,8 +139,12 @@ func validPrereleaseIdentifier(s string) bool {
 			return false
 		}
 	}
+	return true
+}
+
+func validPrereleaseIdentifier(s string) bool {
 	// A numeric identifier must not have a leading zero.
-	return !allDigits(s) || len(s) == 1 || s[0] != '0'
+	return validBuildIdentifier(s) && (!allDigits(s) || len(s) == 1 || s[0] != '0')
 }
 
 func sign(n int) int {
