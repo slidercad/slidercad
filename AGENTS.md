@@ -197,10 +197,11 @@ These three principles come first and apply to every language in the repo.
       `unplugin-icons` (`import LucideX from '~icons/lucide/x'`), at Lucide's
       default size and stroke, sized with Tailwind classes. Use Lucide first;
       take another Iconify set only when Lucide has nothing that fits, and add
-      that set's license to `THIRD_PARTY_NOTICES.txt`. Never hand-write an
-      `<svg>` for a standard icon: only drawings of SliderCAD's own (the brand
-      logo, `LayoutModeIcon`, the window controls, the resize grip) are inline.
-      Icons are compiled into the bundle, never fetched at runtime.
+      that set's license to `THIRD_PARTY_NOTICES.txt` (Octicons supply the git
+      branch and cloud library icons). Never hand-write an `<svg>` for a
+      standard icon: only drawings of SliderCAD's own (the brand logo,
+      `LayoutModeIcon`, the window controls, the resize grip) are inline. Icons
+      are compiled into the bundle, never fetched at runtime.
     - **Shared UI components** — reach for these before writing markup:
       `FormField` (label, help, control), `PathInput` (monospace path or file
       name with an optional suffix or joined button), `ExportFolderField`,

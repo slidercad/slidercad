@@ -1,4 +1,8 @@
 <script lang="ts">
+	// GitHub's own branch and cloud icons: the branch is the one git users know, and
+	// the cloud keeps its three-lobed outline at 12px where Lucide's does not.
+	import OcticonCloud from '~icons/octicon/cloud-16';
+	import OcticonGitBranch from '~icons/octicon/git-branch-16';
 	import { librarySourceIcon } from '../lib/libraryStatus';
 	import type { LibraryStatus } from '../lib/types';
 
@@ -17,27 +21,11 @@
 
 {#if icon}
 	<span class="relative inline-flex shrink-0 items-center" title={icon.title}>
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			class={className}
-			fill="none"
-			viewBox="0 0 24 24"
-			stroke="currentColor"
-			stroke-width="2"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			role="img"
-			aria-label={icon.title}
-		>
-			{#if icon.kind === 'git'}
-				<line x1="6" x2="6" y1="3" y2="15" />
-				<circle cx="18" cy="6" r="3" />
-				<circle cx="6" cy="18" r="3" />
-				<path d="M18 9a9 9 0 0 1-9 9" />
-			{:else}
-				<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-			{/if}
-		</svg>
+		{#if icon.kind === 'git'}
+			<OcticonGitBranch class={className} role="img" aria-label={icon.title} />
+		{:else}
+			<OcticonCloud class={className} role="img" aria-label={icon.title} />
+		{/if}
 		{#if showUpdateDot && icon.updateAvailable}
 			<span
 				class="absolute -top-0.5 -right-0.5 badge h-1.5 w-1.5 border-0 p-0 badge-xs badge-warning"

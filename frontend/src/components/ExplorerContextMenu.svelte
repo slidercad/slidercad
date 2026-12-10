@@ -9,6 +9,7 @@
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
+	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import LucideCode from '~icons/lucide/code';
 	import LucideCopy from '~icons/lucide/copy';
 	import LucideDownload from '~icons/lucide/download';
@@ -17,7 +18,6 @@
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import MenuItem from './MenuItem.svelte';
-	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import NoticeDot from './NoticeDot.svelte';
 
 	interface Props {
