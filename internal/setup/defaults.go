@@ -313,6 +313,11 @@ func Defaults() DefaultsResult {
 // searched (for example because it is a file or lacks permission), freeDir stops immediately.
 func freeDir(base, name string) string {
 	fallback := filepath.Join(base, name)
+	if st, err := os.Stat(base); err == nil && !st.IsDir() {
+		return fallback
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fallback
+	}
 	dir := fallback
 	for n := 2; n <= 1000; n++ {
 		free, stop := isFreeDir(dir)

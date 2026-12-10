@@ -603,6 +603,13 @@ func defaultDemoTargetDir() (string, error) {
 	if strings.TrimSpace(baseDir) == "" {
 		return "", fmt.Errorf("cannot determine home directory for demo project")
 	}
+	if st, err := os.Stat(baseDir); err == nil {
+		if !st.IsDir() {
+			return "", fmt.Errorf("%w: %s", errTargetNotDir, baseDir)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
 	for i := 1; i <= 1000; i++ {
 		name := "demo"
 		if i > 1 {
