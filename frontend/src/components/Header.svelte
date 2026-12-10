@@ -25,7 +25,7 @@
 
 	let settingsTitle = $derived(
 		studio.hasPendingAppUpdate
-			? `Settings (SliderCAD ${studio.appUpdate?.latest_version} available)`
+			? `Settings (SliderCAD v${studio.appUpdate?.latest_version} available)`
 			: studio.hasPendingSkillUpdate
 				? 'Settings (agent skill update available)'
 				: 'Settings',

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/updates"
@@ -172,32 +174,61 @@ func TestDesktopOpenURL(t *testing.T) {
 func TestAllowedExternalURL(t *testing.T) {
 	for _, ok := range []string{
 		"https://github.com/slidercad/slidercad/releases/tag/v0.4.0",
-		"https://github.com/slidercad/slidercad/releases/",
 		" https://github.com/slidercad/slidercad/releases/latest ",
 	} {
 		if _, err := allowedExternalURL(ok); err != nil {
 			t.Errorf("rejected %q: %v", ok, err)
 		}
 	}
+	// The strict link rules themselves are covered by remote.TestStrictGitHubURL.
 	for _, bad := range []string{
-		"",
-		"http://github.com/slidercad/slidercad/releases/tag/v0.4.0",
-		"https://github.com.evil.com/slidercad/slidercad/releases/",
-		"https://evil.com@github.com/slidercad/slidercad/releases/",
-		"https://github.com:444/slidercad/slidercad/releases/",
-		"https://GITHUB.com/slidercad/slidercad/releases/",
-		"https://github.com/slidercad/slidercad/releases/../../../evil",
-		"https://github.com/slidercad/slidercad/releases/%2e%2e/evil",
-		"https://github.com/slidercad/slidercad/releases/tag?x=1",
-		"https://github.com/slidercad/slidercad/releases/#frag",
-		"https://github.com/slidercad/slidercad/releases\\..\\evil",
 		"https://github.com/slidercad/slidercad/issues",
 		"https://github.com/slidercad/slidercadx/releases/",
-		"javascript:alert(1)",
-		"file:///etc/passwd",
+		"https://github.com/slidercad/slidercad/releases/../../../evil",
+		"https://example.com/slidercad/slidercad/releases/",
 	} {
 		if got, err := allowedExternalURL(bad); err == nil {
 			t.Errorf("accepted %q as %q", bad, got)
 		}
 	}
+}
+
+func TestUpdatesStatusFallsBackToCacheWhenOffline(t *testing.T) {
+	src := &stubReleaseSource{tag: "v0.4.0", err: errors.New("offline")}
+	srv := newTestServer(t, &stubDialogs{})
+	srv.SetVersion("v0.3.1")
+	cachePath := filepath.Join(t.TempDir(), updates.CacheFileName)
+	srv.updates = updates.NewChecker(cachePath, src)
+
+	// Nothing cached yet: a failing background check is an error.
+	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status", "", http.StatusBadGateway)
+
+	src.err = nil
+	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?force=1", "", http.StatusOK)
+
+	// Age the cached answer past the TTL, as after a restart days later, then go offline.
+	raw, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]map[string]any
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	file["app_release"]["checked_at"] = time.Now().Add(-7 * time.Hour).UTC().Format(time.RFC3339)
+	raw, _ = json.Marshal(file)
+	if err := os.WriteFile(cachePath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv2 := newTestServer(t, &stubDialogs{})
+	srv2.SetVersion("v0.3.1")
+	srv2.updates = updates.NewChecker(cachePath, src)
+	src.err = errors.New("offline")
+
+	st := doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status", "", http.StatusOK)
+	if st["latest_version"] != "0.4.0" || st["update_available"] != true {
+		t.Fatalf("cached release lost offline: %v", st)
+	}
+	// The user's own check still reports the failure.
+	doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status?force=1", "", http.StatusBadGateway)
 }

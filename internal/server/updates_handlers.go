@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -45,8 +44,14 @@ func (s *Server) handleUpdatesStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.updateChecker().LatestRelease(r.Context(), s.Version(), mode)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "update_check_failed", "Could not check for updates: "+err.Error())
-		return
+		// A background check that fails (offline, rate limited) still shows what
+		// the cache knows; only the user's own check, or one with nothing cached,
+		// reports the failure.
+		if mode == updates.Force || st.CheckedAt.IsZero() {
+			writeError(w, http.StatusBadGateway, "update_check_failed", "Could not check for updates: "+err.Error())
+			return
+		}
+		log.Printf("Update check failed, using cached answer: %v", err)
 	}
 	writeJSON(w, http.StatusOK, withDismissed(st, cfg))
 }
@@ -83,28 +88,15 @@ func withDismissed(st updates.ReleaseStatus, cfg config.Config) updates.ReleaseS
 
 var errURLNotAllowed = errors.New("SliderCAD only opens its own release pages")
 
-// allowedExternalURL accepts only HTTPS links to SliderCAD's GitHub release
-// pages, in a form a browser cannot reinterpret into somewhere else.
+// allowedExternalURL accepts only links the release notice itself would show,
+// checked by the same rule (updates.ValidReleaseURL), so the desktop and
+// server-mode paths cannot drift apart.
 func allowedExternalURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.ContainsAny(raw, "\\\r\n\t ") {
+	if !updates.ValidReleaseURL(raw) {
 		return "", errURLNotAllowed
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil ||
-		u.Opaque != "" || u.RawPath != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
-		return "", errURLNotAllowed
-	}
-	for _, seg := range strings.Split(u.Path, "/") {
-		if seg == "." || seg == ".." {
-			return "", errURLNotAllowed
-		}
-	}
-	clean := u.String()
-	if !strings.HasPrefix(clean, updates.ReleasePagePrefix) {
-		return "", errURLNotAllowed
-	}
-	return clean, nil
+	return raw, nil
 }
 
 // handleDesktopOpenURL opens an allowlisted link in the user's browser. Server

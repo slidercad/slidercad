@@ -253,3 +253,70 @@ func TestConcurrentChecksShareOneRequest(t *testing.T) {
 		t.Fatalf("calls = %d, want 1", src.calls)
 	}
 }
+
+func TestCompareSemverLongNumericPrerelease(t *testing.T) {
+	a, okA := ParseSemver("1.0.0-rc.9999999999")
+	b, okB := ParseSemver("1.0.0-rc.10000000000")
+	if !okA || !okB || CompareSemver(a, b) != -1 || CompareSemver(b, a) != 1 {
+		t.Fatalf("long numeric identifiers compared as strings: %v %v", okA, okB)
+	}
+}
+
+// blockingSource holds a request open until released, like a slow GitHub call.
+type blockingSource struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingSource) LatestRelease(context.Context, string, string, string) (remote.Release, string, bool, error) {
+	close(b.started)
+	<-b.release
+	return release("v0.4.0"), "", false, nil
+}
+
+func TestCachedOnlyDoesNotWaitForAnInFlightCheck(t *testing.T) {
+	src := &blockingSource{started: make(chan struct{}), release: make(chan struct{})}
+	c, _, _ := newTestChecker(t, src)
+	done := make(chan struct{})
+	go func() {
+		_, _ = c.LatestRelease(context.Background(), "0.3.1", Force)
+		close(done)
+	}()
+	<-src.started
+	finished := make(chan struct{})
+	go func() {
+		_, _ = c.LatestRelease(context.Background(), "0.3.1", CachedOnly)
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("CachedOnly blocked behind a network check")
+	}
+	close(src.release)
+	<-done
+}
+
+func TestFutureCheckedAtCountsAsStale(t *testing.T) {
+	src := &fakeSource{rel: release("v0.4.0")}
+	c, clk, _ := newTestChecker(t, src)
+	_, _ = c.LatestRelease(context.Background(), "0.3.1", Auto)
+	clk.t = clk.t.Add(-48 * time.Hour) // the clock moved back
+	_, _ = c.LatestRelease(context.Background(), "0.3.1", Auto)
+	if src.calls != 2 {
+		t.Fatalf("calls = %d, want a re-check after the clock moved back", src.calls)
+	}
+}
+
+func TestTamperedCachedLinkIsNotServed(t *testing.T) {
+	src := &fakeSource{rel: release("v0.4.0")}
+	c, _, path := newTestChecker(t, src)
+	tampered := `{"app_release":{"tag_name":"v0.4.0","html_url":"https://github.com/slidercad/slidercad/releases/../../evil","checked_at":"2999-01-01T00:00:00Z"}}`
+	if err := os.WriteFile(path, []byte(tampered), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := c.LatestRelease(context.Background(), "0.3.1", CachedOnly)
+	if err != nil || st.ReleaseURL != "" || st.UpdateAvailable {
+		t.Fatalf("tampered cache served: %+v err=%v", st, err)
+	}
+}

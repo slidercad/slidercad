@@ -80,11 +80,15 @@ func CompareSemver(a, b Version) int {
 }
 
 func comparePrereleaseIdentifier(a, b string) int {
-	an, aNum := parseNumericIdentifier(a)
-	bn, bNum := parseNumericIdentifier(b)
+	aNum, bNum := allDigits(a), allDigits(b)
 	switch {
 	case aNum && bNum:
-		return sign(an - bn)
+		// Numeric identifiers have no leading zeros, so a longer one is larger;
+		// comparing as strings avoids overflow for any length.
+		if len(a) != len(b) {
+			return sign(len(a) - len(b))
+		}
+		return strings.Compare(a, b)
 	case aNum:
 		return -1
 	case bNum:
@@ -109,22 +113,27 @@ func parseNumericIdentifier(s string) (int, bool) {
 	return n, true
 }
 
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
 func validPrereleaseIdentifier(s string) bool {
 	if s == "" {
 		return false
 	}
-	allDigits := true
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		switch {
-		case c >= '0' && c <= '9':
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '-':
-			allDigits = false
-		default:
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-') {
 			return false
 		}
 	}
-	return !allDigits || len(s) == 1 || s[0] != '0'
+	// A numeric identifier must not have a leading zero.
+	return !allDigits(s) || len(s) == 1 || s[0] != '0'
 }
 
 func sign(n int) int {

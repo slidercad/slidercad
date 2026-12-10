@@ -46,9 +46,14 @@ func NewGitHub(userAgent string) *GitHub {
 	return &GitHub{
 		client: &http.Client{
 			Timeout: apiTimeout,
-			// The API answers directly; a redirect elsewhere is never followed.
-			CheckRedirect: func(r *http.Request, _ []*http.Request) error {
-				if !strings.EqualFold(r.URL.Hostname(), githubAPIHost) || r.URL.Scheme != "https" {
+			// The API answers directly; a redirect elsewhere (another host, or
+			// another port on the same host) is never followed. Setting
+			// CheckRedirect replaces http.Client's 10-redirect cap, so keep it.
+			CheckRedirect: func(r *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
+				}
+				if r.URL.Scheme != "https" || !strings.EqualFold(r.URL.Host, githubAPIHost) {
 					return fmt.Errorf("refusing redirect to %s", r.URL.Redacted())
 				}
 				return nil
@@ -89,11 +94,15 @@ func (g *GitHub) getJSON(ctx context.Context, endpoint, etag string, out any) (s
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotModified:
+		if fresh := resp.Header.Get("ETag"); fresh != "" {
+			return fresh, true, nil
+		}
 		return etag, true, nil
 	case http.StatusNotFound:
 		return "", false, ErrNotFound
 	case http.StatusForbidden, http.StatusTooManyRequests:
-		if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		// 429 is always a rate limit (secondary limits omit X-RateLimit-Remaining).
+		if resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("X-RateLimit-Remaining") == "0" {
 			return "", false, errors.New("GitHub rate limit reached; try again later")
 		}
 		return "", false, fmt.Errorf("GitHub refused the request (HTTP %d)", resp.StatusCode)

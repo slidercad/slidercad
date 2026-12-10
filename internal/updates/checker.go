@@ -66,15 +66,30 @@ func NewChecker(cachePath string, source ReleaseSource) *Checker {
 	return &Checker{cache: &cache{path: cachePath}, source: source, now: time.Now}
 }
 
+// ValidReleaseURL reports whether raw is a link SliderCAD may show or open for
+// a release: a strict github.com link under ReleasePagePrefix.
+func ValidReleaseURL(raw string) bool {
+	clean, err := remote.StrictGitHubURL(raw)
+	return err == nil && strings.HasPrefix(clean, ReleasePagePrefix)
+}
+
 // LatestRelease reports the latest release against currentVersion. When a
 // network check fails it still returns what the cache knows, with the error.
 func (c *Checker) LatestRelease(ctx context.Context, currentVersion string, mode Mode) (ReleaseStatus, error) {
+	if mode == CachedOnly {
+		// Never waits behind an in-flight GitHub request.
+		rec, _ := c.cache.appRelease()
+		return statusFor(currentVersion, rec), nil
+	}
+
 	c.checkMu.Lock()
 	defer c.checkMu.Unlock()
 
 	rec, cached := c.cache.appRelease()
-	stale := !cached || c.now().Sub(rec.CheckedAt) >= CacheTTL
-	if mode == Force || (mode == Auto && stale) {
+	// A CheckedAt in the future means the clock moved back; treat it as stale.
+	age := c.now().Sub(rec.CheckedAt)
+	stale := !cached || age < 0 || age >= CacheTTL
+	if mode == Force || stale {
 		next, err := c.fetch(ctx, rec)
 		if err != nil {
 			return statusFor(currentVersion, rec), err
@@ -100,7 +115,7 @@ func (c *Checker) fetch(ctx context.Context, prev releaseRecord) (releaseRecord,
 	next := releaseRecord{ETag: etag, CheckedAt: now}
 	// Only a "v<semver>" tag is an app release, and its link must stay on the
 	// release pages; anything else is remembered as "no usable release".
-	if strings.HasPrefix(rel.TagName, "v") && strings.HasPrefix(rel.HTMLURL, ReleasePagePrefix) {
+	if strings.HasPrefix(rel.TagName, "v") && ValidReleaseURL(rel.HTMLURL) {
 		if _, ok := ParseSemver(rel.TagName); ok {
 			next.TagName = rel.TagName
 			next.HTMLURL = rel.HTMLURL
@@ -117,8 +132,10 @@ func statusFor(currentVersion string, rec releaseRecord) ReleaseStatus {
 	}
 	current, currentOK := ParseSemver(currentVersion)
 	st.IsDev = !currentOK
+	// The cache file is re-checked too: it is plain JSON on disk, and the link
+	// ends up in an <a href> in server mode.
 	latest, latestOK := ParseSemver(rec.TagName)
-	if !latestOK {
+	if !latestOK || !strings.HasPrefix(rec.TagName, "v") || !ValidReleaseURL(rec.HTMLURL) {
 		return st
 	}
 	st.LatestVersion = latest.String()

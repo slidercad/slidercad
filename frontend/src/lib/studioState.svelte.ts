@@ -654,6 +654,7 @@ export class StudioState {
 				{ onboarding_skipped: true },
 			);
 			await this.applySavedConfig(resp);
+			void this.refreshAppUpdate();
 		} catch (err) {
 			this.workerError = err instanceof Error ? err.message : String(err);
 		}

@@ -98,3 +98,81 @@ func TestLatestReleaseErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestLatestReleaseSecondaryRateLimitAndFreshETag(t *testing.T) {
+	g := testGitHub(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	if _, _, _, err := g.LatestRelease(context.Background(), "o", "r", ""); err == nil || !strings.Contains(err.Error(), "rate limit") {
+		t.Fatalf("429 without X-RateLimit-Remaining: %v", err)
+	}
+
+	g = testGitHub(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("ETag", `"new"`)
+		w.WriteHeader(http.StatusNotModified)
+	})
+	if _, etag, notModified, err := g.LatestRelease(context.Background(), "o", "r", `"old"`); err != nil || !notModified || etag != `"new"` {
+		t.Fatalf("etag=%q notModified=%v err=%v", etag, notModified, err)
+	}
+}
+
+func TestRedirectPolicy(t *testing.T) {
+	check := NewGitHub("SliderCAD/test").client.CheckRedirect
+	req := func(raw string) *http.Request {
+		r, err := http.NewRequest(http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if err := check(req("https://api.github.com/repos/o/r/releases/latest"), nil); err != nil {
+		t.Fatalf("same host refused: %v", err)
+	}
+	for _, bad := range []string{
+		"https://api.github.com:8443/repos/o/r",
+		"http://api.github.com/repos/o/r",
+		"https://evil.example/repos/o/r",
+	} {
+		if err := check(req(bad), nil); err == nil {
+			t.Errorf("followed redirect to %s", bad)
+		}
+	}
+	if err := check(req("https://api.github.com/x"), make([]*http.Request, 10)); err == nil {
+		t.Fatal("redirect cap not enforced")
+	}
+}
+
+func TestStrictGitHubURL(t *testing.T) {
+	for _, ok := range []string{
+		"https://github.com/slidercad/slidercad/releases/tag/v0.4.0",
+		"https://github.com/slidercad/models",
+		"https://github.com/o/r/compare/aaa...bbb",
+	} {
+		if _, err := StrictGitHubURL(ok); err != nil {
+			t.Errorf("rejected %q", ok)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		" https://github.com/o/r",
+		"http://github.com/o/r",
+		"https://github.com.evil.com/o/r",
+		"https://evil.com@github.com/o/r",
+		"https://github.com:444/o/r",
+		"https://GITHUB.com/o/r",
+		"https://github.com",
+		"https://github.com/o/../../evil",
+		"https://github.com/o/./r",
+		"https://github.com/o/%2e%2e/evil",
+		"https://github.com/o/r?x=1",
+		"https://github.com/o/r?",
+		"https://github.com/o/r#frag",
+		"https://github.com/o/r#",
+		`https://github.com/o\..\evil`,
+		"javascript:alert(1)",
+		"file:///etc/passwd",
+		"//github.com/o/r",
+	} {
+		if _, err := StrictGitHubURL(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
