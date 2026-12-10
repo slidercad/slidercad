@@ -39,15 +39,18 @@ _library_roots: frozenset[str] = frozenset()
 _provides_cache: dict[tuple[str, str], bool] = {}
 
 
-def install(library_roots: Iterable[str | Path]) -> None:
+def install(library_roots: Iterable[str | Path], *, merge: bool = False) -> None:
     """Route library-relative imports as described above.
 
     ``library_roots`` are the import roots of every library in play. They are left out when
     deciding whether a name belongs to an installed package instead, since a top-level name
-    found in another library is exactly the clash this module exists to prevent.
+    found in another library is exactly the clash this module exists to prevent. Pass
+    ``merge=True`` when adding roots from standalone ``register_libraries`` calls so an
+    earlier library's roots stay protected.
     """
     global _original_import, _library_roots
-    _library_roots = frozenset(_norm(r) for r in library_roots)
+    new_roots = frozenset(_norm(r) for r in library_roots)
+    _library_roots = (_library_roots | new_roots) if merge else new_roots
     _provides_cache.clear()
     if builtins.__import__ is not _import:
         _original_import = builtins.__import__
@@ -67,7 +70,7 @@ def clear_cache() -> None:
 
 
 def _norm(path: str | Path) -> str:
-    return os.path.normcase(os.path.normpath(str(path) or os.getcwd()))
+    return os.path.normcase(os.path.realpath(str(path) or os.getcwd()))
 
 
 def _library_namespace(importer: str) -> ModuleType | None:

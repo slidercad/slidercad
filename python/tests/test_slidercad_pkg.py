@@ -493,3 +493,44 @@ def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytes
         runner._set_reference_capture(prev)
     assert shown == [((part,), {})]
     assert captured == [((ref,), {"names": None, "colors": None})]
+
+
+def test_nested_register_libraries_via_aliases_keeps_consumer_root_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from slidercad import _library_imports
+
+    consumer = tmp_path / "a" / "consumer"
+    provider = tmp_path / "b" / "provider"
+    (consumer / "specs").mkdir(parents=True)
+    (provider / "specs").mkdir(parents=True)
+    (provider / "components").mkdir(parents=True)
+
+    (consumer / "library.json").write_text(json.dumps({"id": "consumer"}), encoding="utf-8")
+    (provider / "library.json").write_text(json.dumps({"id": "provider"}), encoding="utf-8")
+    (consumer / "specs" / "disc.py").write_text("VALUE = 'consumer-disc'\n", encoding="utf-8")
+    (provider / "specs" / "disc.py").write_text("VALUE = 'provider-disc'\n", encoding="utf-8")
+    (provider / "components" / "base.py").write_text(
+        "from slidercad import register_libraries\n"
+        "register_libraries(__file__)\n"
+        "from specs.disc import VALUE\n",
+        encoding="utf-8",
+    )
+    consumer_model = consumer / "my_bin.py"
+    consumer_model.write_text("# consumer\n", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setenv("SLIDERCAD_CONFIG_DIR", str(tmp_path / "empty_cfg"))
+    prev_roots = set(_library_imports._library_roots)
+    try:
+        register_libraries(consumer_model, aliases={"provider": provider})
+        base = importlib.import_module("provider.components.base")
+        assert base.VALUE == "provider-disc"
+        assert str(provider.resolve()) not in sys.path
+        assert _library_imports._norm(consumer.resolve()) in _library_imports._library_roots
+    finally:
+        _library_imports.uninstall()
+        _library_imports._library_roots = frozenset(prev_roots)
+        for mod_name in list(sys.modules):
+            if mod_name == "provider" or mod_name.startswith("provider.") or mod_name == "specs" or mod_name.startswith("specs."):
+                sys.modules.pop(mod_name, None)

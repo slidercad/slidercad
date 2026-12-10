@@ -12,6 +12,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Settings → AI Agents** now shows agents that read `~/.agents/skills/` as inheriting the shared copy's state even when the shared folder is ticked for an update or replacement, instead of reporting them as missing the skill.
 - Setup default-folder discovery (`freeDir` and `defaultDemoTargetDir`) now stops immediately on non-missing path errors instead of looping if the workspace path is a regular file or unreadable.
+- Standalone `register_libraries()` calls inside an imported library's modules no longer leak that library onto `sys.path` or drop the consumer library's import isolation when dependencies are wired with `aliases=` or `SLIDERCAD_LIB_*`.
 
 ## [0.3.0] - 2026-12-09
 

@@ -220,13 +220,16 @@ def register_libraries(
     """
     if getattr(sys, "_slidercad_worker", False):
         return {}
-    if caller_file is None:
-        frame = inspect.currentframe()
-        try:
-            caller = frame.f_back if frame is not None else None
+    frame = inspect.currentframe()
+    try:
+        caller = frame.f_back if frame is not None else None
+        caller_name = caller.f_globals.get("__name__", "") if caller is not None else ""
+        if isinstance(caller_name, str) and _library_imports._library_namespace(caller_name) is not None:
+            return {}
+        if caller_file is None:
             caller_file = caller.f_code.co_filename if caller is not None else ""
-        finally:
-            del frame
+    finally:
+        del frame
     current_root = _find_current_library_root(caller_file)
     if current_root is not None and current_root.is_dir():
         _ensure_on_sys_path(current_root)
@@ -322,5 +325,5 @@ def register_libraries(
 
     # A library imported by namespace keeps resolving its own imports inside itself.
     roots = [*resolved_aliases.values(), *([current_root] if current_root is not None else [])]
-    _library_imports.install(roots)
+    _library_imports.install(roots, merge=True)
     return resolved_aliases
