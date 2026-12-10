@@ -39,27 +39,27 @@ describe('agentSkills helpers', () => {
 	it('defines semantic badges for every installed/blocked status', () => {
 		expect(SKILL_STATUS_BADGES.not_installed).toMatchObject({
 			label: 'Not installed',
-			cls: 'badge-ghost',
+			variant: 'ghost',
 		});
 		expect(SKILL_STATUS_BADGES.up_to_date).toMatchObject({
 			label: 'Up to date',
-			cls: 'badge-soft badge-success',
+			tone: 'success',
 		});
 		expect(SKILL_STATUS_BADGES.update_available).toMatchObject({
 			label: 'Update available',
-			cls: 'badge-soft badge-info',
+			tone: 'info',
 		});
 		expect(SKILL_STATUS_BADGES.modified).toMatchObject({
 			label: 'Modified',
-			cls: 'badge-soft badge-warning',
+			tone: 'warning',
 		});
 		expect(SKILL_STATUS_BADGES.symlink).toMatchObject({
 			label: 'Symlink',
-			cls: 'badge-ghost',
+			variant: 'ghost',
 		});
 		expect(SKILL_STATUS_BADGES.missing).toMatchObject({
 			label: 'Missing',
-			cls: 'badge-ghost',
+			variant: 'ghost',
 		});
 	});
 
@@ -181,14 +181,14 @@ describe('agentSkills helpers', () => {
 		expect(linked.inherited).toBe(true);
 		expect(linked.badge).toEqual({
 			...SKILL_STATUS_BADGES.update_available,
-			cls: 'badge-soft badge-info agent-skills__secondary',
+			secondary: true,
 		});
 
 		// An agent reading the shared folder reports the shared copy's state.
 		const reader = skillRowView(codex, targets, coverage);
 		expect(reader).toMatchObject({ status: 'update_available', selectable: false });
 		expect(reader.source).toMatchObject({ kind: 'shared', text: 'Shared skills folder' });
-		expect(reader.badge?.cls).toBe('badge-soft badge-info agent-skills__secondary');
+		expect(reader.badge?.secondary).toBe(true);
 
 		// The folder SliderCAD actually updates is the one row that can be ticked.
 		expect(skillRowView(custom, targets, coverage)).toMatchObject({ status: 'update_available', selectable: true });

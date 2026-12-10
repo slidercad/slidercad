@@ -29,6 +29,7 @@
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideLockOpen from '~icons/lucide/lock-open';
+	import CountPill from './CountPill.svelte';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -198,12 +199,10 @@
 							{lib.path}
 						</span>
 						{#if lib.modelCount !== undefined && !libErr}
-							<span
-								class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-[10px] font-medium text-base-content/70 tabular-nums"
+							<CountPill
+								count={lib.modelCount}
 								title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
-							>
-								{lib.modelCount}
-							</span>
+							/>
 						{/if}
 						<div class="flex shrink-0 items-center gap-0.5">
 							<button

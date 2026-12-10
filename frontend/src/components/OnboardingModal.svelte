@@ -11,6 +11,7 @@
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import LucideCheck from '~icons/lucide/check';
+	import Badge from './Badge.svelte';
 
 	type Step = 1 | 2 | 3;
 
@@ -649,9 +650,9 @@
 									>
 										<div class="flex min-w-0 items-center gap-2">
 											<span class="truncate font-mono text-xs">{proj.path}</span>
-											<span class="badge shrink-0 badge-xs badge-neutral">
+											<Badge tone="neutral" variant="solid">
 												{proj.model_count} model{proj.model_count === 1 ? '' : 's'}
-											</span>
+											</Badge>
 										</div>
 										<button
 											type="button"
@@ -821,7 +822,7 @@
 								<div class="flex items-center gap-2 text-xs font-semibold">
 									<span>Include offline demo library</span>
 									{#if demoAdded}
-										<span class="badge badge-outline badge-xs badge-success">Added</span>
+										<Badge tone="success" variant="outline">Added</Badge>
 									{/if}
 								</div>
 								<p class="text-[11px] leading-snug opacity-70">

@@ -6,6 +6,7 @@
 	import LucideEllipsis from '~icons/lucide/ellipsis';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 	import LucideSave from '~icons/lucide/save';
+	import NoticeDot from './NoticeDot.svelte';
 
 	const selectedPreset = $derived(studio.selectedPreset);
 	const current = $derived(getPresetVerification(selectedPreset));
@@ -44,10 +45,8 @@
 			>
 				<VerificationIcon status={current.status} class="h-3.5 w-3.5" />
 				{#if hasNoteOnly}
-					<span
-						class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-info ring-1 ring-base-100"
-						aria-hidden="true"
-					></span>
+					<!-- Sits on the icon, so it is inset and ringed to stay legible. -->
+					<NoticeDot tone="info" class="top-0.5 right-0.5 ring-1 ring-base-100" />
 				{/if}
 			</button>
 

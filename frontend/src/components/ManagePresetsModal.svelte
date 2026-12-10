@@ -14,6 +14,7 @@
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
+	import Badge from './Badge.svelte';
 
 	let actionBusy = $state(false);
 	let manageError = $state('');
@@ -239,12 +240,9 @@
 					>
 						<div class="flex items-center gap-1.5">
 							<span class="truncate text-xs font-semibold">{canonicalDefault.label}</span>
-							<span
-								class="badge shrink-0 badge-soft badge-xs badge-secondary"
-								title="Base defaults defined in the model's Python source file"
-							>
+							<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 								Base
-							</span>
+							</Badge>
 						</div>
 						<div class="grid grid-cols-2 gap-1.5">
 							{#each VERIFICATION_STATUSES as opt (opt.value)}
@@ -290,14 +288,11 @@
 						<div class="min-w-0">
 							<div class="flex min-w-0 items-center gap-1.5">
 								<span class="truncate text-xs font-medium">{canonicalDefault.label}</span>
-								<span
-									class="badge shrink-0 badge-soft badge-xs badge-secondary"
-									title="Base defaults defined in the model's Python source file"
-								>
+								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 									Base
-								</span>
+								</Badge>
 								{#if isDefaultActive}
-									<span class="badge shrink-0 badge-soft badge-xs badge-primary">Default</span>
+									<Badge tone="primary">Default</Badge>
 								{/if}
 							</div>
 							{#if canonicalDefault.description}
@@ -423,9 +418,9 @@
 							>
 								<div class="flex items-center gap-1.5">
 									<span class="truncate text-xs font-semibold">{preset.label}</span>
-									<span class="badge shrink-0 badge-soft badge-xs">
+									<Badge>
 										{preset.source === 'project' ? 'Project' : 'User'}
-									</span>
+									</Badge>
 								</div>
 								<div class="grid grid-cols-2 gap-1.5">
 									{#each VERIFICATION_STATUSES as opt (opt.value)}
@@ -473,13 +468,11 @@
 								<div class="min-w-0">
 									<div class="flex min-w-0 items-center gap-1.5">
 										<span class="truncate text-xs font-medium">{preset.label}</span>
-										<span class="badge shrink-0 badge-soft badge-xs">
+										<Badge>
 											{preset.source === 'project' ? 'Project' : 'User'}
-										</span>
+										</Badge>
 										{#if isPinned}
-											<span class="badge shrink-0 badge-soft badge-xs badge-primary">
-												Default
-											</span>
+											<Badge tone="primary">Default</Badge>
 										{/if}
 									</div>
 									{#if preset.description}

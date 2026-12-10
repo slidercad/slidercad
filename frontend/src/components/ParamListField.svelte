@@ -15,6 +15,7 @@
 	import LucideCopy from '~icons/lucide/copy';
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
+	import Badge from './Badge.svelte';
 
 	interface Props {
 		field: ParamFieldType;
@@ -228,7 +229,7 @@
 		<div class="flex min-w-0 flex-1 items-center gap-1">
 			<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
 			{#if !isAutoNull}
-				<span class="badge shrink-0 badge-ghost font-mono badge-xs opacity-70">{items.length}</span>
+				<Badge variant="ghost" class="font-mono opacity-70">{items.length}</Badge>
 			{/if}
 			{#if field.description}
 				<InfoTooltip text={field.description} label={field.label} />

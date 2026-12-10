@@ -5,6 +5,8 @@
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
+	import Badge from './Badge.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 
 	interface Props {
 		presets: Preset[];
@@ -269,29 +271,21 @@
 		<span id={VALUE_ID} class="flex min-w-0 flex-1 items-center gap-1 truncate">
 			<span class="truncate">{selectedPreset?.label ?? fallbackText}</span>
 			{#if modified}
-				<span
-					class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
-					title="Parameters modified from saved preset"
-					aria-hidden="true"
-				></span>
-				<span class="sr-only">(modified)</span>
+				<NoticeDot placement="inline" title="Parameters modified from saved preset" />
 			{/if}
 		</span>
 
 		{#if showTriggerBase || showTriggerUser || showTriggerDefault}
 			<span class="hidden shrink-0 items-center gap-1 @[150px]:inline-flex">
 				{#if showTriggerBase}
-					<span
-						class="badge h-4 badge-soft px-1 badge-xs text-[10px] badge-secondary"
-						title="Base defaults defined in the Python source file"
-					>
+					<Badge tone="secondary" size="compact" title="Base defaults defined in the Python source file">
 						Base
-					</span>
+					</Badge>
 				{:else if showTriggerUser}
-					<span class="badge h-4 badge-soft px-1 badge-xs text-[10px]">User</span>
+					<Badge size="compact">User</Badge>
 				{/if}
 				{#if showTriggerDefault}
-					<span class="badge h-4 badge-soft px-1 badge-xs text-[10px] badge-primary">Default</span>
+					<Badge tone="primary" size="compact">Default</Badge>
 				{/if}
 			</span>
 		{/if}
@@ -363,19 +357,18 @@
 				{#if showOptionBase || showOptionUser || isDefault || hasAnyVerificationStatus}
 					<div class="flex h-4 shrink-0 items-center gap-1.5">
 						{#if showOptionBase}
-							<span
-								class="badge h-4 shrink-0 badge-soft px-1 badge-xs text-[10px] badge-secondary"
+							<Badge
+								tone="secondary"
+								size="compact"
 								title="Base defaults defined in the Python source file"
 							>
 								Base
-							</span>
+							</Badge>
 						{:else if showOptionUser}
-							<span class="badge h-4 shrink-0 badge-soft px-1 badge-xs text-[10px]"> User </span>
+							<Badge size="compact">User</Badge>
 						{/if}
 						{#if isDefault}
-							<span class="badge h-4 shrink-0 badge-soft px-1 badge-xs text-[10px] badge-primary">
-								Default
-							</span>
+							<Badge tone="primary" size="compact">Default</Badge>
 						{/if}
 						{#if hasAnyVerificationStatus}
 							<span class="flex h-4 w-4 shrink-0 items-center justify-center">

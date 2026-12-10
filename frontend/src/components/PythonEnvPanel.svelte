@@ -8,6 +8,7 @@
 	import LucideCheck from '~icons/lucide/check';
 	import LucideX from '~icons/lucide/x';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import Badge from './Badge.svelte';
 
 	interface Props {
 		selectedPythonPath?: string;
@@ -302,9 +303,9 @@
 						<div class="flex flex-wrap items-center gap-2">
 							{#if selectedCandidate && !selectedCandidate.error}
 								<span class="font-semibold">Python {selectedCandidate.version}</span>
-								<span class="badge badge-outline badge-xs">
+								<Badge variant="outline">
 									{sourceLabel(selectedCandidate)}
-								</span>
+								</Badge>
 							{:else if selectedCandidate?.error}
 								<span class="font-semibold">Python</span>
 								<span class="text-error">Selected interpreter failed check</span>
@@ -356,15 +357,15 @@
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="font-semibold">build123d CAD Engine</span>
 							{#if isReady && selectedCandidate}
-								<span class="badge badge-soft font-mono badge-xs badge-success">
+								<Badge tone="success" class="font-mono">
 									{selectedCandidate.build123d_version
 										? `v${selectedCandidate.build123d_version}`
 										: 'Installed'}
-								</span>
+								</Badge>
 							{:else if build123dOutdated && selectedCandidate}
-								<span class="badge badge-soft font-mono badge-xs badge-warning">
+								<Badge tone="warning" class="font-mono">
 									v{selectedCandidate.build123d_version} (0.12+ required)
-								</span>
+								</Badge>
 							{:else if pythonOk}
 								<span class="text-warning">Not installed in this Python environment</span>
 							{:else}
@@ -411,7 +412,7 @@
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="font-semibold">3D Tessellation</span>
 							<code class="text-[11px] opacity-75">ocp_tessellate</code>
-							<span class="badge badge-ghost badge-xs">Required</span>
+							<Badge variant="ghost">Required</Badge>
 						</div>
 						{#if hasTessellate}
 							<div class="text-[11px] opacity-75">

@@ -559,3 +559,11 @@ export interface LibraryInitContextResponse {
 	ok: boolean;
 	results: LibraryInitContextResult[];
 }
+
+/** daisyUI badge colours. `base` adds none, so the badge takes its surface's colours. */
+export type BadgeTone =
+	'base' | 'neutral' | 'primary' | 'secondary' | 'accent' | 'info' | 'success' | 'warning' | 'error';
+/** daisyUI badge styles. `soft` is SliderCAD's default; `solid` is daisyUI's filled badge. */
+export type BadgeVariant = 'soft' | 'solid' | 'outline' | 'ghost' | 'dash';
+/** `xs` is daisyUI's badge-xs. `compact` is the tighter badge set inline with a control's own text. */
+export type BadgeSize = 'xs' | 'compact';

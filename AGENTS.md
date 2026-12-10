@@ -187,6 +187,13 @@ These three principles come first and apply to every language in the repo.
       `<svg>` for a standard icon: only drawings of SliderCAD's own (the brand
       logo, `LayoutModeIcon`, the window controls, the resize grip) are inline.
       Icons are compiled into the bundle, never fetched at runtime.
+    - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
+      `CountPill`, never a hand-styled `<span>`. `Badge` defaults to the house
+      style (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant`
+      (`solid`, `outline`, `ghost`, `dash`) or `size="compact"` only when a
+      badge is meant to differ, so every departure is visible in review. Their
+      sizes and colours are tokens in `src/styles.css` (`--notice-dot-*`,
+      `--count-pill-*`, `--badge-compact-*`).
     - **Row actions** — a button that takes something out of a list is always
       `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
       nothing is lost (a library or skills folder stays on disk) and

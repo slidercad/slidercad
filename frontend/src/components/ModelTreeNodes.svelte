@@ -11,6 +11,8 @@
 	import LucideLayers from '~icons/lucide/layers';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
+	import Badge from './Badge.svelte';
+	import CountPill from './CountPill.svelte';
 
 	interface Props {
 		nodes: TreeNode[];
@@ -102,14 +104,12 @@
 					{/if}
 
 					{#if node.error}
-						<span class="badge shrink-0 badge-xs badge-warning" title={node.error}> ! </span>
+						<Badge tone="warning" variant="solid" title={node.error}>!</Badge>
 					{:else}
-						<span
-							class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-[10px] leading-none font-medium text-base-content/70 tabular-nums"
+						<CountPill
+							count={node.modelCount}
 							title="{node.modelCount} model{node.modelCount === 1 ? '' : 's'}"
-						>
-							{node.modelCount}
-						</span>
+						/>
 					{/if}
 				</button>
 
@@ -171,14 +171,15 @@
 							{node.model.name}
 						</span>
 						{#if hasError}
-							<span class="badge shrink-0 badge-xs badge-error" title={node.model.parse_error}> ! </span>
+							<Badge tone="error" variant="solid" title={node.model.parse_error}>!</Badge>
 						{:else if node.model.parametric === false}
-							<span
-								class="badge shrink-0 badge-ghost badge-xs opacity-70"
+							<Badge
+								variant="ghost"
+								class="opacity-70"
 								title="Standalone build123d script (no @dataclass parameters)"
 							>
 								Script
-							</span>
+							</Badge>
 						{/if}
 						{#if isActive}
 							<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />

@@ -18,6 +18,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { SkillTarget } from '../lib/types';
 	import Alert from './Alert.svelte';
+	import Badge from './Badge.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
 	import RowActionButton from './RowActionButton.svelte';
 	import LucideInfo from '~icons/lucide/info';
@@ -271,7 +272,14 @@
 			/>
 		{/if}
 		{#if view.badge && !untrackedLink}
-			<span class="badge shrink-0 badge-xs {view.badge.cls}" title={view.badge.hint}>{view.badge.label}</span>
+			<Badge
+				tone={view.badge.tone}
+				variant={view.badge.variant}
+				class={view.badge.secondary ? 'agent-skills__secondary' : ''}
+				title={view.badge.hint}
+			>
+				{view.badge.label}
+			</Badge>
 		{/if}
 		{#if view.badge && untrackedLink}
 			<InfoTooltip
@@ -280,10 +288,14 @@
 					? 'Reached through a symlink, so SliderCAD will not write here. Remove it and add the real folder instead.'
 					: 'Reached through a symlink, so SliderCAD cannot tell what is installed there or write to it. Use "Add folder…" on the folder it links to, and SliderCAD will track and update it.'}
 			>
-				<span class="badge gap-1 badge-xs {view.badge.cls} opacity-70 hover:opacity-100">
+				<Badge
+					tone={view.badge.tone}
+					variant={view.badge.variant}
+					class="gap-1 opacity-70 hover:opacity-100 {view.badge.secondary ? 'agent-skills__secondary' : ''}"
+				>
 					{view.badge.label}
 					<LucideInfo class="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
-				</span>
+				</Badge>
 			</InfoTooltip>
 		{/if}
 	</div>

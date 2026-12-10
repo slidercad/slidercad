@@ -397,10 +397,59 @@ dialog.studio-dialog {
 		--row-action-size: calc(var(--size-field, 0.25rem) * 6);
 		--row-action-icon-size: 0.75rem;
 		--row-action-rest-opacity: 0.6;
+		/* NoticeDot: the dot that marks something wanting a look. */
+		--notice-dot-size: 0.375rem;
+		--notice-dot-warning-color: var(--color-warning);
+		--notice-dot-info-color: var(--color-info);
+		--notice-dot-corner-offset: -0.125rem;
+		/* CountPill: a quiet count beside a label. */
+		--count-pill-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+		--count-pill-color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+		--count-pill-font-size: 0.625rem;
+		--count-pill-pad-x: 0.375rem;
+		--count-pill-pad-y: 0.125rem;
+		/* Badge size="compact": inline with a control's own text, as in the preset picker. */
+		--badge-compact-height: 1rem;
+		--badge-compact-pad-x: 0.25rem;
+		--badge-compact-font-size: 0.625rem;
 	}
 }
 
 @layer components {
+	.notice-dot {
+		display: inline-block;
+		flex-shrink: 0;
+		width: var(--notice-dot-size);
+		height: var(--notice-dot-size);
+		border-radius: 9999px;
+	}
+
+	.notice-dot--warning {
+		background-color: var(--notice-dot-warning-color);
+	}
+
+	.notice-dot--info {
+		background-color: var(--notice-dot-info-color);
+	}
+
+	.notice-dot--corner {
+		position: absolute;
+		top: var(--notice-dot-corner-offset);
+		right: var(--notice-dot-corner-offset);
+	}
+
+	.count-pill {
+		flex-shrink: 0;
+		border-radius: 9999px;
+		padding: var(--count-pill-pad-y) var(--count-pill-pad-x);
+		background-color: var(--count-pill-bg);
+		color: var(--count-pill-color);
+		font-size: var(--count-pill-font-size);
+		font-weight: 500;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+	}
+
 	.nav-pane__header {
 		padding-inline: var(--nav-pane-gutter);
 		padding-block: var(--nav-pane-header-pad-y);

@@ -1,43 +1,47 @@
-import type { SkillTarget, SkillTargetStatus } from './types';
+import type { BadgeTone, BadgeVariant, SkillTarget, SkillTargetStatus } from './types';
 
 export const SHARED_SKILL_TARGET_ID = 'agents';
 
 export interface SkillStatusBadge {
 	label: string;
-	cls: string;
+	tone?: BadgeTone;
+	/** Defaults to the Badge default, soft. */
+	variant?: BadgeVariant;
 	hint: string;
+	/** Shown at the list's secondary strength (see inheritedBadge). */
+	secondary?: boolean;
 }
 
 /** Every badge describes the state of the skill folder the agent loads. */
 export const SKILL_STATUS_BADGES: Partial<Record<SkillTargetStatus, SkillStatusBadge>> = {
 	not_installed: {
 		label: 'Not installed',
-		cls: 'badge-ghost',
+		variant: 'ghost',
 		hint: 'This agent has no copy of the SliderCAD skill yet',
 	},
 	up_to_date: {
 		label: 'Up to date',
-		cls: 'badge-soft badge-success',
+		tone: 'success',
 		hint: 'The current SliderCAD skill is installed here',
 	},
 	update_available: {
 		label: 'Update available',
-		cls: 'badge-soft badge-info',
+		tone: 'info',
 		hint: 'A newer SliderCAD skill is available for this location',
 	},
 	modified: {
 		label: 'Modified',
-		cls: 'badge-soft badge-warning',
+		tone: 'warning',
 		hint: 'The installed skill folder was changed since SliderCAD wrote it',
 	},
 	symlink: {
 		label: 'Symlink',
-		cls: 'badge-ghost',
+		variant: 'ghost',
 		hint: 'Reached through a symlink, so SliderCAD will not write here',
 	},
 	missing: {
 		label: 'Missing',
-		cls: 'badge-ghost',
+		variant: 'ghost',
 		hint: 'This folder no longer exists on disk',
 	},
 };
@@ -140,8 +144,8 @@ export interface SkillRowView {
  * marks the copy that is actually updated.
  */
 function inheritedBadge(badge: SkillStatusBadge | undefined): SkillStatusBadge | undefined {
-	if (!badge?.cls.includes('badge-soft')) return badge;
-	return { ...badge, cls: `${badge.cls} agent-skills__secondary` };
+	if (!badge || (badge.variant ?? 'soft') !== 'soft') return badge;
+	return { ...badge, secondary: true };
 }
 
 /**

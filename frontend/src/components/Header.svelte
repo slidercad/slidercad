@@ -6,7 +6,9 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { LayoutMode } from '../lib/types';
 	import BrandLogo from './BrandLogo.svelte';
+	import Badge from './Badge.svelte';
 	import LayoutModeIcon from './LayoutModeIcon.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideMinus from '~icons/lucide/minus';
 	import LucidePalette from '~icons/lucide/palette';
@@ -119,7 +121,7 @@
 			</div>
 		</div>
 		{#if studio.reloadedVisible}
-			<span class="pointer-events-none badge badge-ghost badge-xs">Reloaded</span>
+			<Badge variant="ghost" class="pointer-events-none">Reloaded</Badge>
 		{/if}
 	</div>
 
@@ -242,10 +244,7 @@
 			onclick={() => (studio.settingsOpen = true)}
 		>
 			{#if studio.hasPendingSkillUpdate}
-				<span
-					class="absolute -top-0.5 -right-0.5 badge h-1.5 w-1.5 border-0 p-0 badge-xs badge-warning"
-					aria-hidden="true"
-				></span>
+				<NoticeDot />
 			{/if}
 			<LucideSettings class="h-4 w-4" aria-hidden="true" />
 		</button>
