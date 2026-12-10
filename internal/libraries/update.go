@@ -106,6 +106,9 @@ type UpdateOptions struct {
 	Commit string
 	// BackupModified lets an update replace local edits, keeping them under BackupRoot.
 	BackupModified bool
+	// DiscardModified lets an update replace local edits without keeping them,
+	// for a user who wants the library exactly as upstream has it.
+	DiscardModified bool
 	// Force lets an update replace a library that is not read-only.
 	Force bool
 	// BackupRoot is <configDir>/library-backups.
@@ -150,7 +153,7 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	}
 	// No recorded hash means nothing proves the folder unmodified.
 	modified := lib.Origin.TreeHash == "" || current != lib.Origin.TreeHash
-	if modified && !opts.BackupModified {
+	if modified && !opts.BackupModified && !opts.DiscardModified {
 		return UpdateResult{}, ErrModified
 	}
 

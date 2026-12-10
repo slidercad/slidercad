@@ -158,6 +158,7 @@ func TestLibraryStatusAndUpdate(t *testing.T) {
 	}
 	postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": "main"}, http.StatusBadRequest)
 
+	postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "backup_modified": true, "discard_modified": true}, http.StatusBadRequest)
 	out = postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "backup_modified": true}, http.StatusOK)
 	backup, _ := out["backup_path"].(string)
 	cfgDir, _ := config.ConfigDir()

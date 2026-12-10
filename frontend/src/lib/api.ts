@@ -639,13 +639,14 @@ export function adoptLibrary(id: string, commit: string): Promise<LibraryChangeR
 }
 
 /**
- * Replaces a downloaded library with exactly `commit`. `backup_modified` lets it
- * replace local edits (kept in SliderCAD's library backups); `force` lets it
- * replace a library that is not read-only. Desktop mode only.
+ * Replaces a downloaded library with exactly `commit`. Local edits block it
+ * unless `backup_modified` (keep them in SliderCAD's library backups) or
+ * `discard_modified` (drop them) is set; `force` lets it replace a library that
+ * is not read-only. Desktop mode only.
  */
 export function updateLibrary(
 	id: string,
-	opts: { commit: string; backup_modified?: boolean; force?: boolean },
+	opts: { commit: string; backup_modified?: boolean; discard_modified?: boolean; force?: boolean },
 ): Promise<LibraryChangeResponse> {
 	return fetchJSON<LibraryChangeResponse>(`/api/libraries/${encodeURIComponent(id)}/update`, {
 		method: 'POST',

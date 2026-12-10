@@ -46,14 +46,20 @@
 	}
 
 	/**
+	 * What to do with the library's current files when they would be replaced:
+	 * `ask` first, or once the user has answered, `backup` or `discard` them.
+	 */
+	type LocalFiles = 'ask' | 'backup' | 'discard';
+
+	/**
 	 * Installs exactly the commit the user saw: a newer one, or with `restore` the
 	 * one already installed, putting back files that were edited or deleted. Asks
 	 * first whenever local files would be replaced.
 	 */
-	async function update(commit: string, confirmed = false, restore = false): Promise<void> {
+	async function update(commit: string, localFiles: LocalFiles = 'ask', restore = false): Promise<void> {
 		error = '';
 		notice = '';
-		if (!confirmed && (restore || status?.locally_modified || !readOnly)) {
+		if (localFiles === 'ask' && (restore || status?.locally_modified || !readOnly)) {
 			confirm = { commit, reason: !readOnly && !status?.locally_modified ? 'unlocked' : 'edited', restore };
 			return;
 		}
@@ -62,8 +68,9 @@
 		try {
 			const resp = await studio.updateLibrary(libraryId, {
 				commit,
-				backup_modified: confirmed,
-				force: confirmed && !readOnly,
+				backup_modified: localFiles === 'backup',
+				discard_modified: localFiles === 'discard',
+				force: localFiles !== 'ask' && !readOnly,
 			});
 			finished(resp.backup_path, restore);
 		} catch (err) {
@@ -128,7 +135,7 @@
 		const what = c.restore
 			? `Restoring puts back the version SliderCAD installed (${version}), including any files that were deleted.`
 			: `Updating replaces its files with the version from GitHub (${version}).`;
-		return `${CONFIRM_REASON[c.reason]} ${what} SliderCAD keeps your current files in its library backups.`;
+		return `${CONFIRM_REASON[c.reason]} ${what} Back up first to keep your current files in SliderCAD's library backups, or go ahead without a backup to discard them.`;
 	}
 </script>
 
@@ -168,7 +175,7 @@
 				class="btn btn-ghost btn-xs"
 				title="Put back the files SliderCAD installed, backing up the current ones"
 				disabled={busy !== ''}
-				onclick={() => void update(installed, false, true)}
+				onclick={() => void update(installed, 'ask', true)}
 			>
 				{busy === 'updating' ? 'Restoring…' : `Restore ${shortCommit(installed)}`}
 			</button>
@@ -192,11 +199,19 @@
 				<button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirm = null)}>Cancel</button>
 				<button
 					type="button"
+					class="btn btn-ghost btn-xs"
+					disabled={busy !== ''}
+					onclick={() => void update(pending.commit, 'discard', pending.restore)}
+				>
+					{pending.restore ? 'Restore without backup' : 'Update without backup'}
+				</button>
+				<button
+					type="button"
 					class="btn btn-warning btn-xs"
 					disabled={busy !== ''}
-					onclick={() => void update(pending.commit, true, pending.restore)}
+					onclick={() => void update(pending.commit, 'backup', pending.restore)}
 				>
-					{pending.restore ? 'Back up my changes and restore' : 'Back up my changes and update'}
+					{pending.restore ? 'Back up and restore' : 'Back up and update'}
 				</button>
 			</div>
 		{/snippet}

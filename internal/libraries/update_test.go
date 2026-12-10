@@ -329,3 +329,29 @@ func TestAdopt(t *testing.T) {
 		t.Fatalf("git checkout: %v", err)
 	}
 }
+
+func TestUpdateDiscardsLocalEditsWhenAsked(t *testing.T) {
+	archive := upstream(t, testVersions)
+	lib := installed(t, archive)
+	writeTree(t, lib.Path, map[string]string{"box/box.py": "my edit\n", "mine.py": "added\n"})
+	if err := os.Remove(filepath.Join(lib.Path, "old_only.py")); err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(t.TempDir(), "library-backups")
+	opts := updateOpts(lib, archive, backups)
+	opts.Commit = shaV1 // restore the installed version
+	opts.DiscardModified = true
+	res, err := Update(context.Background(), opts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.BackupPath != "" {
+		t.Fatalf("discard kept a backup at %s", res.BackupPath)
+	}
+	if readFile(t, filepath.Join(lib.Path, "box", "box.py")) != "v = 1\n" || readFile(t, filepath.Join(lib.Path, "old_only.py")) != "gone in v2\n" {
+		t.Fatal("installed version not restored")
+	}
+	wantMissing(t, filepath.Join(lib.Path, "mine.py"))
+	wantMissing(t, backups)
+	noLeftovers(t, filepath.Dir(lib.Path))
+}
