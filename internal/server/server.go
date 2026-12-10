@@ -17,7 +17,6 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/libraries"
-	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/updates"
 	"github.com/slidercad/slidercad/internal/watcher"
@@ -88,7 +87,8 @@ type Server struct {
 
 	githubOnce sync.Once
 	github     githubAPI
-	// archiveURL builds library download URLs; tests point it at a local server.
+	// archiveURL builds library download URLs. It is nil outside tests, which
+	// point it at a local server (and thereby allow loopback downloads).
 	archiveURL libraries.ArchiveURLFunc
 
 	// pendingOrigins holds origins of folders onboarding downloaded, until
@@ -205,7 +205,6 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		desktopRunner:       defaultDesktopRunner,
-		archiveURL:          remote.ArchiveURL,
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",

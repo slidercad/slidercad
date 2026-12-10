@@ -124,10 +124,11 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 		target := filepath.Join(t.TempDir(), "tools", "uv")
 		var stages []string
 		got, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:    srv.URL,
-			TargetPath: target,
-			GOOS:       "linux",
-			GOARCH:     "amd64",
+			BaseURL:       srv.URL,
+			AllowLoopback: true,
+			TargetPath:    target,
+			GOOS:          "linux",
+			GOARCH:        "amd64",
 			Asset: &uvReleaseAsset{
 				ArchiveName: "uv-test.tar.gz",
 				SHA256:      sha,
@@ -181,10 +182,11 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 
 		target := filepath.Join(t.TempDir(), "tools", "uv.exe")
 		got, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:    srv.URL,
-			TargetPath: target,
-			GOOS:       "windows",
-			GOARCH:     "amd64",
+			BaseURL:       srv.URL,
+			AllowLoopback: true,
+			TargetPath:    target,
+			GOOS:          "windows",
+			GOARCH:        "amd64",
 			Asset: &uvReleaseAsset{
 				ArchiveName: "uv-test.zip",
 				SHA256:      sha,
@@ -218,10 +220,11 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 
 		target := filepath.Join(t.TempDir(), "tools", "uv")
 		_, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:    srv.URL,
-			TargetPath: target,
-			GOOS:       "linux",
-			GOARCH:     "amd64",
+			BaseURL:       srv.URL,
+			AllowLoopback: true,
+			TargetPath:    target,
+			GOOS:          "linux",
+			GOARCH:        "amd64",
 			Asset: &uvReleaseAsset{
 				ArchiveName: "uv-test.tar.gz",
 				SHA256:      strings.Repeat("0", 64),

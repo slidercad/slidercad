@@ -327,6 +327,9 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
 		return
 	}
+	if req.Libraries != nil {
+		s.forgetPendingOrigins(cfg.Libraries)
+	}
 
 	libsChanged := !librariesEqual(prevCfg.Libraries, cfg.Libraries)
 	pythonChanged := prevPython != cfg.ResolvePython() || prevCfg.PythonPath != cfg.PythonPath

@@ -54,11 +54,17 @@ func ParseGitHubSource(raw string) (owner, repo string, ok bool) {
 		return "", "", false
 	}
 	for _, seg := range parts {
-		if seg == "." || seg == ".." || !githubSegment.MatchString(seg) {
+		if !ValidGitHubName(seg) {
 			return "", "", false
 		}
 	}
 	return parts[0], parts[1], true
+}
+
+// ValidGitHubName reports whether s is usable as a GitHub owner or repository
+// name in a URL path: the characters GitHub allows, and not "." or "..".
+func ValidGitHubName(s string) bool {
+	return s != "." && s != ".." && githubSegment.MatchString(s)
 }
 
 // NormalizeGitHubSource returns the canonical "github.com/<owner>/<repo>" form.

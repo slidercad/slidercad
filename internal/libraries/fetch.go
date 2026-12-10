@@ -20,7 +20,10 @@ type FetchOptions struct {
 	Commit    string
 	TargetDir string
 	Label     string
-	// ArchiveURL defaults to remote.ArchiveURL.
+	// UserAgent is sent with the download; it defaults to "SliderCAD".
+	UserAgent string
+	// ArchiveURL defaults to remote.ArchiveURL. A custom builder also lets the
+	// download reach a loopback server, which is what tests need.
 	ArchiveURL ArchiveURLFunc
 }
 
@@ -38,6 +41,9 @@ func Fetch(ctx context.Context, opts FetchOptions, onProgress func(remote.Downlo
 		URL:       archiveURL(opts.Owner, opts.Repo, opts.Commit),
 		TargetDir: opts.TargetDir,
 		Label:     opts.Label,
+		UserAgent: opts.UserAgent,
+		// A custom ArchiveURL exists only so tests can serve archives locally.
+		AllowLoopback: opts.ArchiveURL != nil,
 	}, onProgress); err != nil {
 		return config.LibraryOrigin{}, err
 	}

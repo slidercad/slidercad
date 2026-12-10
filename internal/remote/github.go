@@ -69,9 +69,21 @@ func NewGitHub(userAgent string) *GitHub {
 // release. With a non-empty etag it sends If-None-Match and reports
 // notModified on a 304, returning no release.
 func (g *GitHub) LatestRelease(ctx context.Context, owner, repo, etag string) (rel Release, newETag string, notModified bool, err error) {
+	if err := checkRepoName(owner, repo); err != nil {
+		return rel, "", false, err
+	}
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases/latest", g.baseURL, url.PathEscape(owner), url.PathEscape(repo))
 	newETag, notModified, err = g.getJSON(ctx, endpoint, etag, &rel)
 	return rel, newETag, notModified, err
+}
+
+// checkRepoName keeps an empty or dot segment from changing which API path a
+// request addresses.
+func checkRepoName(owner, repo string) error {
+	if !ValidGitHubName(owner) || !ValidGitHubName(repo) {
+		return fmt.Errorf("invalid GitHub repository %q/%q", owner, repo)
+	}
+	return nil
 }
 
 // Commit is the latest commit on a repository's default branch.
@@ -83,6 +95,9 @@ type Commit struct {
 // LatestCommit fetches the newest commit on the default branch. It lists one
 // commit rather than reading commits/HEAD, which would also return its diff.
 func (g *GitHub) LatestCommit(ctx context.Context, owner, repo, etag string) (c Commit, newETag string, notModified bool, err error) {
+	if err := checkRepoName(owner, repo); err != nil {
+		return Commit{}, "", false, err
+	}
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/commits?per_page=1", g.baseURL, url.PathEscape(owner), url.PathEscape(repo))
 	var list []struct {
 		SHA    string `json:"sha"`
