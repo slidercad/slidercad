@@ -532,5 +532,5 @@ def test_nested_register_libraries_via_aliases_keeps_consumer_root_isolated(
         _library_imports.uninstall()
         _library_imports._library_roots = frozenset(prev_roots)
         for mod_name in list(sys.modules):
-            if mod_name == "provider" or mod_name.startswith("provider.") or mod_name == "specs" or mod_name.startswith("specs."):
+            if mod_name in {"provider", "specs"} or mod_name.startswith(("provider.", "specs.")):
                 sys.modules.pop(mod_name, None)
