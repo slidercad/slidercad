@@ -15,6 +15,7 @@
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
 	import Badge from './Badge.svelte';
+	import IconButton from './IconButton.svelte';
 
 	let actionBusy = $state(false);
 	let manageError = $state('');
@@ -338,16 +339,14 @@
 								/>
 							</button>
 							{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
-								<button
-									type="button"
-									class="btn btn-square btn-ghost opacity-75 btn-xs hover:opacity-100"
-									disabled={actionBusy}
+								<IconButton
+									icon={LucidePenLine}
+									label="Update base model in source file"
 									title="Update base model in source file…"
-									aria-label="Update base model in source file"
+									disabled={actionBusy}
+									quiet
 									onclick={() => studio.openUpdateSourceModal('metadata')}
-								>
-									<LucidePenLine class="h-3.5 w-3.5" aria-hidden="true" />
-								</button>
+								/>
 							{/if}
 						</div>
 					</div>
@@ -544,16 +543,14 @@
 											/>
 										</button>
 
-										<button
-											type="button"
-											class="btn btn-square btn-ghost opacity-75 btn-xs hover:opacity-100"
-											disabled={actionBusy || locked(preset)}
+										<IconButton
+											icon={LucidePenLine}
+											label={`Rename ${preset.label}`}
 											title={locked(preset) ? READ_ONLY_TITLE : 'Rename preset'}
-											aria-label={`Rename ${preset.label}`}
+											disabled={actionBusy || locked(preset)}
+											quiet
 											onclick={() => startRename(preset)}
-										>
-											<LucidePenLine class="h-3.5 w-3.5" aria-hidden="true" />
-										</button>
+										/>
 
 										<RowActionButton
 											kind="delete"

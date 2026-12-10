@@ -13,6 +13,8 @@
 	import LucidePalette from '~icons/lucide/palette';
 	import LucideSettings from '~icons/lucide/settings';
 	import MenuItem from './MenuItem.svelte';
+	import IconButton from './IconButton.svelte';
+	import { iconButtonClass } from '../lib/iconButton';
 
 	interface Props {
 		layoutMode: LayoutMode;
@@ -131,11 +133,11 @@
 			<div
 				tabindex="0"
 				role="button"
-				class="btn btn-square h-[26px] min-h-0 w-[26px] btn-ghost p-0"
+				class={iconButtonClass({ size: 'titlebar' })}
 				title="Layout view"
 				aria-label="Layout view"
 			>
-				<LayoutModeIcon mode={layoutMode} class="h-4 w-4" />
+				<LayoutModeIcon mode={layoutMode} />
 			</div>
 			<ul class="menu-list dropdown-content w-48">
 				<li>
@@ -179,11 +181,11 @@
 			<div
 				tabindex="0"
 				role="button"
-				class="btn btn-square h-[26px] min-h-0 w-[26px] btn-ghost p-0"
+				class={iconButtonClass({ size: 'titlebar' })}
 				title="Theme"
 				aria-label="Theme"
 			>
-				<LucidePalette class="h-4 w-4" aria-hidden="true" />
+				<LucidePalette aria-hidden="true" />
 			</div>
 			<ul class="menu-list dropdown-content w-40">
 				{#each DAISY_THEMES as themeOption (themeOption.id)}
@@ -200,44 +202,39 @@
 		</div>
 
 		<!-- Settings Button -->
-		<button
-			type="button"
-			class="btn relative btn-square h-[26px] min-h-0 w-[26px] btn-ghost p-0"
+		<IconButton
+			label="Settings"
 			title={studio.hasPendingSkillUpdate ? 'Settings (agent skill update available)' : 'Settings'}
-			aria-label="Settings"
+			size="titlebar"
 			onclick={() => (studio.settingsOpen = true)}
 		>
 			{#if studio.hasPendingSkillUpdate}
 				<NoticeDot />
 			{/if}
-			<LucideSettings class="h-4 w-4" aria-hidden="true" />
-		</button>
+			<LucideSettings aria-hidden="true" />
+		</IconButton>
 
 		{#if studio.hasDesktop && studio.os !== 'darwin'}
 			<div class="mx-1 h-4 w-px bg-base-content/15" aria-hidden="true"></div>
 
 			<!-- Minimize Button -->
-			<button
-				type="button"
-				class="btn btn-square h-[26px] min-h-0 w-[26px] btn-ghost p-0"
+			<IconButton
+				icon={LucideMinus}
+				label="Minimize window"
 				title="Minimize"
-				aria-label="Minimize window"
+				size="titlebar"
 				onclick={handleMinimize}
-			>
-				<LucideMinus class="h-3.5 w-3.5" aria-hidden="true" />
-			</button>
+			/>
 
 			<!-- Maximize / Restore Button -->
-			<button
-				type="button"
-				class="btn btn-square h-[26px] min-h-0 w-[26px] btn-ghost p-0"
+			<IconButton
+				label={studio.windowMaximized ? 'Restore window' : 'Maximize window'}
 				title={studio.windowMaximized ? 'Restore' : 'Maximize'}
-				aria-label={studio.windowMaximized ? 'Restore window' : 'Maximize window'}
+				size="titlebar"
 				onclick={handleToggleMaximize}
 			>
 				<svg
 					xmlns="http://www.w3.org/2000/svg"
-					class="h-3.5 w-3.5"
 					fill="none"
 					viewBox="0 0 24 24"
 					stroke="currentColor"
@@ -255,18 +252,10 @@
 						<rect x="4" y="4" width="16" height="16" rx="1.5" />
 					{/if}
 				</svg>
-			</button>
+			</IconButton>
 
 			<!-- Close Button -->
-			<button
-				type="button"
-				class="btn btn-square h-[26px] min-h-0 w-[26px] btn-ghost p-0 hover:bg-error/85 hover:text-error-content"
-				title="Close"
-				aria-label="Close window"
-				onclick={handleClose}
-			>
-				<XIcon class="h-4 w-4" />
-			</button>
+			<IconButton icon={XIcon} label="Close window" title="Close" size="titlebar" danger onclick={handleClose} />
 		{/if}
 	</div>
 </header>

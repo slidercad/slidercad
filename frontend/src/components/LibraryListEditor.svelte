@@ -30,6 +30,7 @@
 	import LucideLock from '~icons/lucide/lock';
 	import LucideLockOpen from '~icons/lucide/lock-open';
 	import CountPill from './CountPill.svelte';
+	import IconButton from './IconButton.svelte';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -225,26 +226,22 @@
 								{/if}
 							</button>
 							{#if reorderable && libraries.length > 1}
-								<button
-									type="button"
-									class="btn btn-square h-6 min-h-0 w-6 btn-ghost opacity-60 btn-xs hover:opacity-100 disabled:opacity-25"
+								<IconButton
+									icon={LucideChevronUp}
+									label="Move library up"
 									title="Move up"
-									aria-label="Move library up"
 									disabled={busy || idx === 0}
+									quiet
 									onclick={() => moveLibrary(idx, -1)}
-								>
-									<LucideChevronUp class="h-3 w-3" aria-hidden="true" />
-								</button>
-								<button
-									type="button"
-									class="btn btn-square h-6 min-h-0 w-6 btn-ghost opacity-60 btn-xs hover:opacity-100 disabled:opacity-25"
+								/>
+								<IconButton
+									icon={LucideChevronDown}
+									label="Move library down"
 									title="Move down"
-									aria-label="Move library down"
 									disabled={busy || idx === libraries.length - 1}
+									quiet
 									onclick={() => moveLibrary(idx, 1)}
-								>
-									<LucideChevronDown class="h-3 w-3" aria-hidden="true" />
-								</button>
+								/>
 							{/if}
 							<RowActionButton
 								kind="remove"

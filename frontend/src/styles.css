@@ -419,6 +419,11 @@ dialog.studio-dialog {
 		--count-pill-pad-x: 0.375rem;
 		--count-pill-pad-y: 0.125rem;
 		/* Badge size="compact": inline with a control's own text, as in the preset picker. */
+		/* IconButton / iconButtonClass(): icon-only buttons. */
+		--icon-button-icon-size: 0.875rem;
+		--icon-button-titlebar-size: 1.625rem;
+		--icon-button-titlebar-icon-size: 1rem;
+		--icon-button-quiet-opacity: 0.6;
 		/* .menu-list: the panel holding MenuItem rows (context menu, header dropdowns). */
 		--menu-list-pad: 0.25rem;
 		--menu-list-gap: 0.125rem;

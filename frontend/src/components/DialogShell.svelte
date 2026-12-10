@@ -10,6 +10,7 @@
 		type Offset,
 		type Size,
 	} from '../lib/dialogLayout';
+	import IconButton from './IconButton.svelte';
 
 	interface Props {
 		open?: boolean;
@@ -320,16 +321,15 @@
 					<p class="mt-0.5 font-mono text-2xs break-all opacity-60">{subtitleMono}</p>
 				{/if}
 			</div>
-			<button
-				type="button"
-				class="btn btn-square h-[26px] min-h-0 w-[26px] shrink-0 btn-ghost p-0 hover:bg-error/85 hover:text-error-content"
+			<IconButton
+				icon={XIcon}
+				label="Close {title}"
 				title="Close"
-				aria-label="Close {title}"
 				disabled={busy}
+				size="titlebar"
+				danger
 				onclick={onclose}
-			>
-				<XIcon class="h-4 w-4" />
-			</button>
+			/>
 		</div>
 
 		{#if nav}
