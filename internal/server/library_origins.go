@@ -13,10 +13,7 @@ import (
 
 // githubAPI is the part of GitHub's REST API the server uses; *remote.GitHub
 // implements it, and tests substitute a stub so they never reach the network.
-type githubAPI interface {
-	updates.ReleaseSource
-	LatestCommit(ctx context.Context, owner, repo, etag string) (remote.Commit, string, bool, error)
-}
+type githubAPI = updates.Source
 
 // githubClient builds the GitHub client on first use, so its User-Agent
 // carries the version set by SetVersion.

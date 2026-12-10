@@ -270,6 +270,8 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	prevCfg := s.cfgStore.Get()
 	prevPython := prevCfg.ResolvePython()
 

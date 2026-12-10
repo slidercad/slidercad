@@ -76,6 +76,10 @@ func (f *fakeSource) LatestRelease(_ context.Context, owner, repo, etag string) 
 	return f.rel, f.etag, false, nil
 }
 
+func (f *fakeSource) LatestCommit(context.Context, string, string, string) (remote.Commit, string, bool, error) {
+	return remote.Commit{}, "", false, errors.New("not used")
+}
+
 func release(tag string) remote.Release {
 	return remote.Release{
 		TagName:     tag,
@@ -88,7 +92,7 @@ type clock struct{ t time.Time }
 
 func (c *clock) now() time.Time { return c.t }
 
-func newTestChecker(t *testing.T, src ReleaseSource) (*Checker, *clock, string) {
+func newTestChecker(t *testing.T, src Source) (*Checker, *clock, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), CacheFileName)
 	c := NewChecker(path, src)
@@ -274,6 +278,10 @@ func (b *blockingSource) LatestRelease(context.Context, string, string, string) 
 	return release("v0.4.0"), "", false, nil
 }
 
+func (b *blockingSource) LatestCommit(context.Context, string, string, string) (remote.Commit, string, bool, error) {
+	return remote.Commit{}, "", false, errors.New("not used")
+}
+
 func TestCachedOnlyDoesNotWaitForAnInFlightCheck(t *testing.T) {
 	src := &blockingSource{started: make(chan struct{}), release: make(chan struct{})}
 	c, _, _ := newTestChecker(t, src)
@@ -318,5 +326,86 @@ func TestTamperedCachedLinkIsNotServed(t *testing.T) {
 	st, err := c.LatestRelease(context.Background(), "0.3.1", CachedOnly)
 	if err != nil || st.ReleaseURL != "" || st.UpdateAvailable {
 		t.Fatalf("tampered cache served: %+v err=%v", st, err)
+	}
+}
+
+// headSource answers LatestCommit per "owner/repo", counting calls.
+type headSource struct {
+	fakeSource
+	heads map[string]remote.Commit
+	errs  map[string]error
+	calls map[string]int
+	etags map[string]string
+}
+
+func (h *headSource) LatestCommit(_ context.Context, owner, repo, etag string) (remote.Commit, string, bool, error) {
+	key := owner + "/" + repo
+	if h.calls == nil {
+		h.calls = map[string]int{}
+	}
+	h.calls[key]++
+	if err := h.errs[key]; err != nil {
+		return remote.Commit{}, "", false, err
+	}
+	if etag != "" && etag == h.etags[key] {
+		return remote.Commit{}, etag, true, nil
+	}
+	c, ok := h.heads[key]
+	if !ok {
+		return remote.Commit{}, "", false, remote.ErrNotFound
+	}
+	return c, h.etags[key], false, nil
+}
+
+func TestLibraryHeads(t *testing.T) {
+	shaA, shaB := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	src := &headSource{
+		fakeSource: fakeSource{rel: release("v0.4.0")},
+		heads:      map[string]remote.Commit{"slidercad/models": {SHA: shaA}, "me/lib": {SHA: shaB}},
+		etags:      map[string]string{"slidercad/models": `"m1"`},
+	}
+	c, clk, path := newTestChecker(t, src)
+	ctx := context.Background()
+	sources := []string{"github.com/slidercad/models", "git@github.com:Me/Lib.git", "github.com/gone/away", "not a source"}
+
+	if heads, _ := c.LibraryHeads(ctx, sources, CachedOnly); len(heads) != 0 || len(src.calls) != 0 {
+		t.Fatalf("CachedOnly reached GitHub: %v %v", heads, src.calls)
+	}
+	heads, err := c.LibraryHeads(ctx, sources, Auto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if heads["github.com/slidercad/models"].Commit != shaA || heads["github.com/me/lib"].Commit != shaB {
+		t.Fatalf("heads = %+v", heads)
+	}
+	if h, ok := heads["github.com/gone/away"]; !ok || h.Commit != "" {
+		t.Fatalf("a missing repository is an answer, not an error: %+v %v", h, ok)
+	}
+
+	// Within the TTL nothing is asked again; after it, the ETag is sent.
+	_, _ = c.LibraryHeads(ctx, sources, Auto)
+	if src.calls["slidercad/models"] != 1 {
+		t.Fatalf("calls within TTL = %v", src.calls)
+	}
+	clk.t = clk.t.Add(CacheTTL + time.Minute)
+	src.errs = map[string]error{"me/lib": errors.New("offline")}
+	heads, err = c.LibraryHeads(ctx, sources, Auto)
+	if err == nil || !strings.Contains(err.Error(), "github.com/me/lib") {
+		t.Fatalf("err = %v", err)
+	}
+	if heads["github.com/me/lib"].Commit != shaB || heads["github.com/slidercad/models"].Commit != shaA {
+		t.Fatalf("a failed check should keep the cached answer: %+v", heads)
+	}
+
+	// App and library answers share the file without overwriting each other.
+	if _, err := c.LatestRelease(ctx, "0.3.1", Force); err != nil {
+		t.Fatal(err)
+	}
+	c2 := NewChecker(path, src)
+	c2.now = clk.now
+	st, _ := c2.LatestRelease(ctx, "0.3.1", CachedOnly)
+	heads, _ = c2.LibraryHeads(ctx, sources, CachedOnly)
+	if st.LatestVersion != "0.4.0" || heads["github.com/slidercad/models"].Commit != shaA {
+		t.Fatalf("cache lost an entry: release=%+v heads=%+v", st, heads)
 	}
 }

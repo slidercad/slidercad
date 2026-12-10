@@ -30,6 +30,11 @@ type Manager struct {
 	lifecycleMu sync.Mutex // serializes Start / CancelAndRestart / ConfigureOrRestart / Stop
 	stateMu     sync.RWMutex
 
+	// libraryInfo is the latest per-library manifest report from any models
+	// response, so callers can read it without asking the worker.
+	libraryInfoMu sync.RWMutex
+	libraryInfo   map[string]LibraryInfo
+
 	workerFS         fs.FS
 	sdkFS            fs.FS
 	extractDir       string
@@ -634,21 +639,38 @@ func (m *Manager) Configure(ctx context.Context, libraries []LibrarySpec) (*Mode
 	if err != nil {
 		return nil, err
 	}
+	m.rememberLibraryInfo(&out)
 	return &out, nil
+}
+
+func (m *Manager) rememberLibraryInfo(resp *ModelsResponse) {
+	if resp == nil || !resp.OK {
+		return
+	}
+	m.libraryInfoMu.Lock()
+	m.libraryInfo = resp.Libraries
+	m.libraryInfoMu.Unlock()
+}
+
+// LibraryInfo returns the latest manifest report for libraryID, from the last
+// models response the worker sent. ok is false before the first one.
+func (m *Manager) LibraryInfo(libraryID string) (info LibraryInfo, ok bool) {
+	m.libraryInfoMu.RLock()
+	defer m.libraryInfoMu.RUnlock()
+	info, ok = m.libraryInfo[libraryID]
+	return info, ok
 }
 
 // Reload evicts project modules and clears caches inside the running worker without restarting Python.
 func (m *Manager) Reload(ctx context.Context) error {
-	var out struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error,omitempty"`
-	}
+	var out ModelsResponse
 	if err := m.doJSON(ctx, http.MethodPost, "/reload", map[string]any{}, &out); err != nil {
 		return err
 	}
 	if !out.OK {
 		return errors.New(out.Error)
 	}
+	m.rememberLibraryInfo(&out)
 	return nil
 }
 
@@ -657,6 +679,7 @@ func (m *Manager) ListModels(ctx context.Context) (*ModelsResponse, error) {
 	if err := m.doJSON(ctx, http.MethodGet, "/models", nil, &out); err != nil {
 		return nil, err
 	}
+	m.rememberLibraryInfo(&out)
 	return &out, nil
 }
 

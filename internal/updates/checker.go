@@ -3,6 +3,7 @@ package updates
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -32,9 +33,10 @@ const (
 	Force
 )
 
-// ReleaseSource is the GitHub call a Checker needs; *remote.GitHub implements it.
-type ReleaseSource interface {
+// Source is the GitHub API a Checker needs; *remote.GitHub implements it.
+type Source interface {
 	LatestRelease(ctx context.Context, owner, repo, etag string) (remote.Release, string, bool, error)
+	LatestCommit(ctx context.Context, owner, repo, etag string) (remote.Commit, string, bool, error)
 }
 
 // ReleaseStatus compares the running build with the latest published release.
@@ -55,14 +57,16 @@ type ReleaseStatus struct {
 // Checker answers "is there a newer SliderCAD?" from the cache or GitHub.
 type Checker struct {
 	cache  *cache
-	source ReleaseSource
+	source Source
 	now    func() time.Time
-	// checkMu serializes checks, so concurrent callers share one request.
+	// checkMu and libMu serialize release and library checks, so concurrent
+	// callers share one request.
 	checkMu sync.Mutex
+	libMu   sync.Mutex
 }
 
 // NewChecker returns a Checker caching at cachePath (memory only when empty).
-func NewChecker(cachePath string, source ReleaseSource) *Checker {
+func NewChecker(cachePath string, source Source) *Checker {
 	return &Checker{cache: &cache{path: cachePath}, source: source, now: time.Now}
 }
 
@@ -86,10 +90,7 @@ func (c *Checker) LatestRelease(ctx context.Context, currentVersion string, mode
 	defer c.checkMu.Unlock()
 
 	rec, cached := c.cache.appRelease()
-	// A CheckedAt in the future means the clock moved back; treat it as stale.
-	age := c.now().Sub(rec.CheckedAt)
-	stale := !cached || age < 0 || age >= CacheTTL
-	if mode == Force || stale {
+	if mode == Force || c.stale(cached, rec.CheckedAt) {
 		next, err := c.fetch(ctx, rec)
 		if err != nil {
 			return statusFor(currentVersion, rec), err
@@ -143,4 +144,75 @@ func statusFor(currentVersion string, rec releaseRecord) ReleaseStatus {
 	st.PublishedAt = rec.PublishedAt
 	st.UpdateAvailable = currentOK && CompareSemver(latest, current) > 0
 	return st
+}
+
+// stale reports whether a cached answer needs asking again. A CheckedAt in the
+// future means the clock moved back, so it counts as stale too.
+func (c *Checker) stale(cached bool, checkedAt time.Time) bool {
+	age := c.now().Sub(checkedAt)
+	return !cached || age < 0 || age >= CacheTTL
+}
+
+// LibraryHead is the latest commit on a library's default branch.
+type LibraryHead struct {
+	// Commit is empty when the repository has no commits or does not exist.
+	Commit    string
+	Date      time.Time
+	CheckedAt time.Time
+}
+
+// LibraryHeads reports the latest commit for each "github.com/<owner>/<repo>"
+// source, under the same Mode and cache rules as releases. Sources that could
+// not be checked are left out, with the first error returned.
+func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode) (map[string]LibraryHead, error) {
+	out := make(map[string]LibraryHead, len(sources))
+	if mode != CachedOnly {
+		c.libMu.Lock()
+		defer c.libMu.Unlock()
+	}
+	var firstErr error
+	for _, source := range sources {
+		owner, repo, ok := remote.ParseGitHubSource(source)
+		if !ok {
+			continue
+		}
+		key := remote.SourceFor(owner, repo)
+		rec, cached := c.cache.libraryHead(key)
+		if mode == Force || (mode == Auto && c.stale(cached, rec.CheckedAt)) {
+			next, err := c.fetchHead(ctx, owner, repo, rec)
+			if err != nil {
+				if firstErr == nil {
+					firstErr = fmt.Errorf("%s: %w", key, err)
+				}
+				if !cached {
+					continue
+				}
+			} else {
+				c.cache.setLibraryHead(key, next)
+				rec, cached = next, true
+			}
+		}
+		if cached {
+			out[key] = LibraryHead{Commit: rec.Commit, Date: rec.Date, CheckedAt: rec.CheckedAt}
+		}
+	}
+	return out, firstErr
+}
+
+func (c *Checker) fetchHead(ctx context.Context, owner, repo string, prev headRecord) (headRecord, error) {
+	commit, etag, notModified, err := c.source.LatestCommit(ctx, owner, repo, prev.ETag)
+	now := c.now()
+	switch {
+	case errors.Is(err, remote.ErrNotFound):
+		return headRecord{CheckedAt: now}, nil
+	case err != nil:
+		return headRecord{}, err
+	case notModified:
+		prev.CheckedAt = now
+		if etag != "" {
+			prev.ETag = etag
+		}
+		return prev, nil
+	}
+	return headRecord{Commit: commit.SHA, Date: commit.Date, ETag: etag, CheckedAt: now}, nil
 }

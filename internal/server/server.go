@@ -96,6 +96,10 @@ type Server struct {
 	pendingMu      sync.Mutex
 	pendingOrigins map[string]config.LibraryOrigin
 
+	// libraryOpMu keeps library list saves (which re-watch folders) from
+	// running while an update swaps a library folder.
+	libraryOpMu sync.Mutex
+
 	sseMu               sync.Mutex
 	sseClients          map[*sseClient]struct{}
 	sseKeepaliveTimeout time.Duration
@@ -236,6 +240,7 @@ func (s *Server) StartServices() {
 	if cfg.NeedsOnboarding() {
 		return
 	}
+	s.sweepLibraryLeftovers(cfg)
 	pyPath := cfg.ResolvePython()
 	if s.sdkFS != nil {
 		go func(py string, sdk fs.FS) {
@@ -318,6 +323,9 @@ func (s *Server) registerRoutes() {
 
 	// Library AI Context
 	s.mux.HandleFunc("POST /api/libraries/init-context", s.handleLibraryInitContext)
+	s.mux.HandleFunc("GET /api/libraries/status", s.handleLibrariesStatus)
+	s.mux.HandleFunc("POST /api/libraries/{id}/adopt", s.handleLibraryAdopt)
+	s.mux.HandleFunc("POST /api/libraries/{id}/update", s.handleLibraryUpdate)
 
 	// Native OS Dialogs
 	s.mux.HandleFunc("POST /api/dialogs/project", s.handleDialogProject)

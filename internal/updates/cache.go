@@ -24,8 +24,19 @@ type releaseRecord struct {
 	CheckedAt   time.Time `json:"checked_at"`
 }
 
+// headRecord is the last answer GitHub gave about a library's default branch.
+// An empty Commit records that the repository has no commits or does not exist.
+type headRecord struct {
+	Commit    string    `json:"commit,omitempty"`
+	Date      time.Time `json:"date,omitzero"`
+	ETag      string    `json:"etag,omitempty"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
 type cacheFile struct {
 	AppRelease *releaseRecord `json:"app_release,omitempty"`
+	// Libraries is keyed by "github.com/<owner>/<repo>".
+	Libraries map[string]headRecord `json:"libraries,omitempty"`
 }
 
 // cache is the only reader and writer of update-cache.json. Its mutex keeps
@@ -74,6 +85,14 @@ func (c *cache) appRelease() (releaseRecord, bool) {
 	return *c.data.AppRelease, true
 }
 
+func (c *cache) libraryHead(source string) (headRecord, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadLocked()
+	rec, ok := c.data.Libraries[source]
+	return rec, ok
+}
+
 // setAppRelease records rec. A failed write is logged rather than returned:
 // the answer is still good, it just will not be remembered.
 func (c *cache) setAppRelease(rec releaseRecord) {
@@ -81,6 +100,21 @@ func (c *cache) setAppRelease(rec releaseRecord) {
 	defer c.mu.Unlock()
 	c.loadLocked()
 	c.data.AppRelease = &rec
+	c.saveLocked()
+}
+
+func (c *cache) setLibraryHead(source string, rec headRecord) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.loadLocked()
+	if c.data.Libraries == nil {
+		c.data.Libraries = make(map[string]headRecord)
+	}
+	c.data.Libraries[source] = rec
+	c.saveLocked()
+}
+
+func (c *cache) saveLocked() {
 	if c.path == "" {
 		return
 	}

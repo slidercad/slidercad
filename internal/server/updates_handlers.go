@@ -85,14 +85,14 @@ func withDismissed(st updates.ReleaseStatus, cfg config.Config) updates.ReleaseS
 	return st
 }
 
-var errURLNotAllowed = errors.New("SliderCAD only opens its own release pages")
+var errURLNotAllowed = errors.New("SliderCAD only opens its release pages and its libraries' GitHub pages")
 
-// allowedExternalURL accepts only links the release notice itself would show,
-// checked by the same rule (updates.ValidReleaseURL), so the desktop and
-// server-mode paths cannot drift apart.
-func allowedExternalURL(raw string) (string, error) {
+// allowedExternalURL accepts only links SliderCAD itself shows: a release page
+// (updates.ValidReleaseURL, the rule the release notice uses), or a configured
+// library's GitHub or compare page. All go through remote.StrictGitHubURL.
+func allowedExternalURL(raw string, libs []config.Library) (string, error) {
 	raw = strings.TrimSpace(raw)
-	if !updates.ValidReleaseURL(raw) {
+	if !updates.ValidReleaseURL(raw) && !libraryLinkAllowed(raw, libs) {
 		return "", errURLNotAllowed
 	}
 	return raw, nil
@@ -112,7 +112,7 @@ func (s *Server) handleDesktopOpenURL(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	target, err := allowedExternalURL(req.URL)
+	target, err := allowedExternalURL(req.URL, s.cfgStore.Get().Libraries)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "url_not_allowed", err.Error())
 		return

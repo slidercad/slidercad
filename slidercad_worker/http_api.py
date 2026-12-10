@@ -202,7 +202,14 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                 )
 
         def _send_models(self, models: list[dict[str, Any]], lib_errors: dict[str, str]) -> None:
-            self._send_json({"ok": True, "models": models, "library_errors": lib_errors})
+            self._send_json(
+                {
+                    "ok": True,
+                    "models": models,
+                    "library_errors": lib_errors,
+                    "libraries": state.library_info(),
+                }
+            )
 
         def _not_found(self, path: str) -> None:
             self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)

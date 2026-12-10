@@ -34,6 +34,10 @@ func (s *stubReleaseSource) LatestRelease(context.Context, string, string, strin
 	return remote.Release{TagName: s.tag, HTMLURL: updates.ReleasePagePrefix + "tag/" + s.tag}, `"etag"`, false, nil
 }
 
+func (s *stubReleaseSource) LatestCommit(context.Context, string, string, string) (remote.Commit, string, bool, error) {
+	return remote.Commit{}, "", false, errors.New("no commits in this stub")
+}
+
 func (s *stubReleaseSource) callCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -176,7 +180,7 @@ func TestAllowedExternalURL(t *testing.T) {
 		"https://github.com/slidercad/slidercad/releases/tag/v0.4.0",
 		" https://github.com/slidercad/slidercad/releases/latest ",
 	} {
-		if _, err := allowedExternalURL(ok); err != nil {
+		if _, err := allowedExternalURL(ok, nil); err != nil {
 			t.Errorf("rejected %q: %v", ok, err)
 		}
 	}
@@ -187,7 +191,7 @@ func TestAllowedExternalURL(t *testing.T) {
 		"https://github.com/slidercad/slidercad/releases/../../../evil",
 		"https://example.com/slidercad/slidercad/releases/",
 	} {
-		if got, err := allowedExternalURL(bad); err == nil {
+		if got, err := allowedExternalURL(bad, nil); err == nil {
 			t.Errorf("accepted %q as %q", bad, got)
 		}
 	}

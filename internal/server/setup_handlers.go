@@ -95,7 +95,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	}
 	defer cleanup()
 
-	progress := s.downloadProgressBroadcaster()
+	progress := s.libraryProgressBroadcaster("download")
 	origin, err := s.downloadStarter(ctx, target, progress)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -119,22 +119,6 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 		"ok":           true,
 		"project_info": info,
 	})
-}
-
-// downloadProgressBroadcaster relays archive download progress to the
-// frontend's setup-progress stream.
-func (s *Server) downloadProgressBroadcaster() func(remote.DownloadProgress) {
-	return func(p remote.DownloadProgress) {
-		s.broadcastSSE("setup-progress", map[string]any{
-			"task":             "download",
-			"stage":            p.Stage,
-			"message":          p.Message,
-			"bytes_downloaded": p.BytesDownloaded,
-			"total_bytes":      p.TotalBytes,
-			"files_extracted":  p.FilesExtracted,
-			"total_files":      p.TotalFiles,
-		})
-	}
 }
 
 func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
@@ -307,6 +291,8 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	s.clearPendingOrigins()
 
 	var workerErr error
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	if roots := cfg.LibraryRoots(); len(roots) > 0 {
 		workerErr = s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
 		if workerErr != nil {
