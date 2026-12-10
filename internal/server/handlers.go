@@ -36,6 +36,12 @@ var (
 	}
 )
 
+// Messages for handlers that only work in the desktop app (see requireDesktop).
+const (
+	msgDialogsUnavailable        = "Native dialogs are unavailable in server mode"
+	msgDesktopActionsUnavailable = "Desktop actions are unavailable in server mode"
+)
+
 type configResponse struct {
 	Config            config.Config          `json:"config"`
 	ResolvedPython    string                 `json:"resolved_python"`
@@ -76,7 +82,7 @@ func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthRes
 		ResolvedExportDir: cfg.ResolveExportDir(),
 		DefaultExportDir:  config.DefaultExportDir(),
 		NeedsOnboarding:   cfg.NeedsOnboarding(),
-		HasDesktop:        s.dialogs != nil,
+		HasDesktop:        s.hasDesktop(),
 		OS:                runtime.GOOS,
 		Version:           s.Version(),
 		ConfigError:       cfgErrStr,
@@ -441,8 +447,7 @@ func isDialogCancelError(err error) bool {
 }
 
 func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
-	if s.dialogs == nil {
-		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Native dialogs are unavailable in server mode")
+	if !s.requireDesktop(w, msgDialogsUnavailable) {
 		return
 	}
 	var req struct {
@@ -482,8 +487,7 @@ func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDialogPython(w http.ResponseWriter, r *http.Request) {
-	if s.dialogs == nil {
-		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Native dialogs are unavailable in server mode")
+	if !s.requireDesktop(w, msgDialogsUnavailable) {
 		return
 	}
 	var req struct {
@@ -516,8 +520,7 @@ func (s *Server) handleDialogPython(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDialogExportDir(w http.ResponseWriter, r *http.Request) {
-	if s.dialogs == nil {
-		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Native dialogs are unavailable in server mode")
+	if !s.requireDesktop(w, msgDialogsUnavailable) {
 		return
 	}
 	var req struct {
@@ -1559,8 +1562,7 @@ func isPathContainedInAny(target string, roots []string) bool {
 }
 
 func (s *Server) validateDesktopPath(w http.ResponseWriter, r *http.Request, includeExports bool, requireFile bool) (config.Config, string, bool) {
-	if s.dialogs == nil {
-		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Desktop actions are unavailable in server mode")
+	if !s.requireDesktop(w, msgDesktopActionsUnavailable) {
 		return config.Config{}, "", false
 	}
 	var req struct {
@@ -1934,7 +1936,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.dialogs != nil {
+	if s.hasDesktop() {
 		if schema, schemaErr := s.worker.GetSchema(r.Context(), modelID); schemaErr == nil && schema != nil && schema.OK {
 			if schema.Model.Role == "spec" && strings.TrimSpace(schema.Model.Entrypoint) == "" {
 				writeError(w, http.StatusBadRequest, "not_renderable", "This specification defines parameters only and has no 3D geometry.")
@@ -1973,7 +1975,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		AngularDeflection: req.AngularDeflection,
 	}
 
-	if s.dialogs == nil {
+	if !s.hasDesktop() {
 		raw, err := s.worker.ExportBytesWithOptions(r.Context(), modelID, req.Params, opts)
 		if err != nil {
 			if strings.Contains(err.Error(), "export failed (HTTP 404)") || strings.Contains(err.Error(), "Unknown model:") {

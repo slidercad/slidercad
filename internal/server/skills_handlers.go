@@ -32,16 +32,11 @@ type skillsStatusResponse struct {
 }
 
 // SetSkillAssets configures the embedded modeling skill filesystem.
+// msgSkillInstallUnavailable is the desktop_unavailable message for skill installs.
+const msgSkillInstallUnavailable = "Skill installation is unavailable in server mode"
+
 func (s *Server) SetSkillAssets(skillFS fs.FS) {
 	s.skillFS = skillFS
-}
-
-func (s *Server) requireDesktop(w http.ResponseWriter) bool {
-	if s.dialogs == nil {
-		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Skill installation is unavailable in server mode")
-		return false
-	}
-	return true
 }
 
 func (s *Server) requireSkill(w http.ResponseWriter) (fs.FS, bool) {
@@ -157,7 +152,7 @@ func (s *Server) handleSkillsStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.dialogs == nil {
+	if !s.hasDesktop() {
 		writeJSON(w, http.StatusOK, s.baseSkillsStatus(hash))
 		return
 	}
@@ -169,7 +164,7 @@ func (s *Server) handleSkillsStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w) {
+	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
 		return
 	}
 	skillFS, hash, ok := s.requireSkillHash(w)
@@ -209,7 +204,7 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w) {
+	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
 		return
 	}
 	skillFS, hash, ok := s.requireSkillHash(w)
@@ -320,7 +315,7 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w) {
+	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
 		return
 	}
 	_, hash, ok := s.requireSkillHash(w)
@@ -369,7 +364,7 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSkillsSaveZip(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w) {
+	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
 		return
 	}
 	skillFS, ok := s.requireSkill(w)
@@ -435,7 +430,7 @@ func (s *Server) handleSkillsDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSkillsDismissUpdate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w) {
+	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
 		return
 	}
 	_, hash, ok := s.requireSkillHash(w)
