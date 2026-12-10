@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/remote"
 )
 
 const (
@@ -149,7 +150,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 	if len(allowedHosts) == 0 {
 		allowedHosts = uvAllowedArchiveHosts
 	}
-	if err := validateDownloadURL(archiveURL, allowedHosts); err != nil {
+	if err := remote.ValidateDownloadURL(archiveURL, allowedHosts); err != nil {
 		return "", err
 	}
 
@@ -189,7 +190,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			return validateDownloadURL(r.URL.String(), allowedHosts)
+			return remote.ValidateDownloadURL(r.URL.String(), allowedHosts)
 		},
 	}
 

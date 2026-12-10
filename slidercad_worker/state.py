@@ -236,6 +236,28 @@ class WorkerState:
 
             return found, dict(self.library_errors)
 
+    def library_info(self) -> dict[str, dict[str, Any]]:
+        """Each library's library.json reading and its unmet `requires`, by library id.
+
+        Sent with every models response so the app can offer to install a missing
+        dependency without asking the worker separately; cheap, and never waits for
+        the CAD stack to finish importing.
+        """
+        with self.lock:
+            info: dict[str, dict[str, Any]] = {}
+            for lib in self.libraries:
+                _, missing, _ = self.libraries.resolve_namespaces(lib["id"])
+                info[lib["id"]] = {
+                    "manifest_id": lib.get("manifest_id", ""),
+                    "source": lib.get("source", ""),
+                    "manifest_error": lib.get("manifest_error", ""),
+                    "missing_requires": [
+                        {"alias": alias, "id": req.get("id", ""), "source": req.get("source", "")}
+                        for alias, req in missing.items()
+                    ],
+                }
+            return info
+
     def _get_model_meta(self, model_id: str) -> dict[str, Any]:
         _validate_model_id(model_id)
         if model_id not in self.models:

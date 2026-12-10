@@ -4,12 +4,17 @@ export const SETTINGS_TABS: readonly SettingsTab[] = ['general', 'python', 'agen
 
 export interface InitialTabState {
 	envReady: boolean;
+	hasPendingAppUpdate: boolean;
 	hasPendingSkillUpdate: boolean;
 }
 
-/** Opens on whatever needs attention: a broken Python env, then a pending skill update. */
+/**
+ * Opens on whatever needs attention: a broken Python env, then a new SliderCAD
+ * release (shown on General), then a pending skill update.
+ */
 export function pickInitialTab(state: InitialTabState): SettingsTab {
 	if (!state.envReady) return 'python';
+	if (state.hasPendingAppUpdate) return 'general';
 	if (state.hasPendingSkillUpdate) return 'agents';
 	return 'general';
 }

@@ -163,4 +163,5 @@ func AttachWindow(app *application.App, srv *server.Server) {
 		},
 	})
 	srv.SetWindow(&wailsWindow{win: win})
+	srv.SetBrowser(app.Browser)
 }

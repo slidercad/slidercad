@@ -9,6 +9,7 @@
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
+	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import LucideCode from '~icons/lucide/code';
 	import LucideCopy from '~icons/lucide/copy';
 	import LucideDownload from '~icons/lucide/download';
@@ -17,6 +18,7 @@
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import MenuItem from './MenuItem.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 
 	interface Props {
 		open: boolean;
@@ -199,6 +201,11 @@
 		onClose();
 		void studio.refreshModels();
 	}
+
+	function handleUpdateLibrary(libraryId: string) {
+		onClose();
+		studio.openManageLibraries(libraryId);
+	}
 </script>
 
 {#if open && target}
@@ -271,6 +278,21 @@
 					label={revealLabel}
 					onclick={() => handleRevealPath(node.path ?? '')}
 				/>
+			{/if}
+
+			{@const libStatus = studio.libraryStatuses[node.libraryId]}
+			{#if libStatus?.updatable}
+				<MenuItem
+					icon={LucideArrowDownToLine}
+					label="Update Library…"
+					onclick={() => handleUpdateLibrary(node.libraryId)}
+				>
+					{#snippet trailing()}
+						{#if libStatus.update_available}
+							<NoticeDot placement="inline" title="Update available" />
+						{/if}
+					{/snippet}
+				</MenuItem>
 			{/if}
 
 			<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />

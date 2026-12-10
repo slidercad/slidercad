@@ -197,10 +197,11 @@ These three principles come first and apply to every language in the repo.
       `unplugin-icons` (`import LucideX from '~icons/lucide/x'`), at Lucide's
       default size and stroke, sized with Tailwind classes. Use Lucide first;
       take another Iconify set only when Lucide has nothing that fits, and add
-      that set's license to `THIRD_PARTY_NOTICES.txt`. Never hand-write an
-      `<svg>` for a standard icon: only drawings of SliderCAD's own (the brand
-      logo, `LayoutModeIcon`, the window controls, the resize grip) are inline.
-      Icons are compiled into the bundle, never fetched at runtime.
+      that set's license to `THIRD_PARTY_NOTICES.txt` (Octicons supply the git
+      branch and cloud library icons). Never hand-write an `<svg>` for a
+      standard icon: only drawings of SliderCAD's own (the brand logo,
+      `LayoutModeIcon`, the window controls, the resize grip) are inline. Icons
+      are compiled into the bundle, never fetched at runtime.
     - **Shared UI components** — reach for these before writing markup:
       `FormField` (label, help, control), `PathInput` (monospace path or file
       name with an optional suffix or joined button), `ExportFolderField`,
@@ -208,8 +209,9 @@ These three principles come first and apply to every language in the repo.
       `<div>`), `ToolbarButton` (small outlined text button in a list header),
       `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `CountPill`,
       `RowActionButton`, and the text role classes `.hint` (secondary text;
-      `.hint--error`, `.hint--warning` for messages) and `.path-text` (file
-      paths). Each takes props for intended variations and reads
+      `.hint--error`, `.hint--warning` for messages), `.path-text` (file paths),
+      and `.quiet-action` for a secondary button that should not compete with
+      the main one. Each takes props for intended variations and reads
       `--<component>-*` tokens in `src/styles.css`; extend one rather than
       restyling a copy.
     - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
@@ -287,6 +289,11 @@ These three principles come first and apply to every language in the repo.
       that spans several sessions, or breaks the app partway through, goes on a
       `<type>/<short-slug>` branch, rebased on `main` and squash-merged with a
       Conventional Commit PR title.
+    - One piece of work is one branch and one PR, opened from `main`. Never
+      stack PRs (a PR based on another PR's branch) unless the user asks for a
+      stack: squash merges leave the branch above needing a `rebase --onto` and
+      a force-push after every merge. Work too big for one PR is split into
+      parts that each start from `main`, each merged before the next begins.
     - A fix for an older release lands on `main` first and is cherry-picked onto
       a `release/0.Y` branch, created from the tag only when needed.
 

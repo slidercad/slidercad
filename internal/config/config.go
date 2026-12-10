@@ -31,6 +31,20 @@ type Library struct {
 	// updates or project-scope presets. User-scope presets live in the config folder and still work.
 	// Setup sets it on libraries it downloads; the user can clear it.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Origin records where SliderCAD downloaded the library from. Only the server
+	// sets it, when it installs, adopts or updates the library; it is never taken
+	// from a request.
+	Origin LibraryOrigin `json:"origin,omitzero"`
+}
+
+// LibraryOrigin is the upstream a downloaded library tracks.
+type LibraryOrigin struct {
+	// Source is "github.com/<owner>/<repo>".
+	Source string `json:"source"`
+	// Commit is the full SHA the folder was installed or updated at.
+	Commit string `json:"commit"`
+	// TreeHash is libraries.TreeHash of the folder as installed, used to detect local edits.
+	TreeHash string `json:"tree_hash,omitempty"`
 }
 
 // Config holds persisted user settings for SliderCAD.
@@ -47,6 +61,21 @@ type Config struct {
 	ExportQuality       string    `json:"export_quality,omitempty"`
 	DismissedSkillHash  string    `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 	CustomSkillDirs     []string  `json:"custom_skill_dirs,omitempty"`
+	// CheckForUpdates turns automatic update checks on or off. Unset means the
+	// mode's default; see UpdatesCheckEnabled.
+	CheckForUpdates *bool `json:"check_for_updates,omitempty"`
+	// DismissedAppVersion is the release (without "v") whose update notice the user has seen.
+	DismissedAppVersion string `json:"dismissed_app_version,omitempty"`
+}
+
+// UpdatesCheckEnabled reports whether SliderCAD checks for updates on its own.
+// Unless the user chose, the desktop app does and a headless server does not:
+// a shared server should not phone out without its operator asking.
+func (c Config) UpdatesCheckEnabled(hasDesktop bool) bool {
+	if c.CheckForUpdates != nil {
+		return *c.CheckForUpdates
+	}
+	return hasDesktop
 }
 
 // Store manages thread-safe loading and saving of Config.
@@ -86,6 +115,10 @@ func cloneConfig(src Config) Config {
 	if len(src.CustomSkillDirs) > 0 {
 		out.CustomSkillDirs = make([]string, len(src.CustomSkillDirs))
 		copy(out.CustomSkillDirs, src.CustomSkillDirs)
+	}
+	if src.CheckForUpdates != nil {
+		v := *src.CheckForUpdates
+		out.CheckForUpdates = &v
 	}
 	return out
 }
@@ -146,6 +179,7 @@ func NormalizeLibraries(libs []Library) []Library {
 		name      string
 		path      string
 		readOnly  bool
+		origin    LibraryOrigin
 		autoNamed bool
 	}
 
@@ -178,6 +212,7 @@ func NormalizeLibraries(libs []Library) []Library {
 			name:      name,
 			path:      p,
 			readOnly:  lib.ReadOnly,
+			origin:    lib.Origin,
 			autoNamed: autoNamed,
 		})
 	}
@@ -233,6 +268,7 @@ func NormalizeLibraries(libs []Library) []Library {
 			Name:     it.name,
 			Path:     it.path,
 			ReadOnly: it.readOnly,
+			Origin:   it.origin,
 		})
 	}
 

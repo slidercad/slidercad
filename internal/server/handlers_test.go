@@ -159,6 +159,8 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	mgr := worker.NewManager(os.DirFS(filepath.Join("..", "..")))
 	mgr.SetSDKAssets(sdkFS)
 	srv := New(cfgStore, mgr, dialogs)
+	// Unit tests never reach GitHub; tests that need answers replace this.
+	srv.github = offlineGitHub{}
 	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")))
 	srv.SetSDKAssets(sdkFS)
 	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", "skills", "slidercad-modeling")))
@@ -922,12 +924,11 @@ func TestSetupOnboardingHandlers(t *testing.T) {
 	var defResp struct {
 		DefaultDownloadDir string `json:"default_download_dir"`
 		StudioVenvDir      string `json:"studio_venv_dir"`
-		DefaultArchiveURL  string `json:"default_archive_url"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &defResp); err != nil {
 		t.Fatalf("decode defaults: %v", err)
 	}
-	if defResp.DefaultDownloadDir == "" || defResp.StudioVenvDir == "" || defResp.DefaultArchiveURL == "" {
+	if defResp.DefaultDownloadDir == "" || defResp.StudioVenvDir == "" {
 		t.Fatalf("unexpected defaults response: %+v", defResp)
 	}
 
@@ -3298,9 +3299,10 @@ func TestDownloadStarterWritesWorkspaceAgentsMD(t *testing.T) {
 	}))
 	defer upstream.Close()
 
+	srv.archiveURL = func(string, string, string) string { return upstream.URL }
 	download := func(targetDir string) {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"target_dir": targetDir, "archive_url": upstream.URL})
+		body, err := json.Marshal(map[string]any{"target_dir": targetDir})
 		if err != nil {
 			t.Fatalf("marshal download body: %v", err)
 		}

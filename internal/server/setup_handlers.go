@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/setup"
 )
 
@@ -72,13 +73,18 @@ func (s *Server) handleSetupProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleSetupDownloadProject downloads the official starter library into the
+// chosen folder. What is downloaded is the server's decision, never the client's.
 func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		TargetDir      string `json:"target_dir"`
-		ArchiveURL     string `json:"archive_url"`
-		ExpectedSHA256 string `json:"expected_sha256"`
+		TargetDir string `json:"target_dir"`
 	}
 	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	target := setup.ExpandPath(req.TargetDir)
+	if target == "" {
+		writeError(w, http.StatusBadRequest, "invalid_path", "A target folder is required")
 		return
 	}
 
@@ -89,21 +95,8 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	}
 	defer cleanup()
 
-	res, err := setup.DownloadStarterProject(ctx, setup.DownloadOptions{
-		ArchiveURL:     req.ArchiveURL,
-		TargetDir:      req.TargetDir,
-		ExpectedSHA256: req.ExpectedSHA256,
-	}, func(p setup.DownloadProgress) {
-		s.broadcastSSE("setup-progress", map[string]any{
-			"task":             "download",
-			"stage":            p.Stage,
-			"message":          p.Message,
-			"bytes_downloaded": p.BytesDownloaded,
-			"total_bytes":      p.TotalBytes,
-			"files_extracted":  p.FilesExtracted,
-			"total_files":      p.TotalFiles,
-		})
-	})
+	progress := s.libraryProgressBroadcaster("download")
+	origin, err := s.downloadStarter(ctx, target, progress)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
@@ -112,12 +105,19 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
 		return
 	}
-	ensureWorkspaceContext(res.ProjectInfo.Path)
+	if origin != (config.LibraryOrigin{}) {
+		s.rememberPendingOrigin(target, origin)
+	}
+	info := setup.InspectProjectDir(target)
+	progress(remote.DownloadProgress{
+		Stage:   "done",
+		Message: fmt.Sprintf("Downloaded starter library (%d models found).", info.ModelCount),
+	})
+	ensureWorkspaceContext(info.Path)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
-		"project_info": res.ProjectInfo,
-		"files_added":  res.FilesAdded,
+		"project_info": info,
 	})
 }
 
@@ -258,15 +258,14 @@ func resolvePathWithMissingTail(path string) string {
 
 func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Libraries  []config.Library `json:"libraries"`
-		ExportDir  string           `json:"export_dir"`
-		PythonPath string           `json:"python_path"`
+		Libraries  []libraryInput `json:"libraries"`
+		ExportDir  string         `json:"export_dir"`
+		PythonPath string         `json:"python_path"`
 	}
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
 
-	libraries := config.NormalizeLibraries(req.Libraries)
 	exportDir := setup.ExpandPath(req.ExportDir)
 	pythonPath := setup.ExpandPath(req.PythonPath)
 
@@ -280,7 +279,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		c.Libraries = libraries
+		c.Libraries = s.librariesFromInput(c.Libraries, req.Libraries)
 		c.ExportDir = exportDir
 		c.PythonPath = pythonPath
 		c.OnboardingCompleted = true
@@ -289,8 +288,11 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
 		return
 	}
+	s.clearPendingOrigins()
 
 	var workerErr error
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	if roots := cfg.LibraryRoots(); len(roots) > 0 {
 		workerErr = s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
 		if workerErr != nil {

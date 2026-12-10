@@ -7,6 +7,17 @@ export interface Library {
 	 * or library presets. Presets saved to the user's settings still work.
 	 */
 	read_only?: boolean;
+	/** Where SliderCAD downloaded the library from. Set only by the server; never sent back. */
+	origin?: LibraryOrigin;
+}
+
+/** The GitHub upstream a downloaded library tracks. */
+export interface LibraryOrigin {
+	/** "github.com/<owner>/<repo>" */
+	source: string;
+	/** Full commit SHA the folder was installed or updated at. */
+	commit: string;
+	tree_hash?: string;
 }
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
@@ -24,6 +35,10 @@ export interface Config {
 	export_quality?: ExportQuality;
 	dismissed_skill_hash?: string;
 	custom_skill_dirs?: string[];
+	/** Unset means the mode's default; read `ConfigResponse.updates_check_enabled` for the effective value. */
+	check_for_updates?: boolean;
+	/** Release (without "v") whose update notice the user has seen. */
+	dismissed_app_version?: string;
 }
 
 export interface HealthResponse {
@@ -42,6 +57,8 @@ export interface ConfigResponse {
 	default_export_dir: string;
 	needs_onboarding?: boolean;
 	has_desktop: boolean;
+	/** Whether SliderCAD checks for updates on its own, with the mode's default applied. */
+	updates_check_enabled?: boolean;
 	os?: string;
 	version?: string;
 	worker_running: boolean;
@@ -82,7 +99,6 @@ export interface SetupDefaultsResponse {
 	studio_venv_dir: string;
 	detected_projects: DetectedProject[];
 	default_repo_url: string;
-	default_archive_url: string;
 	os: string;
 }
 
@@ -121,7 +137,6 @@ export interface SetupDownloadResponse {
 	ok: boolean;
 	cancelled?: boolean;
 	project_info?: ProjectDirInfo;
-	files_added?: number;
 	error?: string;
 }
 
@@ -542,6 +557,74 @@ export interface SkillInstallCustomResponse {
 export interface SkillRemoveCustomResponse {
 	ok: boolean;
 	status: SkillsStatusResponse;
+}
+
+/** A library.json `requires` entry no configured library satisfies. */
+export interface LibraryMissingRequirement {
+	alias: string;
+	id: string;
+	source: string;
+	/** A folder in SliderCAD's workspace that already holds it. */
+	existing_path?: string;
+}
+
+/** GET /api/libraries/status: one configured library's upstream and update state. */
+export interface LibraryStatus {
+	id: string;
+	/** "github.com/<owner>/<repo>", from the origin or else library.json. */
+	source?: string;
+	manifest_id?: string;
+	manifest_error?: string;
+	is_git_repo: boolean;
+	/** A git checkout's origin remote, credentials removed. */
+	git_remote?: string;
+	/** A git checkout's branch, or short commit when detached. */
+	git_branch?: string;
+	/** Tracked, and a plain folder SliderCAD may replace. */
+	updatable: boolean;
+	/** Read-only with a GitHub source, but not tracked yet. */
+	adoptable: boolean;
+	origin?: LibraryOrigin;
+	latest_commit?: string;
+	latest_commit_date?: string;
+	update_available: boolean;
+	/** The files differ from what SliderCAD installed. */
+	locally_modified: boolean;
+	missing_requires: LibraryMissingRequirement[];
+	repo_url?: string;
+	compare_url?: string;
+}
+
+export interface LibrariesStatusResponse {
+	libraries: LibraryStatus[];
+	/** A failed GitHub check; cached answers are still reported. */
+	check_error?: string;
+}
+
+/** POST /api/libraries/{id}/adopt and /update. */
+export interface LibraryChangeResponse {
+	ok: boolean;
+	cancelled?: boolean;
+	error?: string;
+	origin?: LibraryOrigin;
+	/** Where the replaced folder was kept, when it was. */
+	backup_path?: string;
+	status?: LibraryStatus | null;
+}
+
+/** GET /api/updates/status: the running build against the latest SliderCAD release. */
+export interface AppUpdateStatus {
+	current_version: string;
+	/** Without a leading "v"; empty until a release is known. */
+	latest_version: string;
+	update_available: boolean;
+	release_url?: string;
+	published_at?: string;
+	checked_at?: string;
+	/** A development build, which never reports an update. */
+	is_dev: boolean;
+	/** The user has already seen the notice for `latest_version`. */
+	dismissed: boolean;
 }
 
 export interface SkillDismissUpdateResponse {

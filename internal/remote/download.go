@@ -1,11 +1,8 @@
-package setup
+package remote
 
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -33,17 +30,18 @@ var defaultAllowedArchiveHosts = []string{
 	"objects.githubusercontent.com",
 }
 
-// DownloadOptions configures downloading the default SliderCAD starter repository.
+// DownloadOptions configures one archive download.
 type DownloadOptions struct {
-	ArchiveURL string
+	URL string
 	// TargetDir must not exist or be empty: a downloaded library gets a folder of its own, so it
 	// is never mixed into the user's files.
-	TargetDir      string
-	ExpectedSHA256 string
-	AllowedHosts   []string
+	TargetDir    string
+	AllowedHosts []string
+	// Label names what is downloading in progress messages, e.g. "SliderCAD Models".
+	Label string
 }
 
-// DownloadProgress reports progress while downloading and extracting the starter repo.
+// DownloadProgress reports progress while downloading and extracting an archive.
 type DownloadProgress struct {
 	Stage           string `json:"stage"` // downloading, extracting, done
 	Message         string `json:"message"`
@@ -51,12 +49,6 @@ type DownloadProgress struct {
 	TotalBytes      int64  `json:"total_bytes,omitempty"`
 	FilesExtracted  int    `json:"files_extracted,omitempty"`
 	TotalFiles      int    `json:"total_files,omitempty"`
-}
-
-// DownloadResult summarizes the downloaded starter project.
-type DownloadResult struct {
-	ProjectInfo ProjectDirInfo `json:"project_info"`
-	FilesAdded  int            `json:"files_added"`
 }
 
 func isLoopbackHost(host string) bool {
@@ -68,7 +60,9 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func validateDownloadURL(rawURL string, allowedHosts []string) error {
+// ValidateDownloadURL accepts HTTPS URLs on an allowlisted host (GitHub's
+// archive hosts by default), and plain HTTP only on loopback for tests.
+func ValidateDownloadURL(rawURL string, allowedHosts []string) error {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return fmt.Errorf("invalid download URL: %w", err)
@@ -102,59 +96,47 @@ func validateDownloadURL(rawURL string, allowedHosts []string) error {
 	return fmt.Errorf("archive host %q is not in allowlist", host)
 }
 
-// DownloadStarterProject fetches a GitHub zip archive and safely extracts it into TargetDir.
-func DownloadStarterProject(
-	ctx context.Context,
-	opts DownloadOptions,
-	onProgress func(DownloadProgress),
-) (DownloadResult, error) {
-	rawURL := strings.TrimSpace(opts.ArchiveURL)
-	if rawURL == "" {
-		rawURL = DefaultArchiveURL
+// DownloadArchive fetches a zip archive and safely extracts it into an empty or
+// missing TargetDir, stripping a single top-level folder. The caller reports
+// the final "done" stage, since only it knows what was downloaded.
+func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(DownloadProgress)) (filesAdded int, err error) {
+	rawURL := strings.TrimSpace(opts.URL)
+	if err := ValidateDownloadURL(rawURL, opts.AllowedHosts); err != nil {
+		return 0, err
 	}
-	if err := validateDownloadURL(rawURL, opts.AllowedHosts); err != nil {
-		return DownloadResult{}, err
-	}
-
-	expectedSHA := strings.ToLower(strings.TrimSpace(opts.ExpectedSHA256))
-	if expectedSHA != "" {
-		if len(expectedSHA) != 64 {
-			return DownloadResult{}, fmt.Errorf("invalid expected_sha256 length (%d)", len(expectedSHA))
-		}
-		if _, err := hex.DecodeString(expectedSHA); err != nil {
-			return DownloadResult{}, fmt.Errorf("invalid expected_sha256 hex: %w", err)
-		}
+	label := strings.TrimSpace(opts.Label)
+	if label == "" {
+		label = "library"
 	}
 
-	dest := ExpandPath(opts.TargetDir)
+	dest := strings.TrimSpace(opts.TargetDir)
 	if dest == "" {
-		return DownloadResult{}, errors.New("target project directory is required")
+		return 0, errors.New("target directory is required")
 	}
-
 	absDest, err := filepath.Abs(dest)
 	if err != nil {
-		return DownloadResult{}, fmt.Errorf("resolve target directory: %w", err)
+		return 0, fmt.Errorf("resolve target directory: %w", err)
 	}
 
 	if info, lerr := os.Lstat(absDest); lerr == nil {
 		if fsutil.IsLink(absDest, info) {
-			return DownloadResult{}, fmt.Errorf("refusing to extract into symlinked target directory: %s", absDest)
+			return 0, fmt.Errorf("refusing to extract into symlinked target directory: %s", absDest)
 		}
 	}
 
 	if st, err := os.Stat(absDest); err == nil {
 		if !st.IsDir() {
-			return DownloadResult{}, fmt.Errorf("target path exists and is not a directory: %s", absDest)
+			return 0, fmt.Errorf("target path exists and is not a directory: %s", absDest)
 		}
 		entries, rerr := os.ReadDir(absDest)
 		if rerr != nil {
-			return DownloadResult{}, fmt.Errorf("read target directory: %w", rerr)
+			return 0, fmt.Errorf("read target directory: %w", rerr)
 		}
 		if len(entries) > 0 {
-			return DownloadResult{}, fmt.Errorf("target directory is not empty: %s", absDest)
+			return 0, fmt.Errorf("target directory is not empty: %s", absDest)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return DownloadResult{}, fmt.Errorf("check target directory: %w", err)
+		return 0, fmt.Errorf("check target directory: %w", err)
 	}
 
 	emit := func(p DownloadProgress) {
@@ -170,7 +152,7 @@ func DownloadStarterProject(
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return DownloadResult{}, fmt.Errorf("create download request: %w", err)
+		return 0, fmt.Errorf("create download request: %w", err)
 	}
 	req.Header.Set("User-Agent", "SliderCAD")
 
@@ -180,25 +162,25 @@ func DownloadStarterProject(
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			return validateDownloadURL(r.URL.String(), opts.AllowedHosts)
+			return ValidateDownloadURL(r.URL.String(), opts.AllowedHosts)
 		},
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return DownloadResult{}, fmt.Errorf("download archive: %w", err)
+		return 0, fmt.Errorf("download archive: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return DownloadResult{}, fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
+		return 0, fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
 	}
 	if resp.ContentLength > maxArchiveBytes {
-		return DownloadResult{}, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
+		return 0, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
 	}
 
-	tmpFile, err := os.CreateTemp("", "slidercad-starter-*.zip")
+	tmpFile, err := os.CreateTemp("", "slidercad-archive-*.zip")
 	if err != nil {
-		return DownloadResult{}, fmt.Errorf("create temp archive file: %w", err)
+		return 0, fmt.Errorf("create temp archive file: %w", err)
 	}
 	tmpPath := tmpFile.Name()
 	defer func() {
@@ -210,27 +192,25 @@ func DownloadStarterProject(
 	var downloaded int64
 	buf := make([]byte, 32*1024)
 	lastEmit := time.Now()
-	hasher := sha256.New()
 	limitedBody := io.LimitReader(resp.Body, maxArchiveBytes+1)
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return DownloadResult{}, err
+			return 0, err
 		}
 		n, rerr := limitedBody.Read(buf)
 		if n > 0 {
 			downloaded += int64(n)
 			if downloaded > maxArchiveBytes {
-				return DownloadResult{}, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
+				return 0, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
 			}
 			if _, werr := tmpFile.Write(buf[:n]); werr != nil {
-				return DownloadResult{}, fmt.Errorf("write temp archive: %w", werr)
+				return 0, fmt.Errorf("write temp archive: %w", werr)
 			}
-			_, _ = hasher.Write(buf[:n])
 			if time.Since(lastEmit) >= 100*time.Millisecond {
 				emit(DownloadProgress{
 					Stage:           "downloading",
-					Message:         "Downloading SliderCAD starter library...",
+					Message:         fmt.Sprintf("Downloading %s...", label),
 					BytesDownloaded: downloaded,
 					TotalBytes:      totalBytes,
 				})
@@ -241,13 +221,8 @@ func DownloadStarterProject(
 			if errors.Is(rerr, io.EOF) {
 				break
 			}
-			return DownloadResult{}, fmt.Errorf("read download stream: %w", rerr)
+			return 0, fmt.Errorf("read download stream: %w", rerr)
 		}
-	}
-
-	actualSHA := hex.EncodeToString(hasher.Sum(nil))
-	if expectedSHA != "" && subtle.ConstantTimeCompare([]byte(actualSHA), []byte(expectedSHA)) != 1 {
-		return DownloadResult{}, fmt.Errorf("archive SHA-256 mismatch: got %s, want %s", actualSHA, expectedSHA)
 	}
 
 	emit(DownloadProgress{
@@ -258,20 +233,9 @@ func DownloadStarterProject(
 	})
 
 	if err := tmpFile.Close(); err != nil {
-		return DownloadResult{}, fmt.Errorf("close temp archive: %w", err)
+		return 0, fmt.Errorf("close temp archive: %w", err)
 	}
-
-	added, err := extractZipSafe(ctx, tmpPath, absDest, emit)
-	if err != nil {
-		return DownloadResult{}, err
-	}
-
-	info := InspectProjectDir(absDest)
-	emit(DownloadProgress{
-		Stage:   "done",
-		Message: fmt.Sprintf("Downloaded starter library (%d models found).", info.ModelCount),
-	})
-	return DownloadResult{ProjectInfo: info, FilesAdded: added}, nil
+	return extractZipSafe(ctx, tmpPath, absDest, emit)
 }
 
 // ensureNoSymlink verifies via os.Lstat that neither absDest nor any intermediate

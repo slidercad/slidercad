@@ -43,21 +43,23 @@ const (
 )
 
 type configResponse struct {
-	Config            config.Config          `json:"config"`
-	ResolvedPython    string                 `json:"resolved_python"`
-	ResolvedExportDir string                 `json:"resolved_export_dir"`
-	DefaultExportDir  string                 `json:"default_export_dir"`
-	NeedsOnboarding   bool                   `json:"needs_onboarding"`
-	HasDesktop        bool                   `json:"has_desktop"`
-	OS                string                 `json:"os"`
-	Version           string                 `json:"version"`
-	ConfigError       string                 `json:"config_error,omitempty"`
-	CorruptBackupPath string                 `json:"corrupt_backup_path,omitempty"`
-	WorkerRunning     bool                   `json:"worker_running"`
-	WorkerStarting    bool                   `json:"worker_starting"`
-	WorkerError       string                 `json:"worker_error"`
-	Health            *worker.HealthResponse `json:"health,omitempty"`
-	HealthError       string                 `json:"health_error,omitempty"`
+	Config            config.Config `json:"config"`
+	ResolvedPython    string        `json:"resolved_python"`
+	ResolvedExportDir string        `json:"resolved_export_dir"`
+	DefaultExportDir  string        `json:"default_export_dir"`
+	NeedsOnboarding   bool          `json:"needs_onboarding"`
+	HasDesktop        bool          `json:"has_desktop"`
+	// UpdatesCheckEnabled is check_for_updates with the mode's default applied.
+	UpdatesCheckEnabled bool                   `json:"updates_check_enabled"`
+	OS                  string                 `json:"os"`
+	Version             string                 `json:"version"`
+	ConfigError         string                 `json:"config_error,omitempty"`
+	CorruptBackupPath   string                 `json:"corrupt_backup_path,omitempty"`
+	WorkerRunning       bool                   `json:"worker_running"`
+	WorkerStarting      bool                   `json:"worker_starting"`
+	WorkerError         string                 `json:"worker_error"`
+	Health              *worker.HealthResponse `json:"health,omitempty"`
+	HealthError         string                 `json:"health_error,omitempty"`
 }
 
 func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthResponse, workerErr, healthErr error) configResponse {
@@ -77,21 +79,22 @@ func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthRes
 		cfgErrStr = loadErr.Error()
 	}
 	return configResponse{
-		Config:            cfg,
-		ResolvedPython:    cfg.ResolvePython(),
-		ResolvedExportDir: cfg.ResolveExportDir(),
-		DefaultExportDir:  config.DefaultExportDir(),
-		NeedsOnboarding:   cfg.NeedsOnboarding(),
-		HasDesktop:        s.hasDesktop(),
-		OS:                runtime.GOOS,
-		Version:           s.Version(),
-		ConfigError:       cfgErrStr,
-		CorruptBackupPath: s.cfgStore.CorruptBackupPath(),
-		WorkerRunning:     running,
-		WorkerStarting:    s.worker.Starting(),
-		WorkerError:       lastErr,
-		Health:            health,
-		HealthError:       healthErrStr,
+		Config:              cfg,
+		ResolvedPython:      cfg.ResolvePython(),
+		ResolvedExportDir:   cfg.ResolveExportDir(),
+		DefaultExportDir:    config.DefaultExportDir(),
+		NeedsOnboarding:     cfg.NeedsOnboarding(),
+		HasDesktop:          s.hasDesktop(),
+		UpdatesCheckEnabled: cfg.UpdatesCheckEnabled(s.hasDesktop()),
+		OS:                  runtime.GOOS,
+		Version:             s.Version(),
+		ConfigError:         cfgErrStr,
+		CorruptBackupPath:   s.cfgStore.CorruptBackupPath(),
+		WorkerRunning:       running,
+		WorkerStarting:      s.worker.Starting(),
+		WorkerError:         lastErr,
+		Health:              health,
+		HealthError:         healthErrStr,
 	}
 }
 
@@ -244,15 +247,16 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Libraries         *[]config.Library `json:"libraries"`
-		PythonPath        *string           `json:"python_path"`
-		ExportDir         *string           `json:"export_dir"`
-		Theme             *string           `json:"theme"`
-		PresetSaveScope   *string           `json:"preset_save_scope"`
-		OnboardingSkipped *bool             `json:"onboarding_skipped"`
-		EditorCommand     *string           `json:"editor_command"`
-		SlicerCommand     *string           `json:"slicer_command"`
-		ExportQuality     *string           `json:"export_quality"`
+		Libraries         *[]libraryInput `json:"libraries"`
+		PythonPath        *string         `json:"python_path"`
+		ExportDir         *string         `json:"export_dir"`
+		Theme             *string         `json:"theme"`
+		PresetSaveScope   *string         `json:"preset_save_scope"`
+		OnboardingSkipped *bool           `json:"onboarding_skipped"`
+		EditorCommand     *string         `json:"editor_command"`
+		SlicerCommand     *string         `json:"slicer_command"`
+		ExportQuality     *string         `json:"export_quality"`
+		CheckForUpdates   *bool           `json:"check_for_updates"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -266,12 +270,14 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	prevCfg := s.cfgStore.Get()
 	prevPython := prevCfg.ResolvePython()
 
 	cfg, err := s.cfgStore.Update(func(c *config.Config) {
 		if req.Libraries != nil {
-			libs := config.NormalizeLibraries(*req.Libraries)
+			libs := s.librariesFromInput(c.Libraries, *req.Libraries)
 			c.Libraries = libs
 			if len(libs) > 0 {
 				c.OnboardingCompleted = true
@@ -311,6 +317,10 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 				q = "standard"
 			}
 			c.ExportQuality = q
+		}
+		if req.CheckForUpdates != nil {
+			v := *req.CheckForUpdates
+			c.CheckForUpdates = &v
 		}
 	})
 	if err != nil {

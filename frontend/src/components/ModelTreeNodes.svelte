@@ -2,6 +2,7 @@
 	import type { TreeFolderNode, TreeNode } from '../lib/modelTree';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
+	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideBox from '~icons/lucide/box';
@@ -93,6 +94,15 @@
 							<span class="ml-1 font-normal opacity-55">({node.subtitle})</span>
 						{/if}
 					</span>
+
+					{#if isLibrary}
+						<!-- Where the library comes from answers "why is this locked?". -->
+						<LibrarySourceIcon
+							status={studio.libraryStatuses[node.libraryId]}
+							class="h-3 w-3 opacity-55"
+							showUpdateDot
+						/>
+					{/if}
 
 					{#if isLibrary && studio.readOnlyLibraryIds.has(node.libraryId)}
 						<span

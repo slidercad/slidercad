@@ -237,6 +237,11 @@ decides where work goes.
   `fix/watcher-shutdown`), and run `git rebase main` on it regularly so it
   doesn't drift.
 - Keep each PR focused on a single feature, fix, or cohesive refactor.
+- **One piece of work is one branch and one PR**, opened from `main`. Don't
+  stack PRs (one PR based on another's branch): because PRs are squash-merged,
+  the branch above loses its base and must be rebased with `git rebase --onto`
+  after every merge. If work is too big to review in one PR, split it into parts
+  that each start from `main`, and merge each part before starting the next.
 - Use a **Conventional Commit** title for the PR. PRs are squash-merged, so the
   title becomes the commit message on `main`.
 - Add a line under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) for

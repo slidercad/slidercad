@@ -55,10 +55,40 @@ workstation:
       unless the request opts in to a backup, which is written to SliderCAD's
       own config directory rather than beside the installed skill, where an
       agent would load it as a second skill.
-    - Starter archive downloads (`internal/setup`) enforce HTTPS (outside local
-      loopback tests), host allowlisting across redirects, optional SHA-256
-      verification, decompression entry/size limits, and link checks that cover
-      symlinks as well as Windows junctions.
+    - Library archive downloads (`internal/remote`) fetch only URLs the server
+      chooses, never one a client supplies, and enforce HTTPS (outside local
+      loopback tests), host allowlisting across redirects, decompression
+      entry/size limits, and link checks that cover symlinks as well as Windows
+      junctions.
+- **Outbound Update Checks:** Besides downloads the user starts (the starter
+  library, `uv`, Python packages), the desktop app asks `api.github.com` for the
+  latest SliderCAD release, and for the latest commit of each library downloaded
+  from GitHub, when it starts and when Settings or Manage Libraries opens, at
+  most once every six hours. Answers are cached in `update-cache.json` in
+  SliderCAD's config folder and revalidated with `ETag`s. The request carries no
+  identifier beyond a `User-Agent: SliderCAD/<version>` header, uses a 5-second
+  timeout and a capped response size, and refuses redirects off
+  `api.github.com`. A check never downloads or installs anything. Automatic
+  checks are on by default on the desktop, can be turned off in **Settings →
+  General → Updates** (`check_for_updates` in `config.json`), and are off by
+  default in `-tags server` mode, where only an explicit **Check for Updates**
+  reaches GitHub. Release and library links open through
+  `/api/desktop/open-url`, which is desktop-only and accepts nothing but plain
+  HTTPS links under `https://github.com/slidercad/slidercad/releases/`, and a
+  configured library's own GitHub page or a compare page between two of its
+  commits.
+- **Library Updates:** SliderCAD records where it downloaded a library from
+  (`origin` in `config.json`: repository, commit, and a hash of the files as
+  installed). Only the server writes it; saving the library list can neither
+  erase nor forge it. Updating a library (`/api/libraries/{id}/update`,
+  desktop-only) installs exactly the commit the user approved, refuses git
+  checkouts, folder links, libraries that are not read-only (unless the user
+  confirms), and folders whose files differ from what was installed unless the
+  user asks for a backup, which is written to `library-backups` in SliderCAD's
+  config folder rather than beside the library. The old folder is renamed aside
+  before anything moves, so a program holding it open makes the update fail with
+  nothing changed, and an update interrupted by a crash is cleaned up at the
+  next start with any previous version moved into `library-backups`.
 - **Server / Docker Mode Caveats (`-tags server`):**
     - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
       does **not** implement multi-user authentication or authorization and

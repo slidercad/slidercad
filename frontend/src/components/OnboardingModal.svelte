@@ -426,7 +426,7 @@
 			downloading = true;
 			studio.clearSetupStream();
 			try {
-				const resp = await api.downloadStarterProject(starterDir.trim(), defaults?.default_archive_url ?? '');
+				const resp = await api.downloadStarterProject(starterDir.trim());
 				if (!resp.ok) {
 					if (!resp.cancelled) {
 						step1Error = resp.error || 'Failed to download SliderCAD starter models.';

@@ -24,6 +24,11 @@ const mockApi = vi.hoisted(() => ({
 	subscribeEvents: vi.fn(() => () => {}),
 	getSkillsStatus: vi.fn(),
 	dismissSkillUpdate: vi.fn(),
+	getAppUpdateStatus: vi.fn(),
+	dismissAppUpdate: vi.fn(),
+	getLibrariesStatus: vi.fn(),
+	adoptLibrary: vi.fn(),
+	updateLibrary: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
@@ -935,6 +940,138 @@ describe('StudioState agent skill update badge', () => {
 		expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
 		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.2);
 		expect(setReferenceEdges).toHaveBeenLastCalledWith(['/lug/Ref'], true);
+	});
+});
+
+describe('StudioState app update badge', () => {
+	let state: StudioState;
+	const available = {
+		current_version: 'v0.3.1',
+		latest_version: '0.4.0',
+		update_available: true,
+		release_url: 'https://github.com/slidercad/slidercad/releases/tag/v0.4.0',
+		is_dev: false,
+		dismissed: false,
+	};
+
+	beforeEach(() => {
+		state = new StudioState();
+		mockApi.getAppUpdateStatus.mockReset();
+		mockApi.dismissAppUpdate.mockReset();
+	});
+
+	it('stays off until a status loads, and for builds that are up to date or dev', () => {
+		expect(state.hasPendingAppUpdate).toBe(false);
+		state.appUpdate = { ...available, update_available: false, latest_version: '0.3.1' };
+		expect(state.hasPendingAppUpdate).toBe(false);
+		state.appUpdate = { ...available, update_available: false, is_dev: true };
+		expect(state.hasPendingAppUpdate).toBe(false);
+	});
+
+	it('turns on for an undismissed release and off once dismissed', () => {
+		state.appUpdate = available;
+		expect(state.hasPendingAppUpdate).toBe(true);
+		state.appUpdate = { ...available, dismissed: true };
+		expect(state.hasPendingAppUpdate).toBe(false);
+	});
+
+	it('keeps the last status when a background refresh fails', async () => {
+		state.appUpdate = available;
+		mockApi.getAppUpdateStatus.mockRejectedValue(new Error('offline'));
+		await state.refreshAppUpdate();
+		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith();
+		expect(state.appUpdate).toEqual(available);
+	});
+
+	it('forces a manual check and reports its failure', async () => {
+		mockApi.getAppUpdateStatus.mockResolvedValueOnce(available);
+		await expect(state.checkForAppUpdate()).resolves.toEqual(available);
+		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith(true);
+		expect(state.hasPendingAppUpdate).toBe(true);
+
+		mockApi.getAppUpdateStatus.mockRejectedValueOnce(new Error('rate limited'));
+		await expect(state.checkForAppUpdate()).rejects.toThrow('rate limited');
+	});
+
+	it('acknowledges the pending release by version', async () => {
+		state.appUpdate = available;
+		mockApi.dismissAppUpdate.mockResolvedValue({ ...available, dismissed: true });
+		await state.acknowledgeAppUpdate();
+		expect(mockApi.dismissAppUpdate).toHaveBeenCalledWith('0.4.0');
+		expect(state.hasPendingAppUpdate).toBe(false);
+
+		// Nothing pending: no request.
+		await state.acknowledgeAppUpdate();
+		expect(mockApi.dismissAppUpdate).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('StudioState library updates', () => {
+	let state: StudioState;
+	const sha2 = '2'.repeat(40);
+	const tracked = {
+		id: 'models',
+		source: 'github.com/slidercad/models',
+		is_git_repo: false,
+		updatable: true,
+		adoptable: false,
+		update_available: true,
+		latest_commit: sha2,
+		locally_modified: false,
+		missing_requires: [],
+	};
+
+	beforeEach(() => {
+		state = new StudioState();
+		for (const fn of [mockApi.getLibrariesStatus, mockApi.adoptLibrary, mockApi.updateLibrary, mockApi.getConfig]) {
+			fn.mockReset();
+		}
+		mockApi.getConfig.mockResolvedValue({
+			config: { libraries: [], python_path: '', theme: 'slider' },
+			resolved_python: '',
+			resolved_export_dir: '',
+			default_export_dir: '',
+			has_desktop: true,
+			worker_running: false,
+			worker_error: '',
+		});
+	});
+
+	it('indexes statuses and raises the update dot', async () => {
+		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [tracked], check_error: 'me/lib: offline' });
+		await state.refreshLibraryStatus();
+		expect(mockApi.getLibrariesStatus).toHaveBeenCalledWith(false);
+		expect(state.libraryStatuses.models.latest_commit).toBe(sha2);
+		expect(state.hasLibraryUpdates).toBe(true);
+		expect(state.hasMissingRequires).toBe(false);
+		expect(state.libraryCheckError).toBe('me/lib: offline');
+	});
+
+	it('swallows background failures but reports a manual check', async () => {
+		mockApi.getLibrariesStatus.mockRejectedValue(new Error('offline'));
+		await expect(state.refreshLibraryStatus()).resolves.toBeUndefined();
+		await expect(state.refreshLibraryStatus(true)).rejects.toThrow('offline');
+	});
+
+	it('re-reads config and status after an update', async () => {
+		mockApi.updateLibrary.mockResolvedValue({ ok: true, backup_path: '' });
+		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [{ ...tracked, update_available: false }] });
+		await state.updateLibrary('models', { commit: sha2 });
+		expect(mockApi.updateLibrary).toHaveBeenCalledWith('models', { commit: sha2 });
+		expect(mockApi.getConfig).toHaveBeenCalled();
+		expect(state.hasLibraryUpdates).toBe(false);
+	});
+
+	it('leaves state alone when a change is refused', async () => {
+		mockApi.adoptLibrary.mockRejectedValue(new Error('library_modified'));
+		await expect(state.adoptLibrary('models', sha2)).rejects.toThrow('library_modified');
+		expect(mockApi.getConfig).not.toHaveBeenCalled();
+	});
+
+	it('opens Manage Libraries on a row', () => {
+		state.openManageLibraries('models');
+		expect(state.librariesOpen).toBe(true);
+		expect(state.librariesFocusId).toBe('models');
 	});
 });
 

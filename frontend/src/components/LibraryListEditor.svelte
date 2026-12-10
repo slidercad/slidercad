@@ -43,6 +43,14 @@
 		os?: string;
 		reorderable?: boolean;
 		libraryErrors?: Record<string, string>;
+		/** Extra buttons beside Add Library. */
+		headerActions?: Snippet;
+		/** Extra content under a row, such as its update state. */
+		rowFooter?: Snippet<[LibraryDraft]>;
+		/** Status icons shown just before a row's padlock, such as where it came from. */
+		rowIcons?: Snippet<[LibraryDraft]>;
+		/** Badges shown just before a row's model count, such as its update state. */
+		rowBadges?: Snippet<[LibraryDraft]>;
 		onChange?: () => void;
 		onError?: (message: string) => void;
 	}
@@ -56,6 +64,10 @@
 		os = studio.os,
 		reorderable = false,
 		libraryErrors = {},
+		headerActions,
+		rowFooter,
+		rowIcons,
+		rowBadges,
 		onChange,
 		onError,
 	}: Props = $props();
@@ -166,9 +178,14 @@
 				{@render subtitle()}
 			{/if}
 		</div>
-		{#if studio.hasDesktop}
-			<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
-		{/if}
+		<div class="flex shrink-0 items-center gap-1">
+			{#if headerActions}
+				{@render headerActions()}
+			{/if}
+			{#if studio.hasDesktop}
+				<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
+			{/if}
+		</div>
 	</div>
 
 	{#if libraries.length === 0}
@@ -176,11 +193,12 @@
 			{@render emptyState()}
 		{/if}
 	{:else}
-		<div class="space-y-1.5">
+		<!-- Rows share the list's columns (subgrid), so names line up whatever badges a row shows. -->
+		<div class="library-list">
 			{#each libraries as lib, idx (lib.uid)}
 				{@const libErr = lib.id ? libraryErrors[lib.id] : ''}
-				<div class="space-y-1 rounded-field border border-base-300 bg-base-200/40 px-2.5 py-1.5">
-					<div class="flex min-w-0 items-center gap-2">
+				<div class="library-list__row" data-library-id={lib.id || undefined}>
+					<div class="library-list__line">
 						<input
 							type="text"
 							bind:value={lib.name}
@@ -188,37 +206,42 @@
 							oninput={() => onChange?.()}
 							placeholder={pathBasename(lib.path) || 'Library name'}
 							aria-label="Library display name"
-							class="input-bordered input w-36 shrink-0 text-xs font-medium input-xs"
+							class="input-bordered input min-w-0 text-xs font-medium input-xs"
 						/>
-						<span class="path-text min-w-0 flex-1 truncate" title={lib.path}>
-							{lib.path}
-						</span>
-						{#if lib.modelCount !== undefined && !libErr}
-							<CountPill
-								count={lib.modelCount}
-								title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
-							/>
-						{/if}
+						<div class="library-list__badges">
+							{#if rowBadges}
+								{@render rowBadges(lib)}
+							{/if}
+						</div>
+						<div class="library-list__count">
+							{#if lib.modelCount !== undefined && !libErr}
+								<CountPill
+									count={lib.modelCount}
+									title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
+								/>
+							{/if}
+						</div>
 						<div class="flex shrink-0 items-center gap-0.5">
-							<button
-								type="button"
-								class="btn btn-square h-6 min-h-0 w-6 btn-ghost btn-xs hover:opacity-100 {lib.readOnly
-									? 'opacity-80'
-									: 'opacity-35'}"
+							{#if rowIcons}
+								{@render rowIcons(lib)}
+							{/if}
+							<!-- Locked reads strongly and unlocked dimmed: most libraries are downloaded and locked. -->
+							<IconButton
+								label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
 								title={lib.readOnly
 									? 'Read-only: SliderCAD will not change files here. Presets you save go to your settings. Click to allow editing.'
 									: 'Editable. Click to make read-only, so SliderCAD will not change files here.'}
-								aria-label={lib.readOnly ? 'Allow editing this library' : 'Make this library read-only'}
-								aria-pressed={Boolean(lib.readOnly)}
+								pressed={Boolean(lib.readOnly)}
 								disabled={busy}
+								class="hover:opacity-100 {lib.readOnly ? 'opacity-80' : 'opacity-35'}"
 								onclick={() => toggleReadOnly(lib)}
 							>
 								{#if lib.readOnly}
-									<LucideLock class="h-3.5 w-3.5" aria-hidden="true" />
+									<LucideLock aria-hidden="true" />
 								{:else}
-									<LucideLockOpen class="h-3.5 w-3.5" aria-hidden="true" />
+									<LucideLockOpen aria-hidden="true" />
 								{/if}
-							</button>
+							</IconButton>
 							{#if reorderable && libraries.length > 1}
 								<IconButton
 									icon={LucideChevronUp}
@@ -245,8 +268,12 @@
 							/>
 						</div>
 					</div>
+					<div class="path-text truncate" title={lib.path}>{lib.path}</div>
 					{#if libErr}
 						<div class="hint hint--warning">{libErr}</div>
+					{/if}
+					{#if rowFooter}
+						{@render rowFooter(lib)}
 					{/if}
 				</div>
 			{/each}

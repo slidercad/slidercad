@@ -16,7 +16,10 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/libraries"
+	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/setup"
+	"github.com/slidercad/slidercad/internal/updates"
 	"github.com/slidercad/slidercad/internal/watcher"
 	"github.com/slidercad/slidercad/internal/worker"
 )
@@ -44,6 +47,12 @@ type DesktopWindow interface {
 	Close()
 }
 
+// DesktopBrowser opens a link in the user's default browser. Wails' browser
+// manager satisfies it; server builds have none.
+type DesktopBrowser interface {
+	OpenURL(url string) error
+}
+
 type sseMessage struct {
 	event string
 	data  string
@@ -69,12 +78,27 @@ type Server struct {
 
 	windowMu sync.RWMutex
 	window   DesktopWindow
+	browser  DesktopBrowser
 
 	demoFS  fs.FS
 	sdkFS   fs.FS
 	skillFS fs.FS
 
 	desktopRunner func(name string, args ...string) error
+
+	githubOnce sync.Once
+	github     githubAPI
+	// archiveURL builds library download URLs; tests point it at a local server.
+	archiveURL libraries.ArchiveURLFunc
+
+	// pendingOrigins holds origins of folders onboarding downloaded, until
+	// setup/complete saves them (see rememberPendingOrigin).
+	pendingMu      sync.Mutex
+	pendingOrigins map[string]config.LibraryOrigin
+
+	// libraryOpMu keeps library list saves (which re-watch folders) from
+	// running while an update swaps a library folder.
+	libraryOpMu sync.Mutex
 
 	sseMu               sync.Mutex
 	sseClients          map[*sseClient]struct{}
@@ -87,6 +111,9 @@ type Server struct {
 	reconciledSet string
 
 	version string
+
+	updatesOnce sync.Once
+	updates     *updates.Checker
 
 	shuttingDown atomic.Bool
 }
@@ -129,6 +156,19 @@ func (s *Server) SetWindow(win DesktopWindow) {
 	s.windowMu.Unlock()
 }
 
+// SetBrowser attaches the desktop browser launcher (nil in standalone web mode).
+func (s *Server) SetBrowser(b DesktopBrowser) {
+	s.windowMu.Lock()
+	s.browser = b
+	s.windowMu.Unlock()
+}
+
+func (s *Server) getBrowser() DesktopBrowser {
+	s.windowMu.RLock()
+	defer s.windowMu.RUnlock()
+	return s.browser
+}
+
 func (s *Server) getWindow() DesktopWindow {
 	s.windowMu.RLock()
 	win := s.window
@@ -165,6 +205,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		desktopRunner:       defaultDesktopRunner,
+		archiveURL:          remote.ArchiveURL,
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",
@@ -199,6 +240,7 @@ func (s *Server) StartServices() {
 	if cfg.NeedsOnboarding() {
 		return
 	}
+	s.sweepLibraryLeftovers(cfg)
 	pyPath := cfg.ResolvePython()
 	if s.sdkFS != nil {
 		go func(py string, sdk fs.FS) {
@@ -281,6 +323,9 @@ func (s *Server) registerRoutes() {
 
 	// Library AI Context
 	s.mux.HandleFunc("POST /api/libraries/init-context", s.handleLibraryInitContext)
+	s.mux.HandleFunc("GET /api/libraries/status", s.handleLibrariesStatus)
+	s.mux.HandleFunc("POST /api/libraries/{id}/adopt", s.handleLibraryAdopt)
+	s.mux.HandleFunc("POST /api/libraries/{id}/update", s.handleLibraryUpdate)
 
 	// Native OS Dialogs
 	s.mux.HandleFunc("POST /api/dialogs/project", s.handleDialogProject)
@@ -299,6 +344,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/desktop/open-editor", s.handleDesktopOpenEditor)
 	s.mux.HandleFunc("POST /api/desktop/reveal-file", s.handleDesktopRevealFile)
 	s.mux.HandleFunc("POST /api/desktop/open-slicer", s.handleDesktopOpenSlicer)
+	s.mux.HandleFunc("POST /api/desktop/open-url", s.handleDesktopOpenURL)
 
 	// Models, Rendering, Exporting & Presets
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
@@ -322,6 +368,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/skills/save-zip", s.handleSkillsSaveZip)
 	s.mux.HandleFunc("GET /api/skills/download", s.handleSkillsDownload)
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
+
+	// Release update notice
+	s.mux.HandleFunc("GET /api/updates/status", s.handleUpdatesStatus)
+	s.mux.HandleFunc("POST /api/updates/dismiss", s.handleUpdatesDismiss)
 
 	// SSE for hot-reload
 	s.mux.HandleFunc("GET /events", s.handleSSE)

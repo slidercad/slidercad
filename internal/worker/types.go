@@ -48,7 +48,25 @@ type ModelsResponse struct {
 	OK            bool              `json:"ok"`
 	Models        []ModelInfo       `json:"models"`
 	LibraryErrors map[string]string `json:"library_errors,omitempty"`
-	Error         string            `json:"error,omitempty"`
+	// Libraries is each library's library.json reading, by library ID.
+	Libraries map[string]LibraryInfo `json:"libraries,omitempty"`
+	Error     string                 `json:"error,omitempty"`
+}
+
+// LibraryInfo is what the worker read from a library's library.json, and
+// which of its requires no configured library satisfies.
+type LibraryInfo struct {
+	ManifestID      string               `json:"manifest_id"`
+	Source          string               `json:"source"`
+	ManifestError   string               `json:"manifest_error"`
+	MissingRequires []MissingRequirement `json:"missing_requires"`
+}
+
+// MissingRequirement is a library.json requires entry nothing satisfies.
+type MissingRequirement struct {
+	Alias  string `json:"alias"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
 }
 
 type ParamField struct {

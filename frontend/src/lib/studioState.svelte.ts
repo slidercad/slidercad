@@ -34,6 +34,9 @@ import {
 	setParamByPath,
 } from './params';
 import type {
+	AppUpdateStatus,
+	LibraryChangeResponse,
+	LibraryStatus,
 	ComponentPresetBundle,
 	Config,
 	SkillsStatusResponse,
@@ -144,6 +147,19 @@ export class StudioState {
 			&& this.skillsStatus.embedded_hash !== this.skillsStatus.dismissed_hash,
 		),
 	);
+	/** Whether SliderCAD checks for updates on its own (server-resolved default). */
+	updatesCheckEnabled = $state(false);
+	appUpdate = $state<AppUpdateStatus | null>(null);
+	/** A newer release the user has not yet seen in Settings → General. */
+	hasPendingAppUpdate = $derived(Boolean(this.appUpdate?.update_available && !this.appUpdate.dismissed));
+	/** Upstream and update state by library ID (GET /api/libraries/status). */
+	libraryStatuses = $state<Record<string, LibraryStatus>>({});
+	/** The last GitHub library check that failed, if any. */
+	libraryCheckError = $state('');
+	hasLibraryUpdates = $derived(Object.values(this.libraryStatuses).some((s) => s.update_available));
+	hasMissingRequires = $derived(Object.values(this.libraryStatuses).some((s) => s.missing_requires.length > 0));
+	/** A library row Manage Libraries should scroll to when it opens. */
+	librariesFocusId = $state<string | null>(null);
 	settingsOpen = $state(false);
 	librariesOpen = $state(false);
 	presetDetailsModalOpen = $state(false);
@@ -465,6 +481,10 @@ export class StudioState {
 		if (this.hasDesktop) {
 			void this.refreshSkillsStatus();
 		}
+		if (!this.needsOnboarding) {
+			void this.refreshAppUpdate();
+			void this.refreshLibraryStatus();
+		}
 		if (this.needsOnboarding) {
 			this.onboardingOpen = true;
 		} else {
@@ -497,6 +517,88 @@ export class StudioState {
 			// The dot simply stays; it must never block the dialog.
 		} finally {
 			this.acknowledgingSkillUpdate = false;
+		}
+	}
+
+	/**
+	 * Refreshes the release notice in the background. The server decides whether
+	 * that reaches GitHub (automatic checks on and the cached answer expired), so
+	 * calling this often is cheap. Offline and other failures leave it as it was.
+	 */
+	async refreshAppUpdate(): Promise<void> {
+		try {
+			this.appUpdate = await api.getAppUpdateStatus();
+		} catch {
+			// An update check must never get in the way.
+		}
+	}
+
+	/**
+	 * Refreshes library update state. Like refreshAppUpdate the server decides
+	 * whether to reach GitHub; with `checkRemote` it always does, and failures are
+	 * thrown for the caller to show.
+	 */
+	async refreshLibraryStatus(checkRemote = false): Promise<void> {
+		try {
+			const resp = await api.getLibrariesStatus(checkRemote);
+			const byId: Record<string, LibraryStatus> = {};
+			for (const st of resp.libraries) byId[st.id] = st;
+			this.libraryStatuses = byId;
+			this.libraryCheckError = resp.check_error ?? '';
+		} catch (err) {
+			if (checkRemote) throw err;
+		}
+	}
+
+	/** Records an untracked library's origin when it matches `commit`; throws ApiRequestError otherwise. */
+	async adoptLibrary(id: string, commit: string): Promise<LibraryChangeResponse> {
+		const resp = await api.adoptLibrary(id, commit);
+		await this.afterLibraryChange(resp);
+		return resp;
+	}
+
+	/** Updates a library to `commit`. The worker reloads and the model list refreshes through file-changed. */
+	async updateLibrary(
+		id: string,
+		opts: { commit: string; discard_modified?: boolean; force?: boolean },
+	): Promise<LibraryChangeResponse> {
+		const resp = await api.updateLibrary(id, opts);
+		await this.afterLibraryChange(resp);
+		return resp;
+	}
+
+	private async afterLibraryChange(resp: LibraryChangeResponse): Promise<void> {
+		if (!resp.ok) return;
+		// The library's origin lives in config, so re-read it alongside the status.
+		await Promise.all([this.loadConfig(), this.refreshLibraryStatus()]);
+	}
+
+	/** Opens Manage Libraries, optionally scrolled to one library's row. */
+	openManageLibraries(focusLibraryId: string | null = null): void {
+		this.librariesFocusId = focusLibraryId;
+		this.librariesOpen = true;
+	}
+
+	/** The user's Check for Updates: always asks GitHub, and reports failures. */
+	async checkForAppUpdate(): Promise<AppUpdateStatus> {
+		const status = await api.getAppUpdateStatus(true);
+		this.appUpdate = status;
+		return status;
+	}
+
+	private acknowledgingAppUpdate = false;
+
+	/** Clears the Settings badge once General has been seen; its update card stays. */
+	async acknowledgeAppUpdate(): Promise<void> {
+		const version = this.appUpdate?.latest_version;
+		if (!this.hasPendingAppUpdate || !version || this.acknowledgingAppUpdate) return;
+		this.acknowledgingAppUpdate = true;
+		try {
+			this.appUpdate = await api.dismissAppUpdate(version);
+		} catch {
+			// The dot simply stays; it must never block the dialog.
+		} finally {
+			this.acknowledgingAppUpdate = false;
 		}
 	}
 
@@ -569,6 +671,7 @@ export class StudioState {
 			this.defaultExportDir = resp.default_export_dir;
 			this.needsOnboarding = Boolean(resp.needs_onboarding);
 			this.hasDesktop = resp.has_desktop;
+			this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
 			this.os = resp.os ?? '';
 			if (resp.version) {
 				this.appVersion = resp.version;
@@ -608,6 +711,7 @@ export class StudioState {
 				{ onboarding_skipped: true },
 			);
 			await this.applySavedConfig(resp);
+			void this.refreshAppUpdate();
 		} catch (err) {
 			this.workerError = err instanceof Error ? err.message : String(err);
 		}
@@ -618,6 +722,7 @@ export class StudioState {
 		this.onboardingOpen = false;
 		this.clearSetupStream();
 		await this.applySavedConfig(resp);
+		void this.refreshAppUpdate();
 		if (!this.activeModelId && this.models.length > 0) {
 			void this.selectModel(this.models[0].id);
 		}
@@ -672,6 +777,7 @@ export class StudioState {
 			this.needsOnboarding = resp.needs_onboarding;
 		}
 		this.hasDesktop = resp.has_desktop;
+		this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
 		if (resp.os !== undefined) {
 			this.os = resp.os;
 		}

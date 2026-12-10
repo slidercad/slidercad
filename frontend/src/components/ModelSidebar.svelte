@@ -15,6 +15,7 @@
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import IconButton from './IconButton.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 
 	interface Props {
 		style?: string;
@@ -157,10 +158,17 @@
 				</IconButton>
 
 				<IconButton
-					icon={LucideFolderPlus}
 					label="Manage libraries"
-					onclick={() => (studio.librariesOpen = true)}
-				/>
+					title={studio.hasLibraryUpdates
+						? 'Manage libraries (library update available)'
+						: 'Manage libraries'}
+					onclick={() => studio.openManageLibraries()}
+				>
+					{#if studio.hasLibraryUpdates}
+						<NoticeDot />
+					{/if}
+					<LucideFolderPlus aria-hidden="true" />
+				</IconButton>
 			</div>
 		</div>
 		{#if studio.hasLibraries && studio.searchOpen}

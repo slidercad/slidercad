@@ -1937,3 +1937,48 @@ def test_main_guard_preview_does_not_mark_script_has_preview(tmp_path: Path) -> 
     by_id = {m["id"]: m for m in models}
     assert by_id["lib/plain_box"]["parametric"] is False
     assert not by_id["lib/plain_box"].get("has_preview")
+
+
+def test_library_info_reports_manifest_and_missing_requires(tmp_path: Path) -> None:
+    app = tmp_path / "app"
+    dep = tmp_path / "dep"
+    for root in (app, dep):
+        root.mkdir()
+    (app / "library.json").write_text(
+        json.dumps(
+            {
+                "id": "app",
+                "source": "https://github.com/Me/App.git",
+                "requires": [
+                    {"id": "dep", "source": "github.com/me/dep"},
+                    {"id": "missing", "source": "git@github.com:someone/missing.git", "as": "extra"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (dep / "library.json").write_text(json.dumps({"id": "dep", "source": "github.com/me/dep"}), encoding="utf-8")
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "library.json").write_text("{not json", encoding="utf-8")
+
+    state = WorkerState(
+        [
+            {"id": "app", "name": "App", "path": str(app)},
+            {"id": "dep", "name": "Dep", "path": str(dep)},
+            {"id": "broken", "name": "Broken", "path": str(broken)},
+        ]
+    )
+    info = state.library_info()
+
+    assert info["app"]["manifest_id"] == "app"
+    assert info["app"]["source"] == "github.com/me/app"
+    assert info["app"]["missing_requires"] == [
+        {"alias": "extra", "id": "missing", "source": "github.com/someone/missing"}
+    ]
+    assert info["dep"]["missing_requires"] == []
+    assert info["broken"]["manifest_error"].startswith("Invalid library.json")
+
+    # Removing the dependency makes it missing.
+    state.configure([{"id": "app", "name": "App", "path": str(app)}])
+    assert [r["alias"] for r in state.library_info()["app"]["missing_requires"]] == ["dep", "extra"]
