@@ -201,16 +201,6 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                     status=500,
                 )
 
-        def _send_models(self, models: list[dict[str, Any]], lib_errors: dict[str, str]) -> None:
-            self._send_json(
-                {
-                    "ok": True,
-                    "models": models,
-                    "library_errors": lib_errors,
-                    "libraries": state.library_info(),
-                }
-            )
-
         def _not_found(self, path: str) -> None:
             self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)
 
@@ -243,7 +233,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                     }
                 )
             elif path == "/models":
-                self._send_models(*state.discover_models())
+                self._send_json(state.models_payload(state.discover_models))
             elif _model_action(path)[1] == "schema":
                 self._send_json(state.get_schema(_model_action(path)[0]))
             else:
@@ -253,10 +243,10 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             body = self._read_json()
 
             if path == "/configure":
-                self._send_models(*state.configure(body.get("libraries", [])))
+                self._send_json(state.models_payload(lambda: state.configure(body.get("libraries", []))))
                 return
             if path == "/reload":
-                self._send_models(*state.reload_project())
+                self._send_json(state.models_payload(state.reload_project))
                 return
 
             model_id, action = _model_action(path)
