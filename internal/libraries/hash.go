@@ -17,14 +17,21 @@ import (
 	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
+// carriedAtRoot reports whether a directory directly inside a library folder
+// belongs to the user rather than to upstream: a virtual environment or a
+// dot-directory such as .git, .agents or .claude. TreeHash ignores these and an
+// update carries them into the new folder instead of deleting them.
+func carriedAtRoot(name string) bool {
+	return name == "venv" || strings.HasPrefix(name, ".")
+}
+
 // skippedByHash reports whether a directory entry is left out of TreeHash.
-// These are things a library's own archive never contains but that appear in
-// a library folder in use: virtual environments, bytecode, Finder litter, and
-// dot-directories such as .git, .agents or .claude. An update carries the
-// skipped directories across instead of deleting them.
-func skippedByHash(name string, isDir bool) bool {
+// atRoot says the entry sits directly in the library folder. Bytecode and
+// Finder litter are ignored wherever they are; user-owned directories only at
+// the root, so a nested folder of the same name is part of the library.
+func skippedByHash(name string, isDir, atRoot bool) bool {
 	if isDir {
-		return name == "venv" || name == "__pycache__" || strings.HasPrefix(name, ".")
+		return name == "__pycache__" || atRoot && carriedAtRoot(name)
 	}
 	return name == ".DS_Store" || strings.HasSuffix(name, ".pyc")
 }
@@ -32,7 +39,7 @@ func skippedByHash(name string, isDir bool) bool {
 // TreeHash returns a "sha256:<hex>" digest of a library folder's files, in
 // the same form as the agent skill hash: sorted slash-separated paths, line
 // endings normalized, each file framed by its path and length. Links are
-// hashed by their target and never followed.
+// hashed by their target, tagged so they cannot match a file, and never followed.
 func TreeHash(root string) (string, error) {
 	type entry struct {
 		rel  string
@@ -52,10 +59,10 @@ func TreeHash(root string) (string, error) {
 			return err
 		}
 		link := fsutil.IsLink(path, info)
-		if d.IsDir() && !link && skippedByHash(d.Name(), true) {
+		if d.IsDir() && !link && skippedByHash(d.Name(), true, filepath.Dir(path) == root) {
 			return filepath.SkipDir
 		}
-		if (d.IsDir() && !link) || skippedByHash(d.Name(), false) {
+		if (d.IsDir() && !link) || skippedByHash(d.Name(), false, false) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)
@@ -63,9 +70,6 @@ func TreeHash(root string) (string, error) {
 			return err
 		}
 		entries = append(entries, entry{rel: filepath.ToSlash(rel), abs: path, link: link})
-		if link && d.IsDir() {
-			return filepath.SkipDir
-		}
 		return nil
 	})
 	if err != nil {
@@ -81,7 +85,7 @@ func TreeHash(root string) (string, error) {
 			if err != nil {
 				return "", fmt.Errorf("hash library link %s: %w", e.rel, err)
 			}
-			data = []byte("link:" + filepath.ToSlash(target))
+			data = []byte(filepath.ToSlash(target))
 		} else {
 			data, err = os.ReadFile(e.abs)
 			if err != nil {

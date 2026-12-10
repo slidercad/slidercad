@@ -145,7 +145,7 @@ func TestLibraryStatusAndUpdate(t *testing.T) {
 		t.Fatalf("status with update = %+v", st)
 	}
 
-	// Local edits block the update until the user asks for a backup.
+	// Local edits block the update until the user confirms they may be discarded.
 	if err := os.WriteFile(filepath.Join(root, "box", "box.py"), []byte("my edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

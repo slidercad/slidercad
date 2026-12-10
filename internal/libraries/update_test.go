@@ -94,7 +94,7 @@ func TestUpdateReplacesFilesAndKeepsVenvAndDotDirectories(t *testing.T) {
 
 	var calls []string
 	opts := updateOpts(lib, archive, filepath.Join(t.TempDir(), "backups"))
-	opts.BeforeSwap = func() { calls = append(calls, "before") }
+	opts.BeforeSwap = func() error { calls = append(calls, "before"); return nil }
 	opts.AfterSwap = func() { calls = append(calls, "after") }
 	var persisted config.LibraryOrigin
 	opts.Persist = func(o config.LibraryOrigin) error {
