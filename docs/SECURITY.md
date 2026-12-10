@@ -92,8 +92,9 @@ workstation:
   lock, just before the swap, since the download takes a while. The old folder
   is renamed aside before anything moves, so a program holding it open makes the
   update fail with nothing changed, and an update interrupted by a crash is
-  cleaned up at the next start with any previous version moved into
-  `library-backups`.
+  cleaned up at the next start by moving the previous version and any staging
+  folder, which may hold carried virtual environments, into `library-backups`;
+  nothing is deleted.
 - **Server / Docker Mode Caveats (`-tags server`):**
     - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
       does **not** implement multi-user authentication or authorization and

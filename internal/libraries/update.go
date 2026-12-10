@@ -238,7 +238,7 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 			}
 		}
 		if keepStaging {
-			errs = append(errs, fmt.Errorf("folders carried from the library were left in %s", staging))
+			errs = append(errs, fmt.Errorf("folders carried from the library were left in %s, which the next start moves into the library backups", staging))
 		}
 		if err := rename(old, root); err != nil {
 			errs = append(errs, err)
@@ -323,10 +323,10 @@ func carrySkipped(old, staging string) (carried []string, clash bool, err error)
 	return carried, clash, nil
 }
 
-// SweepLeftovers cleans up after an update interrupted by a crash: staging
-// folders are deleted, and any previous version left beside a library is moved
-// into backupRoot rather than deleted, since it may hold the only copy of
-// edited files.
+// SweepLeftovers cleans up after an interrupted update. Nothing is deleted: a
+// previous version may hold the only copy of edited files, and a staging folder
+// may hold virtual environments carried out of the library, so both are moved
+// into backupRoot.
 func SweepLeftovers(parents []string, backupRoot string) {
 	seen := map[string]bool{}
 	for _, parent := range parents {
@@ -341,16 +341,18 @@ func SweepLeftovers(parents []string, backupRoot string) {
 		for _, e := range entries {
 			name := e.Name()
 			p := filepath.Join(parent, name)
+			var backupName string
 			switch {
 			case strings.HasPrefix(name, stagingPrefix):
-				if err := removeAll(p); err != nil {
-					log.Printf("Could not remove interrupted library update %s: %v", p, err)
-				}
+				backupName = "staging-" + strings.TrimPrefix(name, stagingPrefix)
 			case strings.HasPrefix(name, oldPrefix):
-				dest := fsutil.UniquePath(filepath.Join(backupRoot, strings.TrimPrefix(name, oldPrefix)))
-				if err := moveDir(p, dest); err != nil {
-					log.Printf("Could not move interrupted library update %s into backups: %v", p, err)
-				}
+				backupName = strings.TrimPrefix(name, oldPrefix)
+			default:
+				continue
+			}
+			dest := fsutil.UniquePath(filepath.Join(backupRoot, backupName))
+			if err := moveDir(p, dest); err != nil {
+				log.Printf("Could not move interrupted library update %s into backups: %v", p, err)
 			}
 		}
 	}

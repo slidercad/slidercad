@@ -287,7 +287,8 @@ func TestSweepLeftovers(t *testing.T) {
 	})
 	SweepLeftovers([]string{parent, parent}, backups)
 	noLeftovers(t, parent)
-	if readFile(t, filepath.Join(backups, "models-def", "box.py")) != "my edit" || readFile(t, filepath.Join(parent, "models", "box.py")) != "current" {
+	if readFile(t, filepath.Join(backups, "staging-models-abc", "box.py")) != "half" ||
+		readFile(t, filepath.Join(backups, "models-def", "box.py")) != "my edit" || readFile(t, filepath.Join(parent, "models", "box.py")) != "current" {
 		t.Fatal("sweep lost or moved the wrong files")
 	}
 }
