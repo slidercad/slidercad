@@ -159,7 +159,9 @@
 
 				<IconButton
 					label="Manage libraries"
-					title={studio.hasLibraryUpdates ? 'Manage libraries (library update available)' : 'Manage libraries'}
+					title={studio.hasLibraryUpdates
+						? 'Manage libraries (library update available)'
+						: 'Manage libraries'}
 					onclick={() => studio.openManageLibraries()}
 				>
 					{#if studio.hasLibraryUpdates}

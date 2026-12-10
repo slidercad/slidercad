@@ -210,12 +210,7 @@
 		</div>
 
 		<!-- Settings Button -->
-		<IconButton
-			label="Settings"
-			title={settingsTitle}
-			size="titlebar"
-			onclick={() => (studio.settingsOpen = true)}
-		>
+		<IconButton label="Settings" title={settingsTitle} size="titlebar" onclick={() => (studio.settingsOpen = true)}>
 			{#if studio.hasPendingAppUpdate || studio.hasPendingSkillUpdate}
 				<NoticeDot />
 			{/if}

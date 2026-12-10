@@ -9,6 +9,7 @@
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import LibraryUpdateRow from './LibraryUpdateRow.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	const formId = $props.id();
 
@@ -188,14 +189,11 @@
 			onError={(msg) => (formError = msg)}
 		>
 			{#snippet headerActions()}
-				<button
-					type="button"
-					class="btn h-6 min-h-6 shrink-0 border border-base-300 btn-ghost px-2 text-[11px] btn-xs"
+				<ToolbarButton
+					label={checkingUpdates ? 'Checking…' : 'Check for updates'}
 					disabled={busy || checkingUpdates}
 					onclick={() => void checkForUpdates()}
-				>
-					{checkingUpdates ? 'Checking…' : 'Check for updates'}
-				</button>
+				/>
 			{/snippet}
 			{#snippet rowIcons(lib)}
 				{#if lib.id}

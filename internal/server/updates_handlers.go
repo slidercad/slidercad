@@ -34,13 +34,7 @@ func (s *Server) updateChecker() *updates.Checker {
 // checks are on and the cached answer has expired.
 func (s *Server) handleUpdatesStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
-	mode := updates.CachedOnly
-	switch {
-	case r.URL.Query().Get("force") == "1":
-		mode = updates.Force
-	case cfg.UpdatesCheckEnabled(s.dialogs != nil):
-		mode = updates.Auto
-	}
+	mode := s.updatesMode(r, "force")
 	st, err := s.updateChecker().LatestRelease(r.Context(), s.Version(), mode)
 	if err != nil {
 		// A background check that fails (offline, rate limited) still shows what

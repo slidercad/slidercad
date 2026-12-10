@@ -3,6 +3,7 @@
 	import { describeAppUpdate } from '../lib/appUpdate';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
+	import FormField from './FormField.svelte';
 
 	interface Props {
 		/** Draft of check_for_updates; the parent commits it through onToggle. */
@@ -55,13 +56,10 @@
 	}
 </script>
 
-<div class="flex flex-col gap-1.5">
-	<div class="space-y-0.5">
-		<span class="text-xs font-semibold">Updates</span>
-		<p class="text-[11px] opacity-70">
-			When on, SliderCAD asks GitHub at most every six hours. Nothing is downloaded or installed without you.
-		</p>
-	</div>
+<FormField
+	label="Updates"
+	help="When on, SliderCAD asks GitHub at most every six hours. Nothing is downloaded or installed without you."
+>
 	<label class="flex cursor-pointer items-center gap-2">
 		<input
 			type="checkbox"
@@ -76,11 +74,7 @@
 		<button type="button" class="btn btn-sm" disabled={disabled || checking} onclick={() => void check()}>
 			{checking ? 'Checking…' : 'Check for Updates'}
 		</button>
-		<span
-			class="text-[11px] {summary.available ? 'font-semibold' : 'opacity-70'}"
-			title={checkedTitle}
-			aria-live="polite"
-		>
+		<span class={summary.available ? 'text-2xs font-semibold' : 'hint'} title={checkedTitle} aria-live="polite">
 			{summary.text}
 		</span>
 		{#if releaseUrl}
@@ -98,4 +92,4 @@
 	{#if error}
 		<Alert variant="error" compact>{error}</Alert>
 	{/if}
-</div>
+</FormField>

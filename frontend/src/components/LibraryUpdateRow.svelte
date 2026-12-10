@@ -118,7 +118,7 @@
 </script>
 
 {#if rowAction || edited}
-	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs">
 		{#if rowAction === 'update' && status?.latest_commit}
 			{@const latest = status.latest_commit}
 			<Badge tone="info">Update available</Badge>

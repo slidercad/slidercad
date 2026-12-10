@@ -160,11 +160,14 @@ func findExistingLibrary(req worker.MissingRequirement, configured []config.Libr
 	return ""
 }
 
+// updatesMode decides how far an update check may go: forceParam=1 is the
+// user's own check (always ask GitHub); otherwise GitHub is asked only when
+// automatic checks are on and the cached answer has expired.
 func (s *Server) updatesMode(r *http.Request, forceParam string) updates.Mode {
 	switch {
 	case r.URL.Query().Get(forceParam) == "1":
 		return updates.Force
-	case s.cfgStore.Get().UpdatesCheckEnabled(s.dialogs != nil):
+	case s.cfgStore.Get().UpdatesCheckEnabled(s.hasDesktop()):
 		return updates.Auto
 	}
 	return updates.CachedOnly
@@ -324,7 +327,7 @@ func writeLibraryChangeError(w http.ResponseWriter, err error) {
 // handleLibraryAdopt compares an untracked library with an exact upstream
 // commit and, when nothing differs, starts tracking it without touching a file.
 func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktopLibraries(w) {
+	if !s.requireDesktop(w, msgLibraryChangesUnavailable) {
 		return
 	}
 	var req struct {
@@ -370,7 +373,7 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 // handleLibraryUpdate replaces a downloaded library with the exact commit the
 // user approved, keeping local edits in a backup only when asked to.
 func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktopLibraries(w) {
+	if !s.requireDesktop(w, msgLibraryChangesUnavailable) {
 		return
 	}
 	var req struct {
@@ -450,13 +453,8 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) requireDesktopLibraries(w http.ResponseWriter) bool {
-	if s.dialogs == nil {
-		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Downloading libraries is unavailable in server mode")
-		return false
-	}
-	return true
-}
+// msgLibraryChangesUnavailable is the desktop_unavailable message for library downloads.
+const msgLibraryChangesUnavailable = "Downloading libraries is unavailable in server mode"
 
 func (s *Server) libraryProgressBroadcaster(task string) func(remote.DownloadProgress) {
 	return func(p remote.DownloadProgress) {
