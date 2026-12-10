@@ -47,6 +47,8 @@
 		headerActions?: Snippet;
 		/** Extra content under a row, such as its update state. */
 		rowFooter?: Snippet<[LibraryDraft]>;
+		/** Status icons shown just before a row's padlock, such as where it came from. */
+		rowIcons?: Snippet<[LibraryDraft]>;
 		onChange?: () => void;
 		onError?: (message: string) => void;
 	}
@@ -62,6 +64,7 @@
 		libraryErrors = {},
 		headerActions,
 		rowFooter,
+		rowIcons,
 		onChange,
 		onError,
 	}: Props = $props();
@@ -214,6 +217,9 @@
 							/>
 						{/if}
 						<div class="flex shrink-0 items-center gap-0.5">
+							{#if rowIcons}
+								{@render rowIcons(lib)}
+							{/if}
 							<button
 								type="button"
 								class="btn btn-square h-6 min-h-0 w-6 btn-ghost btn-xs hover:opacity-100 {lib.readOnly

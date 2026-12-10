@@ -576,6 +576,10 @@ export interface LibraryStatus {
 	manifest_id?: string;
 	manifest_error?: string;
 	is_git_repo: boolean;
+	/** A git checkout's origin remote, credentials removed. */
+	git_remote?: string;
+	/** A git checkout's branch, or short commit when detached. */
+	git_branch?: string;
 	/** Tracked, and a plain folder SliderCAD may replace. */
 	updatable: boolean;
 	/** Read-only with a GitHub source, but not tracked yet. */

@@ -7,6 +7,7 @@
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
+	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import LibraryUpdateRow from './LibraryUpdateRow.svelte';
 
 	const formId = $props.id();
@@ -195,6 +196,14 @@
 				>
 					{checkingUpdates ? 'Checking…' : 'Check for updates'}
 				</button>
+			{/snippet}
+			{#snippet rowIcons(lib)}
+				{#if lib.id}
+					<!-- Sized like the padlock button beside it, so padlocks line up whether or not a row has an icon. -->
+					<span class="inline-flex h-6 w-6 items-center justify-center">
+						<LibrarySourceIcon status={studio.libraryStatuses[lib.id]} class="h-3.5 w-3.5 opacity-60" />
+					</span>
+				{/if}
 			{/snippet}
 			{#snippet rowFooter(lib)}
 				{#if lib.id}

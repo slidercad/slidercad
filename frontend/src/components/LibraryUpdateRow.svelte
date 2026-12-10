@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as api from '../lib/api';
 	import { ApiRequestError } from '../lib/api';
-	import { libraryUpdateState, librarySourceLine, shortCommit } from '../lib/libraryStatus';
+	import { libraryRowAction, shortCommit } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
 
@@ -21,8 +21,13 @@
 	let notice = $state('');
 
 	let status = $derived(studio.libraryStatuses[libraryId]);
-	let rowState = $derived(libraryUpdateState(status));
-	let sourceLine = $derived(librarySourceLine(status));
+	// Where the library comes from is the icon beside its padlock; this line only
+	// appears when there is something to do, and shows a version only for an update.
+	let rowAction = $derived.by(() => {
+		const a = libraryRowAction(status);
+		return a === 'track' && !studio.hasDesktop ? null : a;
+	});
+	let edited = $derived(Boolean(status?.locally_modified && !status.is_git_repo));
 
 	function message(err: unknown): string {
 		return err instanceof Error ? err.message : String(err);
@@ -111,18 +116,11 @@
 	};
 </script>
 
-{#if rowState !== 'none'}
+{#if rowAction || edited}
 	<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-		{#if sourceLine}
-			<span class="truncate font-mono opacity-70" title={status?.source}>{sourceLine}</span>
-		{/if}
-		{#if rowState === 'git'}
-			<span class="badge badge-ghost badge-xs" title="A git checkout: update it with git, not SliderCAD">
-				Git repo
-			</span>
-		{:else if rowState === 'update-available' && status?.latest_commit}
+		{#if rowAction === 'update' && status?.latest_commit}
 			{@const latest = status.latest_commit}
-			<span class="badge badge-xs badge-info">Update available</span>
+			<span class="badge badge-soft badge-xs badge-info">Update available</span>
 			{#if studio.hasDesktop}
 				<button
 					type="button"
@@ -148,50 +146,49 @@
 					</a>
 				{/if}
 			{/if}
-		{:else if rowState === 'up-to-date'}
-			<span class="opacity-60">Up to date</span>
-		{:else if rowState === 'not-checked'}
-			<span class="opacity-60">Not checked yet</span>
-		{:else if rowState === 'untracked'}
-			<span class="opacity-60" title="SliderCAD does not know which version this folder holds">Not tracked</span>
-			{#if studio.hasDesktop}
-				<button type="button" class="btn btn-ghost btn-xs" disabled={busy !== ''} onclick={() => void adopt()}>
-					{busy === 'checking' || busy === 'adopting' ? 'Checking…' : 'Check for updates'}
-				</button>
-			{/if}
+		{:else if rowAction === 'track'}
+			<span class="opacity-60" title="SliderCAD does not know which version this folder holds">
+				Updates not tracked
+			</span>
+			<button type="button" class="btn btn-ghost btn-xs" disabled={busy !== ''} onclick={() => void adopt()}>
+				{busy === 'checking' || busy === 'adopting' ? 'Checking…' : 'Check for updates'}
+			</button>
 		{/if}
-		{#if status?.locally_modified}
-			<span class="badge badge-xs badge-warning" title="Files differ from the version SliderCAD installed">
+		{#if edited}
+			<span
+				class="badge badge-soft badge-xs badge-warning"
+				title="Files differ from the version SliderCAD installed"
+			>
 				Edited
 			</span>
 		{/if}
 	</div>
+{/if}
 
-	{#if confirm}
-		{@const pending = confirm}
-		<Alert variant="warning" compact>
-			{CONFIRM_TEXT[pending.reason]} Updating replaces its files with the version from GitHub ({shortCommit(
-				pending.commit,
-			)}). SliderCAD keeps your current files in its library backups.
-			{#snippet action()}
-				<div class="flex gap-1">
-					<button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirm = null)}>Cancel</button>
-					<button
-						type="button"
-						class="btn btn-warning btn-xs"
-						disabled={busy !== ''}
-						onclick={() => void update(pending.commit, true)}
-					>
-						Back up my changes and update
-					</button>
-				</div>
-			{/snippet}
-		</Alert>
-	{/if}
-	{#if error}
-		<Alert variant="error" compact>{error}</Alert>
-	{/if}
-	{#if notice}
-		<Alert variant="success" compact onDismiss={() => (notice = '')}>{notice}</Alert>
-	{/if}
+{#if confirm}
+	{@const pending = confirm}
+	<Alert variant="warning" compact>
+		{CONFIRM_TEXT[pending.reason]} Updating replaces its files with the version from GitHub ({shortCommit(
+			pending.commit,
+		)}). SliderCAD keeps your current files in its library backups.
+		{#snippet action()}
+			<div class="flex gap-1">
+				<button type="button" class="btn btn-ghost btn-xs" onclick={() => (confirm = null)}>Cancel</button>
+				<button
+					type="button"
+					class="btn btn-warning btn-xs"
+					disabled={busy !== ''}
+					onclick={() => void update(pending.commit, true)}
+				>
+					Back up my changes and update
+				</button>
+			</div>
+		{/snippet}
+	</Alert>
+{/if}
+{#if error}
+	<Alert variant="error" compact>{error}</Alert>
+{/if}
+{#if notice}
+	<Alert variant="success" compact onDismiss={() => (notice = '')}>{notice}</Alert>
 {/if}

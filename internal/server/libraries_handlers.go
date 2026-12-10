@@ -44,6 +44,9 @@ type libraryStatus struct {
 	ManifestID    string `json:"manifest_id,omitempty"`
 	ManifestError string `json:"manifest_error,omitempty"`
 	IsGitRepo     bool   `json:"is_git_repo"`
+	// GitRemote and GitBranch describe a git checkout for its tooltip.
+	GitRemote string `json:"git_remote,omitempty"`
+	GitBranch string `json:"git_branch,omitempty"`
 	// Updatable: tracked, and a plain folder SliderCAD may replace.
 	Updatable bool `json:"updatable"`
 	// Adoptable: read-only with a GitHub source but no origin yet.
@@ -179,6 +182,9 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 		info, lerr := os.Lstat(lib.Path)
 		replaceable := lerr == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info)
 		st.IsGitRepo = lerr == nil && libraries.IsGitRepo(lib.Path)
+		if st.IsGitRepo {
+			st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
+		}
 		replaceable = replaceable && !st.IsGitRepo
 
 		st.Source = lib.Origin.Source

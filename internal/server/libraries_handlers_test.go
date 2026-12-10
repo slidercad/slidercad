@@ -266,3 +266,19 @@ func TestFindExistingLibrary(t *testing.T) {
 		t.Fatalf("unrelated: %q", got)
 	}
 }
+
+func TestLibraryStatusDescribesGitCheckouts(t *testing.T) {
+	srv, _, root := newLibraryTestServer(t, &stubDialogs{}, true)
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"HEAD": "ref: refs/heads/main\n", "config": "[remote \"origin\"]\n\turl = https://github.com/slidercad/models.git\n"} {
+		if err := os.WriteFile(filepath.Join(root, ".git", name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := libraryStatusOf(t, srv, "")
+	if !st.IsGitRepo || st.Updatable || st.GitRemote != "github.com/slidercad/models" || st.GitBranch != "main" {
+		t.Fatalf("status = %+v", st)
+	}
+}
