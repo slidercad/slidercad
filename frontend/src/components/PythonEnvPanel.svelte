@@ -5,11 +5,10 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { PythonCandidate, SetupProbeResponse } from '../lib/types';
 	import Alert from './Alert.svelte';
-	import LucideCheck from '~icons/lucide/check';
-	import LucideX from '~icons/lucide/x';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import Badge from './Badge.svelte';
 	import PathInput from './PathInput.svelte';
+	import StatusStep from './StatusStep.svelte';
 
 	interface Props {
 		selectedPythonPath?: string;
@@ -272,25 +271,16 @@
 			<div class="space-y-3 transition-opacity" class:opacity-55={installing}>
 				<!-- Check 1: Python interpreter -->
 				<div class="flex items-start gap-2.5 text-xs">
-					<span
-						class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-						class:bg-success={showPythonOk}
-						class:text-success-content={showPythonOk}
-						class:bg-base-300={!showPythonOk && !(selectedCandidate?.error && !installing)}
-						class:text-base-content={!showPythonOk && !(selectedCandidate?.error && !installing)}
-						class:bg-error={!installing && !pythonOk && Boolean(selectedCandidate?.error)}
-						class:text-error-content={!installing && !pythonOk && Boolean(selectedCandidate?.error)}
-						aria-hidden="true"
-					>
-						{#if showPythonOk}
-							<LucideCheck class="h-2.5 w-2.5" />
-						{:else if installing}
-							<span class="loading h-2.5 w-2.5 loading-spinner opacity-70"></span>
-						{:else if selectedCandidate?.error}
-							<LucideX class="h-2.5 w-2.5" />
-						{:else}
-							<span class="h-1.5 w-1.5 rounded-full bg-current opacity-50"></span>
-						{/if}
+					<span class="mt-0.5">
+						<StatusStep
+							state={showPythonOk
+								? 'ok'
+								: installing
+									? 'working'
+									: selectedCandidate?.error
+										? 'error'
+										: 'pending'}
+						/>
 					</span>
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex flex-wrap items-center gap-2">
@@ -326,25 +316,10 @@
 
 				<!-- Check 2: build123d -->
 				<div class="flex items-start gap-2.5 text-xs">
-					<span
-						class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-						class:bg-success={showBuild123dOk}
-						class:text-success-content={showBuild123dOk}
-						class:bg-warning={!installing && !isReady && pythonOk}
-						class:text-warning-content={!installing && !isReady && pythonOk}
-						class:bg-base-300={installing || (!isReady && !pythonOk)}
-						class:text-base-content={installing || (!isReady && !pythonOk)}
-						aria-hidden="true"
-					>
-						{#if showBuild123dOk}
-							<LucideCheck class="h-2.5 w-2.5" />
-						{:else if installing}
-							<span class="loading h-2.5 w-2.5 loading-spinner opacity-70"></span>
-						{:else if pythonOk}
-							<span class="text-3xs leading-none font-bold">!</span>
-						{:else}
-							<span class="h-1.5 w-1.5 rounded-full bg-current opacity-50"></span>
-						{/if}
+					<span class="mt-0.5">
+						<StatusStep
+							state={showBuild123dOk ? 'ok' : installing ? 'working' : pythonOk ? 'warning' : 'pending'}
+						/>
 					</span>
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex flex-wrap items-center gap-2">
@@ -383,23 +358,16 @@
 
 				<!-- Check 3: 3D tessellation (ocp_tessellate — required to render) -->
 				<div class="flex items-start gap-2.5 text-xs">
-					<span
-						class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-						class:bg-success={showTessellateOk}
-						class:text-success-content={showTessellateOk}
-						class:bg-base-300={!showTessellateOk && !(isReady && !hasTessellate && !installing)}
-						class:text-base-content={!showTessellateOk && !(isReady && !hasTessellate && !installing)}
-						class:bg-error={isReady && !hasTessellate && !installing}
-						class:text-error-content={isReady && !hasTessellate && !installing}
-						aria-hidden="true"
-					>
-						{#if showTessellateOk}
-							<LucideCheck class="h-2.5 w-2.5" />
-						{:else if installing}
-							<span class="loading h-2.5 w-2.5 loading-spinner opacity-70"></span>
-						{:else}
-							<span class="h-1.5 w-1.5 rounded-full bg-current opacity-50"></span>
-						{/if}
+					<span class="mt-0.5">
+						<StatusStep
+							state={showTessellateOk
+								? 'ok'
+								: installing
+									? 'working'
+									: isReady && !hasTessellate
+										? 'error'
+										: 'pending'}
+						/>
 					</span>
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex flex-wrap items-center gap-2">
