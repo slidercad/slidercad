@@ -426,6 +426,7 @@ dialog.studio-dialog {
 		/* Window chrome */
 		--window-resize-edge-size: 5px;
 		--window-resize-corner-size: 1rem;
+		--window-resize-bottom-inset: 0.75rem;
 		--viewport-status-bar-pad-x: 0.75rem;
 
 		/* Parameters: height and text of a parameter's inline controls (input, steppers, reset, select) */
@@ -897,7 +898,7 @@ dialog.studio-dialog {
 
 	.window-resize__edge--bottom {
 		bottom: 0;
-		left: 0.75rem;
+		left: var(--window-resize-bottom-inset);
 		right: var(--window-resize-corner-size);
 		height: var(--window-resize-edge-size);
 	}

@@ -184,9 +184,9 @@ These three principles come first and apply to every language in the repo.
       frontend. Before committing a bespoke value, ask whether anything else in
       the app ought to match it. Gutters, indent steps, guide lines and row
       rhythm belong to a pane rather than to one component, so they become
-      `--<block>-<part>` custom properties under `@layer base`, with the class
-      that consumes them under `@layer components` (that layer order is what
-      lets a one-off Tailwind utility still override a single node).
+      `--<block>-<property>` custom properties under `@layer base`, with the
+      class that consumes them under `@layer components` (that layer order is
+      what lets a one-off Tailwind utility still override a single node).
       User-customisable theming, spacing included, is a planned feature: a magic
       number in markup is a value a future theme cannot move.
     - **BEM for authored classes** — classes we write in `src/styles.css` follow
