@@ -17,7 +17,6 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/libraries"
-	"github.com/slidercad/slidercad/internal/remote"
 	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/updates"
 	"github.com/slidercad/slidercad/internal/watcher"
@@ -88,7 +87,8 @@ type Server struct {
 
 	githubOnce sync.Once
 	github     githubAPI
-	// archiveURL builds library download URLs; tests point it at a local server.
+	// archiveURL builds library download URLs. It is nil outside tests, which
+	// point it at a local server (and thereby allow loopback downloads).
 	archiveURL libraries.ArchiveURLFunc
 
 	// pendingOrigins holds origins of folders onboarding downloaded, until
@@ -205,7 +205,6 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		desktopRunner:       defaultDesktopRunner,
-		archiveURL:          remote.ArchiveURL,
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",
@@ -475,20 +474,26 @@ func (s *Server) handlePyFileChanged(path string) {
 			return
 		}
 		log.Printf("Warm reload after %s failed: %v", path, err)
-		// Starts a worker only if none is running (e.g. it crashed).
-		cfg := s.cfgStore.Get()
-		if err := s.worker.EnsureStarted(cfg.ResolvePython(), librarySpecs(cfg)); err != nil {
-			if s.shuttingDown.Load() {
-				return
-			}
-			log.Printf("Worker start failed: %v", err)
-			s.broadcastSSE("worker-error", map[string]string{"error": err.Error()})
+		if !s.startWorkerReporting(context.Background()) {
 			return
 		}
 	} else {
 		log.Printf("Python file changed (%s) -> warm reloaded worker", path)
 	}
 	s.broadcastSSE("file-changed", map[string]string{"path": path})
+}
+
+// startWorkerReporting starts a worker if none is running (it crashed, or was
+// stopped) and reports whether one is. A failure is broadcast.
+func (s *Server) startWorkerReporting(ctx context.Context) bool {
+	if err := s.ensureWorkerRunning(ctx); err != nil {
+		if !s.shuttingDown.Load() {
+			log.Printf("Worker start failed: %v", err)
+			s.broadcastSSE("worker-error", map[string]string{"error": err.Error()})
+		}
+		return false
+	}
+	return true
 }
 
 func (s *Server) handlePresetFileChanged(path string) {

@@ -119,10 +119,14 @@
 		if (isOpen && !wasOpen) {
 			wasOpen = true;
 			untrack(() => void initializeSettings());
-			void studio.refreshSkillsStatus();
-			void studio.refreshAppUpdate();
+			untrack(() => {
+				void studio.refreshSkillsStatus();
+				void studio.refreshAppUpdate();
+			});
 		} else if (!isOpen && wasOpen) {
 			wasOpen = false;
+			// The next open probes again; until it lands the Python tab must not flash amber.
+			envKnown = false;
 		}
 	});
 

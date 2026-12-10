@@ -24,8 +24,10 @@ export function iconButtonClass({ size = 'xs', danger = false, quiet = false }: 
 	return [
 		'btn btn-square btn-ghost relative shrink-0',
 		SIZE_CLASS[size],
-		danger ? 'hover:bg-error/85 hover:text-error-content' : '',
-		quiet ? 'opacity-(--icon-button-quiet-opacity) hover:opacity-100 disabled:opacity-25' : '',
+		danger ? 'hover:bg-(--icon-button-danger-hover-bg) hover:text-error-content' : '',
+		quiet
+			? 'opacity-(--icon-button-quiet-opacity) hover:opacity-100 disabled:opacity-(--icon-button-quiet-disabled-opacity)'
+			: '',
 	]
 		.filter(Boolean)
 		.join(' ');

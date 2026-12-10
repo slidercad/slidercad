@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { ApiRequestError } from '../lib/api';
 	import { libraryRowAction, shortCommit } from '../lib/libraryStatus';
@@ -10,9 +11,13 @@
 		libraryId: string;
 		/** The library's saved read-only setting (not an unsaved draft change). */
 		readOnly: boolean;
+		/** Set by the dialog while it or a check is busy, so only one change runs at a time. */
+		disabled?: boolean;
+		/** Reports whether this row is changing files, so the dialog can refuse to close mid-swap. */
+		onbusychange?: (busy: boolean) => void;
 	}
 
-	let { libraryId, readOnly }: Props = $props();
+	let { libraryId, readOnly, disabled = false, onbusychange }: Props = $props();
 
 	/**
 	 * A pending replacement of the library's files, awaiting the user's yes.
@@ -25,12 +30,26 @@
 	let error = $state('');
 	let notice = $state('');
 
+	$effect(() => {
+		const working = busy !== '';
+		// The callback reads the dialog's state; keep that out of this effect's dependencies.
+		untrack(() => onbusychange?.(working));
+		return () => untrack(() => onbusychange?.(false));
+	});
+
 	let status = $derived(studio.libraryStatuses[libraryId]);
 	// Where the library comes from is the icon beside its padlock and its state is
 	// the badges beside its count; this line holds only what can be done about it.
 	let rowAction = $derived.by(() => {
 		const a = libraryRowAction(status);
-		return a === 'track' && !studio.hasDesktop ? null : a;
+		if (studio.hasDesktop) return a;
+		// Without the desktop app only the link to the changes is useful.
+		return a === 'update' && status?.compare_url ? a : null;
+	});
+
+	// A pending confirmation is moot once the row has nothing left to offer.
+	$effect(() => {
+		if (!rowAction) confirm = null;
 	});
 
 	function message(err: unknown): string {
@@ -53,14 +72,16 @@
 			confirm = { commit, reason: !readOnly && !status?.locally_modified ? 'unlocked' : 'edited', restore };
 			return;
 		}
+		// The saved setting can lag the server's, so a confirmed "unlocked" warning forces too.
+		const force = confirmed && (!readOnly || confirm?.reason === 'unlocked');
 		confirm = null;
 		busy = 'updating';
 		try {
-			const resp = await studio.updateLibrary(libraryId, {
-				commit,
-				discard_modified: confirmed,
-				force: confirmed && !readOnly,
-			});
+			const resp = await studio.updateLibrary(libraryId, { commit, discard_modified: confirmed, force });
+			if (!resp.ok || resp.cancelled) {
+				error = resp.error || 'The library was not changed.';
+				return;
+			}
 			// A backup is made only when the user's own dot-folder clashed with upstream's.
 			if (resp.backup_path) {
 				notice = `${restore ? 'Restored' : 'Updated'}. Your previous files are kept in ${resp.backup_path}.`;
@@ -84,6 +105,10 @@
 		busy = 'checking';
 		try {
 			await studio.refreshLibraryStatus(true);
+			if (studio.libraryCheckError) {
+				error = studio.libraryCheckError;
+				return;
+			}
 			const commit = studio.libraryStatuses[libraryId]?.latest_commit;
 			if (!commit) {
 				error = `GitHub did not report a version of ${status?.source ?? 'this library'}.`;
@@ -106,12 +131,9 @@
 		}
 	}
 
+	/** Desktop only: a browser follows the link itself. */
 	async function viewChanges(url: string): Promise<void> {
 		error = '';
-		if (!studio.hasDesktop) {
-			window.open(url, '_blank', 'noopener,noreferrer');
-			return;
-		}
 		try {
 			await api.openExternalUrl(url);
 		} catch (err) {
@@ -154,20 +176,26 @@
 			{#if studio.hasDesktop}
 				<ToolbarButton
 					label={busy === 'updating' ? 'Updating…' : `Update to ${shortCommit(latest)}`}
-					disabled={busy !== ''}
+					disabled={disabled || busy !== ''}
+					data-library-action
 					onclick={() => void update(latest)}
 				/>
 			{/if}
 			{#if status.compare_url}
 				{@const compareUrl = status.compare_url}
-				<ToolbarButton label="View changes" onclick={() => void viewChanges(compareUrl)} />
+				<ToolbarButton
+					label="View changes"
+					href={studio.hasDesktop ? undefined : compareUrl}
+					onclick={studio.hasDesktop ? () => void viewChanges(compareUrl) : undefined}
+				/>
 			{/if}
-		{:else if rowAction === 'restore' && status?.origin && studio.hasDesktop}
+		{:else if rowAction === 'restore' && status?.origin}
 			{@const installed = status.origin.commit}
 			<ToolbarButton
 				label={busy === 'updating' ? 'Restoring…' : `Restore ${shortCommit(installed)}`}
 				title="Put back the files SliderCAD installed"
-				disabled={busy !== ''}
+				disabled={disabled || busy !== ''}
+				data-library-action
 				onclick={() => void update(installed, true)}
 			/>
 		{:else if rowAction === 'track'}
@@ -175,8 +203,9 @@
 				Updates not tracked
 			</span>
 			<ToolbarButton
-				label={busy === 'checking' || busy === 'adopting' ? 'Checking…' : 'Check for updates'}
-				disabled={busy !== ''}
+				label={busy === 'checking' || busy === 'adopting' ? 'Checking…' : 'Track updates'}
+				disabled={disabled || busy !== ''}
+				data-library-action
 				onclick={() => void adopt()}
 			/>
 		{/if}
@@ -190,7 +219,7 @@
 		<ToolbarButton
 			label={confirmVerb(pending)}
 			tone="warning"
-			disabled={busy !== ''}
+			disabled={disabled || busy !== ''}
 			onclick={() => void update(pending.commit, pending.restore, true)}
 		/>
 	</Alert>

@@ -43,3 +43,53 @@ func TestGitInfo(t *testing.T) {
 		t.Fatal("not a checkout")
 	}
 }
+
+func TestGitInfoReadsConfigLikeGit(t *testing.T) {
+	for name, config := range map[string]string{
+		"case-insensitive keyword": "[Remote \"origin\"]\n\tURL = https://github.com/me/lib\n",
+		"comment after header":     "[remote \"origin\"] ; the main one\n\turl = https://github.com/me/lib\n",
+		"inline comment":           "[remote \"origin\"]\n\turl = https://github.com/me/lib ; mirror\n",
+		"hash comment":             "[remote \"origin\"]\n\turl = https://github.com/me/lib # mirror\n",
+	} {
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{".git/HEAD": "ref: refs/heads/main\n", ".git/config": config})
+		if remoteURL, _ := GitInfo(root); remoteURL != "github.com/me/lib" {
+			t.Errorf("%s: remote = %q", name, remoteURL)
+		}
+	}
+
+	// The subsection name is case-sensitive, as in git.
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{".git/config": "[remote \"Origin\"]\n\turl = https://github.com/me/lib\n"})
+	if remoteURL, _ := GitInfo(root); remoteURL != "" {
+		t.Errorf("matched remote \"Origin\": %q", remoteURL)
+	}
+}
+
+func TestGitInfoNeverShowsCredentials(t *testing.T) {
+	for _, raw := range []string{
+		"https://ghp_secret@github.com/me/lib.git",
+		"https://user:secret@github.com/me/lib",
+		"ssh://secret@github.com/me/lib",
+	} {
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{".git/config": "[remote \"origin\"]\n\turl = " + raw + "\n"})
+		if remoteURL, _ := GitInfo(root); remoteURL != "github.com/me/lib" {
+			t.Errorf("%s: remote = %q", raw, remoteURL)
+		}
+	}
+}
+
+func TestGitInfoCapsPointerFile(t *testing.T) {
+	main := t.TempDir()
+	writeTree(t, main, map[string]string{
+		".git/HEAD":   "ref: refs/heads/main\n",
+		".git/config": "[remote \"origin\"]\n\turl = https://github.com/me/lib\n",
+	})
+	// The pointer sits past the read cap, so it is never seen.
+	wt := t.TempDir()
+	writeTree(t, wt, map[string]string{".git": strings.Repeat(" ", maxPointerBytes) + "gitdir: " + filepath.Join(main, ".git") + "\n"})
+	if remoteURL, branch := GitInfo(wt); remoteURL != "" || branch != "" {
+		t.Fatalf("read past the cap: %q, %q", remoteURL, branch)
+	}
+}

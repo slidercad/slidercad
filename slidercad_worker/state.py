@@ -12,6 +12,7 @@ import threading
 import time
 import traceback
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -180,7 +181,6 @@ class WorkerState:
         """Warm-reload project scripts without restarting Python or re-importing build123d."""
         with self.lock:
             self._evict_project_modules()
-            self.libraries.refresh_manifests()
             return self.discover_models()
 
     def configure(self, libraries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -192,6 +192,9 @@ class WorkerState:
     def discover_models(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
         """Rescan every library for models. Returns (models in Explorer order, errors by library id)."""
         with self.lock:
+            # Manifests are edited outside the app, so read them on every scan rather than
+            # only on /reload.
+            self.libraries.refresh_manifests()
             self.models.clear()
             self.library_errors.clear()
             if not self.libraries:
@@ -235,6 +238,16 @@ class WorkerState:
                 del self._last_good_ast[stale_key]
 
             return found, dict(self.library_errors)
+
+    def models_payload(self, scan: Callable[[], tuple[list[dict[str, Any]], dict[str, str]]]) -> dict[str, Any]:
+        """Run `scan` (a discover/configure/reload call) and describe the result in one lock hold.
+
+        Models and library metadata come from the same configuration, so a concurrent
+        /configure cannot pair one config's models with another's libraries.
+        """
+        with self.lock:
+            models, lib_errors = scan()
+            return {"ok": True, "models": models, "library_errors": lib_errors, "libraries": self.library_info()}
 
     def library_info(self) -> dict[str, dict[str, Any]]:
         """Each library's library.json reading and its unmet `requires`, by library id.

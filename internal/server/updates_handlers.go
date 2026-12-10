@@ -33,7 +33,6 @@ func (s *Server) updateChecker() *updates.Checker {
 // user pressing Check for Updates; otherwise GitHub is only asked when automatic
 // checks are on and the cached answer has expired.
 func (s *Server) handleUpdatesStatus(w http.ResponseWriter, r *http.Request) {
-	cfg := s.cfgStore.Get()
 	mode := s.updatesMode(r, "force")
 	st, err := s.updateChecker().LatestRelease(r.Context(), s.Version(), mode)
 	if err != nil {
@@ -46,7 +45,9 @@ func (s *Server) handleUpdatesStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		log.Printf("Update check failed, using cached answer: %v", err)
 	}
-	writeJSON(w, http.StatusOK, withDismissed(st, cfg))
+	// Read after the GitHub call, which can take seconds: a dismissal that landed
+	// meanwhile must show in this answer.
+	writeJSON(w, http.StatusOK, withDismissed(st, s.cfgStore.Get()))
 }
 
 // handleUpdatesDismiss records that the user has seen the notice for a release,

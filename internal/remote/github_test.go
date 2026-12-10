@@ -176,3 +176,17 @@ func TestStrictGitHubURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLatestReleaseAndCommitRejectUnsafeNames(t *testing.T) {
+	g := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request to %s", r.URL.Path)
+	})
+	for _, name := range [][2]string{{"", "repo"}, {"owner", ""}, {".", "repo"}, {"owner", ".."}, {"own/er", "repo"}, {"owner", "re po"}} {
+		if _, _, _, err := g.LatestRelease(context.Background(), name[0], name[1], ""); err == nil {
+			t.Errorf("LatestRelease accepted %q/%q", name[0], name[1])
+		}
+		if _, _, _, err := g.LatestCommit(context.Background(), name[0], name[1], ""); err == nil {
+			t.Errorf("LatestCommit accepted %q/%q", name[0], name[1])
+		}
+	}
+}

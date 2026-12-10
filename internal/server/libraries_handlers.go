@@ -23,8 +23,10 @@ import (
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
-// libraryBackupDirName holds library folders replaced by an update that had
-// local edits, inside SliderCAD's config folder rather than beside the library.
+// libraryBackupDirName holds previous library folders an update kept because
+// they held something the new version could not take over (a dot-directory
+// upstream now ships, or the leftovers of an interrupted update). It sits in
+// SliderCAD's config folder rather than beside the library.
 const libraryBackupDirName = "library-backups"
 
 type missingRequirement struct {
@@ -239,13 +241,28 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 		st.LatestCommit = head.Commit
 		st.LatestCommitDate = head.Date
 		if st.Origin != nil && head.Commit != st.Origin.Commit {
-			st.UpdateAvailable = true
-			if owner, repo, ok := remote.ParseGitHubSource(st.Source); ok {
-				st.CompareURL = remote.CompareURL(owner, repo, st.Origin.Commit, head.Commit)
-			}
+			// A library that cannot be replaced (a git checkout, a linked folder)
+			// is not offered an update it could not install.
+			st.UpdateAvailable = st.Updatable
+			st.CompareURL = compareURL(st.Source, st.Origin.Commit, head.Commit)
 		}
 	}
 	return out
+}
+
+// compareURL is the GitHub compare page between two commits, or empty unless
+// both are full commit IDs: the origin comes from config.json and the head from
+// a cache file, and both are plain files that end up in a link.
+func compareURL(source, from, to string) string {
+	owner, repo, ok := remote.ParseGitHubSource(source)
+	if !ok || !remote.ValidCommitSHA(from) || !remote.ValidCommitSHA(to) {
+		return ""
+	}
+	clean, err := remote.StrictGitHubURL(remote.CompareURL(owner, repo, from, to))
+	if err != nil {
+		return ""
+	}
+	return clean
 }
 
 // handleLibrariesStatus serves GET /api/libraries/status. ?check_remote=1 is
@@ -310,7 +327,7 @@ func writeLibraryChangeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, context.Canceled):
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Cancelled"})
 	case errors.Is(err, libraries.ErrModified):
-		writeError(w, http.StatusConflict, "library_modified", "This library has changes that are not in the version SliderCAD installed. Back them up to continue.")
+		writeError(w, http.StatusConflict, "library_modified", "This library has changes that are not in the version SliderCAD installed. Updating replaces them.")
 	case errors.Is(err, libraries.ErrGitRepo):
 		writeError(w, http.StatusConflict, "git_repo_managed", err.Error())
 	case errors.Is(err, libraries.ErrWritable):
@@ -353,6 +370,7 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 
 	origin, modified, err := libraries.Adopt(ctx, libraries.AdoptOptions{
 		Root: lib.Path, Owner: owner, Repo: repo, Commit: req.Commit, ArchiveURL: s.archiveURL,
+		UserAgent: remote.UserAgent(s.Version()),
 	}, s.libraryProgressBroadcaster("library-adopt"))
 	if err != nil {
 		writeLibraryChangeError(w, err)
@@ -360,7 +378,7 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 	}
 	if modified {
 		writeError(w, http.StatusConflict, "library_modified",
-			"This folder differs from that version. Updating replaces it; back up your changes to continue.")
+			"This folder differs from that version. Updating replaces it and discards your changes.")
 		return
 	}
 	if err := s.setLibraryOrigin(lib.ID, lib.Path, origin); err != nil {
@@ -371,7 +389,8 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLibraryUpdate replaces a downloaded library with the exact commit the
-// user approved, keeping local edits in a backup only when asked to.
+// user approved. Local edits block it until the user confirms they may be
+// discarded; confirmed, they are deleted with the old folder, not backed up.
 func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDesktop(w, msgLibraryChangesUnavailable) {
 		return
@@ -404,24 +423,34 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cleanup()
 
-	root := filepath.Clean(lib.Path)
-	swapped := false
+	root, err := filepath.Abs(lib.Path)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "library_change_failed", err.Error())
+		return
+	}
+	workerStopped := false
 	res, err := libraries.Update(ctx, libraries.UpdateOptions{
 		Library: lib, Owner: owner, Repo: repo, Commit: req.Commit,
 		DiscardModified: req.DiscardModified, Force: req.Force,
 		BackupRoot: filepath.Join(configDir, libraryBackupDirName),
 		ArchiveURL: s.archiveURL,
-		BeforeSwap: func() {
-			swapped = true
+		UserAgent:  remote.UserAgent(s.Version()),
+		BeforeSwap: func() error {
 			// Library saves wait while the folder is swapped, so nothing re-watches it
 			// mid-way. Released in AfterSwap, which always follows.
 			s.libraryOpMu.Lock()
+			// The download took a while; the library may have changed since.
+			if err := s.recheckLibrary(lib.ID, root, req.Force); err != nil {
+				return err
+			}
 			// fsnotify holds a handle on every watched folder, and a worker
 			// whose Python lives in the library holds that open too.
 			s.watcher.Stop()
-			if py, err := filepath.Abs(s.cfgStore.Get().ResolvePython()); err == nil && isPathContainedInAny(py, []string{root}) {
+			if s.workerPythonInside(root) {
 				s.worker.Stop()
+				workerStopped = true
 			}
+			return nil
 		},
 		AfterSwap: func() {
 			defer s.libraryOpMu.Unlock()
@@ -433,10 +462,16 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		},
 		Persist: func(origin config.LibraryOrigin) error { return s.setLibraryOrigin(lib.ID, root, origin) },
 	}, s.libraryProgressBroadcaster("library-update"))
-	if swapped {
+	// Before answering, so the status below and the next request see the
+	// worker as it is after the swap.
+	switch {
+	case res.Swapped:
 		// Reloads the worker (starting it again if it was stopped) and tells the
-		// frontend to refresh, whether or not the swap succeeded.
-		go s.handlePyFileChanged(root)
+		// frontend to refresh, whether or not the update succeeded.
+		s.handlePyFileChanged(root)
+	case workerStopped:
+		// Nothing changed on disk, so only the stopped worker needs bringing back.
+		s.startWorkerReporting(context.Background())
 	}
 	if err != nil {
 		writeLibraryChangeError(w, err)
@@ -451,6 +486,33 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		"backup_path": res.BackupPath,
 		"status":      s.statusFor(r.Context(), lib.ID),
 	})
+}
+
+// recheckLibrary confirms, once nothing else can change the folder, that the
+// library is still configured at root and still may be replaced.
+func (s *Server) recheckLibrary(id, root string, force bool) error {
+	cur, ok := s.cfgStore.Get().FindLibrary(id)
+	if !ok || !config.SamePath(cur.Path, root) {
+		return errors.New("the library was removed from SliderCAD or moved during the download")
+	}
+	if !cur.ReadOnly && !force {
+		return libraries.ErrWritable
+	}
+	return nil
+}
+
+// workerPythonInside reports whether a Python the worker runs, or would run
+// after a restart, lives inside root and so keeps files there open.
+func (s *Server) workerPythonInside(root string) bool {
+	for _, py := range []string{s.worker.PythonPath(), s.cfgStore.Get().ResolvePython()} {
+		if py == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(py); err == nil && isPathContainedInAny(abs, []string{root}) {
+			return true
+		}
+	}
+	return false
 }
 
 // msgLibraryChangesUnavailable is the desktop_unavailable message for library downloads.

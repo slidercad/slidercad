@@ -19,6 +19,13 @@
 
 	let { value = $bindable(), id, disabled = false, oncommit, onerror }: Props = $props();
 
+	// A browser downloads exports directly, so there the folder only feeds scripts.
+	const help = $derived(
+		studio.hasDesktop
+			? 'Where exported STEP, STL and 3MF files are saved.'
+			: 'Exports download through your browser. This folder is only what get_exports_dir() returns to scripts.',
+	);
+
 	async function browse(): Promise<void> {
 		try {
 			const resp = await api.browseExportDir(value || studio.resolvedExportDir);
@@ -32,7 +39,7 @@
 	}
 </script>
 
-<FormField label="Export Folder (optional)" for={id} help="Where exported STEP, STL and 3MF files are saved.">
+<FormField label="Export Folder (optional)" for={id} {help}>
 	<PathInput
 		bind:value
 		{id}

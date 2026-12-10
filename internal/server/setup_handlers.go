@@ -83,8 +83,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	target := setup.ExpandPath(req.TargetDir)
-	if target == "" {
-		writeError(w, http.StatusBadRequest, "invalid_path", "A target folder is required")
+	if !s.checkNewLibraryDir(w, target) {
 		return
 	}
 
@@ -191,16 +190,7 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 		return
 	}
 	dir := setup.ExpandPath(req.Path)
-	if dir == "" || !filepath.IsAbs(dir) {
-		writeError(w, http.StatusBadRequest, "invalid_path", "An absolute folder path is required")
-		return
-	}
-	if err := rejectSymlinkTarget(dir); err != nil {
-		writeLibraryContextError(w, err)
-		return
-	}
-	if lib, readOnly := s.readOnlyLibraryForPath(dir); readOnly {
-		writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
+	if !s.checkNewLibraryDir(w, dir) {
 		return
 	}
 	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
@@ -217,6 +207,25 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 	}
 	ensureWorkspaceContext(dir)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "info": setup.InspectProjectDir(dir)})
+}
+
+// checkNewLibraryDir vets a folder the server is about to fill, answering the
+// request itself when it is unusable: it must be absolute, free of symlinks
+// (also in its ancestors), and not inside a read-only library.
+func (s *Server) checkNewLibraryDir(w http.ResponseWriter, dir string) bool {
+	if dir == "" || !filepath.IsAbs(dir) {
+		writeError(w, http.StatusBadRequest, "invalid_path", "An absolute folder path is required")
+		return false
+	}
+	if err := rejectSymlinkTarget(dir); err != nil {
+		writeLibraryContextError(w, err)
+		return false
+	}
+	if lib, readOnly := s.readOnlyLibraryForPath(dir); readOnly {
+		writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
+		return false
+	}
+	return true
 }
 
 func (s *Server) readOnlyLibraryForPath(target string) (config.Library, bool) {
@@ -278,6 +287,8 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	cfg, err := s.cfgStore.Update(func(c *config.Config) {
 		c.Libraries = s.librariesFromInput(c.Libraries, req.Libraries)
 		c.ExportDir = exportDir
@@ -291,8 +302,6 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	s.clearPendingOrigins()
 
 	var workerErr error
-	s.libraryOpMu.Lock()
-	defer s.libraryOpMu.Unlock()
 	if roots := cfg.LibraryRoots(); len(roots) > 0 {
 		workerErr = s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
 		if workerErr != nil {

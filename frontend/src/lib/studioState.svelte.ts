@@ -16,6 +16,7 @@ import {
 	DEFAULT_SHOW_REFERENCE_EDGES,
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
+import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
 	changedParams,
@@ -93,10 +94,6 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 	if (activeModel.rel_path && target.endsWith('/' + normalizeSlash(activeModel.rel_path))) {
 		return true;
 	}
-	// Shared helpers can change anything that imports them.
-	if (target.includes('/utils/')) {
-		return true;
-	}
 
 	// A component or spec may be embedded or referenced by the active model, so a
 	// change to one is a change to us. Both are identified by their declared role,
@@ -150,13 +147,15 @@ export class StudioState {
 	/** Whether SliderCAD checks for updates on its own (server-resolved default). */
 	updatesCheckEnabled = $state(false);
 	appUpdate = $state<AppUpdateStatus | null>(null);
+	private appUpdateSeq = new RequestSequence();
+	private libraryStatusSeq = new RequestSequence();
 	/** A newer release the user has not yet seen in Settings → General. */
 	hasPendingAppUpdate = $derived(Boolean(this.appUpdate?.update_available && !this.appUpdate.dismissed));
 	/** Upstream and update state by library ID (GET /api/libraries/status). */
 	libraryStatuses = $state<Record<string, LibraryStatus>>({});
 	/** The last GitHub library check that failed, if any. */
 	libraryCheckError = $state('');
-	hasLibraryUpdates = $derived(Object.values(this.libraryStatuses).some((s) => s.update_available));
+	hasLibraryUpdates = $derived(Object.values(this.libraryStatuses).some((s) => s.updatable && s.update_available));
 	hasMissingRequires = $derived(Object.values(this.libraryStatuses).some((s) => s.missing_requires.length > 0));
 	/** A library row Manage Libraries should scroll to when it opens. */
 	librariesFocusId = $state<string | null>(null);
@@ -481,15 +480,14 @@ export class StudioState {
 		if (this.hasDesktop) {
 			void this.refreshSkillsStatus();
 		}
-		if (!this.needsOnboarding) {
-			void this.refreshAppUpdate();
-			void this.refreshLibraryStatus();
-		}
 		if (this.needsOnboarding) {
 			this.onboardingOpen = true;
-		} else {
-			await this.refreshModels();
+			return;
 		}
+		void this.refreshAppUpdate();
+		await this.refreshModels();
+		// Library info comes from the worker's model discovery, so ask only after it ran.
+		void this.refreshLibraryStatus();
 	}
 
 	/** Refreshes agent skill status. Failures are non-fatal and leave the badge off. */
@@ -526,8 +524,10 @@ export class StudioState {
 	 * calling this often is cheap. Offline and other failures leave it as it was.
 	 */
 	async refreshAppUpdate(): Promise<void> {
+		const ticket = this.appUpdateSeq.begin();
 		try {
-			this.appUpdate = await api.getAppUpdateStatus();
+			const status = await api.getAppUpdateStatus();
+			if (this.appUpdateSeq.isLatest(ticket)) this.appUpdate = status;
 		} catch {
 			// An update check must never get in the way.
 		}
@@ -539,8 +539,10 @@ export class StudioState {
 	 * thrown for the caller to show.
 	 */
 	async refreshLibraryStatus(checkRemote = false): Promise<void> {
+		const ticket = this.libraryStatusSeq.begin();
 		try {
 			const resp = await api.getLibrariesStatus(checkRemote);
+			if (!this.libraryStatusSeq.isLatest(ticket)) return;
 			const byId: Record<string, LibraryStatus> = {};
 			for (const st of resp.libraries) byId[st.id] = st;
 			this.libraryStatuses = byId;
@@ -581,8 +583,9 @@ export class StudioState {
 
 	/** The user's Check for Updates: always asks GitHub, and reports failures. */
 	async checkForAppUpdate(): Promise<AppUpdateStatus> {
+		const ticket = this.appUpdateSeq.begin();
 		const status = await api.getAppUpdateStatus(true);
-		this.appUpdate = status;
+		if (this.appUpdateSeq.isLatest(ticket)) this.appUpdate = status;
 		return status;
 	}
 
@@ -593,8 +596,10 @@ export class StudioState {
 		const version = this.appUpdate?.latest_version;
 		if (!this.hasPendingAppUpdate || !version || this.acknowledgingAppUpdate) return;
 		this.acknowledgingAppUpdate = true;
+		const ticket = this.appUpdateSeq.begin();
 		try {
-			this.appUpdate = await api.dismissAppUpdate(version);
+			const status = await api.dismissAppUpdate(version);
+			if (this.appUpdateSeq.isLatest(ticket)) this.appUpdate = status;
 		} catch {
 			// The dot simply stays; it must never block the dialog.
 		} finally {
@@ -814,6 +819,16 @@ export class StudioState {
 		}
 
 		await this.refreshModels();
+
+		// Drop statuses of libraries that are gone, then re-read the rest: an added,
+		// moved or re-pointed library changes what the Explorer shows for it.
+		const configuredIds = new Set(nextLibs.map((l) => l.id));
+		const kept: Record<string, LibraryStatus> = {};
+		for (const [id, status] of Object.entries(this.libraryStatuses)) {
+			if (configuredIds.has(id)) kept[id] = status;
+		}
+		this.libraryStatuses = kept;
+		void this.refreshLibraryStatus();
 
 		if (this.activeModelId && !this.models.some((m) => m.id === this.activeModelId)) {
 			this.clearActiveModel();

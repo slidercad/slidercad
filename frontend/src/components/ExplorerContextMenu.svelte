@@ -281,7 +281,7 @@
 			{/if}
 
 			{@const libStatus = studio.libraryStatuses[node.libraryId]}
-			{#if libStatus?.updatable}
+			{#if studio.hasDesktop && libStatus?.updatable}
 				<MenuItem
 					icon={LucideArrowDownToLine}
 					label="Update Library…"

@@ -471,14 +471,7 @@ func parseConfigBytes(data []byte) (Config, error) {
 
 func backupCorruptConfig(origPath string, data []byte) string {
 	ts := time.Now().UTC().Format("20060102T150405Z")
-	base := fmt.Sprintf("%s.corrupt.%s", origPath, ts)
-	candidate := base
-	for i := 1; ; i++ {
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			break
-		}
-		candidate = fmt.Sprintf("%s.%d", base, i)
-	}
+	candidate := fsutil.UniquePath(fmt.Sprintf("%s.corrupt.%s", origPath, ts))
 	if err := fsutil.WriteFileAtomic(candidate, data, 0o600); err != nil {
 		return ""
 	}

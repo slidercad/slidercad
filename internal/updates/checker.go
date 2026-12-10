@@ -111,6 +111,9 @@ func (c *Checker) fetch(ctx context.Context, prev releaseRecord) (releaseRecord,
 		return releaseRecord{}, err
 	case notModified:
 		prev.CheckedAt = now
+		if etag != "" {
+			prev.ETag = etag
+		}
 		return prev, nil
 	}
 	next := releaseRecord{ETag: etag, CheckedAt: now}
@@ -171,13 +174,22 @@ func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode)
 		defer c.libMu.Unlock()
 	}
 	var firstErr error
+	seen := make(map[string]bool, len(sources))
 	for _, source := range sources {
 		owner, repo, ok := remote.ParseGitHubSource(source)
 		if !ok {
 			continue
 		}
 		key := remote.SourceFor(owner, repo)
+		if seen[key] {
+			continue // several libraries from one repository share one request
+		}
+		seen[key] = true
 		rec, cached := c.cache.libraryHead(key)
+		// The cache file is plain JSON on disk and its commit ends up in URLs.
+		if cached && rec.Commit != "" && !remote.ValidCommitSHA(rec.Commit) {
+			rec, cached = headRecord{}, false
+		}
 		if mode == Force || (mode == Auto && c.stale(cached, rec.CheckedAt)) {
 			next, err := c.fetchHead(ctx, owner, repo, rec)
 			if err != nil {

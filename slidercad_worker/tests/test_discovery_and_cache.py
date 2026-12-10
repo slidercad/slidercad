@@ -121,6 +121,34 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         assert status == 422
 
 
+def test_models_routes_return_libraries_and_pick_up_manifest_edits(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    (lib_dir / "part.py").write_text("def create_part(): return None\n", encoding="utf-8")
+    manifest = lib_dir / "library.json"
+    manifest.write_text(json.dumps({"id": "first", "source": "github.com/acme/first"}), encoding="utf-8")
+    config = [{"id": "lib", "name": "Lib", "path": str(lib_dir)}]
+
+    with running_worker_server(libraries=config, auth_token="tok") as (_state, token, port):
+        auth = {"Authorization": f"Bearer {token}"}
+
+        def fetch(method: str, path: str) -> dict:
+            body = {"libraries": config} if path == "/configure" else None
+            status, _, raw = http_request(port, method, path, headers=auth, body=body)
+            assert status == 200
+            return json.loads(raw)
+
+        for method, path in (("POST", "/configure"), ("POST", "/reload"), ("GET", "/models")):
+            payload = fetch(method, path)
+            assert payload["libraries"]["lib"]["manifest_id"] == "first", path
+
+        # An external edit shows on the next plain refresh, with no /reload in between
+        manifest.write_text(json.dumps({"id": "second", "source": "github.com/acme/second"}), encoding="utf-8")
+        info = fetch("GET", "/models")["libraries"]["lib"]
+        assert info["manifest_id"] == "second"
+        assert info["source"] == "github.com/acme/second"
+
+
 def test_tier1_script_show_capture_and_toplevel_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
 ) -> None:

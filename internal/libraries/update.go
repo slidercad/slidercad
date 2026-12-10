@@ -41,6 +41,9 @@ const (
 // rename is fsutil.RenameWithRetry; tests replace it to simulate failures.
 var rename = fsutil.RenameWithRetry
 
+// symlink is os.Symlink; tests replace it to simulate a missing privilege.
+var symlink = os.Symlink
+
 // IsGitRepo reports whether root is a git checkout (.git as a folder or file).
 func IsGitRepo(root string) bool {
 	_, err := os.Lstat(filepath.Join(root, ".git"))
@@ -70,6 +73,8 @@ type AdoptOptions struct {
 	Owner, Repo string
 	Commit      string
 	ArchiveURL  ArchiveURLFunc
+	// UserAgent is sent with the download.
+	UserAgent string
 }
 
 // Adopt compares an untracked library with a commit of its upstream without
@@ -87,10 +92,11 @@ func Adopt(ctx context.Context, opts AdoptOptions, onProgress func(remote.Downlo
 	if err != nil {
 		return config.LibraryOrigin{}, false, fmt.Errorf("create staging folder: %w", err)
 	}
-	defer os.RemoveAll(staging)
+	defer removeAll(staging)
 	origin, err = Fetch(ctx, FetchOptions{
 		Owner: opts.Owner, Repo: opts.Repo, Commit: opts.Commit,
 		TargetDir: staging, Label: opts.Owner + "/" + opts.Repo, ArchiveURL: opts.ArchiveURL,
+		UserAgent: opts.UserAgent,
 	}, onProgress)
 	if err != nil {
 		return config.LibraryOrigin{}, false, err
@@ -112,21 +118,40 @@ type UpdateOptions struct {
 	// BackupRoot is <configDir>/library-backups.
 	BackupRoot string
 	ArchiveURL ArchiveURLFunc
+	// UserAgent is sent with the download.
+	UserAgent string
 	// BeforeSwap and AfterSwap bracket the moment the folder is replaced: the
 	// caller stops whatever holds handles inside it (the watcher, a worker whose
-	// Python lives there) and restarts it. AfterSwap runs whenever BeforeSwap did.
-	BeforeSwap func()
+	// Python lives there) and restarts it. BeforeSwap runs after the download,
+	// so it is also where the caller re-checks anything that may have changed
+	// meanwhile; an error aborts the update with nothing changed. AfterSwap runs
+	// whenever BeforeSwap did, including when BeforeSwap failed.
+	BeforeSwap func() error
 	AfterSwap  func()
 	// Persist records the new origin. It runs after the new folder is in place
 	// and before the old one is discarded; an error puts the old folder back.
 	Persist func(config.LibraryOrigin) error
 }
 
-// UpdateResult reports a finished update.
+// UpdateResult reports an update.
 type UpdateResult struct {
 	Origin config.LibraryOrigin
 	// BackupPath is where the previous folder was kept, if it was.
 	BackupPath string
+	// Swapped is set when the folder's contents may differ from before the
+	// call, on failure as well as success. It is false when the update
+	// stopped before touching the folder or put the old one back intact.
+	Swapped bool
+}
+
+// isModified reports whether root differs from the files recorded at install.
+// No recorded hash means nothing proves the folder unmodified.
+func isModified(root, recorded string) (bool, error) {
+	current, err := TreeHash(root)
+	if err != nil {
+		return false, err
+	}
+	return recorded == "" || current != recorded, nil
 }
 
 // Update replaces a downloaded library with an exact upstream commit. The old
@@ -145,13 +170,9 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	if !remote.ValidCommitSHA(opts.Commit) {
 		return UpdateResult{}, errors.New("a full commit ID is required")
 	}
-	current, err := TreeHash(root)
-	if err != nil {
+	if modified, err := isModified(root, lib.Origin.TreeHash); err != nil {
 		return UpdateResult{}, err
-	}
-	// No recorded hash means nothing proves the folder unmodified.
-	modified := lib.Origin.TreeHash == "" || current != lib.Origin.TreeHash
-	if modified && !opts.DiscardModified {
+	} else if modified && !opts.DiscardModified {
 		return UpdateResult{}, ErrModified
 	}
 
@@ -161,11 +182,19 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	if err != nil {
 		return UpdateResult{}, fmt.Errorf("create staging folder: %w", err)
 	}
-	defer os.RemoveAll(staging) // gone after a successful swap; cleans up otherwise
+	// Gone after a successful swap; cleans up otherwise, unless it still holds
+	// folders carried out of the old library that could not be put back.
+	keepStaging := false
+	defer func() {
+		if !keepStaging {
+			_ = removeAll(staging)
+		}
+	}()
 
 	origin, err := Fetch(ctx, FetchOptions{
 		Owner: opts.Owner, Repo: opts.Repo, Commit: opts.Commit,
 		TargetDir: staging, Label: lib.Name, ArchiveURL: opts.ArchiveURL,
+		UserAgent: opts.UserAgent,
 	}, onProgress)
 	if err != nil {
 		return UpdateResult{}, err
@@ -174,11 +203,27 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 		return UpdateResult{}, err
 	}
 
-	if opts.BeforeSwap != nil {
-		opts.BeforeSwap()
-	}
+	// Registered first so a failing BeforeSwap, which may already hold a lock
+	// or have stopped something, is still followed by AfterSwap.
 	if opts.AfterSwap != nil {
 		defer opts.AfterSwap()
+	}
+	if opts.BeforeSwap != nil {
+		if err := opts.BeforeSwap(); err != nil {
+			return UpdateResult{}, err
+		}
+	}
+	// The download took a while: check again, now that nothing else may change
+	// the folder, that it is still one we may replace.
+	if err := checkReplaceable(root); err != nil {
+		return UpdateResult{}, err
+	}
+	if !opts.DiscardModified {
+		if modified, err := isModified(root, lib.Origin.TreeHash); err != nil {
+			return UpdateResult{}, err
+		} else if modified {
+			return UpdateResult{}, ErrModified
+		}
 	}
 
 	old := filepath.Join(parent, oldPrefix+tag+"-"+randomSuffix())
@@ -195,7 +240,11 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 		for _, name := range carried {
 			if err := rename(filepath.Join(staging, name), filepath.Join(old, name)); err != nil {
 				errs = append(errs, err)
+				keepStaging = true
 			}
+		}
+		if keepStaging {
+			errs = append(errs, fmt.Errorf("folders carried from the library were left in %s, which the next start moves into the library backups", staging))
 		}
 		if err := rename(old, root); err != nil {
 			errs = append(errs, err)
@@ -204,13 +253,13 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 	}
 	if err != nil {
 		if rerr := putBack(); rerr != nil {
-			return UpdateResult{}, fmt.Errorf("%v; restoring the library also failed, its files are in %s: %w", err, old, rerr)
+			return UpdateResult{Swapped: true}, fmt.Errorf("%v; restoring the library also failed, its files are in %s: %w", err, old, rerr)
 		}
 		return UpdateResult{}, err
 	}
 	if err := rename(staging, root); err != nil {
 		if rerr := putBack(); rerr != nil {
-			return UpdateResult{}, fmt.Errorf("install new version: %v; restoring the library also failed, its files are in %s: %w", err, old, rerr)
+			return UpdateResult{Swapped: true}, fmt.Errorf("install new version: %v; restoring the library also failed, its files are in %s: %w", err, old, rerr)
 		}
 		return UpdateResult{}, fmt.Errorf("install new version: %w", err)
 	}
@@ -228,15 +277,15 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 				}
 			}
 			if rerr := errors.Join(errs...); rerr != nil {
-				return UpdateResult{}, fmt.Errorf("record update: %v; restoring the previous version also failed, its files are in %s: %w", perr, old, rerr)
+				return UpdateResult{Swapped: true}, fmt.Errorf("record update: %v; restoring the previous version also failed, its files are in %s: %w", perr, old, rerr)
 			}
 			return UpdateResult{}, fmt.Errorf("record update: %w", perr)
 		}
 	}
 
-	result := UpdateResult{Origin: origin}
+	result := UpdateResult{Origin: origin, Swapped: true}
 	if clash {
-		dest := filepath.Join(opts.BackupRoot, tag+"-"+time.Now().UTC().Format("20060102T150405Z"))
+		dest := fsutil.UniquePath(filepath.Join(opts.BackupRoot, tag+"-"+time.Now().UTC().Format("20060102T150405Z")))
 		if err := moveDir(old, dest); err != nil {
 			// The update stands; the previous version stays beside the library,
 			// where SweepLeftovers moves it into the backups at next start.
@@ -247,16 +296,16 @@ func Update(ctx context.Context, opts UpdateOptions, onProgress func(remote.Down
 		}
 		return result, nil
 	}
-	if err := os.RemoveAll(old); err != nil {
+	if err := removeAll(old); err != nil {
 		log.Printf("Could not remove previous library version %s: %v", old, err)
 	}
 	return result, nil
 }
 
-// carrySkipped moves the top-level entries the tree hash ignores (virtual
-// environments and dot-directories) from the old folder into the new one. An
-// entry upstream now ships wins; the user's copy stays behind and clash is set
-// so the old folder is kept as a backup.
+// carrySkipped moves the user-owned top-level directories (virtual
+// environments and dot-directories, see carriedAtRoot) from the old folder into
+// the new one. An entry upstream now ships wins; the user's copy stays behind
+// and clash is set so the old folder is kept as a backup.
 func carrySkipped(old, staging string) (carried []string, clash bool, err error) {
 	entries, err := os.ReadDir(old)
 	if err != nil {
@@ -264,7 +313,7 @@ func carrySkipped(old, staging string) (carried []string, clash bool, err error)
 	}
 	for _, e := range entries {
 		name := e.Name()
-		if !e.IsDir() || name == ".git" || !skippedByHash(name, true) || name == "__pycache__" {
+		if !e.IsDir() || name == ".git" || !carriedAtRoot(name) {
 			continue
 		}
 		dst := filepath.Join(staging, name)
@@ -280,10 +329,10 @@ func carrySkipped(old, staging string) (carried []string, clash bool, err error)
 	return carried, clash, nil
 }
 
-// SweepLeftovers cleans up after an update interrupted by a crash: staging
-// folders are deleted, and any previous version left beside a library is moved
-// into backupRoot rather than deleted, since it may hold the only copy of
-// edited files.
+// SweepLeftovers cleans up after an interrupted update. Nothing is deleted: a
+// previous version may hold the only copy of edited files, and a staging folder
+// may hold virtual environments carried out of the library, so both are moved
+// into backupRoot.
 func SweepLeftovers(parents []string, backupRoot string) {
 	seen := map[string]bool{}
 	for _, parent := range parents {
@@ -298,16 +347,18 @@ func SweepLeftovers(parents []string, backupRoot string) {
 		for _, e := range entries {
 			name := e.Name()
 			p := filepath.Join(parent, name)
+			var backupName string
 			switch {
 			case strings.HasPrefix(name, stagingPrefix):
-				if err := os.RemoveAll(p); err != nil {
-					log.Printf("Could not remove interrupted library update %s: %v", p, err)
-				}
+				backupName = "staging-" + strings.TrimPrefix(name, stagingPrefix)
 			case strings.HasPrefix(name, oldPrefix):
-				dest := filepath.Join(backupRoot, strings.TrimPrefix(name, oldPrefix))
-				if err := moveDir(p, dest); err != nil {
-					log.Printf("Could not move interrupted library update %s into backups: %v", p, err)
-				}
+				backupName = strings.TrimPrefix(name, oldPrefix)
+			default:
+				continue
+			}
+			dest := fsutil.UniquePath(filepath.Join(backupRoot, backupName))
+			if err := moveDir(p, dest); err != nil {
+				log.Printf("Could not move interrupted library update %s into backups: %v", p, err)
 			}
 		}
 	}
@@ -325,10 +376,10 @@ func moveDir(src, dst string) error {
 		return nil
 	}
 	if err := copyTree(src, dst); err != nil {
-		_ = os.RemoveAll(dst)
+		_ = removeAll(dst)
 		return err
 	}
-	return os.RemoveAll(src)
+	return removeAll(src)
 }
 
 func copyTree(src, dst string) error {
@@ -351,11 +402,11 @@ func copyTree(src, dst string) error {
 			if err != nil {
 				return err
 			}
-			if err := os.Symlink(link, target); err != nil {
-				return err
-			}
-			if d.IsDir() {
-				return filepath.SkipDir
+			// Recreating a link needs a privilege most Windows users lack. Losing
+			// one is better than aborting a move that would strand the folder,
+			// and the link's target is never followed.
+			if err := symlink(link, target); err != nil {
+				log.Printf("Not copying link %s: %v", path, err)
 			}
 			return nil
 		case d.IsDir():
@@ -365,7 +416,10 @@ func copyTree(src, dst string) error {
 	})
 }
 
+// copyFile copies src to dst. The copy is always owner-writable: a read-only
+// file would otherwise stop the copy being deleted again on Windows.
 func copyFile(src, dst string, perm fs.FileMode) error {
+	perm |= 0o200
 	in, err := os.Open(src)
 	if err != nil {
 		return err
@@ -400,4 +454,25 @@ func randomSuffix() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return hex.EncodeToString(b[:])
+}
+
+// removeAll is os.RemoveAll that also clears files marked read-only, which
+// Windows refuses to delete (an upstream archive can carry them).
+func removeAll(path string) error {
+	err := os.RemoveAll(path)
+	if err == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return nil // never reach through a link into its target
+		}
+		if d.IsDir() {
+			_ = os.Chmod(p, 0o777)
+		} else {
+			_ = os.Chmod(p, 0o666)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }

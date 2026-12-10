@@ -993,6 +993,33 @@ describe('StudioState app update badge', () => {
 		await expect(state.checkForAppUpdate()).rejects.toThrow('rate limited');
 	});
 
+	it('keeps the newer status when an older refresh resolves last', async () => {
+		let resolveOlder!: (v: typeof available) => void;
+		mockApi.getAppUpdateStatus.mockReturnValueOnce(new Promise((r) => (resolveOlder = r)));
+		const older = state.refreshAppUpdate();
+
+		const newer = { ...available, latest_version: '0.5.0' };
+		mockApi.getAppUpdateStatus.mockResolvedValueOnce(newer);
+		await state.refreshAppUpdate();
+		resolveOlder(available);
+		await older;
+		expect(state.appUpdate).toEqual(newer);
+	});
+
+	it('does not let a slow dismissal overwrite a newer refresh', async () => {
+		state.appUpdate = available;
+		let resolveDismiss!: (v: typeof available) => void;
+		mockApi.dismissAppUpdate.mockReturnValueOnce(new Promise((r) => (resolveDismiss = r)));
+		const dismissing = state.acknowledgeAppUpdate();
+
+		const newer = { ...available, latest_version: '0.5.0' };
+		mockApi.getAppUpdateStatus.mockResolvedValueOnce(newer);
+		await state.refreshAppUpdate();
+		resolveDismiss({ ...available, dismissed: true });
+		await dismissing;
+		expect(state.appUpdate).toEqual(newer);
+	});
+
 	it('acknowledges the pending release by version', async () => {
 		state.appUpdate = available;
 		mockApi.dismissAppUpdate.mockResolvedValue({ ...available, dismissed: true });
@@ -1066,6 +1093,84 @@ describe('StudioState library updates', () => {
 		mockApi.adoptLibrary.mockRejectedValue(new Error('library_modified'));
 		await expect(state.adoptLibrary('models', sha2)).rejects.toThrow('library_modified');
 		expect(mockApi.getConfig).not.toHaveBeenCalled();
+	});
+
+	it('raises the update dot only for libraries SliderCAD can update', async () => {
+		mockApi.getLibrariesStatus.mockResolvedValue({
+			libraries: [{ ...tracked, updatable: false, update_available: true }],
+		});
+		await state.refreshLibraryStatus();
+		expect(state.hasLibraryUpdates).toBe(false);
+	});
+
+	it('keeps the newer library status when an older request resolves last', async () => {
+		let resolveOlder!: (v: unknown) => void;
+		mockApi.getLibrariesStatus.mockReturnValueOnce(new Promise((r) => (resolveOlder = r)));
+		const older = state.refreshLibraryStatus();
+
+		mockApi.getLibrariesStatus.mockResolvedValueOnce({ libraries: [{ ...tracked, update_available: false }] });
+		await state.refreshLibraryStatus();
+		resolveOlder({ libraries: [tracked] });
+		await older;
+		expect(state.libraryStatuses.models.update_available).toBe(false);
+	});
+
+	it('refreshes statuses and drops removed libraries when config is saved', async () => {
+		state.libraryStatuses = { models: tracked, gone: { ...tracked, id: 'gone' } };
+		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [tracked] });
+		vi.spyOn(state, 'refreshModels').mockResolvedValue();
+		const resp = {
+			config: { libraries: [{ id: 'models', name: 'Models', path: '/m' }], python_path: '', theme: 'slider' },
+			resolved_python: '',
+			resolved_export_dir: '',
+			default_export_dir: '',
+			has_desktop: true,
+			worker_running: true,
+			worker_error: '',
+		};
+		await state.applySavedConfig(resp as never);
+		expect(Object.keys(state.libraryStatuses)).toEqual(['models']);
+		expect(mockApi.getLibrariesStatus).toHaveBeenCalledTimes(1);
+	});
+
+	it('refreshes statuses when onboarding finishes', async () => {
+		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [tracked] });
+		mockApi.getAppUpdateStatus.mockResolvedValue({});
+		vi.spyOn(state, 'refreshModels').mockResolvedValue();
+		const resp = {
+			config: { libraries: [{ id: 'models', name: 'Models', path: '/m' }], python_path: '', theme: 'slider' },
+			resolved_python: '',
+			resolved_export_dir: '',
+			default_export_dir: '',
+			has_desktop: true,
+			worker_running: true,
+			worker_error: '',
+		};
+		await state.finishOnboarding(resp as never);
+		expect(state.libraryStatuses.models).toBeDefined();
+	});
+
+	it('asks for library status only after models have loaded at startup', async () => {
+		const order: string[] = [];
+		mockApi.getConfig.mockResolvedValue({
+			config: { libraries: [{ id: 'models', name: 'Models', path: '/m' }], python_path: '', theme: 'slider' },
+			resolved_python: '',
+			resolved_export_dir: '',
+			default_export_dir: '',
+			has_desktop: false,
+			worker_running: true,
+			worker_error: '',
+		});
+		mockApi.getAppUpdateStatus.mockResolvedValue({});
+		vi.spyOn(state, 'refreshModels').mockImplementation(async () => {
+			await Promise.resolve();
+			order.push('models');
+		});
+		vi.spyOn(state, 'refreshLibraryStatus').mockImplementation(async () => {
+			order.push('status');
+		});
+		await state.init();
+		expect(order).toEqual(['models', 'status']);
 	});
 
 	it('opens Manage Libraries on a row', () => {

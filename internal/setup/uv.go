@@ -84,7 +84,9 @@ type uvDownloadOptions struct {
 	GOOS         string
 	GOARCH       string
 	AllowedHosts []string
-	Asset        *uvReleaseAsset
+	// AllowLoopback lets tests serve the archive from a local server.
+	AllowLoopback bool
+	Asset         *uvReleaseAsset
 }
 
 // EnsureUV returns the path to an existing uv executable if found on PATH, in standard
@@ -150,7 +152,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 	if len(allowedHosts) == 0 {
 		allowedHosts = uvAllowedArchiveHosts
 	}
-	if err := remote.ValidateDownloadURL(archiveURL, allowedHosts); err != nil {
+	if err := remote.ValidateDownloadURL(archiveURL, allowedHosts, opts.AllowLoopback); err != nil {
 		return "", err
 	}
 
@@ -190,7 +192,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			return remote.ValidateDownloadURL(r.URL.String(), allowedHosts)
+			return remote.ValidateDownloadURL(r.URL.String(), allowedHosts, opts.AllowLoopback)
 		},
 	}
 

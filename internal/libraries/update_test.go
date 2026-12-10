@@ -94,7 +94,7 @@ func TestUpdateReplacesFilesAndKeepsVenvAndDotDirectories(t *testing.T) {
 
 	var calls []string
 	opts := updateOpts(lib, archive, filepath.Join(t.TempDir(), "backups"))
-	opts.BeforeSwap = func() { calls = append(calls, "before") }
+	opts.BeforeSwap = func() error { calls = append(calls, "before"); return nil }
 	opts.AfterSwap = func() { calls = append(calls, "after") }
 	var persisted config.LibraryOrigin
 	opts.Persist = func(o config.LibraryOrigin) error {
@@ -287,7 +287,8 @@ func TestSweepLeftovers(t *testing.T) {
 	})
 	SweepLeftovers([]string{parent, parent}, backups)
 	noLeftovers(t, parent)
-	if readFile(t, filepath.Join(backups, "models-def", "box.py")) != "my edit" || readFile(t, filepath.Join(parent, "models", "box.py")) != "current" {
+	if readFile(t, filepath.Join(backups, "staging-models-abc", "box.py")) != "half" ||
+		readFile(t, filepath.Join(backups, "models-def", "box.py")) != "my edit" || readFile(t, filepath.Join(parent, "models", "box.py")) != "current" {
 		t.Fatal("sweep lost or moved the wrong files")
 	}
 }

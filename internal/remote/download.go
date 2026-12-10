@@ -18,8 +18,13 @@ import (
 )
 
 const (
-	maxArchiveBytes        int64 = 100 * 1024 * 1024 // 100 MiB
-	maxZipEntries          int   = 5000
+	maxArchiveBytes int64 = 100 * 1024 * 1024 // 100 MiB
+	maxZipEntries   int   = 5000
+)
+
+// Variables rather than constants so tests can lower them instead of writing
+// hundreds of megabytes to prove they hold.
+var (
 	maxSingleFileBytes     int64 = 50 * 1024 * 1024  // 50 MiB
 	maxTotalExtractedBytes int64 = 250 * 1024 * 1024 // 250 MiB
 )
@@ -37,6 +42,13 @@ type DownloadOptions struct {
 	// is never mixed into the user's files.
 	TargetDir    string
 	AllowedHosts []string
+	// AllowLoopback also accepts http or https URLs on a loopback host, so tests
+	// can serve archives locally. Production code never sets it: a loopback
+	// target reached through a redirect would be a request to the user's own
+	// machine.
+	AllowLoopback bool
+	// UserAgent is sent with the request; it defaults to "SliderCAD".
+	UserAgent string
 	// Label names what is downloading in progress messages, e.g. "SliderCAD Models".
 	Label string
 }
@@ -60,20 +72,29 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// UserAgent is the User-Agent SliderCAD sends for a given app version.
+func UserAgent(version string) string {
+	return "SliderCAD/" + version
+}
+
 // ValidateDownloadURL accepts HTTPS URLs on an allowlisted host (GitHub's
-// archive hosts by default), and plain HTTP only on loopback for tests.
-func ValidateDownloadURL(rawURL string, allowedHosts []string) error {
+// archive hosts by default) with no credentials and the default port. With
+// allowLoopback, http and https URLs on a loopback host are accepted as well.
+func ValidateDownloadURL(rawURL string, allowedHosts []string, allowLoopback bool) error {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return fmt.Errorf("invalid download URL: %w", err)
 	}
 	scheme := strings.ToLower(parsed.Scheme)
-	host := strings.ToLower(parsed.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	if host == "" {
 		return errors.New("download URL missing host")
 	}
+	if parsed.User != nil {
+		return errors.New("download URL must not contain credentials")
+	}
 
-	if isLoopbackHost(host) {
+	if allowLoopback && isLoopbackHost(host) {
 		if scheme != "http" && scheme != "https" {
 			return fmt.Errorf("unsupported URL scheme %q for loopback host", parsed.Scheme)
 		}
@@ -82,6 +103,9 @@ func ValidateDownloadURL(rawURL string, allowedHosts []string) error {
 
 	if scheme != "https" {
 		return fmt.Errorf("refusing non-HTTPS archive URL %q", rawURL)
+	}
+	if parsed.Port() != "" {
+		return fmt.Errorf("refusing archive URL with a non-default port: %q", rawURL)
 	}
 
 	allowlist := allowedHosts
@@ -101,7 +125,7 @@ func ValidateDownloadURL(rawURL string, allowedHosts []string) error {
 // the final "done" stage, since only it knows what was downloaded.
 func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(DownloadProgress)) (filesAdded int, err error) {
 	rawURL := strings.TrimSpace(opts.URL)
-	if err := ValidateDownloadURL(rawURL, opts.AllowedHosts); err != nil {
+	if err := ValidateDownloadURL(rawURL, opts.AllowedHosts, opts.AllowLoopback); err != nil {
 		return 0, err
 	}
 	label := strings.TrimSpace(opts.Label)
@@ -154,7 +178,11 @@ func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(
 	if err != nil {
 		return 0, fmt.Errorf("create download request: %w", err)
 	}
-	req.Header.Set("User-Agent", "SliderCAD")
+	userAgent := opts.UserAgent
+	if userAgent == "" {
+		userAgent = "SliderCAD"
+	}
+	req.Header.Set("User-Agent", userAgent)
 
 	client := &http.Client{
 		Timeout: 5 * time.Minute,
@@ -162,7 +190,7 @@ func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			return ValidateDownloadURL(r.URL.String(), opts.AllowedHosts)
+			return ValidateDownloadURL(r.URL.String(), opts.AllowedHosts, opts.AllowLoopback)
 		},
 	}
 	resp, err := client.Do(req)

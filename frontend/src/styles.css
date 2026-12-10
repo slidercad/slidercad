@@ -426,6 +426,7 @@ dialog.studio-dialog {
 		/* Window chrome */
 		--window-resize-edge-size: 5px;
 		--window-resize-corner-size: 1rem;
+		--window-resize-bottom-inset: 0.75rem;
 		--viewport-status-bar-pad-x: 0.75rem;
 
 		/* Parameters: height and text of a parameter's inline controls (input, steppers, reset, select) */
@@ -451,7 +452,7 @@ dialog.studio-dialog {
 		--menu-list-font-size: var(--text-xs);
 		--menu-list-pad: 0.25rem;
 		--menu-list-gap: 0.125rem;
-		--menu-list-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+		--menu-list-shadow: var(--shadow-xl);
 
 		/* MenuItem */
 		--menu-item-color: var(--color-base-content);
@@ -470,6 +471,8 @@ dialog.studio-dialog {
 		--icon-button-titlebar-size: 1.625rem;
 		--icon-button-titlebar-icon-size: 1rem;
 		--icon-button-quiet-opacity: 0.6;
+		--icon-button-quiet-disabled-opacity: 0.25;
+		--icon-button-danger-hover-bg: color-mix(in oklab, var(--color-error) 85%, transparent);
 
 		/* .library-list: Manage Libraries and setup library rows */
 		--library-list-row-gap: 0.375rem;
@@ -513,6 +516,7 @@ dialog.studio-dialog {
 		--status-step-size: 1rem;
 		--status-step-icon-size: 0.625rem;
 		--status-step-dot-size: 0.375rem;
+		--status-step-dot-opacity: 0.5;
 		--status-step-pending-bg: var(--color-base-300);
 		--status-step-pending-color: var(--color-base-content);
 		--status-step-ok-bg: var(--color-success);
@@ -608,7 +612,7 @@ dialog.studio-dialog {
 		height: var(--status-step-dot-size);
 		border-radius: 9999px;
 		background-color: currentColor;
-		opacity: 0.5;
+		opacity: var(--status-step-dot-opacity);
 	}
 
 	.notice-dot {
@@ -894,7 +898,7 @@ dialog.studio-dialog {
 
 	.window-resize__edge--bottom {
 		bottom: 0;
-		left: 0.75rem;
+		left: var(--window-resize-bottom-inset);
 		right: var(--window-resize-corner-size);
 		height: var(--window-resize-edge-size);
 	}

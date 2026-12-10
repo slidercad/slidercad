@@ -673,7 +673,7 @@ export function dismissAppUpdate(version: string): Promise<AppUpdateStatus> {
 	});
 }
 
-/** Opens a SliderCAD release page in the default browser. Desktop mode only. */
+/** Opens a release or compare page in the default browser. Desktop mode only. */
 export function openExternalUrl(url: string): Promise<DesktopActionResponse> {
 	return fetchJSON<DesktopActionResponse>('/api/desktop/open-url', {
 		method: 'POST',

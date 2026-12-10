@@ -518,6 +518,19 @@ func (m *Manager) Stop() {
 	defer m.lifecycleMu.Unlock()
 	m.stopLocked()
 	m.cleanupExtractDirLocked()
+	// Manifest reports describe what the stopped worker last loaded; the files
+	// may change before the next one reads them.
+	m.libraryInfoMu.Lock()
+	m.libraryInfo = nil
+	m.libraryInfoMu.Unlock()
+}
+
+// PythonPath returns the interpreter the worker was last started with, which
+// is empty before the first start.
+func (m *Manager) PythonPath() string {
+	m.stateMu.RLock()
+	defer m.stateMu.RUnlock()
+	return m.pythonPath
 }
 
 // Close terminates the Python worker and cleans up temporary files.

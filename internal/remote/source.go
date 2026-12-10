@@ -20,13 +20,19 @@ var (
 func ParseGitHubSource(raw string) (owner, repo string, ok bool) {
 	s := strings.TrimSpace(raw)
 	lower := strings.ToLower(s)
+	// A scheme or "git@" names a host, so the two-segment shorthand below must
+	// not match "https://gitea/models" or "git@gitserver:models.git".
+	hasHost := false
 	for _, prefix := range []string{"https://", "http://", "ssh://", "git://"} {
 		if strings.HasPrefix(lower, prefix) {
 			s = s[len(prefix):]
+			hasHost = true
 			break
 		}
 	}
-	if rest, found := strings.CutPrefix(s, "git@"); found {
+	if len(s) >= 4 && strings.EqualFold(s[:4], "git@") {
+		rest := s[4:]
+		hasHost = true
 		if host, path, colon := strings.Cut(rest, ":"); colon && !strings.Contains(host, "/") {
 			rest = host + "/" + path
 		}
@@ -42,17 +48,23 @@ func ParseGitHubSource(raw string) (owner, repo string, ok bool) {
 	switch {
 	case len(parts) == 3 && parts[0] == "github.com":
 		parts = parts[1:]
-	case len(parts) == 2 && !strings.Contains(parts[0], "."):
+	case len(parts) == 2 && !hasHost && !strings.Contains(parts[0], "."):
 		// owner/repo; a dotted first segment is a host, and only github.com is supported.
 	default:
 		return "", "", false
 	}
 	for _, seg := range parts {
-		if seg == "." || seg == ".." || !githubSegment.MatchString(seg) {
+		if !ValidGitHubName(seg) {
 			return "", "", false
 		}
 	}
 	return parts[0], parts[1], true
+}
+
+// ValidGitHubName reports whether s is usable as a GitHub owner or repository
+// name in a URL path: the characters GitHub allows, and not "." or "..".
+func ValidGitHubName(s string) bool {
+	return s != "." && s != ".." && githubSegment.MatchString(s)
 }
 
 // NormalizeGitHubSource returns the canonical "github.com/<owner>/<repo>" form.

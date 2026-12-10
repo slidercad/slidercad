@@ -795,3 +795,29 @@ func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
 		t.Fatalf("custom/my_bracket not discovered as kind=parametric: %v", models)
 	}
 }
+
+// Library downloads, in-place updates and opening links need a desktop, and
+// automatic update checks stay off until someone asks for them.
+func TestT1_F14_10_ServerModeGatesLibraryChangesAndUpdateChecks(t *testing.T) {
+	srv := startServer(t, serverOpts{useMockCAD: true})
+
+	for _, route := range []string{"/api/desktop/open-url", "/api/libraries/models/adopt", "/api/libraries/models/update"} {
+		payload, _ := json.Marshal(map[string]any{"url": "https://github.com/slidercad/models", "commit": strings.Repeat("a", 40)})
+		resp, raw, err := srv.doRaw(http.MethodPost, route, payload, nil, "")
+		if err != nil {
+			t.Fatalf("%s failed: %v", route, err)
+		}
+		var env map[string]any
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Fatalf("%s did not return a JSON error envelope: %v (%s)", route, err, string(raw))
+		}
+		if resp.StatusCode != http.StatusBadRequest || jsonStr(env, "code") != "desktop_unavailable" {
+			t.Fatalf("%s = %d %v, want 400 desktop_unavailable", route, resp.StatusCode, env)
+		}
+	}
+
+	_, cfgResp := srv.getJSON(t, "/api/config")
+	if enabled, ok := jsonBool(cfgResp, "updates_check_enabled"); !ok || enabled {
+		t.Fatalf("updates_check_enabled should default to false in server mode: %v", cfgResp)
+	}
+}

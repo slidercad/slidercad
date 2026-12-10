@@ -10,13 +10,18 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Manage Libraries** now updates downloaded libraries in place. **Check for updates** asks GitHub for the latest commit of each library downloaded from it, and a library with an update offers **Update** (installing exactly the version shown) and **View changes**. A downloaded library whose files were edited or deleted offers **Restore**, which puts back the version SliderCAD installed. Before replacing files you changed or added, SliderCAD asks you to confirm and to copy anything you want to keep first; git checkouts are never replaced, a library's virtual environment and dot-folders carry over, and a folder another program has open (an editor, terminal or AI agent) is left untouched with a message to close it. The Setup Wizard's starter library is tracked from the moment it downloads, and one downloaded by an earlier version can be tracked with **Check for updates** on its row. A cloud icon beside the padlock (in the Explorer and in Manage Libraries) marks a library downloaded from GitHub, and a branch icon marks a git checkout, each naming its source on hover. A dot on the Explorer's cloud icon and on the Manage Libraries button, and **Update Library…** in the Explorer's library menu, point to available updates.
+- **Manage Libraries** now updates downloaded libraries in place. **Check for updates** asks GitHub for the latest commit of each library downloaded from it, and a library with an update offers **Update** (installing exactly the version shown) and **View changes**. A downloaded library whose files were edited or deleted offers **Restore**, which puts back the version SliderCAD installed. Before replacing files you changed or added, SliderCAD asks you to confirm and to copy anything you want to keep first; git checkouts are never replaced, a library's virtual environment and dot-folders carry over, and a folder another program has open (an editor, terminal or AI agent) is left untouched with a message to close it. The Setup Wizard's starter library is tracked from the moment it downloads, and one downloaded by an earlier version can be tracked with **Track updates** on its row. A cloud icon beside the padlock (in the Explorer and in Manage Libraries) marks a library downloaded from GitHub, and a branch icon marks a git checkout, each naming its source on hover. A dot on the Explorer's cloud icon and on the Manage Libraries button, and **Update Library…** in the Explorer's library menu, point to available updates.
 - **Settings → General → Updates** now says when a newer SliderCAD release is out. SliderCAD checks GitHub when it starts and when Settings opens (at most every six hours, never downloading anything), puts a dot on the Settings gear for a release you have not seen yet, and links to its release page. Automatic checks can be turned off there, and are off by default in server mode.
 
 ### Changed
 
 - Icons throughout the app now come from the current Lucide icon set, drawn at one consistent stroke weight.
 - The export folder setting moved from **Manage Libraries** to **Settings → General** (it is still in the Setup Wizard), since it is where exports go rather than part of a library.
+
+### Fixed
+
+- The Setup Wizard's starter download now extracts beside the chosen folder and moves into place only when it succeeds, so a cancelled or failed download no longer leaves a half-filled folder, and it refuses relative paths, symlinked folders and folders inside a read-only library.
+- Downloads now refuse URLs that carry credentials or a non-default port, and no longer follow a redirect to your own machine. Library sources such as `https://gitea/models` or `git@gitserver:models.git` are no longer mistaken for GitHub repositories.
 
 ## [0.3.1] - 2026-12-09
 
