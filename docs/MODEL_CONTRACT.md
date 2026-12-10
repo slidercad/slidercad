@@ -24,11 +24,9 @@ supported and neither is privileged.
   importable by their directory name:
   `from components.pull_tab import PullTabParams`,
   `from gridfinity.clip import ClipParams`. `components/` and domain folders
-  need no `__init__.py` — they resolve as PEP 420 namespace packages. (If the
-  registered root is itself named `models/` and has a sibling `components/` or
-  `utils/`, the parent is added as well, so a library selected one level too
-  deep still imports cleanly.) Module eviction and hot reload are scoped to the
-  library root, so helpers and components at any depth reload on edit.
+  need no `__init__.py` — they resolve as PEP 420 namespace packages. Module
+  eviction and hot reload are scoped to the library root, so helpers and
+  components at any depth reload on edit.
 - **Roots are appended to `sys.path`, never prepended**, so the standard library
   and installed packages win any name collision. A root-level regular package
   (one with `__init__.py`) called `platform/` or `socket/` therefore cannot
@@ -257,7 +255,7 @@ declares.
 
 Examples:
 
-- `slidercad-models/models/can_lid` (from `models/can_lid/can_lid.py`)
+- `slidercad-models/can_lid` (from `can_lid/can_lid.py`)
 - `slidercad-models/components/pull_tab` (from
   `components/pull_tab/pull_tab.py`)
 - `demo/gridfinity_bin` (from `gridfinity_bin/gridfinity_bin.py`, the built-in
@@ -273,11 +271,12 @@ Validation rules:
   (`//`), no leading/trailing `/`, no `.` or `..`, no `:`, no `\`, and no
   control characters.
 - In HTTP URLs (`/api/models/{id}/...` and `/models/{id}/...`), `{id}` is
-  URL-encoded (`encodeURIComponent(id)` ->
-  `slidercad-models%2Fmodels%2Fcan_lid`) and decoded via `unquote` before
-  validation.
+  URL-encoded (`encodeURIComponent(id)` -> `slidercad-models%2Fcan_lid`) and
+  decoded via `unquote` before validation.
 
-Moving a file renames it. Editing `__role__` does not.
+Moving a file renames it. Editing `__role__` does not. Optionally, a module may
+declare `MODEL_NAME = "Display Name"` at module scope to override the title
+shown in the Explorer without changing its canonical ID.
 
 ---
 

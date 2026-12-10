@@ -496,7 +496,7 @@ jobs:
         steps:
             # Check out first: checkout cleans the workspace, so running it after the download
             # deleted dist/ and the v0.3.0 draft was created with no assets.
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
               with:
                   sparse-checkout: CHANGELOG.md
                   sparse-checkout-cone-mode: false
@@ -520,6 +520,7 @@ jobs:
                   retention-days: 14
 
             - name: Extract changelog section for this tag
+              if: github.ref_type == 'tag'
               id: changelog
               run: |
                   python3 - <<'PYEOF'

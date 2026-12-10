@@ -4,7 +4,7 @@ Save this snippet outside the library (for example in a temp folder) and run it
 with the interpreter SliderCAD uses (see `SKILL.md`, "Which Python to use"):
 
 ```bash
-<python> check_model.py path/to/models/<name>/<name>.py
+<python> check_model.py path/to/<name>/<name>.py
 ```
 
 ```python
@@ -12,18 +12,16 @@ import contextlib, dataclasses, enum, importlib.util, io, json, sys
 from pathlib import Path
 
 path = Path(sys.argv[1]).resolve()
-root = next(
-    (
-        p
-        for p in path.parents
-        if (p / "library.json").is_file()
-        or (p / "components").is_dir()
-        or (p / "utils").is_dir()
-        or (p / ".git").exists()
-    ),
-    path.parent,
-)
-sys.path.insert(0, str(root))
+try:
+    from slidercad import register_libraries
+
+    register_libraries(path)
+except ImportError:
+    root = next(
+        (p for p in path.parents if (p / "library.json").is_file() or (p / ".git").exists()),
+        path.parent,
+    )
+    sys.path.append(str(root))
 sys.dont_write_bytecode, failed = True, False
 
 

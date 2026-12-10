@@ -17,6 +17,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Settings → AI Agents**, **Setup Wizard**, and **Manage Libraries** polish: **Add folder…** no longer reuses backup consent or wipes ticked rows, **Settings** waits for the Python check before clearing the skill update dot, the wizard keeps Step 3 selections across Back/Continue and honours backup consent, and the read-only padlock opacity now highlights locked libraries.
 - Resetting a model's default preset back to **Base** now overrides a library-pinned default preset instead of falling back to the library pin.
 - `POST /api/setup/create-library` now refuses paths inside a configured read-only library.
+- Updated the `slidercad-modeling` skill's check script to use `slidercad.register_libraries()` and `library.json`/`.git` root detection instead of the removed `components/`/`utils/` heuristic.
 
 ## [0.3.0] - 2026-12-09
 

@@ -65,13 +65,16 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
 ## Features
 
 - **Multi-Library Explorer & Progressive Discovery**: Register multiple
-  `build123d` model libraries in a nested Explorer tree with collision-free
-  canonical IDs (`<library>/<rel>`). Automatically supports three tiers:
+  `build123d` model libraries (with optional **read-only** protection for
+  downloaded libraries) in a nested Explorer tree with collision-free canonical
+  IDs (`<library>/<rel>`). Automatically supports three tiers:
     1. **Full Parametric (`<Model>Params` `@dataclass`)**: Structured parameter
        forms with collapsible groups, section header `enabled: bool` toggles,
-       conditional `when` visibility, `Literal`/`Enum` dropdowns, `Optional[T]`
-       `Auto` fields, list parameters (`param_list`), `@default_preset`, and
-       safe AST source default updates.
+       `show=`/`hide=` field scoping, conditional `when` visibility,
+       `Literal`/`Enum` dropdowns, `Optional[T]` `Auto` fields, list parameters
+       (`param_list`), `@default_preset`, reusable components and shared
+       `__role__ = "spec"` parameter specifications, and safe AST source default
+       updates.
     2. **Function Parametric**: Auto-generated controls from typed
        `create_*`/`build`/`generate`/`create` function signatures.
     3. **Arbitrary `build123d` Scripts**: Zero-boilerplate preview capturing
@@ -85,15 +88,17 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
   `three-cad-viewer` across 3 resizable layouts (`Single Column`,
   `Side by Side`, `Right Parameters`) preserving camera pose, clipping planes,
   ortho/perspective mode, grid/axes, transparency, black edges, and part-tree
-  visibility across parameter edits, presets, layout switches, and hot reloads.
+  visibility across parameter edits, presets, layout switches, and hot reloads,
+  with optional `preview_<stem>` / `show_reference(...)` context geometry
+  excluded from exports.
 - **Presets & Verification Notes**: Stores sparse-diff presets in `presets.json`
   (or `<stem>.presets.json` in shared folders) plus user-local overrides, with
-  print-verification badges (`unverified`, `unusable`, `usable`, `verified`) and
-  notes.
-- **Hot Reload**: Recursive `fsnotify` watcher restarts the worker on `.py`
-  edits (including shared components, helpers, and `library.json`), refreshes
-  schemas/presets while preserving unsaved tweaks, and re-renders in place over
-  SSE.
+  verification status badges (`unverified`, `unusable`, `usable`, `verified`)
+  and notes.
+- **Hot Reload**: Recursive `fsnotify` watcher warm-reloads the running worker
+  on `.py` edits (including shared components, specs, helpers, and
+  `library.json`), refreshes schemas/presets while preserving unsaved tweaks,
+  and re-renders in place over SSE.
 - **Maker Workflow & Exports**: Export `.stl`, `.step`, and `.3mf` with
   `draft`/`standard`/`fine`/`custom` tessellation quality presets and optional
   `export_filename(params)` naming; quick desktop actions (**Open in Editor**,
@@ -161,10 +166,10 @@ go test -tags e2e -v -count=1 ./tests/e2e/...
 
 ### First Launch
 
-1. Launch **SliderCAD**—the onboarding wizard helps you configure a Python
-   interpreter (or provision one via `uv`) and open either your own `build123d`
-   repository or the built-in offline **Demo Project**
-   (`examples/demo_project`).
+1. Launch **SliderCAD**—the onboarding wizard helps you create **My Models**,
+   download the official **SliderCAD Models** library (marked read-only), or
+   open your own `build123d` repository / the built-in offline **Demo Project**,
+   and configure a Python interpreter (or provision one via `uv`).
 2. Browse libraries and models from the left Explorer sidebar, or create a new
    parametric model with **New Model**.
 3. Adjust parameters in real time, save and verify presets, or export `.STL`,
@@ -192,9 +197,9 @@ is a symlink or Windows junction — pointing into a dotfiles repository, say �
 the panel flags and skips it (and installs refuse with
 `refusing to write through symlink: <path>`). This is deliberate: following the
 link would put the files somewhere other than the path the panel showed you. Use
-**Manually select skills folder…** and pick the real folder the link points at;
-every agent linked to it then sees the skill, and SliderCAD tracks that folder
-for future updates.
+**Add folder…** under **Custom folders** and pick the real folder the link
+points at; every agent linked to it then sees the skill, and SliderCAD tracks
+that folder for future updates.
 
 Running the headless server build (`-tags server`)? Installing into your home
 folder is disabled there — use **Download `.zip`** and copy the folder in
