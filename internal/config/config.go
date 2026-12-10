@@ -47,6 +47,21 @@ type Config struct {
 	ExportQuality       string    `json:"export_quality,omitempty"`
 	DismissedSkillHash  string    `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 	CustomSkillDirs     []string  `json:"custom_skill_dirs,omitempty"`
+	// CheckForUpdates turns automatic update checks on or off. Unset means the
+	// mode's default; see UpdatesCheckEnabled.
+	CheckForUpdates *bool `json:"check_for_updates,omitempty"`
+	// DismissedAppVersion is the release (without "v") whose update notice the user has seen.
+	DismissedAppVersion string `json:"dismissed_app_version,omitempty"`
+}
+
+// UpdatesCheckEnabled reports whether SliderCAD checks for updates on its own.
+// Unless the user chose, the desktop app does and a headless server does not:
+// a shared server should not phone out without its operator asking.
+func (c Config) UpdatesCheckEnabled(hasDesktop bool) bool {
+	if c.CheckForUpdates != nil {
+		return *c.CheckForUpdates
+	}
+	return hasDesktop
 }
 
 // Store manages thread-safe loading and saving of Config.
@@ -86,6 +101,10 @@ func cloneConfig(src Config) Config {
 	if len(src.CustomSkillDirs) > 0 {
 		out.CustomSkillDirs = make([]string, len(src.CustomSkillDirs))
 		copy(out.CustomSkillDirs, src.CustomSkillDirs)
+	}
+	if src.CheckForUpdates != nil {
+		v := *src.CheckForUpdates
+		out.CheckForUpdates = &v
 	}
 	return out
 }

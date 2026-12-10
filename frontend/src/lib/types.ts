@@ -24,6 +24,10 @@ export interface Config {
 	export_quality?: ExportQuality;
 	dismissed_skill_hash?: string;
 	custom_skill_dirs?: string[];
+	/** Unset means the mode's default; read `ConfigResponse.updates_check_enabled` for the effective value. */
+	check_for_updates?: boolean;
+	/** Release (without "v") whose update notice the user has seen. */
+	dismissed_app_version?: string;
 }
 
 export interface HealthResponse {
@@ -42,6 +46,8 @@ export interface ConfigResponse {
 	default_export_dir: string;
 	needs_onboarding?: boolean;
 	has_desktop: boolean;
+	/** Whether SliderCAD checks for updates on its own, with the mode's default applied. */
+	updates_check_enabled?: boolean;
 	os?: string;
 	version?: string;
 	worker_running: boolean;
@@ -542,6 +548,21 @@ export interface SkillInstallCustomResponse {
 export interface SkillRemoveCustomResponse {
 	ok: boolean;
 	status: SkillsStatusResponse;
+}
+
+/** GET /api/updates/status: the running build against the latest SliderCAD release. */
+export interface AppUpdateStatus {
+	current_version: string;
+	/** Without a leading "v"; empty until a release is known. */
+	latest_version: string;
+	update_available: boolean;
+	release_url?: string;
+	published_at?: string;
+	checked_at?: string;
+	/** A development build, which never reports an update. */
+	is_dev: boolean;
+	/** The user has already seen the notice for `latest_version`. */
+	dismissed: boolean;
 }
 
 export interface SkillDismissUpdateResponse {

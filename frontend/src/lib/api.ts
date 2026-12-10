@@ -1,4 +1,5 @@
 import type {
+	AppUpdateStatus,
 	CancelRenderResponse,
 	ConfigResponse,
 	DeletePresetResponse,
@@ -114,6 +115,7 @@ export function saveConfig(
 		editor_command?: string;
 		slicer_command?: string;
 		export_quality?: ExportQuality;
+		check_for_updates?: boolean;
 	},
 ): Promise<ConfigResponse> {
 	const body: Record<string, unknown> = {
@@ -126,6 +128,7 @@ export function saveConfig(
 		if (extra.editor_command !== undefined) body.editor_command = extra.editor_command;
 		if (extra.slicer_command !== undefined) body.slicer_command = extra.slicer_command;
 		if (extra.export_quality !== undefined) body.export_quality = extra.export_quality;
+		if (extra.check_for_updates !== undefined) body.check_for_updates = extra.check_for_updates;
 	}
 	return fetchJSON<ConfigResponse>('/api/config', {
 		method: 'POST',
@@ -610,6 +613,34 @@ export function removeSkillCustom(targetId: string): Promise<SkillRemoveCustomRe
 /** Hides the skill-update notice until the embedded skill changes again. */
 export function dismissSkillUpdate(): Promise<SkillDismissUpdateResponse> {
 	return fetchJSON<SkillDismissUpdateResponse>('/api/skills/dismiss-update', { method: 'POST' });
+}
+
+// ---------------------------------------------------------------------------
+// Release update notice
+// ---------------------------------------------------------------------------
+
+/**
+ * Latest SliderCAD release. With `force` GitHub is always asked; otherwise only
+ * when automatic checks are on and the cached answer has expired.
+ */
+export function getAppUpdateStatus(force = false): Promise<AppUpdateStatus> {
+	return fetchJSON<AppUpdateStatus>(force ? '/api/updates/status?force=1' : '/api/updates/status');
+}
+
+/** Clears the update badge for `version` until a newer release appears. */
+export function dismissAppUpdate(version: string): Promise<AppUpdateStatus> {
+	return fetchJSON<AppUpdateStatus>('/api/updates/dismiss', {
+		method: 'POST',
+		body: JSON.stringify({ version }),
+	});
+}
+
+/** Opens a SliderCAD release page in the default browser. Desktop mode only. */
+export function openExternalUrl(url: string): Promise<DesktopActionResponse> {
+	return fetchJSON<DesktopActionResponse>('/api/desktop/open-url', {
+		method: 'POST',
+		body: JSON.stringify({ url }),
+	});
 }
 
 /** Browser-download URL for the skill zip. Used in server mode only. */

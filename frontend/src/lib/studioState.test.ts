@@ -24,6 +24,8 @@ const mockApi = vi.hoisted(() => ({
 	subscribeEvents: vi.fn(() => () => {}),
 	getSkillsStatus: vi.fn(),
 	dismissSkillUpdate: vi.fn(),
+	getAppUpdateStatus: vi.fn(),
+	dismissAppUpdate: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
@@ -935,6 +937,69 @@ describe('StudioState agent skill update badge', () => {
 		expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
 		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.2);
 		expect(setReferenceEdges).toHaveBeenLastCalledWith(['/lug/Ref'], true);
+	});
+});
+
+describe('StudioState app update badge', () => {
+	let state: StudioState;
+	const available = {
+		current_version: 'v0.3.1',
+		latest_version: '0.4.0',
+		update_available: true,
+		release_url: 'https://github.com/slidercad/slidercad/releases/tag/v0.4.0',
+		is_dev: false,
+		dismissed: false,
+	};
+
+	beforeEach(() => {
+		state = new StudioState();
+		mockApi.getAppUpdateStatus.mockReset();
+		mockApi.dismissAppUpdate.mockReset();
+	});
+
+	it('stays off until a status loads, and for builds that are up to date or dev', () => {
+		expect(state.hasPendingAppUpdate).toBe(false);
+		state.appUpdate = { ...available, update_available: false, latest_version: '0.3.1' };
+		expect(state.hasPendingAppUpdate).toBe(false);
+		state.appUpdate = { ...available, update_available: false, is_dev: true };
+		expect(state.hasPendingAppUpdate).toBe(false);
+	});
+
+	it('turns on for an undismissed release and off once dismissed', () => {
+		state.appUpdate = available;
+		expect(state.hasPendingAppUpdate).toBe(true);
+		state.appUpdate = { ...available, dismissed: true };
+		expect(state.hasPendingAppUpdate).toBe(false);
+	});
+
+	it('keeps the last status when a background refresh fails', async () => {
+		state.appUpdate = available;
+		mockApi.getAppUpdateStatus.mockRejectedValue(new Error('offline'));
+		await state.refreshAppUpdate();
+		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith();
+		expect(state.appUpdate).toEqual(available);
+	});
+
+	it('forces a manual check and reports its failure', async () => {
+		mockApi.getAppUpdateStatus.mockResolvedValueOnce(available);
+		await expect(state.checkForAppUpdate()).resolves.toEqual(available);
+		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith(true);
+		expect(state.hasPendingAppUpdate).toBe(true);
+
+		mockApi.getAppUpdateStatus.mockRejectedValueOnce(new Error('rate limited'));
+		await expect(state.checkForAppUpdate()).rejects.toThrow('rate limited');
+	});
+
+	it('acknowledges the pending release by version', async () => {
+		state.appUpdate = available;
+		mockApi.dismissAppUpdate.mockResolvedValue({ ...available, dismissed: true });
+		await state.acknowledgeAppUpdate();
+		expect(mockApi.dismissAppUpdate).toHaveBeenCalledWith('0.4.0');
+		expect(state.hasPendingAppUpdate).toBe(false);
+
+		// Nothing pending: no request.
+		await state.acknowledgeAppUpdate();
+		expect(mockApi.dismissAppUpdate).toHaveBeenCalledTimes(1);
 	});
 });
 

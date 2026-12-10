@@ -17,6 +17,7 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/setup"
+	"github.com/slidercad/slidercad/internal/updates"
 	"github.com/slidercad/slidercad/internal/watcher"
 	"github.com/slidercad/slidercad/internal/worker"
 )
@@ -44,6 +45,12 @@ type DesktopWindow interface {
 	Close()
 }
 
+// DesktopBrowser opens a link in the user's default browser. Wails' browser
+// manager satisfies it; server builds have none.
+type DesktopBrowser interface {
+	OpenURL(url string) error
+}
+
 type sseMessage struct {
 	event string
 	data  string
@@ -69,6 +76,7 @@ type Server struct {
 
 	windowMu sync.RWMutex
 	window   DesktopWindow
+	browser  DesktopBrowser
 
 	demoFS  fs.FS
 	sdkFS   fs.FS
@@ -87,6 +95,9 @@ type Server struct {
 	reconciledSet string
 
 	version string
+
+	updatesOnce sync.Once
+	updates     *updates.Checker
 
 	shuttingDown atomic.Bool
 }
@@ -127,6 +138,19 @@ func (s *Server) SetWindow(win DesktopWindow) {
 	s.windowMu.Lock()
 	s.window = win
 	s.windowMu.Unlock()
+}
+
+// SetBrowser attaches the desktop browser launcher (nil in standalone web mode).
+func (s *Server) SetBrowser(b DesktopBrowser) {
+	s.windowMu.Lock()
+	s.browser = b
+	s.windowMu.Unlock()
+}
+
+func (s *Server) getBrowser() DesktopBrowser {
+	s.windowMu.RLock()
+	defer s.windowMu.RUnlock()
+	return s.browser
 }
 
 func (s *Server) getWindow() DesktopWindow {
@@ -299,6 +323,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/desktop/open-editor", s.handleDesktopOpenEditor)
 	s.mux.HandleFunc("POST /api/desktop/reveal-file", s.handleDesktopRevealFile)
 	s.mux.HandleFunc("POST /api/desktop/open-slicer", s.handleDesktopOpenSlicer)
+	s.mux.HandleFunc("POST /api/desktop/open-url", s.handleDesktopOpenURL)
 
 	// Models, Rendering, Exporting & Presets
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
@@ -322,6 +347,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/skills/save-zip", s.handleSkillsSaveZip)
 	s.mux.HandleFunc("GET /api/skills/download", s.handleSkillsDownload)
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
+
+	// Release update notice
+	s.mux.HandleFunc("GET /api/updates/status", s.handleUpdatesStatus)
+	s.mux.HandleFunc("POST /api/updates/dismiss", s.handleUpdatesDismiss)
 
 	// SSE for hot-reload
 	s.mux.HandleFunc("GET /events", s.handleSSE)

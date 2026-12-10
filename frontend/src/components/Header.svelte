@@ -23,6 +23,14 @@
 
 	let { layoutMode, onLayoutChange }: Props = $props();
 
+	let settingsTitle = $derived(
+		studio.hasPendingAppUpdate
+			? `Settings (SliderCAD ${studio.appUpdate?.latest_version} available)`
+			: studio.hasPendingSkillUpdate
+				? 'Settings (agent skill update available)'
+				: 'Settings',
+	);
+
 	async function syncWindowState() {
 		if (!studio.hasDesktop) return;
 		try {
@@ -204,11 +212,11 @@
 		<!-- Settings Button -->
 		<IconButton
 			label="Settings"
-			title={studio.hasPendingSkillUpdate ? 'Settings (agent skill update available)' : 'Settings'}
+			title={settingsTitle}
 			size="titlebar"
 			onclick={() => (studio.settingsOpen = true)}
 		>
-			{#if studio.hasPendingSkillUpdate}
+			{#if studio.hasPendingAppUpdate || studio.hasPendingSkillUpdate}
 				<NoticeDot />
 			{/if}
 			<LucideSettings aria-hidden="true" />

@@ -3,19 +3,39 @@ import { nextTabIndex, pickInitialTab } from './settingsTabs';
 
 describe('pickInitialTab', () => {
 	it('opens on Python when the environment is not ready', () => {
-		expect(pickInitialTab({ envReady: false, hasPendingSkillUpdate: false })).toBe('python');
+		expect(pickInitialTab({ envReady: false, hasPendingAppUpdate: false, hasPendingSkillUpdate: false })).toBe(
+			'python',
+		);
 	});
 
 	it('prefers Python over a pending skill update', () => {
-		expect(pickInitialTab({ envReady: false, hasPendingSkillUpdate: true })).toBe('python');
+		expect(pickInitialTab({ envReady: false, hasPendingAppUpdate: false, hasPendingSkillUpdate: true })).toBe(
+			'python',
+		);
 	});
 
 	it('opens on AI Agents when a skill update is pending and the env is ready', () => {
-		expect(pickInitialTab({ envReady: true, hasPendingSkillUpdate: true })).toBe('agents');
+		expect(pickInitialTab({ envReady: true, hasPendingAppUpdate: false, hasPendingSkillUpdate: true })).toBe(
+			'agents',
+		);
+	});
+
+	it('prefers Python over a pending app update', () => {
+		expect(pickInitialTab({ envReady: false, hasPendingAppUpdate: true, hasPendingSkillUpdate: false })).toBe(
+			'python',
+		);
+	});
+
+	it('prefers a pending app update over a pending skill update', () => {
+		expect(pickInitialTab({ envReady: true, hasPendingAppUpdate: true, hasPendingSkillUpdate: true })).toBe(
+			'general',
+		);
 	});
 
 	it('falls back to General', () => {
-		expect(pickInitialTab({ envReady: true, hasPendingSkillUpdate: false })).toBe('general');
+		expect(pickInitialTab({ envReady: true, hasPendingAppUpdate: false, hasPendingSkillUpdate: false })).toBe(
+			'general',
+		);
 	});
 });
 

@@ -1,0 +1,115 @@
+// Package remote holds SliderCAD's outbound network access: the GitHub REST
+// client used for update checks. Every request goes to a fixed host over HTTPS
+// with a short timeout and a capped response size.
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	githubAPIBase    = "https://api.github.com"
+	githubAPIHost    = "api.github.com"
+	apiTimeout       = 5 * time.Second
+	maxAPIBodyBytes  = 1 << 20 // 1 MiB: a release or commit summary is a few KiB
+	githubAPIVersion = "2022-11-28"
+)
+
+// ErrNotFound reports a 404: the repository has no published release, or does not exist.
+var ErrNotFound = errors.New("not found on GitHub")
+
+// Release is the part of a GitHub release SliderCAD reads.
+type Release struct {
+	TagName     string    `json:"tag_name"`
+	HTMLURL     string    `json:"html_url"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
+// GitHub is a minimal unauthenticated GitHub REST client.
+type GitHub struct {
+	client    *http.Client
+	userAgent string
+	// baseURL is api.github.com outside tests.
+	baseURL string
+}
+
+// NewGitHub returns a client that identifies itself with userAgent.
+func NewGitHub(userAgent string) *GitHub {
+	return &GitHub{
+		client: &http.Client{
+			Timeout: apiTimeout,
+			// The API answers directly; a redirect elsewhere is never followed.
+			CheckRedirect: func(r *http.Request, _ []*http.Request) error {
+				if !strings.EqualFold(r.URL.Hostname(), githubAPIHost) || r.URL.Scheme != "https" {
+					return fmt.Errorf("refusing redirect to %s", r.URL.Redacted())
+				}
+				return nil
+			},
+		},
+		userAgent: userAgent,
+		baseURL:   githubAPIBase,
+	}
+}
+
+// LatestRelease fetches the repository's latest published, non-prerelease
+// release. With a non-empty etag it sends If-None-Match and reports
+// notModified on a 304, returning no release.
+func (g *GitHub) LatestRelease(ctx context.Context, owner, repo, etag string) (rel Release, newETag string, notModified bool, err error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/releases/latest", g.baseURL, url.PathEscape(owner), url.PathEscape(repo))
+	newETag, notModified, err = g.getJSON(ctx, endpoint, etag, &rel)
+	return rel, newETag, notModified, err
+}
+
+func (g *GitHub) getJSON(ctx context.Context, endpoint, etag string, out any) (string, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", false, fmt.Errorf("create GitHub request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
+	req.Header.Set("User-Agent", g.userAgent)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return "", false, fmt.Errorf("contact GitHub: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotModified:
+		return etag, true, nil
+	case http.StatusNotFound:
+		return "", false, ErrNotFound
+	case http.StatusForbidden, http.StatusTooManyRequests:
+		if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+			return "", false, errors.New("GitHub rate limit reached; try again later")
+		}
+		return "", false, fmt.Errorf("GitHub refused the request (HTTP %d)", resp.StatusCode)
+	default:
+		return "", false, fmt.Errorf("GitHub returned HTTP %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAPIBodyBytes+1))
+	if err != nil {
+		return "", false, fmt.Errorf("read GitHub response: %w", err)
+	}
+	if len(body) > maxAPIBodyBytes {
+		return "", false, errors.New("GitHub response is unexpectedly large")
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return "", false, fmt.Errorf("decode GitHub response: %w", err)
+	}
+	return resp.Header.Get("ETag"), false, nil
+}

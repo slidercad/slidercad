@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → General → Updates** now says when a newer SliderCAD release is out. SliderCAD checks GitHub when it starts and when Settings opens (at most every six hours, never downloading anything), puts a dot on the Settings gear for a release you have not seen yet, and links to its release page. Automatic checks can be turned off there, and are off by default in server mode.
+
 ### Changed
 
 - Icons throughout the app now come from the current Lucide icon set, drawn at one consistent stroke weight.

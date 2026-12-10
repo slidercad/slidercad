@@ -6,6 +6,7 @@
 	import type { ExportQuality } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
+	import AppUpdatePanel from './AppUpdatePanel.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import ExportFolderField from './ExportFolderField.svelte';
@@ -19,6 +20,7 @@
 
 	let pythonPanel: PythonEnvPanel | undefined = $state();
 	let skillPanel: AgentSkillPanel | undefined = $state();
+	let updatePanel: AppUpdatePanel | undefined = $state();
 	let tabEls: Array<HTMLButtonElement | undefined> = $state([]);
 
 	let activeTab = $state<SettingsTab>('general');
@@ -35,6 +37,7 @@
 	let slicerCommand = $state('');
 	let exportQuality = $state<ExportQuality>('standard');
 	let exportDir = $state('');
+	let checkForUpdates = $state(false);
 	let saving = $state(false);
 	let justSaved = $state(false);
 	let savedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,14 +73,17 @@
 		slicerCommand = studio.config.slicer_command ?? '';
 		exportQuality = studio.config.export_quality ?? 'standard';
 		exportDir = studio.config.export_dir ?? '';
+		checkForUpdates = studio.updatesCheckEnabled;
 		formError = '';
 		justSaved = false;
 		clearTimeout(savedTimer);
 		userPickedTab = false;
 		skillPanel?.reset();
+		updatePanel?.reset();
 		// Until this open's probe lands, assume a previously unknown env is fine.
 		const picked = pickInitialTab({
 			envReady: envKnown ? envReady : true,
+			hasPendingAppUpdate: studio.hasPendingAppUpdate,
 			hasPendingSkillUpdate: studio.hasPendingSkillUpdate,
 		});
 		activeTab = picked;
@@ -88,6 +94,13 @@
 		}
 		envKnown = true;
 	}
+
+	// Seeing General acknowledges a new release; its Updates section still offers it.
+	$effect(() => {
+		if (studio.settingsOpen && envKnown && activeTab === 'general' && studio.hasPendingAppUpdate) {
+			untrack(() => void studio.acknowledgeAppUpdate());
+		}
+	});
 
 	// Seeing the AI Agents tab acknowledges a skill update; its rows still list what is out of date.
 	$effect(() => {
@@ -104,6 +117,7 @@
 			wasOpen = true;
 			untrack(() => void initializeSettings());
 			void studio.refreshSkillsStatus();
+			void studio.refreshAppUpdate();
 		} else if (!isOpen && wasOpen) {
 			wasOpen = false;
 		}
@@ -114,12 +128,15 @@
 			editor_command: editorCommand.trim(),
 			slicer_command: slicerCommand.trim(),
 			export_quality: exportQuality,
+			// Sent only when changed, so an untouched setting keeps following the mode's default.
+			check_for_updates: checkForUpdates !== studio.updatesCheckEnabled ? checkForUpdates : undefined,
 		});
 		pythonPath = resp.config.python_path;
 		editorCommand = resp.config.editor_command ?? '';
 		slicerCommand = resp.config.slicer_command ?? '';
 		exportQuality = resp.config.export_quality ?? 'standard';
 		exportDir = resp.config.export_dir ?? '';
+		checkForUpdates = Boolean(resp.updates_check_enabled);
 		await studio.applySavedConfig(resp);
 	}
 
@@ -130,6 +147,7 @@
 			|| slicerCommand.trim() !== (studio.config.slicer_command ?? '')
 			|| exportQuality !== (studio.config.export_quality ?? 'standard')
 			|| exportDir.trim() !== (studio.config.export_dir ?? '')
+			|| checkForUpdates !== studio.updatesCheckEnabled
 		);
 	}
 
@@ -264,6 +282,13 @@
 					/>
 				</FormField>
 			{/if}
+
+			<AppUpdatePanel
+				bind:this={updatePanel}
+				bind:checkForUpdates
+				disabled={saving}
+				onToggle={() => void commit()}
+			/>
 		</div>
 
 		<div

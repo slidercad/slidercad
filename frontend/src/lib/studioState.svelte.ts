@@ -34,6 +34,7 @@ import {
 	setParamByPath,
 } from './params';
 import type {
+	AppUpdateStatus,
 	ComponentPresetBundle,
 	Config,
 	SkillsStatusResponse,
@@ -144,6 +145,11 @@ export class StudioState {
 			&& this.skillsStatus.embedded_hash !== this.skillsStatus.dismissed_hash,
 		),
 	);
+	/** Whether SliderCAD checks for updates on its own (server-resolved default). */
+	updatesCheckEnabled = $state(false);
+	appUpdate = $state<AppUpdateStatus | null>(null);
+	/** A newer release the user has not yet seen in Settings → General. */
+	hasPendingAppUpdate = $derived(Boolean(this.appUpdate?.update_available && !this.appUpdate.dismissed));
 	settingsOpen = $state(false);
 	librariesOpen = $state(false);
 	presetDetailsModalOpen = $state(false);
@@ -465,6 +471,9 @@ export class StudioState {
 		if (this.hasDesktop) {
 			void this.refreshSkillsStatus();
 		}
+		if (!this.needsOnboarding) {
+			void this.refreshAppUpdate();
+		}
 		if (this.needsOnboarding) {
 			this.onboardingOpen = true;
 		} else {
@@ -497,6 +506,42 @@ export class StudioState {
 			// The dot simply stays; it must never block the dialog.
 		} finally {
 			this.acknowledgingSkillUpdate = false;
+		}
+	}
+
+	/**
+	 * Refreshes the release notice in the background. The server decides whether
+	 * that reaches GitHub (automatic checks on and the cached answer expired), so
+	 * calling this often is cheap. Offline and other failures leave it as it was.
+	 */
+	async refreshAppUpdate(): Promise<void> {
+		try {
+			this.appUpdate = await api.getAppUpdateStatus();
+		} catch {
+			// An update check must never get in the way.
+		}
+	}
+
+	/** The user's Check for Updates: always asks GitHub, and reports failures. */
+	async checkForAppUpdate(): Promise<AppUpdateStatus> {
+		const status = await api.getAppUpdateStatus(true);
+		this.appUpdate = status;
+		return status;
+	}
+
+	private acknowledgingAppUpdate = false;
+
+	/** Clears the Settings badge once General has been seen; its update card stays. */
+	async acknowledgeAppUpdate(): Promise<void> {
+		const version = this.appUpdate?.latest_version;
+		if (!this.hasPendingAppUpdate || !version || this.acknowledgingAppUpdate) return;
+		this.acknowledgingAppUpdate = true;
+		try {
+			this.appUpdate = await api.dismissAppUpdate(version);
+		} catch {
+			// The dot simply stays; it must never block the dialog.
+		} finally {
+			this.acknowledgingAppUpdate = false;
 		}
 	}
 
@@ -569,6 +614,7 @@ export class StudioState {
 			this.defaultExportDir = resp.default_export_dir;
 			this.needsOnboarding = Boolean(resp.needs_onboarding);
 			this.hasDesktop = resp.has_desktop;
+			this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
 			this.os = resp.os ?? '';
 			if (resp.version) {
 				this.appVersion = resp.version;
@@ -618,6 +664,7 @@ export class StudioState {
 		this.onboardingOpen = false;
 		this.clearSetupStream();
 		await this.applySavedConfig(resp);
+		void this.refreshAppUpdate();
 		if (!this.activeModelId && this.models.length > 0) {
 			void this.selectModel(this.models[0].id);
 		}
@@ -672,6 +719,7 @@ export class StudioState {
 			this.needsOnboarding = resp.needs_onboarding;
 		}
 		this.hasDesktop = resp.has_desktop;
+		this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
 		if (resp.os !== undefined) {
 			this.os = resp.os;
 		}

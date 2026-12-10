@@ -59,6 +59,20 @@ workstation:
       loopback tests), host allowlisting across redirects, optional SHA-256
       verification, decompression entry/size limits, and link checks that cover
       symlinks as well as Windows junctions.
+- **Outbound Update Checks:** Besides downloads the user starts (the starter
+  library, `uv`, Python packages), the desktop app asks `api.github.com` for the
+  latest SliderCAD release when it starts and when Settings opens, at most once
+  every six hours. Answers are cached in `update-cache.json` in SliderCAD's
+  config folder and revalidated with `ETag`s. The request carries no identifier
+  beyond a `User-Agent: SliderCAD/<version>` header, uses a 5-second timeout and
+  a capped response size, and refuses redirects off `api.github.com`. A check
+  never downloads or installs anything. Automatic checks are on by default on
+  the desktop, can be turned off in **Settings → General → Updates**
+  (`check_for_updates` in `config.json`), and are off by default in
+  `-tags server` mode, where only an explicit **Check for Updates** reaches
+  GitHub. Release links open through `/api/desktop/open-url`, which is
+  desktop-only and accepts nothing but HTTPS links under
+  `https://github.com/slidercad/slidercad/releases/`.
 - **Server / Docker Mode Caveats (`-tags server`):**
     - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
       does **not** implement multi-user authentication or authorization and
