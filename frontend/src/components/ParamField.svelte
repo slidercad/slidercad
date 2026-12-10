@@ -402,7 +402,7 @@
 {#snippet componentLinkButton()}
 	<button
 		type="button"
-		class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium transition-colors {isSpecLink
+		class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-3xs font-medium transition-colors {isSpecLink
 			? 'text-accent/90 hover:bg-accent/10 hover:text-accent'
 			: 'text-secondary/90 hover:bg-secondary/10 hover:text-secondary'}"
 		title={componentActionTitle}
@@ -432,7 +432,7 @@
 				{#if onOpenComponent}
 					<button
 						type="button"
-						class="shrink-0 cursor-pointer text-[11px] text-primary hover:underline"
+						class="shrink-0 cursor-pointer text-2xs text-primary hover:underline"
 						onclick={() => onOpenComponent(componentId)}
 					>
 						Add presets…
@@ -441,7 +441,7 @@
 			</div>
 		{:else}
 			<div class="flex min-w-0 items-center gap-1.5">
-				<span class="shrink-0 text-[11px] font-medium opacity-75" aria-hidden="true"> Preset </span>
+				<span class="hint shrink-0 font-medium" aria-hidden="true"> Preset </span>
 				<div class="min-w-0 flex-1">
 					<PresetPicker
 						presets={componentBundle.presets}
@@ -469,12 +469,12 @@
 			</div>
 		{/if}
 		{#if isMissingComponentPreset}
-			<div class="flex items-center gap-1 text-[11px] text-warning">
+			<div class="hint hint--warning flex items-center gap-1">
 				<span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
 			</div>
 		{/if}
 		{#if componentBundle.presets_error}
-			<div class="text-[11px] break-words text-warning">
+			<div class="hint hint--warning break-words">
 				{componentBundle.presets_error}
 			</div>
 		{/if}
@@ -495,7 +495,7 @@
 								{/if}
 							</div>
 							{#if field.description}
-								<div class="mt-0.5 text-[11px] leading-snug font-normal break-words opacity-60">
+								<div class="hint mt-0.5 leading-snug font-normal break-words">
 									{field.description}
 								</div>
 							{/if}
@@ -505,7 +505,7 @@
 						<div class="border-t border-base-300/50 pt-1">
 							<button
 								type="button"
-								class="inline-flex cursor-pointer items-center gap-1 text-[11px] opacity-65 transition-opacity hover:opacity-100"
+								class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
 								aria-expanded={valuesPeekOpen}
 								onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
 							>
@@ -518,7 +518,7 @@
 								<span>Values ({hiddenValueEntries.length})</span>
 							</button>
 							{#if valuesPeekOpen}
-								<dl class="mt-1.5 space-y-1 text-[11px]">
+								<dl class="mt-1.5 space-y-1 text-2xs">
 									{#each hiddenValueEntries as entry (entry.path)}
 										<div class="flex min-w-0 items-baseline justify-between gap-2">
 											<dt class="truncate opacity-65">{entry.label}</dt>
@@ -542,7 +542,7 @@
 							{/if}
 						</div>
 						{#if field.description}
-							<div class="mt-0.5 text-[11px] leading-snug font-normal break-words opacity-60">
+							<div class="hint mt-0.5 leading-snug font-normal break-words">
 								{field.description}
 							</div>
 						{/if}
@@ -572,7 +572,7 @@
 							{/if}
 						</div>
 						{#if field.description}
-							<div class="mt-0.5 text-[11px] leading-snug font-normal break-words opacity-60">
+							<div class="hint mt-0.5 leading-snug font-normal break-words">
 								{field.description}
 							</div>
 						{/if}
@@ -585,7 +585,7 @@
 					<div class="border-t border-base-300/50 pt-1">
 						<button
 							type="button"
-							class="inline-flex cursor-pointer items-center gap-1 text-[11px] opacity-65 transition-opacity hover:opacity-100"
+							class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
 							aria-expanded={valuesPeekOpen}
 							onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
 						>
@@ -598,7 +598,7 @@
 							<span>Values ({hiddenValueEntries.length})</span>
 						</button>
 						{#if valuesPeekOpen}
-							<dl class="mt-1.5 space-y-1 text-[11px]">
+							<dl class="mt-1.5 space-y-1 text-2xs">
 								{#each hiddenValueEntries as entry (entry.path)}
 									<div class="flex min-w-0 items-baseline justify-between gap-2">
 										<dt class="truncate opacity-65">{entry.label}</dt>
@@ -633,7 +633,7 @@
 								{/if}
 							</div>
 							{#if field.description}
-								<div class="mt-0.5 text-[11px] leading-snug font-normal break-words opacity-60">
+								<div class="hint mt-0.5 leading-snug font-normal break-words">
 									{field.description}
 								</div>
 							{/if}

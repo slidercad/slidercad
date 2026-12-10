@@ -14,6 +14,7 @@
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 
 	const formId = $props.id();
 
@@ -236,10 +237,7 @@
 >
 	{#if studio.activeModel}
 		<form id={formId} class="space-y-3" aria-label="Save Preset" onsubmit={handleSubmit} novalidate>
-			<div class="form-control">
-				<label class="label py-1" for="preset-name-input">
-					<span class="label-text text-xs font-semibold">Preset Name</span>
-				</label>
+			<FormField label="Preset Name" for="preset-name-input">
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					bind:this={nameInputEl}
@@ -269,17 +267,14 @@
 						<p>{overwriteNotice.detail}</p>
 					</Alert>
 				{:else if isSavingFromBase}
-					<p class="mt-1.5 text-[11px] opacity-60">
+					<p class="hint mt-1.5">
 						Saves as a new preset without modifying
 						<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
 					</p>
 				{/if}
-			</div>
+			</FormField>
 
-			<div class="form-control">
-				<label class="label py-1" for="preset-desc-input">
-					<span class="label-text text-xs font-semibold">Description</span>
-				</label>
+			<FormField label="Description" for="preset-desc-input">
 				<input
 					id="preset-desc-input"
 					name="preset-description"
@@ -288,7 +283,7 @@
 					placeholder="Optional short note shown on hover"
 					class="input-bordered input w-full input-sm"
 				/>
-			</div>
+			</FormField>
 
 			<fieldset class="space-y-1.5">
 				<legend class="text-xs font-semibold">Preset Type</legend>
@@ -309,7 +304,7 @@
 						/>
 						<span class="leading-tight">
 							<span class="block font-medium">User</span>
-							<span class="text-[11px] opacity-60">Saved only for you on this device.</span>
+							<span class="hint">Saved only for you on this device.</span>
 						</span>
 					</label>
 
@@ -332,7 +327,7 @@
 						/>
 						<span class="leading-tight">
 							<span class="block font-medium">Project</span>
-							<span class="text-[11px] opacity-60">
+							<span class="hint">
 								{studio.activeLibraryReadOnly
 									? 'Unavailable: this library is read-only.'
 									: 'Saved with the project so it can be shared.'}
@@ -359,7 +354,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Save only changed parameters</span>
-						<span class="text-[11px] opacity-60">
+						<span class="hint">
 							Uncheck to save every setting, preventing future model updates from affecting this preset.
 						</span>
 					</span>
@@ -403,7 +398,7 @@
 				{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
 					<button
 						type="button"
-						class="btn h-6 min-h-0 btn-ghost px-2 text-[11px] font-normal opacity-70 btn-xs hover:opacity-100"
+						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
 						disabled={saving}
 						onclick={() => studio.openUpdateSourceModal('params')}
 					>

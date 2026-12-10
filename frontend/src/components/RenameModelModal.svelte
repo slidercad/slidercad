@@ -5,6 +5,8 @@
 	import type { ModelInfo } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
+	import PathInput from './PathInput.svelte';
 
 	interface Props {
 		open: boolean;
@@ -117,10 +119,7 @@
 
 <DialogShell {open} title="Rename Model" busy={saving} width="w-[28rem]" draggable onclose={closeModal}>
 	<form id={formId} class="space-y-4" onsubmit={handleSubmit}>
-		<div class="form-control">
-			<label class="label py-1" for="rename-model-display-name">
-				<span class="label-text text-xs font-semibold">Model Name</span>
-			</label>
+		<FormField label="Model Name" for="rename-model-display-name">
 			<input
 				id="rename-model-display-name"
 				bind:this={nameInputEl}
@@ -131,38 +130,27 @@
 				class="input-bordered input w-full text-xs input-sm"
 				placeholder="e.g. RC Battery Caddy"
 			/>
-			<span class="mt-1 text-[11px] opacity-60">
+			<span class="hint mt-1">
 				Stored as <code>MODEL_NAME</code> in the source script.
 			</span>
-		</div>
+		</FormField>
 
-		<div class="form-control">
-			<label class="label py-1" for="rename-model-file-stem">
-				<span class="label-text text-xs font-semibold">File Name</span>
-			</label>
-			<div class="join w-full">
-				<input
-					id="rename-model-file-stem"
-					type="text"
-					bind:value={fileStem}
-					disabled={saving}
-					class="input-bordered input join-item w-full font-mono text-xs input-sm"
-					placeholder="e.g. rc_battery_caddy"
-				/>
-				<span
-					class="btn pointer-events-none join-item border border-base-300 btn-ghost font-mono text-xs opacity-70 btn-sm"
-				>
-					.py
-				</span>
-			</div>
+		<FormField label="File Name" for="rename-model-file-stem">
+			<PathInput
+				bind:value={fileStem}
+				id="rename-model-file-stem"
+				placeholder="e.g. rc_battery_caddy"
+				disabled={saving}
+				suffix=".py"
+			/>
 			{#if stemError}
-				<span class="mt-1 text-[11px] text-error">{stemError}</span>
+				<span class="hint hint--error mt-1">{stemError}</span>
 			{:else if previewRelPath}
-				<span class="mt-1 text-[11px] opacity-60">
+				<span class="hint mt-1">
 					Path: <code class="font-mono break-all">{previewRelPath}</code>
 				</span>
 			{/if}
-		</div>
+		</FormField>
 
 		{#if formError}
 			<Alert variant="error">{formError}</Alert>

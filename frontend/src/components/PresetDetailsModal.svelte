@@ -6,6 +6,7 @@
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
+	import Badge from './Badge.svelte';
 
 	const formId = $props.id();
 
@@ -154,15 +155,15 @@
 						<label for="preset-details-name" class="text-xs font-semibold">Preset Name</label>
 						<div class="flex shrink-0 items-center gap-1">
 							{#if preset.source === 'project'}
-								<span class="badge badge-soft badge-xs">Project</span>
+								<Badge>Project</Badge>
 							{:else}
-								<span class="badge badge-soft badge-xs">User</span>
+								<Badge>User</Badge>
 							{/if}
 							{#if isStartupDefault}
-								<span class="badge badge-soft badge-xs badge-primary">Default</span>
+								<Badge tone="primary">Default</Badge>
 							{/if}
 							{#if modified}
-								<span class="badge badge-soft badge-xs badge-warning">Modified</span>
+								<Badge tone="warning">Modified</Badge>
 							{/if}
 						</div>
 					</div>
@@ -197,20 +198,17 @@
 						<div class="flex flex-wrap items-center gap-1.5">
 							<h3 class="text-sm leading-snug font-semibold break-words">{preset.label}</h3>
 							{#if preset.key === 'default'}
-								<span
-									class="badge shrink-0 badge-soft badge-xs badge-secondary"
-									title="Base defaults defined in the model's Python source file"
-								>
+								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 									Base
-								</span>
+								</Badge>
 							{:else}
-								<span class="badge shrink-0 badge-soft badge-xs">Project</span>
+								<Badge>Project</Badge>
 							{/if}
 							{#if isStartupDefault}
-								<span class="badge shrink-0 badge-soft badge-xs badge-primary">Default</span>
+								<Badge tone="primary">Default</Badge>
 							{/if}
 							{#if modified}
-								<span class="badge shrink-0 badge-soft badge-xs badge-warning">Modified</span>
+								<Badge tone="warning">Modified</Badge>
 							{/if}
 						</div>
 						{#if preset.description}
@@ -230,7 +228,7 @@
 								<div class="flex justify-end">
 									<button
 										type="button"
-										class="btn h-6 min-h-0 btn-ghost px-2 text-[11px] font-normal opacity-70 btn-xs hover:opacity-100"
+										class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
 										disabled={saving}
 										onclick={() => studio.openUpdateSourceModal('metadata')}
 									>
@@ -277,7 +275,7 @@
 								<div class="text-xs leading-tight {active ? 'font-semibold' : 'font-medium'}">
 									{opt.label}
 								</div>
-								<div class="text-[10px] leading-tight opacity-65">{opt.hint}</div>
+								<div class="text-3xs leading-tight opacity-65">{opt.hint}</div>
 							</div>
 						</button>
 					{/each}

@@ -4,6 +4,7 @@
 	import type { ModelRole } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 
 	interface Props {
 		open: boolean;
@@ -100,10 +101,7 @@
 
 <DialogShell {open} title="New CAD Model" busy={creating} width="w-[28rem]" draggable onclose={closeModal}>
 	<form id={formId} class="space-y-3" onsubmit={handleSubmit} novalidate>
-		<div class="form-control">
-			<label class="label py-1" for="new-model-name-input">
-				<span class="label-text text-xs font-semibold">Model Name</span>
-			</label>
+		<FormField label="Model Name" for="new-model-name-input">
 			<!-- svelte-ignore a11y_autofocus -->
 			<input
 				bind:this={nameInputEl}
@@ -122,11 +120,11 @@
 				class="input-bordered input w-full font-mono text-xs input-sm"
 				class:input-error={Boolean(formError)}
 			/>
-			<span id="new-model-name-hint" class="mt-1 text-[11px] break-all opacity-60">
+			<span id="new-model-name-hint" class="hint mt-1 break-all">
 				Creates <code>{previewName}/{previewName}.py</code> at the root of
 				<strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
 			</span>
-		</div>
+		</FormField>
 
 		{#if studio.writableLibraries.length === 0}
 			<Alert variant="warning" title="No library you can add models to">
@@ -136,10 +134,7 @@
 				</p>
 			</Alert>
 		{:else if studio.writableLibraries.length > 1}
-			<div class="form-control">
-				<label class="label py-1" for="new-model-library-select">
-					<span class="label-text text-xs font-semibold">Library</span>
-				</label>
+			<FormField label="Library" for="new-model-library-select">
 				<select
 					id="new-model-library-select"
 					bind:value={libraryId}
@@ -150,7 +145,7 @@
 						<option value={lib.id}>{lib.name || lib.id}</option>
 					{/each}
 				</select>
-			</div>
+			</FormField>
 		{/if}
 
 		<fieldset class="space-y-1.5">
@@ -173,7 +168,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Model</span>
-						<span class="text-[11px] opacity-60">Built on its own.</span>
+						<span class="hint">Built on its own.</span>
 					</span>
 				</label>
 
@@ -194,7 +189,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Component</span>
-						<span class="text-[11px] opacity-60">Embedded part.</span>
+						<span class="hint">Embedded part.</span>
 					</span>
 				</label>
 
@@ -218,7 +213,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Spec</span>
-						<span class="text-[11px] opacity-60">Shared standards.</span>
+						<span class="hint">Shared standards.</span>
 					</span>
 				</label>
 			</div>
@@ -244,7 +239,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Parametric</span>
-						<span class="text-[11px] opacity-60">Uses <code>@dataclass</code> UI parameters.</span>
+						<span class="hint">Uses <code>@dataclass</code> UI parameters.</span>
 					</span>
 				</label>
 
@@ -267,7 +262,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Simple Script</span>
-						<span class="text-[11px] opacity-60">Direct <code>build123d</code> script.</span>
+						<span class="hint">Direct <code>build123d</code> script.</span>
 					</span>
 				</label>
 			</div>

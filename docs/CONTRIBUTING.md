@@ -110,10 +110,21 @@ These apply to every change, whoever or whatever writes it.
   new one. Anything that would otherwise be repeated becomes a reusable
   component, function or token, and duplicates you come across get consolidated
   rather than copied again.
-- **Values that must match are tokens.** When two or more places have to agree
-  on a style (badges, spacing, font and icon sizes, radii), they read one CSS
-  custom property in `frontend/src/styles.css`. That keeps them in step, and it
-  is how the app will be restyled and themed later.
+- **Style through two tiers of tokens.** This covers all UI styling (fonts,
+  sizes, spacing, colours, borders, radii, shadows, opacity), because users will
+  eventually be able to restyle SliderCAD. _Scale tokens_ are Tailwind's and
+  daisyUI's CSS variables (`--text-xs`, `--color-primary`, `--radius-field`)
+  plus our extra steps under `@theme` in `frontend/src/styles.css`. _Role
+  tokens_ name what a value is for (`--menu-list-bg`,
+  `--form-field-help-font-size`) and default to a scale token. Classes we author
+  read role tokens only, so a theme can change one role without moving
+  everything that shares its scale step:
+
+    ```css
+    :root {
+    	--form-field-help-font-size: 12px; /* help text only */
+    }
+    ```
 
 ### Formatting
 
@@ -157,6 +168,14 @@ Formatting is owned by tools; run them rather than formatting by hand.
   `frontend/src/styles.css`.
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>`
   in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
+- Build forms and toolbars from the shared components in
+  `frontend/src/components/` (`FormField`, `PathInput`, `IconButton`,
+  `MenuItem`, ...) rather than repeating their markup; see `AGENTS.md` for the
+  list.
+- Render badges with `Badge` (soft by default; pass `tone`, `variant` or `size`
+  only to differ on purpose), attention dots with `NoticeDot`, and quiet counts
+  with `CountPill`. Their sizes and colours are tokens in
+  `frontend/src/styles.css`.
 - Render every remove or delete button in a list with `RowActionButton`: ✕
   (`kind="remove"`) when nothing is lost, trash (`kind="delete"`) when content
   is lost.

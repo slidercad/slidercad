@@ -5,9 +5,10 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { PythonCandidate, SetupProbeResponse } from '../lib/types';
 	import Alert from './Alert.svelte';
-	import LucideCheck from '~icons/lucide/check';
-	import LucideX from '~icons/lucide/x';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import Badge from './Badge.svelte';
+	import PathInput from './PathInput.svelte';
+	import StatusStep from './StatusStep.svelte';
 
 	interface Props {
 		selectedPythonPath?: string;
@@ -231,35 +232,27 @@
 		</div>
 
 		{#if !studio.hasDesktop}
-			<div class="join w-full">
-				<input
-					type="text"
-					bind:value={selectedPythonPath}
-					disabled={disabled || probing || installing}
-					onblur={() => onSelectionChange?.()}
-					placeholder="/path/to/python3 (or venv/bin/python)"
-					aria-label="Python executable path"
-					class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
-					onkeydown={(e) => {
-						if (e.key === 'Enter') {
-							e.preventDefault();
-							onSelectionChange?.();
-							void runProbe(selectedPythonPath);
-						}
-					}}
-				/>
-				<button
-					type="button"
-					class="btn join-item btn-neutral btn-xs"
-					disabled={disabled || probing || installing || !selectedPythonPath.trim()}
-					onclick={() => {
+			<PathInput
+				bind:value={selectedPythonPath}
+				label="Python executable path"
+				placeholder="/path/to/python3 (or venv/bin/python)"
+				disabled={disabled || probing || installing}
+				size="xs"
+				onblur={() => onSelectionChange?.()}
+				onkeydown={(e) => {
+					if (e.key === 'Enter') {
+						e.preventDefault();
 						onSelectionChange?.();
 						void runProbe(selectedPythonPath);
-					}}
-				>
-					Check
-				</button>
-			</div>
+					}
+				}}
+				actionLabel="Check"
+				onaction={() => {
+					onSelectionChange?.();
+					void runProbe(selectedPythonPath);
+				}}
+				actionDisabled={disabled || probing || installing || !selectedPythonPath.trim()}
+			/>
 		{/if}
 
 		{#if (probing && !probe) || (!probe && !probeError)}
@@ -278,33 +271,24 @@
 			<div class="space-y-3 transition-opacity" class:opacity-55={installing}>
 				<!-- Check 1: Python interpreter -->
 				<div class="flex items-start gap-2.5 text-xs">
-					<span
-						class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-						class:bg-success={showPythonOk}
-						class:text-success-content={showPythonOk}
-						class:bg-base-300={!showPythonOk && !(selectedCandidate?.error && !installing)}
-						class:text-base-content={!showPythonOk && !(selectedCandidate?.error && !installing)}
-						class:bg-error={!installing && !pythonOk && Boolean(selectedCandidate?.error)}
-						class:text-error-content={!installing && !pythonOk && Boolean(selectedCandidate?.error)}
-						aria-hidden="true"
-					>
-						{#if showPythonOk}
-							<LucideCheck class="h-2.5 w-2.5" />
-						{:else if installing}
-							<span class="loading h-2.5 w-2.5 loading-spinner opacity-70"></span>
-						{:else if selectedCandidate?.error}
-							<LucideX class="h-2.5 w-2.5" />
-						{:else}
-							<span class="h-1.5 w-1.5 rounded-full bg-current opacity-50"></span>
-						{/if}
+					<span class="mt-0.5">
+						<StatusStep
+							state={showPythonOk
+								? 'ok'
+								: installing
+									? 'working'
+									: selectedCandidate?.error
+										? 'error'
+										: 'pending'}
+						/>
 					</span>
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex flex-wrap items-center gap-2">
 							{#if selectedCandidate && !selectedCandidate.error}
 								<span class="font-semibold">Python {selectedCandidate.version}</span>
-								<span class="badge badge-outline badge-xs">
+								<Badge variant="outline">
 									{sourceLabel(selectedCandidate)}
-								</span>
+								</Badge>
 							{:else if selectedCandidate?.error}
 								<span class="font-semibold">Python</span>
 								<span class="text-error">Selected interpreter failed check</span>
@@ -316,14 +300,14 @@
 							{/if}
 						</div>
 						{#if selectedCandidate && !selectedCandidate.error}
-							<div class="font-mono text-[11px] break-all opacity-70">
+							<div class="path-text break-all">
 								{selectedCandidate.path}
 							</div>
 							{#if !selectedCandidate.version_ok}
-								<div class="text-[11px] text-error">Python 3.10 or newer is required by build123d.</div>
+								<div class="hint hint--error">Python 3.10 or newer is required by build123d.</div>
 							{/if}
 						{:else if selectedCandidate?.error}
-							<div class="font-mono text-[11px] break-all text-error">
+							<div class="hint hint--error font-mono break-all">
 								{selectedCandidate.error}
 							</div>
 						{/if}
@@ -332,39 +316,24 @@
 
 				<!-- Check 2: build123d -->
 				<div class="flex items-start gap-2.5 text-xs">
-					<span
-						class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-						class:bg-success={showBuild123dOk}
-						class:text-success-content={showBuild123dOk}
-						class:bg-warning={!installing && !isReady && pythonOk}
-						class:text-warning-content={!installing && !isReady && pythonOk}
-						class:bg-base-300={installing || (!isReady && !pythonOk)}
-						class:text-base-content={installing || (!isReady && !pythonOk)}
-						aria-hidden="true"
-					>
-						{#if showBuild123dOk}
-							<LucideCheck class="h-2.5 w-2.5" />
-						{:else if installing}
-							<span class="loading h-2.5 w-2.5 loading-spinner opacity-70"></span>
-						{:else if pythonOk}
-							<span class="text-[10px] leading-none font-bold">!</span>
-						{:else}
-							<span class="h-1.5 w-1.5 rounded-full bg-current opacity-50"></span>
-						{/if}
+					<span class="mt-0.5">
+						<StatusStep
+							state={showBuild123dOk ? 'ok' : installing ? 'working' : pythonOk ? 'warning' : 'pending'}
+						/>
 					</span>
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="font-semibold">build123d CAD Engine</span>
 							{#if isReady && selectedCandidate}
-								<span class="badge badge-soft font-mono badge-xs badge-success">
+								<Badge tone="success" class="font-mono">
 									{selectedCandidate.build123d_version
 										? `v${selectedCandidate.build123d_version}`
 										: 'Installed'}
-								</span>
+								</Badge>
 							{:else if build123dOutdated && selectedCandidate}
-								<span class="badge badge-soft font-mono badge-xs badge-warning">
+								<Badge tone="warning" class="font-mono">
 									v{selectedCandidate.build123d_version} (0.12+ required)
-								</span>
+								</Badge>
 							{:else if pythonOk}
 								<span class="text-warning">Not installed in this Python environment</span>
 							{:else}
@@ -372,14 +341,14 @@
 							{/if}
 						</div>
 						{#if isReady}
-							<div class="text-[11px] opacity-75">Ready — build123d is installed and available.</div>
+							<div class="hint">Ready — build123d is installed and available.</div>
 						{:else if build123dOutdated}
-							<div class="text-[11px] opacity-75">
+							<div class="hint">
 								build123d 0.12 or newer is required by the shipped models. Upgrade this environment or
 								let SliderCAD create a managed Python {managedPythonVersion} virtual environment below.
 							</div>
 						{:else}
-							<div class="text-[11px] opacity-75">
+							<div class="hint">
 								SliderCAD can create a managed Python {managedPythonVersion} virtual environment and install
 								<code>build123d</code> + <code>ocp_tessellate</code> automatically.
 							</div>
@@ -389,46 +358,37 @@
 
 				<!-- Check 3: 3D tessellation (ocp_tessellate — required to render) -->
 				<div class="flex items-start gap-2.5 text-xs">
-					<span
-						class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-						class:bg-success={showTessellateOk}
-						class:text-success-content={showTessellateOk}
-						class:bg-base-300={!showTessellateOk && !(isReady && !hasTessellate && !installing)}
-						class:text-base-content={!showTessellateOk && !(isReady && !hasTessellate && !installing)}
-						class:bg-error={isReady && !hasTessellate && !installing}
-						class:text-error-content={isReady && !hasTessellate && !installing}
-						aria-hidden="true"
-					>
-						{#if showTessellateOk}
-							<LucideCheck class="h-2.5 w-2.5" />
-						{:else if installing}
-							<span class="loading h-2.5 w-2.5 loading-spinner opacity-70"></span>
-						{:else}
-							<span class="h-1.5 w-1.5 rounded-full bg-current opacity-50"></span>
-						{/if}
+					<span class="mt-0.5">
+						<StatusStep
+							state={showTessellateOk
+								? 'ok'
+								: installing
+									? 'working'
+									: isReady && !hasTessellate
+										? 'error'
+										: 'pending'}
+						/>
 					</span>
 					<div class="min-w-0 flex-1 space-y-0.5">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="font-semibold">3D Tessellation</span>
-							<code class="text-[11px] opacity-75">ocp_tessellate</code>
-							<span class="badge badge-ghost badge-xs">Required</span>
+							<code class="hint">ocp_tessellate</code>
+							<Badge variant="ghost">Required</Badge>
 						</div>
 						{#if hasTessellate}
-							<div class="text-[11px] opacity-75">
-								Installed — builds the 3D viewport mesh with NumPy.
-							</div>
+							<div class="hint">Installed — builds the 3D viewport mesh with NumPy.</div>
 						{:else if isReady}
-							<div class="text-[11px] opacity-75">
+							<div class="hint">
 								Not installed — renders will fail until it is. Run
 								<code>pip install 'ocp_tessellate&gt;=3.0,&lt;4.0'</code> in this environment, or let SliderCAD
 								install a managed one below.
 							</div>
 						{:else if pythonOk}
-							<div class="text-[11px] opacity-75">
+							<div class="hint">
 								Included automatically when SliderCAD installs <code>build123d</code>.
 							</div>
 						{:else}
-							<div class="text-[11px] opacity-60">
+							<div class="hint">
 								Required for 3D viewport rendering (installed automatically with build123d).
 							</div>
 						{/if}
@@ -453,7 +413,7 @@
 				{/snippet}
 				{#snippet interpreterSelect()}
 					<fieldset class="space-y-0.5" disabled={disabled || installing}>
-						<legend class="pb-1 text-[11px] opacity-75">Detected Python environments</legend>
+						<legend class="hint pb-1">Detected Python environments</legend>
 						{#each probe?.candidates ?? [] as cand (cand.path)}
 							{@const chosen = selectedCandidate?.path === cand.path}
 							<label
@@ -476,7 +436,7 @@
 												? ` ! build123d ${cand.build123d_version} (0.12+ required)`
 												: ''}
 									</span>
-									<span class="block font-mono text-[10px] break-all opacity-55">{cand.path}</span>
+									<span class="block font-mono text-3xs break-all opacity-55">{cand.path}</span>
 								</span>
 							</label>
 						{/each}
@@ -496,9 +456,7 @@
 				<div class="border-t border-base-300/70 pt-2">
 					<div class="flex items-start justify-between gap-2">
 						<details class="min-w-0 flex-1" bind:open={interpreterPickerOpen}>
-							<summary class="cursor-pointer py-1 text-[11px] opacity-75 select-none">
-								Change interpreter
-							</summary>
+							<summary class="hint cursor-pointer py-1 select-none"> Change interpreter </summary>
 							<div class="pt-1">
 								{@render interpreterSelect()}
 							</div>
@@ -550,7 +508,7 @@
 				<div class="space-y-1 pt-1">
 					<button
 						type="button"
-						class="link text-[11px] link-hover opacity-80"
+						class="hint link link-hover"
 						onclick={() => (showInstallLogs = !showInstallLogs)}
 					>
 						{showInstallLogs ? 'Hide installer logs' : 'Show installer logs'}
@@ -558,7 +516,7 @@
 					{#if showInstallLogs}
 						<pre
 							bind:this={logContainerEl}
-							class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-[10px] break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
+							class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-3xs break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
 								'\n',
 							)}</pre>
 					{/if}
@@ -597,7 +555,7 @@
 				<div class="space-y-1 pt-0.5">
 					<button
 						type="button"
-						class="link text-[11px] link-hover opacity-80"
+						class="hint link link-hover"
 						onclick={() => (showInstallLogs = !showInstallLogs)}
 					>
 						{showInstallLogs ? 'Hide installer logs' : 'Show installer logs'}
@@ -605,7 +563,7 @@
 					{#if showInstallLogs}
 						<pre
 							bind:this={logContainerEl}
-							class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-[10px] break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
+							class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-3xs break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
 								'\n',
 							)}</pre>
 					{/if}
@@ -620,7 +578,7 @@
 			<div class="flex items-start justify-between gap-3">
 				<div class="space-y-0.5 text-xs">
 					<div class="font-semibold">Automatic Python Setup</div>
-					<p class="text-[11px] opacity-75">
+					<p class="hint">
 						Creates <code class="font-mono break-all">
 							{probe?.studio_venv_dir || studioVenvDirFallback || 'Managed venv'}
 						</code>
@@ -663,11 +621,7 @@
 
 			{#if studio.setupLogs.length > 0}
 				<div class="space-y-1">
-					<button
-						type="button"
-						class="link text-[11px] opacity-75"
-						onclick={() => (showInstallLogs = !showInstallLogs)}
-					>
+					<button type="button" class="hint link" onclick={() => (showInstallLogs = !showInstallLogs)}>
 						{showInstallLogs
 							? 'Hide installer logs'
 							: `Show installer logs (${studio.setupLogs.length} lines)`}
@@ -675,7 +629,7 @@
 					{#if showInstallLogs}
 						<pre
 							bind:this={logContainerEl}
-							class="max-h-36 overflow-y-auto rounded bg-base-300/70 p-2 font-mono text-[10px] leading-relaxed break-all whitespace-pre-wrap">{studio.setupLogs.join(
+							class="max-h-36 overflow-y-auto rounded bg-base-300/70 p-2 font-mono text-3xs leading-relaxed break-all whitespace-pre-wrap">{studio.setupLogs.join(
 								'\n',
 							)}</pre>
 					{/if}

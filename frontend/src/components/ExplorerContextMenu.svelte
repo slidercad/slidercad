@@ -16,6 +16,7 @@
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import MenuItem from './MenuItem.svelte';
 
 	interface Props {
 		open: boolean;
@@ -208,7 +209,7 @@
 		aria-label={target.kind === 'model'
 			? `Actions for ${target.model.name}`
 			: `Actions for library ${target.node.label}`}
-		class="fixed z-50 min-w-44 space-y-0.5 rounded-box border border-base-300 bg-base-100 p-1 text-xs shadow-xl focus:outline-none"
+		class="menu-list fixed min-w-44 focus:outline-none"
 		style="left: {posX}px; top: {posY}px;"
 		oncontextmenu={(e) => e.preventDefault()}
 	>
@@ -220,111 +221,59 @@
 			{@const isRenderable = isModelRenderable(model)}
 
 			{#if studio.hasDesktop && filePath}
-				<button
-					type="button"
-					role="menuitem"
-					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
-					onclick={() => handleOpenInEditor(filePath)}
-				>
-					<LucideCode class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-					<span>Open in Editor</span>
-				</button>
+				<MenuItem icon={LucideCode} label="Open in Editor" onclick={() => handleOpenInEditor(filePath)} />
 
-				<button
-					type="button"
-					role="menuitem"
-					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
-					onclick={() => handleRevealPath(filePath)}
-				>
-					<LucideFolderOpen class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-					<span>{revealLabel}</span>
-				</button>
+				<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(filePath)} />
 			{/if}
 
-			<button
-				type="button"
-				role="menuitem"
-				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
+			<MenuItem
+				icon={LucideCopy}
+				label="Copy Relative Path"
 				onclick={() => handleCopyRelativePath(model.rel_path)}
-			>
-				<LucideCopy class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-				<span>Copy Relative Path</span>
-			</button>
+			/>
 
-			<button
-				type="button"
-				role="menuitem"
+			<MenuItem
+				icon={LucidePenLine}
+				label="Rename…"
 				disabled={studio.readOnlyLibraryIds.has(model.library_id)}
 				title={studio.readOnlyLibraryIds.has(model.library_id) ? READ_ONLY_TITLE : undefined}
-				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={() => handleRenameModel(model)}
-			>
-				<LucidePenLine class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-				<span>Rename…</span>
-			</button>
+			/>
 
 			{#if isRenderable}
 				<div class="my-1 border-t border-base-300" role="separator"></div>
 
-				<button
-					type="button"
-					role="menuitem"
+				<MenuItem
+					icon={LucideDownload}
+					label="Export…"
 					disabled={isError}
-					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
 					onclick={() => void handleExportModel(model)}
-				>
-					<LucideDownload class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-					<span>Export…</span>
-				</button>
+				/>
 
 				{#if isActive && !isError}
-					<button
-						type="button"
-						role="menuitem"
-						class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
-						onclick={handleRebuild}
-					>
-						<LucideRotateCw class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-						<span>Rebuild</span>
-					</button>
+					<MenuItem icon={LucideRotateCw} label="Rebuild" onclick={handleRebuild} />
 				{/if}
 			{/if}
 		{:else}
 			{@const node = target.node}
 
-			<button
-				type="button"
-				role="menuitem"
+			<MenuItem
+				icon={LucideFilePlus}
+				label="New Model…"
 				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
 				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
-				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
 				onclick={() => handleNewModel(node.libraryId)}
-			>
-				<LucideFilePlus class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-				<span>New Model…</span>
-			</button>
+			/>
 
 			{#if studio.hasDesktop && node.path}
-				<button
-					type="button"
-					role="menuitem"
-					class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
+				<MenuItem
+					icon={LucideFolderOpen}
+					label={revealLabel}
 					onclick={() => handleRevealPath(node.path ?? '')}
-				>
-					<LucideFolderOpen class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-					<span>{revealLabel}</span>
-				</button>
+				/>
 			{/if}
 
-			<button
-				type="button"
-				role="menuitem"
-				class="menu-list__item flex w-full cursor-pointer items-center gap-2 rounded-field px-2 py-1.5 text-left text-base-content transition-colors focus:outline-none"
-				onclick={handleRefreshLibraries}
-			>
-				<LucideRotateCw class="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-				<span>Refresh Libraries</span>
-			</button>
+			<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
 		{/if}
 	</div>
 {/if}

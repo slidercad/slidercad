@@ -7,6 +7,7 @@
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 
 	const formId = $props.id();
 
@@ -264,14 +265,11 @@
 					<!-- Base Model Metadata -->
 					<section class="space-y-2.5">
 						{#if !canEditMeta && dpInfo?.unsupported_reason}
-							<p class="text-[11px] opacity-70">{dpInfo.unsupported_reason}.</p>
+							<p class="hint">{dpInfo.unsupported_reason}.</p>
 						{/if}
 
 						<div class="space-y-2.5">
-							<div class="form-control">
-								<label class="label py-0.5" for="source-base-name-input">
-									<span class="label-text text-xs font-semibold">Base Model Name</span>
-								</label>
+							<FormField label="Base Model Name" for="source-base-name-input">
 								<input
 									bind:this={nameInputEl}
 									id="source-base-name-input"
@@ -283,12 +281,9 @@
 									class="input-bordered input w-full text-xs input-sm"
 									class:input-error={Boolean(metaValidationError)}
 								/>
-							</div>
+							</FormField>
 
-							<div class="form-control">
-								<label class="label py-0.5" for="source-base-desc-input">
-									<span class="label-text text-xs font-semibold">Description</span>
-								</label>
+							<FormField label="Description" for="source-base-desc-input">
 								<textarea
 									id="source-base-desc-input"
 									bind:value={draftDescription}
@@ -296,12 +291,12 @@
 									rows="2"
 									placeholder="Optional description for the base defaults..."
 									class="textarea-bordered textarea w-full py-1.5 text-xs leading-relaxed"></textarea>
-							</div>
+							</FormField>
 
 							{#if metaValidationError}
-								<p class="text-[11px] text-error">{metaValidationError}</p>
+								<p class="hint hint--error">{metaValidationError}</p>
 							{:else if metaActionHint}
-								<p class="text-[11px] opacity-65">{metaActionHint}</p>
+								<p class="hint">{metaActionHint}</p>
 							{/if}
 						</div>
 					</section>
@@ -324,7 +319,7 @@
 									? "Changed parameters can't be updated in this model file"
 									: 'Some changed parameters will be skipped'}
 							>
-								<div class="space-y-2 text-[11px]">
+								<div class="space-y-2 text-2xs">
 									{#each unsupportedGroups as group (group.key)}
 										{#if group.kind === 'external'}
 											<div class="space-y-1">
@@ -390,7 +385,7 @@
 											<th>Change</th>
 										</tr>
 									</thead>
-									<tbody class="font-mono text-[11px]">
+									<tbody class="font-mono text-2xs">
 										{#each previewData.changes as ch (ch.path)}
 											<tr>
 												<td class="break-all">{ch.path}</td>
@@ -432,7 +427,7 @@
 			</div>
 		{:else if previewData}
 			<div class="flex items-center justify-between gap-3">
-				<span class="truncate text-[11px] opacity-60">{footerSummary}</span>
+				<span class="hint truncate">{footerSummary}</span>
 				<div class="flex shrink-0 items-center gap-2">
 					<button type="button" class="btn btn-ghost btn-sm" disabled={applying} onclick={closeModal}>
 						{applySuccess && !metaDirty && !willApplyParams ? 'Close' : 'Cancel'}

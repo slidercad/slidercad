@@ -8,6 +8,8 @@
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
+	import ExportFolderField from './ExportFolderField.svelte';
+	import FormField from './FormField.svelte';
 
 	const TAB_LABELS: Record<SettingsTab, string> = {
 		general: 'General',
@@ -32,6 +34,7 @@
 	let editorCommand = $state('');
 	let slicerCommand = $state('');
 	let exportQuality = $state<ExportQuality>('standard');
+	let exportDir = $state('');
 	let saving = $state(false);
 	let justSaved = $state(false);
 	let savedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -66,6 +69,7 @@
 		editorCommand = studio.config.editor_command ?? '';
 		slicerCommand = studio.config.slicer_command ?? '';
 		exportQuality = studio.config.export_quality ?? 'standard';
+		exportDir = studio.config.export_dir ?? '';
 		formError = '';
 		justSaved = false;
 		clearTimeout(savedTimer);
@@ -106,20 +110,16 @@
 	});
 
 	async function persistCurrentConfig(): Promise<void> {
-		const resp = await api.saveConfig(
-			studio.config.libraries ?? [],
-			pythonPath.trim(),
-			studio.config.export_dir ?? '',
-			{
-				editor_command: editorCommand.trim(),
-				slicer_command: slicerCommand.trim(),
-				export_quality: exportQuality,
-			},
-		);
+		const resp = await api.saveConfig(studio.config.libraries ?? [], pythonPath.trim(), exportDir.trim(), {
+			editor_command: editorCommand.trim(),
+			slicer_command: slicerCommand.trim(),
+			export_quality: exportQuality,
+		});
 		pythonPath = resp.config.python_path;
 		editorCommand = resp.config.editor_command ?? '';
 		slicerCommand = resp.config.slicer_command ?? '';
 		exportQuality = resp.config.export_quality ?? 'standard';
+		exportDir = resp.config.export_dir ?? '';
 		await studio.applySavedConfig(resp);
 	}
 
@@ -129,6 +129,7 @@
 			|| editorCommand.trim() !== (studio.config.editor_command ?? '')
 			|| slicerCommand.trim() !== (studio.config.slicer_command ?? '')
 			|| exportQuality !== (studio.config.export_quality ?? 'standard')
+			|| exportDir.trim() !== (studio.config.export_dir ?? '')
 		);
 	}
 
@@ -210,15 +211,9 @@
 			hidden={activeTab !== 'general'}
 			class="min-h-[min(32rem,calc(100vh-15rem))] flex-1 space-y-5"
 		>
-			<div class="flex flex-col gap-1.5">
-				<div class="space-y-0.5">
-					<label class="text-xs font-semibold" for="settings-export-quality">
-						Default STL / 3MF Quality
-					</label>
-					<p class="text-[11px] opacity-70">
-						Mesh detail used when exporting STL or 3MF files. You can still change it for each export.
-					</p>
-				</div>
+			<FormField label="Default STL / 3MF Quality" for="settings-export-quality">
+				{#snippet help()}Mesh detail used when exporting STL or 3MF files. You can still change it for each
+					export.{/snippet}
 				<select
 					id="settings-export-quality"
 					bind:value={exportQuality}
@@ -232,18 +227,19 @@
 						<option value="custom">Custom</option>
 					{/if}
 				</select>
-			</div>
+			</FormField>
+
+			<ExportFolderField
+				bind:value={exportDir}
+				id="settings-export-dir"
+				disabled={saving}
+				oncommit={() => void commit()}
+				onerror={(m) => (formError = m)}
+			/>
 
 			{#if studio.hasDesktop}
-				<div class="flex flex-col gap-1.5">
-					<div class="space-y-0.5">
-						<label class="text-xs font-semibold" for="settings-editor-command">
-							Editor Command (optional)
-						</label>
-						<p class="text-[11px] opacity-70">
-							Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.
-						</p>
-					</div>
+				<FormField label="Editor Command (optional)" for="settings-editor-command">
+					{#snippet help()}Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.{/snippet}
 					<input
 						id="settings-editor-command"
 						type="text"
@@ -253,17 +249,10 @@
 						class="input-bordered input w-full font-mono text-xs input-sm"
 						placeholder="Auto-detect (e.g. code, zed)"
 					/>
-				</div>
+				</FormField>
 
-				<div class="flex flex-col gap-1.5">
-					<div class="space-y-0.5">
-						<label class="text-xs font-semibold" for="settings-slicer-command">
-							Slicer Command (optional)
-						</label>
-						<p class="text-[11px] opacity-70">
-							Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.
-						</p>
-					</div>
+				<FormField label="Slicer Command (optional)" for="settings-slicer-command">
+					{#snippet help()}Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.{/snippet}
 					<input
 						id="settings-slicer-command"
 						type="text"
@@ -273,7 +262,7 @@
 						class="input-bordered input w-full font-mono text-xs input-sm"
 						placeholder="Auto-detect (e.g. orca-slicer)"
 					/>
-				</div>
+				</FormField>
 			{/if}
 		</div>
 
@@ -328,14 +317,11 @@
 			>
 				Run Setup Wizard…
 			</button>
-			<span
-				class="min-w-0 justify-self-center truncate font-mono text-[11px] opacity-60 select-text"
-				title={versionLabel}
-			>
+			<span class="path-text min-w-0 justify-self-center truncate select-text" title={versionLabel}>
 				{versionLabel}
 			</span>
 			<div class="flex items-center justify-end gap-2 justify-self-end">
-				<span class="text-[11px] opacity-60" aria-live="polite">
+				<span class="hint" aria-live="polite">
 					{#if saving}
 						Saving…
 					{:else if justSaved}

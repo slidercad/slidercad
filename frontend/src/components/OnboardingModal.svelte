@@ -11,6 +11,9 @@
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import LucideCheck from '~icons/lucide/check';
+	import Badge from './Badge.svelte';
+	import ExportFolderField from './ExportFolderField.svelte';
+	import PathInput from './PathInput.svelte';
 
 	type Step = 1 | 2 | 3;
 
@@ -317,8 +320,8 @@
 		}
 	}
 
+	/** Runs after each keystroke in the starter folder box (starterDir is already updated). */
 	function handleStarterDirInput(val: string) {
-		starterDir = val;
 		step1Error = '';
 		if (!pathsEqual(starterDownloadedPath, val, currentOs)) {
 			starterDownloadedPath = '';
@@ -383,17 +386,6 @@
 			if (!resp.cancelled && resp.path) {
 				demoDir = resp.path;
 				step1Error = '';
-			}
-		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
-		}
-	}
-
-	async function handleBrowseExportDir() {
-		try {
-			const resp = await api.browseExportDir(exportDir || studio.defaultExportDir);
-			if (!resp.cancelled && resp.path) {
-				exportDir = resp.path;
 			}
 		} catch (err) {
 			step1Error = err instanceof Error ? err.message : String(err);
@@ -604,7 +596,7 @@
 					onclick={() => goToStep(n)}
 				>
 					<span
-						class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold {done
+						class="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-3xs font-bold {done
 							? 'bg-success text-success-content'
 							: step === n
 								? 'bg-primary text-primary-content'
@@ -639,7 +631,7 @@
 					<!-- Unadded detected local libraries -->
 					{#if unaddedDetectedProjects.length > 0}
 						<div class="space-y-1.5">
-							<div class="text-[11px] font-semibold opacity-75">
+							<div class="hint font-semibold">
 								Detected local {unaddedDetectedProjects.length === 1 ? 'library' : 'libraries'}
 							</div>
 							<div class="space-y-1.5">
@@ -649,9 +641,9 @@
 									>
 										<div class="flex min-w-0 items-center gap-2">
 											<span class="truncate font-mono text-xs">{proj.path}</span>
-											<span class="badge shrink-0 badge-xs badge-neutral">
+											<Badge tone="neutral" variant="solid">
 												{proj.model_count} model{proj.model_count === 1 ? '' : 's'}
-											</span>
+											</Badge>
 										</div>
 										<button
 											type="button"
@@ -684,7 +676,7 @@
 								/>
 								<div class="min-w-0 space-y-0.5">
 									<div class="text-xs font-semibold">Create a library for your own models</div>
-									<p class="text-[11px] leading-snug opacity-70">
+									<p class="hint leading-snug">
 										An empty <strong>My Models</strong> folder. Models you create, and the ones your AI
 										assistant writes for you, go here.
 									</p>
@@ -692,28 +684,16 @@
 							</label>
 							{#if includeMyModels}
 								<div class="pl-6">
-									<div class="join w-full">
-										<input
-											id="onboarding-my-models-dir"
-											type="text"
-											bind:value={myModelsDir}
-											oninput={() => (step1Error = '')}
-											disabled={busy}
-											aria-label="Folder for your own models"
-											class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
-											placeholder="/path/to/my-models"
-										/>
-										{#if studio.hasDesktop}
-											<button
-												type="button"
-												class="btn join-item btn-neutral btn-xs"
-												disabled={busy}
-												onclick={handleBrowseMyModelsDir}
-											>
-												Browse
-											</button>
-										{/if}
-									</div>
+									<PathInput
+										bind:value={myModelsDir}
+										id="onboarding-my-models-dir"
+										label="Folder for your own models"
+										placeholder="/path/to/my-models"
+										disabled={busy}
+										size="xs"
+										oninput={() => (step1Error = '')}
+										onaction={studio.hasDesktop ? handleBrowseMyModelsDir : undefined}
+									/>
 								</div>
 							{/if}
 						</div>
@@ -735,7 +715,7 @@
 							/>
 							<div class="min-w-0 space-y-0.5">
 								<div class="text-xs font-semibold">Download SliderCAD starter models</div>
-								<p class="text-[11px] leading-snug opacity-70">
+								<p class="hint leading-snug">
 									Download the official SliderCAD models from GitHub to use and learn from. It is
 									read-only, so updates never overwrite your work; your presets still save.
 								</p>
@@ -744,31 +724,18 @@
 
 						{#if includeStarter}
 							<div class="space-y-1.5 pl-6">
-								<div class="join w-full">
-									<input
-										id="onboarding-starter-dir"
-										type="text"
-										value={starterDir}
-										oninput={(e) =>
-											handleStarterDirInput((e.currentTarget as HTMLInputElement).value)}
-										disabled={busy}
-										class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
-										placeholder="/path/to/slidercad-models"
-									/>
-									{#if studio.hasDesktop}
-										<button
-											type="button"
-											class="btn join-item btn-neutral btn-xs"
-											disabled={busy}
-											onclick={handleBrowseStarterDir}
-										>
-											Browse
-										</button>
-									{/if}
-								</div>
+								<PathInput
+									bind:value={starterDir}
+									id="onboarding-starter-dir"
+									placeholder="/path/to/slidercad-models"
+									disabled={busy}
+									size="xs"
+									oninput={() => handleStarterDirInput(starterDir)}
+									onaction={studio.hasDesktop ? handleBrowseStarterDir : undefined}
+								/>
 
 								{#if inspectingStarter || (starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)) || (starterDirInfo?.exists && (!starterDirInfo.is_dir || !starterDirInfo.is_empty))}
-									<div class="text-[11px]">
+									<div class="text-2xs">
 										{#if inspectingStarter}
 											<span class="opacity-60">Checking destination folder…</span>
 										{:else if starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)}
@@ -821,10 +788,10 @@
 								<div class="flex items-center gap-2 text-xs font-semibold">
 									<span>Include offline demo library</span>
 									{#if demoAdded}
-										<span class="badge badge-outline badge-xs badge-success">Added</span>
+										<Badge tone="success" variant="outline">Added</Badge>
 									{/if}
 								</div>
-								<p class="text-[11px] leading-snug opacity-70">
+								<p class="hint leading-snug">
 									Create the built-in parametric demo library locally (no internet required).
 								</p>
 							</div>
@@ -832,27 +799,15 @@
 
 						{#if includeDemo && !demoAdded}
 							<div class="pl-6">
-								<div class="join w-full">
-									<input
-										id="onboarding-demo-dir"
-										type="text"
-										bind:value={demoDir}
-										oninput={() => (step1Error = '')}
-										disabled={busy}
-										class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
-										placeholder="/path/to/demo"
-									/>
-									{#if studio.hasDesktop}
-										<button
-											type="button"
-											class="btn join-item btn-neutral btn-xs"
-											disabled={busy}
-											onclick={handleBrowseDemoDir}
-										>
-											Browse
-										</button>
-									{/if}
-								</div>
+								<PathInput
+									bind:value={demoDir}
+									id="onboarding-demo-dir"
+									placeholder="/path/to/demo"
+									disabled={busy}
+									size="xs"
+									oninput={() => (step1Error = '')}
+									onaction={studio.hasDesktop ? handleBrowseDemoDir : undefined}
+								/>
 							</div>
 						{/if}
 					</div>
@@ -860,9 +815,7 @@
 					<!-- Selected Local Libraries List -->
 					{#snippet localLibrariesSubtitle()}
 						{#if autoDetectedOnOpen && libraries.length > 0}
-							<p class="mt-0.5 text-[11px] opacity-65">
-								Setup automatically detected and added the local libraries below.
-							</p>
+							<p class="hint mt-0.5">Setup automatically detected and added the local libraries below.</p>
 						{/if}
 					{/snippet}
 
@@ -875,32 +828,12 @@
 						onError={(msg) => (step1Error = msg)}
 					/>
 
-					<!-- Optional Export Folder -->
-					<div class="form-control">
-						<label class="label py-1" for="onboarding-export-dir">
-							<span class="label-text text-xs font-semibold">Export Folder (optional)</span>
-						</label>
-						<div class="join w-full">
-							<input
-								id="onboarding-export-dir"
-								type="text"
-								bind:value={exportDir}
-								disabled={busy}
-								class="input-bordered input join-item w-full font-mono text-xs input-sm"
-								placeholder={studio.defaultExportDir}
-							/>
-							{#if studio.hasDesktop}
-								<button
-									type="button"
-									class="btn join-item btn-neutral btn-sm"
-									disabled={busy}
-									onclick={handleBrowseExportDir}
-								>
-									Browse
-								</button>
-							{/if}
-						</div>
-					</div>
+					<ExportFolderField
+						bind:value={exportDir}
+						id="onboarding-export-dir"
+						disabled={busy}
+						onerror={(m) => (step1Error = m)}
+					/>
 
 					<!-- Download Progress -->
 					{#if downloading}
@@ -924,7 +857,7 @@
 								<progress class="progress w-full progress-primary"></progress>
 							{/if}
 							{#if studio.setupProgress?.bytes_downloaded}
-								<div class="font-mono text-[11px] opacity-70">
+								<div class="path-text">
 									{formatBytes(studio.setupProgress.bytes_downloaded)}
 									{#if studio.setupProgress.total_bytes && studio.setupProgress.total_bytes > 0}
 										/ {formatBytes(studio.setupProgress.total_bytes)}
@@ -996,7 +929,7 @@
 						disabled={busy}
 						bind:checked={addLibraryContext}
 					/>
-					<span class="text-[11px]">
+					<span class="text-2xs">
 						Add <code>AGENTS.md</code> to
 						{librariesNeedingContext.length === 1
 							? '1 library that is missing it'

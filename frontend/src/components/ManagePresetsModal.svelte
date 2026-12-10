@@ -14,6 +14,8 @@
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
+	import Badge from './Badge.svelte';
+	import IconButton from './IconButton.svelte';
 
 	let actionBusy = $state(false);
 	let manageError = $state('');
@@ -239,12 +241,9 @@
 					>
 						<div class="flex items-center gap-1.5">
 							<span class="truncate text-xs font-semibold">{canonicalDefault.label}</span>
-							<span
-								class="badge shrink-0 badge-soft badge-xs badge-secondary"
-								title="Base defaults defined in the model's Python source file"
-							>
+							<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 								Base
-							</span>
+							</Badge>
 						</div>
 						<div class="grid grid-cols-2 gap-1.5">
 							{#each VERIFICATION_STATUSES as opt (opt.value)}
@@ -253,7 +252,7 @@
 									type="button"
 									aria-pressed={active}
 									title={opt.hint}
-									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-[11px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
 										? `${opt.selectedButtonClass} font-semibold`
 										: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 									onclick={() => {
@@ -290,21 +289,18 @@
 						<div class="min-w-0">
 							<div class="flex min-w-0 items-center gap-1.5">
 								<span class="truncate text-xs font-medium">{canonicalDefault.label}</span>
-								<span
-									class="badge shrink-0 badge-soft badge-xs badge-secondary"
-									title="Base defaults defined in the model's Python source file"
-								>
+								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 									Base
-								</span>
+								</Badge>
 								{#if isDefaultActive}
-									<span class="badge shrink-0 badge-soft badge-xs badge-primary">Default</span>
+									<Badge tone="primary">Default</Badge>
 								{/if}
 							</div>
 							{#if canonicalDefault.description}
-								<p class="truncate text-[11px] opacity-60">{canonicalDefault.description}</p>
+								<p class="hint truncate">{canonicalDefault.description}</p>
 							{/if}
 							{#if defaultVer.note}
-								<p class="truncate text-[11px] italic opacity-70" title={defaultVer.note}>
+								<p class="hint truncate italic" title={defaultVer.note}>
 									{defaultVer.note}
 								</p>
 							{/if}
@@ -343,16 +339,14 @@
 								/>
 							</button>
 							{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
-								<button
-									type="button"
-									class="btn btn-square btn-ghost opacity-75 btn-xs hover:opacity-100"
-									disabled={actionBusy}
+								<IconButton
+									icon={LucidePenLine}
+									label="Update base model in source file"
 									title="Update base model in source file…"
-									aria-label="Update base model in source file"
+									disabled={actionBusy}
+									quiet
 									onclick={() => studio.openUpdateSourceModal('metadata')}
-								>
-									<LucidePenLine class="h-3.5 w-3.5" aria-hidden="true" />
-								</button>
+								/>
 							{/if}
 						</div>
 					</div>
@@ -380,7 +374,7 @@
 								}}
 							>
 								<label class="block space-y-1">
-									<span class="block text-[11px] font-medium opacity-75">Preset Name</span>
+									<span class="hint block font-medium">Preset Name</span>
 									<input
 										type="text"
 										bind:value={editLabel}
@@ -389,7 +383,7 @@
 									/>
 								</label>
 								<label class="block space-y-1">
-									<span class="block text-[11px] font-medium opacity-75">Description</span>
+									<span class="hint block font-medium">Description</span>
 									<textarea
 										bind:value={editDescription}
 										rows="2"
@@ -423,9 +417,9 @@
 							>
 								<div class="flex items-center gap-1.5">
 									<span class="truncate text-xs font-semibold">{preset.label}</span>
-									<span class="badge shrink-0 badge-soft badge-xs">
+									<Badge>
 										{preset.source === 'project' ? 'Project' : 'User'}
-									</span>
+									</Badge>
 								</div>
 								<div class="grid grid-cols-2 gap-1.5">
 									{#each VERIFICATION_STATUSES as opt (opt.value)}
@@ -434,7 +428,7 @@
 											type="button"
 											aria-pressed={active}
 											title={opt.hint}
-											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-[11px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
 												? `${opt.selectedButtonClass} font-semibold`
 												: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 											onclick={() => {
@@ -473,20 +467,18 @@
 								<div class="min-w-0">
 									<div class="flex min-w-0 items-center gap-1.5">
 										<span class="truncate text-xs font-medium">{preset.label}</span>
-										<span class="badge shrink-0 badge-soft badge-xs">
+										<Badge>
 											{preset.source === 'project' ? 'Project' : 'User'}
-										</span>
+										</Badge>
 										{#if isPinned}
-											<span class="badge shrink-0 badge-soft badge-xs badge-primary">
-												Default
-											</span>
+											<Badge tone="primary">Default</Badge>
 										{/if}
 									</div>
 									{#if preset.description}
-										<p class="truncate text-[11px] opacity-60">{preset.description}</p>
+										<p class="hint truncate">{preset.description}</p>
 									{/if}
 									{#if ver.note}
-										<p class="truncate text-[11px] italic opacity-70" title={ver.note}>
+										<p class="hint truncate italic" title={ver.note}>
 											{ver.note}
 										</p>
 									{/if}
@@ -551,16 +543,14 @@
 											/>
 										</button>
 
-										<button
-											type="button"
-											class="btn btn-square btn-ghost opacity-75 btn-xs hover:opacity-100"
-											disabled={actionBusy || locked(preset)}
+										<IconButton
+											icon={LucidePenLine}
+											label={`Rename ${preset.label}`}
 											title={locked(preset) ? READ_ONLY_TITLE : 'Rename preset'}
-											aria-label={`Rename ${preset.label}`}
+											disabled={actionBusy || locked(preset)}
+											quiet
 											onclick={() => startRename(preset)}
-										>
-											<LucidePenLine class="h-3.5 w-3.5" aria-hidden="true" />
-										</button>
+										/>
 
 										<RowActionButton
 											kind="delete"

@@ -39,7 +39,7 @@
 				<details class="collapse-arrow collapse rounded-box border border-base-300 bg-base-200">
 					<summary class="collapse-title min-h-0 px-3 py-1.5 text-xs">Python Traceback</summary>
 					<pre
-						class="collapse-content overflow-x-auto p-2 font-mono text-[10px] whitespace-pre-wrap">{studio.modelLoadTraceback}</pre>
+						class="collapse-content overflow-x-auto p-2 font-mono text-3xs whitespace-pre-wrap">{studio.modelLoadTraceback}</pre>
 				</details>
 			{/if}
 		</div>
@@ -58,7 +58,7 @@
 					<details class="collapse-arrow collapse rounded-box border border-base-300 bg-base-200">
 						<summary class="collapse-title min-h-0 px-3 py-1.5 text-xs">Python Traceback</summary>
 						<pre
-							class="collapse-content overflow-x-auto p-2 font-mono text-[10px] whitespace-pre-wrap">{studio.modelLoadTraceback}</pre>
+							class="collapse-content overflow-x-auto p-2 font-mono text-3xs whitespace-pre-wrap">{studio.modelLoadTraceback}</pre>
 					</details>
 				{/if}
 			{:else if studio.activeModelIsScript}

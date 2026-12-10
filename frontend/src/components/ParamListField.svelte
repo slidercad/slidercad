@@ -15,6 +15,8 @@
 	import LucideCopy from '~icons/lucide/copy';
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
+	import Badge from './Badge.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
 		field: ParamFieldType;
@@ -228,7 +230,7 @@
 		<div class="flex min-w-0 flex-1 items-center gap-1">
 			<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
 			{#if !isAutoNull}
-				<span class="badge shrink-0 badge-ghost font-mono badge-xs opacity-70">{items.length}</span>
+				<Badge variant="ghost" class="font-mono opacity-70">{items.length}</Badge>
 			{/if}
 			{#if field.description}
 				<InfoTooltip text={field.description} label={field.label} />
@@ -248,40 +250,33 @@
 
 		<div class="flex shrink-0 items-center gap-1">
 			{#if field.nullable && !isAutoNull}
-				<button
-					type="button"
-					class="btn h-6 min-h-6 border border-base-300 btn-ghost px-1.5 text-[11px] opacity-75 btn-xs hover:opacity-100"
+				<ToolbarButton
+					label="Auto"
 					title="Reset {field.label} to Auto"
-					aria-label="Auto — reset {field.label} to automatic"
+					ariaLabel="Auto — reset {field.label} to automatic"
+					quiet
 					onclick={handleSetAuto}
-				>
-					Auto
-				</button>
+				/>
 			{/if}
-			<button
-				type="button"
-				class="btn h-6 min-h-6 gap-1 border border-base-300 btn-ghost px-2 text-[11px] btn-xs"
+			<ToolbarButton
+				icon={LucidePlus}
+				label="Add"
 				title="Add {itemLabel}"
-				aria-label="Add {itemLabel}"
+				ariaLabel="Add {itemLabel}"
 				onclick={handleAddItem}
-			>
-				<LucidePlus class="h-3 w-3" aria-hidden="true" />
-				<span>Add</span>
-			</button>
+			/>
 		</div>
 	</div>
 
 	<!-- Body: Auto / Empty / List of Items -->
 	{#if isAutoNull}
 		<div
-			class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-base-300 bg-base-100/40 px-2.5 py-2 text-[11px] opacity-70"
+			class="hint flex items-center justify-between gap-2 rounded-lg border border-dashed border-base-300 bg-base-100/40 px-2.5 py-2"
 		>
 			<span class="truncate">Auto (calculated)</span>
 		</div>
 	{:else if items.length === 0}
-		<div
-			class="rounded-lg border border-dashed border-base-300 bg-base-100/40 px-3 py-2.5 text-center text-[11px] opacity-65"
-		>
+		<div class="hint rounded-lg border border-dashed border-base-300 bg-base-100/40 px-3 py-2.5 text-center">
 			No items configured. Click <span class="font-medium">Add</span> to create a {itemLabel.toLowerCase()}.
 		</div>
 	{:else if isStructured}
@@ -313,7 +308,7 @@
 								{index + 1}
 							</span>
 							{#if summaryText}
-								<span class="truncate font-mono text-[11px] opacity-55">{summaryText}</span>
+								<span class="path-text truncate">{summaryText}</span>
 							{/if}
 						</button>
 

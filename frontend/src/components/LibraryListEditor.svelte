@@ -29,6 +29,10 @@
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideLockOpen from '~icons/lucide/lock-open';
+	import CountPill from './CountPill.svelte';
+	import IconButton from './IconButton.svelte';
+	import PathInput from './PathInput.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -155,7 +159,7 @@
 <div class="space-y-2">
 	<div class="flex items-start justify-between gap-2">
 		<div>
-			<span class="label-text text-xs font-semibold">
+			<span class="form-field__label">
 				{title} ({libraries.length})
 			</span>
 			{#if subtitle}
@@ -163,15 +167,7 @@
 			{/if}
 		</div>
 		{#if studio.hasDesktop}
-			<button
-				type="button"
-				class="btn h-6 min-h-6 shrink-0 gap-1 border border-base-300 btn-ghost px-2 text-[11px] btn-xs"
-				disabled={busy}
-				onclick={handleAddFolder}
-			>
-				<LucidePlus class="h-3 w-3" aria-hidden="true" />
-				<span>Add Library</span>
-			</button>
+			<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
 		{/if}
 	</div>
 
@@ -194,16 +190,14 @@
 							aria-label="Library display name"
 							class="input-bordered input w-36 shrink-0 text-xs font-medium input-xs"
 						/>
-						<span class="min-w-0 flex-1 truncate font-mono text-[11px] opacity-75" title={lib.path}>
+						<span class="path-text min-w-0 flex-1 truncate" title={lib.path}>
 							{lib.path}
 						</span>
 						{#if lib.modelCount !== undefined && !libErr}
-							<span
-								class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-[10px] font-medium text-base-content/70 tabular-nums"
+							<CountPill
+								count={lib.modelCount}
 								title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
-							>
-								{lib.modelCount}
-							</span>
+							/>
 						{/if}
 						<div class="flex shrink-0 items-center gap-0.5">
 							<button
@@ -226,26 +220,22 @@
 								{/if}
 							</button>
 							{#if reorderable && libraries.length > 1}
-								<button
-									type="button"
-									class="btn btn-square h-6 min-h-0 w-6 btn-ghost opacity-60 btn-xs hover:opacity-100 disabled:opacity-25"
+								<IconButton
+									icon={LucideChevronUp}
+									label="Move library up"
 									title="Move up"
-									aria-label="Move library up"
 									disabled={busy || idx === 0}
+									quiet
 									onclick={() => moveLibrary(idx, -1)}
-								>
-									<LucideChevronUp class="h-3 w-3" aria-hidden="true" />
-								</button>
-								<button
-									type="button"
-									class="btn btn-square h-6 min-h-0 w-6 btn-ghost opacity-60 btn-xs hover:opacity-100 disabled:opacity-25"
+								/>
+								<IconButton
+									icon={LucideChevronDown}
+									label="Move library down"
 									title="Move down"
-									aria-label="Move library down"
 									disabled={busy || idx === libraries.length - 1}
+									quiet
 									onclick={() => moveLibrary(idx, 1)}
-								>
-									<LucideChevronDown class="h-3 w-3" aria-hidden="true" />
-								</button>
+								/>
 							{/if}
 							<RowActionButton
 								kind="remove"
@@ -256,7 +246,7 @@
 						</div>
 					</div>
 					{#if libErr}
-						<div class="text-[11px] text-warning">{libErr}</div>
+						<div class="hint hint--warning">{libErr}</div>
 					{/if}
 				</div>
 			{/each}
@@ -265,29 +255,21 @@
 
 	{#if !studio.hasDesktop}
 		<!-- Fallback text entry for standalone browser mode without native folder dialogs -->
-		<div class="join w-full">
-			<input
-				type="text"
-				bind:value={manualPathInput}
-				disabled={busy}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') {
-						e.preventDefault();
-						void handleAddManualPath();
-					}
-				}}
-				placeholder="Enter library folder path (e.g. ~/Documents/my-cad-models)..."
-				aria-label="Library folder path"
-				class="input-bordered input join-item w-full font-mono text-[11px] input-xs"
-			/>
-			<button
-				type="button"
-				class="btn join-item btn-neutral btn-xs"
-				disabled={busy || !manualPathInput.trim()}
-				onclick={handleAddManualPath}
-			>
-				Add
-			</button>
-		</div>
+		<PathInput
+			bind:value={manualPathInput}
+			label="Library folder path"
+			placeholder="Enter library folder path (e.g. ~/Documents/my-cad-models)..."
+			size="xs"
+			disabled={busy}
+			onkeydown={(e) => {
+				if (e.key === 'Enter') {
+					e.preventDefault();
+					void handleAddManualPath();
+				}
+			}}
+			actionLabel="Add"
+			actionDisabled={!manualPathInput.trim()}
+			onaction={() => void handleAddManualPath()}
+		/>
 	{/if}
 </div>

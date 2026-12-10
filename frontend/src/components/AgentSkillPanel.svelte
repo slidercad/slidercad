@@ -18,6 +18,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { SkillTarget } from '../lib/types';
 	import Alert from './Alert.svelte';
+	import Badge from './Badge.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
 	import RowActionButton from './RowActionButton.svelte';
 	import LucideInfo from '~icons/lucide/info';
@@ -249,9 +250,7 @@
 				<InfoTooltip {label} text={hint} />
 			{/if}
 			<span
-				class="flex min-w-0 flex-1 items-center gap-1 text-[11px] {target.custom
-					? ''
-					: 'agent-skills__secondary'}"
+				class="flex min-w-0 flex-1 items-center gap-1 text-2xs {target.custom ? '' : 'agent-skills__secondary'}"
 			>
 				{#if view.source.kind === 'link'}
 					<LucideLink2 class="size-3 shrink-0" aria-label="links to" />
@@ -271,7 +270,14 @@
 			/>
 		{/if}
 		{#if view.badge && !untrackedLink}
-			<span class="badge shrink-0 badge-xs {view.badge.cls}" title={view.badge.hint}>{view.badge.label}</span>
+			<Badge
+				tone={view.badge.tone}
+				variant={view.badge.variant}
+				class={view.badge.secondary ? 'agent-skills__secondary' : ''}
+				title={view.badge.hint}
+			>
+				{view.badge.label}
+			</Badge>
 		{/if}
 		{#if view.badge && untrackedLink}
 			<InfoTooltip
@@ -280,10 +286,14 @@
 					? 'Reached through a symlink, so SliderCAD will not write here. Remove it and add the real folder instead.'
 					: 'Reached through a symlink, so SliderCAD cannot tell what is installed there or write to it. Use "Add folder…" on the folder it links to, and SliderCAD will track and update it.'}
 			>
-				<span class="badge gap-1 badge-xs {view.badge.cls} opacity-70 hover:opacity-100">
+				<Badge
+					tone={view.badge.tone}
+					variant={view.badge.variant}
+					class="gap-1 opacity-70 hover:opacity-100 {view.badge.secondary ? 'agent-skills__secondary' : ''}"
+				>
 					{view.badge.label}
 					<LucideInfo class="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
-				</span>
+				</Badge>
 			</InfoTooltip>
 		{/if}
 	</div>
@@ -293,7 +303,7 @@
 <div class="space-y-4 text-xs">
 	{#if studio.hasDesktop}
 		{#if !status}
-			<div class="flex items-center gap-2 text-[11px] opacity-75">
+			<div class="hint flex items-center gap-2">
 				<span class="loading loading-xs loading-spinner"></span>
 				Checking installed agent skills…
 			</div>
@@ -303,7 +313,7 @@
 			{#if sharedTarget}
 				<div class="space-y-0.5">
 					{@render targetRow(sharedTarget, 'Shared skills folder')}
-					<p class="ps-6 text-[11px] opacity-70">
+					<p class="hint ps-6">
 						Read by {sharedReaders}. Claude Code and Antigravity use their own folders.
 					</p>
 				</div>
@@ -315,7 +325,7 @@
 				{/each}
 
 				{#if sharedSelected && coveredLabels.length > 0}
-					<p class="text-[11px] opacity-70">
+					<p class="hint">
 						{listAnd(coveredLabels)} will use the shared skills folder. Deselect it to give each their own skill.
 					</p>
 				{/if}
@@ -367,7 +377,7 @@
 						disabled={busy}
 						bind:checked={backupModified}
 					/>
-					<span class="text-[11px]">
+					<span class="text-2xs">
 						Back up existing modified folders before replacing. A copy is kept in SliderCAD's config folder,
 						outside the agent's skills directory.
 					</span>
@@ -395,11 +405,11 @@
 	{:else}
 		<!-- Server mode: a web client must never write into the host's home folder. -->
 		<div class="space-y-2">
-			<p class="text-[11px] opacity-75">
+			<p class="hint">
 				Installing directly is only available in the desktop app. Download the skill and copy the
 				<code>slidercad-modeling</code> folder into your agent's global skills folder.
 			</p>
-			<ul class="space-y-0.5 text-[11px] opacity-75">
+			<ul class="hint space-y-0.5">
 				{#each SERVER_PATHS as [label, dir] (dir)}
 					<li class="flex flex-wrap items-baseline gap-2">
 						<span class="font-semibold">{label}</span>

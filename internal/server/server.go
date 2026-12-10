@@ -106,6 +106,22 @@ func (s *Server) Version() string {
 	return s.version
 }
 
+// hasDesktop reports whether the server runs inside the desktop app. Server
+// builds (-tags server) have no native dialogs, window or browser launcher.
+func (s *Server) hasDesktop() bool {
+	return s.dialogs != nil
+}
+
+// requireDesktop writes a desktop_unavailable error and reports false in server
+// builds, for handlers that only make sense in the desktop app.
+func (s *Server) requireDesktop(w http.ResponseWriter, message string) bool {
+	if !s.hasDesktop() {
+		writeError(w, http.StatusBadRequest, "desktop_unavailable", message)
+		return false
+	}
+	return true
+}
+
 // SetWindow attaches native desktop window controls (optional; nil in standalone web mode).
 func (s *Server) SetWindow(win DesktopWindow) {
 	s.windowMu.Lock()

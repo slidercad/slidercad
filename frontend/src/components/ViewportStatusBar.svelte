@@ -198,11 +198,11 @@
 				<p class="font-mono break-words whitespace-pre-wrap select-text">{studio.status.error}</p>
 				{#if studio.status.traceback}
 					<details class="w-full pt-1">
-						<summary class="cursor-pointer text-[10px] opacity-75 select-none">
+						<summary class="cursor-pointer text-3xs opacity-75 select-none">
 							Show Python traceback
 						</summary>
 						<pre
-							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-[10px] whitespace-pre-wrap select-text">{studio
+							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{studio
 								.status.traceback}</pre>
 					</details>
 				{/if}
@@ -240,11 +240,11 @@
 				</p>
 				{#if studio.status.previewTraceback}
 					<details class="w-full pt-1">
-						<summary class="cursor-pointer text-[10px] opacity-75 select-none">
+						<summary class="cursor-pointer text-3xs opacity-75 select-none">
 							Show Python traceback
 						</summary>
 						<pre
-							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-[10px] whitespace-pre-wrap select-text">{studio
+							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{studio
 								.status.previewTraceback}</pre>
 					</details>
 				{/if}
@@ -254,12 +254,12 @@
 
 	{#if !studio.activeModel}
 		<div class="col-span-3 flex items-center justify-center">
-			<span class="text-[11px] opacity-50">No model selected</span>
+			<span class="text-2xs opacity-50">No model selected</span>
 		</div>
 	{:else}
 		<!-- Left cluster: active file and quick actions -->
 		<div class="flex min-w-0 items-center gap-1.5">
-			<span class="max-w-[14rem] truncate font-mono text-[11px] opacity-80" title={activeFileTitle}>
+			<span class="path-text max-w-[14rem] truncate" title={activeFileTitle}>
 				{activeFilename}
 			</span>
 			{#if studio.hasDesktop}
@@ -299,7 +299,7 @@
 		<div class="flex min-w-0 items-center justify-center gap-1.5">
 			{#if studio.rendering}
 				<span class="loading loading-xs shrink-0 loading-spinner text-primary"></span>
-				<span class="font-mono text-[11px] whitespace-nowrap opacity-85">
+				<span class="font-mono text-2xs whitespace-nowrap opacity-85">
 					Building… ({(elapsedMs / 1000).toFixed(1)}s)
 				</span>
 				<button
@@ -319,13 +319,13 @@
 					onclick={() => (errorDrawerOpen = !errorDrawerOpen)}
 				>
 					<LucideCircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-					<span class="hidden text-[11px] @[440px]:inline">
+					<span class="hidden text-2xs @[440px]:inline">
 						{hasModelError ? 'Model Error' : 'Build Error'}
 					</span>
 				</button>
 			{:else if studio.status.kind === 'message'}
 				<span
-					class="max-w-[min(18rem,32cqi)] truncate text-[11px] font-medium text-success select-text"
+					class="max-w-[min(18rem,32cqi)] truncate text-2xs font-medium text-success select-text"
 					title={studio.status.message}
 				>
 					{studio.status.message}
@@ -348,9 +348,7 @@
 					</button>
 				{/if}
 			{:else if studio.status.kind === 'ok'}
-				<div
-					class="hidden min-w-0 items-center gap-1.5 font-mono text-[11px] opacity-75 select-text @[460px]:flex"
-				>
+				<div class="path-text hidden min-w-0 items-center gap-1.5 select-text @[460px]:flex">
 					{#if studio.status.bbox}
 						<span class="whitespace-nowrap" title="Bounding box (X × Y × Z mm)">
 							{studio.status.bbox.dx.toFixed(2)} × {studio.status.bbox.dy.toFixed(2)} × {studio.status.bbox.dz.toFixed(
@@ -382,7 +380,7 @@
 						onclick={() => (warningDrawerOpen = !warningDrawerOpen)}
 					>
 						<LucideTriangleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-						<span class="hidden text-[11px] @[520px]:inline">Preview warning</span>
+						<span class="hidden text-2xs @[520px]:inline">Preview warning</span>
 					</button>
 				{/if}
 			{/if}
@@ -421,11 +419,11 @@
 							aria-label="Reference geometry options"
 						>
 							<div class="flex items-center justify-between gap-2">
-								<span class="text-[11px] font-semibold opacity-75">Reference Geometry</span>
+								<span class="hint font-semibold">Reference Geometry</span>
 								{#if studio.referenceDisplayCustomized}
 									<button
 										type="button"
-										class="link text-[10px] link-hover opacity-65 hover:opacity-100"
+										class="link text-3xs link-hover opacity-65 hover:opacity-100"
 										onclick={() => studio.resetReferenceDisplay()}
 									>
 										Reset
@@ -446,7 +444,7 @@
 							<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
 								<div class="flex items-center justify-between gap-2">
 									<label for="reference-opacity-range" class="text-xs">Opacity</label>
-									<span class="font-mono text-[11px] tabular-nums opacity-75">
+									<span class="path-text tabular-nums">
 										{Math.round(studio.referenceOpacity * 100)}%
 									</span>
 								</div>
@@ -483,7 +481,7 @@
 								<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
 									<div class="flex items-center justify-between gap-2">
 										<label for="reference-edge-opacity-range" class="text-xs">Edge opacity</label>
-										<span class="font-mono text-[11px] tabular-nums opacity-75">
+										<span class="path-text tabular-nums">
 											{Math.round(studio.referenceEdgeOpacity * 100)}%
 										</span>
 									</div>

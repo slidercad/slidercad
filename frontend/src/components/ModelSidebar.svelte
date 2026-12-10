@@ -14,6 +14,7 @@
 	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import IconButton from './IconButton.svelte';
 
 	interface Props {
 		style?: string;
@@ -121,69 +122,45 @@
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
 			<div class="flex shrink-0 items-center gap-0.5">
 				{#if studio.hasLibraries}
-					<button
-						type="button"
-						class="btn btn-square btn-ghost btn-xs"
-						class:text-primary={studio.searchOpen}
-						class:bg-base-200={studio.searchOpen}
+					<IconButton
+						icon={LucideSearch}
+						label={studio.searchOpen ? 'Close search' : 'Search models'}
 						title={studio.searchOpen ? 'Close search (Esc)' : 'Search models (Ctrl/Cmd+K)'}
-						aria-label={studio.searchOpen ? 'Close search' : 'Search models'}
-						aria-pressed={studio.searchOpen}
+						pressed={studio.searchOpen}
+						class={studio.searchOpen ? 'bg-base-200 text-primary' : ''}
 						onclick={toggleSearch}
-					>
-						<LucideSearch class="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
+					/>
 
-					<button
-						type="button"
-						class="btn btn-square btn-ghost btn-xs"
-						title="New Model"
-						aria-label="New Model"
-						onclick={() => openNewModel()}
-					>
-						<LucideFilePlus class="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
+					<IconButton icon={LucideFilePlus} label="New Model" onclick={() => openNewModel()} />
 				{/if}
 
 				{#if hasExpandable && !studio.searchQuery.trim()}
-					<button
-						type="button"
-						class="btn btn-square btn-ghost btn-xs"
-						title={allCollapsed ? 'Expand all folders' : 'Collapse all folders'}
-						aria-label={allCollapsed ? 'Expand all folders' : 'Collapse all folders'}
+					<IconButton
+						label={allCollapsed ? 'Expand all folders' : 'Collapse all folders'}
 						onclick={() => (allCollapsed ? studio.expandAllFolders() : studio.collapseAllFolders())}
 					>
 						{#if allCollapsed}
-							<LucideChevronsUpDown class="h-3.5 w-3.5" aria-hidden="true" />
+							<LucideChevronsUpDown aria-hidden="true" />
 						{:else}
-							<LucideChevronsDownUp class="h-3.5 w-3.5" aria-hidden="true" />
+							<LucideChevronsDownUp aria-hidden="true" />
 						{/if}
-					</button>
+					</IconButton>
 				{/if}
 
-				<button
-					type="button"
-					class="btn btn-square btn-ghost btn-xs"
+				<IconButton
+					label="Refresh libraries and models"
 					title="Refresh libraries & models"
-					aria-label="Refresh libraries and models"
 					disabled={studio.modelsLoading}
 					onclick={() => studio.refreshModels()}
 				>
-					<LucideRotateCw
-						class="h-3.5 w-3.5 {studio.modelsLoading ? 'animate-spin' : ''}"
-						aria-hidden="true"
-					/>
-				</button>
+					<LucideRotateCw class={studio.modelsLoading ? 'animate-spin' : ''} aria-hidden="true" />
+				</IconButton>
 
-				<button
-					type="button"
-					class="btn btn-square btn-ghost btn-xs"
-					title="Manage libraries"
-					aria-label="Manage libraries"
+				<IconButton
+					icon={LucideFolderPlus}
+					label="Manage libraries"
 					onclick={() => (studio.librariesOpen = true)}
-				>
-					<LucideFolderPlus class="h-3.5 w-3.5" aria-hidden="true" />
-				</button>
+				/>
 			</div>
 		</div>
 		{#if studio.hasLibraries && studio.searchOpen}
