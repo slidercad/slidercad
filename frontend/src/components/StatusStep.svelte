@@ -17,7 +17,7 @@
 	{#if state === 'ok'}
 		<LucideCheck class="status-step__icon" />
 	{:else if state === 'working'}
-		<span class="status-step__icon loading loading-spinner"></span>
+		<span class="loading size-(--status-step-icon-size) loading-spinner"></span>
 	{:else if state === 'warning'}
 		<span class="status-step__mark">!</span>
 	{:else if state === 'error'}

@@ -17,7 +17,7 @@ describe('iconButtonClass', () => {
 	});
 
 	it('adds the danger and quiet treatments only when asked', () => {
-		expect(iconButtonClass({ danger: true })).toContain('hover:bg-error/85');
+		expect(iconButtonClass({ danger: true })).toContain('hover:bg-(--icon-button-danger-hover-bg)');
 		expect(iconButtonClass({ quiet: true })).toContain('opacity-(--icon-button-quiet-opacity)');
 	});
 });

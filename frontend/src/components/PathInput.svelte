@@ -41,6 +41,12 @@
 	}: Props = $props();
 
 	let inputClass = $derived(size === 'xs' ? 'input-xs text-2xs' : 'input-sm text-xs');
+	// Pressing the joined button must not blur the box first: blur commits the
+	// typed value, which can disable the button before its click lands.
+	function keepInputFocus(e: MouseEvent): void {
+		e.preventDefault();
+	}
+
 	let buttonClass = $derived(size === 'xs' ? 'btn-xs' : 'btn-sm');
 </script>
 
@@ -70,6 +76,7 @@
 			class="btn join-item btn-neutral {buttonClass}"
 			disabled={disabled || actionDisabled}
 			onclick={onaction}
+			onmousedown={keepInputFocus}
 		>
 			{actionLabel}
 		</button>
