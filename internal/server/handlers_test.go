@@ -3592,3 +3592,19 @@ def create_lid(params: LidParams):
 	}
 	untouched("new model")
 }
+
+func TestDefaultDemoTargetDirStopsWhenWorkspaceIsFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_DOCUMENTS_DIR", filepath.Join(home, "Documents"))
+	if err := os.MkdirAll(filepath.Join(home, "Documents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "Documents", "slidercad"), []byte("file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := defaultDemoTargetDir(); err == nil {
+		t.Fatalf("expected error when workspace path is a regular file")
+	}
+}

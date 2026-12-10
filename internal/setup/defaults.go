@@ -307,31 +307,42 @@ func Defaults() DefaultsResult {
 }
 
 // freeDir returns <base>/<name>, or <base>/<name>-2, -3, ... when that path is taken. A path is
-// free when nothing is there, or an empty real directory is. A link, even a broken one, is
-// taken, because the download refuses to extract through one.
+// freeDir returns the first available directory among base/name, base/name-2, ...
+// A path is free when nothing is there, or an empty real directory is. A link, even a broken
+// one, is taken, because the download refuses to extract through one. If base cannot be
+// searched (for example because it is a file or lacks permission), freeDir stops immediately.
 func freeDir(base, name string) string {
-	dir := filepath.Join(base, name)
-	for n := 2; ; n++ {
-		if isFreeDir(dir) {
+	fallback := filepath.Join(base, name)
+	dir := fallback
+	for n := 2; n <= 1000; n++ {
+		free, stop := isFreeDir(dir)
+		if free {
 			return dir
+		}
+		if stop {
+			return fallback
 		}
 		dir = filepath.Join(base, fmt.Sprintf("%s-%d", name, n))
 	}
+	return fallback
 }
 
-func isFreeDir(dir string) bool {
+func isFreeDir(dir string) (free bool, stop bool) {
 	st, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return true
+		return true, false
 	}
-	if err != nil || !st.IsDir() || fsutil.IsLink(dir, st) {
-		return false
+	if err != nil {
+		return false, true
+	}
+	if !st.IsDir() || fsutil.IsLink(dir, st) {
+		return false, false
 	}
 	f, err := os.Open(dir)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer f.Close()
 	_, err = f.Readdirnames(1)
-	return errors.Is(err, io.EOF)
+	return errors.Is(err, io.EOF), false
 }

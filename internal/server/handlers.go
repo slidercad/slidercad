@@ -603,22 +603,26 @@ func defaultDemoTargetDir() (string, error) {
 	if strings.TrimSpace(baseDir) == "" {
 		return "", fmt.Errorf("cannot determine home directory for demo project")
 	}
-	for i := 1; ; i++ {
+	for i := 1; i <= 1000; i++ {
 		name := "demo"
 		if i > 1 {
 			name = fmt.Sprintf("demo-%d", i)
 		}
 		cand := filepath.Join(baseDir, name)
-		st, statErr := os.Stat(cand)
-		if os.IsNotExist(statErr) {
+		st, statErr := os.Lstat(cand)
+		if errors.Is(statErr, fs.ErrNotExist) {
 			return cand, nil
 		}
-		if statErr == nil && st.IsDir() {
+		if statErr != nil {
+			return "", statErr
+		}
+		if !fsutil.IsLink(cand, st) && st.IsDir() {
 			if entries, rerr := os.ReadDir(cand); rerr == nil && len(entries) == 0 {
 				return cand, nil
 			}
 		}
 	}
+	return "", fmt.Errorf("could not find an available demo folder under %s", baseDir)
 }
 
 var (

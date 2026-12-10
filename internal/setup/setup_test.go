@@ -821,6 +821,13 @@ func TestFreeDirSkipsTakenPaths(t *testing.T) {
 	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib-4") {
 		t.Fatalf("got %q, want lib-4", got)
 	}
+
+	// If base itself is a regular file (ENOTDIR on Lstat), freeDir stops instead of looping.
+	fileBase := filepath.Join(base, "not-a-dir")
+	writeTestFileSetup(t, fileBase)
+	if got := freeDir(fileBase, "lib"); got != filepath.Join(fileBase, "lib") {
+		t.Fatalf("file base: got %q, want %q", got, filepath.Join(fileBase, "lib"))
+	}
 }
 
 func writeTestFileSetup(t *testing.T, path string) {
