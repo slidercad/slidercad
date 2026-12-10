@@ -9,6 +9,7 @@
 	import LucideX from '~icons/lucide/x';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import Badge from './Badge.svelte';
+	import PathInput from './PathInput.svelte';
 
 	interface Props {
 		selectedPythonPath?: string;
@@ -232,35 +233,27 @@
 		</div>
 
 		{#if !studio.hasDesktop}
-			<div class="join w-full">
-				<input
-					type="text"
-					bind:value={selectedPythonPath}
-					disabled={disabled || probing || installing}
-					onblur={() => onSelectionChange?.()}
-					placeholder="/path/to/python3 (or venv/bin/python)"
-					aria-label="Python executable path"
-					class="input-bordered input join-item w-full font-mono text-2xs input-xs"
-					onkeydown={(e) => {
-						if (e.key === 'Enter') {
-							e.preventDefault();
-							onSelectionChange?.();
-							void runProbe(selectedPythonPath);
-						}
-					}}
-				/>
-				<button
-					type="button"
-					class="btn join-item btn-neutral btn-xs"
-					disabled={disabled || probing || installing || !selectedPythonPath.trim()}
-					onclick={() => {
+			<PathInput
+				bind:value={selectedPythonPath}
+				label="Python executable path"
+				placeholder="/path/to/python3 (or venv/bin/python)"
+				disabled={disabled || probing || installing}
+				size="xs"
+				onblur={() => onSelectionChange?.()}
+				onkeydown={(e) => {
+					if (e.key === 'Enter') {
+						e.preventDefault();
 						onSelectionChange?.();
 						void runProbe(selectedPythonPath);
-					}}
-				>
-					Check
-				</button>
-			</div>
+					}
+				}}
+				actionLabel="Check"
+				onaction={() => {
+					onSelectionChange?.();
+					void runProbe(selectedPythonPath);
+				}}
+				actionDisabled={disabled || probing || installing || !selectedPythonPath.trim()}
+			/>
 		{/if}
 
 		{#if (probing && !probe) || (!probe && !probeError)}

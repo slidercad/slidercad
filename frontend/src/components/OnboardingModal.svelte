@@ -12,6 +12,8 @@
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import Badge from './Badge.svelte';
+	import ExportFolderField from './ExportFolderField.svelte';
+	import PathInput from './PathInput.svelte';
 
 	type Step = 1 | 2 | 3;
 
@@ -318,8 +320,8 @@
 		}
 	}
 
+	/** Runs after each keystroke in the starter folder box (starterDir is already updated). */
 	function handleStarterDirInput(val: string) {
-		starterDir = val;
 		step1Error = '';
 		if (!pathsEqual(starterDownloadedPath, val, currentOs)) {
 			starterDownloadedPath = '';
@@ -384,17 +386,6 @@
 			if (!resp.cancelled && resp.path) {
 				demoDir = resp.path;
 				step1Error = '';
-			}
-		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
-		}
-	}
-
-	async function handleBrowseExportDir() {
-		try {
-			const resp = await api.browseExportDir(exportDir || studio.defaultExportDir);
-			if (!resp.cancelled && resp.path) {
-				exportDir = resp.path;
 			}
 		} catch (err) {
 			step1Error = err instanceof Error ? err.message : String(err);
@@ -693,28 +684,16 @@
 							</label>
 							{#if includeMyModels}
 								<div class="pl-6">
-									<div class="join w-full">
-										<input
-											id="onboarding-my-models-dir"
-											type="text"
-											bind:value={myModelsDir}
-											oninput={() => (step1Error = '')}
-											disabled={busy}
-											aria-label="Folder for your own models"
-											class="input-bordered input join-item w-full font-mono text-2xs input-xs"
-											placeholder="/path/to/my-models"
-										/>
-										{#if studio.hasDesktop}
-											<button
-												type="button"
-												class="btn join-item btn-neutral btn-xs"
-												disabled={busy}
-												onclick={handleBrowseMyModelsDir}
-											>
-												Browse
-											</button>
-										{/if}
-									</div>
+									<PathInput
+										bind:value={myModelsDir}
+										id="onboarding-my-models-dir"
+										label="Folder for your own models"
+										placeholder="/path/to/my-models"
+										disabled={busy}
+										size="xs"
+										oninput={() => (step1Error = '')}
+										onaction={studio.hasDesktop ? handleBrowseMyModelsDir : undefined}
+									/>
 								</div>
 							{/if}
 						</div>
@@ -745,28 +724,15 @@
 
 						{#if includeStarter}
 							<div class="space-y-1.5 pl-6">
-								<div class="join w-full">
-									<input
-										id="onboarding-starter-dir"
-										type="text"
-										value={starterDir}
-										oninput={(e) =>
-											handleStarterDirInput((e.currentTarget as HTMLInputElement).value)}
-										disabled={busy}
-										class="input-bordered input join-item w-full font-mono text-2xs input-xs"
-										placeholder="/path/to/slidercad-models"
-									/>
-									{#if studio.hasDesktop}
-										<button
-											type="button"
-											class="btn join-item btn-neutral btn-xs"
-											disabled={busy}
-											onclick={handleBrowseStarterDir}
-										>
-											Browse
-										</button>
-									{/if}
-								</div>
+								<PathInput
+									bind:value={starterDir}
+									id="onboarding-starter-dir"
+									placeholder="/path/to/slidercad-models"
+									disabled={busy}
+									size="xs"
+									oninput={() => handleStarterDirInput(starterDir)}
+									onaction={studio.hasDesktop ? handleBrowseStarterDir : undefined}
+								/>
 
 								{#if inspectingStarter || (starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)) || (starterDirInfo?.exists && (!starterDirInfo.is_dir || !starterDirInfo.is_empty))}
 									<div class="text-2xs">
@@ -833,27 +799,15 @@
 
 						{#if includeDemo && !demoAdded}
 							<div class="pl-6">
-								<div class="join w-full">
-									<input
-										id="onboarding-demo-dir"
-										type="text"
-										bind:value={demoDir}
-										oninput={() => (step1Error = '')}
-										disabled={busy}
-										class="input-bordered input join-item w-full font-mono text-2xs input-xs"
-										placeholder="/path/to/demo"
-									/>
-									{#if studio.hasDesktop}
-										<button
-											type="button"
-											class="btn join-item btn-neutral btn-xs"
-											disabled={busy}
-											onclick={handleBrowseDemoDir}
-										>
-											Browse
-										</button>
-									{/if}
-								</div>
+								<PathInput
+									bind:value={demoDir}
+									id="onboarding-demo-dir"
+									placeholder="/path/to/demo"
+									disabled={busy}
+									size="xs"
+									oninput={() => (step1Error = '')}
+									onaction={studio.hasDesktop ? handleBrowseDemoDir : undefined}
+								/>
 							</div>
 						{/if}
 					</div>
@@ -876,32 +830,12 @@
 						onError={(msg) => (step1Error = msg)}
 					/>
 
-					<!-- Optional Export Folder -->
-					<div class="form-control">
-						<label class="label py-1" for="onboarding-export-dir">
-							<span class="label-text text-xs font-semibold">Export Folder (optional)</span>
-						</label>
-						<div class="join w-full">
-							<input
-								id="onboarding-export-dir"
-								type="text"
-								bind:value={exportDir}
-								disabled={busy}
-								class="input-bordered input join-item w-full font-mono text-xs input-sm"
-								placeholder={studio.defaultExportDir}
-							/>
-							{#if studio.hasDesktop}
-								<button
-									type="button"
-									class="btn join-item btn-neutral btn-sm"
-									disabled={busy}
-									onclick={handleBrowseExportDir}
-								>
-									Browse
-								</button>
-							{/if}
-						</div>
-					</div>
+					<ExportFolderField
+						bind:value={exportDir}
+						id="onboarding-export-dir"
+						disabled={busy}
+						onerror={(m) => (step1Error = m)}
+					/>
 
 					<!-- Download Progress -->
 					{#if downloading}

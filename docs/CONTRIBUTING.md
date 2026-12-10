@@ -157,6 +157,10 @@ Formatting is owned by tools; run them rather than formatting by hand.
   `frontend/src/styles.css`.
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>`
   in `index.html`) to preserve WebGL state, bundle budgets, and CSP compliance.
+- Build forms and toolbars from the shared components in
+  `frontend/src/components/` (`FormField`, `PathInput`, `IconButton`,
+  `MenuItem`, ...) rather than repeating their markup; see `AGENTS.md` for the
+  list.
 - Render badges with `Badge` (soft by default; pass `tone`, `variant` or `size`
   only to differ on purpose), attention dots with `NoticeDot`, and quiet counts
   with `CountPill`. Their sizes and colours are tokens in

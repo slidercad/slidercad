@@ -187,6 +187,14 @@ These three principles come first and apply to every language in the repo.
       `<svg>` for a standard icon: only drawings of SliderCAD's own (the brand
       logo, `LayoutModeIcon`, the window controls, the resize grip) are inline.
       Icons are compiled into the bundle, never fetched at runtime.
+    - **Shared UI components** — reach for these before writing markup:
+      `FormField` (label, help, control), `PathInput` (monospace path or file
+      name with an optional suffix or joined button), `ExportFolderField`,
+      `IconButton` (icon-only buttons; `iconButtonClass()` where it must be a
+      `<div>`), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
+      `CountPill`, `RowActionButton`. Each takes props for intended variations
+      and reads `--<component>-*` tokens in `src/styles.css`; extend one rather
+      than restyling a copy.
     - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
       `CountPill`, never a hand-styled `<span>`. `Badge` defaults to the house
       style (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant`

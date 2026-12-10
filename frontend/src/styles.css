@@ -424,6 +424,10 @@ dialog.studio-dialog {
 		--icon-button-titlebar-size: 1.625rem;
 		--icon-button-titlebar-icon-size: 1rem;
 		--icon-button-quiet-opacity: 0.6;
+		/* FormField: a label, its help text and the control. */
+		--form-field-gap: 0.375rem;
+		--form-field-head-gap: 0.125rem;
+		--form-field-help-opacity: 0.7;
 		/* .menu-list: the panel holding MenuItem rows (context menu, header dropdowns). */
 		--menu-list-pad: 0.25rem;
 		--menu-list-gap: 0.125rem;
@@ -554,6 +558,28 @@ dialog.studio-dialog {
 		left: var(--nav-pane-gutter);
 		width: 1px;
 		background-color: var(--nav-tree-guide-color);
+	}
+
+	.form-field {
+		display: flex;
+		flex-direction: column;
+		gap: var(--form-field-gap);
+	}
+
+	.form-field__head {
+		display: flex;
+		flex-direction: column;
+		gap: var(--form-field-head-gap);
+	}
+
+	.form-field__label {
+		font-size: var(--text-xs);
+		font-weight: 600;
+	}
+
+	.form-field__help {
+		font-size: var(--text-2xs);
+		opacity: var(--form-field-help-opacity);
 	}
 
 	.menu-list {

@@ -11,6 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - Icons throughout the app now come from the current Lucide icon set, drawn at one consistent stroke weight.
+- The export folder setting moved from **Manage Libraries** to **Settings → General** (it is still in the Setup Wizard), since it is where exports go rather than part of a library.
 
 ## [0.3.1] - 2026-12-09
 

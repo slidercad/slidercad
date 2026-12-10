@@ -7,6 +7,7 @@
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 
 	const formId = $props.id();
 
@@ -268,10 +269,7 @@
 						{/if}
 
 						<div class="space-y-2.5">
-							<div class="form-control">
-								<label class="label py-0.5" for="source-base-name-input">
-									<span class="label-text text-xs font-semibold">Base Model Name</span>
-								</label>
+							<FormField label="Base Model Name" for="source-base-name-input">
 								<input
 									bind:this={nameInputEl}
 									id="source-base-name-input"
@@ -283,12 +281,9 @@
 									class="input-bordered input w-full text-xs input-sm"
 									class:input-error={Boolean(metaValidationError)}
 								/>
-							</div>
+							</FormField>
 
-							<div class="form-control">
-								<label class="label py-0.5" for="source-base-desc-input">
-									<span class="label-text text-xs font-semibold">Description</span>
-								</label>
+							<FormField label="Description" for="source-base-desc-input">
 								<textarea
 									id="source-base-desc-input"
 									bind:value={draftDescription}
@@ -296,7 +291,7 @@
 									rows="2"
 									placeholder="Optional description for the base defaults..."
 									class="textarea-bordered textarea w-full py-1.5 text-xs leading-relaxed"></textarea>
-							</div>
+							</FormField>
 
 							{#if metaValidationError}
 								<p class="text-2xs text-error">{metaValidationError}</p>

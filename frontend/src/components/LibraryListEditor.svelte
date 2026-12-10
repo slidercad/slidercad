@@ -31,6 +31,7 @@
 	import LucideLockOpen from '~icons/lucide/lock-open';
 	import CountPill from './CountPill.svelte';
 	import IconButton from './IconButton.svelte';
+	import PathInput from './PathInput.svelte';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -157,7 +158,7 @@
 <div class="space-y-2">
 	<div class="flex items-start justify-between gap-2">
 		<div>
-			<span class="label-text text-xs font-semibold">
+			<span class="form-field__label">
 				{title} ({libraries.length})
 			</span>
 			{#if subtitle}
@@ -261,29 +262,21 @@
 
 	{#if !studio.hasDesktop}
 		<!-- Fallback text entry for standalone browser mode without native folder dialogs -->
-		<div class="join w-full">
-			<input
-				type="text"
-				bind:value={manualPathInput}
-				disabled={busy}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') {
-						e.preventDefault();
-						void handleAddManualPath();
-					}
-				}}
-				placeholder="Enter library folder path (e.g. ~/Documents/my-cad-models)..."
-				aria-label="Library folder path"
-				class="input-bordered input join-item w-full font-mono text-2xs input-xs"
-			/>
-			<button
-				type="button"
-				class="btn join-item btn-neutral btn-xs"
-				disabled={busy || !manualPathInput.trim()}
-				onclick={handleAddManualPath}
-			>
-				Add
-			</button>
-		</div>
+		<PathInput
+			bind:value={manualPathInput}
+			label="Library folder path"
+			placeholder="Enter library folder path (e.g. ~/Documents/my-cad-models)..."
+			size="xs"
+			disabled={busy}
+			onkeydown={(e) => {
+				if (e.key === 'Enter') {
+					e.preventDefault();
+					void handleAddManualPath();
+				}
+			}}
+			actionLabel="Add"
+			actionDisabled={!manualPathInput.trim()}
+			onaction={() => void handleAddManualPath()}
+		/>
 	{/if}
 </div>

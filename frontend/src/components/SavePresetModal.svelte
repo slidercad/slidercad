@@ -14,6 +14,7 @@
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 
 	const formId = $props.id();
 
@@ -236,10 +237,7 @@
 >
 	{#if studio.activeModel}
 		<form id={formId} class="space-y-3" aria-label="Save Preset" onsubmit={handleSubmit} novalidate>
-			<div class="form-control">
-				<label class="label py-1" for="preset-name-input">
-					<span class="label-text text-xs font-semibold">Preset Name</span>
-				</label>
+			<FormField label="Preset Name" for="preset-name-input">
 				<!-- svelte-ignore a11y_autofocus -->
 				<input
 					bind:this={nameInputEl}
@@ -274,12 +272,9 @@
 						<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
 					</p>
 				{/if}
-			</div>
+			</FormField>
 
-			<div class="form-control">
-				<label class="label py-1" for="preset-desc-input">
-					<span class="label-text text-xs font-semibold">Description</span>
-				</label>
+			<FormField label="Description" for="preset-desc-input">
 				<input
 					id="preset-desc-input"
 					name="preset-description"
@@ -288,7 +283,7 @@
 					placeholder="Optional short note shown on hover"
 					class="input-bordered input w-full input-sm"
 				/>
-			</div>
+			</FormField>
 
 			<fieldset class="space-y-1.5">
 				<legend class="text-xs font-semibold">Preset Type</legend>

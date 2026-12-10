@@ -16,8 +16,6 @@
 	}
 
 	let libraries = $state<LibraryDraft[]>([]);
-	let exportDir = $state('');
-	let resolvedExportDir = $state('');
 	let saving = $state(false);
 	let formError = $state('');
 
@@ -40,8 +38,6 @@
 			modelCount: countModelsForLibrary(lib.id),
 			readOnly: Boolean(lib.read_only),
 		}));
-		exportDir = studio.config.export_dir ?? '';
-		resolvedExportDir = studio.resolvedExportDir;
 		formError = '';
 		addLibraryContext = true;
 		void inspectConfiguredLibraries();
@@ -90,26 +86,17 @@
 			}));
 	}
 
-	async function handleBrowseExportDir() {
-		try {
-			const resp = await api.browseExportDir(exportDir || resolvedExportDir);
-			if (!resp.cancelled && resp.path) {
-				exportDir = resp.path;
-			}
-		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
-		}
-	}
-
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		saving = true;
 		formError = '';
 		try {
 			const payloadLibs = buildPayloadLibraries();
-			const resp = await api.saveConfig(payloadLibs, studio.config.python_path ?? '', exportDir.trim());
-			exportDir = resp.config.export_dir ?? '';
-			resolvedExportDir = resp.resolved_export_dir;
+			const resp = await api.saveConfig(
+				payloadLibs,
+				studio.config.python_path ?? '',
+				studio.config.export_dir ?? '',
+			);
 			if (addLibraryContext && librariesNeedingContext.length > 0) {
 				// Newly added drafts have no ID yet, so resolve IDs from the saved
 				// config by path instead of trusting the drafts.
@@ -170,33 +157,6 @@
 				</div>
 			{/snippet}
 		</LibraryListEditor>
-
-		<!-- Optional Export Folder -->
-		<div class="form-control">
-			<label class="label py-1" for="libraries-export-dir">
-				<span class="label-text text-xs font-semibold">Export Folder (optional)</span>
-			</label>
-			<div class="join w-full">
-				<input
-					id="libraries-export-dir"
-					type="text"
-					bind:value={exportDir}
-					disabled={busy}
-					class="input-bordered input join-item w-full font-mono text-xs input-sm"
-					placeholder={studio.defaultExportDir}
-				/>
-				{#if studio.hasDesktop}
-					<button
-						type="button"
-						class="btn join-item btn-neutral btn-sm"
-						disabled={busy}
-						onclick={handleBrowseExportDir}
-					>
-						Browse
-					</button>
-				{/if}
-			</div>
-		</div>
 
 		{#if librariesNeedingContext.length > 0}
 			<label class="flex cursor-pointer items-start gap-2 border-t border-base-300/70 pt-2">

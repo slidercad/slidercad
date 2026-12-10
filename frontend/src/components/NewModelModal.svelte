@@ -4,6 +4,7 @@
 	import type { ModelRole } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 
 	interface Props {
 		open: boolean;
@@ -100,10 +101,7 @@
 
 <DialogShell {open} title="New CAD Model" busy={creating} width="w-[28rem]" draggable onclose={closeModal}>
 	<form id={formId} class="space-y-3" onsubmit={handleSubmit} novalidate>
-		<div class="form-control">
-			<label class="label py-1" for="new-model-name-input">
-				<span class="label-text text-xs font-semibold">Model Name</span>
-			</label>
+		<FormField label="Model Name" for="new-model-name-input">
 			<!-- svelte-ignore a11y_autofocus -->
 			<input
 				bind:this={nameInputEl}
@@ -126,7 +124,7 @@
 				Creates <code>{previewName}/{previewName}.py</code> at the root of
 				<strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
 			</span>
-		</div>
+		</FormField>
 
 		{#if studio.writableLibraries.length === 0}
 			<Alert variant="warning" title="No library you can add models to">
@@ -136,10 +134,7 @@
 				</p>
 			</Alert>
 		{:else if studio.writableLibraries.length > 1}
-			<div class="form-control">
-				<label class="label py-1" for="new-model-library-select">
-					<span class="label-text text-xs font-semibold">Library</span>
-				</label>
+			<FormField label="Library" for="new-model-library-select">
 				<select
 					id="new-model-library-select"
 					bind:value={libraryId}
@@ -150,7 +145,7 @@
 						<option value={lib.id}>{lib.name || lib.id}</option>
 					{/each}
 				</select>
-			</div>
+			</FormField>
 		{/if}
 
 		<fieldset class="space-y-1.5">

@@ -5,6 +5,7 @@
 	import type { ExportFormat, ExportQuality } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import PathInput from './PathInput.svelte';
 
 	const formId = $props.id();
 
@@ -212,25 +213,19 @@
 						</button>
 					{/if}
 				</div>
-				<div class="join w-full">
-					<input
-						id="export-filename-input"
-						type="text"
-						value={studio.exportFilename}
-						disabled={studio.exporting}
-						oninput={(e) => {
-							studio.setExportFilename((e.currentTarget as HTMLInputElement).value);
+				<PathInput
+					bind:value={
+						() => studio.exportFilename,
+						(v) => {
+							studio.setExportFilename(v);
 							if (exportError) exportError = '';
-						}}
-						placeholder="export_filename"
-						class="input-bordered input join-item min-w-0 flex-1 font-mono text-xs input-sm"
-					/>
-					<span
-						class="join-item inline-flex items-center border border-l-0 border-base-300 bg-base-200 px-3 font-mono text-xs opacity-75 select-none"
-					>
-						.{format}
-					</span>
-				</div>
+						}
+					}
+					id="export-filename-input"
+					placeholder="export_filename"
+					disabled={studio.exporting}
+					suffix=".{format}"
+				/>
 			</div>
 
 			<!-- Mesh Quality (Tessellation) -->
