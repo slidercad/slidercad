@@ -275,14 +275,12 @@
 	<!-- Body: Auto / Empty / List of Items -->
 	{#if isAutoNull}
 		<div
-			class="flex items-center justify-between gap-2 rounded-lg border border-dashed border-base-300 bg-base-100/40 px-2.5 py-2 text-2xs opacity-70"
+			class="hint flex items-center justify-between gap-2 rounded-lg border border-dashed border-base-300 bg-base-100/40 px-2.5 py-2"
 		>
 			<span class="truncate">Auto (calculated)</span>
 		</div>
 	{:else if items.length === 0}
-		<div
-			class="rounded-lg border border-dashed border-base-300 bg-base-100/40 px-3 py-2.5 text-center text-2xs opacity-65"
-		>
+		<div class="hint rounded-lg border border-dashed border-base-300 bg-base-100/40 px-3 py-2.5 text-center">
 			No items configured. Click <span class="font-medium">Add</span> to create a {itemLabel.toLowerCase()}.
 		</div>
 	{:else if isStructured}
@@ -314,7 +312,7 @@
 								{index + 1}
 							</span>
 							{#if summaryText}
-								<span class="truncate font-mono text-2xs opacity-55">{summaryText}</span>
+								<span class="path-text truncate">{summaryText}</span>
 							{/if}
 						</button>
 

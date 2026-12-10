@@ -303,7 +303,7 @@
 <div class="space-y-4 text-xs">
 	{#if studio.hasDesktop}
 		{#if !status}
-			<div class="flex items-center gap-2 text-2xs opacity-75">
+			<div class="hint flex items-center gap-2">
 				<span class="loading loading-xs loading-spinner"></span>
 				Checking installed agent skills…
 			</div>
@@ -313,7 +313,7 @@
 			{#if sharedTarget}
 				<div class="space-y-0.5">
 					{@render targetRow(sharedTarget, 'Shared skills folder')}
-					<p class="ps-6 text-2xs opacity-70">
+					<p class="hint ps-6">
 						Read by {sharedReaders}. Claude Code and Antigravity use their own folders.
 					</p>
 				</div>
@@ -325,7 +325,7 @@
 				{/each}
 
 				{#if sharedSelected && coveredLabels.length > 0}
-					<p class="text-2xs opacity-70">
+					<p class="hint">
 						{listAnd(coveredLabels)} will use the shared skills folder. Deselect it to give each their own skill.
 					</p>
 				{/if}
@@ -405,11 +405,11 @@
 	{:else}
 		<!-- Server mode: a web client must never write into the host's home folder. -->
 		<div class="space-y-2">
-			<p class="text-2xs opacity-75">
+			<p class="hint">
 				Installing directly is only available in the desktop app. Download the skill and copy the
 				<code>slidercad-modeling</code> folder into your agent's global skills folder.
 			</p>
-			<ul class="space-y-0.5 text-2xs opacity-75">
+			<ul class="hint space-y-0.5">
 				{#each SERVER_PATHS as [label, dir] (dir)}
 					<li class="flex flex-wrap items-baseline gap-2">
 						<span class="font-semibold">{label}</span>

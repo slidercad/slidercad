@@ -120,7 +120,7 @@
 				class="input-bordered input w-full font-mono text-xs input-sm"
 				class:input-error={Boolean(formError)}
 			/>
-			<span id="new-model-name-hint" class="mt-1 text-2xs break-all opacity-60">
+			<span id="new-model-name-hint" class="hint mt-1 break-all">
 				Creates <code>{previewName}/{previewName}.py</code> at the root of
 				<strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
 			</span>
@@ -168,7 +168,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Model</span>
-						<span class="text-2xs opacity-60">Built on its own.</span>
+						<span class="hint">Built on its own.</span>
 					</span>
 				</label>
 
@@ -189,7 +189,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Component</span>
-						<span class="text-2xs opacity-60">Embedded part.</span>
+						<span class="hint">Embedded part.</span>
 					</span>
 				</label>
 
@@ -213,7 +213,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Spec</span>
-						<span class="text-2xs opacity-60">Shared standards.</span>
+						<span class="hint">Shared standards.</span>
 					</span>
 				</label>
 			</div>
@@ -239,7 +239,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Parametric</span>
-						<span class="text-2xs opacity-60">Uses <code>@dataclass</code> UI parameters.</span>
+						<span class="hint">Uses <code>@dataclass</code> UI parameters.</span>
 					</span>
 				</label>
 
@@ -262,7 +262,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Simple Script</span>
-						<span class="text-2xs opacity-60">Direct <code>build123d</code> script.</span>
+						<span class="hint">Direct <code>build123d</code> script.</span>
 					</span>
 				</label>
 			</div>

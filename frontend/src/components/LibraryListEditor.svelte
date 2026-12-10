@@ -197,7 +197,7 @@
 							aria-label="Library display name"
 							class="input-bordered input w-36 shrink-0 text-xs font-medium input-xs"
 						/>
-						<span class="min-w-0 flex-1 truncate font-mono text-2xs opacity-75" title={lib.path}>
+						<span class="path-text min-w-0 flex-1 truncate" title={lib.path}>
 							{lib.path}
 						</span>
 						{#if lib.modelCount !== undefined && !libErr}
@@ -253,7 +253,7 @@
 						</div>
 					</div>
 					{#if libErr}
-						<div class="text-2xs text-warning">{libErr}</div>
+						<div class="hint hint--warning">{libErr}</div>
 					{/if}
 				</div>
 			{/each}

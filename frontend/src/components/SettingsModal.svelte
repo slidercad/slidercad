@@ -317,14 +317,11 @@
 			>
 				Run Setup Wizard…
 			</button>
-			<span
-				class="min-w-0 justify-self-center truncate font-mono text-2xs opacity-60 select-text"
-				title={versionLabel}
-			>
+			<span class="path-text min-w-0 justify-self-center truncate select-text" title={versionLabel}>
 				{versionLabel}
 			</span>
 			<div class="flex items-center justify-end gap-2 justify-self-end">
-				<span class="text-2xs opacity-60" aria-live="polite">
+				<span class="hint" aria-live="polite">
 					{#if saving}
 						Saving…
 					{:else if justSaved}

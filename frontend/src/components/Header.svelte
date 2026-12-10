@@ -101,7 +101,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
-	class="navbar min-h-10 shrink-0 gap-2 border-b border-base-300 bg-base-200 px-3 py-1"
+	class="navbar min-h-(--titlebar-height) shrink-0 gap-2 border-b border-base-300 bg-base-200 px-3 py-1"
 	class:titlebar-drag={studio.hasDesktop}
 	class:titlebar-wails-drag={studio.hasDesktop && studio.os !== 'windows'}
 	class:macos-traffic-lights={studio.hasDesktop && studio.os === 'darwin'}

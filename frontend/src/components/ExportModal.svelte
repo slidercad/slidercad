@@ -191,7 +191,7 @@
 							/>
 							<span class="min-w-0 leading-tight">
 								<span class="block font-mono font-semibold">{opt.label}</span>
-								<span class="mt-0.5 block text-2xs opacity-65">{opt.subtitle}</span>
+								<span class="hint mt-0.5 block">{opt.subtitle}</span>
 							</span>
 						</label>
 					{/each}
@@ -238,7 +238,7 @@
 				<fieldset class="space-y-2" disabled={studio.exporting}>
 					<div>
 						<legend class="text-xs font-semibold">Mesh Quality (Tessellation)</legend>
-						<p class="mt-0.5 text-2xs opacity-65">Controls how finely curved surfaces are triangulated.</p>
+						<p class="hint mt-0.5">Controls how finely curved surfaces are triangulated.</p>
 					</div>
 					<div class="grid grid-cols-2 gap-2">
 						{#each QUALITY_OPTIONS as opt (opt.value)}
@@ -259,7 +259,7 @@
 								/>
 								<span class="min-w-0 leading-tight">
 									<span class="block font-medium">{opt.label}</span>
-									<span class="mt-0.5 block text-2xs opacity-65">{opt.detail}</span>
+									<span class="hint mt-0.5 block">{opt.detail}</span>
 								</span>
 							</label>
 						{/each}
@@ -301,7 +301,7 @@
 			{/if}
 
 			<!-- Destination hint -->
-			<div class="flex min-w-0 items-start gap-1.5 text-2xs opacity-65">
+			<div class="hint flex min-w-0 items-start gap-1.5">
 				{#if studio.hasDesktop}
 					<span class="shrink-0">Destination:</span>
 					<span class="min-w-0">

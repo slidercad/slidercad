@@ -631,7 +631,7 @@
 					<!-- Unadded detected local libraries -->
 					{#if unaddedDetectedProjects.length > 0}
 						<div class="space-y-1.5">
-							<div class="text-2xs font-semibold opacity-75">
+							<div class="hint font-semibold">
 								Detected local {unaddedDetectedProjects.length === 1 ? 'library' : 'libraries'}
 							</div>
 							<div class="space-y-1.5">
@@ -676,7 +676,7 @@
 								/>
 								<div class="min-w-0 space-y-0.5">
 									<div class="text-xs font-semibold">Create a library for your own models</div>
-									<p class="text-2xs leading-snug opacity-70">
+									<p class="hint leading-snug">
 										An empty <strong>My Models</strong> folder. Models you create, and the ones your AI
 										assistant writes for you, go here.
 									</p>
@@ -715,7 +715,7 @@
 							/>
 							<div class="min-w-0 space-y-0.5">
 								<div class="text-xs font-semibold">Download SliderCAD starter models</div>
-								<p class="text-2xs leading-snug opacity-70">
+								<p class="hint leading-snug">
 									Download the official SliderCAD models from GitHub to use and learn from. It is
 									read-only, so updates never overwrite your work; your presets still save.
 								</p>
@@ -791,7 +791,7 @@
 										<Badge tone="success" variant="outline">Added</Badge>
 									{/if}
 								</div>
-								<p class="text-2xs leading-snug opacity-70">
+								<p class="hint leading-snug">
 									Create the built-in parametric demo library locally (no internet required).
 								</p>
 							</div>
@@ -815,9 +815,7 @@
 					<!-- Selected Local Libraries List -->
 					{#snippet localLibrariesSubtitle()}
 						{#if autoDetectedOnOpen && libraries.length > 0}
-							<p class="mt-0.5 text-2xs opacity-65">
-								Setup automatically detected and added the local libraries below.
-							</p>
+							<p class="hint mt-0.5">Setup automatically detected and added the local libraries below.</p>
 						{/if}
 					{/snippet}
 
@@ -859,7 +857,7 @@
 								<progress class="progress w-full progress-primary"></progress>
 							{/if}
 							{#if studio.setupProgress?.bytes_downloaded}
-								<div class="font-mono text-2xs opacity-70">
+								<div class="path-text">
 									{formatBytes(studio.setupProgress.bytes_downloaded)}
 									{#if studio.setupProgress.total_bytes && studio.setupProgress.total_bytes > 0}
 										/ {formatBytes(studio.setupProgress.total_bytes)}

@@ -259,7 +259,7 @@
 	{:else}
 		<!-- Left cluster: active file and quick actions -->
 		<div class="flex min-w-0 items-center gap-1.5">
-			<span class="max-w-[14rem] truncate font-mono text-2xs opacity-80" title={activeFileTitle}>
+			<span class="path-text max-w-[14rem] truncate" title={activeFileTitle}>
 				{activeFilename}
 			</span>
 			{#if studio.hasDesktop}
@@ -348,9 +348,7 @@
 					</button>
 				{/if}
 			{:else if studio.status.kind === 'ok'}
-				<div
-					class="hidden min-w-0 items-center gap-1.5 font-mono text-2xs opacity-75 select-text @[460px]:flex"
-				>
+				<div class="path-text hidden min-w-0 items-center gap-1.5 select-text @[460px]:flex">
 					{#if studio.status.bbox}
 						<span class="whitespace-nowrap" title="Bounding box (X × Y × Z mm)">
 							{studio.status.bbox.dx.toFixed(2)} × {studio.status.bbox.dy.toFixed(2)} × {studio.status.bbox.dz.toFixed(
@@ -421,7 +419,7 @@
 							aria-label="Reference geometry options"
 						>
 							<div class="flex items-center justify-between gap-2">
-								<span class="text-2xs font-semibold opacity-75">Reference Geometry</span>
+								<span class="hint font-semibold">Reference Geometry</span>
 								{#if studio.referenceDisplayCustomized}
 									<button
 										type="button"
@@ -446,7 +444,7 @@
 							<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
 								<div class="flex items-center justify-between gap-2">
 									<label for="reference-opacity-range" class="text-xs">Opacity</label>
-									<span class="font-mono text-2xs tabular-nums opacity-75">
+									<span class="path-text tabular-nums">
 										{Math.round(studio.referenceOpacity * 100)}%
 									</span>
 								</div>
@@ -483,7 +481,7 @@
 								<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
 									<div class="flex items-center justify-between gap-2">
 										<label for="reference-edge-opacity-range" class="text-xs">Edge opacity</label>
-										<span class="font-mono text-2xs tabular-nums opacity-75">
+										<span class="path-text tabular-nums">
 											{Math.round(studio.referenceEdgeOpacity * 100)}%
 										</span>
 									</div>

@@ -110,10 +110,21 @@ These apply to every change, whoever or whatever writes it.
   new one. Anything that would otherwise be repeated becomes a reusable
   component, function or token, and duplicates you come across get consolidated
   rather than copied again.
-- **Values that must match are tokens.** When two or more places have to agree
-  on a style (badges, spacing, font and icon sizes, radii), they read one CSS
-  custom property in `frontend/src/styles.css`. That keeps them in step, and it
-  is how the app will be restyled and themed later.
+- **Style through two tiers of tokens.** This covers all UI styling (fonts,
+  sizes, spacing, colours, borders, radii, shadows, opacity), because users will
+  eventually be able to restyle SliderCAD. _Scale tokens_ are Tailwind's and
+  daisyUI's CSS variables (`--text-xs`, `--color-primary`, `--radius-field`)
+  plus our extra steps under `@theme` in `frontend/src/styles.css`. _Role
+  tokens_ name what a value is for (`--menu-list-bg`,
+  `--form-field-help-font-size`) and default to a scale token. Classes we author
+  read role tokens only, so a theme can change one role without moving
+  everything that shares its scale step:
+
+    ```css
+    :root {
+    	--form-field-help-font-size: 12px; /* help text only */
+    }
+    ```
 
 ### Formatting
 

@@ -267,7 +267,7 @@
 						<p>{overwriteNotice.detail}</p>
 					</Alert>
 				{:else if isSavingFromBase}
-					<p class="mt-1.5 text-2xs opacity-60">
+					<p class="hint mt-1.5">
 						Saves as a new preset without modifying
 						<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
 					</p>
@@ -304,7 +304,7 @@
 						/>
 						<span class="leading-tight">
 							<span class="block font-medium">User</span>
-							<span class="text-2xs opacity-60">Saved only for you on this device.</span>
+							<span class="hint">Saved only for you on this device.</span>
 						</span>
 					</label>
 
@@ -327,7 +327,7 @@
 						/>
 						<span class="leading-tight">
 							<span class="block font-medium">Project</span>
-							<span class="text-2xs opacity-60">
+							<span class="hint">
 								{studio.activeLibraryReadOnly
 									? 'Unavailable: this library is read-only.'
 									: 'Saved with the project so it can be shared.'}
@@ -354,7 +354,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Save only changed parameters</span>
-						<span class="text-2xs opacity-60">
+						<span class="hint">
 							Uncheck to save every setting, preventing future model updates from affecting this preset.
 						</span>
 					</span>

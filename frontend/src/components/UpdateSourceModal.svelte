@@ -265,7 +265,7 @@
 					<!-- Base Model Metadata -->
 					<section class="space-y-2.5">
 						{#if !canEditMeta && dpInfo?.unsupported_reason}
-							<p class="text-2xs opacity-70">{dpInfo.unsupported_reason}.</p>
+							<p class="hint">{dpInfo.unsupported_reason}.</p>
 						{/if}
 
 						<div class="space-y-2.5">
@@ -294,9 +294,9 @@
 							</FormField>
 
 							{#if metaValidationError}
-								<p class="text-2xs text-error">{metaValidationError}</p>
+								<p class="hint hint--error">{metaValidationError}</p>
 							{:else if metaActionHint}
-								<p class="text-2xs opacity-65">{metaActionHint}</p>
+								<p class="hint">{metaActionHint}</p>
 							{/if}
 						</div>
 					</section>
@@ -427,7 +427,7 @@
 			</div>
 		{:else if previewData}
 			<div class="flex items-center justify-between gap-3">
-				<span class="truncate text-2xs opacity-60">{footerSummary}</span>
+				<span class="hint truncate">{footerSummary}</span>
 				<div class="flex shrink-0 items-center gap-2">
 					<button type="button" class="btn btn-ghost btn-sm" disabled={applying} onclick={closeModal}>
 						{applySuccess && !metaDirty && !willApplyParams ? 'Close' : 'Cancel'}

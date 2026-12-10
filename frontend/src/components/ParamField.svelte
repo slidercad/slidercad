@@ -441,7 +441,7 @@
 			</div>
 		{:else}
 			<div class="flex min-w-0 items-center gap-1.5">
-				<span class="shrink-0 text-2xs font-medium opacity-75" aria-hidden="true"> Preset </span>
+				<span class="hint shrink-0 font-medium" aria-hidden="true"> Preset </span>
 				<div class="min-w-0 flex-1">
 					<PresetPicker
 						presets={componentBundle.presets}
@@ -469,12 +469,12 @@
 			</div>
 		{/if}
 		{#if isMissingComponentPreset}
-			<div class="flex items-center gap-1 text-2xs text-warning">
+			<div class="hint hint--warning flex items-center gap-1">
 				<span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
 			</div>
 		{/if}
 		{#if componentBundle.presets_error}
-			<div class="text-2xs break-words text-warning">
+			<div class="hint hint--warning break-words">
 				{componentBundle.presets_error}
 			</div>
 		{/if}
@@ -495,7 +495,7 @@
 								{/if}
 							</div>
 							{#if field.description}
-								<div class="mt-0.5 text-2xs leading-snug font-normal break-words opacity-60">
+								<div class="hint mt-0.5 leading-snug font-normal break-words">
 									{field.description}
 								</div>
 							{/if}
@@ -505,7 +505,7 @@
 						<div class="border-t border-base-300/50 pt-1">
 							<button
 								type="button"
-								class="inline-flex cursor-pointer items-center gap-1 text-2xs opacity-65 transition-opacity hover:opacity-100"
+								class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
 								aria-expanded={valuesPeekOpen}
 								onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
 							>
@@ -542,7 +542,7 @@
 							{/if}
 						</div>
 						{#if field.description}
-							<div class="mt-0.5 text-2xs leading-snug font-normal break-words opacity-60">
+							<div class="hint mt-0.5 leading-snug font-normal break-words">
 								{field.description}
 							</div>
 						{/if}
@@ -572,7 +572,7 @@
 							{/if}
 						</div>
 						{#if field.description}
-							<div class="mt-0.5 text-2xs leading-snug font-normal break-words opacity-60">
+							<div class="hint mt-0.5 leading-snug font-normal break-words">
 								{field.description}
 							</div>
 						{/if}
@@ -585,7 +585,7 @@
 					<div class="border-t border-base-300/50 pt-1">
 						<button
 							type="button"
-							class="inline-flex cursor-pointer items-center gap-1 text-2xs opacity-65 transition-opacity hover:opacity-100"
+							class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
 							aria-expanded={valuesPeekOpen}
 							onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
 						>
@@ -633,7 +633,7 @@
 								{/if}
 							</div>
 							{#if field.description}
-								<div class="mt-0.5 text-2xs leading-snug font-normal break-words opacity-60">
+								<div class="hint mt-0.5 leading-snug font-normal break-words">
 									{field.description}
 								</div>
 							{/if}

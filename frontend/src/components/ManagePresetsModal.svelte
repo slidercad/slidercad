@@ -297,10 +297,10 @@
 								{/if}
 							</div>
 							{#if canonicalDefault.description}
-								<p class="truncate text-2xs opacity-60">{canonicalDefault.description}</p>
+								<p class="hint truncate">{canonicalDefault.description}</p>
 							{/if}
 							{#if defaultVer.note}
-								<p class="truncate text-2xs italic opacity-70" title={defaultVer.note}>
+								<p class="hint truncate italic" title={defaultVer.note}>
 									{defaultVer.note}
 								</p>
 							{/if}
@@ -374,7 +374,7 @@
 								}}
 							>
 								<label class="block space-y-1">
-									<span class="block text-2xs font-medium opacity-75">Preset Name</span>
+									<span class="hint block font-medium">Preset Name</span>
 									<input
 										type="text"
 										bind:value={editLabel}
@@ -383,7 +383,7 @@
 									/>
 								</label>
 								<label class="block space-y-1">
-									<span class="block text-2xs font-medium opacity-75">Description</span>
+									<span class="hint block font-medium">Description</span>
 									<textarea
 										bind:value={editDescription}
 										rows="2"
@@ -475,10 +475,10 @@
 										{/if}
 									</div>
 									{#if preset.description}
-										<p class="truncate text-2xs opacity-60">{preset.description}</p>
+										<p class="hint truncate">{preset.description}</p>
 									{/if}
 									{#if ver.note}
-										<p class="truncate text-2xs italic opacity-70" title={ver.note}>
+										<p class="hint truncate italic" title={ver.note}>
 											{ver.note}
 										</p>
 									{/if}

@@ -130,7 +130,7 @@
 				class="input-bordered input w-full text-xs input-sm"
 				placeholder="e.g. RC Battery Caddy"
 			/>
-			<span class="mt-1 text-2xs opacity-60">
+			<span class="hint mt-1">
 				Stored as <code>MODEL_NAME</code> in the source script.
 			</span>
 		</FormField>
@@ -144,9 +144,9 @@
 				suffix=".py"
 			/>
 			{#if stemError}
-				<span class="mt-1 text-2xs text-error">{stemError}</span>
+				<span class="hint hint--error mt-1">{stemError}</span>
 			{:else if previewRelPath}
-				<span class="mt-1 text-2xs opacity-60">
+				<span class="hint mt-1">
 					Path: <code class="font-mono break-all">{previewRelPath}</code>
 				</span>
 			{/if}

@@ -116,13 +116,26 @@ These three principles come first and apply to every language in the repo.
   logic, a CSS custom property for a repeated value, a Go or Python helper for
   repeated code. A duplicate found while working counts too: consolidate it in
   the same change when it is small, otherwise record it as a follow-up.
-- **Values that must stay in sync are tokens.** Any visual property two or more
-  places have to agree on is a CSS custom property in `frontend/src/styles.css`
-  that every one of them reads: a badge's style, spacing, font sizes, icon
-  sizes, radii, the opacity of quiet glyphs. Matching numbers typed in several
-  places drift apart; a token cannot. Tokens are also how users will restyle the
-  app, so a value worth keeping consistent is a value worth naming (see the
-  styling ladder and "Promote one-offs to tokens" below).
+- **Style through two tiers of tokens.** This covers all UI styling: fonts, font
+  sizes and weights, spacing, colours, borders, radii, shadows and opacity.
+  SliderCAD will let users restyle the app, and tokens are how.
+    1. **Scale tokens** are the palette: Tailwind's and daisyUI's CSS variables
+       (`--text-xs`, `--spacing`, `--color-primary`, `--radius-field`) plus the
+       extra steps declared under `@theme` in `frontend/src/styles.css`
+       (`--text-2xs`). Never type a raw value where a scale step exists.
+    2. **Role tokens** say what a value is for (`--menu-list-bg`,
+       `--form-field-help-font-size`, `--hint-opacity`) and default to a scale
+       token, or to a broader role
+       (`--form-field-help-font-size: var(--hint-font-size)`). They live in the
+       `:root` block in `@layer base` of `styles.css`, grouped by component,
+       named `--<block>-<property>`.
+
+    Every class we author reads role tokens, never scale tokens or raw values,
+    so overriding one role (help text size, menu background) changes that role
+    and nothing else. Markup may use scale utilities (`text-xs`, `gap-2`,
+    `bg-base-200`) for one-off layout, but as soon as a style plays a role in
+    more than one place it becomes a component, a role class (`.hint`,
+    `.path-text`) or a component prop backed by role tokens.
 
 - **Formatting** — tools own it, so never hand-format or fight them. Prettier
   formats JS, TS, Svelte, CSS, HTML, JSON, YAML and Markdown
@@ -167,14 +180,15 @@ These three principles come first and apply to every language in the repo.
            hardcode a length that two separate nodes have to agree on — if two
            places must line up, they must read the same token, not the same
            number.
-    - **Promote one-offs to tokens** — before committing a bespoke value, ask
-      whether anything else in the app ought to match it. Gutters, indent steps,
-      guide lines and row rhythm belong to a pane rather than to one component,
-      so they become `--<block>-<part>` custom properties under `@layer base`,
-      with the class that consumes them under `@layer components` (that layer
-      order is what lets a one-off Tailwind utility still override a single
-      node). User-customisable theming, spacing included, is a planned feature:
-      a magic number in markup is a value a future theme cannot move.
+    - **Promote one-offs to tokens** — the two-tier rule above, applied to the
+      frontend. Before committing a bespoke value, ask whether anything else in
+      the app ought to match it. Gutters, indent steps, guide lines and row
+      rhythm belong to a pane rather than to one component, so they become
+      `--<block>-<part>` custom properties under `@layer base`, with the class
+      that consumes them under `@layer components` (that layer order is what
+      lets a one-off Tailwind utility still override a single node).
+      User-customisable theming, spacing included, is a planned feature: a magic
+      number in markup is a value a future theme cannot move.
     - **BEM for authored classes** — classes we write in `src/styles.css` follow
       `block__element--modifier` (`.nav-pane__header`, `.nav-tree__row`,
       `.nav-tree__row--library`). daisyUI and Tailwind class names stay as they
@@ -192,9 +206,11 @@ These three principles come first and apply to every language in the repo.
       name with an optional suffix or joined button), `ExportFolderField`,
       `IconButton` (icon-only buttons; `iconButtonClass()` where it must be a
       `<div>`), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
-      `CountPill`, `RowActionButton`. Each takes props for intended variations
-      and reads `--<component>-*` tokens in `src/styles.css`; extend one rather
-      than restyling a copy.
+      `CountPill`, `RowActionButton`, and the text role classes `.hint`
+      (secondary text; `.hint--error`, `.hint--warning` for messages) and
+      `.path-text` (file paths). Each takes props for intended variations and
+      reads `--<component>-*` tokens in `src/styles.css`; extend one rather than
+      restyling a copy.
     - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
       `CountPill`, never a hand-styled `<span>`. `Badge` defaults to the house
       style (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant`
