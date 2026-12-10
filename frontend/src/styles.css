@@ -468,6 +468,14 @@ dialog.studio-dialog {
 		--icon-button-titlebar-icon-size: 1rem;
 		--icon-button-quiet-opacity: 0.6;
 
+		/* ToolbarButton: small outlined text button in a list or panel header */
+		--toolbar-button-height: 1.5rem;
+		--toolbar-button-pad-x: 0.5rem;
+		--toolbar-button-border-color: var(--color-base-300);
+		--toolbar-button-font-size: var(--text-2xs);
+		--toolbar-button-icon-size: 0.75rem;
+		--toolbar-button-quiet-opacity: 0.75;
+
 		/* RowActionButton: remove and delete buttons on list rows; defaults match daisyUI's btn-xs */
 		--row-action-size: calc(var(--size-field, 0.25rem) * 6);
 		--row-action-icon-size: 0.75rem;

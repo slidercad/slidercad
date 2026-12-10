@@ -16,6 +16,7 @@
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 	import Badge from './Badge.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
 		field: ParamFieldType;
@@ -249,26 +250,21 @@
 
 		<div class="flex shrink-0 items-center gap-1">
 			{#if field.nullable && !isAutoNull}
-				<button
-					type="button"
-					class="btn h-6 min-h-6 border border-base-300 btn-ghost px-1.5 text-2xs opacity-75 btn-xs hover:opacity-100"
+				<ToolbarButton
+					label="Auto"
 					title="Reset {field.label} to Auto"
-					aria-label="Auto — reset {field.label} to automatic"
+					ariaLabel="Auto — reset {field.label} to automatic"
+					quiet
 					onclick={handleSetAuto}
-				>
-					Auto
-				</button>
+				/>
 			{/if}
-			<button
-				type="button"
-				class="btn h-6 min-h-6 gap-1 border border-base-300 btn-ghost px-2 text-2xs btn-xs"
+			<ToolbarButton
+				icon={LucidePlus}
+				label="Add"
 				title="Add {itemLabel}"
-				aria-label="Add {itemLabel}"
+				ariaLabel="Add {itemLabel}"
 				onclick={handleAddItem}
-			>
-				<LucidePlus class="h-3 w-3" aria-hidden="true" />
-				<span>Add</span>
-			</button>
+			/>
 		</div>
 	</div>
 

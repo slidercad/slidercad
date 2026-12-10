@@ -32,6 +32,7 @@
 	import CountPill from './CountPill.svelte';
 	import IconButton from './IconButton.svelte';
 	import PathInput from './PathInput.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -166,15 +167,7 @@
 			{/if}
 		</div>
 		{#if studio.hasDesktop}
-			<button
-				type="button"
-				class="btn h-6 min-h-6 shrink-0 gap-1 border border-base-300 btn-ghost px-2 text-2xs btn-xs"
-				disabled={busy}
-				onclick={handleAddFolder}
-			>
-				<LucidePlus class="h-3 w-3" aria-hidden="true" />
-				<span>Add Library</span>
-			</button>
+			<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
 		{/if}
 	</div>
 

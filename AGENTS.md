@@ -205,11 +205,12 @@ These three principles come first and apply to every language in the repo.
       `FormField` (label, help, control), `PathInput` (monospace path or file
       name with an optional suffix or joined button), `ExportFolderField`,
       `IconButton` (icon-only buttons; `iconButtonClass()` where it must be a
-      `<div>`), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
-      `CountPill`, `RowActionButton`, and the text role classes `.hint`
-      (secondary text; `.hint--error`, `.hint--warning` for messages) and
-      `.path-text` (file paths). Each takes props for intended variations and
-      reads `--<component>-*` tokens in `src/styles.css`; extend one rather than
+      `<div>`), `ToolbarButton` (small outlined text button in a list header),
+      `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `CountPill`,
+      `RowActionButton`, and the text role classes `.hint` (secondary text;
+      `.hint--error`, `.hint--warning` for messages) and `.path-text` (file
+      paths). Each takes props for intended variations and reads
+      `--<component>-*` tokens in `src/styles.css`; extend one rather than
       restyling a copy.
     - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
       `CountPill`, never a hand-styled `<span>`. `Badge` defaults to the house
