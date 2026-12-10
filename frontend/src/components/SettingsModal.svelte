@@ -339,7 +339,7 @@
 		<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
 			<button
 				type="button"
-				class="btn justify-self-start btn-ghost btn-sm"
+				class="quiet-action btn justify-self-start btn-ghost btn-sm"
 				disabled={busy}
 				onclick={() => void openSetupWizard()}
 			>

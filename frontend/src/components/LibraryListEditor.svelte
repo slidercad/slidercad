@@ -193,14 +193,12 @@
 			{@render emptyState()}
 		{/if}
 	{:else}
-		<div class="space-y-1.5">
+		<!-- Rows share the list's columns (subgrid), so names line up whatever badges a row shows. -->
+		<div class="library-list">
 			{#each libraries as lib, idx (lib.uid)}
 				{@const libErr = lib.id ? libraryErrors[lib.id] : ''}
-				<div
-					class="space-y-1 rounded-field border border-base-300 bg-base-200/40 px-2.5 py-1.5"
-					data-library-id={lib.id || undefined}
-				>
-					<div class="flex min-w-0 items-center gap-2">
+				<div class="library-list__row" data-library-id={lib.id || undefined}>
+					<div class="library-list__line">
 						<input
 							type="text"
 							bind:value={lib.name}
@@ -208,17 +206,21 @@
 							oninput={() => onChange?.()}
 							placeholder={pathBasename(lib.path) || 'Library name'}
 							aria-label="Library display name"
-							class="input-bordered input min-w-0 flex-1 text-xs font-medium input-xs"
+							class="input-bordered input min-w-0 text-xs font-medium input-xs"
 						/>
-						{#if rowBadges}
-							{@render rowBadges(lib)}
-						{/if}
-						{#if lib.modelCount !== undefined && !libErr}
-							<CountPill
-								count={lib.modelCount}
-								title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
-							/>
-						{/if}
+						<div class="library-list__badges">
+							{#if rowBadges}
+								{@render rowBadges(lib)}
+							{/if}
+						</div>
+						<div class="library-list__count">
+							{#if lib.modelCount !== undefined && !libErr}
+								<CountPill
+									count={lib.modelCount}
+									title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
+								/>
+							{/if}
+						</div>
 						<div class="flex shrink-0 items-center gap-0.5">
 							{#if rowIcons}
 								{@render rowIcons(lib)}

@@ -209,8 +209,9 @@ These three principles come first and apply to every language in the repo.
       `<div>`), `ToolbarButton` (small outlined text button in a list header),
       `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `CountPill`,
       `RowActionButton`, and the text role classes `.hint` (secondary text;
-      `.hint--error`, `.hint--warning` for messages) and `.path-text` (file
-      paths). Each takes props for intended variations and reads
+      `.hint--error`, `.hint--warning` for messages), `.path-text` (file paths),
+      and `.quiet-action` for a secondary button that should not compete with
+      the main one. Each takes props for intended variations and reads
       `--<component>-*` tokens in `src/styles.css`; extend one rather than
       restyling a copy.
     - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
