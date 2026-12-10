@@ -1,5 +1,7 @@
 import type {
 	AppUpdateStatus,
+	LibrariesStatusResponse,
+	LibraryChangeResponse,
 	CancelRenderResponse,
 	ConfigResponse,
 	DeletePresetResponse,
@@ -611,6 +613,44 @@ export function removeSkillCustom(targetId: string): Promise<SkillRemoveCustomRe
 /** Hides the skill-update notice until the embedded skill changes again. */
 export function dismissSkillUpdate(): Promise<SkillDismissUpdateResponse> {
 	return fetchJSON<SkillDismissUpdateResponse>('/api/skills/dismiss-update', { method: 'POST' });
+}
+
+// ---------------------------------------------------------------------------
+// Library updates
+// ---------------------------------------------------------------------------
+
+/**
+ * Each configured library's upstream and update state. With `checkRemote`
+ * GitHub is always asked; otherwise only when automatic checks are on and the
+ * cached answer has expired.
+ */
+export function getLibrariesStatus(checkRemote = false): Promise<LibrariesStatusResponse> {
+	return fetchJSON<LibrariesStatusResponse>(
+		checkRemote ? '/api/libraries/status?check_remote=1' : '/api/libraries/status',
+	);
+}
+
+/** Starts tracking an untracked library if its files match `commit` exactly. Desktop mode only. */
+export function adoptLibrary(id: string, commit: string): Promise<LibraryChangeResponse> {
+	return fetchJSON<LibraryChangeResponse>(`/api/libraries/${encodeURIComponent(id)}/adopt`, {
+		method: 'POST',
+		body: JSON.stringify({ commit }),
+	});
+}
+
+/**
+ * Replaces a downloaded library with exactly `commit`. `backup_modified` lets it
+ * replace local edits (kept in SliderCAD's library backups); `force` lets it
+ * replace a library that is not read-only. Desktop mode only.
+ */
+export function updateLibrary(
+	id: string,
+	opts: { commit: string; backup_modified?: boolean; force?: boolean },
+): Promise<LibraryChangeResponse> {
+	return fetchJSON<LibraryChangeResponse>(`/api/libraries/${encodeURIComponent(id)}/update`, {
+		method: 'POST',
+		body: JSON.stringify(opts),
+	});
 }
 
 // ---------------------------------------------------------------------------

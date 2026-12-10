@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { pathsEqual } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
@@ -7,6 +7,7 @@
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
+	import LibraryUpdateRow from './LibraryUpdateRow.svelte';
 
 	const formId = $props.id();
 
@@ -64,12 +65,49 @@
 		});
 	}
 
+	let checkingUpdates = $state(false);
+	let checkError = $state('');
+
+	/** Update actions follow the saved read-only setting, not an unsaved toggle. */
+	function savedReadOnly(id: string): boolean {
+		return Boolean((studio.config.libraries ?? []).find((l) => l.id === id)?.read_only);
+	}
+
+	async function checkForUpdates(): Promise<void> {
+		checkingUpdates = true;
+		checkError = '';
+		try {
+			await studio.refreshLibraryStatus(true);
+			checkError = studio.libraryCheckError;
+		} catch (err) {
+			checkError = err instanceof Error ? err.message : String(err);
+		} finally {
+			checkingUpdates = false;
+		}
+	}
+
+	/** Brings the row the Explorer asked for into view once the dialog has rendered. */
+	async function revealFocusedLibrary(): Promise<void> {
+		const id = studio.librariesFocusId;
+		studio.librariesFocusId = null;
+		if (!id) return;
+		await tick();
+		const row = document.querySelector<HTMLElement>(`[data-library-id="${CSS.escape(id)}"]`);
+		row?.scrollIntoView({ block: 'nearest' });
+		row?.querySelector<HTMLButtonElement>('button.btn-primary')?.focus();
+	}
+
 	let wasOpen = false;
 	$effect(() => {
 		const isOpen = studio.librariesOpen;
 		if (isOpen && !wasOpen) {
 			wasOpen = true;
-			untrack(() => initializeLibraries());
+			untrack(() => {
+				initializeLibraries();
+				checkError = '';
+				void studio.refreshLibraryStatus();
+				void revealFocusedLibrary();
+			});
 		} else if (!isOpen && wasOpen) {
 			wasOpen = false;
 		}
@@ -148,6 +186,21 @@
 			{busy}
 			onError={(msg) => (formError = msg)}
 		>
+			{#snippet headerActions()}
+				<button
+					type="button"
+					class="btn h-6 min-h-6 shrink-0 border border-base-300 btn-ghost px-2 text-[11px] btn-xs"
+					disabled={busy || checkingUpdates}
+					onclick={() => void checkForUpdates()}
+				>
+					{checkingUpdates ? 'Checking…' : 'Check for updates'}
+				</button>
+			{/snippet}
+			{#snippet rowFooter(lib)}
+				{#if lib.id}
+					<LibraryUpdateRow libraryId={lib.id} readOnly={savedReadOnly(lib.id)} />
+				{/if}
+			{/snippet}
 			{#snippet emptyState()}
 				<div class="rounded-box border border-dashed border-base-300 p-3 text-center text-xs opacity-70">
 					No libraries configured yet. {studio.hasDesktop
@@ -176,6 +229,9 @@
 			</label>
 		{/if}
 
+		{#if checkError}
+			<Alert variant="warning" compact>Could not check for updates: {checkError}</Alert>
+		{/if}
 		{#if formError}
 			<Alert variant="error">{formError}</Alert>
 		{/if}

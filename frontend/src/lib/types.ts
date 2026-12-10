@@ -559,6 +559,55 @@ export interface SkillRemoveCustomResponse {
 	status: SkillsStatusResponse;
 }
 
+/** A library.json `requires` entry no configured library satisfies. */
+export interface LibraryMissingRequirement {
+	alias: string;
+	id: string;
+	source: string;
+	/** A folder in SliderCAD's workspace that already holds it. */
+	existing_path?: string;
+}
+
+/** GET /api/libraries/status: one configured library's upstream and update state. */
+export interface LibraryStatus {
+	id: string;
+	/** "github.com/<owner>/<repo>", from the origin or else library.json. */
+	source?: string;
+	manifest_id?: string;
+	manifest_error?: string;
+	is_git_repo: boolean;
+	/** Tracked, and a plain folder SliderCAD may replace. */
+	updatable: boolean;
+	/** Read-only with a GitHub source, but not tracked yet. */
+	adoptable: boolean;
+	origin?: LibraryOrigin;
+	latest_commit?: string;
+	latest_commit_date?: string;
+	update_available: boolean;
+	/** The files differ from what SliderCAD installed. */
+	locally_modified: boolean;
+	missing_requires: LibraryMissingRequirement[];
+	repo_url?: string;
+	compare_url?: string;
+}
+
+export interface LibrariesStatusResponse {
+	libraries: LibraryStatus[];
+	/** A failed GitHub check; cached answers are still reported. */
+	check_error?: string;
+}
+
+/** POST /api/libraries/{id}/adopt and /update. */
+export interface LibraryChangeResponse {
+	ok: boolean;
+	cancelled?: boolean;
+	error?: string;
+	origin?: LibraryOrigin;
+	/** Where the replaced folder was kept, when it was. */
+	backup_path?: string;
+	status?: LibraryStatus | null;
+}
+
 /** GET /api/updates/status: the running build against the latest SliderCAD release. */
 export interface AppUpdateStatus {
 	current_version: string;

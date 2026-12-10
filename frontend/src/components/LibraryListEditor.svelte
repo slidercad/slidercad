@@ -43,6 +43,10 @@
 		os?: string;
 		reorderable?: boolean;
 		libraryErrors?: Record<string, string>;
+		/** Extra buttons beside Add Library. */
+		headerActions?: Snippet;
+		/** Extra content under a row, such as its update state. */
+		rowFooter?: Snippet<[LibraryDraft]>;
 		onChange?: () => void;
 		onError?: (message: string) => void;
 	}
@@ -56,6 +60,8 @@
 		os = studio.os,
 		reorderable = false,
 		libraryErrors = {},
+		headerActions,
+		rowFooter,
 		onChange,
 		onError,
 	}: Props = $props();
@@ -166,9 +172,14 @@
 				{@render subtitle()}
 			{/if}
 		</div>
-		{#if studio.hasDesktop}
-			<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
-		{/if}
+		<div class="flex shrink-0 items-center gap-1">
+			{#if headerActions}
+				{@render headerActions()}
+			{/if}
+			{#if studio.hasDesktop}
+				<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
+			{/if}
+		</div>
 	</div>
 
 	{#if libraries.length === 0}
@@ -179,7 +190,10 @@
 		<div class="space-y-1.5">
 			{#each libraries as lib, idx (lib.uid)}
 				{@const libErr = lib.id ? libraryErrors[lib.id] : ''}
-				<div class="space-y-1 rounded-field border border-base-300 bg-base-200/40 px-2.5 py-1.5">
+				<div
+					class="space-y-1 rounded-field border border-base-300 bg-base-200/40 px-2.5 py-1.5"
+					data-library-id={lib.id || undefined}
+				>
 					<div class="flex min-w-0 items-center gap-2">
 						<input
 							type="text"
@@ -247,6 +261,9 @@
 					</div>
 					{#if libErr}
 						<div class="hint hint--warning">{libErr}</div>
+					{/if}
+					{#if rowFooter}
+						{@render rowFooter(lib)}
 					{/if}
 				</div>
 			{/each}

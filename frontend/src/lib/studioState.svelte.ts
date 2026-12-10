@@ -35,6 +35,8 @@ import {
 } from './params';
 import type {
 	AppUpdateStatus,
+	LibraryChangeResponse,
+	LibraryStatus,
 	ComponentPresetBundle,
 	Config,
 	SkillsStatusResponse,
@@ -150,6 +152,14 @@ export class StudioState {
 	appUpdate = $state<AppUpdateStatus | null>(null);
 	/** A newer release the user has not yet seen in Settings → General. */
 	hasPendingAppUpdate = $derived(Boolean(this.appUpdate?.update_available && !this.appUpdate.dismissed));
+	/** Upstream and update state by library ID (GET /api/libraries/status). */
+	libraryStatuses = $state<Record<string, LibraryStatus>>({});
+	/** The last GitHub library check that failed, if any. */
+	libraryCheckError = $state('');
+	hasLibraryUpdates = $derived(Object.values(this.libraryStatuses).some((s) => s.update_available));
+	hasMissingRequires = $derived(Object.values(this.libraryStatuses).some((s) => s.missing_requires.length > 0));
+	/** A library row Manage Libraries should scroll to when it opens. */
+	librariesFocusId = $state<string | null>(null);
 	settingsOpen = $state(false);
 	librariesOpen = $state(false);
 	presetDetailsModalOpen = $state(false);
@@ -473,6 +483,7 @@ export class StudioState {
 		}
 		if (!this.needsOnboarding) {
 			void this.refreshAppUpdate();
+			void this.refreshLibraryStatus();
 		}
 		if (this.needsOnboarding) {
 			this.onboardingOpen = true;
@@ -520,6 +531,52 @@ export class StudioState {
 		} catch {
 			// An update check must never get in the way.
 		}
+	}
+
+	/**
+	 * Refreshes library update state. Like refreshAppUpdate the server decides
+	 * whether to reach GitHub; with `checkRemote` it always does, and failures are
+	 * thrown for the caller to show.
+	 */
+	async refreshLibraryStatus(checkRemote = false): Promise<void> {
+		try {
+			const resp = await api.getLibrariesStatus(checkRemote);
+			const byId: Record<string, LibraryStatus> = {};
+			for (const st of resp.libraries) byId[st.id] = st;
+			this.libraryStatuses = byId;
+			this.libraryCheckError = resp.check_error ?? '';
+		} catch (err) {
+			if (checkRemote) throw err;
+		}
+	}
+
+	/** Records an untracked library's origin when it matches `commit`; throws ApiRequestError otherwise. */
+	async adoptLibrary(id: string, commit: string): Promise<LibraryChangeResponse> {
+		const resp = await api.adoptLibrary(id, commit);
+		await this.afterLibraryChange(resp);
+		return resp;
+	}
+
+	/** Updates a library to `commit`. The worker reloads and the model list refreshes through file-changed. */
+	async updateLibrary(
+		id: string,
+		opts: { commit: string; backup_modified?: boolean; force?: boolean },
+	): Promise<LibraryChangeResponse> {
+		const resp = await api.updateLibrary(id, opts);
+		await this.afterLibraryChange(resp);
+		return resp;
+	}
+
+	private async afterLibraryChange(resp: LibraryChangeResponse): Promise<void> {
+		if (!resp.ok) return;
+		// The library's origin lives in config, so re-read it alongside the status.
+		await Promise.all([this.loadConfig(), this.refreshLibraryStatus()]);
+	}
+
+	/** Opens Manage Libraries, optionally scrolled to one library's row. */
+	openManageLibraries(focusLibraryId: string | null = null): void {
+		this.librariesFocusId = focusLibraryId;
+		this.librariesOpen = true;
 	}
 
 	/** The user's Check for Updates: always asks GitHub, and reports failures. */
