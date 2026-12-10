@@ -3608,3 +3608,36 @@ func TestDefaultDemoTargetDirStopsWhenWorkspaceIsFile(t *testing.T) {
 		t.Fatalf("expected error when workspace path is a regular file")
 	}
 }
+
+func TestSetupCreateLibraryRefusesReadOnlyLibrary(t *testing.T) {
+	roDir := t.TempDir()
+	srv := newTestServer(t, &stubDialogs{})
+	cfgBody, _ := json.Marshal(map[string]any{
+		"libraries": []config.Library{
+			{ID: "ro", Name: "Official", Path: roDir, ReadOnly: true},
+		},
+	})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/config", bytes.NewBuffer(cfgBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/config: %d %s", rec.Code, rec.Body.String())
+	}
+
+	for _, target := range []string{roDir, filepath.Join(roDir, "nested", "my_models")} {
+		body, _ := json.Marshal(map[string]string{"path": target})
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/setup/create-library", bytes.NewBuffer(body)))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("POST /api/setup/create-library (%s): got %d, want 403 (%s)", target, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "library_read_only") {
+			t.Fatalf("expected library_read_only error code, got %s", rec.Body.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(roDir, "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("expected AGENTS.md not to be created in read-only library, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(roDir, "nested")); !os.IsNotExist(err) {
+		t.Fatalf("expected nested dir not to be created in read-only library, err=%v", err)
+	}
+}

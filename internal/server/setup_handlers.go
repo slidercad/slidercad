@@ -199,6 +199,10 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 		writeLibraryContextError(w, err)
 		return
 	}
+	if lib, readOnly := s.readOnlyLibraryForPath(dir); readOnly {
+		writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
+		return
+	}
 	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
 		writeLibraryContextError(w, fmt.Errorf("%w: %s", errTargetNotDir, dir))
 		return
@@ -213,6 +217,43 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 	}
 	ensureWorkspaceContext(dir)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "info": setup.InspectProjectDir(dir)})
+}
+
+func (s *Server) readOnlyLibraryForPath(target string) (config.Library, bool) {
+	resolvedTarget := resolvePathWithMissingTail(target)
+	for _, lib := range s.cfgStore.Get().Libraries {
+		if !lib.ReadOnly {
+			continue
+		}
+		libPath := setup.ExpandPath(lib.Path)
+		if libPath == "" {
+			continue
+		}
+		resolvedRoot := resolvePathWithMissingTail(libPath)
+		if isPathContainedInAny(resolvedTarget, []string{resolvedRoot}) {
+			return lib, true
+		}
+	}
+	return config.Library{}, false
+}
+
+func resolvePathWithMissingTail(path string) string {
+	cur := filepath.Clean(path)
+	var tail []string
+	for {
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				real = filepath.Join(real, tail[i])
+			}
+			return real
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(path)
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
 }
 
 func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
