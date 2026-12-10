@@ -23,7 +23,14 @@
 	let saving = $state(false);
 	let formError = $state('');
 
-	let busy = $derived(saving);
+	// Rows report while they swap a library's files; closing or saving then would race the swap.
+	let updatingRows = $state<string[]>([]);
+	let busy = $derived(saving || updatingRows.length > 0);
+
+	function setRowBusy(id: string, working: boolean): void {
+		const without = updatingRows.filter((rowId) => rowId !== id);
+		updatingRows = working ? [...without, id] : without;
+	}
 	let addLibraryContext = $state(true);
 
 	// Libraries whose folders are missing AGENTS.md. Undefined means not yet
@@ -97,7 +104,7 @@
 		await tick();
 		const row = document.querySelector<HTMLElement>(`[data-library-id="${CSS.escape(id)}"]`);
 		row?.scrollIntoView({ block: 'nearest' });
-		row?.querySelector<HTMLButtonElement>('button.btn-primary')?.focus();
+		row?.querySelector<HTMLElement>('[data-library-action]')?.focus();
 	}
 
 	let wasOpen = false;
@@ -192,7 +199,7 @@
 			{#snippet headerActions()}
 				<ToolbarButton
 					label={checkingUpdates ? 'Checking…' : 'Check for updates'}
-					disabled={busy || checkingUpdates}
+					disabled={busy || checkingUpdates || libraries.length === 0}
 					onclick={() => void checkForUpdates()}
 				/>
 			{/snippet}
@@ -211,7 +218,12 @@
 			{/snippet}
 			{#snippet rowFooter(lib)}
 				{#if lib.id}
-					<LibraryUpdateRow libraryId={lib.id} readOnly={savedReadOnly(lib.id)} />
+					<LibraryUpdateRow
+						libraryId={lib.id}
+						readOnly={savedReadOnly(lib.id)}
+						disabled={busy || checkingUpdates}
+						onbusychange={(working) => setRowBusy(lib.id, working)}
+					/>
 				{/if}
 			{/snippet}
 			{#snippet emptyState()}

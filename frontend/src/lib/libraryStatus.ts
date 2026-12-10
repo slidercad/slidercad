@@ -38,7 +38,7 @@ export function librarySourceIcon(status: LibraryStatus | undefined): LibrarySou
 	if (status.adoptable) {
 		return {
 			kind: 'cloud',
-			title: `From ${source}. Use Check for updates in Manage Libraries to track its updates.`,
+			title: `From ${source}. Use Track updates in Manage Libraries to start tracking them.`,
 			updateAvailable: false,
 		};
 	}
