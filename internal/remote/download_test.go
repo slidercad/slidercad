@@ -161,6 +161,7 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 	})
 
 	t.Run("rejects zip entry exceeding maxSingleFileBytes", func(t *testing.T) {
+		lowerExtractLimits(t, 2<<20, 8<<20)
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
 		w, err := zw.Create("root/models/huge.py")
@@ -168,7 +169,7 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 			t.Fatalf("zip create: %v", err)
 		}
 		chunk := bytes.Repeat([]byte("A"), 1024*1024)
-		for i := 0; i < 51; i++ {
+		for i := 0; i < 3; i++ {
 			if _, err := w.Write(chunk); err != nil {
 				t.Fatalf("zip write: %v", err)
 			}
@@ -349,12 +350,22 @@ func TestDownloadRedirectToLoopbackIsRefused(t *testing.T) {
 	}
 }
 
+// lowerExtractLimits shrinks the extraction caps for one test, so proving they
+// hold does not mean writing hundreds of megabytes.
+func lowerExtractLimits(t *testing.T, single, total int64) {
+	t.Helper()
+	prevSingle, prevTotal := maxSingleFileBytes, maxTotalExtractedBytes
+	maxSingleFileBytes, maxTotalExtractedBytes = single, total
+	t.Cleanup(func() { maxSingleFileBytes, maxTotalExtractedBytes = prevSingle, prevTotal })
+}
+
 func TestDownloadArchiveEnforcesTotalSize(t *testing.T) {
+	lowerExtractLimits(t, 2<<20, 5<<20)
 	// Each entry is under the single-file limit; only the sum is too large.
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	chunk := make([]byte, 1<<20)
-	entrySizeMiB := int(maxSingleFileBytes>>20) - 5
+	entrySizeMiB := int(maxSingleFileBytes>>20) - 1
 	entries := int(maxTotalExtractedBytes>>20)/entrySizeMiB + 1
 	for i := 0; i < entries; i++ {
 		w, err := zw.Create(fmt.Sprintf("root/big_%d.bin", i))
@@ -392,6 +403,7 @@ func TestDownloadArchiveEnforcesTotalSize(t *testing.T) {
 // An entry may claim a small size in its header while inflating to far more;
 // the copy is limited by what is actually written, not by what is declared.
 func TestDownloadArchiveEnforcesSizeDespiteSpoofedHeader(t *testing.T) {
+	lowerExtractLimits(t, 2<<20, 8<<20)
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	w, err := zw.Create("root/huge.bin")

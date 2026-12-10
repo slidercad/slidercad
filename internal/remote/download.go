@@ -18,8 +18,13 @@ import (
 )
 
 const (
-	maxArchiveBytes        int64 = 100 * 1024 * 1024 // 100 MiB
-	maxZipEntries          int   = 5000
+	maxArchiveBytes int64 = 100 * 1024 * 1024 // 100 MiB
+	maxZipEntries   int   = 5000
+)
+
+// Variables rather than constants so tests can lower them instead of writing
+// hundreds of megabytes to prove they hold.
+var (
 	maxSingleFileBytes     int64 = 50 * 1024 * 1024  // 50 MiB
 	maxTotalExtractedBytes int64 = 250 * 1024 * 1024 // 250 MiB
 )
