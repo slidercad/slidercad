@@ -17,6 +17,7 @@ func TestParseGitHubSource(t *testing.T) {
 		"ssh://git@github.com/slidercad/models.git",
 		"git://github.com/slidercad/models",
 		"git@github.com:slidercad/models.git",
+		"GIT@github.com:slidercad/models",
 		"slidercad/models",
 		"  github.com/slidercad/models  ",
 	} {
@@ -38,6 +39,9 @@ func TestParseGitHubSource(t *testing.T) {
 		"github.com/slidercad/models#readme",
 		"github.com/slider cad/models",
 		"https://user@github.com/slidercad/models",
+		"https://gitea/models",
+		"git@gitserver:models.git",
+		"ssh://git@intranet/cad-lib",
 	} {
 		if owner, repo, ok := ParseGitHubSource(raw); ok {
 			t.Errorf("ParseGitHubSource(%q) accepted as %s/%s", raw, owner, repo)
