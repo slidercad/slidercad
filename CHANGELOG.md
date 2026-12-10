@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-09
+
 ### Fixed
 
 - **Settings → AI Agents** now shows agents that read `~/.agents/skills/` as inheriting the shared copy's state even when the shared folder is ticked for an update or replacement, instead of reporting them as missing the skill.
@@ -134,7 +136,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/slidercad/slidercad/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/slidercad/slidercad/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/slidercad/slidercad/releases/tag/v0.1.0

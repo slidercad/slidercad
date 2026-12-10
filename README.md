@@ -19,7 +19,7 @@ agent skill ([`slidercad-modeling`](#ai-agent-skill)) so your agent writes real,
 dimensioned geometry that SliderCAD can open, and the model standard is
 permanently Apache-2.0, so nothing you author is locked to this app.
 
-> **Status: Alpha (`v0.3.0`)** — Active pre-release development; on-disk formats
+> **Status: Alpha (`v0.3.1`)** — Active pre-release development; on-disk formats
 > and the model contract may still evolve before `1.0.0`. See
 > [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library
 > contract, [`CHANGELOG.md`](CHANGELOG.md) for release notes, and

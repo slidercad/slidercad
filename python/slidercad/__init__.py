@@ -8,7 +8,7 @@ from .libraries import register_libraries
 from .params import default_preset, group, param, param_list
 from .runner import DEFAULT_REFERENCE_COLOR, get_exports_dir, run_model, show_in_viewer, show_reference
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "DEFAULT_REFERENCE_COLOR",

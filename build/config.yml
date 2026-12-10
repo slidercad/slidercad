@@ -11,7 +11,7 @@ info:
   description: "Local-first parametric 3D CAD studio for build123d" # The application description
   copyright: "© 2026, SliderCAD" # Copyright text
   comments: "Model-agnostic parametric CAD for build123d" # Comments
-  version: "0.3.0" # The application version
+  version: "0.3.1" # The application version
 
 # Dev mode configuration
 dev_mode:
