@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- A model that fails to load, parse or build now shows its error in one place, the 3D viewport, titled **Model failed to load**, **Model failed to parse** or **Model failed to build**, with the message, a copy button and the Python traceback in the panel above the status bar. The Parameters pane no longer repeats it and just says there are no parameters.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

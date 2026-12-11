@@ -16,6 +16,7 @@ import {
 	DEFAULT_SHOW_REFERENCE_EDGES,
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
+import { modelFailure } from './modelFailure';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
@@ -343,6 +344,16 @@ export class StudioState {
 		Boolean(this.activeModel?.has_preview) || this.observedHasPreview || this.referencePartIds.length > 0,
 	);
 	status = $state<StatusState>({ kind: 'idle' });
+
+	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
+	modelFailure = $derived(
+		modelFailure({
+			activeModel: this.activeModel,
+			modelLoadError: this.modelLoadError,
+			modelLoadTraceback: this.modelLoadTraceback,
+			status: this.status,
+		}),
+	);
 
 	private viewport: CadViewportController | null = null;
 	private pendingRender: {
