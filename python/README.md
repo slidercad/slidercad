@@ -20,7 +20,7 @@ automatically into its managed Python environment.
 
 ```python
 from dataclasses import dataclass
-from slidercad import default_preset, group, param, run_model
+from slidercad import base_preset, group, param, run_model
 
 
 @dataclass
@@ -30,7 +30,7 @@ class CoreParams:
     height: float = param(10.0, desc="Overall height", unit="mm", min=1.0, max=200.0, step=0.5)
 
 
-@default_preset("Standard Block", desc="Default starter dimensions")
+@base_preset("Standard Block", desc="Default starter dimensions")
 @dataclass
 class BlockParams:
     core: CoreParams = group(CoreParams)
@@ -59,7 +59,7 @@ if __name__ == "__main__":
 - **`group(factory, *, enabled=True, preset=None, params=None, label, desc, when, show=None, hide=None)`**
   — embeds a nested parameter group, reusable component, or spec (with optional
   preset, sparse default overrides, and `show`/`hide` field scoping).
-- **`@default_preset(label, *, desc=None)`** — attaches a display label and
+- **`@base_preset(label, *, desc=None)`** — attaches a display label and
   description to a root `Params` dataclass.
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active
   library root to `sys.path` and binds cross-library namespaces declared in

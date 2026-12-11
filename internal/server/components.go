@@ -117,7 +117,7 @@ func (s *Server) loadComponentBundles(
 						compID,
 						compSchema.Model.Dir,
 						compShape,
-						schemaDefaultPresetMeta(compSchema),
+						schemaBasePresetMeta(compSchema),
 					)
 					presetsErrMsg := ""
 					if pErr != nil {
@@ -126,7 +126,7 @@ func (s *Server) loadComponentBundles(
 							compID,
 							compSchema.Model.Dir,
 							compShape,
-							schemaDefaultPresetMeta(compSchema),
+							schemaBasePresetMeta(compSchema),
 						)
 					}
 					compDefaults := compSchema.Defaults
@@ -221,7 +221,7 @@ func resolveComponentPresetParams(
 	if len(baseDefaults) == 0 {
 		baseDefaults = fallbackDefaults
 	}
-	if presetKey == "" || presetKey == "default" {
+	if presetKey == "" || presetKey == "base" {
 		return deepCopyAnyMap(baseDefaults)
 	}
 	if visited[compID] {
@@ -327,7 +327,7 @@ func applyComponentPresetLayer(
 }
 
 // normalizeModelComponentPresets filters component_presets to valid component-backed groups
-// that are currently enabled, omitting redundant "default" entries when the model default is already enabled.
+// that are currently enabled, omitting redundant "base" entries when the model default is already enabled.
 func normalizeModelComponentPresets(
 	raw map[string]string,
 	currentParams map[string]any,
@@ -349,7 +349,7 @@ func normalizeModelComponentPresets(
 		defaultIsNil := hasDef && defVal == nil
 		basePreset := strings.TrimSpace(f.ComponentPreset)
 		if basePreset == "" {
-			basePreset = "default"
+			basePreset = "base"
 		}
 
 		rawKey := ""
@@ -358,8 +358,8 @@ func normalizeModelComponentPresets(
 		}
 		if rawKey == "" {
 			if defaultIsNil && hasCur && curVal != nil {
-				// Group is disabled by default in the model, so store explicit "default" to record activation.
-				out[path] = "default"
+				// Group is disabled by default in the model, so store explicit "base" to record activation.
+				out[path] = "base"
 			}
 			continue
 		}

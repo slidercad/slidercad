@@ -17,7 +17,7 @@ if str(PKG_ROOT) not in sys.path:
 
 import slidercad
 from slidercad import (
-    default_preset,
+    base_preset,
     get_exports_dir,
     group,
     param,
@@ -54,7 +54,7 @@ def test_all_package_modules_carry_apache_spdx_header() -> None:
         assert any("SPDX-License-Identifier: Apache-2.0" in line for line in head), py_file.name
 
 
-def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
+def test_param_param_list_group_and_base_preset(tmp_path: Path) -> None:
     comp_dir = tmp_path / "components" / "lip"
     comp_dir.mkdir(parents=True)
     (comp_dir / "lip.py").write_text(
@@ -79,7 +79,7 @@ def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
         spec.loader.exec_module(lip_mod)
         LipParams = lip_mod.LipParams
 
-        @default_preset("Standard", desc="Baseline box")
+        @base_preset("Standard", desc="Baseline box")
         @dataclass
         class BoxParams:
             width: float = param(40.0, label="Width", desc="Overall width", unit="mm", min=5.0, max=200.0, step=1.0)
@@ -87,7 +87,7 @@ def test_param_param_list_group_and_default_preset(tmp_path: Path) -> None:
             lip: LipParams = group(LipParams, preset="tall", params={"bevel": 1.2})
             optional_lip: LipParams | None = group(LipParams, enabled=False)
 
-        assert BoxParams.__default_preset__ == {"label": "Standard", "description": "Baseline box"}
+        assert BoxParams.__base_preset__ == {"label": "Standard", "description": "Baseline box"}
         meta_by_name = {f.name: dict(f.metadata) for f in fields(BoxParams)}
         assert meta_by_name["width"] == {
             "label": "Width",

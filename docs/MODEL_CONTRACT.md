@@ -166,7 +166,7 @@ discovered file is described by three independent fields:
 
 | Tier                             | `parametric` | Criteria                                                                                                                                            | Schema & Preview Behavior                                                                                                                                                                                                                                           |
 | -------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Model>Params` `@dataclass` + `create_<model>(params)` (or `create_*` / `build` / `generate` / `create`)                                   | Full structured UI form, `@default_preset`, presets, and safe source `update-defaults`.                                                                                                                                                                             |
+| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Model>Params` `@dataclass` + `create_<model>(params)` (or `create_*` / `build` / `generate` / `create`)                                   | Full structured UI form, `@base_preset`, presets, and safe source `update-defaults`.                                                                                                                                                                                |
 | **Tier 2 (Function Parametric)** | `true`       | Defines `create_*`, `build`, `generate`, or `create` with typed function parameters (no `@dataclass`)                                               | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported.                                                                                                                                                            |
 | **Tier 1 (Arbitrary Script)**    | `false`      | No `create_*`/`build`/`generate`/`create` entrypoint, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
 
@@ -291,10 +291,10 @@ SliderCAD bundles the Apache-2.0, zero-dependency `slidercad` Python package
 (`python/slidercad/`, also published on PyPI as `pip install slidercad`) and
 automatically installs it into its managed Python environment:
 
-- **`@default_preset(label, *, desc=None)`**: Class decorator on the root
+- **`@base_preset(label, *, desc=None)`**: Class decorator on the root
   `<Model>Params` dataclass setting
-  `__default_preset__ = {"label": ..., "description": ...}` so the canonical
-  code defaults display a meaningful label instead of `"Default"`.
+  `__base_preset__ = {"label": ..., "description": ...}` so the canonical code
+  defaults display a meaningful label instead of `"Base"`.
 - **`param(default, *, label=None, desc=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**:
   Attaches standard `dataclasses.Field.metadata` keys:
     - `label` (`str`): Override auto-humanized field label.
@@ -382,6 +382,16 @@ automatically installs it into its managed Python environment:
 
 ## 6. `presets.json` & Per-Model Scoping
 
+Three terms keep the preset vocabulary unambiguous:
+
+- **Base** is the preset made of the code's field values. It is always present,
+  keyed `"base"`, and its label comes from `@base_preset`.
+- **Preferred** is the preset a model opens with: the library's `preferred`
+  recommendation, overridden by the user's pin. Without either, a model opens on
+  base.
+- **Default** keeps only its Python meaning: a dataclass field's default value.
+  That is why `update-defaults` writes field defaults into source.
+
 Project-level presets are plain JSON with no version envelope. Readers take the
 keys they know and ignore the rest, so adding a field is always safe; during the
 `0.y.z` alpha an incompatible change is allowed to break rather than being
@@ -390,7 +400,7 @@ negotiated through a version number.
 ```json
 {
 	"preferred": "prusa_spool_holder",
-	"default": {
+	"base": {
 		"verification": {
 			"status": "verified",
 			"note": "Printed in PETG, clean fit"
@@ -417,16 +427,16 @@ negotiated through a version number.
 }
 ```
 
-- **Pinned default (`preferred`)**: Optional preset key used as the model's
-  starting preset instead of the canonical code defaults. A library may ship one
-  in its `presets.json` as a recommendation; a user pin, stored in the
-  user-scope file, takes precedence over it. `"default"` is not a valid value —
-  the canonical defaults are the implicit state, written by omitting the key. A
-  pin may name a preset defined in the opposite scope. Renaming a preset moves
-  pins that name it, and a pin that no longer names an existing preset is
-  cleared on the next rename or delete, with one limit: the library's own pin is
-  only moved or cleared by changes to the library's presets, never by changes to
-  the user's, so working with user-scope presets never writes into the library.
+- **Preferred preset (`preferred`)**: Optional preset key used as the model's
+  starting preset instead of the base preset. A library may ship one in its
+  `presets.json` as a recommendation; a user pin, stored in the user-scope file,
+  takes precedence over it. `"base"` is not a valid value in a library's file —
+  the base preset is the implicit state, written by omitting the key. A pin may
+  name a preset defined in the opposite scope. Renaming a preset moves pins that
+  name it, and a pin that no longer names an existing preset is cleared on the
+  next rename or delete, with one limit: the library's own pin is only moved or
+  cleared by changes to the library's presets, never by changes to the user's,
+  so working with user-scope presets never writes into the library.
 - **Component preset references (`component_presets`)**: Optional map from
   nested group path (e.g. `"pull_tab"`) to component preset key (e.g.
   `"heavy_duty"`). When resolving a preset, SliderCAD layers
@@ -463,8 +473,7 @@ negotiated through a version number.
 ## 7. Safe Source Default Updates (`update-defaults`)
 
 SliderCAD can write modified parameter defaults and Base preset metadata
-(`@default_preset`) back into `<model>.py` via
-`POST /models/<id>/update-defaults`:
+(`@base_preset`) back into `<model>.py` via `POST /models/<id>/update-defaults`:
 
 - **UTF-8 & BOM safe**: Preserves UTF-8 BOM (`\xef\xbb\xbf`) if present and
   computes AST byte spans accurately.
@@ -485,13 +494,13 @@ SliderCAD can write modified parameter defaults and Base preset metadata
       `source_file` for in-library components). When both local and unsupported
       fields are changed, applying updates writes only the local literals and
       leaves external/unsupported fields untouched; when zero local fields (and
-      no `@default_preset` change) can be updated, apply fails closed without
+      no `@base_preset` change) can be updated, apply fails closed without
       touching disk.
-- **Optional `@default_preset` metadata**: Passing
-  `default_preset: { "label": "...", "description": "..." }` safely adds,
-  updates, or removes `@default_preset(...)` on the root `<Model>Params`
-  dataclass (inserting `default_preset` into `slidercad` imports — or adding
-  `from slidercad import default_preset` — when needed). Metadata-only updates
+- **Optional `@base_preset` metadata**: Passing
+  `base_preset: { "label": "...", "description": "..." }` safely adds, updates,
+  or removes `@base_preset(...)` on the root `<Model>Params` dataclass
+  (inserting `base_preset` into `slidercad` imports — or adding
+  `from slidercad import base_preset` — when needed). Metadata-only updates
   (`updated == 0`) preserve Base's verification status.
 - **Optimistic locking**: Non-dry-run applies (`dry_run: false`) require a
   non-empty `expected_sha256` matching the current file SHA-256 on disk;

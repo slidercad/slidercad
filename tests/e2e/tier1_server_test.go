@@ -64,7 +64,7 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	}
 	// A pin is keyed to the model file now, not to config.json, so pinning an undiscovered
 	// model is refused rather than writing a stray config entry.
-	dpCode, _ := srv.postJSON(t, encodeModelRoute("", "/api/models/", "lib/m", "/presets/default"), map[string]any{
+	dpCode, _ := srv.postJSON(t, encodeModelRoute("", "/api/models/", "lib/m", "/presets/preferred"), map[string]any{
 		"key": "p1",
 	})
 	if dpCode == http.StatusOK {
@@ -89,8 +89,8 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 	if jsonStr(cfg, "editor_command") != "code" || jsonStr(cfg, "slicer_command") != "orca-slicer" || jsonStr(cfg, "export_quality") != "fine" {
 		t.Fatalf("UX config fields did not persist: %v", cfg)
 	}
-	if _, present := cfg["default_presets"]; present {
-		t.Fatalf("config.json still carries default_presets: %v", cfg)
+	if _, present := cfg["base_presets"]; present {
+		t.Fatalf("config.json still carries base_presets: %v", cfg)
 	}
 }
 
@@ -178,21 +178,21 @@ def create_box(params: BoxParams):
 		t.Fatalf("saved key %q missing from disk presets.json: %v", selectedKey, presetsMap)
 	}
 
-	// T1-F9-02: verification metadata on "default"
-	verRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/default/verification")
+	// T1-F9-02: verification metadata on "base"
+	verRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/base/verification")
 	vCode, vResp := srv.requestJSON(t, http.MethodPut, verRoute, map[string]any{
-		"scope":  "default",
+		"scope":  "base",
 		"status": "verified",
 		"note":   "Printed cleanly in PETG",
 	})
 	if vCode != http.StatusOK || !vResp["ok"].(bool) {
-		t.Fatalf("set default verification failed (%d): %v", vCode, vResp)
+		t.Fatalf("set base verification failed (%d): %v", vCode, vResp)
 	}
 	raw2, _ := os.ReadFile(presetsPath)
 	var disk2 map[string]any
 	_ = json.Unmarshal(raw2, &disk2)
-	defEntry := jsonMap(t, disk2["default"], "disk.default")
-	defVer := jsonMap(t, defEntry["verification"], "disk.default.verification")
+	defEntry := jsonMap(t, disk2["base"], "disk.base")
+	defVer := jsonMap(t, defEntry["verification"], "disk.base.verification")
 	if jsonStr(defVer, "status") != "verified" || jsonStr(defVer, "note") != "Printed cleanly in PETG" {
 		t.Fatalf("default verification mismatch on disk: %v", defVer)
 	}
@@ -228,18 +228,18 @@ def create_box(params: BoxParams):
 	if pinKey == "" {
 		t.Fatal("Tall Box preset returned no selected_key, so the pin check below would be vacuous")
 	}
-	pinRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/default")
+	pinRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/preferred")
 	if code, resp := srv.postJSON(t, pinRoute, map[string]any{"key": pinKey}); code != http.StatusOK {
 		t.Fatalf("pin preset %q failed (%d): %v", pinKey, code, resp)
-	} else if got := jsonStr(resp, "default_preset_key"); got != pinKey {
-		t.Fatalf("pin response default_preset_key = %q, want %q", got, pinKey)
+	} else if got := jsonStr(resp, "preferred_key"); got != pinKey {
+		t.Fatalf("pin response preferred_key = %q, want %q", got, pinKey)
 	}
 
 	srv2 := srv.restart(t, serverOpts{useMockCAD: true})
 	srv2.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
 	_, afterDetail := srv2.getJSON(t, encodeModelRoute("", "/api/models/", "mylib/box", ""))
-	if got := jsonStr(afterDetail, "default_preset_key"); got != pinKey {
-		t.Fatalf("pin did not survive restart: default_preset_key = %q, want %q", got, pinKey)
+	if got := jsonStr(afterDetail, "preferred_key"); got != pinKey {
+		t.Fatalf("pin did not survive restart: preferred_key = %q, want %q", got, pinKey)
 	}
 }
 

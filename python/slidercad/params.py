@@ -4,7 +4,7 @@
 
 Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD
 (``label``, ``description``, ``unit``, ``min``, ``max``, ``step``, ``when``,
-``component_preset``) and optional root-class ``__default_preset__`` metadata
+``component_preset``) and optional root-class ``__base_preset__`` metadata
 with zero external dependencies.
 """
 
@@ -21,7 +21,7 @@ from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get
 T = TypeVar("T")
 
 
-def default_preset(
+def base_preset(
     label: str,
     *,
     desc: str | None = None,
@@ -32,7 +32,7 @@ def default_preset(
         meta: dict[str, str] = {"label": label.strip()}
         if desc is not None and desc.strip():
             meta["description"] = desc.strip()
-        cls.__default_preset__ = meta
+        cls.__base_preset__ = meta
         return cls
 
     return _decorator
@@ -277,7 +277,7 @@ def group(
         meta["hidden_fields"] = tuple(sorted(hidden_set))
 
     clean_preset = preset.strip() if isinstance(preset, str) else ""
-    if clean_preset == "default":
+    if clean_preset == "base":
         clean_preset = ""
     if clean_preset:
         meta["component_preset"] = clean_preset

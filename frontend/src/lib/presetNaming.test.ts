@@ -16,7 +16,7 @@ describe('presetNaming', () => {
 	it('normalizes and slugifies preset labels consistently', () => {
 		expect(normalizePresetLabel('  54mm TPU  ')).toBe('54mm tpu');
 		expect(slugifyPresetLabel('54mm TPU')).toBe('54mm_tpu');
-		expect(slugifyPresetLabel('Default')).toBe('custom_preset');
+		expect(slugifyPresetLabel('Base')).toBe('custom_preset');
 		expect(slugifyPresetLabel('   ')).toBe('custom_preset');
 	});
 
@@ -53,7 +53,7 @@ describe('presetNaming', () => {
 
 	it('resolves collisions with (Modified) then numeric suffixes without using (User)', () => {
 		const existing: Preset[] = [
-			makePreset('default', '65mm Cat Food Can', 'default'),
+			makePreset('base', '65mm Cat Food Can', 'base'),
 			makePreset('54mm_tpu', '54mm TPU', 'project'),
 		];
 
@@ -67,14 +67,14 @@ describe('presetNaming', () => {
 		expect(resolveUniquePresetName('54mm TPU', withNumbered)).toBe('54mm TPU (3)');
 	});
 
-	it('avoids colliding with the canonical default preset display label', () => {
-		const existing: Preset[] = [makePreset('default', '54mm TPU', 'default')];
+	it('avoids colliding with the canonical base preset display label', () => {
+		const existing: Preset[] = [makePreset('base', '54mm TPU', 'base')];
 		expect(resolveUniquePresetName('54mm TPU', existing)).toBe('54mm TPU (Modified)');
 	});
 
 	it('falls back from dynamic export filename -> custom base label -> model name -> Custom Preset', () => {
-		const baseDefault: Preset[] = [makePreset('default', 'Default', 'default')];
-		const customDefault: Preset[] = [makePreset('default', '65mm Cat Food Can', 'default')];
+		const genericBase: Preset[] = [makePreset('base', 'Base', 'base')];
+		const customBase: Preset[] = [makePreset('base', '65mm Cat Food Can', 'base')];
 
 		// 1. Dynamic export filename suffix wins
 		expect(
@@ -83,18 +83,18 @@ describe('presetNaming', () => {
 				modelName: 'Can Lid',
 				modelRelPath: 'models/can_lid/can_lid.py',
 				basePresetLabel: '65mm Cat Food Can',
-				existingPresets: customDefault,
+				existingPresets: customBase,
 			}),
 		).toBe('54 mm TPU');
 
-		// 2. Custom @default_preset label when no dynamic suffix exists
+		// 2. Custom @base_preset label when no dynamic suffix exists
 		expect(
 			suggestNewPresetName({
 				exportFilename: 'can_lid',
 				modelName: 'Can Lid',
 				modelRelPath: 'models/can_lid/can_lid.py',
 				basePresetLabel: '65mm Cat Food Can',
-				existingPresets: customDefault,
+				existingPresets: customBase,
 			}),
 		).toBe('65mm Cat Food Can (Modified)');
 
@@ -104,8 +104,8 @@ describe('presetNaming', () => {
 				exportFilename: 'spool_cap',
 				modelName: 'Spool Cap',
 				modelRelPath: 'models/spool_cap/spool_cap.py',
-				basePresetLabel: 'Default',
-				existingPresets: baseDefault,
+				basePresetLabel: 'Base',
+				existingPresets: genericBase,
 			}),
 		).toBe('Spool Cap');
 
@@ -115,8 +115,8 @@ describe('presetNaming', () => {
 				exportFilename: 'spool_cap',
 				modelName: 'Spool Cap',
 				modelRelPath: 'models/spool_cap/spool_cap.py',
-				basePresetLabel: 'Default',
-				existingPresets: [...baseDefault, makePreset('spool_cap', 'Spool Cap', 'project')],
+				basePresetLabel: 'Base',
+				existingPresets: [...genericBase, makePreset('spool_cap', 'Spool Cap', 'project')],
 			}),
 		).toBe('Spool Cap (Modified)');
 
@@ -124,7 +124,7 @@ describe('presetNaming', () => {
 		expect(
 			suggestNewPresetName({
 				exportFilename: '',
-				existingPresets: baseDefault,
+				existingPresets: genericBase,
 			}),
 		).toBe('Custom Preset');
 	});

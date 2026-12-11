@@ -68,7 +68,7 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 			Defaults: map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
 			Fields:   fields[1].Children,
 			Presets: []presets.Preset{
-				{Key: "default", Label: "Standard", Source: "default", Params: map[string]any{}},
+				{Key: "base", Label: "Standard", Source: "base", Params: map[string]any{}},
 				{Key: "heavy_duty", Label: "Heavy Duty", Source: "project", Params: map[string]any{"length": 8.0, "width": 20.0}},
 			},
 		},
@@ -78,17 +78,17 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 			Defaults: map[string]any{"magnets": true, "magnet_diameter": 6.1},
 			Fields:   fields[2].Children,
 			Presets: []presets.Preset{
-				{Key: "default", Label: "With Magnets", Source: "default", Params: map[string]any{}},
+				{Key: "base", Label: "With Magnets", Source: "base", Params: map[string]any{}},
 				{Key: "no_magnets", Label: "No Magnets", Source: "project", Params: map[string]any{"magnets": false}},
 			},
 		},
 	}
 
-	// Normalize drops redundant "default" for already-enabled pull_tab, but keeps explicit "default" for disabled-by-default gridfinity.
+	// Normalize drops redundant "base" for already-enabled pull_tab, but keeps explicit "base" for disabled-by-default gridfinity.
 	norm := normalizeModelComponentPresets(
 		map[string]string{
-			"pull_tab":   "default",
-			"gridfinity": "default",
+			"pull_tab":   "base",
+			"gridfinity": "base",
 			"unknown":    "foo",
 		},
 		map[string]any{
@@ -100,16 +100,16 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 		fields,
 	)
 	if _, hasPullTab := norm["pull_tab"]; hasPullTab {
-		t.Fatalf("expected implicit default for enabled pull_tab to be omitted, got %#v", norm)
+		t.Fatalf("expected implicit base for enabled pull_tab to be omitted, got %#v", norm)
 	}
-	if norm["gridfinity"] != "default" {
-		t.Fatalf("expected explicit default for disabled-by-default gridfinity, got %#v", norm)
+	if norm["gridfinity"] != "base" {
+		t.Fatalf("expected explicit base for disabled-by-default gridfinity, got %#v", norm)
 	}
 	if _, hasUnknown := norm["unknown"]; hasUnknown {
 		t.Fatalf("expected unknown path stripped, got %#v", norm)
 	}
 
-	// When a component group has a base ComponentPreset in the model source, omit that preset and preserve "default"
+	// When a component group has a base ComponentPreset in the model source, omit that preset and preserve "base"
 	fieldsWithBasePreset := []worker.ParamField{
 		fields[0],
 		{
@@ -130,13 +130,13 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 		t.Fatalf("expected base component_preset heavy_duty to be omitted, got %#v", normBase)
 	}
 	normReverted := normalizeModelComponentPresets(
-		map[string]string{"pull_tab": "default"},
+		map[string]string{"pull_tab": "base"},
 		map[string]any{"pull_tab": map[string]any{"length": 6.0}},
 		modelDefaults,
 		fieldsWithBasePreset,
 	)
-	if normReverted["pull_tab"] != "default" {
-		t.Fatalf("expected explicit default preserved when base component_preset is heavy_duty, got %#v", normReverted)
+	if normReverted["pull_tab"] != "base" {
+		t.Fatalf("expected explicit base preserved when base component_preset is heavy_duty, got %#v", normReverted)
 	}
 
 	// Resolve preset with component_presets + sparse override
@@ -236,7 +236,7 @@ func TestHiddenNestedLinksSkippedAndMultipleSpecFieldsIndependent(t *testing.T) 
 				{Name: "profile_width", Path: "profile_width", Type: "float"},
 			},
 			Presets: []presets.Preset{
-				{Key: "default", Label: "2020", Source: "default", Params: map[string]any{}},
+				{Key: "base", Label: "2020", Source: "base", Params: map[string]any{}},
 				{Key: "s10", Label: "10 Series", Source: "project", Params: map[string]any{"slot_width": 6.5, "profile_width": 25.4}},
 				{Key: "s15", Label: "15 Series", Source: "project", Params: map[string]any{"slot_width": 8.1, "profile_width": 38.1}},
 			},
@@ -286,9 +286,9 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	}
 	pullTabSrc := `from __future__ import annotations
 from dataclasses import dataclass
-from slidercad import default_preset, param
+from slidercad import base_preset, param
 
-@default_preset("Standard Tab", desc="Default pull tab")
+@base_preset("Standard Tab", desc="Default pull tab")
 @dataclass
 class PullTabParams:
     length: float = param(6.0, unit="mm")
@@ -386,7 +386,7 @@ def create_can_lid(params: CanLidParams):
 		t.Fatalf("expected pull_tab component bundle in model detail, got %#v", detailResp.Components)
 	}
 	if len(bundle.Presets) != 2 || bundle.Presets[1].Key != "heavy_duty" {
-		t.Fatalf("expected default + heavy_duty component presets, got %#v", bundle.Presets)
+		t.Fatalf("expected base + heavy_duty component presets, got %#v", bundle.Presets)
 	}
 
 	// 3. POST /api/models/lib%2Fcan_lid/presets referencing heavy_duty omits duplicated pull_tab fields
@@ -448,7 +448,7 @@ func TestPinnedHiddenParamsPreservedAcrossComponentPresets(t *testing.T) {
 			Defaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
 			Fields:   fields[0].Children,
 			Presets: []presets.Preset{
-				{Key: "default", Label: "Default", Source: "default"},
+				{Key: "base", Label: "Base", Source: "base"},
 				{
 					Key:    "heavy",
 					Label:  "Heavy",

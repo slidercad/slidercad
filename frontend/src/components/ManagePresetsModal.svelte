@@ -35,10 +35,10 @@
 	let deletingKey = $state<string | null>(null);
 
 	const savedPresets = $derived(
-		studio.presets.filter((p) => p.key !== 'default' && (p.source === 'user' || p.source === 'project')),
+		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
 	);
 
-	const canonicalDefault = $derived(studio.presets.find((p) => p.key === 'default') ?? null);
+	const canonicalBase = $derived(studio.presets.find((p) => p.key === 'base') ?? null);
 
 	const READ_ONLY_TITLE = 'Read-only library: its own presets cannot be changed';
 
@@ -168,20 +168,20 @@
 		}
 	}
 
-	async function handleToggleDefault(preset: Preset) {
+	async function handleTogglePreferred(preset: Preset) {
 		actionBusy = true;
 		manageError = '';
 		manageSuccess = '';
 		try {
-			if (preset.key === 'default') {
-				await studio.setDefaultPreset('');
-				manageSuccess = 'Model default reset to base preset.';
-			} else if (studio.defaultPresetKey === preset.key) {
-				await studio.setDefaultPreset('');
-				manageSuccess = 'Model default reset to base preset.';
+			if (preset.key === 'base') {
+				await studio.setPreferredPreset('');
+				manageSuccess = 'Preferred preset reset to base.';
+			} else if (studio.preferredKey === preset.key) {
+				await studio.setPreferredPreset('');
+				manageSuccess = 'Preferred preset reset to base.';
 			} else {
-				await studio.setDefaultPreset(preset.key);
-				manageSuccess = `"${preset.label}" set as model default.`;
+				await studio.setPreferredPreset(preset.key);
+				manageSuccess = `"${preset.label}" set as preferred.`;
 			}
 		} catch (err) {
 			manageError = err instanceof Error ? err.message : String(err);
@@ -226,21 +226,21 @@
 	onkeydown={handleDialogKeydown}
 >
 	<div class="space-y-2.5">
-		{#if canonicalDefault}
-			{@const isDefaultActive = studio.defaultPresetKey === ''}
-			{@const defaultVer = getPresetVerification(canonicalDefault)}
-			{@const defaultVerLabel = getVerificationMeta(defaultVer.status).label}
+		{#if canonicalBase}
+			{@const isPreferredActive = studio.preferredKey === ''}
+			{@const baseVer = getPresetVerification(canonicalBase)}
+			{@const baseVerLabel = getVerificationMeta(baseVer.status).label}
 			<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 px-3 py-2">
-				{#if verifyingKey === canonicalDefault.key}
+				{#if verifyingKey === canonicalBase.key}
 					<form
 						class="space-y-2"
 						onsubmit={(e) => {
 							e.preventDefault();
-							void submitVerify(canonicalDefault);
+							void submitVerify(canonicalBase);
 						}}
 					>
 						<div class="flex items-center gap-1.5">
-							<span class="truncate text-xs font-semibold">{canonicalDefault.label}</span>
+							<span class="truncate text-xs font-semibold">{canonicalBase.label}</span>
 							<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 								Base
 							</Badge>
@@ -288,53 +288,52 @@
 					<div class="flex items-center justify-between gap-2">
 						<div class="min-w-0">
 							<div class="flex min-w-0 items-center gap-1.5">
-								<span class="truncate text-xs font-medium">{canonicalDefault.label}</span>
+								<span class="truncate text-xs font-medium">{canonicalBase.label}</span>
 								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 									Base
 								</Badge>
-								{#if isDefaultActive}
-									<Badge tone="primary">Default</Badge>
+								{#if isPreferredActive}
+									<Badge tone="primary">Preferred</Badge>
 								{/if}
 							</div>
-							{#if canonicalDefault.description}
-								<p class="hint truncate">{canonicalDefault.description}</p>
+							{#if canonicalBase.description}
+								<p class="hint truncate">{canonicalBase.description}</p>
 							{/if}
-							{#if defaultVer.note}
-								<p class="hint truncate italic" title={defaultVer.note}>
-									{defaultVer.note}
+							{#if baseVer.note}
+								<p class="hint truncate italic" title={baseVer.note}>
+									{baseVer.note}
 								</p>
 							{/if}
 						</div>
 						<div class="flex shrink-0 items-center gap-0.5">
 							<button
 								type="button"
-								class="btn btn-square btn-ghost btn-xs {defaultVer.status === 'unverified'
-								&& !defaultVer.note
+								class="btn btn-square btn-ghost btn-xs {baseVer.status === 'unverified' && !baseVer.note
 									? 'opacity-60 hover:opacity-100'
 									: 'opacity-90 hover:opacity-100'}"
-								disabled={actionBusy || locked(canonicalDefault)}
-								title={locked(canonicalDefault)
-									? `${formatVerificationTooltip(defaultVer.status, defaultVer.note)} — ${READ_ONLY_TITLE}`
-									: formatVerificationTooltip(defaultVer.status, defaultVer.note)}
-								aria-label={`Verification (${defaultVerLabel}): edit for ${canonicalDefault.label}`}
-								onclick={() => startVerify(canonicalDefault)}
+								disabled={actionBusy || locked(canonicalBase)}
+								title={locked(canonicalBase)
+									? `${formatVerificationTooltip(baseVer.status, baseVer.note)} — ${READ_ONLY_TITLE}`
+									: formatVerificationTooltip(baseVer.status, baseVer.note)}
+								aria-label={`Verification (${baseVerLabel}): edit for ${canonicalBase.label}`}
+								onclick={() => startVerify(canonicalBase)}
 							>
-								<VerificationIcon status={defaultVer.status} class="h-3.5 w-3.5" />
+								<VerificationIcon status={baseVer.status} class="h-3.5 w-3.5" />
 							</button>
 							<button
 								type="button"
 								class={`btn btn-square shrink-0 btn-ghost btn-xs ${
-									isDefaultActive ? 'text-primary' : 'opacity-60 hover:text-primary hover:opacity-100'
+									isPreferredActive
+										? 'text-primary'
+										: 'opacity-60 hover:text-primary hover:opacity-100'
 								}`}
-								disabled={actionBusy || isDefaultActive}
-								title={isDefaultActive ? 'Active model default' : 'Set base preset as model default'}
-								aria-label={isDefaultActive
-									? 'Active model default'
-									: 'Set base preset as model default'}
-								onclick={() => handleToggleDefault(canonicalDefault)}
+								disabled={actionBusy || isPreferredActive}
+								title={isPreferredActive ? 'Preferred preset' : 'Set base preset as preferred'}
+								aria-label={isPreferredActive ? 'Preferred preset' : 'Set base preset as preferred'}
+								onclick={() => handleTogglePreferred(canonicalBase)}
 							>
 								<LucidePin
-									class="h-3.5 w-3.5 {isDefaultActive ? '[&_path]:fill-current' : ''}"
+									class="h-3.5 w-3.5 {isPreferredActive ? '[&_path]:fill-current' : ''}"
 									aria-hidden="true"
 								/>
 							</button>
@@ -361,7 +360,7 @@
 		{:else}
 			<div class="space-y-1.5">
 				{#each savedPresets as preset (preset.key)}
-					{@const isPinned = studio.defaultPresetKey === preset.key}
+					{@const isPinned = studio.preferredKey === preset.key}
 					{@const ver = getPresetVerification(preset)}
 					{@const verLabel = getVerificationMeta(ver.status).label}
 					<div class="space-y-2 rounded-box border border-base-300 bg-base-200/40 px-3 py-2">
@@ -471,7 +470,7 @@
 											{preset.source === 'project' ? 'Project' : 'User'}
 										</Badge>
 										{#if isPinned}
-											<Badge tone="primary">Default</Badge>
+											<Badge tone="primary">Preferred</Badge>
 										{/if}
 									</div>
 									{#if preset.description}
@@ -530,12 +529,12 @@
 											}`}
 											disabled={actionBusy}
 											title={isPinned
-												? 'Active model default (click to reset to base)'
-												: 'Set preset as model default'}
+												? 'Preferred preset (click to reset to base)'
+												: 'Set as preferred'}
 											aria-label={isPinned
-												? 'Active model default'
-												: `Set ${preset.label} as model default`}
-											onclick={() => handleToggleDefault(preset)}
+												? 'Preferred preset'
+												: `Set ${preset.label} as preferred`}
+											onclick={() => handleTogglePreferred(preset)}
 										>
 											<LucidePin
 												class="h-3.5 w-3.5 {isPinned ? '[&_path]:fill-current' : ''}"

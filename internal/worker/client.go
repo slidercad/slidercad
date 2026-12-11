@@ -797,7 +797,7 @@ func (m *Manager) ExportName(ctx context.Context, modelID string, params map[str
 	return stem, strings.TrimSpace(out.LibraryID), nil
 }
 
-func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, defaultPreset *DefaultPresetUpdate, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
+func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, basePreset *BasePresetUpdate, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
 	var out UpdateDefaultsResponse
 	p := "/models/" + url.PathEscape(modelID) + "/update-defaults"
 	payload := map[string]any{
@@ -808,8 +808,8 @@ func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map
 	if len(componentPresets) > 0 {
 		payload["component_presets"] = componentPresets
 	}
-	if defaultPreset != nil {
-		payload["default_preset"] = defaultPreset
+	if basePreset != nil {
+		payload["base_preset"] = basePreset
 	}
 	err := m.doJSON(ctx, http.MethodPost, p, payload, &out)
 	if err != nil {

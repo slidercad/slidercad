@@ -27,10 +27,10 @@
 
 	const model = $derived(studio.activeModel);
 
-	const canonicalDefault = $derived(studio.presets.find((p) => p.key === 'default') ?? null);
-	const canonicalDefaultVer = $derived(getPresetVerification(canonicalDefault));
+	const canonicalBase = $derived(studio.presets.find((p) => p.key === 'base') ?? null);
+	const baseVer = $derived(getPresetVerification(canonicalBase));
 
-	const dpInfo = $derived(previewData?.default_preset ?? null);
+	const dpInfo = $derived(previewData?.base_preset ?? null);
 	const canEditMeta = $derived(Boolean(dpInfo?.can_edit));
 
 	const origLabel = $derived(dpInfo?.label ?? '');
@@ -49,12 +49,12 @@
 	const metaActionHint = $derived.by(() => {
 		if (!metaDirty) return '';
 		if (origLabel === '' && origDesc === '') {
-			return 'Will add @default_preset to the root Params class.';
+			return 'Will add @base_preset to the root Params class.';
 		}
 		if (trimmedLabel === '' && trimmedDesc === '') {
-			return 'Will remove @default_preset (reverts display name to "Base").';
+			return 'Will remove @base_preset (reverts display name to "Base").';
 		}
-		return 'Will update @default_preset in the source file.';
+		return 'Will update @base_preset in the source file.';
 	});
 
 	const unsupportedGroups = $derived(previewData ? groupUnsupportedDefaults(previewData.unsupported) : []);
@@ -105,10 +105,10 @@
 			} else {
 				previewData = resp;
 				if (initForm) {
-					draftLabel = resp.default_preset?.label ?? '';
-					draftDescription = resp.default_preset?.description ?? '';
+					draftLabel = resp.base_preset?.label ?? '';
+					draftDescription = resp.base_preset?.description ?? '';
 					acknowledged = false;
-					if (studio.updateSourceIntent === 'metadata' && resp.default_preset?.can_edit) {
+					if (studio.updateSourceIntent === 'metadata' && resp.base_preset?.can_edit) {
 						queueMicrotask(() => {
 							nameInputEl?.focus();
 							if (draftLabel) nameInputEl?.select();
@@ -175,13 +175,13 @@
 		try {
 			const resp = await studio.applyUpdateDefaults(previewData.sha256 ?? '', {
 				includeParams: willApplyParams,
-				defaultPreset: metaDirty ? { label: trimmedLabel, description: trimmedDesc } : undefined,
+				basePreset: metaDirty ? { label: trimmedLabel, description: trimmedDesc } : undefined,
 			});
 
 			const targetRel = resp.rel_path || previewData.rel_path || 'source file';
 			const updatedCount = resp.updated ?? (willApplyParams ? previewData.changes.length : 0);
 			const skippedCount = willApplyParams ? (resp.unsupported?.length ?? previewData.unsupported.length) : 0;
-			const didMeta = Boolean(resp.default_preset_updated ?? metaDirty);
+			const didMeta = Boolean(resp.base_preset_updated ?? metaDirty);
 
 			const summaryParts: string[] = [];
 			if (didMeta) {
@@ -196,7 +196,7 @@
 			}
 			applySuccess = msg;
 
-			const nextDp = resp.default_preset ?? {
+			const nextDp = resp.base_preset ?? {
 				label: trimmedLabel,
 				description: trimmedDesc,
 				can_edit: canEditMeta,
@@ -207,7 +207,7 @@
 			previewData = {
 				...previewData,
 				sha256: resp.sha256 ?? previewData.sha256,
-				default_preset: nextDp,
+				base_preset: nextDp,
 				changes: willApplyParams ? [] : previewData.changes,
 				unsupported: willApplyParams ? [] : previewData.unsupported,
 			};
@@ -367,7 +367,7 @@
 						{/if}
 
 						{#if previewData.changes.length > 0}
-							{#if canonicalDefaultVer.status !== 'unverified'}
+							{#if baseVer.status !== 'unverified'}
 								<Alert variant="info" title="Resets verification status">
 									<p>
 										Applying parameter changes will reset Base's verification status to

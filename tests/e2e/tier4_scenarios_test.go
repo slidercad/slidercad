@@ -158,7 +158,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 			name   string
 			params map[string]any
 		}{
-			{"default", map[string]any{}},
+			{"base", map[string]any{}},
 			{"1x1x4u_scoop_label_1u", jsonMap(t, shippedPreset["params"], "shipped.params")},
 		} {
 			rCode, rResp := realSrv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", "/render"), map[string]any{"params": tc.params})

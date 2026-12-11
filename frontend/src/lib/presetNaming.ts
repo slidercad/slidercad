@@ -47,7 +47,7 @@ export function slugifyPresetLabel(raw: string): string {
 		.trim()
 		.replace(/[^a-z0-9]+/g, '_')
 		.replace(/^_+|_+$/g, '');
-	return s === '' || s === 'default' ? 'custom_preset' : s;
+	return s === '' || s === 'base' ? 'custom_preset' : s;
 }
 
 function stripKnownExtension(filename: string): string {
@@ -146,7 +146,7 @@ export function resolveUniquePresetName(
 
 	for (const p of existingPresets) {
 		existingLabels.add(normalizePresetLabel(p.label));
-		if (p.key !== 'default') {
+		if (p.key !== 'base') {
 			existingKeys.add(p.key.toLowerCase());
 		}
 	}
@@ -179,7 +179,7 @@ export function resolveUniquePresetName(
  * Compute a smart collision-free starting name when saving a new preset from
  * the Base model configuration:
  * 1. Humanized dynamic suffix from `export_filename(params)` (e.g. `54 mm TPU`)
- * 2. Custom `@default_preset(...)` label if non-generic
+ * 2. Custom `@base_preset(...)` label if non-generic
  * 3. Model display name (e.g. `Spool Cap`)
  * 4. `'Custom Preset'`
  */
@@ -195,7 +195,7 @@ export function suggestNewPresetName(options: {
 		return resolveUniquePresetName(dynamicBase, options.existingPresets);
 	}
 	const baseLabel = options.basePresetLabel?.trim() ?? '';
-	if (baseLabel && baseLabel.toLowerCase() !== 'default') {
+	if (baseLabel && baseLabel.toLowerCase() !== 'base') {
 		return resolveUniquePresetName(baseLabel, options.existingPresets);
 	}
 	const modelName = options.modelName?.trim() ?? '';

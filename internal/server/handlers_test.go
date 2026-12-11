@@ -288,7 +288,7 @@ class ExtraParams:
 
 @dataclass
 class DemoBoxParams:
-    __default_preset__ = {"label": "Bench Demo Box", "description": "Standard benchtop enclosure"}
+    __base_preset__ = {"label": "Bench Demo Box", "description": "Standard benchtop enclosure"}
     core: CoreParams = field(default_factory=CoreParams)
     extra: ExtraParams = field(default_factory=ExtraParams)
 
@@ -353,8 +353,8 @@ def create_demo_box(params: DemoBoxParams):
 	if !modelResp.OK || len(modelResp.Fields) != 2 {
 		t.Fatalf("unexpected schema response: %+v", modelResp)
 	}
-	if len(modelResp.Presets) != 1 || modelResp.Presets[0].Key != "default" || modelResp.Presets[0].Label != "Bench Demo Box" || modelResp.Presets[0].Description != "Standard benchtop enclosure" {
-		t.Fatalf("expected custom default preset from __default_preset__, got %+v", modelResp.Presets)
+	if len(modelResp.Presets) != 1 || modelResp.Presets[0].Key != "base" || modelResp.Presets[0].Label != "Bench Demo Box" || modelResp.Presets[0].Description != "Standard benchtop enclosure" {
+		t.Fatalf("expected custom base preset from __base_preset__, got %+v", modelResp.Presets)
 	}
 	coreGroup := modelResp.Fields[0]
 	if coreGroup.Description != "Core shape settings." {
@@ -587,7 +587,7 @@ def create_clip_demo(params: ClipDemoParams):
 		t.Fatalf("POST /api/config status = %d", rec.Code)
 	}
 
-	// 1. Save a local preset, pin as startup default, promote to project, then delete
+	// 1. Save a local preset, pin as preferred, promote to project, then delete
 	rec = httptest.NewRecorder()
 	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","full_snapshot":false,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(savePresetReq)))
@@ -596,20 +596,20 @@ def create_clip_demo(params: ClipDemoParams):
 	}
 
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets/default"), bytes.NewBufferString(`{"key":"thin_clip"}`)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets/preferred"), bytes.NewBufferString(`{"key":"thin_clip"}`)))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST presets/default status = %d", rec.Code)
+		t.Fatalf("POST presets/preferred status = %d", rec.Code)
 	}
 
-	// GET /api/models/test-lib%2Fclip_demo should return pinned default_preset_key
+	// GET /api/models/test-lib%2Fclip_demo should return pinned preferred_key
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("test-lib/models/clip_demo"), nil))
 	var detailResp struct {
-		OK               bool   `json:"ok"`
-		DefaultPresetKey string `json:"default_preset_key"`
+		OK           bool   `json:"ok"`
+		PreferredKey string `json:"preferred_key"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &detailResp); err != nil || !detailResp.OK || detailResp.DefaultPresetKey != "thin_clip" {
-		t.Fatalf("expected default_preset_key='thin_clip', got %+v", detailResp)
+	if err := json.Unmarshal(rec.Body.Bytes(), &detailResp); err != nil || !detailResp.OK || detailResp.PreferredKey != "thin_clip" {
+		t.Fatalf("expected preferred_key='thin_clip', got %+v", detailResp)
 	}
 
 	// Save same preset to project scope (replaces/clears shadowed user copy)
@@ -620,7 +620,7 @@ def create_clip_demo(params: ClipDemoParams):
 		t.Fatalf("POST project preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// Rename pinned project preset and verify startup default pin follows the new key
+	// Rename pinned project preset and verify preferred pin follows the new key
 	rec = httptest.NewRecorder()
 	renameReq := `{"scope":"project","label":"Slim Clip","description":"6mm renamed"}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPatch, modelPath("test-lib/models/clip_demo", "/presets/thin_clip"), bytes.NewBufferString(renameReq)))
@@ -628,26 +628,26 @@ def create_clip_demo(params: ClipDemoParams):
 		t.Fatalf("PATCH rename preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var renameResp struct {
-		OK               bool   `json:"ok"`
-		Key              string `json:"key"`
-		DefaultPresetKey string `json:"default_preset_key"`
+		OK           bool   `json:"ok"`
+		Key          string `json:"key"`
+		PreferredKey string `json:"preferred_key"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &renameResp); err != nil || !renameResp.OK || renameResp.Key != "slim_clip" || renameResp.DefaultPresetKey != "slim_clip" {
-		t.Fatalf("expected rename to migrate default pin to 'slim_clip', got %+v", renameResp)
+	if err := json.Unmarshal(rec.Body.Bytes(), &renameResp); err != nil || !renameResp.OK || renameResp.Key != "slim_clip" || renameResp.PreferredKey != "slim_clip" {
+		t.Fatalf("expected rename to migrate preferred pin to 'slim_clip', got %+v", renameResp)
 	}
 
-	// Delete project preset clears pinned default_preset_key
+	// Delete project preset clears pinned preferred_key
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodDelete, modelPath("test-lib/models/clip_demo", "/presets/slim_clip?scope=project"), nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var delResp struct {
-		OK               bool   `json:"ok"`
-		DefaultPresetKey string `json:"default_preset_key"`
+		OK           bool   `json:"ok"`
+		PreferredKey string `json:"preferred_key"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &delResp); err != nil || !delResp.OK || delResp.DefaultPresetKey != "" {
-		t.Fatalf("expected cleared default_preset_key after delete, got %+v", delResp)
+	if err := json.Unmarshal(rec.Body.Bytes(), &delResp); err != nil || !delResp.OK || delResp.PreferredKey != "" {
+		t.Fatalf("expected cleared preferred_key after delete, got %+v", delResp)
 	}
 
 	// 2. Fail-closed test: attempting to update only computed_gap (non-literal expression) must report unsupported and not write file
@@ -711,7 +711,7 @@ def create_clip_demo(params: ClipDemoParams):
 	applyPayload, _ := json.Marshal(map[string]any{
 		"dry_run":           false,
 		"expected_sha256":   previewResp.SHA256,
-		"component_presets": map[string]string{"core": "default"},
+		"component_presets": map[string]string{"core": "base"},
 		"params": map[string]any{
 			"core": map[string]any{
 				"thickness":  10.5,
@@ -1002,13 +1002,13 @@ func TestPresetVerificationHandlers(t *testing.T) {
 	}
 
 	modelSrc := `from dataclasses import dataclass, field
-from slidercad import default_preset
+from slidercad import base_preset
 
 @dataclass
 class CoreParams:
     width: float = 40.0
 
-@default_preset("Standard Block", desc="40mm block")
+@base_preset("Standard Block", desc="40mm block")
 @dataclass
 class VerDemoParams:
     core: CoreParams = field(default_factory=CoreParams)
@@ -1042,33 +1042,33 @@ def create_ver_demo(params: VerDemoParams):
 		} `json:"verification"`
 	}
 
-	// 1. Mark canonical default preset verified via PUT .../presets/default/verification
+	// 1. Mark canonical base preset verified via PUT .../presets/base/verification
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
-		modelPath("test-lib/models/ver_demo", "/presets/default/verification"),
-		bytes.NewBufferString(`{"scope":"default","status":"verified","note":"Printed in PETG, exact fit"}`),
+		modelPath("test-lib/models/ver_demo", "/presets/base/verification"),
+		bytes.NewBufferString(`{"scope":"base","status":"verified","note":"Printed in PETG, exact fit"}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT default verification status = %d, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("PUT base verification status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var verResp struct {
 		OK      bool         `json:"ok"`
 		Presets []presetWire `json:"presets"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &verResp); err != nil || !verResp.OK || len(verResp.Presets) != 1 {
-		t.Fatalf("unexpected default verification response: %+v", verResp)
+		t.Fatalf("unexpected base verification response: %+v", verResp)
 	}
 	if verResp.Presets[0].Verification == nil || verResp.Presets[0].Verification.Status != "verified" || verResp.Presets[0].Verification.Note != "Printed in PETG, exact fit" {
-		t.Fatalf("expected verified default preset, got %+v", verResp.Presets[0])
+		t.Fatalf("expected verified base preset, got %+v", verResp.Presets[0])
 	}
 
 	// 2. Reject invalid verification status with 400
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
-		modelPath("test-lib/models/ver_demo", "/presets/default/verification"),
-		bytes.NewBufferString(`{"scope":"default","status":"bogus","note":""}`),
+		modelPath("test-lib/models/ver_demo", "/presets/base/verification"),
+		bytes.NewBufferString(`{"scope":"base","status":"bogus","note":""}`),
 	))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid status, got %d (%s)", rec.Code, rec.Body.String())
@@ -1106,15 +1106,15 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("PUT project verification status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// 5. Metadata-only update-defaults must update @default_preset without downgrading canonical "default" verification
+	// 5. Metadata-only update-defaults must update @base_preset without downgrading canonical "base" verification
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
 		modelPath("test-lib/models/ver_demo", "/update-defaults"),
-		bytes.NewBufferString(`{"dry_run":true,"params":{},"default_preset":{"label":"Refined Block","description":"40mm updated note"}}`),
+		bytes.NewBufferString(`{"dry_run":true,"params":{},"base_preset":{"label":"Refined Block","description":"40mm updated note"}}`),
 	))
 	var metaPreview worker.UpdateDefaultsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &metaPreview); err != nil || !metaPreview.OK || metaPreview.DefaultPresetChange == nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), &metaPreview); err != nil || !metaPreview.OK || metaPreview.BasePresetChange == nil {
 		t.Fatalf("metadata preview update-defaults failed: %s", rec.Body.String())
 	}
 
@@ -1122,7 +1122,7 @@ def create_ver_demo(params: VerDemoParams):
 		"dry_run":         false,
 		"expected_sha256": metaPreview.SHA256,
 		"params":          map[string]any{},
-		"default_preset":  map[string]any{"label": "Refined Block", "description": "40mm updated note"},
+		"base_preset":     map[string]any{"label": "Refined Block", "description": "40mm updated note"},
 	})
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/ver_demo", "/update-defaults"), bytes.NewReader(metaApplyBody)))
@@ -1130,7 +1130,7 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("apply metadata update-defaults status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var metaApply worker.UpdateDefaultsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &metaApply); err != nil || !metaApply.OK || !metaApply.DefaultPresetUpdated || metaApply.Updated != 0 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &metaApply); err != nil || !metaApply.OK || !metaApply.BasePresetUpdated || metaApply.Updated != 0 {
 		t.Fatalf("unexpected metadata apply response: %+v", metaApply)
 	}
 
@@ -1150,7 +1150,7 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("expected metadata-only update to preserve verified status, got %+v", afterMeta.Presets[0].Verification)
 	}
 
-	// 6. Applying parameter update-defaults must downgrade canonical "default" status to unverified while preserving note
+	// 6. Applying parameter update-defaults must downgrade canonical "base" status to unverified while preserving note
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
@@ -1183,7 +1183,7 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("GET presets failed: %s", rec.Body.String())
 	}
 	if afterUpdate.Presets[0].Verification == nil || afterUpdate.Presets[0].Verification.Status != "unverified" || afterUpdate.Presets[0].Verification.Note != "Printed in PETG, exact fit" {
-		t.Fatalf("expected default verification downgraded to unverified with preserved note, got %+v", afterUpdate.Presets[0].Verification)
+		t.Fatalf("expected base verification downgraded to unverified with preserved note, got %+v", afterUpdate.Presets[0].Verification)
 	}
 	if afterUpdate.Presets[1].Verification == nil || afterUpdate.Presets[1].Verification.Status != "unusable" {
 		t.Fatalf("expected project preset verification intact, got %+v", afterUpdate.Presets[1].Verification)
@@ -1244,15 +1244,15 @@ def create_lid_demo(params: LidDemoParams):
 		t.Fatalf("POST /api/config status = %d", rec.Code)
 	}
 
-	// Pin the hand-keyed preset as model default
+	// Pin the hand-keyed preset as preferred
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
-		modelPath("test-lib/models/lid_demo", "/presets/default"),
+		modelPath("test-lib/models/lid_demo", "/presets/preferred"),
 		bytes.NewBufferString(`{"key":"anchor_round_6_cup"}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST presets/default status = %d", rec.Code)
+		t.Fatalf("POST presets/preferred status = %d", rec.Code)
 	}
 
 	// Overwrite by saving with the exact same name
@@ -1283,7 +1283,7 @@ def create_lid_demo(params: LidDemoParams):
 		t.Fatalf("expected selected_key='anchor_round_6_cup', got %+v", saveResp)
 	}
 	if len(saveResp.Presets) != 2 {
-		t.Fatalf("expected 2 presets (default + overwritten), got %d: %+v", len(saveResp.Presets), saveResp.Presets)
+		t.Fatalf("expected 2 presets (base + overwritten), got %d: %+v", len(saveResp.Presets), saveResp.Presets)
 	}
 	if saveResp.Presets[1].Description != "Tighter fit" {
 		t.Fatalf("expected updated description, got %+v", saveResp.Presets[1])
@@ -3472,7 +3472,7 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 		{"agents context", http.MethodPost, "/api/libraries/init-context", `{"library_ids":["ro"]}`},
 		{"project preset", http.MethodPost, modelPath(model, "/presets"), `{"label":"A","scope":"project","params":{}}`},
 		{"project verification", http.MethodPut, modelPath(model, "/presets/a/verification"), `{"scope":"project","status":"verified"}`},
-		{"default verification", http.MethodPut, modelPath(model, "/presets/default/verification"), `{"status":"verified"}`},
+		{"base verification", http.MethodPut, modelPath(model, "/presets/base/verification"), `{"status":"verified"}`},
 		{"project preset rename", http.MethodPatch, modelPath(model, "/presets/a"), `{"scope":"project","label":"B"}`},
 		{"project preset delete", http.MethodDelete, modelPath(model, "/presets/a?scope=project"), ``},
 		{"source defaults", http.MethodPost, modelPath(model, "/update-defaults"), `{"params":{},"dry_run":true}`},

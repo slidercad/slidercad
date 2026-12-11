@@ -127,7 +127,7 @@ export function resolveComponentPresetParams(
 			: deepClone(fallbackDefaults);
 
 	let resolved: ParamsRecord;
-	if (!presetKey || presetKey === 'default' || !bundle || visited.has(componentId)) {
+	if (!presetKey || presetKey === 'base' || !bundle || visited.has(componentId)) {
 		resolved = normalizeParamsWithFields(baseDefaults, bundle?.fields ?? []);
 	} else {
 		const matched = bundle.presets.find((p) => p.key === presetKey);
@@ -265,7 +265,7 @@ export function extractComponentPresetSelections(
 	const refs = preset?.component_presets;
 	for (const f of compFields) {
 		const refKey = refs && hasOwn(refs, f.path) ? String(refs[f.path] ?? '').trim() : '';
-		result[f.path] = refKey || f.component_preset || 'default';
+		result[f.path] = refKey || f.component_preset || 'base';
 	}
 	return result;
 }
@@ -288,8 +288,8 @@ export function normalizeComponentPresetsForSave(
 		}
 		const defVal = getParamByPath(modelDefaults, f.path);
 		const defaultIsNull = defVal === null;
-		const baseKey = f.component_preset || 'default';
-		const key = (selected[f.path] ?? '').trim() || 'default';
+		const baseKey = f.component_preset || 'base';
+		const key = (selected[f.path] ?? '').trim() || 'base';
 		if (key === baseKey && !defaultIsNull) {
 			continue;
 		}

@@ -20,7 +20,7 @@ def sidecar_path(model_dir: Path, stem: str) -> Path:
 
 def load_component_preset_params(cls: type, preset_key: str) -> dict[str, Any]:
     """Load sparse ``params`` for ``preset_key`` from ``cls``'s component presets.json."""
-    if not preset_key or preset_key == "default":
+    if not preset_key or preset_key == "base":
         return {}
     try:
         src = inspect.getsourcefile(cls)

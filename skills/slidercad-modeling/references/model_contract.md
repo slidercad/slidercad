@@ -153,8 +153,8 @@ Use the helpers from `slidercad`:
   returns translucent context geometry in the same coordinate frame; SliderCAD
   excludes it from exports and printable bounding boxes. Share placement math
   via a small `_layout(params)` helper.
-- `@default_preset("<Label>", desc="...")` goes on the root `<Model>Params`
-  class only and names defaults that match a real object.
+- `@base_preset("<Label>", desc="...")` goes on the root `<Model>Params` class
+  only and names defaults that match a real object.
 
 If you need zero third-party imports (not even `slidercad`), plain
 `dataclasses.field(metadata=...)` works identically — the help text key there is
@@ -194,7 +194,7 @@ These apply to the `slidercad` helpers.
 from dataclasses import dataclass
 from typing import Literal
 
-from slidercad import default_preset, group, param
+from slidercad import base_preset, group, param
 
 
 @dataclass
@@ -221,7 +221,7 @@ class HoleParams:
     )
 
 
-@default_preset("Small Knob", desc="Matches a 6 mm shaft")
+@base_preset("Small Knob", desc="Matches a 6 mm shaft")
 @dataclass
 class KnobParams:
     core: CoreParams = group(CoreParams)
@@ -290,14 +290,18 @@ if __name__ == "__main__":
 }
 ```
 
+The **base** preset is the one made of the code's field values; it is always
+present and keyed `base`. The **preferred** preset is the one the model opens
+with. A **default** is only a dataclass field's default value.
+
 Optional keys:
 
-| Key                    | Where                       | Value                                                                                                                                                         |
-| :--------------------- | :-------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `default.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the code defaults                                                                                                    |
-| `verification`         | Inside a preset             | Same shape, for that preset                                                                                                                                   |
-| `component_presets`    | Inside a preset             | Group path to component preset key. See [`components.md`](components.md).                                                                                     |
-| `preferred`            | Top level, beside `presets` | Preset key to open the model with instead of the code defaults. Omit it to use the defaults; `"default"` is not a valid value. A user's own pin overrides it. |
+| Key                 | Where                       | Value                                                                                                                                                       |
+| :------------------ | :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the base preset (the code's field values)                                                                          |
+| `verification`      | Inside a preset             | Same shape, for that preset                                                                                                                                 |
+| `component_presets` | Inside a preset             | Group path to component preset key. See [`components.md`](components.md).                                                                                   |
+| `preferred`         | Top level, beside `presets` | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. |
 
 `status` is `unverified`, `unusable`, `usable` or `verified`. It records a
 real-world verification result (such as a test print or datasheet/caliper

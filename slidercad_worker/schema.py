@@ -366,7 +366,7 @@ def introspect_dataclass(
                 if pinned:
                     group_info["pinned_params"] = serialize_default(pinned)
             comp_preset = str(meta.get("component_preset") or "").strip()
-            if comp_preset and comp_preset != "default" and not (is_nullable and default_val is None):
+            if comp_preset and comp_preset != "base" and not (is_nullable and default_val is None):
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):
                 group_info["when"] = meta["when"]

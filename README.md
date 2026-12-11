@@ -74,7 +74,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
        forms with collapsible groups, section header `enabled: bool` toggles,
        `show=`/`hide=` field scoping, conditional `when` visibility,
        `Literal`/`Enum` dropdowns, `Optional[T]` `Auto` fields, list parameters
-       (`param_list`), `@default_preset`, reusable components and shared
+       (`param_list`), `@base_preset`, reusable components and shared
        `__role__ = "spec"` parameter specifications, and safe AST source default
        updates.
     2. **Function Parametric**: Auto-generated controls from typed

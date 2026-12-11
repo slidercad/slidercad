@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from . import (
+    base_preset,
     cad_warmup,
-    default_preset,
     discovery,
     errors,
     export,
@@ -344,7 +344,7 @@ class WorkerState:
             else:
                 fields, defaults = schema.introspect_function_signature(func)
 
-            declared_preset = default_preset.declared(params_cls) if params_cls is not None else None
+            declared_preset = base_preset.declared(params_cls) if params_cls is not None else None
 
             doc = (
                 meta.get("description")
@@ -360,7 +360,7 @@ class WorkerState:
                 "defaults": defaults,
             }
             if declared_preset is not None:
-                resp["default_preset"] = declared_preset
+                resp["base_preset"] = declared_preset
             return resp
 
     def rename_model(
@@ -421,7 +421,7 @@ class WorkerState:
         params_dict: dict[str, Any],
         dry_run: bool = True,
         expected_sha256: str = "",
-        new_default_preset: dict[str, Any] | None = None,
+        new_base_preset: dict[str, Any] | None = None,
         component_presets: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Preview, or write, `params_dict` as the model's defaults (see update_defaults.apply_to_file)."""
@@ -445,7 +445,7 @@ class WorkerState:
                 params_dict,
                 dry_run=dry_run,
                 expected_sha256=expected_sha256,
-                new_default_preset=new_default_preset,
+                new_base_preset=new_base_preset,
                 component_presets=component_presets,
                 component_index=comp_index,
             )

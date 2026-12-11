@@ -1,7 +1,7 @@
-"""The model's own defaults as a preset: the label and description @default_preset gives them.
+"""The base preset's label and description: what @base_preset gives the model's code-field values.
 
 A model's Params defaults appear in the preset list as "Base" unless the root Params class
-names them with @default_preset(label, desc=...). This module reads that decorator for the
+names them with @base_preset(label, desc=...). This module reads that decorator for the
 schema, and plans the edits update-defaults makes to it: adding it (and its import), changing
 it, or removing it.
 """
@@ -17,40 +17,40 @@ from . import errors, source_edit
 
 
 def declared(params_cls: type) -> dict[str, str] | None:
-    """The label and description a Params class declares with @default_preset, if any."""
-    raw_dp = getattr(params_cls, "__default_preset__", None)
-    if not isinstance(raw_dp, dict):
+    """The label and description a Params class declares with @base_preset, if any."""
+    raw_bp = getattr(params_cls, "__base_preset__", None)
+    if not isinstance(raw_bp, dict):
         return None
-    dp_label = str(raw_dp.get("label") or "").strip()
-    dp_desc = str(raw_dp.get("description") or "").strip()
-    if not (dp_label or dp_desc):
+    bp_label = str(raw_bp.get("label") or "").strip()
+    bp_desc = str(raw_bp.get("description") or "").strip()
+    if not (bp_label or bp_desc):
         return None
     out: dict[str, str] = {}
-    if dp_label:
-        out["label"] = dp_label
-    if dp_desc:
-        out["description"] = dp_desc
+    if bp_label:
+        out["label"] = bp_label
+    if bp_desc:
+        out["description"] = bp_desc
     return out
 
 
-def _find_default_preset_decorators(class_node: ast.ClassDef) -> list[tuple[ast.Call, str]]:
-    """Return (decorator_call_node, callee_name) pairs for @default_preset decorators on class_node."""
+def _find_base_preset_decorators(class_node: ast.ClassDef) -> list[tuple[ast.Call, str]]:
+    """Return (decorator_call_node, callee_name) pairs for @base_preset decorators on class_node."""
     matches: list[tuple[ast.Call, str]] = []
     for dec in class_node.decorator_list:
         if not isinstance(dec, ast.Call):
             continue
-        if isinstance(dec.func, ast.Name) and dec.func.id == "default_preset":
-            matches.append((dec, "default_preset"))
-        elif isinstance(dec.func, ast.Attribute) and dec.func.attr == "default_preset":
+        if isinstance(dec.func, ast.Name) and dec.func.id == "base_preset":
+            matches.append((dec, "base_preset"))
+        elif isinstance(dec.func, ast.Attribute) and dec.func.attr == "base_preset":
             matches.append((dec, ast.unparse(dec.func)))
     return matches
 
 
-def _format_default_preset_decorator(
+def _format_base_preset_decorator(
     label: str,
     description: str,
     *,
-    callee: str = "default_preset",
+    callee: str = "base_preset",
     indent: str = "",
     nl: str = "\n",
 ) -> str:
@@ -81,20 +81,20 @@ def _collect_slidercad_imports(tree: ast.Module) -> tuple[bool, list[ast.ImportF
     def _visit_stmt(stmt: ast.stmt) -> None:
         nonlocal already_defined
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            if stmt.name == "default_preset":
+            if stmt.name == "base_preset":
                 already_defined = True
         elif isinstance(stmt, ast.Assign):
             for t in stmt.targets:
-                if isinstance(t, ast.Name) and t.id == "default_preset":
+                if isinstance(t, ast.Name) and t.id == "base_preset":
                     already_defined = True
         elif isinstance(stmt, ast.AnnAssign):
-            if isinstance(stmt.target, ast.Name) and stmt.target.id == "default_preset":
+            if isinstance(stmt.target, ast.Name) and stmt.target.id == "base_preset":
                 already_defined = True
         elif _is_slidercad_import(stmt):
             assert isinstance(stmt, ast.ImportFrom)
             imports.append(stmt)
             for alias in stmt.names:
-                if alias.name in ("default_preset", "*"):
+                if alias.name in ("base_preset", "*"):
                     already_defined = True
 
     for node in tree.body:
@@ -127,16 +127,16 @@ def _format_import_from(
     return f"{prefix}({nl}{inner},{nl}{indent})"
 
 
-def _inspect_default_preset_info(
+def _inspect_base_preset_info(
     py_path: Path,
     params_cls: type,
     class_defs: dict[str, list[ast.ClassDef]],
     tree: ast.Module,
     library_root: Path | None,
 ) -> dict[str, Any]:
-    raw_dp = getattr(params_cls, "__default_preset__", None)
-    cur_label = str(raw_dp.get("label") or "").strip() if isinstance(raw_dp, dict) else ""
-    cur_desc = str(raw_dp.get("description") or "").strip() if isinstance(raw_dp, dict) else ""
+    raw_bp = getattr(params_cls, "__base_preset__", None)
+    cur_label = str(raw_bp.get("label") or "").strip() if isinstance(raw_bp, dict) else ""
+    cur_desc = str(raw_bp.get("description") or "").strip() if isinstance(raw_bp, dict) else ""
 
     resolved_py = py_path.resolve()
     try:
@@ -162,13 +162,13 @@ def _inspect_default_preset_info(
         }
 
     class_node = matches[0]
-    decs = _find_default_preset_decorators(class_node)
+    decs = _find_base_preset_decorators(class_node)
     if len(decs) > 1:
         return {
             "label": cur_label,
             "description": cur_desc,
             "can_edit": False,
-            "unsupported_reason": "Multiple @default_preset decorators found on root Params class",
+            "unsupported_reason": "Multiple @base_preset decorators found on root Params class",
         }
 
     return {
@@ -178,14 +178,14 @@ def _inspect_default_preset_info(
     }
 
 
-def plan_default_preset_updates(
+def plan_base_preset_updates(
     src: source_edit.SourceFile,
     py_path: Path,
     params_cls: type,
     library_root: Path | None,
-    default_preset_req: dict[str, Any] | None,
+    base_preset_req: dict[str, Any] | None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, list[source_edit.Span], str | None]:
-    """Plan the edits that set, change or remove the @default_preset on `params_cls`.
+    """Plan the edits that set, change or remove the @base_preset on `params_cls`.
 
     Returns (info, change, spans, error): `info` describes the decorator as it stands,
     `change` the edit for the preview (None if there is nothing to do), and `error` why the
@@ -195,37 +195,37 @@ def plan_default_preset_updates(
     tree = src.tree
     class_defs = src.top_level_classes()
 
-    dp_info = _inspect_default_preset_info(py_path, params_cls, class_defs, tree, library_root)
-    if default_preset_req is None:
-        return dp_info, None, [], None
+    bp_info = _inspect_base_preset_info(py_path, params_cls, class_defs, tree, library_root)
+    if base_preset_req is None:
+        return bp_info, None, [], None
 
-    new_label = str(default_preset_req.get("label") or "").strip()
-    new_desc = str(default_preset_req.get("description") or "").strip()
+    new_label = str(base_preset_req.get("label") or "").strip()
+    new_desc = str(base_preset_req.get("description") or "").strip()
     if new_desc and not new_label:
         raise errors.HttpError(400, "Base preset name is required when a description is set.")
 
-    cur_label = dp_info["label"]
-    cur_desc = dp_info["description"]
+    cur_label = bp_info["label"]
+    cur_desc = bp_info["description"]
     if new_label == cur_label and new_desc == cur_desc:
-        return dp_info, None, [], None
+        return bp_info, None, [], None
 
-    if not dp_info["can_edit"]:
+    if not bp_info["can_edit"]:
         return (
-            dp_info,
+            bp_info,
             None,
             [],
-            dp_info.get("unsupported_reason") or "Base preset metadata cannot be updated automatically",
+            bp_info.get("unsupported_reason") or "Base preset metadata cannot be updated automatically",
         )
 
     nl = src.newline
     class_node = class_defs[params_cls.__name__][0]
-    decs = _find_default_preset_decorators(class_node)
+    decs = _find_base_preset_decorators(class_node)
     spans: list[source_edit.Span] = []
 
     if decs:
         dec, callee = decs[0]
         if dec.lineno is None or dec.col_offset is None or dec.end_lineno is None or dec.end_col_offset is None:
-            return dp_info, None, [], "@default_preset source span unavailable"
+            return bp_info, None, [], "@base_preset source span unavailable"
 
         line_start_b = src.line_start(dec.lineno)
         call_start_b = src.offset(dec.lineno, dec.col_offset)
@@ -234,7 +234,7 @@ def plan_default_preset_updates(
         prefix_slice = raw_bytes[line_start_b:call_start_b]
         at_rel = prefix_slice.rfind(b"@")
         if at_rel < 0 or prefix_slice[:at_rel].strip() != b"":
-            return dp_info, None, [], "Could not locate @default_preset decorator prefix"
+            return bp_info, None, [], "Could not locate @base_preset decorator prefix"
         at_b = line_start_b + at_rel
         indent = prefix_slice[:at_rel].decode("utf-8")
 
@@ -246,7 +246,7 @@ def plan_default_preset_updates(
                 spans.append((at_b, end_b, b""))
             action = "remove"
         else:
-            formatted = _format_default_preset_decorator(
+            formatted = _format_base_preset_decorator(
                 new_label,
                 new_desc,
                 callee=callee,
@@ -256,7 +256,7 @@ def plan_default_preset_updates(
             spans.append((at_b, end_b, formatted.encode("utf-8")))
             action = "update"
 
-        dp_change = {
+        bp_change = {
             "action": action,
             "line": dec.lineno,
             "old_label": cur_label,
@@ -264,14 +264,14 @@ def plan_default_preset_updates(
             "old_description": cur_desc,
             "new_description": new_desc,
         }
-        return dp_info, dp_change, spans, None
+        return bp_info, bp_change, spans, None
 
-    # Adding @default_preset to a class that does not yet have one
+    # Adding @base_preset to a class that does not yet have one
     first_line = min([d.lineno for d in class_node.decorator_list] + [class_node.lineno])
     insert_b = src.line_start(first_line)
     indent = src.indent_of(first_line)
 
-    formatted = _format_default_preset_decorator(new_label, new_desc, indent=indent, nl=nl)
+    formatted = _format_base_preset_decorator(new_label, new_desc, indent=indent, nl=nl)
     spans.append((insert_b, insert_b, f"{indent}{formatted}{nl}".encode()))
 
     already_defined, sdk_imports = _collect_slidercad_imports(tree)
@@ -280,7 +280,7 @@ def plan_default_preset_updates(
             for imp in sdk_imports:
                 if imp.lineno is None or imp.col_offset is None or imp.end_lineno is None or imp.end_col_offset is None:
                     continue
-                if any(a.name in ("default_preset", "*") for a in imp.names):
+                if any(a.name in ("base_preset", "*") for a in imp.names):
                     continue
                 imp_line_start = src.line_start(imp.lineno)
                 imp_start = imp_line_start + imp.col_offset
@@ -291,7 +291,7 @@ def plan_default_preset_updates(
                 was_multiline = imp.end_lineno > imp.lineno
                 new_imp = _format_import_from(
                     imp,
-                    "default_preset",
+                    "base_preset",
                     imp_indent,
                     nl,
                     was_multiline=was_multiline,
@@ -319,14 +319,14 @@ def plan_default_preset_updates(
             imp_insert_b = src.line_start(insert_after_line + 1)
             need_leading_nl = insert_after_line > 0
             need_trailing_nl = imp_insert_b < insert_b
-            block = f"from slidercad import default_preset{nl}"
+            block = f"from slidercad import base_preset{nl}"
             if need_leading_nl:
                 block = nl + block
             if need_trailing_nl and insert_after_line == 0:
                 block = block + nl
             spans.append((imp_insert_b, imp_insert_b, block.encode("utf-8")))
 
-    dp_change = {
+    bp_change = {
         "action": "add",
         "line": first_line,
         "old_label": cur_label,
@@ -334,4 +334,4 @@ def plan_default_preset_updates(
         "old_description": cur_desc,
         "new_description": new_desc,
     }
-    return dp_info, dp_change, spans, None
+    return bp_info, bp_change, spans, None

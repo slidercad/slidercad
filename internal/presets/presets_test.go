@@ -84,7 +84,7 @@ func TestSparseDiffAndFilter(t *testing.T) {
 	}
 }
 
-func TestListSynthesizesDefaultAndReadsProjectPresetsV1(t *testing.T) {
+func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "test_model_unique_123")
 	raw := `{
@@ -106,9 +106,9 @@ func TestListSynthesizesDefaultAndReadsProjectPresetsV1(t *testing.T) {
 		t.Fatalf("ListStrict failed: %v", err)
 	}
 	if len(list) != 2 {
-		t.Fatalf("expected 2 presets (default + prusa), got %d", len(list))
+		t.Fatalf("expected 2 presets (base + prusa), got %d", len(list))
 	}
-	if list[0].Key != "default" || list[0].Label != "Base" {
+	if list[0].Key != "base" || list[0].Label != "Base" {
 		t.Fatalf("first preset must be synthesized Base, got %#v", list[0])
 	}
 	if list[1].Key != "prusa" || list[1].Params["shaft_diameter"] != 12.7 {
@@ -119,15 +119,15 @@ func TestListSynthesizesDefaultAndReadsProjectPresetsV1(t *testing.T) {
 	}
 }
 
-func TestListUsesCustomDefaultMetaAndSkipsDefaultKeyInPresetsMap(t *testing.T) {
+func TestListUsesCustomBaseMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
 	setTestPresetEnv(t)
-	dir := makeCanonicalModelDir(t, "test_custom_default_model")
+	dir := makeCanonicalModelDir(t, "test_custom_base_model")
 	raw := `{
-		"default": {
+		"base": {
 			"verification": {"status": "verified", "note": "Printed well"}
 		},
 		"presets": {
-			"default": {
+			"base": {
 				"label": "Should Be Ignored",
 				"params": {"shaft_diameter": 99.0}
 			},
@@ -142,22 +142,22 @@ func TestListUsesCustomDefaultMetaAndSkipsDefaultKeyInPresetsMap(t *testing.T) {
 	}
 
 	defaults := map[string]any{"shaft_diameter": 10.0}
-	meta := &DefaultMeta{
+	meta := &BaseMeta{
 		Label:       "Prusa Core One Spool",
 		Description: "44 mm spool hub retaining clip",
 	}
-	list := List("lib/test_custom_default_model", dir, defaults, meta)
+	list := List("lib/test_custom_base_model", dir, defaults, meta)
 	if len(list) != 2 {
-		t.Fatalf("expected 2 presets (no duplicate default), got %d: %#v", len(list), list)
+		t.Fatalf("expected 2 presets (no duplicate base), got %d: %#v", len(list), list)
 	}
-	if list[0].Key != "default" || list[0].Label != "Prusa Core One Spool" || list[0].Description != "44 mm spool hub retaining clip" || list[0].Source != "default" {
-		t.Fatalf("unexpected custom default preset: %#v", list[0])
+	if list[0].Key != "base" || list[0].Label != "Prusa Core One Spool" || list[0].Description != "44 mm spool hub retaining clip" || list[0].Source != "base" {
+		t.Fatalf("unexpected custom base preset: %#v", list[0])
 	}
 	if list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "Printed well" {
-		t.Fatalf("expected default verification from envelope, got %#v", list[0].Verification)
+		t.Fatalf("expected base verification from envelope, got %#v", list[0].Verification)
 	}
 	if len(list[0].Params) != 0 {
-		t.Fatalf("default preset params must stay empty, got %#v", list[0].Params)
+		t.Fatalf("base preset params must stay empty, got %#v", list[0].Params)
 	}
 	if list[1].Key != "mini" {
 		t.Fatalf("expected second preset 'mini', got %#v", list[1])
@@ -254,16 +254,16 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		t.Fatalf("expected verification preserved after rename, got %#v", list[1].Verification)
 	}
 
-	// Delete project preset and verify canonical default cannot be deleted
-	if err := Delete("lib/clip", dir, "default", "project"); err == nil {
-		t.Fatalf("expected deleting default preset to fail")
+	// Delete project preset and verify canonical base cannot be deleted
+	if err := Delete("lib/clip", dir, "base", "project"); err == nil {
+		t.Fatalf("expected deleting base preset to fail")
 	}
 	if err := Delete("lib/clip", dir, "slim_clip", "project"); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 	list = List("lib/clip", dir, defaults, nil)
 	if len(list) != 1 {
-		t.Fatalf("expected 1 preset (default) remaining after delete, got %#v", list)
+		t.Fatalf("expected 1 preset (base) remaining after delete, got %#v", list)
 	}
 }
 
@@ -317,40 +317,40 @@ func TestSparseDiffWithListItems(t *testing.T) {
 	}
 }
 
-func TestVerificationLifecycleAndDefaultMetadata(t *testing.T) {
+func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "lid")
 	defaults := map[string]any{"diameter": 150.0}
 
-	list := List("lib/lid", dir, defaults, &DefaultMeta{Label: "Base Lid", Description: "Canonical"})
+	list := List("lib/lid", dir, defaults, &BaseMeta{Label: "Base Lid", Description: "Canonical"})
 	if len(list) != 1 || list[0].Verification != nil {
-		t.Fatalf("expected single unverified default preset, got %#v", list)
+		t.Fatalf("expected single unverified base preset, got %#v", list)
 	}
 
-	if err := SetVerification("lib/lid", dir, "default", "default", &Verification{
+	if err := SetVerification("lib/lid", dir, "base", "base", &Verification{
 		Status: StatusVerified,
 		Note:   "TPU 95A, 0.2mm layers",
 	}); err != nil {
-		t.Fatalf("SetVerification default failed: %v", err)
+		t.Fatalf("SetVerification base failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, &DefaultMeta{Label: "Base Lid", Description: "Canonical"})
+	list = List("lib/lid", dir, defaults, &BaseMeta{Label: "Base Lid", Description: "Canonical"})
 	if len(list) != 1 || list[0].Label != "Base Lid" || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
-		t.Fatalf("unexpected default preset after verification: %#v", list)
+		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
 
-	if err := DowngradeDefaultVerification(dir); err != nil {
-		t.Fatalf("DowngradeDefaultVerification failed: %v", err)
+	if err := DowngradeBaseVerification(dir); err != nil {
+		t.Fatalf("DowngradeBaseVerification failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, &DefaultMeta{Label: "Base Lid"})
+	list = List("lib/lid", dir, defaults, &BaseMeta{Label: "Base Lid"})
 	if list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
 		t.Fatalf("expected downgraded status with preserved note, got %#v", list[0].Verification)
 	}
 
-	if err := SetVerification("lib/lid", dir, "default", "default", &Verification{Status: StatusUnverified, Note: ""}); err != nil {
-		t.Fatalf("clearing default verification failed: %v", err)
+	if err := SetVerification("lib/lid", dir, "base", "base", &Verification{Status: StatusUnverified, Note: ""}); err != nil {
+		t.Fatalf("clearing base verification failed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "presets.json")); !os.IsNotExist(err) {
-		t.Fatalf("expected empty presets.json to be removed after clearing default verification")
+		t.Fatalf("expected empty presets.json to be removed after clearing base verification")
 	}
 
 	if _, err := Save("lib/lid", dir, SaveOptions{
@@ -478,7 +478,7 @@ func TestSaveOverwritesHandKeyedAndCrossScopePresetsWithoutDuplicates(t *testing
 	}
 	list = List("lib/lid", dir, defaults, nil)
 	if len(list) != 3 {
-		t.Fatalf("expected 3 presets (default + original + new), got %d: %#v", len(list), list)
+		t.Fatalf("expected 3 presets (base + original + new), got %d: %#v", len(list), list)
 	}
 
 	keptKey, err := Rename("lib/lid", dir, "anchor_round_6_cup", "project", "Anchor Hocking Round 6-Cup (1.5 qt)", "Edited description")
@@ -542,23 +542,23 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 		t.Fatalf("unexpected beta presets: %#v", betaList)
 	}
 
-	// Default verification and DowngradeDefaultVerificationForFile scope to alpha.presets.json only
-	if err := SetVerification(alphaID, sharedDir, "default", "default", &Verification{Status: StatusVerified, Note: "Alpha print OK"}); err != nil {
-		t.Fatalf("SetVerification default alpha failed: %v", err)
+	// base verification and DowngradeBaseVerificationForFile scope to alpha.presets.json only
+	if err := SetVerification(alphaID, sharedDir, "base", "base", &Verification{Status: StatusVerified, Note: "Alpha print OK"}); err != nil {
+		t.Fatalf("SetVerification base alpha failed: %v", err)
 	}
-	if err := SetVerification(betaID, sharedDir, "default", "default", &Verification{Status: StatusVerified, Note: "Beta print OK"}); err != nil {
-		t.Fatalf("SetVerification default beta failed: %v", err)
+	if err := SetVerification(betaID, sharedDir, "base", "base", &Verification{Status: StatusVerified, Note: "Beta print OK"}); err != nil {
+		t.Fatalf("SetVerification base beta failed: %v", err)
 	}
-	if err := DowngradeDefaultVerificationForFile(filepath.Join(sharedDir, "alpha.py")); err != nil {
-		t.Fatalf("DowngradeDefaultVerificationForFile failed: %v", err)
+	if err := DowngradeBaseVerificationForFile(filepath.Join(sharedDir, "alpha.py")); err != nil {
+		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
 	}
 	alphaList, _ = ListStrict(alphaID, sharedDir, defaults, nil)
 	betaList, _ = ListStrict(betaID, sharedDir, defaults, nil)
 	if alphaList[0].Verification == nil || alphaList[0].Verification.Status != StatusUnverified || alphaList[0].Verification.Note != "Alpha print OK" {
-		t.Fatalf("expected alpha default downgraded with note preserved, got %#v", alphaList[0].Verification)
+		t.Fatalf("expected alpha base downgraded with note preserved, got %#v", alphaList[0].Verification)
 	}
 	if betaList[0].Verification == nil || betaList[0].Verification.Status != StatusVerified {
-		t.Fatalf("expected beta default untouched, got %#v", betaList[0].Verification)
+		t.Fatalf("expected beta base untouched, got %#v", betaList[0].Verification)
 	}
 }
 
@@ -579,7 +579,7 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	if _, err := Save("lib/corrupt_model", dir, SaveOptions{Label: "New", Scope: "project", CurrentParams: map[string]any{"width": 20.0}, Defaults: defaults}); err == nil {
 		t.Fatalf("expected Save to error on malformed project presets.json")
 	}
-	if err := SetVerification("lib/corrupt_model", dir, "default", "default", &Verification{Status: StatusVerified}); err == nil {
+	if err := SetVerification("lib/corrupt_model", dir, "base", "base", &Verification{Status: StatusVerified}); err == nil {
 		t.Fatalf("expected SetVerification to error on malformed presets.json")
 	}
 	if err := Delete("lib/corrupt_model", dir, "x", "project"); err == nil {
@@ -588,8 +588,8 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	if _, err := Rename("lib/corrupt_model", dir, "x", "project", "Y", ""); err == nil {
 		t.Fatalf("expected Rename to error on malformed presets.json")
 	}
-	if err := DowngradeDefaultVerification(dir); err == nil {
-		t.Fatalf("expected DowngradeDefaultVerification to error on malformed presets.json")
+	if err := DowngradeBaseVerification(dir); err == nil {
+		t.Fatalf("expected DowngradeBaseVerification to error on malformed presets.json")
 	}
 
 	afterMalformed, err := os.ReadFile(presetPath)
@@ -730,7 +730,7 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 		t.Fatalf("final ListStrict failed: %v", err)
 	}
 	if len(finalList) != workers+1 {
-		t.Fatalf("expected %d presets (default + %d concurrent saves), got %d", workers+1, workers, len(finalList))
+		t.Fatalf("expected %d presets (base + %d concurrent saves), got %d", workers+1, workers, len(finalList))
 	}
 }
 
@@ -897,7 +897,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "clip")
 
-	// A library ships a recommended default in its project preset file.
+	// A library ships a preferred preset in its project preset file.
 	projPath := ProjectPresetPath("lib/clip", dir)
 	if err := os.WriteFile(projPath, []byte(`{"preferred":"shipped","presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -918,20 +918,20 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 		t.Fatalf("expected provenance 'lib/clip', got %q", userFile.Model)
 	}
 
-	// Resetting to Base while the library ships a project pin records "default" in user scope
+	// Resetting to Base while the library ships a project pin records "base" in user scope
 	// so PreferredKey returns "" (Base) rather than falling back to the library pin.
-	if err := SetUserPreferred("lib/clip", dir, "default"); err != nil {
+	if err := SetUserPreferred("lib/clip", dir, "base"); err != nil {
 		t.Fatal(err)
 	}
 	userFile = readUserFileForTest(t, "lib/clip")
-	if userFile.Preferred != "default" {
-		t.Fatalf("expected explicit 'default' override, got %#v", userFile)
+	if userFile.Preferred != "base" {
+		t.Fatalf("expected explicit 'base' override, got %#v", userFile)
 	}
 	if got := PreferredKey("lib/clip", dir); got != "" {
 		t.Fatalf("after resetting to base: PreferredKey = %q, want empty", got)
 	}
 
-	// Deleting an unrelated user preset preserves the explicit "default" override.
+	// Deleting an unrelated user preset preserves the explicit "base" override.
 	saveUserPresetForTest(t, "lib/clip", dir, "Temp")
 	if err := Delete("lib/clip", dir, "temp", "user"); err != nil {
 		t.Fatalf("Delete: %v", err)

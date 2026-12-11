@@ -38,7 +38,7 @@ runs in this one interpreter; it hands the actual work to the modules below.
 | `schema`             | Turning a Params dataclass (or a function signature) into the UI's parameter schema.                                                                            |
 | `coercion`           | Turning the UI's JSON values back into the types a model declares.                                                                                              |
 | `presets`            | Where a model's `presets.json` lives; reading a component preset. Go owns presets otherwise.                                                                    |
-| `default_preset`     | The `@default_preset` label for a model's own defaults: reading it, and planning edits to it.                                                                   |
+| `base_preset`        | The `@base_preset` label for a model's own defaults: reading it, and planning edits to it.                                                                      |
 | `update_defaults`    | "Save as defaults": rewriting default literals in a model's source.                                                                                             |
 | `rename`             | Renaming a model's display name, file or folder.                                                                                                                |
 | `source_edit`        | Shared machinery for source edits: `SourceFile`, `apply_spans`, literal formatting, atomic writes.                                                              |
@@ -61,7 +61,7 @@ runs in this one interpreter; it hands the actual work to the modules below.
 | Mesh looks wrong, or colours and names are off                      | `tessellate`                                                                      |
 | Export fails, or the file name is wrong                             | `export` (`filename_stem` for names)                                              |
 | "Save as defaults" refuses a field, or writes the wrong thing       | `update_defaults` (one `_plan_*` function per kind of field)                      |
-| The Base preset's name or description won't save                    | `default_preset`                                                                  |
+| The Base preset's name or description won't save                    | `base_preset`                                                                     |
 | Rename refused or left files behind                                 | `rename.apply`                                                                    |
 | An edit to a model file broke its formatting or encoding            | `source_edit.SourceFile` / `apply_spans`                                          |
 | The worker never reports ready, or Go cannot reach it               | `__main__`, `http_api`, then `internal/worker` on the Go side                     |

@@ -22,7 +22,7 @@ def test_bundled_slidercad_package_importable() -> None:
 
     sdk_root = (REPO_ROOT / "python" / "slidercad").resolve()
     assert Path(slidercad.__file__).resolve().parent == sdk_root
-    for name in ("param", "param_list", "group", "default_preset", "register_libraries", "run_model"):
+    for name in ("param", "param_list", "group", "base_preset", "register_libraries", "run_model"):
         assert hasattr(slidercad, name), f"slidercad missing {name}"
 
 

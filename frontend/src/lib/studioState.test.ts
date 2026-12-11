@@ -15,7 +15,7 @@ const mockApi = vi.hoisted(() => ({
 	setPresetVerification: vi.fn(),
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
-	setDefaultPreset: vi.fn(),
+	setPreferredPreset: vi.fn(),
 	updateModelDefaults: vi.fn(),
 	scaffoldModel: vi.fn(),
 	openInEditor: vi.fn(),
@@ -72,7 +72,7 @@ function makeModel(id: string, pyPath: string): ModelInfo {
 	};
 }
 
-function makeDetail(model: ModelInfo, widthDefault: number, defaultPresetKey = ''): ModelDetailResponse {
+function makeDetail(model: ModelInfo, widthDefault: number, preferredKey = ''): ModelDetailResponse {
 	return {
 		ok: true,
 		model,
@@ -90,14 +90,14 @@ function makeDetail(model: ModelInfo, widthDefault: number, defaultPresetKey = '
 		defaults: { width: widthDefault },
 		presets: [
 			{
-				key: 'default',
-				label: 'Default',
+				key: 'base',
+				label: 'Base',
 				description: '',
-				source: 'default',
+				source: 'base',
 				params: { width: widthDefault },
 			},
 		],
-		default_preset_key: defaultPresetKey,
+		preferred_key: preferredKey,
 	};
 }
 
@@ -215,7 +215,7 @@ describe('StudioState', () => {
 		expect(fakeViewport.clear).toHaveBeenCalledTimes(3);
 	});
 
-	it('handleFileChanged filters unrelated models, sequences/coalesces rapid reloads, and refreshes defaultPresetKey', async () => {
+	it('handleFileChanged filters unrelated models, sequences/coalesces rapid reloads, and refreshes preferredKey', async () => {
 		state.attachViewport(fakeViewport as unknown as CadViewportController);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const other = makeModel('lib/other', '/lib/other/other.py');
@@ -235,7 +235,7 @@ describe('StudioState', () => {
 		expect(mockApi.listModels).toHaveBeenCalledTimes(1);
 		expect(mockApi.getModel).toHaveBeenCalledTimes(1); // still just initial selectModel
 
-		// 2) Active model / shared utils change reloads active model & refreshes defaultPresetKey
+		// 2) Active model / shared utils change reloads active model & refreshes preferredKey
 		let resolvePass1List!: (v: unknown) => void;
 		mockApi.listModels
 			.mockImplementationOnce(
@@ -266,8 +266,8 @@ describe('StudioState', () => {
 		});
 		await Promise.all([p1, p2]);
 
-		// Both coalesced passes ran sequentially and latest defaultPresetKey won
-		expect(state.defaultPresetKey).toBe('preset_b');
+		// Both coalesced passes ran sequentially and latest preferredKey won
+		expect(state.preferredKey).toBe('preset_b');
 		expect(state.defaults).toEqual({ width: 75 });
 	});
 
@@ -310,7 +310,7 @@ describe('StudioState', () => {
 		expect(state.params).toEqual({ width: 20 });
 	});
 
-	it('applyUpdateDefaults refreshes defaultPresetKey and clears param memory when params updated', async () => {
+	it('applyUpdateDefaults refreshes preferredKey and clears param memory when params updated', async () => {
 		state.attachViewport(fakeViewport as unknown as CadViewportController);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		mockApi.getModel
@@ -329,7 +329,7 @@ describe('StudioState', () => {
 		await state.selectModel('lib/box');
 		state.updateParam('width', 80, 'preview');
 		await state.applyUpdateDefaults('abc123');
-		expect(state.defaultPresetKey).toBe('new_key');
+		expect(state.preferredKey).toBe('new_key');
 		expect(state.params).toEqual({ width: 80 });
 		expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
 	});
@@ -342,10 +342,10 @@ describe('StudioState', () => {
 			...makeDetail(box, 50),
 			presets: [
 				{
-					key: 'default',
+					key: 'base',
 					label: 'Renamed Base',
 					description: 'Updated desc',
-					source: 'default' as const,
+					source: 'base' as const,
 					params: {},
 				},
 			],
@@ -355,7 +355,7 @@ describe('StudioState', () => {
 		mockApi.updateModelDefaults.mockResolvedValueOnce({
 			ok: true,
 			updated: 0,
-			default_preset_updated: true,
+			base_preset_updated: true,
 			changes: [],
 			unsupported: [],
 		});
@@ -364,12 +364,12 @@ describe('StudioState', () => {
 		state.updateParam('width', 77, 'preview');
 		await state.applyUpdateDefaults('abc123', {
 			includeParams: false,
-			defaultPreset: { label: 'Renamed Base', description: 'Updated desc' },
+			basePreset: { label: 'Renamed Base', description: 'Updated desc' },
 		});
 
 		expect(mockApi.updateModelDefaults).toHaveBeenCalledWith('lib/box', {
 			params: {},
-			default_preset: { label: 'Renamed Base', description: 'Updated desc' },
+			base_preset: { label: 'Renamed Base', description: 'Updated desc' },
 			dry_run: false,
 			expected_sha256: 'abc123',
 		});

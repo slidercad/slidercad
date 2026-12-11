@@ -498,7 +498,7 @@ func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
 		"stdlib_dataclass.py": "",
 		"syntax_error.py":     "",
 		"full_meta/full_meta.py": `from dataclasses import dataclass
-from slidercad import default_preset, group, param, param_list
+from slidercad import base_preset, group, param, param_list
 import build123d as b3d
 
 @dataclass
@@ -507,7 +507,7 @@ class SubGroup:
     enabled: bool = param(True, desc="Enable feature")
     count: int = param(2, desc="Count", when={"enabled": True})
 
-@default_preset("Bench Fixture", desc="Canonical bench defaults")
+@base_preset("Bench Fixture", desc="Canonical bench defaults")
 @dataclass
 class FullMetaParams:
     mode: str = param("a", desc="Mode")
@@ -642,9 +642,9 @@ def preview_spec_consumer(params: SpecConsumerParams):
 		t.Fatalf("full_meta expected kind=parametric, got %v", fullModel)
 	}
 	_, fullSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/full_meta", "/schema"))
-	dp := jsonMap(t, fullSchema["default_preset"], "default_preset")
+	dp := jsonMap(t, fullSchema["base_preset"], "base_preset")
 	if jsonStr(dp, "label") != "Bench Fixture" {
-		t.Fatalf("default_preset label = %q, want Bench Fixture", jsonStr(dp, "label"))
+		t.Fatalf("base_preset label = %q, want Bench Fixture", jsonStr(dp, "label"))
 	}
 
 	// T1-F5-04: syntax-errored script stays visible
@@ -723,20 +723,20 @@ func TestT1_F6_03_04_SlidercadPackageStandaloneRuntime(t *testing.T) {
 import sys
 sys.path.insert(0, sys.argv[1])
 from dataclasses import dataclass, fields
-from slidercad import default_preset, param, param_list, group, register_libraries, run_model
+from slidercad import base_preset, param, param_list, group, register_libraries, run_model
 
 @dataclass
 class Child:
     enabled: bool = param(True, desc="Toggle")
 
-@default_preset("Test", desc="Desc")
+@base_preset("Test", desc="Desc")
 @dataclass
 class Root:
     child: Child = group(Child, label="Child")
     items: list[int] = param_list(lambda: [1, 2], unit="mm")
 
 r = Root()
-assert Root.__default_preset__ == {"label": "Test", "description": "Desc"}, Root.__default_preset__
+assert Root.__base_preset__ == {"label": "Test", "description": "Desc"}, Root.__base_preset__
 assert r.child.enabled is True
 assert r.items == [1, 2]
 fmap = {f.name: dict(f.metadata) for f in fields(Root)}
