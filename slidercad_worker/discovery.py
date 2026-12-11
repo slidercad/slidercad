@@ -192,6 +192,196 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
         "entrypoint": "",
         "role": "model",
         "has_preview": False,
+        "diagnostics": [],
+    }
+
+
+def identifier_stem(stem: str) -> str:
+    """The file stem as it appears in Python names: characters a name cannot hold become underscores.
+
+    A stem that is already an identifier is unchanged, so `my_bracket.py` takes `create_my_bracket`;
+    `cable-clip.py` takes `create_cable_clip`.
+    """
+    return re.sub(r"\W", "_", stem, flags=re.ASCII)
+
+
+def entrypoint_name(stem: str) -> str:
+    """The function discovery treats as the model: `create_<stem>`."""
+    return f"create_{identifier_stem(stem)}"
+
+
+def preview_name(stem: str) -> str:
+    """The optional context-geometry function: `preview_<stem>`."""
+    return f"preview_{identifier_stem(stem)}"
+
+
+def _stem_key(stem: str) -> str:
+    """The stem with underscores dropped and case folded: what a Params class name is compared against."""
+    return identifier_stem(stem).replace("_", "").lower()
+
+
+def canonical_params_name(stem: str) -> str:
+    """The Params class name SliderCAD suggests for a file stem: `tslot_profile` -> `TslotProfileParams`.
+
+    A class name cannot start with a digit, so a stem that does gets a `Model` prefix.
+    """
+    name = "".join(part.capitalize() for part in identifier_stem(stem).split("_")) + "Params"
+    return f"Model{name}" if name[0].isdigit() else name
+
+
+def is_params_name(name: str, stem: str) -> bool:
+    """True for `<Stem>Params` in any capitalisation, so acronyms (`TSlotProfileParams`) need no special case."""
+    return name.lower() in (f"{_stem_key(stem)}params", canonical_params_name(stem).lower())
+
+
+_PARAMS_SUFFIX = re.compile(r"(parameters|parameter|params|param)$")
+_FALLBACK_ENTRYPOINTS = ("build", "generate", "create")
+
+
+def _edit_distance_at_most_one(a: str, b: str) -> bool:
+    """True when `a` and `b` differ by at most one inserted, deleted or substituted character."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    if i == len(a):
+        return True
+    if len(a) == len(b):
+        return a[i + 1 :] == b[i + 1 :]
+    return a[i:] == b[i + 1 :]
+
+
+def _is_near_miss_params_name(name: str, stem: str) -> bool:
+    """True for a `*Param`/`*Params`/`*Parameters` class that is probably a mistyped `<Stem>Params`.
+
+    Deliberately conservative: a model file may hold several unrelated Params classes for nested
+    groups, so only a name whose body matches the stem up to underscores, a plural or one typo counts.
+    """
+    key = name.lower().replace("_", "")
+    suffix = _PARAMS_SUFFIX.search(key)
+    if suffix is None:
+        return False
+    body, want = key[: suffix.start()], _stem_key(stem)
+    if body in (want, want + "s") or body + "s" == want:
+        return True
+    return len(want) >= 5 and _edit_distance_at_most_one(body, want)
+
+
+def _diagnostic(code: str, symbol: str, suggested: str, message: str) -> dict[str, str]:
+    return {"code": code, "message": message, "symbol": symbol, "suggested": suggested}
+
+
+def _entrypoint_arg_class(tree: ast.Module, entrypoint: str, class_names: list[str]) -> str:
+    """The class defined in this file that the entrypoint's first argument is annotated with, if any."""
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == entrypoint and node.args.args:
+            annotation = node.args.args[0].annotation
+            if isinstance(annotation, ast.Name) and annotation.id in class_names:
+                return annotation.id
+            if isinstance(annotation, ast.Constant) and annotation.value in class_names:
+                return str(annotation.value)
+    return ""
+
+
+def _near_miss_diagnostics(
+    tree: ast.Module, stem: str, class_names: list[str], has_params: bool, has_entrypoint: bool
+) -> list[dict[str, str]]:
+    """Naming hints for a model or component file, empty when its names are right.
+
+    Only names that SliderCAD would otherwise silently ignore are reported; an extra
+    `create_*` helper is never one of them.
+    """
+    diagnostics: list[dict[str, str]] = []
+    entrypoint = entrypoint_name(stem)
+    if not has_entrypoint:
+        fallback = next(
+            (
+                node.name
+                for node in tree.body
+                if isinstance(node, ast.FunctionDef) and node.name in _FALLBACK_ENTRYPOINTS
+            ),
+            "",
+        )
+        if fallback:
+            diagnostics.append(
+                _diagnostic(
+                    "entrypoint-misnamed",
+                    fallback,
+                    entrypoint,
+                    f"Rename `{fallback}` to `{entrypoint}` to enable sliders.",
+                )
+            )
+        elif has_params:
+            diagnostics.append(
+                _diagnostic(
+                    "entrypoint-missing",
+                    canonical_params_name(stem),
+                    entrypoint,
+                    f"Add `{entrypoint}(params)` to enable sliders: the file defines "
+                    f"`{canonical_params_name(stem)}` but no function with that name.",
+                )
+            )
+    if not has_params:
+        # The class the entrypoint's argument is annotated with is the author's Params class
+        # under another name; without this hint the file builds as a plain function and fails.
+        near = _entrypoint_arg_class(tree, entrypoint, class_names) if has_entrypoint else ""
+        near = near or next((name for name in class_names if _is_near_miss_params_name(name, stem)), "")
+        if near:
+            expected = canonical_params_name(stem)
+            diagnostics.append(
+                _diagnostic(
+                    "params-misnamed",
+                    near,
+                    expected,
+                    f"Rename `{near}` to `{expected}` so its fields become sliders.",
+                )
+            )
+    return diagnostics
+
+
+def _imports_build123d(tree: ast.AST) -> bool:
+    """True if the file imports build123d anywhere, including inside a function."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] == "build123d" for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "build123d":
+            return True
+    return False
+
+
+def _classify_spec(
+    tree: ast.AST,
+    stem: str,
+    description: str,
+    model_name: str,
+    dataclass_class_names: list[str],
+    create_funcs: list[str],
+    preview_funcs: list[str],
+) -> dict[str, Any]:
+    """Classify a `__role__ = "spec"` file: values only, so no geometry may be defined in it."""
+    params_class = next((name for name in dataclass_class_names if is_params_name(name, stem)), "")
+    problem = ""
+    if not params_class:
+        problem = f'__role__ = "spec" requires a @dataclass named {canonical_params_name(stem)}'
+    elif _imports_build123d(tree) or entrypoint_name(stem) in create_funcs or preview_name(stem) in preview_funcs:
+        problem = (
+            f"A spec holds values and never defines geometry, so it must not import build123d or define "
+            f"{entrypoint_name(stem)} or {preview_name(stem)}: move the geometry into a component that takes "
+            f"the spec as a group"
+        )
+    return {
+        "parametric": True,
+        "parse_error": problem,
+        "description": description,
+        "model_name": model_name,
+        "params_class": "" if problem else params_class,
+        "entrypoint": "",
+        "role": SPEC_ROLE,
+        "has_preview": False,
+        "diagnostics": [],
     }
 
 
@@ -209,27 +399,23 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     except SyntaxError as exc:
         return _unparsed_ast_info(f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}")
 
-    params_classes: list[str] = []
-    dataclass_params_classes: list[str] = []
+    class_names: list[str] = []
+    dataclass_class_names: list[str] = []
     create_funcs: list[str] = []
     preview_funcs: list[str] = []
-    fallback_funcs: list[str] = []
     model_name = ""
     declared_role = ""
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
-            if node.name.endswith("Params"):
-                params_classes.append(node.name)
-                if _has_dataclass_decorator(node):
-                    dataclass_params_classes.append(node.name)
+            class_names.append(node.name)
+            if _has_dataclass_decorator(node):
+                dataclass_class_names.append(node.name)
         elif isinstance(node, ast.FunctionDef):
             if node.name.startswith("create_"):
                 create_funcs.append(node.name)
             elif node.name.startswith("preview_"):
                 preview_funcs.append(node.name)
-            elif node.name in ("build", "generate", "create"):
-                fallback_funcs.append(node.name)
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             declared_name, declared_value = _module_string_declaration(node)
             if declared_name == "MODEL_NAME":
@@ -280,51 +466,17 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 f'(expected one of {", ".join(MODEL_ROLES)}); treating as "model"'
             )
 
+    expected_fn = entrypoint_name(stem)
+    entrypoint = expected_fn if expected_fn in create_funcs else ""
+    has_preview = bool(entrypoint) and (preview_name(stem) in preview_funcs)
+    params_class = next((name for name in class_names if is_params_name(name, stem)), "")
+
     if role == SPEC_ROLE:
-        if not dataclass_params_classes:
-            return {
-                "parametric": True,
-                "parse_error": '__role__ = "spec" requires a @dataclass *Params class',
-                "description": first_line,
-                "model_name": model_name,
-                "params_class": "",
-                "entrypoint": "",
-                "role": SPEC_ROLE,
-                "has_preview": False,
-            }
-        expected_fn = f"create_{stem}"
-        entrypoint = expected_fn if expected_fn in create_funcs else ""
-        has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)
-        expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
-        params_class = expected_cls if expected_cls in dataclass_params_classes else dataclass_params_classes[-1]
-        return {
-            "parametric": True,
-            "parse_error": "",
-            "description": first_line,
-            "model_name": model_name,
-            "params_class": params_class,
-            "entrypoint": entrypoint,
-            "role": SPEC_ROLE,
-            "has_preview": has_preview,
-        }
+        return _classify_spec(tree, stem, first_line, model_name, dataclass_class_names, create_funcs, preview_funcs)
 
-    if create_funcs or fallback_funcs:
-        expected_fn = f"create_{stem}"
-        if expected_fn in create_funcs:
-            entrypoint = expected_fn
-        elif create_funcs:
-            entrypoint = create_funcs[-1]
-        else:
-            entrypoint = fallback_funcs[0]
+    diagnostics = _near_miss_diagnostics(tree, stem, class_names, bool(params_class), bool(entrypoint))
 
-        expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
-        if expected_cls in params_classes:
-            params_class = expected_cls
-        elif params_classes:
-            params_class = params_classes[-1]
-        else:
-            params_class = ""
-
+    if entrypoint:
         return {
             "parametric": True,
             "parse_error": "",
@@ -333,10 +485,13 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "params_class": params_class,
             "entrypoint": entrypoint,
             "role": role,
-            "has_preview": f"preview_{stem}" in preview_funcs,
+            "has_preview": has_preview,
+            "diagnostics": diagnostics,
         }
 
-    if _tree_uses_build123d(tree):
+    # Without its entrypoint the file is a script. One that only misnames its entrypoint may build
+    # nothing at import time, so a near miss keeps it in the Explorer where its banner can say why.
+    if _tree_uses_build123d(tree) or (diagnostics and _imports_build123d(tree)):
         return {
             "parametric": False,
             "parse_error": "",
@@ -346,6 +501,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             "entrypoint": "",
             "role": role,
             "has_preview": _tree_uses_show_reference(tree),
+            "diagnostics": diagnostics,
         }
 
     return None
@@ -393,6 +549,7 @@ def build_model_info(
         "params_class": ast_info["params_class"],
         "entrypoint": ast_info["entrypoint"],
         "parse_error": ast_info["parse_error"],
+        "diagnostics": ast_info["diagnostics"],
         "dir": str(py_file.parent),
     }
     if ast_info.get("has_preview"):

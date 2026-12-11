@@ -35,8 +35,8 @@ shared reference library).
   supports three tiers automatically:
     1. **Parametric (`<Model>Params` `@dataclass`):** Full structured UI form,
        presets, conditional fields, and saving defaults back to source.
-    2. **Function Parametric:** Sliders generated from typed `create_*` /
-       `build` / `generate` / `create` arguments.
+    2. **Function Parametric:** Sliders generated from typed
+       `create_<file name>` arguments.
     3. **Plain Script:** Any script importing `build123d` or calling `show()` —
        useful for quick experiments.
 - **Cross-library imports:** Libraries can declare an optional `library.json`
@@ -54,12 +54,12 @@ shared reference library).
 Every `.py` file in a library belongs to one of four roles, declared at the top
 of the file with `__role__ = "..."` (omitting `__role__` defaults to `"model"`):
 
-| Role          | `__role__`               | Purpose                                                         | `create_<stem>`                                     | Linked in a parent by default   |
-| ------------- | ------------------------ | --------------------------------------------------------------- | --------------------------------------------------- | ------------------------------- |
-| **Model**     | _(omitted)_ or `"model"` | Printable part you export and slice                             | Required                                            | Top-level                       |
-| **Component** | `"component"`            | Reusable sub-part fused into models (`insert(...)`)             | Required                                            | Preset picker + sliders visible |
-| **Spec**      | `"spec"`                 | Shared real-world standard, mating hardware, or machine profile | Optional (data-only or calibration/reference solid) | Preset picker only              |
-| **Helper**    | `"helper"`               | Internal Python utilities                                       | None                                                | Hidden from sidebar             |
+| Role          | `__role__`               | Holds     | Purpose                                                         | `create_<stem>` | Linked in a parent by default   |
+| ------------- | ------------------------ | --------- | --------------------------------------------------------------- | --------------- | ------------------------------- |
+| **Model**     | _(omitted)_ or `"model"` | Geometry  | Printable part you export and slice                             | Required        | Top-level                       |
+| **Component** | `"component"`            | Geometry  | Reusable sub-part fused into models (`insert(...)`)             | Required        | Preset picker + sliders visible |
+| **Spec**      | `"spec"`                 | Values    | Shared real-world standard, mating hardware, or machine profile | Never           | Preset picker only              |
+| **Helper**    | `"helper"`               | Functions | Internal Python utilities                                       | None            | Hidden from sidebar             |
 
 ### Component vs. Spec — The Decision Rule
 
@@ -72,14 +72,20 @@ Ask one question: **does the parent model consume geometry or numbers?**
 - **Use a Spec** when the parent reads its **dimensions or settings** to adapt
   to something external (for example, a T-slot extrusion profile, a rack
   standard, a magnet size, or a PCB mounting footprint).
-    - A spec can be **data-only** (`@dataclass` + `presets.json`, with no
-      `create_<stem>`) or **renderable** (defining `create_<stem>` for a
-      calibration test print or reference preview bar).
-    - When a model links a spec, SliderCAD renders it as a **compact preset
-      picker** by default — you pick _which_ standard you are targeting (e.g.
-      `40 Series — 10mm Slot`) without accidentally dragging individual profile
-      dimensions out of spec. To add or edit a spec's presets, click the spec in
-      the Explorer sidebar.
+    - A spec is a **catalog of values**: a `@dataclass` whose fields have no
+      default, plus a `presets.json` where every preset sets every field. It has
+      no Base preset, never imports `build123d`, never defines `create_<stem>`,
+      and never renders or exports. Its own view opens on its preferred preset.
+    - When a model links a spec with `group(SpecParams, preset="<key>")`,
+      SliderCAD renders it as a **compact preset picker** by default — you pick
+      _which_ standard you are targeting (e.g. `40 Series — 10mm Slot`) without
+      accidentally dragging individual profile dimensions out of spec. The
+      `preset=` names the one the model was designed around and is required. To
+      add or edit a spec's presets, click the spec in the Explorer sidebar; a
+      new preset starts as a copy of the one on screen.
+    - **When the standard needs geometry**, a magnet to pocket or an extrusion
+      to clamp onto, the geometry goes in a component named for the object that
+      takes the spec as a group: `magnet_disc` (spec) and `magnet` (component).
 - **Use a Helper** (`__role__ = "helper"`) for support modules, shared math,
   fixed internal lookup tables (where a model exposes a constrained
   `Literal[...]` dropdown and looks up dimensions in Python), or reusable inline
@@ -132,12 +138,12 @@ preset that names it.
   declare `profile` once on the parent model, hide the lug's duplicate picker
   with `group(LugParams, hide=("profile",))`, and pass `params.profile` into
   `create_lug(...)`. Users only pick the profile in one place.
-- **Keeping preview sizing out of a spec's parameters:** On a renderable spec
-  (such as an extrusion bar), put only the real-world mating dimensions in
-  `<Spec>Params` and take preview-only sizing (like `length=80.0`) as a regular
-  Python keyword argument on `create_<stem>`. That keeps the spec's presets
-  focused strictly on the standard while letting parent models request whatever
-  preview length fits.
+- **Drawing what a spec describes:** Put only the real-world mating dimensions
+  in `<Spec>Params`. A component such as `tslot_extrusion` takes the spec as a
+  group and adds the drawing's own parameters (`length`, `centered`), so the
+  spec's presets stay focused on the standard. A parent that needs a bar of a
+  computed length passes its own spec group on:
+  `create_tslot_extrusion(TslotExtrusionParams(profile=params.profile, length=60.0))`.
 - **Reusable inline controls in a helper:** When several models need the same
   inline sliders for a feature (such as bolt holes or alignment tabs) that isn't
   a standalone part or a preset catalog, put a small `@dataclass` with `param()`
@@ -165,7 +171,8 @@ helpers from the `slidercad` package (or plain
       section header.
     - **`preset=` / `params=`:** Pre-select a component/spec preset or pin
       per-model defaults
-      (`group(FastenerParams, params={"head_style": "through"})`).
+      (`group(FastenerParams, params={"head_style": "through"})`). A spec has no
+      Base, so `preset=` is required for it and must name one of its presets.
     - **`show=(...)` / `hide=(...)`:** Scope which fields of a nested group
       appear in the parent's UI. Linked specs hide all fields by default; pass
       `show=("field_a",)` to expose specific sliders, or `hide=()` to expose all
@@ -177,8 +184,9 @@ helpers from the `slidercad` package (or plain
 
 SliderCAD keeps code clean by storing variations outside Python in JSON:
 
-- **Code defaults (`@default_preset`):** The baseline parameters defined in
-  `<Model>Params`, labeled meaningfully in the preset bar.
+- **Code defaults (`@base_preset`):** The baseline parameters defined in
+  `<Model>Params`, labeled meaningfully in the preset bar. A spec has none: all
+  its values are in its presets.
 - **Project presets (`presets.json`):** Checked in beside the model (or
   `<stem>.presets.json` in a shared folder). Stores only **sparse diffs** from
   the defaults, plus an optional `"preferred"` key for the recommended starting

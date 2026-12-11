@@ -16,6 +16,8 @@ import {
 	DEFAULT_SHOW_REFERENCE_EDGES,
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
+import { modelFailure } from './modelFailure';
+import { BASE_PRESET_KEY, openingPresetKey } from './presetSelection';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
@@ -57,7 +59,7 @@ import type {
 	SetupLogEvent,
 	SetupProgressEvent,
 	StatusState,
-	DefaultPresetUpdate,
+	BasePresetUpdate,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -277,8 +279,8 @@ export class StudioState {
 	presets = $state<Preset[]>([]);
 	components = $state<Record<string, ComponentPresetBundle>>({});
 	selectedComponentPresets = $state<Record<string, string>>({});
-	selectedPresetKey = $state('default');
-	defaultPresetKey = $state('');
+	selectedPresetKey = $state('base');
+	preferredKey = $state('');
 	defaultExportFilename = $state('');
 	exportFilename = $state('');
 	exportFilenameEdited = $state(false);
@@ -296,6 +298,9 @@ export class StudioState {
 	/** The active model is a plain build123d script with no parameter schema. */
 	activeModelIsScript = $derived(this.activeModel?.parametric === false);
 	activeModelRenderable = $derived(isModelRenderable(this.activeModel));
+
+	/** The active model is a spec: values only, so no Base preset, no source defaults and no geometry. */
+	activeModelIsSpec = $derived(this.activeModel?.role === 'spec');
 
 	/** The active model sits in a read-only library: only user-scope presets can change. */
 	activeLibraryReadOnly = $derived(
@@ -343,6 +348,16 @@ export class StudioState {
 		Boolean(this.activeModel?.has_preview) || this.observedHasPreview || this.referencePartIds.length > 0,
 	);
 	status = $state<StatusState>({ kind: 'idle' });
+
+	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
+	modelFailure = $derived(
+		modelFailure({
+			activeModel: this.activeModel,
+			modelLoadError: this.modelLoadError,
+			modelLoadTraceback: this.modelLoadTraceback,
+			status: this.status,
+		}),
+	);
 
 	private viewport: CadViewportController | null = null;
 	private pendingRender: {
@@ -462,7 +477,7 @@ export class StudioState {
 			onWorkerError: (err) => {
 				this.workerError = err;
 				if (this.activeModelId) {
-					this.status = { kind: 'error', error: err };
+					this.status = { kind: 'error', action: 'Worker error', error: err };
 				}
 			},
 			onSetupProgress: (evt: SetupProgressEvent) => {
@@ -784,8 +799,8 @@ export class StudioState {
 		this.components = {};
 		this.selectedComponentPresets = {};
 		this.nullableGroupMemory.clear();
-		this.defaultPresetKey = '';
-		this.selectedPresetKey = 'default';
+		this.preferredKey = '';
+		this.selectedPresetKey = 'base';
 		this.defaultExportFilename = '';
 		this.exportFilename = '';
 		this.exportFilenameEdited = false;
@@ -949,7 +964,7 @@ export class StudioState {
 				this.defaults = {};
 				this.params = {};
 				this.presets = [];
-				this.defaultPresetKey = '';
+				this.preferredKey = '';
 				this.hasMesh = false;
 				this.referencePartIds = [];
 				this.observedHasPreview = false;
@@ -966,7 +981,7 @@ export class StudioState {
 				this.defaults = {};
 				this.params = {};
 				this.presets = [];
-				this.defaultPresetKey = '';
+				this.preferredKey = '';
 				this.hasMesh = false;
 				this.referencePartIds = [];
 				this.observedHasPreview = false;
@@ -983,16 +998,15 @@ export class StudioState {
 			this.defaults = deepClone(resp.defaults ?? {});
 			this.presets = resp.presets ?? [];
 			this.components = resp.components ?? {};
-			this.defaultPresetKey = resp.default_preset_key ?? '';
+			this.preferredKey = resp.preferred_key ?? '';
 
 			const mem = this.paramMemory.get(modelId);
 			if (mem) {
 				const memPreset =
-					mem.selectedPresetKey === 'default' || this.presets.some((p) => p.key === mem.selectedPresetKey)
+					(mem.selectedPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec)
+					|| this.presets.some((p) => p.key === mem.selectedPresetKey)
 						? mem.selectedPresetKey
-						: this.defaultPresetKey && this.presets.some((p) => p.key === this.defaultPresetKey)
-							? this.defaultPresetKey
-							: 'default';
+						: openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec);
 				this.selectedPresetKey = memPreset;
 				const foundMemPreset = this.presets.find((p) => p.key === memPreset) ?? null;
 				this.selectedComponentPresets = {
@@ -1004,18 +1018,10 @@ export class StudioState {
 					this.fields,
 				);
 			} else {
-				const pinned = this.defaultPresetKey
-					? this.presets.find((p) => p.key === this.defaultPresetKey)
-					: undefined;
-				if (pinned) {
-					this.selectedPresetKey = pinned.key;
-					this.selectedComponentPresets = extractComponentPresetSelections(pinned, this.fields);
-					this.params = resolvePresetParams(this.defaults, this.fields, pinned, this.components);
-				} else {
-					this.selectedPresetKey = 'default';
-					this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
-					this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
-				}
+				const opening = this.openingPreset();
+				this.selectedPresetKey = opening?.key ?? BASE_PRESET_KEY;
+				this.selectedComponentPresets = extractComponentPresetSelections(opening, this.fields);
+				this.params = resolvePresetParams(this.defaults, this.fields, opening, this.components);
 			}
 
 			const stemFallback = resp.model.local_id?.split('/').pop() || modelId;
@@ -1034,7 +1040,7 @@ export class StudioState {
 			this.defaults = {};
 			this.params = {};
 			this.presets = [];
-			this.defaultPresetKey = '';
+			this.preferredKey = '';
 			this.hasMesh = false;
 			this.referencePartIds = [];
 			this.observedHasPreview = false;
@@ -1049,13 +1055,24 @@ export class StudioState {
 		}
 	}
 
+	/** The preset the active model opens on: its preferred one, else Base (null), else a spec's first. */
+	private openingPreset(): Preset | null {
+		const key = openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec);
+		return this.presets.find((p) => p.key === key) ?? null;
+	}
+
+	/** Where to land when the selected preset is gone: Base (null), or for a spec, which has none, its opening preset. */
+	private presetAfterLoss(): Preset | null {
+		return this.activeModelIsSpec ? this.openingPreset() : null;
+	}
+
 	selectPreset(presetKey: string): void {
-		const found = this.presets.find((p) => p.key === presetKey);
-		this.selectedPresetKey = found ? found.key : 'default';
+		const found = this.presets.find((p) => p.key === presetKey) ?? this.presetAfterLoss();
+		this.selectedPresetKey = found ? found.key : BASE_PRESET_KEY;
 		this.exportFilenameEdited = false;
 		this.nullableGroupMemory.clear();
-		this.selectedComponentPresets = extractComponentPresetSelections(found ?? null, this.fields);
-		this.params = resolvePresetParams(this.defaults, this.fields, found ?? null, this.components);
+		this.selectedComponentPresets = extractComponentPresetSelections(found, this.fields);
+		this.params = resolvePresetParams(this.defaults, this.fields, found, this.components);
 		if (this.activeModelId) {
 			this.paramMemory.delete(this.activeModelId);
 		}
@@ -1063,7 +1080,7 @@ export class StudioState {
 	}
 
 	selectComponentPreset(groupPath: string, componentId: string, presetKey: string): void {
-		const normalizedKey = presetKey.trim() || 'default';
+		const normalizedKey = presetKey.trim() || 'base';
 		const currentGroup = getParamByPath(this.params, groupPath);
 		const fallback = isPlainObject(currentGroup) ? currentGroup : {};
 		const groupField = collectComponentFields(this.fields).find((f) => f.path === groupPath);
@@ -1088,7 +1105,7 @@ export class StudioState {
 	}
 
 	resetComponentGroupToPreset(groupPath: string, componentId: string): void {
-		const activeKey = this.selectedComponentPresets[groupPath] || 'default';
+		const activeKey = this.selectedComponentPresets[groupPath] || 'base';
 		this.selectComponentPreset(groupPath, componentId, activeKey);
 	}
 
@@ -1105,7 +1122,7 @@ export class StudioState {
 			if (remembered) {
 				nextVal = deepClone(remembered);
 			} else if (field.component_id) {
-				const compKey = this.selectedComponentPresets[groupPath] || 'default';
+				const compKey = this.selectedComponentPresets[groupPath] || 'base';
 				nextVal = resolveComponentPresetParams(
 					field.component_id,
 					compKey,
@@ -1408,16 +1425,17 @@ export class StudioState {
 		if (resp.presets) {
 			this.presets = resp.presets;
 		}
-		this.defaultPresetKey = resp.default_preset_key ?? '';
+		this.preferredKey = resp.preferred_key ?? '';
 		if (this.selectedPresetKey === key) {
 			const stillPresent = this.presets.find((p) => p.key === key);
 			if (stillPresent) {
 				this.selectedComponentPresets = extractComponentPresetSelections(stillPresent, this.fields);
 				this.params = resolvePresetParams(this.defaults, this.fields, stillPresent, this.components);
 			} else {
-				this.selectedPresetKey = 'default';
-				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
-				this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
+				const fallback = this.presetAfterLoss();
+				this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
+				this.selectedComponentPresets = extractComponentPresetSelections(fallback, this.fields);
+				this.params = resolvePresetParams(this.defaults, this.fields, fallback, this.components);
 			}
 			this.paramMemory.delete(modelId);
 			void this.triggerRender(false);
@@ -1439,21 +1457,21 @@ export class StudioState {
 		if (this.selectedPresetKey === oldKey) {
 			this.selectedPresetKey = newKey;
 		}
-		if (resp.default_preset_key !== undefined) {
-			this.defaultPresetKey = resp.default_preset_key;
+		if (resp.preferred_key !== undefined) {
+			this.preferredKey = resp.preferred_key;
 		}
 		return newKey;
 	}
 
-	async setDefaultPreset(key: string): Promise<void> {
+	async setPreferredPreset(key: string): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
 
-		const resp = await api.setDefaultPreset(modelId, key);
+		const resp = await api.setPreferredPreset(modelId, key);
 		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to set default preset');
+			throw new Error(resp.error || 'Failed to set preferred preset');
 		}
-		this.defaultPresetKey = resp.default_preset_key ?? '';
+		this.preferredKey = resp.preferred_key ?? '';
 	}
 
 	openUpdateSourceModal(intent: 'params' | 'metadata' = 'params'): void {
@@ -1480,7 +1498,7 @@ export class StudioState {
 		expectedSha256: string,
 		options?: {
 			includeParams?: boolean;
-			defaultPreset?: DefaultPresetUpdate;
+			basePreset?: BasePresetUpdate;
 		},
 	): Promise<UpdateDefaultsResponse> {
 		const modelId = this.activeModelId;
@@ -1491,7 +1509,7 @@ export class StudioState {
 		const resp = await api.updateModelDefaults(modelId, {
 			params: includeParams ? this.params : {},
 			...(includeParams ? { component_presets: this.selectedComponentPresets } : {}),
-			...(options?.defaultPreset ? { default_preset: options.defaultPreset } : {}),
+			...(options?.basePreset ? { base_preset: options.basePreset } : {}),
 			dry_run: false,
 			expected_sha256: expectedSha256,
 		});
@@ -1507,10 +1525,10 @@ export class StudioState {
 			this.defaults = deepClone(schemaResp.defaults ?? {});
 			this.components = schemaResp.components ?? {};
 			this.presets = schemaResp.presets ?? [];
-			this.defaultPresetKey = schemaResp.default_preset_key ?? '';
+			this.preferredKey = schemaResp.preferred_key ?? '';
 
 			if ((resp.updated ?? 0) > 0) {
-				this.selectedPresetKey = 'default';
+				this.selectedPresetKey = 'base';
 				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
 				this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
 				this.lastRenderedKey = '';
@@ -1556,6 +1574,7 @@ export class StudioState {
 				const error = resp.error || 'Export failed';
 				this.status = {
 					kind: 'error',
+					action: 'Export failed',
 					error,
 					traceback: resp.traceback,
 				};
@@ -1579,6 +1598,7 @@ export class StudioState {
 			const traceback = err instanceof ApiRequestError ? err.traceback : undefined;
 			this.status = {
 				kind: 'error',
+				action: 'Export failed',
 				error,
 				traceback,
 			};
@@ -1653,11 +1673,16 @@ export class StudioState {
 		try {
 			const resp = await api.openInEditor(targetPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to open model in editor' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't open the editor",
+					error: resp.error || 'Failed to open model in editor',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't open the editor",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1669,11 +1694,16 @@ export class StudioState {
 		try {
 			const resp = await api.revealFile(targetPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to reveal file' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't reveal the file",
+					error: resp.error || 'Failed to reveal file',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't reveal the file",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1692,11 +1722,16 @@ export class StudioState {
 		try {
 			const resp = await api.revealFile(this.lastExportPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to reveal exported file' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't reveal the exported file",
+					error: resp.error || 'Failed to reveal exported file',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't reveal the exported file",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1707,11 +1742,16 @@ export class StudioState {
 		try {
 			const resp = await api.openInSlicer(this.lastExportPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to open in slicer' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't open the slicer",
+					error: resp.error || 'Failed to open in slicer',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't open the slicer",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1803,12 +1843,12 @@ export class StudioState {
 							this.defaults = deepClone(resp.defaults ?? {});
 							this.components = resp.components ?? {};
 							this.presets = resp.presets ?? [];
-							this.defaultPresetKey = resp.default_preset_key ?? '';
+							this.preferredKey = resp.preferred_key ?? '';
 							if (
-								this.selectedPresetKey !== 'default'
+								(this.selectedPresetKey !== BASE_PRESET_KEY || this.activeModelIsSpec)
 								&& !this.presets.some((p) => p.key === this.selectedPresetKey)
 							) {
-								this.selectedPresetKey = 'default';
+								this.selectedPresetKey = this.presetAfterLoss()?.key ?? BASE_PRESET_KEY;
 							}
 							const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
 							this.selectedComponentPresets = {
@@ -1856,8 +1896,8 @@ export class StudioState {
 				if (resp.components) {
 					this.components = resp.components;
 				}
-				if (resp.default_preset_key !== undefined) {
-					this.defaultPresetKey = resp.default_preset_key;
+				if (resp.preferred_key !== undefined) {
+					this.preferredKey = resp.preferred_key;
 				}
 				// If user has no local unsaved edits, re-resolve active preset so updated component presets apply immediately.
 				if (!wasModified) {

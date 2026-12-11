@@ -14,7 +14,7 @@
 	let draftDescription = $state('');
 	let draftStatus = $state<VerificationStatus>('unverified');
 	let draftNote = $state('');
-	let draftIsDefault = $state(false);
+	let draftIsPreferred = $state(false);
 	let saving = $state(false);
 	let formError = $state('');
 
@@ -28,17 +28,14 @@
 
 	const canEditMeta = $derived(
 		Boolean(
-			preset && !locked && preset.key !== 'default' && (preset.source === 'project' || preset.source === 'user'),
+			preset && !locked && preset.key !== 'base' && (preset.source === 'project' || preset.source === 'user'),
 		),
 	);
 
-	const isStartupDefault = $derived(
-		Boolean(
-			preset
-			&& (studio.defaultPresetKey !== '' ? preset.key === studio.defaultPresetKey : preset.key === 'default'),
-		),
+	const isPreferred = $derived(
+		Boolean(preset && (studio.preferredKey !== '' ? preset.key === studio.preferredKey : preset.key === 'base')),
 	);
-	const isBaseActiveDefault = $derived(Boolean(preset && preset.key === 'default' && isStartupDefault));
+	const isBasePreferred = $derived(Boolean(preset && preset.key === 'base' && isPreferred));
 
 	const metaDirty = $derived(
 		Boolean(
@@ -48,15 +45,15 @@
 		),
 	);
 	const verDirty = $derived(draftStatus !== current.status || draftNote.trim() !== current.note);
-	const defaultDirty = $derived(draftIsDefault !== isStartupDefault);
-	const isDirty = $derived(metaDirty || verDirty || defaultDirty);
+	const preferredDirty = $derived(draftIsPreferred !== isPreferred);
+	const isDirty = $derived(metaDirty || verDirty || preferredDirty);
 
 	function initializeForm() {
 		draftLabel = preset?.label ?? '';
 		draftDescription = preset?.description ?? '';
 		draftStatus = current.status;
 		draftNote = current.note;
-		draftIsDefault = isStartupDefault;
+		draftIsPreferred = isPreferred;
 		formError = '';
 	}
 
@@ -119,11 +116,11 @@
 			if (verDirty) {
 				await studio.updatePresetVerification(targetKey, preset.source, draftStatus, draftNote);
 			}
-			if (defaultDirty) {
-				if (draftIsDefault) {
-					await studio.setDefaultPreset(targetKey === 'default' ? '' : targetKey);
+			if (preferredDirty) {
+				if (draftIsPreferred) {
+					await studio.setPreferredPreset(targetKey === 'base' ? '' : targetKey);
 				} else {
-					await studio.setDefaultPreset('');
+					await studio.setPreferredPreset('');
 				}
 			}
 			studio.presetDetailsModalOpen = false;
@@ -159,8 +156,8 @@
 							{:else}
 								<Badge>User</Badge>
 							{/if}
-							{#if isStartupDefault}
-								<Badge tone="primary">Default</Badge>
+							{#if isPreferred}
+								<Badge tone="primary">Preferred</Badge>
 							{/if}
 							{#if modified}
 								<Badge tone="warning">Modified</Badge>
@@ -197,15 +194,15 @@
 					<div class="space-y-1.5 rounded-box border border-base-300/80 bg-base-200/50 px-3.5 py-2.5">
 						<div class="flex flex-wrap items-center gap-1.5">
 							<h3 class="text-sm leading-snug font-semibold break-words">{preset.label}</h3>
-							{#if preset.key === 'default'}
+							{#if preset.key === 'base'}
 								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
 									Base
 								</Badge>
 							{:else}
 								<Badge>Project</Badge>
 							{/if}
-							{#if isStartupDefault}
-								<Badge tone="primary">Default</Badge>
+							{#if isPreferred}
+								<Badge tone="primary">Preferred</Badge>
 							{/if}
 							{#if modified}
 								<Badge tone="warning">Modified</Badge>
@@ -218,7 +215,7 @@
 						{/if}
 					</div>
 
-					{#if preset.key === 'default'}
+					{#if preset.key === 'base'}
 						<div class="space-y-1">
 							<Alert
 								variant="info"
@@ -296,23 +293,23 @@
 			</div>
 
 			<label
-				class="flex items-center gap-2 text-xs {isBaseActiveDefault
+				class="flex items-center gap-2 text-xs {isBasePreferred
 					? 'cursor-default opacity-70'
 					: 'cursor-pointer'}"
 			>
 				<input
 					type="checkbox"
 					class="checkbox checkbox-xs checkbox-primary"
-					bind:checked={draftIsDefault}
-					disabled={saving || isBaseActiveDefault}
+					bind:checked={draftIsPreferred}
+					disabled={saving || isBasePreferred}
 				/>
 				<span class="font-medium">
-					Set as model default
-					{#if isBaseActiveDefault}
-						<span class="font-normal opacity-65">(active default)</span>
-					{:else if !isStartupDefault && preset.key === 'default'}
-						<span class="font-normal opacity-65">(resets default to Base)</span>
-					{:else if isStartupDefault}
+					Set as preferred
+					{#if isBasePreferred}
+						<span class="font-normal opacity-65">(currently preferred)</span>
+					{:else if !isPreferred && preset.key === 'base'}
+						<span class="font-normal opacity-65">(resets preferred to Base)</span>
+					{:else if isPreferred}
 						<span class="font-normal opacity-65">(uncheck to reset to Base)</span>
 					{/if}
 				</span>

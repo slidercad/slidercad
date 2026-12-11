@@ -41,7 +41,19 @@ type ModelInfo struct {
 	// that has never parsed (absent) stays distinguishable from one that has.
 	Parametric *bool  `json:"parametric,omitempty"`
 	ParseError string `json:"parse_error,omitempty"`
-	Dir        string `json:"dir"`
+	// Diagnostics are naming near misses discovery noticed, such as a `build`
+	// function that would be an entrypoint if it were `create_<stem>`.
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Dir         string       `json:"dir"`
+}
+
+// Diagnostic is one structured hint about a model file, stable enough for a
+// UI banner or a future command-line check to share.
+type Diagnostic struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Symbol    string `json:"symbol"`
+	Suggested string `json:"suggested"`
 }
 
 type ModelsResponse struct {
@@ -73,8 +85,8 @@ type ParamField struct {
 	Name            string         `json:"name"`
 	Path            string         `json:"path"`
 	Label           string         `json:"label"`
-	Type            string         `json:"type"` // bool, int, float, str, enum, group, list
-	Default         any            `json:"default"`
+	Type            string         `json:"type"`              // bool, int, float, str, enum, group, list
+	Default         any            `json:"default,omitempty"` // absent for a spec field, which has none
 	GroupDefaults   map[string]any `json:"group_defaults,omitempty"`
 	ComponentID     string         `json:"component_id,omitempty"`
 	ComponentName   string         `json:"component_name,omitempty"`
@@ -94,20 +106,20 @@ type ParamField struct {
 	Item            *ParamField    `json:"item,omitempty"`
 }
 
-type DefaultPresetMeta struct {
+type BasePresetMeta struct {
 	Label       string `json:"label,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 
 type SchemaResponse struct {
-	OK            bool               `json:"ok"`
-	Model         ModelInfo          `json:"model"`
-	Description   string             `json:"description"`
-	Fields        []ParamField       `json:"fields"`
-	Defaults      map[string]any     `json:"defaults"`
-	DefaultPreset *DefaultPresetMeta `json:"default_preset,omitempty"`
-	Error         string             `json:"error,omitempty"`
-	Traceback     string             `json:"traceback,omitempty"`
+	OK          bool            `json:"ok"`
+	Model       ModelInfo       `json:"model"`
+	Description string          `json:"description"`
+	Fields      []ParamField    `json:"fields"`
+	Defaults    map[string]any  `json:"defaults"`
+	BasePreset  *BasePresetMeta `json:"base_preset,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Traceback   string          `json:"traceback,omitempty"`
 }
 
 type BBox struct {
@@ -183,19 +195,19 @@ type UnsupportedDefaultChange struct {
 	InLibrary     bool   `json:"in_library,omitempty"`
 }
 
-type DefaultPresetUpdate struct {
+type BasePresetUpdate struct {
 	Label       string `json:"label"`
 	Description string `json:"description"`
 }
 
-type DefaultPresetInfo struct {
+type BasePresetInfo struct {
 	Label             string `json:"label"`
 	Description       string `json:"description"`
 	CanEdit           bool   `json:"can_edit"`
 	UnsupportedReason string `json:"unsupported_reason,omitempty"`
 }
 
-type DefaultPresetChange struct {
+type BasePresetChange struct {
 	Action         string `json:"action"`
 	Line           int    `json:"line"`
 	OldLabel       string `json:"old_label"`
@@ -205,18 +217,18 @@ type DefaultPresetChange struct {
 }
 
 type UpdateDefaultsResponse struct {
-	OK                   bool                       `json:"ok"`
-	File                 string                     `json:"file,omitempty"`
-	RelPath              string                     `json:"rel_path,omitempty"`
-	SHA256               string                     `json:"sha256,omitempty"`
-	Updated              int                        `json:"updated,omitempty"`
-	DefaultPreset        *DefaultPresetInfo         `json:"default_preset,omitempty"`
-	DefaultPresetChange  *DefaultPresetChange       `json:"default_preset_change,omitempty"`
-	DefaultPresetUpdated bool                       `json:"default_preset_updated,omitempty"`
-	Changes              []DefaultChange            `json:"changes"`
-	Unsupported          []UnsupportedDefaultChange `json:"unsupported"`
-	Error                string                     `json:"error,omitempty"`
-	Traceback            string                     `json:"traceback,omitempty"`
+	OK                bool                       `json:"ok"`
+	File              string                     `json:"file,omitempty"`
+	RelPath           string                     `json:"rel_path,omitempty"`
+	SHA256            string                     `json:"sha256,omitempty"`
+	Updated           int                        `json:"updated,omitempty"`
+	BasePreset        *BasePresetInfo            `json:"base_preset,omitempty"`
+	BasePresetChange  *BasePresetChange          `json:"base_preset_change,omitempty"`
+	BasePresetUpdated bool                       `json:"base_preset_updated,omitempty"`
+	Changes           []DefaultChange            `json:"changes"`
+	Unsupported       []UnsupportedDefaultChange `json:"unsupported"`
+	Error             string                     `json:"error,omitempty"`
+	Traceback         string                     `json:"traceback,omitempty"`
 }
 
 type RenameModelResponse struct {

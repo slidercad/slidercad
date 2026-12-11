@@ -195,6 +195,17 @@ export interface DialogResponse {
 
 export type ModelRole = 'model' | 'component' | 'spec';
 
+/** A hint from discovery that a name in a model file is one letter or word from being recognised. */
+export interface ModelDiagnostic {
+	code: 'entrypoint-misnamed' | 'entrypoint-missing' | 'params-misnamed';
+	/** What to do, in a sentence naming the fix. */
+	message: string;
+	/** The name in the file the hint is about. */
+	symbol: string;
+	/** The name it should have. */
+	suggested: string;
+}
+
 export interface ModelInfo {
 	id: string;
 	local_id: string;
@@ -215,6 +226,8 @@ export interface ModelInfo {
 	 */
 	parametric?: boolean;
 	parse_error?: string;
+	/** Naming near misses that keep the file from being a parametric model; see `ModelDiagnostic`. */
+	diagnostics?: ModelDiagnostic[];
 	description: string;
 	params_class: string;
 	entrypoint: string;
@@ -237,7 +250,8 @@ export interface ParamField {
 	path: string;
 	label: string;
 	type: ParamFieldType;
-	default: unknown;
+	/** Absent on a spec's fields, which have no default: its values live in its presets. */
+	default?: unknown;
 	group_defaults?: ParamsRecord;
 	component_id?: string;
 	component_name?: string;
@@ -272,7 +286,7 @@ export interface Preset {
 	key: string;
 	label: string;
 	description: string;
-	source: 'default' | 'project' | 'user' | string;
+	source: 'base' | 'project' | 'user' | string;
 	verification?: PresetVerification | null;
 	component_presets?: Record<string, string>;
 	params: ParamsRecord;
@@ -295,7 +309,7 @@ export interface ModelDetailResponse {
 	defaults?: ParamsRecord;
 	presets?: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
-	default_preset_key?: string;
+	preferred_key?: string;
 	error?: string;
 	code?: string;
 	traceback?: string;
@@ -379,7 +393,7 @@ export interface PresetsResponse {
 	ok: boolean;
 	presets: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
-	default_preset_key?: string;
+	preferred_key?: string;
 	error?: string;
 }
 
@@ -395,7 +409,7 @@ export interface SavePresetResponse {
 export interface DeletePresetResponse {
 	ok: boolean;
 	presets?: Preset[];
-	default_preset_key?: string;
+	preferred_key?: string;
 	error?: string;
 }
 
@@ -403,13 +417,13 @@ export interface RenamePresetResponse {
 	ok: boolean;
 	key?: string;
 	presets?: Preset[];
-	default_preset_key?: string;
+	preferred_key?: string;
 	error?: string;
 }
 
-export interface SetDefaultPresetResponse {
+export interface SetPreferredPresetResponse {
 	ok: boolean;
-	default_preset_key?: string;
+	preferred_key?: string;
 	error?: string;
 }
 
@@ -438,19 +452,19 @@ export interface UnsupportedDefaultChange {
 	in_library?: boolean;
 }
 
-export interface DefaultPresetUpdate {
+export interface BasePresetUpdate {
 	label: string;
 	description: string;
 }
 
-export interface DefaultPresetInfo {
+export interface BasePresetInfo {
 	label: string;
 	description: string;
 	can_edit: boolean;
 	unsupported_reason?: string;
 }
 
-export interface DefaultPresetChange {
+export interface BasePresetChange {
 	action: 'add' | 'update' | 'remove';
 	line: number;
 	old_label: string;
@@ -465,9 +479,9 @@ export interface UpdateDefaultsResponse {
 	rel_path?: string;
 	sha256?: string;
 	updated?: number;
-	default_preset?: DefaultPresetInfo;
-	default_preset_change?: DefaultPresetChange;
-	default_preset_updated?: boolean;
+	base_preset?: BasePresetInfo;
+	base_preset_change?: BasePresetChange;
+	base_preset_updated?: boolean;
 	changes: DefaultChange[];
 	unsupported: UnsupportedDefaultChange[];
 	error?: string;
@@ -516,7 +530,8 @@ export type StatusState =
 			previewTraceback?: string;
 	  }
 	| { kind: 'message'; message: string }
-	| { kind: 'error'; error: string; traceback?: string };
+	/** `action` names a failed side action (export, open in editor, ...); a build failure leaves it unset. */
+	| { kind: 'error'; error: string; traceback?: string; action?: string };
 
 export type SkillTargetStatus =
 	'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';

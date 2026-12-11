@@ -283,7 +283,7 @@ describe('params helpers', () => {
 				defaults: { length: 6, width: 16, hanging_hole: false },
 				fields: fields[1].children,
 				presets: [
-					{ key: 'default', label: 'Standard', description: '', source: 'default', params: {} },
+					{ key: 'base', label: 'Standard', description: '', source: 'base', params: {} },
 					{
 						key: 'heavy_duty',
 						label: 'Heavy Duty',
@@ -299,7 +299,7 @@ describe('params helpers', () => {
 				defaults: { magnets: true, magnet_diameter: 6.1 },
 				fields: fields[2].children,
 				presets: [
-					{ key: 'default', label: 'With Magnets', description: '', source: 'default', params: {} },
+					{ key: 'base', label: 'With Magnets', description: '', source: 'base', params: {} },
 					{
 						key: 'no_magnets',
 						label: 'No Magnets',
@@ -360,7 +360,7 @@ describe('params helpers', () => {
 		// Save normalization omits implicit default for enabled pull_tab, preserves explicit default for disabled-by-default gridfinity
 		expect(
 			normalizeComponentPresetsForSave(
-				{ pull_tab: 'default', gridfinity: 'default' },
+				{ pull_tab: 'base', gridfinity: 'base' },
 				{
 					core: { rim_diameter: 54 },
 					pull_tab: { length: 6, width: 16, hanging_hole: false },
@@ -369,9 +369,9 @@ describe('params helpers', () => {
 				defaults,
 				fields,
 			),
-		).toEqual({ gridfinity: 'default' });
+		).toEqual({ gridfinity: 'base' });
 
-		// Base model with component_preset set in Python defaults to that preset and omits it on save unless reverted to 'default'
+		// Base model with component_preset set in Python defaults to that preset and omits it on save unless reverted to 'base'
 		const fieldsWithBasePreset: ParamField[] = [
 			fields[0],
 			{ ...fields[1], component_preset: 'heavy_duty' },
@@ -379,7 +379,7 @@ describe('params helpers', () => {
 		];
 		expect(extractComponentPresetSelections(null, fieldsWithBasePreset)).toEqual({
 			pull_tab: 'heavy_duty',
-			gridfinity: 'default',
+			gridfinity: 'base',
 		});
 		expect(
 			normalizeComponentPresetsForSave(
@@ -391,12 +391,12 @@ describe('params helpers', () => {
 		).toEqual({});
 		expect(
 			normalizeComponentPresetsForSave(
-				{ pull_tab: 'default' },
+				{ pull_tab: 'base' },
 				{ pull_tab: { length: 6 } },
 				defaults,
 				fieldsWithBasePreset,
 			),
-		).toEqual({ pull_tab: 'default' });
+		).toEqual({ pull_tab: 'base' });
 
 		// evaluateWhen supports checking top-level nullable groups from sibling groups (e.g. when={"gridfinity": null})
 		expect(evaluateWhen({ gridfinity: null }, { gridfinity: null, structure: { wall: 3 } }, { wall: 3 })).toBe(
@@ -498,7 +498,7 @@ describe('params helpers', () => {
 				name: 'Extrusion',
 				defaults: { slot_width: 6, profile_width: 20 },
 				presets: [
-					{ key: 'default', label: '2020', description: '', source: 'default', params: {} },
+					{ key: 'base', label: '2020', description: '', source: 'base', params: {} },
 					{
 						key: 's10',
 						label: '10 Series',
@@ -524,7 +524,7 @@ describe('params helpers', () => {
 		expect(extractComponentPresetSelections(null, fields)).toEqual({
 			rail_a: 's15',
 			rail_b: 's10',
-			lug: 'default',
+			lug: 'base',
 		});
 
 		const swappedPreset: Preset = {
@@ -590,7 +590,7 @@ describe('params helpers', () => {
 				defaults: { head_style: 'counterbore', elongation: 0 },
 				fields: fields[0].children,
 				presets: [
-					{ key: 'default', label: 'Default', description: '', source: 'default', params: {} },
+					{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
 					{
 						key: 'heavy',
 						label: 'Heavy',
@@ -628,5 +628,27 @@ describe('params helpers', () => {
 			components,
 		);
 		expect(parentResolved.fastener).toEqual({ head_style: 'through', elongation: 6 });
+	});
+});
+
+describe('a spec has no defaults', () => {
+	const fields: ParamField[] = [
+		{ name: 'diameter', path: 'diameter', label: 'Diameter', type: 'float', description: '' },
+		{ name: 'thickness', path: 'thickness', label: 'Thickness', type: 'float', description: '' },
+	];
+
+	it('resolves a complete preset onto an empty defaults record', () => {
+		const preset: Preset = {
+			key: 'disc_6x2',
+			label: '6 x 2',
+			description: '',
+			source: 'project',
+			params: { diameter: 6, thickness: 2 },
+		};
+		expect(resolvePresetParams({}, fields, preset)).toEqual({ diameter: 6, thickness: 2 });
+	});
+
+	it('keeps remembered values for declared fields although defaults has no key for them', () => {
+		expect(mergeWithDefaults({}, { diameter: 8, stray: 1 }, fields)).toEqual({ diameter: 8 });
 	});
 });

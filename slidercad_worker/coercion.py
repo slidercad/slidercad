@@ -107,7 +107,7 @@ def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
     if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(default_val):
         cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(default_val)
         if isinstance(val, dict):
-            return instantiate_dataclass(cls, val)
+            return instantiate_dataclass(cls, val, default_val)
         return default_val if default_val is not None else cls()
 
     if inspect.isclass(unwrapped) and issubclass(unwrapped, enum.Enum):
@@ -173,17 +173,37 @@ def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
     return str(val)
 
 
-def instantiate_dataclass(cls: type, overrides: dict[str, Any]) -> Any:
-    """Instantiate a dataclass safely, filtering unknown keys and coercing types."""
+def instantiate_dataclass(cls: type, overrides: dict[str, Any], base: Any = None) -> Any:
+    """Instantiate a dataclass safely, filtering unknown keys and coercing types.
+
+    Fields `overrides` leaves out keep their default. A spec has none, so they come from `base`,
+    an instance of the class such as the spec preset a model's group was designed around.
+    """
     hints = schema.safe_get_type_hints(cls)
-    default_instance = cls()
+    if isinstance(base, cls):
+        default_instance = base
+    else:
+        try:
+            default_instance = cls()
+        except TypeError:  # a spec: no field has a default
+            default_instance = None
     valid_fields = {f.name: f for f in dataclasses.fields(cls)}
     kwargs: dict[str, Any] = {}
+    missing: list[str] = []
 
     for name, f in valid_fields.items():
+        default_val = getattr(default_instance, name) if default_instance is not None else None
         if name in overrides:
-            target_type = hints.get(name, f.type)
-            default_val = getattr(default_instance, name)
-            kwargs[name] = coerce_value(overrides[name], target_type, default_val)
+            kwargs[name] = coerce_value(overrides[name], hints.get(name, f.type), default_val)
+        elif (
+            default_instance is not None
+            and f.default is dataclasses.MISSING
+            and f.default_factory is dataclasses.MISSING
+        ):
+            kwargs[name] = default_val
+        elif f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
+            missing.append(name)
 
+    if missing:
+        raise ValueError(f"{cls.__name__} needs a value for: {', '.join(missing)}")
     return cls(**kwargs)

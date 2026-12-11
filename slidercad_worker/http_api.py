@@ -262,7 +262,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                         _params(body),
                         dry_run=bool(body.get("dry_run", True)),
                         expected_sha256=str(body.get("expected_sha256", "") or ""),
-                        new_default_preset=_optional(body, "default_preset", dict),
+                        new_base_preset=_optional(body, "base_preset", dict),
                         component_presets=_optional(body, "component_presets", dict),
                     )
                 )

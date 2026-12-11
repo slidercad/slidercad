@@ -12,15 +12,15 @@ import contextlib, dataclasses, enum, importlib.util, io, json, sys
 from pathlib import Path
 
 path = Path(sys.argv[1]).resolve()
+root = next(
+    (p for p in path.parents if (p / "library.json").is_file() or (p / ".git").exists()),
+    path.parent,
+)
 try:
     from slidercad import register_libraries
 
     register_libraries(path)
 except ImportError:
-    root = next(
-        (p for p in path.parents if (p / "library.json").is_file() or (p / ".git").exists()),
-        path.parent,
-    )
     sys.path.append(str(root))
 sys.dont_write_bytecode, failed = True, False
 
@@ -74,12 +74,28 @@ with contextlib.redirect_stdout(output):
 check("import has no output or new files", lambda: not output.getvalue() and files() == before)
 role = getattr(module, "__role__", "model")
 own = {k: v for k, v in vars(module).items() if getattr(v, "__module__", "") == path.stem}
-create = (
-    own.get(f"create_{path.stem}")
-    if role == "spec"
-    else (own.get(f"create_{path.stem}") or next((v for k, v in own.items() if k.startswith("create_")), None))
-)
+create = own.get(f"create_{path.stem}")
 preview = own.get(f"preview_{path.stem}")
+presets = path.with_name("presets.json" if path.parent.name == path.stem else f"{path.stem}.presets.json")
+data = json.loads(presets.read_text(encoding="utf-8-sig")) if presets.exists() else {}
+if role == "spec":
+    # A spec holds values only: no geometry, no defaults, and every preset complete.
+    spec_cls = next(
+        v
+        for k, v in own.items()
+        if k.lower() == path.stem.replace("_", "").lower() + "params" and dataclasses.is_dataclass(v)
+    )
+    check(
+        "spec defines no geometry",
+        lambda: (
+            not [k for k in vars(module) if k.startswith(("create_", "preview_"))]
+            and not any(getattr(v, "__module__", "").startswith("build123d") for v in vars(module).values())
+        ),
+    )
+    check("preferred names a preset", lambda: data.get("preferred") in data.get("presets", {}))
+    for key, preset in data.get("presets", {}).items():
+        check(f"preset {key} is complete", lambda: bool(spec_cls(**preset.get("params", {}))))
+    sys.exit(1 if failed else 0)
 if create is not None or hasattr(module, "EXPORT_STL") or hasattr(module, "EXPORT_STEP"):
     check(
         "EXPORT_STL and EXPORT_STEP are False",
@@ -89,10 +105,8 @@ if create is not None and getattr(create, "__annotations__", None):
     defaults_cls = next(iter(create.__annotations__.values()))
     defaults = (own[defaults_cls] if isinstance(defaults_cls, str) else defaults_cls)()
 else:
-    expected_cls = "".join(p.capitalize() for p in path.stem.split("_")) + "Params"
-    params_cls = own.get(expected_cls) or next(
-        v for k, v in own.items() if k.endswith("Params") and dataclasses.is_dataclass(v)
-    )
+    expected_cls = f"{path.stem.replace('_', '')}params"
+    params_cls = next(v for k, v in own.items() if k.lower() == expected_cls and dataclasses.is_dataclass(v))
     defaults = params_cls()
 if create is not None:
     check("defaults build a valid, non-empty part", lambda: build(defaults))
@@ -108,8 +122,6 @@ if hasattr(module, "export_filename"):
             stem() == stem().lower() and " " not in stem() and not stem().endswith((".stl", ".step", ".stp", ".3mf"))
         ),
     )
-presets = path.with_name("presets.json" if path.parent.name == path.stem else f"{path.stem}.presets.json")
-data = json.loads(presets.read_text(encoding="utf-8-sig")) if presets.exists() else {}
 for key, preset in data.get("presets", {}).items():
     try:
         if preset.get("component_presets"):

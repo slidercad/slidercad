@@ -98,7 +98,7 @@ describe('api client', () => {
 		await updateModelDefaults('code-cad/enclosures/lid', {
 			params: { w: 10 },
 			component_presets: { pull_tab: 'heavy_duty' },
-			default_preset: { label: 'Lid Base', description: 'Standard lid' },
+			base_preset: { label: 'Lid Base', description: 'Standard lid' },
 			dry_run: true,
 		});
 		expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe('/api/models/scaffold');

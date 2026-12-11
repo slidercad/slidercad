@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -68,7 +69,7 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 			Defaults: map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
 			Fields:   fields[1].Children,
 			Presets: []presets.Preset{
-				{Key: "default", Label: "Standard", Source: "default", Params: map[string]any{}},
+				{Key: "base", Label: "Standard", Source: "base", Params: map[string]any{}},
 				{Key: "heavy_duty", Label: "Heavy Duty", Source: "project", Params: map[string]any{"length": 8.0, "width": 20.0}},
 			},
 		},
@@ -78,17 +79,17 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 			Defaults: map[string]any{"magnets": true, "magnet_diameter": 6.1},
 			Fields:   fields[2].Children,
 			Presets: []presets.Preset{
-				{Key: "default", Label: "With Magnets", Source: "default", Params: map[string]any{}},
+				{Key: "base", Label: "With Magnets", Source: "base", Params: map[string]any{}},
 				{Key: "no_magnets", Label: "No Magnets", Source: "project", Params: map[string]any{"magnets": false}},
 			},
 		},
 	}
 
-	// Normalize drops redundant "default" for already-enabled pull_tab, but keeps explicit "default" for disabled-by-default gridfinity.
+	// Normalize drops redundant "base" for already-enabled pull_tab, but keeps explicit "base" for disabled-by-default gridfinity.
 	norm := normalizeModelComponentPresets(
 		map[string]string{
-			"pull_tab":   "default",
-			"gridfinity": "default",
+			"pull_tab":   "base",
+			"gridfinity": "base",
 			"unknown":    "foo",
 		},
 		map[string]any{
@@ -100,16 +101,16 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 		fields,
 	)
 	if _, hasPullTab := norm["pull_tab"]; hasPullTab {
-		t.Fatalf("expected implicit default for enabled pull_tab to be omitted, got %#v", norm)
+		t.Fatalf("expected implicit base for enabled pull_tab to be omitted, got %#v", norm)
 	}
-	if norm["gridfinity"] != "default" {
-		t.Fatalf("expected explicit default for disabled-by-default gridfinity, got %#v", norm)
+	if norm["gridfinity"] != "base" {
+		t.Fatalf("expected explicit base for disabled-by-default gridfinity, got %#v", norm)
 	}
 	if _, hasUnknown := norm["unknown"]; hasUnknown {
 		t.Fatalf("expected unknown path stripped, got %#v", norm)
 	}
 
-	// When a component group has a base ComponentPreset in the model source, omit that preset and preserve "default"
+	// When a component group has a base ComponentPreset in the model source, omit that preset and preserve "base"
 	fieldsWithBasePreset := []worker.ParamField{
 		fields[0],
 		{
@@ -130,13 +131,13 @@ func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
 		t.Fatalf("expected base component_preset heavy_duty to be omitted, got %#v", normBase)
 	}
 	normReverted := normalizeModelComponentPresets(
-		map[string]string{"pull_tab": "default"},
+		map[string]string{"pull_tab": "base"},
 		map[string]any{"pull_tab": map[string]any{"length": 6.0}},
 		modelDefaults,
 		fieldsWithBasePreset,
 	)
-	if normReverted["pull_tab"] != "default" {
-		t.Fatalf("expected explicit default preserved when base component_preset is heavy_duty, got %#v", normReverted)
+	if normReverted["pull_tab"] != "base" {
+		t.Fatalf("expected explicit base preserved when base component_preset is heavy_duty, got %#v", normReverted)
 	}
 
 	// Resolve preset with component_presets + sparse override
@@ -236,7 +237,7 @@ func TestHiddenNestedLinksSkippedAndMultipleSpecFieldsIndependent(t *testing.T) 
 				{Name: "profile_width", Path: "profile_width", Type: "float"},
 			},
 			Presets: []presets.Preset{
-				{Key: "default", Label: "2020", Source: "default", Params: map[string]any{}},
+				{Key: "base", Label: "2020", Source: "base", Params: map[string]any{}},
 				{Key: "s10", Label: "10 Series", Source: "project", Params: map[string]any{"slot_width": 6.5, "profile_width": 25.4}},
 				{Key: "s15", Label: "15 Series", Source: "project", Params: map[string]any{"slot_width": 8.1, "profile_width": 38.1}},
 			},
@@ -286,9 +287,9 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	}
 	pullTabSrc := `from __future__ import annotations
 from dataclasses import dataclass
-from slidercad import default_preset, param
+from slidercad import base_preset, param
 
-@default_preset("Standard Tab", desc="Default pull tab")
+@base_preset("Standard Tab", desc="Default pull tab")
 @dataclass
 class PullTabParams:
     length: float = param(6.0, unit="mm")
@@ -386,7 +387,7 @@ def create_can_lid(params: CanLidParams):
 		t.Fatalf("expected pull_tab component bundle in model detail, got %#v", detailResp.Components)
 	}
 	if len(bundle.Presets) != 2 || bundle.Presets[1].Key != "heavy_duty" {
-		t.Fatalf("expected default + heavy_duty component presets, got %#v", bundle.Presets)
+		t.Fatalf("expected base + heavy_duty component presets, got %#v", bundle.Presets)
 	}
 
 	// 3. POST /api/models/lib%2Fcan_lid/presets referencing heavy_duty omits duplicated pull_tab fields
@@ -448,7 +449,7 @@ func TestPinnedHiddenParamsPreservedAcrossComponentPresets(t *testing.T) {
 			Defaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
 			Fields:   fields[0].Children,
 			Presets: []presets.Preset{
-				{Key: "default", Label: "Default", Source: "default"},
+				{Key: "base", Label: "Base", Source: "base"},
 				{
 					Key:    "heavy",
 					Label:  "Heavy",
@@ -481,5 +482,168 @@ func TestPinnedHiddenParamsPreservedAcrossComponentPresets(t *testing.T) {
 	effFastener, _ := effective["fastener"].(map[string]any)
 	if effFastener["head_style"] != "through" || effFastener["elongation"] != 6.0 {
 		t.Fatalf("expected save baseline to keep pinned head_style=through, got %#v", effFastener)
+	}
+}
+
+func TestSpecBundleShapeKeepsFieldsThatHaveNoDefault(t *testing.T) {
+	fields := []worker.ParamField{
+		{Name: "diameter", Path: "diameter", Type: "float"},
+		{Name: "thickness", Path: "thickness", Type: "float"},
+	}
+	shape := buildSchemaShape(map[string]any{}, fields)
+	if _, ok := shape["diameter"]; !ok {
+		t.Fatalf("expected a placeholder for diameter so presets keep its value, got %#v", shape)
+	}
+	kept := presets.FilterParams(map[string]any{"diameter": 6.0, "thickness": 2.0, "stray": 1.0}, shape)
+	if len(kept) != 2 || kept["diameter"] != 6.0 {
+		t.Fatalf("expected both spec fields kept and strays dropped, got %#v", kept)
+	}
+}
+
+func TestValidateSpecPresetRefsNamesTheMissingKey(t *testing.T) {
+	fields := []worker.ParamField{
+		{Name: "magnet", Path: "magnet", Type: "group", ComponentID: "lib/specs/magnet_disc", ComponentRole: "spec"},
+		{Name: "lid", Path: "lid", Type: "group", ComponentID: "lib/components/lid", ComponentRole: "component"},
+	}
+	bundles := map[string]ComponentPresetBundle{
+		"lib/specs/magnet_disc": {
+			ID:      "lib/specs/magnet_disc",
+			Name:    "Magnet Disc",
+			Presets: []presets.Preset{{Key: "disc_6x2", Label: "6x2"}},
+		},
+	}
+	good := []presets.Preset{{Key: "a", Label: "A", ComponentPresets: map[string]string{"magnet": "disc_6x2"}}}
+	if err := validateSpecPresetRefs(good, fields, bundles); err != nil {
+		t.Fatalf("a preset naming an existing spec preset must pass, got %v", err)
+	}
+	// A component's keys are not checked here: only a spec's preset keys are public API.
+	other := []presets.Preset{{Key: "b", Label: "B", ComponentPresets: map[string]string{"lid": "gone"}}}
+	if err := validateSpecPresetRefs(other, fields, bundles); err != nil {
+		t.Fatalf("component preset keys are not validated, got %v", err)
+	}
+	dangling := []presets.Preset{{Key: "c", Label: "C", ComponentPresets: map[string]string{"magnet": "disc_8x3"}}}
+	err := validateSpecPresetRefs(dangling, fields, bundles)
+	want := `preset "C" names preset "disc_8x3" of spec "Magnet Disc" for "magnet", but the spec has no preset "disc_8x3"`
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestServerSpecHasNoBaseAndKeepsCompletePresets(t *testing.T) {
+	py := findTestPython(t)
+	srv := newTestServer(t, nil)
+
+	libDir := filepath.Join(t.TempDir(), "my_cad")
+	specDir := filepath.Join(libDir, "magnet_disc")
+	modelDir := filepath.Join(libDir, "holder")
+	for _, dir := range []string{specDir, modelDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		filepath.Join(specDir, "magnet_disc.py"): `from __future__ import annotations
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class MagnetDiscParams:
+    diameter: float = param(unit="mm", min=2.0)
+    thickness: float = param(unit="mm", min=1.0)
+`,
+		filepath.Join(specDir, "presets.json"): `{
+  "presets": {
+    "disc_6x2": {"label": "6 x 2", "params": {"diameter": 6.0, "thickness": 2.0}},
+    "disc_8x3": {"label": "8 x 3", "params": {"diameter": 8.0, "thickness": 3.0}}
+  }
+}
+`,
+		filepath.Join(modelDir, "holder.py"): `from __future__ import annotations
+from dataclasses import dataclass
+from magnet_disc.magnet_disc import MagnetDiscParams
+from slidercad import group
+
+@dataclass
+class HolderParams:
+    magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2", show=())
+
+def create_holder(params: HolderParams):
+    return params
+`,
+		filepath.Join(modelDir, "presets.json"): `{
+  "presets": {
+    "big": {"label": "Big", "component_presets": {"magnet": "disc_8x3"}},
+    "lost": {"label": "Lost", "component_presets": {"magnet": "disc_9x9"}}
+  }
+}
+`,
+	}
+	for path, content := range files {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "My CAD", Path: libDir}}
+		c.PythonPath = py
+		c.OnboardingCompleted = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+
+	// The spec's own catalog lists its presets and no base preset.
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("lib/magnet_disc"), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET spec status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var specResp struct {
+		Fields   []worker.ParamField `json:"fields"`
+		Defaults map[string]any      `json:"defaults"`
+		Presets  []presets.Preset    `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &specResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(specResp.Presets) != 2 || specResp.Presets[0].Key != "disc_6x2" || specResp.Presets[1].Key != "disc_8x3" {
+		t.Fatalf("expected the two spec presets and no base, got %#v", specResp.Presets)
+	}
+	if specResp.Presets[1].Params["diameter"] != 8.0 || len(specResp.Defaults) != 0 {
+		t.Fatalf("expected complete preset params and no defaults, got %#v / %#v", specResp.Presets[1], specResp.Defaults)
+	}
+	if strings.Contains(rec.Body.String(), `"default"`) {
+		t.Fatalf("spec fields must carry no default, got %s", rec.Body.String())
+	}
+
+	// A preset saved from the spec is complete, whether or not the client asked for a full snapshot.
+	saveBody, _ := json.Marshal(map[string]any{
+		"label":  "Copy",
+		"scope":  "project",
+		"params": map[string]any{"diameter": 10.0, "thickness": 2.0},
+	})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("lib/magnet_disc")+"/presets", bytes.NewReader(saveBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST spec preset status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(specDir, "presets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk presets.PresetFile
+	if err := json.Unmarshal(raw, &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if got := onDisk.Presets["copy"].Params; got["diameter"] != 10.0 || got["thickness"] != 2.0 {
+		t.Fatalf("expected the saved spec preset to be complete, got %#v", got)
+	}
+
+	// A model preset naming a spec preset the spec lacks is an error naming the key.
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("lib/holder"), nil))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `names preset \"disc_9x9\"`) {
+		t.Fatalf("expected 422 naming disc_9x9, got %d %s", rec.Code, rec.Body.String())
 	}
 }

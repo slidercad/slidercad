@@ -24,13 +24,13 @@
 	let description = $state('');
 	let scope = $state<'user' | 'project'>('user');
 	let sparseOnly = $state(true);
-	let setAsDefault = $state(false);
+	let setAsPreferred = $state(false);
 
 	let saving = $state(false);
 	let formError = $state('');
 
 	const savedPresets = $derived(
-		studio.presets.filter((p) => p.key !== 'default' && (p.source === 'user' || p.source === 'project')),
+		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
 	);
 
 	const matchingExisting = $derived.by<Preset | null>(() => {
@@ -51,7 +51,7 @@
 		);
 	});
 
-	const isSavingFromBase = $derived(studio.selectedPresetKey === 'default');
+	const isSavingFromBase = $derived(studio.selectedPresetKey === 'base');
 
 	type MatchKind = 'overwrite' | 'override-local' | 'replace-project' | null;
 
@@ -87,7 +87,7 @@
 		const activeRefs = studio.effectiveComponentPresets;
 		for (const f of collectComponentFields(studio.fields)) {
 			const refKey = activeRefs[f.path];
-			if (!refKey || refKey === 'default' || !f.component_id) continue;
+			if (!refKey || refKey === 'base' || !f.component_id) continue;
 			const bundle = studio.components[f.component_id];
 			const matched = bundle?.presets.find((p) => p.key === refKey);
 			if (matched && matched.source === 'user') {
@@ -100,7 +100,7 @@
 		return warnings;
 	});
 
-	const isAlreadyDefault = $derived(Boolean(matchingExisting && studio.defaultPresetKey === matchingExisting.key));
+	const isAlreadyPreferred = $derived(Boolean(matchingExisting && studio.preferredKey === matchingExisting.key));
 
 	const overwriteNotice = $derived.by<{ title: string; detail: string } | null>(() => {
 		if (!matchingExisting || !matchKind) return null;
@@ -145,10 +145,10 @@
 	function initializeForm() {
 		formError = '';
 		sparseOnly = true;
-		setAsDefault = false;
+		setAsPreferred = false;
 
 		const cur = studio.presets.find((p) => p.key === studio.selectedPresetKey);
-		if (cur && cur.key !== 'default' && (cur.source === 'user' || cur.source === 'project')) {
+		if (cur && cur.key !== 'base' && (cur.source === 'user' || cur.source === 'project')) {
 			label = cur.label;
 			description = cur.description;
 			scope = cur.source === 'project' ? 'project' : 'user';
@@ -212,8 +212,8 @@
 		try {
 			const saved = await studio.savePreset(trimmed, description.trim(), scope, !sparseOnly, nextVerification);
 			if (saved) {
-				if (setAsDefault && !isAlreadyDefault && saved.key) {
-					await studio.setDefaultPreset(saved.key);
+				if (setAsPreferred && !isAlreadyPreferred && saved.key) {
+					await studio.setPreferredPreset(saved.key);
 				}
 				saving = false;
 				closeModal();
@@ -266,6 +266,8 @@
 					>
 						<p>{overwriteNotice.detail}</p>
 					</Alert>
+				{:else if studio.activeModelIsSpec}
+					<p class="hint mt-1.5">Saves every value as a new preset, leaving the others as they are.</p>
 				{:else if isSavingFromBase}
 					<p class="hint mt-1.5">
 						Saves as a new preset without modifying
@@ -361,24 +363,24 @@
 				</label>
 
 				<label
-					class="flex items-center gap-2 text-xs {isAlreadyDefault
+					class="flex items-center gap-2 text-xs {isAlreadyPreferred
 						? 'cursor-default opacity-70'
 						: 'cursor-pointer'}"
 				>
 					<input
 						type="checkbox"
-						name="set-as-default"
-						checked={isAlreadyDefault || setAsDefault}
-						disabled={saving || isAlreadyDefault}
+						name="set-as-preferred"
+						checked={isAlreadyPreferred || setAsPreferred}
+						disabled={saving || isAlreadyPreferred}
 						onchange={(e) => {
-							setAsDefault = e.currentTarget.checked;
+							setAsPreferred = e.currentTarget.checked;
 						}}
 						class="checkbox checkbox-xs checkbox-primary"
 					/>
 					<span class="font-medium">
-						Set preset as model default
-						{#if isAlreadyDefault}
-							<span class="font-normal opacity-65">(currently default)</span>
+						Set as preferred
+						{#if isAlreadyPreferred}
+							<span class="font-normal opacity-65">(currently preferred)</span>
 						{/if}
 					</span>
 				</label>
@@ -395,7 +397,7 @@
 	{#snippet footer()}
 		<div class="flex items-center justify-between gap-2">
 			<div>
-				{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
+				{#if studio.activeModel?.parametric && !studio.activeModelIsSpec && !studio.activeLibraryReadOnly}
 					<button
 						type="button"
 						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"

@@ -27,7 +27,7 @@ import type {
 	SavePresetResponse,
 	ScaffoldRequest,
 	ScaffoldResponse,
-	SetDefaultPresetResponse,
+	SetPreferredPresetResponse,
 	SetPresetVerificationResponse,
 	SetupDefaultsResponse,
 	SetupDownloadResponse,
@@ -43,7 +43,7 @@ import type {
 	SkillRemoveCustomResponse,
 	SkillsStatusResponse,
 	LibraryInitContextResponse,
-	DefaultPresetUpdate,
+	BasePresetUpdate,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -457,8 +457,8 @@ export function renamePreset(
 	);
 }
 
-export function setDefaultPreset(modelId: string, key: string): Promise<SetDefaultPresetResponse> {
-	return fetchJSON<SetDefaultPresetResponse>(`/api/models/${encodeURIComponent(modelId)}/presets/default`, {
+export function setPreferredPreset(modelId: string, key: string): Promise<SetPreferredPresetResponse> {
+	return fetchJSON<SetPreferredPresetResponse>(`/api/models/${encodeURIComponent(modelId)}/presets/preferred`, {
 		method: 'POST',
 		body: JSON.stringify({ key }),
 	});
@@ -469,7 +469,7 @@ export function updateModelDefaults(
 	payload: {
 		params: ParamsRecord;
 		component_presets?: Record<string, string>;
-		default_preset?: DefaultPresetUpdate;
+		base_preset?: BasePresetUpdate;
 		dry_run: boolean;
 		expected_sha256?: string;
 	},

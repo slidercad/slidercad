@@ -70,7 +70,7 @@ slidercad/
 │   └── worker/              # Persistent Python worker supervisor & bearer-token IPC
 ├── python/
 │   ├── pyproject.toml       # Apache-2.0 zero-dependency slidercad Python package (PyPI + bundled)
-│   ├── slidercad/           # param, param_list, group, default_preset, register_libraries, run_model
+│   ├── slidercad/           # param, param_list, group, base_preset, register_libraries, run_model
 │   └── tests/               # Stdlib-only package unit tests
 ├── slidercad_worker/        # Persistent Python worker: AST discovery, render, export & update-defaults
 │   └── tests/               # Pytest unit suite (runs without build123d)

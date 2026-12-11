@@ -841,16 +841,15 @@ func splitIdentifierWords(name string) []string {
 	return words
 }
 
-func toSnakeIdentifier(name string) string {
-	words := splitIdentifierWords(name)
-	if len(words) == 0 {
-		return "model"
-	}
-	parts := make([]string, 0, len(words))
-	for _, w := range words {
-		parts = append(parts, strings.ToLower(w))
-	}
-	return strings.Join(parts, "_")
+// toFileIdentifier is the file name as it appears in Python names, matching
+// the worker's identifier_stem: characters a name cannot hold become underscores.
+func toFileIdentifier(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return '_'
+	}, name)
 }
 
 func toPascalCase(name string) string {
@@ -899,32 +898,32 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 
 func buildStarterModelSource(name, template, role string) string {
 	pascal := toPascalCase(name)
-	snake := toSnakeIdentifier(name)
+	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
+	fileIdent := toFileIdentifier(name)
 	declarations := starterDeclarations(role)
 	if role == "spec" {
+		// A spec holds values and no geometry: its fields have no defaults, because every
+		// value lives in a preset of its presets.json (see starterSpecPresets).
 		return fmt.Sprintf(`"""%s — shared parameter specification."""
 %s
 from dataclasses import dataclass
 
-from slidercad import default_preset, param
+from slidercad import param
 
 
-@default_preset("Standard %s", desc="Default specification values")
 @dataclass
 class %sParams:
     """Shared parameters."""
 
     width: float = param(
-        40.0,
         desc="Nominal width",
         unit="mm", min=5.0, max=300.0, step=1.0,
     )
     thickness: float = param(
-        6.0,
         desc="Nominal thickness",
         unit="mm", min=1.0, max=50.0, step=0.5,
     )
-`, name, declarations, pascal, pascal)
+`, name, declarations, pascal)
 	}
 
 	if template == "script" {
@@ -944,7 +943,7 @@ part.label = "%s"
 %s
 from dataclasses import dataclass
 
-from slidercad import default_preset, group, param, run_model
+from slidercad import base_preset, group, param, run_model
 
 
 EXPORT_STL: bool = False
@@ -972,7 +971,7 @@ class CoreParams:
     )
 
 
-@default_preset("Standard Block", desc="Default starter dimensions")
+@base_preset("Standard Block", desc="Default starter dimensions")
 @dataclass
 class %sParams:
     core: CoreParams = group(CoreParams)
@@ -996,8 +995,25 @@ if __name__ == "__main__":
     params = %sParams()
     part = create_%s(params)
     run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
-`, name, declarations, pascal, pascal, snake, snake, pascal, pascal, pascal, snake)
+`, name, declarations, pascal, pascal, fileIdent, fileIdent, pascal, pascal, pascal, fileIdent)
 }
+
+// starterSpecPresets is the presets.json a new spec starts with: one complete preset,
+// marked preferred, since a spec has no base preset to open on.
+const starterSpecPresets = `{
+	"preferred": "standard",
+	"presets": {
+		"standard": {
+			"label": "Standard",
+			"description": "Starting values: replace them with the real thing",
+			"params": {
+				"width": 40.0,
+				"thickness": 6.0
+			}
+		}
+	}
+}
+`
 
 func writeExclusiveFile(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -1142,7 +1158,7 @@ it. Models are loaded by path and move freely.
 ## Rules
 
 - Declare parameters with helpers from the slidercad Python package (param, param_list, group,
-  default_preset, register_libraries, run_model) — bundled in SliderCAD and available on PyPI
+  base_preset, register_libraries, run_model) — bundled in SliderCAD and available on PyPI
   (pip install slidercad).
 - Import components from another library via its namespace (e.g. from slidercad_models.components.pull_tab import ...),
   never bare components/ across libraries.
@@ -1461,6 +1477,12 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			}
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
+		}
+		if role == "spec" {
+			if err := writeExclusiveFile(filepath.Join(modelDir, "presets.json"), []byte(starterSpecPresets)); err != nil {
+				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+				return
+			}
 		}
 
 		if running, _ := s.worker.Status(); running {
@@ -1824,7 +1846,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	schemaShape := buildSchemaShape(schema.Defaults, schema.Fields)
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaDefaultPresetMeta(schema))
+	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaBasePresetMeta(schema))
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
@@ -1838,18 +1860,22 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		defaults = map[string]any{}
 	}
 	componentBundles := s.loadComponentBundles(r.Context(), modelID, fields)
+	if err := validateSpecPresetRefs(presetList, fields, componentBundles); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_spec_preset", err.Error())
+		return
+	}
 
-	defaultPresetKey := presets.PreferredKey(modelID, schema.Model.Dir)
+	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"model":              schema.Model,
-		"description":        schema.Description,
-		"fields":             fields,
-		"defaults":           defaults,
-		"presets":            presetList,
-		"components":         componentBundles,
-		"default_preset_key": defaultPresetKey,
+		"ok":            true,
+		"model":         schema.Model,
+		"description":   schema.Description,
+		"fields":        fields,
+		"defaults":      defaults,
+		"presets":       presetList,
+		"components":    componentBundles,
+		"preferred_key": preferredKey,
 	})
 }
 
@@ -1960,15 +1986,6 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.hasDesktop() {
-		if schema, schemaErr := s.worker.GetSchema(r.Context(), modelID); schemaErr == nil && schema != nil && schema.OK {
-			if schema.Model.Role == "spec" && strings.TrimSpace(schema.Model.Entrypoint) == "" {
-				writeError(w, http.StatusBadRequest, "not_renderable", "This specification defines parameters only and has no 3D geometry.")
-				return
-			}
-		}
-	}
-
 	var stem string
 	var libraryID string
 	if customStem := strings.TrimSpace(req.Filename); customStem != "" {
@@ -2072,13 +2089,19 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func schemaDefaultPresetMeta(schema *worker.SchemaResponse) *presets.DefaultMeta {
-	if schema == nil || schema.DefaultPreset == nil {
+func schemaBasePresetMeta(schema *worker.SchemaResponse) *presets.BaseMeta {
+	if schema == nil {
 		return nil
 	}
-	return &presets.DefaultMeta{
-		Label:       schema.DefaultPreset.Label,
-		Description: schema.DefaultPreset.Description,
+	if schema.Model.Role == "spec" {
+		return &presets.BaseMeta{NoBase: true}
+	}
+	if schema.BasePreset == nil {
+		return nil
+	}
+	return &presets.BaseMeta{
+		Label:       schema.BasePreset.Label,
+		Description: schema.BasePreset.Description,
 	}
 }
 
@@ -2097,18 +2120,18 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	schemaShape := buildSchemaShape(schema.Defaults, schema.Fields)
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaDefaultPresetMeta(schema))
+	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaBasePresetMeta(schema))
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
 	}
 	componentBundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
-	defaultPresetKey := presets.PreferredKey(modelID, schema.Model.Dir)
+	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"presets":            presetList,
-		"components":         componentBundles,
-		"default_preset_key": defaultPresetKey,
+		"ok":            true,
+		"presets":       presetList,
+		"components":    componentBundles,
+		"preferred_key": preferredKey,
 	})
 }
 
@@ -2186,10 +2209,11 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 	)
 
 	key, err := presets.Save(modelID, schema.Model.Dir, presets.SaveOptions{
-		Label:            label,
-		Description:      strings.TrimSpace(req.Description),
-		Scope:            scope,
-		FullSnapshot:     req.FullSnapshot,
+		Label:       label,
+		Description: strings.TrimSpace(req.Description),
+		Scope:       scope,
+		// A spec has no defaults to diff against, and every one of its presets is complete.
+		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
 		CurrentParams:    req.Params,
 		Defaults:         effectiveDefaults,
 		SchemaShape:      schemaShape,
@@ -2208,7 +2232,7 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaDefaultPresetMeta(schema))
+	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaBasePresetMeta(schema))
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
@@ -2244,12 +2268,12 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 	}
 
 	scope := strings.TrimSpace(req.Scope)
-	if key == "default" {
-		scope = "default"
+	if key == "base" {
+		scope = "base"
 	} else if scope != "project" {
 		scope = "user"
 	}
-	// The default preset's verification is stored in the library's presets.json.
+	// The base preset's verification is stored in the library's presets.json.
 	if scope != "user" && s.refuseReadOnly(w, modelID) {
 		return
 	}
@@ -2273,7 +2297,7 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaDefaultPresetMeta(schema))
+	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
@@ -2322,18 +2346,18 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defaultPresetKey := presets.PreferredKey(modelID, schema.Model.Dir)
+	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaDefaultPresetMeta(schema))
+	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"key":                newKey,
-		"presets":            presetList,
-		"default_preset_key": defaultPresetKey,
+		"ok":            true,
+		"key":           newKey,
+		"presets":       presetList,
+		"preferred_key": preferredKey,
 	})
 }
 
@@ -2366,19 +2390,19 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaDefaultPresetMeta(schema))
+	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"presets":            presetList,
-		"default_preset_key": presets.PreferredKey(modelID, schema.Model.Dir),
+		"ok":            true,
+		"presets":       presetList,
+		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
 	})
 }
 
-func (s *Server) handleSetDefaultPreset(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
@@ -2407,8 +2431,8 @@ func (s *Server) handleSetDefaultPreset(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"default_preset_key": presets.PreferredKey(modelID, schema.Model.Dir),
+		"ok":            true,
+		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
 	})
 }
 
@@ -2418,11 +2442,11 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		Params           map[string]any              `json:"params"`
-		ComponentPresets map[string]string           `json:"component_presets,omitempty"`
-		DefaultPreset    *worker.DefaultPresetUpdate `json:"default_preset"`
-		DryRun           bool                        `json:"dry_run"`
-		ExpectedSHA256   string                      `json:"expected_sha256"`
+		Params           map[string]any           `json:"params"`
+		ComponentPresets map[string]string        `json:"component_presets,omitempty"`
+		BasePreset       *worker.BasePresetUpdate `json:"base_preset"`
+		DryRun           bool                     `json:"dry_run"`
+		ExpectedSHA256   string                   `json:"expected_sha256"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -2439,13 +2463,13 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	resp, err := s.worker.UpdateDefaults(r.Context(), modelID, req.Params, req.ComponentPresets, req.DefaultPreset, req.DryRun, strings.TrimSpace(req.ExpectedSHA256))
+	resp, err := s.worker.UpdateDefaults(r.Context(), modelID, req.Params, req.ComponentPresets, req.BasePreset, req.DryRun, strings.TrimSpace(req.ExpectedSHA256))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
 	}
 	if !req.DryRun && resp.OK && resp.Updated > 0 && resp.File != "" {
-		_ = presets.DowngradeDefaultVerificationForFile(resp.File)
+		_ = presets.DowngradeBaseVerificationForFile(resp.File)
 	}
 	if resp.Changes == nil {
 		resp.Changes = []worker.DefaultChange{}
@@ -2463,10 +2487,10 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if strings.Contains(resp.Error, "Base preset name is required") {
-			writeError(w, http.StatusBadRequest, "invalid_default_preset", resp.Error)
+			writeError(w, http.StatusBadRequest, "invalid_base_preset", resp.Error)
 			return
 		}
-		if len(resp.Unsupported) == 0 && len(resp.Changes) == 0 && resp.DefaultPresetChange == nil && resp.SHA256 == "" {
+		if len(resp.Unsupported) == 0 && len(resp.Changes) == 0 && resp.BasePresetChange == nil && resp.SHA256 == "" {
 			writeError(w, http.StatusUnprocessableEntity, "update_defaults_failed", resp.Error, resp.Traceback)
 			return
 		}

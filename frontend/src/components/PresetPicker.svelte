@@ -11,7 +11,7 @@
 	interface Props {
 		presets: Preset[];
 		selectedKey: string;
-		defaultKey: string;
+		preferredKey: string;
 		modified?: boolean;
 		/** Accessible name; must say which preset this picks when several are on screen. */
 		label?: string;
@@ -19,7 +19,7 @@
 		fallbackText?: string;
 		/** Omit the "Base" source badge (used for inline linked spec pickers). */
 		hideBaseBadge?: boolean;
-		/** Omit the "Default" badge on the closed trigger button so narrow inline labels stay readable. */
+		/** Omit the "Preferred" badge on the closed trigger button so narrow inline labels stay readable. */
 		compactTrigger?: boolean;
 		onSelect: (key: string) => void;
 	}
@@ -27,10 +27,10 @@
 	let {
 		presets,
 		selectedKey,
-		defaultKey,
+		preferredKey,
 		modified = false,
 		label = 'Preset',
-		fallbackText = 'Default',
+		fallbackText = 'Base',
 		hideBaseBadge = false,
 		compactTrigger = false,
 		onSelect,
@@ -53,9 +53,11 @@
 	let menuMaxHeight = $state(256);
 
 	const selectedPreset = $derived(presets.find((p) => p.key === selectedKey) ?? null);
-	const showTriggerBase = $derived(!hideBaseBadge && selectedPreset?.source === 'default');
+	const showTriggerBase = $derived(!hideBaseBadge && selectedPreset?.source === 'base');
 	const showTriggerUser = $derived(selectedPreset?.source === 'user');
-	const showTriggerDefault = $derived(!compactTrigger && selectedPreset !== null && isStartupDefault(selectedPreset));
+	const showTriggerPreferred = $derived(
+		!compactTrigger && selectedPreset !== null && isPreferredPreset(selectedPreset),
+	);
 	const hasAnyVerificationStatus = $derived(presets.some((p) => getPresetVerification(p).status !== 'unverified'));
 
 	const activeOptionId = $derived.by(() => {
@@ -64,8 +66,8 @@
 		return preset ? optionId(preset.key) : undefined;
 	});
 
-	function isStartupDefault(preset: Preset): boolean {
-		return defaultKey !== '' ? preset.key === defaultKey : preset.key === 'default';
+	function isPreferredPreset(preset: Preset): boolean {
+		return preferredKey !== '' ? preset.key === preferredKey : preset.key === 'base';
 	}
 
 	function optionId(key: string): string {
@@ -275,7 +277,7 @@
 			{/if}
 		</span>
 
-		{#if showTriggerBase || showTriggerUser || showTriggerDefault}
+		{#if showTriggerBase || showTriggerUser || showTriggerPreferred}
 			<span class="hidden shrink-0 items-center gap-1 @[150px]:inline-flex">
 				{#if showTriggerBase}
 					<Badge tone="secondary" size="compact" title="Base defaults defined in the Python source file">
@@ -284,8 +286,8 @@
 				{:else if showTriggerUser}
 					<Badge size="compact">User</Badge>
 				{/if}
-				{#if showTriggerDefault}
-					<Badge tone="primary" size="compact">Default</Badge>
+				{#if showTriggerPreferred}
+					<Badge tone="primary" size="compact">Preferred</Badge>
 				{/if}
 			</span>
 		{/if}
@@ -315,11 +317,11 @@
 	>
 		{#each presets as preset, index (preset.key)}
 			{@const isSelected = preset.key === selectedKey}
-			{@const isDefault = isStartupDefault(preset)}
+			{@const isPreferred = isPreferredPreset(preset)}
 			{@const isHighlighted = index === highlightedIndex}
 			{@const ver = getPresetVerification(preset)}
 			{@const verMeta = getVerificationMeta(ver.status)}
-			{@const showOptionBase = !hideBaseBadge && preset.source === 'default'}
+			{@const showOptionBase = !hideBaseBadge && preset.source === 'base'}
 			{@const showOptionUser = preset.source === 'user'}
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div
@@ -354,7 +356,7 @@
 					{/if}
 				</div>
 
-				{#if showOptionBase || showOptionUser || isDefault || hasAnyVerificationStatus}
+				{#if showOptionBase || showOptionUser || isPreferred || hasAnyVerificationStatus}
 					<div class="flex h-4 shrink-0 items-center gap-1.5">
 						{#if showOptionBase}
 							<Badge
@@ -367,8 +369,8 @@
 						{:else if showOptionUser}
 							<Badge size="compact">User</Badge>
 						{/if}
-						{#if isDefault}
-							<Badge tone="primary" size="compact">Default</Badge>
+						{#if isPreferred}
+							<Badge tone="primary" size="compact">Preferred</Badge>
 						{/if}
 						{#if hasAnyVerificationStatus}
 							<span class="flex h-4 w-4 shrink-0 items-center justify-center">

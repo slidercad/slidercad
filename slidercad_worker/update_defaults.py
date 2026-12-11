@@ -19,7 +19,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from . import coercion, default_preset, errors, presets, schema, source_edit
+from slidercad.params import build_spec_instance, is_spec, spec_preset_params
+
+from . import base_preset, coercion, errors, presets, schema, source_edit
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -124,6 +126,18 @@ def _apply_component_preset_to_instance(instance: Any, overrides: dict[str, Any]
         else:
             updates[f.name] = coercion.coerce_value(raw_val, target_type, cur_val)
     return dataclasses.replace(instance, **updates) if updates else instance
+
+
+def _preset_base_instance(nested_cls: type, preset_key: str) -> Any:
+    """The instance a group starts from: its component's preset layered on the component's defaults.
+
+    A spec has no defaults and no Base, so it is built from its preset alone.
+    """
+    if is_spec(nested_cls):
+        return build_spec_instance(nested_cls, spec_preset_params(nested_cls, preset_key))
+    return _apply_component_preset_to_instance(
+        nested_cls(), presets.load_component_preset_params(nested_cls, preset_key)
+    )
 
 
 def _collect_sparse_component_overrides(
@@ -603,11 +617,13 @@ def _plan_component_group(
 
     new_enabled = raw_override is not None
     req_preset = str(component_presets.get(path, "") or "").strip()
-    new_preset = "" if (not new_enabled or req_preset in ("", "default")) else req_preset
+    new_preset = "" if (not new_enabled or req_preset in ("", "base")) else req_preset
 
     if new_enabled:
-        preset_base_dict = presets.load_component_preset_params(nested_cls, new_preset)
-        preset_base_inst = _apply_component_preset_to_instance(nested_cls(), preset_base_dict)
+        if is_spec(nested_cls) and not new_preset:
+            # A spec has no Base to fall back to: an unchanged selection keeps the group's own preset.
+            new_preset = cur_preset
+        preset_base_inst = _preset_base_instance(nested_cls, new_preset)
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
         field_meta = ch["field_obj"].metadata
         if "hidden_fields" in field_meta:
@@ -682,10 +698,10 @@ def _plan_component_group(
         plan.change(
             f"{path} (preset)",
             call_line,
-            cur_preset or "default",
-            new_preset or "default",
-            json.dumps(cur_preset, ensure_ascii=False) if cur_preset else "default",
-            json.dumps(new_preset, ensure_ascii=False) if new_preset else "default",
+            cur_preset or "base",
+            new_preset or "base",
+            json.dumps(cur_preset, ensure_ascii=False) if cur_preset else "base",
+            json.dumps(new_preset, ensure_ascii=False) if new_preset else "base",
         )
     if not (new_enabled and isinstance(new_serialized, dict)):
         return
@@ -720,7 +736,7 @@ def apply_to_file(
     *,
     dry_run: bool,
     expected_sha256: str,
-    new_default_preset: dict[str, Any] | None,
+    new_base_preset: dict[str, Any] | None,
     component_presets: dict[str, Any] | None,
     component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], bool]:
@@ -743,8 +759,8 @@ def apply_to_file(
         component_presets=component_presets if isinstance(component_presets, dict) else None,
         component_index=component_index,
     )
-    dp_info, dp_change, dp_spans, dp_error = default_preset.plan_default_preset_updates(
-        src, py_path, params_cls, library_root, new_default_preset
+    bp_info, bp_change, bp_spans, bp_error = base_preset.plan_base_preset_updates(
+        src, py_path, params_cls, library_root, new_base_preset
     )
     changes = plan.changes
 
@@ -755,20 +771,20 @@ def apply_to_file(
         "sha256": src.sha256,
         "changes": changes,
         "unsupported": plan.unsupported,
-        "default_preset": dp_info,
+        "base_preset": bp_info,
     }
-    if dp_change is not None:
-        base_resp["default_preset_change"] = dp_change
+    if bp_change is not None:
+        base_resp["base_preset_change"] = bp_change
 
     def fail(error: str) -> tuple[dict[str, Any], bool]:
         return {**base_resp, "ok": False, "error": error}, False
 
-    if dp_error is not None and not changes:
-        return fail(dp_error)
+    if bp_error is not None and not changes:
+        return fail(bp_error)
     if dry_run:
         return base_resp, False
 
-    if not changes and dp_change is None and plan.unsupported:
+    if not changes and bp_change is None and plan.unsupported:
         return fail("None of the changed fields can be updated in this model file; no changes were written.")
 
     expected_clean = expected_sha256.strip()
@@ -781,9 +797,9 @@ def apply_to_file(
     if expected_clean != src.sha256:
         return fail("File changed on disk since preview; please preview again before applying.")
 
-    all_spans = [*plan.spans, *dp_spans]
+    all_spans = [*plan.spans, *bp_spans]
     if not all_spans:
-        return {**base_resp, "updated": 0, "default_preset_updated": False}, False
+        return {**base_resp, "updated": 0, "base_preset_updated": False}, False
 
     try:
         new_bytes = source_edit.apply_spans(src, all_spans, str(py_path))
@@ -800,17 +816,17 @@ def apply_to_file(
     except Exception:
         pass
 
-    updated_dp_info = dict(dp_info)
-    if dp_change is not None:
+    updated_dp_info = dict(bp_info)
+    if bp_change is not None:
         updated_dp_info = {
-            "label": dp_change["new_label"],
-            "description": dp_change["new_description"],
+            "label": bp_change["new_label"],
+            "description": bp_change["new_description"],
             "can_edit": True,
         }
     return {
         **base_resp,
         "sha256": hashlib.sha256(new_bytes).hexdigest(),
         "updated": len(changes),
-        "default_preset": updated_dp_info,
-        "default_preset_updated": dp_change is not None,
+        "base_preset": updated_dp_info,
+        "base_preset_updated": bp_change is not None,
     }, True

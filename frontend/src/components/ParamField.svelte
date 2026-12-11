@@ -111,8 +111,8 @@
 	let componentBundle = $derived<ComponentPresetBundle | null>(
 		componentId && components[componentId] ? components[componentId] : null,
 	);
-	let activeComponentPresetKey = $derived(componentId ? selectedComponentPresets[field.path] || 'default' : '');
-	let savedComponentPresetKey = $derived(componentId ? presetComponentPresets[field.path] || 'default' : '');
+	let activeComponentPresetKey = $derived(componentId ? selectedComponentPresets[field.path] || 'base' : '');
+	let savedComponentPresetKey = $derived(componentId ? presetComponentPresets[field.path] || 'base' : '');
 	let activeComponentPreset = $derived(
 		componentBundle?.presets.find((p) => p.key === activeComponentPresetKey) ?? null,
 	);
@@ -121,7 +121,7 @@
 			componentId
 			&& componentBundle
 			&& activeComponentPresetKey
-			&& activeComponentPresetKey !== 'default'
+			&& activeComponentPresetKey !== 'base'
 			&& !activeComponentPreset,
 		),
 	);
@@ -425,9 +425,9 @@
 			<div class="flex min-w-0 items-center justify-between gap-2">
 				<span
 					class="truncate text-xs font-medium opacity-85"
-					title={singlePreset?.description || singlePreset?.label || 'Default'}
+					title={singlePreset?.description || singlePreset?.label || 'Base'}
 				>
-					{singlePreset?.label ?? 'Default'}
+					{singlePreset?.label ?? 'Base'}
 				</span>
 				{#if onOpenComponent}
 					<button
@@ -446,10 +446,10 @@
 					<PresetPicker
 						presets={componentBundle.presets}
 						selectedKey={activeComponentPresetKey}
-						defaultKey={field.component_preset ?? 'default'}
+						preferredKey={field.component_preset ?? 'base'}
 						modified={isComponentGroupOverridden}
 						label="{field.label} preset"
-						fallbackText={isMissingComponentPreset ? `${activeComponentPresetKey} (missing)` : 'Default'}
+						fallbackText={isMissingComponentPreset ? `${activeComponentPresetKey} (missing)` : 'Base'}
 						hideBaseBadge={isSpecLink}
 						compactTrigger={isSpecLink}
 						onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}

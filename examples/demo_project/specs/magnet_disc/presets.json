@@ -1,9 +1,5 @@
 {
-  "default": {
-    "verification": {
-      "status": "unverified"
-    }
-  },
+  "preferred": "disc_6x2",
   "presets": {
     "disc_2x1": {
       "label": "2 × 1 mm Disc",
@@ -25,20 +21,34 @@
       "label": "4 × 2 mm Disc",
       "description": "Small disc for thin walls and dividers where 6 mm will not fit",
       "params": {
-        "diameter": 4.0
+        "diameter": 4.0,
+        "thickness": 2.0
       }
     },
     "disc_5x2": {
       "label": "5 × 2 mm Disc",
       "description": "Between 4 and 6 mm, for walls a little too thin for 6 mm",
       "params": {
-        "diameter": 5.0
+        "diameter": 5.0,
+        "thickness": 2.0
+      }
+    },
+    "disc_6x2": {
+      "label": "6 × 2 mm Disc",
+      "description": "The most common hobby magnet, and the size Gridfinity bases are designed around",
+      "verification": {
+        "status": "unverified"
+      },
+      "params": {
+        "diameter": 6.0,
+        "thickness": 2.0
       }
     },
     "disc_6x3": {
       "label": "6 × 3 mm Disc",
       "description": "Thicker 6 mm disc for a stronger hold in the same footprint",
       "params": {
+        "diameter": 6.0,
         "thickness": 3.0
       }
     },

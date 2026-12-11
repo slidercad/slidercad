@@ -31,15 +31,16 @@ move freely.
 ## Rules
 
 - Declare parameters with helpers from the `slidercad` Python package (`param`,
-  `param_list`, `group`, `default_preset`, `register_libraries`, `run_model`) —
+  `param_list`, `group`, `base_preset`, `register_libraries`, `run_model`) —
   bundled in SliderCAD and available on PyPI (`pip install slidercad`).
 - Import components from another library via its namespace (e.g.
   `from slidercad_models.components.pull_tab import ...`), never bare
   `components/` across libraries.
 - A reusable part declares `__role__ = "component"` at module level. The folder
   it sits in does not make it one.
-- A spec declares `__role__ = "spec"`. Models link it with `group(...)` and keep
-  their own fit clearances.
+- A spec declares `__role__ = "spec"`. It holds values only: fields without
+  defaults, complete presets, no `build123d` and no `create_<stem>`. Models link
+  it with `group(Spec, preset="<key>")` and keep their own fit clearances.
 - A support module that would otherwise look like a model declares
   `__role__ = "helper"`.
 - Put geometry into a builder with `insert(...)`. `add(...)` is the same

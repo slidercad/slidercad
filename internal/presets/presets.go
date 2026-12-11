@@ -74,8 +74,8 @@ func NormalizeVerification(v *Verification) *Verification {
 	}
 }
 
-// DefaultSection holds metadata-only overrides for the canonical default preset.
-type DefaultSection struct {
+// BaseSection holds metadata-only overrides for the canonical base preset.
+type BaseSection struct {
 	Verification *Verification `json:"verification,omitempty"`
 }
 
@@ -95,17 +95,19 @@ type PresetFile struct {
 	// user-scope files, whose filename encodes a path that stops resolving once the model
 	// moves; a project-scope file sits beside its model, so its owner is already implied.
 	Model string `json:"model,omitempty"`
-	// Preferred names the preset pinned as this model's default. A user-scope pin wins over
+	// Preferred names the preset this model opens with. A user-scope pin wins over
 	// a project-scope one, so a library can ship a recommendation that a user may override.
 	Preferred string                 `json:"preferred,omitempty"`
-	Default   *DefaultSection        `json:"default,omitempty"`
+	Base      *BaseSection           `json:"base,omitempty"`
 	Presets   map[string]PresetEntry `json:"presets,omitempty"`
 }
 
-// DefaultMeta carries optional display metadata for the synthesized canonical default preset.
-type DefaultMeta struct {
+// BaseMeta carries optional display metadata for the synthesized canonical base preset.
+// NoBase marks a spec, whose values all live in its presets: it has no base preset to list.
+type BaseMeta struct {
 	Label       string
 	Description string
+	NoBase      bool
 }
 
 // Preset is the resolved preset returned to the UI.
@@ -113,7 +115,7 @@ type Preset struct {
 	Key              string            `json:"key"`
 	Label            string            `json:"label"`
 	Description      string            `json:"description"`
-	Source           string            `json:"source"` // "default", "project", "user"
+	Source           string            `json:"source"` // "base", "project", "user"
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params"`
@@ -161,7 +163,7 @@ func Slugify(label string) string {
 	s := strings.ToLower(strings.TrimSpace(label))
 	s = nonSlug.ReplaceAllString(s, "_")
 	s = strings.Trim(s, "_")
-	if s == "" || s == "default" {
+	if s == "" || s == "base" {
 		return "custom_preset"
 	}
 	return s
@@ -346,20 +348,20 @@ func readPresetFile(path string) (PresetFile, error) {
 }
 
 func writePresetFile(path string, file PresetFile) error {
-	if file.Default != nil {
-		file.Default.Verification = NormalizeVerification(file.Default.Verification)
-		if file.Default.Verification == nil {
-			file.Default = nil
+	if file.Base != nil {
+		file.Base.Verification = NormalizeVerification(file.Base.Verification)
+		if file.Base.Verification == nil {
+			file.Base = nil
 		}
 	}
-	delete(file.Presets, "default")
+	delete(file.Presets, "base")
 
 	file.Preferred = strings.TrimSpace(file.Preferred)
 
 	// A recorded model ID is provenance for the data in the file, so it never keeps an
 	// otherwise-empty file alive. A pin on its own does: it may name a preset in the
 	// opposite scope.
-	if file.Default == nil && len(file.Presets) == 0 && file.Preferred == "" {
+	if file.Base == nil && len(file.Presets) == 0 && file.Preferred == "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -575,16 +577,16 @@ func deepCopyMap(src map[string]any) map[string]any {
 	return dst
 }
 
-func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, defaultMeta *DefaultMeta) []Preset {
+func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
 	byKey := make(map[string]Preset)
-	var defaultVerification *Verification
+	var baseVerification *Verification
 
-	if projFile.Default != nil {
-		defaultVerification = NormalizeVerification(projFile.Default.Verification)
+	if projFile.Base != nil {
+		baseVerification = NormalizeVerification(projFile.Base.Verification)
 	}
 
 	for key, entry := range projFile.Presets {
-		if key == "default" {
+		if key == "base" {
 			continue
 		}
 		label := entry.Label
@@ -603,7 +605,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, def
 	}
 
 	for key, entry := range userFile.Presets {
-		if key == "default" {
+		if key == "base" {
 			continue
 		}
 		label := entry.Label
@@ -634,35 +636,37 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, def
 		return keys[i] < keys[j]
 	})
 
-	defaultLabel := "Base"
-	defaultDesc := "Parameters defined in the model script"
-	if defaultMeta != nil {
-		if l := strings.TrimSpace(defaultMeta.Label); l != "" {
-			defaultLabel = l
+	baseLabel := "Base"
+	baseDesc := "Parameters defined in the model script"
+	if baseMeta != nil {
+		if l := strings.TrimSpace(baseMeta.Label); l != "" {
+			baseLabel = l
 		}
-		if d := strings.TrimSpace(defaultMeta.Description); d != "" {
-			defaultDesc = d
+		if d := strings.TrimSpace(baseMeta.Description); d != "" {
+			baseDesc = d
 		}
 	}
 
 	result := make([]Preset, 0, len(keys)+1)
-	result = append(result, Preset{
-		Key:          "default",
-		Label:        defaultLabel,
-		Description:  defaultDesc,
-		Source:       "default",
-		Verification: defaultVerification,
-		Params:       map[string]any{},
-	})
+	if baseMeta == nil || !baseMeta.NoBase {
+		result = append(result, Preset{
+			Key:          "base",
+			Label:        baseLabel,
+			Description:  baseDesc,
+			Source:       "base",
+			Verification: baseVerification,
+			Params:       map[string]any{},
+		})
+	}
 	for _, k := range keys {
 		result = append(result, byKey[k])
 	}
 	return result
 }
 
-// ListStrict returns the synthesized default preset followed by project and user presets,
+// ListStrict returns the synthesized base preset followed by project and user presets,
 // returning an explicit error if either preset file is malformed or has an unsupported schema version.
-func ListStrict(modelID, modelDir string, defaults map[string]any, defaultMeta *DefaultMeta) ([]Preset, error) {
+func ListStrict(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta) ([]Preset, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
@@ -684,13 +688,13 @@ func ListStrict(modelID, modelDir string, defaults map[string]any, defaultMeta *
 		userFile = f
 	}
 
-	return buildPresetList(projFile, userFile, defaults, defaultMeta), nil
+	return buildPresetList(projFile, userFile, defaults, baseMeta), nil
 }
 
-// List returns the synthesized default preset followed by project and user presets.
+// List returns the synthesized base preset followed by project and user presets.
 // If a preset file is malformed, List logs the error and falls back to any valid scope
 // without touching files on disk.
-func List(modelID, modelDir string, defaults map[string]any, defaultMeta *DefaultMeta) []Preset {
+func List(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta) []Preset {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
@@ -714,10 +718,10 @@ func List(modelID, modelDir string, defaults map[string]any, defaultMeta *Defaul
 		}
 	}
 
-	return buildPresetList(projFile, userFile, defaults, defaultMeta)
+	return buildPresetList(projFile, userFile, defaults, baseMeta)
 }
 
-// findMatchingKey locates an existing non-default preset key matching the given label
+// findMatchingKey locates an existing non-base preset key matching the given label
 // (case-insensitive trimmed label match first, then slugified key match).
 func findMatchingKey(entries map[string]PresetEntry, label string) (string, bool) {
 	trimmed := strings.TrimSpace(label)
@@ -727,7 +731,7 @@ func findMatchingKey(entries map[string]PresetEntry, label string) (string, bool
 
 	keys := make([]string, 0, len(entries))
 	for k := range entries {
-		if k == "default" {
+		if k == "base" {
 			continue
 		}
 		keys = append(keys, k)
@@ -741,7 +745,7 @@ func findMatchingKey(entries map[string]PresetEntry, label string) (string, bool
 	}
 
 	slug := Slugify(trimmed)
-	if slug != "default" {
+	if slug != "base" {
 		if _, ok := entries[slug]; ok {
 			return slug, true
 		}
@@ -861,7 +865,7 @@ func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
 		if userPathErr == nil && userReadErr == nil && len(userFile.Presets) > 0 {
 			changed := false
 			for uk, ue := range userFile.Presets {
-				if uk == "default" {
+				if uk == "base" {
 					continue
 				}
 				if uk == key || strings.EqualFold(strings.TrimSpace(ue.Label), trimmedLabel) {
@@ -889,7 +893,7 @@ func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
 }
 
 // SetVerification updates verification metadata for a preset in its owning scope.
-// For the canonical "default" preset, verification is stored in the top-level "default"
+// For the canonical "base" preset, verification is stored in the top-level "base"
 // section of the project preset file and removed when cleared.
 func SetVerification(modelID, modelDir, key, scope string, v *Verification) error {
 	storeMu.Lock()
@@ -902,7 +906,7 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 
 	norm := NormalizeVerification(v)
 
-	if key == "default" {
+	if key == "base" {
 		targetPath := ProjectPresetPath(modelID, modelDir)
 		if targetPath == "" {
 			return errors.New("project model directory is unavailable")
@@ -912,9 +916,9 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 			return err
 		}
 		if norm == nil {
-			existing.Default = nil
+			existing.Base = nil
 		} else {
-			existing.Default = &DefaultSection{
+			existing.Base = &BaseSection{
 				Verification: norm,
 			}
 		}
@@ -951,7 +955,7 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	return writePresetFile(targetPath, existing)
 }
 
-func downgradeDefaultVerificationAtPathLocked(targetPath string) error {
+func downgradeBaseVerificationAtPathLocked(targetPath string) error {
 	if targetPath == "" {
 		return nil
 	}
@@ -959,17 +963,17 @@ func downgradeDefaultVerificationAtPathLocked(targetPath string) error {
 	if err != nil {
 		return err
 	}
-	if existing.Default == nil {
+	if existing.Base == nil {
 		return nil
 	}
-	norm := NormalizeVerification(existing.Default.Verification)
+	norm := NormalizeVerification(existing.Base.Verification)
 	if norm == nil || norm.Status == StatusUnverified {
 		return nil
 	}
 	if norm.Note == "" {
-		existing.Default = nil
+		existing.Base = nil
 	} else {
-		existing.Default = &DefaultSection{
+		existing.Base = &BaseSection{
 			Verification: &Verification{
 				Status: StatusUnverified,
 				Note:   norm.Note,
@@ -979,23 +983,23 @@ func downgradeDefaultVerificationAtPathLocked(targetPath string) error {
 	return writePresetFile(targetPath, existing)
 }
 
-// DowngradeDefaultVerification resets the canonical "default" preset's verification status
+// DowngradeBaseVerification resets the canonical "base" preset's verification status
 // in <modelDir>/presets.json to "unverified" while preserving any print note.
-func DowngradeDefaultVerification(modelDir string) error {
+func DowngradeBaseVerification(modelDir string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	if strings.TrimSpace(modelDir) == "" {
 		return nil
 	}
-	return downgradeDefaultVerificationAtPathLocked(filepath.Join(filepath.Clean(modelDir), "presets.json"))
+	return downgradeBaseVerificationAtPathLocked(filepath.Join(filepath.Clean(modelDir), "presets.json"))
 }
 
-// DowngradeDefaultVerificationForFile resets the canonical "default" preset's verification status
+// DowngradeBaseVerificationForFile resets the canonical "base" preset's verification status
 // in the project preset file corresponding to pyPath (presets.json or <stem>.presets.json).
-func DowngradeDefaultVerificationForFile(pyPath string) error {
+func DowngradeBaseVerificationForFile(pyPath string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	return downgradeDefaultVerificationAtPathLocked(ProjectPresetPathForScript(pyPath))
+	return downgradeBaseVerificationAtPathLocked(ProjectPresetPathForScript(pyPath))
 }
 
 // Delete removes a preset key from either "project" or "user" storage.
@@ -1004,8 +1008,8 @@ func Delete(modelID, modelDir, key, scope string) error {
 	defer storeMu.Unlock()
 
 	key = strings.TrimSpace(key)
-	if key == "" || key == "default" {
-		return errors.New("cannot delete canonical default preset")
+	if key == "" || key == "base" {
+		return errors.New("cannot delete canonical base preset")
 	}
 
 	var targetPath string
@@ -1047,8 +1051,8 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 	defer storeMu.Unlock()
 
 	oldKey = strings.TrimSpace(oldKey)
-	if oldKey == "" || oldKey == "default" {
-		return "", errors.New("cannot rename canonical default preset")
+	if oldKey == "" || oldKey == "base" {
+		return "", errors.New("cannot rename canonical base preset")
 	}
 	trimmedLabel := strings.TrimSpace(newLabel)
 	if trimmedLabel == "" {
@@ -1083,7 +1087,7 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 		newKey = Slugify(trimmedLabel)
 	}
 	for k, e := range existing.Presets {
-		if k == oldKey || k == "default" {
+		if k == oldKey || k == "base" {
 			continue
 		}
 		if k == newKey || strings.EqualFold(strings.TrimSpace(e.Label), trimmedLabel) {
@@ -1172,7 +1176,7 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 	}
 
 	keyExists := func(key string) bool {
-		if key == "" || key == "default" {
+		if key == "" || key == "base" {
 			return true
 		}
 		if projOK {
@@ -1203,8 +1207,8 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 	}
 }
 
-// PreferredKey returns the preset key pinned as this model's default. A user-scope pin wins
-// over a project-scope one (including an explicit "default" pin overriding a library default
+// PreferredKey returns the key of the preset this model opens with. A user-scope pin wins
+// over a project-scope one (including an explicit "base" pin overriding a library preference
 // back to base); an empty result means the model's canonical code defaults.
 func PreferredKey(modelID, modelDir string) string {
 	storeMu.Lock()
@@ -1213,7 +1217,7 @@ func PreferredKey(modelID, modelDir string) string {
 	if userPath, err := userPresetPath(modelID); err == nil {
 		if f, rerr := readPresetFile(userPath); rerr == nil {
 			if k := strings.TrimSpace(f.Preferred); k != "" {
-				if k == "default" {
+				if k == "base" {
 					return ""
 				}
 				return k
@@ -1222,7 +1226,7 @@ func PreferredKey(modelID, modelDir string) string {
 	}
 	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
 		if f, rerr := readPresetFile(projPath); rerr == nil {
-			if k := strings.TrimSpace(f.Preferred); k != "" && k != "default" {
+			if k := strings.TrimSpace(f.Preferred); k != "" && k != "base" {
 				return k
 			}
 		}
@@ -1230,9 +1234,9 @@ func PreferredKey(modelID, modelDir string) string {
 	return ""
 }
 
-// SetUserPreferred pins the model's default preset in user scope, or resets it to the base
-// defaults when key is empty or "default". When the library's own preset file pins a different
-// default, resetting to base records "default" in user scope so the library pin stays overridden;
+// SetUserPreferred pins the preferred preset in user scope, or resets it to the base
+// defaults when key is empty or "base". When the library's own preset file pins a different
+// preferred preset, resetting to base records "base" in user scope so the library pin stays overridden;
 // otherwise the user pin is cleared. Project-scope pins are authored by a library and are only
 // ever read, never written here.
 func SetUserPreferred(modelID, modelDir, key string) error {
@@ -1248,12 +1252,12 @@ func SetUserPreferred(modelID, modelDir, key string) error {
 		return err
 	}
 	k := strings.TrimSpace(key)
-	if k == "" || k == "default" {
+	if k == "" || k == "base" {
 		k = ""
 		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
 			if projFile, rerr := readPresetFile(projPath); rerr == nil {
-				if pk := strings.TrimSpace(projFile.Preferred); pk != "" && pk != "default" {
-					k = "default"
+				if pk := strings.TrimSpace(projFile.Preferred); pk != "" && pk != "base" {
+					k = "base"
 				}
 			}
 		}
@@ -1333,7 +1337,7 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 			if _, stillKnown := known[recorded]; stillKnown {
 				continue
 			}
-			if file.Default == nil && len(file.Presets) == 0 && strings.TrimSpace(file.Preferred) == "" {
+			if file.Base == nil && len(file.Presets) == 0 && strings.TrimSpace(file.Preferred) == "" {
 				continue
 			}
 			orphans = append(orphans, orphan{path: path, modelID: recorded})

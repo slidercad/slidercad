@@ -93,7 +93,7 @@
 	<PresetPicker
 		presets={studio.presets}
 		selectedKey={studio.selectedPresetKey}
-		defaultKey={studio.defaultPresetKey}
+		preferredKey={studio.preferredKey}
 		modified={studio.paramsModified}
 		onSelect={(key) => studio.selectPreset(key)}
 	/>

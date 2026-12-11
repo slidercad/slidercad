@@ -79,16 +79,57 @@ def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem
     return offset, offset, (lead + nl + stmt).encode("utf-8")
 
 
-def plan_model_name_update(py_file: Path, display_name: str, target_stem: str) -> bytes | None:
-    """Return new file bytes carrying `display_name`, or None if nothing changes."""
+def _entrypoint_rename_spans(src: source_edit.SourceFile, old_stem: str, target_stem: str) -> list[source_edit.Span]:
+    """Edits that carry a file's `create_`/`preview_` functions and `<Stem>Params` class to a new stem.
+
+    Discovery matches those names to the file name exactly, so renaming the file alone would turn
+    a parametric model into a script. Every reference within the file follows its definition.
+    """
+    renames: dict[str, str] = {}
+    for node in src.tree.body:
+        if isinstance(node, ast.FunctionDef):
+            for name, target in (
+                (discovery.entrypoint_name(old_stem), discovery.entrypoint_name(target_stem)),
+                (discovery.preview_name(old_stem), discovery.preview_name(target_stem)),
+            ):
+                if node.name == name:
+                    renames[name] = target
+        elif isinstance(node, ast.ClassDef) and discovery.is_params_name(node.name, old_stem):
+            renames[node.name] = discovery.canonical_params_name(target_stem)
+
+    definition = re.compile(rb"(?:async\s+)?(?:def|class)\s+")
+    spans: list[source_edit.Span] = []
+    for node in ast.walk(src.tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in renames:
+            start = src.offset(node.lineno, node.col_offset)
+            keyword = definition.match(src.raw, start)
+            if keyword is not None:
+                end = keyword.end() + len(node.name.encode("utf-8"))
+                spans.append((keyword.end(), end, renames[node.name].encode("utf-8")))
+        elif isinstance(node, ast.Name) and node.id in renames:
+            span = src.span(node)
+            if span is not None:
+                spans.append((span[0], span[1], renames[node.id].encode("utf-8")))
+    return spans
+
+
+def plan_source_update(py_file: Path, display_name: str | None, old_stem: str, target_stem: str) -> bytes | None:
+    """Return new file bytes carrying `display_name` (when given) and the entrypoint names for
+    `target_stem`, or None if nothing changes."""
     try:
         src = source_edit.SourceFile.read(py_file)
-        edit = _model_name_edit(src, display_name, target_stem)
-        if edit is None:
+        spans: list[source_edit.Span] = []
+        if display_name is not None:
+            edit = _model_name_edit(src, display_name, target_stem)
+            if edit is not None:
+                spans.append(edit)
+        if target_stem != old_stem:
+            spans.extend(_entrypoint_rename_spans(src, old_stem, target_stem))
+        if not spans:
             return None
-        new_bytes = source_edit.apply_spans(src, [edit], str(py_file))
+        new_bytes = source_edit.apply_spans(src, spans, str(py_file))
     except (SyntaxError, ValueError, source_edit.EditRejected) as exc:
-        raise errors.HttpError(422, f"Cannot set the model name in {py_file.name}: {exc}") from exc
+        raise errors.HttpError(422, f"Cannot update {py_file.name} for the rename: {exc}") from exc
     return None if new_bytes == src.raw else new_bytes
 
 
@@ -152,9 +193,8 @@ def apply(
         if collision.exists() and not collision.samefile(py_file):
             raise errors.HttpError(409, f"A file named '{target_stem}.py' already exists")
 
-    new_source: bytes | None = None
-    if clean_name is not None and (name_changed or not stem_changed):
-        new_source = plan_model_name_update(py_file, clean_name, target_stem)
+    new_name = clean_name if clean_name is not None and (name_changed or not stem_changed) else None
+    new_source = plan_source_update(py_file, new_name, old_stem, target_stem)
 
     new_py_file = py_file
     if stem_changed:

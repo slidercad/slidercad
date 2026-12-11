@@ -16,9 +16,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from slidercad.params import check_spec_presets
+
 from . import (
+    base_preset,
     cad_warmup,
-    default_preset,
     discovery,
     errors,
     export,
@@ -335,6 +337,11 @@ class WorkerState:
             params_cls, func = model_loader.resolve_entrypoints(meta, module)
 
             if params_cls is not None:
+                if meta.get("role") == "spec":
+                    try:
+                        check_spec_presets(params_cls)
+                    except ValueError as exc:
+                        raise errors.HttpError(422, str(exc)) from exc
                 comp_index = self._build_component_path_index(meta["library_id"])
                 fields, defaults = schema.introspect_dataclass(
                     params_cls,
@@ -344,7 +351,7 @@ class WorkerState:
             else:
                 fields, defaults = schema.introspect_function_signature(func)
 
-            declared_preset = default_preset.declared(params_cls) if params_cls is not None else None
+            declared_preset = base_preset.declared(params_cls) if params_cls is not None else None
 
             doc = (
                 meta.get("description")
@@ -360,7 +367,7 @@ class WorkerState:
                 "defaults": defaults,
             }
             if declared_preset is not None:
-                resp["default_preset"] = declared_preset
+                resp["base_preset"] = declared_preset
             return resp
 
     def rename_model(
@@ -421,7 +428,7 @@ class WorkerState:
         params_dict: dict[str, Any],
         dry_run: bool = True,
         expected_sha256: str = "",
-        new_default_preset: dict[str, Any] | None = None,
+        new_base_preset: dict[str, Any] | None = None,
         component_presets: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Preview, or write, `params_dict` as the model's defaults (see update_defaults.apply_to_file)."""
@@ -429,6 +436,10 @@ class WorkerState:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
+            if meta.get("role") == "spec":
+                raise errors.HttpError(
+                    400, "A spec has no defaults in its code to update: its values live in its presets."
+                )
             params_cls = None
             if meta.get("parametric") is not False:
                 meta, module = self._load_model_module(model_id)
@@ -445,7 +456,7 @@ class WorkerState:
                 params_dict,
                 dry_run=dry_run,
                 expected_sha256=expected_sha256,
-                new_default_preset=new_default_preset,
+                new_base_preset=new_base_preset,
                 component_presets=component_presets,
                 component_index=comp_index,
             )
@@ -463,8 +474,8 @@ class WorkerState:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
-            if meta.get("role") == "spec" and not meta.get("entrypoint"):
-                raise errors.HttpError(400, "This specification defines parameters only and has no 3D geometry.")
+            if meta.get("role") == "spec":
+                raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
             if meta.get("parametric") is False:
                 fallback = export.sanitize_filename_stem(Path(meta["path"]).stem, "model")
                 return {
@@ -487,8 +498,8 @@ class WorkerState:
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
             raise errors.HttpError(422, meta["parse_error"])
-        if meta.get("role") == "spec" and not meta.get("entrypoint"):
-            raise errors.HttpError(400, "This specification defines parameters only and has no 3D geometry.")
+        if meta.get("role") == "spec":
+            raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
 
         cad_warmup.wait()
         if not cad_warmup.HAS_BUILD123D:

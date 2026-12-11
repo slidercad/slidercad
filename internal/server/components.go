@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/presets"
@@ -53,6 +55,10 @@ func buildSchemaShape(defaults map[string]any, fields []worker.ParamField) map[s
 func applyFieldGroupDefaults(target map[string]any, fields []worker.ParamField) {
 	for _, f := range fields {
 		if f.Type != "group" {
+			// A spec's fields have no default, so the shape holds a placeholder to keep their keys.
+			if _, ok := target[f.Name]; !ok {
+				target[f.Name] = nil
+			}
 			continue
 		}
 		var sub map[string]any
@@ -93,6 +99,32 @@ func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamFi
 	return links
 }
 
+// validateSpecPresetRefs reports a preset that names a spec preset the spec does not have. A
+// spec's preset keys are its public API, so a dangling one is an error rather than a silent
+// fall back to other values.
+func validateSpecPresetRefs(
+	list []presets.Preset,
+	fields []worker.ParamField,
+	bundles map[string]ComponentPresetBundle,
+) error {
+	links := collectComponentLinks(fields)
+	for _, preset := range list {
+		for path, key := range preset.ComponentPresets {
+			link, ok := links[path]
+			if !ok || link.ComponentRole != "spec" {
+				continue
+			}
+			bundle, ok := bundles[link.ComponentID]
+			if !ok || slices.ContainsFunc(bundle.Presets, func(p presets.Preset) bool { return p.Key == key }) {
+				continue
+			}
+			return fmt.Errorf("preset %q names preset %q of spec %q for %q, but the spec has no preset %q",
+				preset.Label, key, bundle.Name, path, key)
+		}
+	}
+	return nil
+}
+
 func (s *Server) loadComponentBundles(
 	ctx context.Context,
 	rootModelID string,
@@ -117,7 +149,7 @@ func (s *Server) loadComponentBundles(
 						compID,
 						compSchema.Model.Dir,
 						compShape,
-						schemaDefaultPresetMeta(compSchema),
+						schemaBasePresetMeta(compSchema),
 					)
 					presetsErrMsg := ""
 					if pErr != nil {
@@ -126,7 +158,7 @@ func (s *Server) loadComponentBundles(
 							compID,
 							compSchema.Model.Dir,
 							compShape,
-							schemaDefaultPresetMeta(compSchema),
+							schemaBasePresetMeta(compSchema),
 						)
 					}
 					compDefaults := compSchema.Defaults
@@ -221,7 +253,7 @@ func resolveComponentPresetParams(
 	if len(baseDefaults) == 0 {
 		baseDefaults = fallbackDefaults
 	}
-	if presetKey == "" || presetKey == "default" {
+	if presetKey == "" || presetKey == "base" {
 		return deepCopyAnyMap(baseDefaults)
 	}
 	if visited[compID] {
@@ -327,7 +359,7 @@ func applyComponentPresetLayer(
 }
 
 // normalizeModelComponentPresets filters component_presets to valid component-backed groups
-// that are currently enabled, omitting redundant "default" entries when the model default is already enabled.
+// that are currently enabled, omitting redundant "base" entries when the model default is already enabled.
 func normalizeModelComponentPresets(
 	raw map[string]string,
 	currentParams map[string]any,
@@ -349,7 +381,7 @@ func normalizeModelComponentPresets(
 		defaultIsNil := hasDef && defVal == nil
 		basePreset := strings.TrimSpace(f.ComponentPreset)
 		if basePreset == "" {
-			basePreset = "default"
+			basePreset = "base"
 		}
 
 		rawKey := ""
@@ -358,8 +390,8 @@ func normalizeModelComponentPresets(
 		}
 		if rawKey == "" {
 			if defaultIsNil && hasCur && curVal != nil {
-				// Group is disabled by default in the model, so store explicit "default" to record activation.
-				out[path] = "default"
+				// Group is disabled by default in the model, so store explicit "base" to record activation.
+				out[path] = "base"
 			}
 			continue
 		}

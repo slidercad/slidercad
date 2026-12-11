@@ -12,8 +12,6 @@
 	let activeController: CadViewportController | null = null;
 	let cancelled = false;
 
-	const hasRenderError = $derived(studio.status.kind === 'error' || studio.activeModelBroken);
-
 	async function mountController() {
 		if (!containerEl) return;
 		viewportLoading = true;
@@ -96,17 +94,15 @@
 			</div>
 		{:else if !studio.hasMesh}
 			<div class="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-				{#if hasRenderError}
+				{#if studio.modelFailure && studio.modelFailure.stage !== 'action'}
 					<div class="max-w-sm space-y-1.5 text-center">
 						<div
 							class="inline-flex items-center justify-center gap-1.5 text-lg font-semibold text-error/85"
 						>
 							<LucideCircleAlert class="h-5 w-5 shrink-0" aria-hidden="true" />
-							<span>Failed to render 3D model</span>
+							<span>{studio.modelFailure.title}</span>
 						</div>
-						<div class="text-xs opacity-60">
-							Inspect the build error below or adjust parameters to rebuild
-						</div>
+						<div class="text-xs opacity-60">See the error details below</div>
 					</div>
 				{:else if !studio.hasLibraries}
 					<div class="pointer-events-auto max-w-md space-y-5 text-center">
@@ -129,10 +125,10 @@
 					</div>
 				{:else if studio.activeModel && !studio.activeModelRenderable}
 					<div class="max-w-sm space-y-2 text-center">
-						<div class="text-sm font-semibold opacity-80">Parameter Specification</div>
+						<div class="text-sm font-semibold opacity-80">Spec</div>
 						<div class="text-xs leading-relaxed opacity-60">
-							This specification defines shared parameters and presets only (no 3D geometry). Edit presets
-							in the panel or open a model that uses this spec.
+							A spec is a catalog of values with no geometry. Add or change presets in the panel, or open
+							a model or component that uses it to see them applied.
 						</div>
 					</div>
 				{:else}
