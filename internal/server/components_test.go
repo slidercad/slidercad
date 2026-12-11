@@ -521,6 +521,7 @@ func TestFlagSpecPresetRefsMarksOnlyTheDanglingPreset(t *testing.T) {
 		{Key: "b", Label: "B", Source: "user", ComponentPresets: map[string]string{"lid": "gone"}},
 		{Key: "c", Label: "C", Source: "user", ComponentPresets: map[string]string{"magnet": "default"}},
 		{Key: "d", Label: "D", Source: "base"},
+		{Key: "e", Label: "E", Source: "user", ComponentPresets: map[string]string{"magnet": "gone", "lid": "thin"}},
 	}
 	flagSpecPresetRefs(list, fields, bundles)
 	for _, key := range []string{"a", "b", "d"} {
@@ -534,6 +535,10 @@ func TestFlagSpecPresetRefsMarksOnlyTheDanglingPreset(t *testing.T) {
 		`(it has: disc_6x2, disc_8x3). Pick a spec preset and save it again to fix it.`
 	if list[2].Error != want {
 		t.Fatalf("got %q, want %q", list[2].Error, want)
+	}
+	// Only the dangling pick is dropped from the response; the valid one stays.
+	if got := list[4].ComponentPresets; len(got) != 1 || got["lid"] != "thin" || list[4].Error == "" {
+		t.Fatalf("expected only the lid pick kept and Error set, got %#v / %q", got, list[4].Error)
 	}
 }
 

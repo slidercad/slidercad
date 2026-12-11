@@ -237,14 +237,6 @@ function applyPresetLayer(
 }
 
 /**
- * A preset's component picks, unless the server flagged it: a broken pick (a spec preset that no
- * longer exists) is dropped so each group keeps the preset its own `preset=` names.
- */
-function usableComponentPresets(preset: Preset | null | undefined): Record<string, string> | undefined {
-	return preset?.error ? undefined : preset?.component_presets;
-}
-
-/**
  * Resolve a model preset's effective parameters by layering:
  *   model defaults -> referenced component presets -> sparse preset param overrides
  */
@@ -257,7 +249,7 @@ export function resolvePresetParams(
 ): ParamsRecord {
 	const resolved = deepClone(defaults);
 	if (preset) {
-		applyPresetLayer(resolved, fields, usableComponentPresets(preset), preset.params, components, visited);
+		applyPresetLayer(resolved, fields, preset.component_presets, preset.params, components, visited);
 	}
 	return normalizeParamsWithFields(resolved, fields);
 }
@@ -271,7 +263,7 @@ export function extractComponentPresetSelections(
 ): Record<string, string> {
 	const result: Record<string, string> = {};
 	const compFields = collectComponentFields(fields);
-	const refs = usableComponentPresets(preset);
+	const refs = preset?.component_presets;
 	for (const f of compFields) {
 		const refKey = refs && hasOwn(refs, f.path) ? String(refs[f.path] ?? '').trim() : '';
 		result[f.path] = refKey || f.component_preset || 'base';

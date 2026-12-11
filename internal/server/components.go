@@ -100,7 +100,9 @@ func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamFi
 	return links
 }
 
-// flagSpecPresetRefs sets Error on each preset that names a spec preset the spec does not have.
+// flagSpecPresetRefs sets Error on each preset that names a spec preset the spec does not have, and
+// drops those entries from the response copy of its ComponentPresets so the group keeps its own
+// preset while the preset's valid picks stay. The file on disk is untouched until the user re-saves.
 // A spec's preset keys are its public API, so a dangling one is reported rather than silently
 // replaced, but only on that preset: one stale preset must not stop the model from opening.
 func flagSpecPresetRefs(
@@ -111,6 +113,8 @@ func flagSpecPresetRefs(
 	links := collectComponentLinks(fields)
 	for i := range list {
 		preset := &list[i]
+		var problems []string
+		kept := maps.Clone(preset.ComponentPresets)
 		for _, path := range slices.Sorted(maps.Keys(preset.ComponentPresets)) {
 			key := preset.ComponentPresets[path]
 			link, ok := links[path]
@@ -125,10 +129,14 @@ func flagSpecPresetRefs(
 			for _, p := range bundle.Presets {
 				valid = append(valid, p.Key)
 			}
-			preset.Error = fmt.Sprintf("This preset uses %q of spec %q for %q, but the spec has no preset %q (it has: %s). "+
+			delete(kept, path)
+			problems = append(problems, fmt.Sprintf("This preset uses %q of spec %q for %q, but the spec has no preset %q (it has: %s). "+
 				"Pick a spec preset and save it again to fix it.",
-				key, bundle.Name, path, key, strings.Join(valid, ", "))
-			break
+				key, bundle.Name, path, key, strings.Join(valid, ", ")))
+		}
+		if len(problems) > 0 {
+			preset.Error = strings.Join(problems, " ")
+			preset.ComponentPresets = kept
 		}
 	}
 }
