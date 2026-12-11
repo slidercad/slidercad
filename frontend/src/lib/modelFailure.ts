@@ -1,7 +1,7 @@
 import type { ModelInfo, StatusState } from './types';
 
-/** The stage at which the active model stopped working. */
-export type ModelFailureStage = 'load' | 'parse' | 'build';
+/** The stage at which the active model stopped working, or `action` for a failed side action such as an export. */
+export type ModelFailureStage = 'load' | 'parse' | 'build' | 'action';
 
 export interface ModelFailure {
 	stage: ModelFailureStage;
@@ -18,7 +18,7 @@ export interface ModelFailureInput {
 	status: StatusState;
 }
 
-const TITLES: Record<ModelFailureStage, string> = {
+const TITLES: Record<Exclude<ModelFailureStage, 'action'>, string> = {
 	load: 'Model failed to load',
 	parse: 'Model failed to parse',
 	build: 'Model failed to build',
@@ -27,7 +27,8 @@ const TITLES: Record<ModelFailureStage, string> = {
 /**
  * Which stage of the active model failed, with its message and traceback, or
  * null when nothing has. Load and parse failures come from loading the model's
- * schema; anything else reported through the status bar is a build failure.
+ * schema; a status error is a build failure unless it names the side action
+ * that failed.
  * Every component that shows a whole-model failure reads this one answer.
  */
 export function modelFailure({
@@ -46,6 +47,9 @@ export function modelFailure({
 	}
 	if (modelLoadError) {
 		return { stage: 'load', title: TITLES.load, message: modelLoadError, traceback: modelLoadTraceback };
+	}
+	if (status.kind === 'error' && status.action) {
+		return { stage: 'action', title: status.action, message: status.error, traceback: status.traceback ?? '' };
 	}
 	if (status.kind === 'error') {
 		return { stage: 'build', title: TITLES.build, message: status.error, traceback: status.traceback ?? '' };

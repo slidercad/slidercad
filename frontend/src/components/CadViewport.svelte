@@ -94,7 +94,7 @@
 			</div>
 		{:else if !studio.hasMesh}
 			<div class="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-				{#if studio.modelFailure}
+				{#if studio.modelFailure && studio.modelFailure.stage !== 'action'}
 					<div class="max-w-sm space-y-1.5 text-center">
 						<div
 							class="inline-flex items-center justify-center gap-1.5 text-lg font-semibold text-error/85"

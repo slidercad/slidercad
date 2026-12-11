@@ -50,6 +50,14 @@ describe('modelFailure', () => {
 		expect(failure).toEqual({ stage: 'build', title: 'Model failed to build', message: 'Boom', traceback: 'tb' });
 	});
 
+	it('titles a failed side action for what it is, not as a build failure', () => {
+		const failure = modelFailure({
+			...healthy,
+			status: { kind: 'error', error: 'disk full', traceback: 'tb', action: 'Export failed' },
+		});
+		expect(failure).toEqual({ stage: 'action', title: 'Export failed', message: 'disk full', traceback: 'tb' });
+	});
+
 	it('words the parameters hint by stage', () => {
 		const failure = modelFailure({ ...healthy, activeModel: null, modelLoadError: 'x' });
 		expect(noParametersHint(failure!)).toBe(

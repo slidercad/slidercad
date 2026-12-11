@@ -9,8 +9,10 @@
 
 	let split = $derived(splitFields(studio.fields));
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
-	// Load and parse failures leave no parameters; build failures keep them editable.
-	let modelBroken = $derived(studio.modelFailure?.stage === 'build' ? null : studio.modelFailure);
+	// Load and parse failures leave no parameters; build and action failures keep them editable.
+	let modelBroken = $derived(
+		studio.modelFailure?.stage === 'load' || studio.modelFailure?.stage === 'parse' ? studio.modelFailure : null,
+	);
 	let crossLibraryComponents = $derived(
 		externalComponentLibraries(studio.activeModel?.library_id, studio.config.libraries ?? [], studio.models),
 	);
