@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { ApiRequestError } from '../lib/api';
-	import { libraryRowAction, shortCommit } from '../lib/libraryStatus';
+	import { libraryRowAction } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
@@ -21,11 +21,11 @@
 
 	/**
 	 * A pending replacement of the library's files, awaiting the user's yes.
-	 * `restore` puts back the installed commit; otherwise it installs a newer one.
+	 * `restore` puts back the installed commit; otherwise it installs the latest one.
 	 */
 	type Confirm = { commit: string; reason: 'edited' | 'unlocked' | 'differs'; restore: boolean };
 
-	let busy = $state<'' | 'checking' | 'adopting' | 'updating'>('');
+	let busy = $state<'' | 'checking' | 'updating'>('');
 	let confirm = $state<Confirm | null>(null);
 	let error = $state('');
 	let notice = $state('');
@@ -68,6 +68,10 @@
 	async function update(commit: string, restore = false, confirmed = false): Promise<void> {
 		error = '';
 		notice = '';
+		if (!confirmed && status?.adoptable) {
+			await updateUntracked(commit);
+			return;
+		}
 		if (!confirmed && (restore || status?.locally_modified || !readOnly)) {
 			confirm = { commit, reason: !readOnly && !status?.locally_modified ? 'unlocked' : 'edited', restore };
 			return;
@@ -98,32 +102,36 @@
 		}
 	}
 
-	/** Checks GitHub, then starts tracking the library if its files match the latest commit. */
-	async function adopt(): Promise<void> {
+	/**
+	 * A library SliderCAD did not download: if its files already are the latest
+	 * version, SliderCAD records that and there is nothing to install; otherwise
+	 * updating replaces files it cannot vouch for, so it asks first.
+	 */
+	async function updateUntracked(commit: string): Promise<void> {
+		busy = 'checking';
+		try {
+			await studio.adoptLibrary(libraryId, commit);
+			notice = 'Already up to date.';
+		} catch (err) {
+			if (errorCode(err) === 'library_modified') {
+				confirm = { commit, reason: 'differs', restore: false };
+			} else {
+				error = message(err);
+			}
+		} finally {
+			busy = '';
+		}
+	}
+
+	/** Asks GitHub for the latest version, which the row then offers as an update if this folder differs. */
+	async function checkForUpdates(): Promise<void> {
 		error = '';
 		notice = '';
 		busy = 'checking';
 		try {
-			await studio.refreshLibraryStatus(true);
-			if (studio.libraryCheckError) {
-				error = studio.libraryCheckError;
-				return;
-			}
-			const commit = studio.libraryStatuses[libraryId]?.latest_commit;
-			if (!commit) {
-				error = `GitHub did not report a version of ${status?.source ?? 'this library'}.`;
-				return;
-			}
-			busy = 'adopting';
-			try {
-				await studio.adoptLibrary(libraryId, commit);
-			} catch (err) {
-				if (errorCode(err) === 'library_modified') {
-					confirm = { commit, reason: 'differs', restore: false };
-				} else {
-					throw err;
-				}
-			}
+			await studio.checkLibraryUpdates();
+			error = studio.libraryCheckError;
+			if (!error && !studio.libraryStatuses[libraryId]?.adoptable) notice = 'Up to date.';
 		} catch (err) {
 			error = message(err);
 		} finally {
@@ -145,26 +153,22 @@
 	const CONFIRM_REASON: Record<Confirm['reason'], string> = {
 		edited: 'Files in this library were changed after SliderCAD installed it.',
 		unlocked: 'This library is not read-only, so it may hold your own work.',
-		differs:
-			'This folder does not match the latest version on GitHub, so SliderCAD cannot tell your changes from upstream ones.',
+		differs: 'SliderCAD did not download this library, so it cannot tell whether you changed any of its files.',
 	};
 
 	/** The confirming button's label: what will happen to the library. */
 	function confirmVerb(c: Confirm): string {
-		if (c.restore) return 'Restore';
-		return c.reason === 'differs' ? 'Replace' : 'Update';
+		return c.restore ? 'Restore' : 'Update';
 	}
 
 	function confirmTitle(c: Confirm): string {
-		const version = shortCommit(c.commit);
-		if (c.restore) return `Restore the installed version (${version})?`;
-		return c.reason === 'differs' ? `Replace this folder with ${version}?` : `Update to ${version}?`;
+		return c.restore ? 'Restore this library?' : 'Update this library?';
 	}
 
 	function confirmText(c: Confirm): string {
 		const what = c.restore
 			? 'Restoring puts the library back exactly as SliderCAD installed it: edited files are reverted and deleted files return.'
-			: `Updating replaces it with the version from GitHub.`;
+			: 'Updating replaces it with the latest version from GitHub.';
 		return `${CONFIRM_REASON[c.reason]} ${what} Files you changed or added are discarded, so copy anything you want to keep first.`;
 	}
 </script>
@@ -175,7 +179,7 @@
 			{@const latest = status.latest_commit}
 			{#if studio.hasDesktop}
 				<ToolbarButton
-					label={busy === 'updating' ? 'Updating…' : `Update to ${shortCommit(latest)}`}
+					label={busy === 'updating' ? 'Updating…' : busy === 'checking' ? 'Checking…' : 'Update'}
 					disabled={disabled || busy !== ''}
 					data-library-action
 					onclick={() => void update(latest)}
@@ -192,21 +196,18 @@
 		{:else if rowAction === 'restore' && status?.origin}
 			{@const installed = status.origin.commit}
 			<ToolbarButton
-				label={busy === 'updating' ? 'Restoring…' : `Restore ${shortCommit(installed)}`}
+				label={busy === 'updating' ? 'Restoring…' : 'Restore'}
 				title="Put back the files SliderCAD installed"
 				disabled={disabled || busy !== ''}
 				data-library-action
 				onclick={() => void update(installed, true)}
 			/>
-		{:else if rowAction === 'track'}
-			<span class="hint" title="SliderCAD does not know which version this folder holds">
-				Updates not tracked
-			</span>
+		{:else if rowAction === 'check'}
 			<ToolbarButton
-				label={busy === 'checking' || busy === 'adopting' ? 'Checking…' : 'Track updates'}
+				label={busy === 'checking' ? 'Checking…' : 'Check for updates'}
 				disabled={disabled || busy !== ''}
 				data-library-action
-				onclick={() => void adopt()}
+				onclick={() => void checkForUpdates()}
 			/>
 		{/if}
 	</div>

@@ -554,6 +554,24 @@ export class StudioState {
 		}
 	}
 
+	/**
+	 * The user's Check for updates: asks GitHub for every library's latest
+	 * version, then records where each library SliderCAD did not download came
+	 * from, if its files are that version exactly. One that differs is left to
+	 * its row, which offers Update with the usual warning.
+	 */
+	async checkLibraryUpdates(): Promise<void> {
+		await this.refreshLibraryStatus(true);
+		for (const st of Object.values(this.libraryStatuses)) {
+			if (!st.adoptable || !st.latest_commit) continue;
+			try {
+				await this.adoptLibrary(st.id, st.latest_commit);
+			} catch (err) {
+				if (!(err instanceof ApiRequestError && err.code === 'library_modified')) throw err;
+			}
+		}
+	}
+
 	/** Records an untracked library's origin when it matches `commit`; throws ApiRequestError otherwise. */
 	async adoptLibrary(id: string, commit: string): Promise<LibraryChangeResponse> {
 		const resp = await api.adoptLibrary(id, commit);

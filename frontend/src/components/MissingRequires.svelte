@@ -12,7 +12,7 @@
 	/**
 	 * The libraries a library's library.json requires that SliderCAD does not
 	 * have, each with what can be done about it. Nothing is fetched without a
-	 * click and a confirmation naming the exact version.
+	 * click and a confirmation.
 	 */
 	interface Props {
 		libraryId: string;
@@ -76,7 +76,7 @@
 			<ToolbarButton
 				icon={LucideCloudDownload}
 				label="Download…"
-				title="Download {requirementLabel(req)} from GitHub. You confirm the exact version first."
+				title="Download {requirementLabel(req)} from GitHub. You confirm first."
 				disabled={blocked}
 				onclick={() => (confirming = req.source)}
 			/>

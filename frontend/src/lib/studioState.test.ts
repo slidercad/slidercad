@@ -48,6 +48,7 @@ vi.mock('./api', () => ({
 }));
 
 import type { CadViewportController } from './cadViewer';
+import { ApiRequestError } from './api';
 import { StudioState } from './studioState.svelte';
 
 function makeModel(id: string, pyPath: string): ModelInfo {
@@ -1132,6 +1133,32 @@ describe('StudioState library updates', () => {
 		expect(state.config.libraries).toEqual([installed]);
 		expect(state.hasMissingRequires).toBe(false);
 		expect(Object.keys(state.libraryStatuses).sort()).toEqual(['mine', 'slidercad-models']);
+	});
+
+	it('a manual check records where matching untracked libraries came from', async () => {
+		const untracked = { ...tracked, updatable: false, adoptable: true, update_available: false };
+		mockApi.getLibrariesStatus.mockResolvedValue({
+			libraries: [
+				{ ...untracked, id: 'same' },
+				{ ...untracked, id: 'edited' },
+				{ ...untracked, id: 'unchecked', latest_commit: undefined },
+			],
+		});
+		mockApi.adoptLibrary.mockImplementation(async (id: string) => {
+			if (id === 'edited') throw new ApiRequestError('differs', 409, 'library_modified');
+			return { ok: true };
+		});
+		await state.checkLibraryUpdates();
+		expect(mockApi.getLibrariesStatus).toHaveBeenCalledWith(true);
+		expect(mockApi.adoptLibrary.mock.calls.map((c) => c[0])).toEqual(['same', 'edited']);
+	});
+
+	it('a manual check reports adopt failures other than a mismatch', async () => {
+		mockApi.getLibrariesStatus.mockResolvedValue({
+			libraries: [{ ...tracked, updatable: false, adoptable: true }],
+		});
+		mockApi.adoptLibrary.mockRejectedValue(new Error('offline'));
+		await expect(state.checkLibraryUpdates()).rejects.toThrow('offline');
 	});
 
 	it('leaves state alone when a change is refused', async () => {

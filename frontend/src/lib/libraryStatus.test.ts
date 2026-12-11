@@ -7,7 +7,6 @@ import {
 	librarySourceIcon,
 	requirementAction,
 	requirementLabel,
-	shortCommit,
 } from './libraryStatus';
 import type { LibraryStatus } from './types';
 
@@ -82,10 +81,12 @@ describe('libraryRowAction', () => {
 				}),
 			),
 		).toBe('update');
-		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r' }))).toBe('track');
+		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r' }))).toBe('check');
+		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r', latest_commit: sha2 }))).toBe(
+			'update',
+		);
 		expect(libraryRowAction(status({ is_git_repo: true, adoptable: true }))).toBeNull();
 		expect(libraryRowAction(undefined)).toBeNull();
-		expect(shortCommit(sha2)).toBe('2222222');
 	});
 });
 

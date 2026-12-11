@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import * as api from '../lib/api';
-	import { shortCommit } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Library, ResolvedLibrarySource } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -46,7 +45,7 @@
 	function commitDate(iso: string | undefined): string {
 		if (!iso) return '';
 		const d = new Date(iso);
-		return Number.isNaN(d.getTime()) ? '' : ` from ${d.toLocaleDateString()}`;
+		return Number.isNaN(d.getTime()) ? '' : `, published ${d.toLocaleDateString()},`;
 	}
 
 	async function install(target: ResolvedLibrarySource): Promise<void> {
@@ -72,9 +71,9 @@
 	{@const target = resolved}
 	<Alert variant="warning" title="Install {target.source}?" onDismiss={stage === 'installing' ? undefined : onclose}>
 		<p>
-			Downloads version {shortCommit(target.commit)}{commitDate(target.commit_date)} and adds it as a read-only library.
-			A library is Python code that runs with your permissions whenever SliderCAD builds its models, so install only
-			libraries you trust.
+			Downloads the latest version{commitDate(target.commit_date)} and adds it as a read-only library. A library is
+			Python code that runs with your permissions whenever SliderCAD builds its models, so install only libraries you
+			trust.
 		</p>
 		<ToolbarButton
 			label={stage === 'installing' ? 'Installing…' : 'Install'}

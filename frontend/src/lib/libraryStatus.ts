@@ -1,10 +1,5 @@
 import type { LibraryMissingRequirement, LibraryStatus } from './types';
 
-/** The 7-character form GitHub shows. */
-export function shortCommit(sha: string | undefined): string {
-	return (sha ?? '').slice(0, 7);
-}
-
 /** The icon beside a library's padlock saying where it comes from. */
 export interface LibrarySourceIcon {
 	kind: 'git' | 'cloud';
@@ -38,7 +33,7 @@ export function librarySourceIcon(status: LibraryStatus | undefined): LibrarySou
 	if (status.adoptable) {
 		return {
 			kind: 'cloud',
-			title: `From ${source}. Use Track updates in Manage Libraries to start tracking them.`,
+			title: `From ${source}. Check for updates in Manage Libraries.`,
 			updateAvailable: false,
 		};
 	}
@@ -47,16 +42,18 @@ export function librarySourceIcon(status: LibraryStatus | undefined): LibrarySou
 
 /**
  * What the line under a Manage Libraries row offers, if anything: an update to
- * a newer commit, restoring the installed commit over local edits, or tracking
- * a library installed before SliderCAD recorded where libraries came from.
+ * the latest version, restoring the installed version over local edits, or a
+ * check for updates of a library SliderCAD did not download itself.
  */
-export type LibraryRowAction = 'update' | 'restore' | 'track' | null;
+export type LibraryRowAction = 'update' | 'restore' | 'check' | null;
 
 export function libraryRowAction(status: LibraryStatus | undefined): LibraryRowAction {
 	if (!status || status.is_git_repo) return null;
 	if (status.updatable && status.update_available && status.latest_commit) return 'update';
 	if (status.updatable && status.locally_modified && status.origin?.commit) return 'restore';
-	if (status.adoptable) return 'track';
+	// SliderCAD did not download this folder, so it cannot know whether it is
+	// current until a check has found the latest version to compare it with.
+	if (status.adoptable) return status.latest_commit ? 'update' : 'check';
 	return null;
 }
 

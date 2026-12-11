@@ -128,7 +128,7 @@
 		checkingUpdates = true;
 		checkError = '';
 		try {
-			await studio.refreshLibraryStatus(true);
+			await studio.checkLibraryUpdates();
 			checkError = studio.libraryCheckError;
 		} catch (err) {
 			checkError = err instanceof Error ? err.message : String(err);
