@@ -173,6 +173,10 @@ Naming is the contract: discovery never guesses. For a file whose stem is
   **case-insensitively** after dropping underscores from the stem, so
   `tslot_profile.py` accepts `TslotProfileParams` and `TSlotProfileParams`, and
   `usbc_mount.py` accepts `USBCMountParams`, with no special case.
+- A character a Python name cannot hold becomes an underscore, so
+  `cable-clip.py` takes `create_cable_clip` and `CableClipParams`, and a stem
+  that starts with a digit takes a `Model` prefix on the class (`1U Shelf.py`
+  takes `create_1U_Shelf` and `Model1UShelfParams`).
 
 Nothing else is an entrypoint or a Params class: not the last `create_*`
 function, not `build`, `generate` or `create`, not the last or only `*Params`

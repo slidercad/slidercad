@@ -88,9 +88,12 @@ def _entrypoint_rename_spans(src: source_edit.SourceFile, old_stem: str, target_
     renames: dict[str, str] = {}
     for node in src.tree.body:
         if isinstance(node, ast.FunctionDef):
-            for prefix in ("create_", "preview_"):
-                if node.name == f"{prefix}{old_stem}":
-                    renames[node.name] = f"{prefix}{target_stem}"
+            for name, target in (
+                (discovery.entrypoint_name(old_stem), discovery.entrypoint_name(target_stem)),
+                (discovery.preview_name(old_stem), discovery.preview_name(target_stem)),
+            ):
+                if node.name == name:
+                    renames[name] = target
         elif isinstance(node, ast.ClassDef) and discovery.is_params_name(node.name, old_stem):
             renames[node.name] = discovery.canonical_params_name(target_stem)
 

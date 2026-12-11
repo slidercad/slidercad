@@ -248,3 +248,21 @@ def test_renaming_a_model_file_renames_its_entrypoint_names(tmp_path: Path) -> N
     text = new_file.read_text(encoding="utf-8")
     assert "create_tslot_profile_cap" in text
     assert "TSlotProfileParams" not in text
+
+
+@pytest.mark.parametrize(
+    ("stem", "entrypoint", "params_class"),
+    [
+        ("cable-clip", "create_cable_clip", "CableClipParams"),
+        ("1U Shelf", "create_1U_Shelf", "Model1UShelfParams"),
+        ("TestParametricTemplate", "create_TestParametricTemplate", "TestParametricTemplateParams"),
+    ],
+)
+def test_stems_that_are_not_identifiers_map_to_python_names(
+    tmp_path: Path, stem: str, entrypoint: str, params_class: str
+) -> None:
+    source = f"{DATACLASS_IMPORT}@dataclass\nclass {params_class}:\n    w: int = 1\ndef {entrypoint}(params): pass\n"
+    info = classify(tmp_path, stem, source)
+    assert info is not None
+    assert info["entrypoint"] == entrypoint
+    assert info["params_class"] == params_class

@@ -196,19 +196,42 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
     }
 
 
+def identifier_stem(stem: str) -> str:
+    """The file stem as it appears in Python names: characters a name cannot hold become underscores.
+
+    A stem that is already an identifier is unchanged, so `my_bracket.py` takes `create_my_bracket`;
+    `cable-clip.py` takes `create_cable_clip`.
+    """
+    return re.sub(r"\W", "_", stem, flags=re.ASCII)
+
+
+def entrypoint_name(stem: str) -> str:
+    """The function discovery treats as the model: `create_<stem>`."""
+    return f"create_{identifier_stem(stem)}"
+
+
+def preview_name(stem: str) -> str:
+    """The optional context-geometry function: `preview_<stem>`."""
+    return f"preview_{identifier_stem(stem)}"
+
+
 def _stem_key(stem: str) -> str:
     """The stem with underscores dropped and case folded: what a Params class name is compared against."""
-    return stem.replace("_", "").lower()
+    return identifier_stem(stem).replace("_", "").lower()
 
 
 def canonical_params_name(stem: str) -> str:
-    """The Params class name SliderCAD suggests for a file stem: `tslot_profile` -> `TslotProfileParams`."""
-    return "".join(part.capitalize() for part in stem.split("_")) + "Params"
+    """The Params class name SliderCAD suggests for a file stem: `tslot_profile` -> `TslotProfileParams`.
+
+    A class name cannot start with a digit, so a stem that does gets a `Model` prefix.
+    """
+    name = "".join(part.capitalize() for part in identifier_stem(stem).split("_")) + "Params"
+    return f"Model{name}" if name[0].isdigit() else name
 
 
 def is_params_name(name: str, stem: str) -> bool:
     """True for `<Stem>Params` in any capitalisation, so acronyms (`TSlotProfileParams`) need no special case."""
-    return name.lower() == f"{_stem_key(stem)}params"
+    return name.lower() in (f"{_stem_key(stem)}params", canonical_params_name(stem).lower())
 
 
 _PARAMS_SUFFIX = re.compile(r"(parameters|parameter|params|param)$")
@@ -260,7 +283,7 @@ def _near_miss_diagnostics(
     `create_*` helper is never one of them.
     """
     diagnostics: list[dict[str, str]] = []
-    entrypoint = f"create_{stem}"
+    entrypoint = entrypoint_name(stem)
     if not has_entrypoint:
         fallback = next(
             (
@@ -395,9 +418,9 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
                 f'(expected one of {", ".join(MODEL_ROLES)}); treating as "model"'
             )
 
-    expected_fn = f"create_{stem}"
+    expected_fn = entrypoint_name(stem)
     entrypoint = expected_fn if expected_fn in create_funcs else ""
-    has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)
+    has_preview = bool(entrypoint) and (preview_name(stem) in preview_funcs)
     params_class = next((name for name in class_names if is_params_name(name, stem)), "")
 
     if role == SPEC_ROLE:

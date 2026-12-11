@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import cad_warmup, coercion, import_diagnostics, library_isolation, schema, tessellate
+from . import cad_warmup, coercion, discovery, import_diagnostics, library_isolation, schema, tessellate
 
 
 @contextmanager
@@ -209,7 +209,7 @@ def load(
 def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
     """Return the optional `preview_<stem>(params)` callable on `module`, or None."""
     stem = Path(meta["path"]).stem
-    fn = getattr(module, f"preview_{stem}", None)
+    fn = getattr(module, discovery.preview_name(stem), None)
     return fn if callable(fn) else None
 
 
