@@ -1,14 +1,18 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as api from '../lib/api';
+	import { cadPackageUpdates, describeUpdates, type CadPackage, type CadPackageUpdates } from '../lib/envUpgrade';
 	import { pathsEqual } from '../lib/paths';
+	import { STATUS_BADGES } from '../lib/statusBadges';
 	import { studio } from '../lib/studioState.svelte';
 	import type { PythonCandidate, SetupProbeResponse } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import Badge from './Badge.svelte';
 	import PathInput from './PathInput.svelte';
+	import RowNotice from './RowNotice.svelte';
 	import StatusStep from './StatusStep.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
 		selectedPythonPath?: string;
@@ -48,6 +52,12 @@
 	let showManagedVenvOption = $state(false);
 	let interpreterPickerOpen = $state(false);
 	let interpreterPickerInitialized = $state(false);
+	// Updates to the CAD packages in the managed environment, found by a dry run after each probe.
+	let cadUpdates = $state<CadPackageUpdates>({});
+	let checkingUpdates = false;
+	let updating = $state(false);
+	let updateError = $state('');
+	let updateDone = $state(false);
 	let logContainerEl: HTMLPreElement | undefined = $state();
 
 	let selectedCandidate = $derived.by<PythonCandidate | null>(() => {
@@ -87,6 +97,13 @@
 	);
 	let canOfferOptionalManagedVenv = $derived(
 		Boolean(probe && canRender && selectedCandidate?.source !== 'studio_venv' && !hasReadyStudioVenv),
+	);
+
+	// Only SliderCAD's own environment is updated here; any other interpreter is the user's to manage.
+	let canUpdateCadPackages = $derived(Boolean(canRender && selectedCandidate?.source === 'studio_venv'));
+	let hasCadUpdates = $derived(Object.keys(cadUpdates).length > 0);
+	let build123dUntested = $derived(
+		Boolean(selectedCandidate?.has_build123d && selectedCandidate.build123d_tested === false),
 	);
 
 	$effect(() => {
@@ -153,6 +170,28 @@
 		} finally {
 			probing = false;
 		}
+		void checkForUpdates();
+	}
+
+	// Looks for newer CAD packages without blocking the panel. A check that fails, or that cannot
+	// reach the package index, shows nothing: the installed versions work as they are.
+	async function checkForUpdates(): Promise<void> {
+		cadUpdates = {};
+		if (!canUpdateCadPackages || checkingUpdates) return;
+		checkingUpdates = true;
+		try {
+			const resp = await api.previewEnvUpgrade(libraryRoots);
+			if (resp.ok && resp.has_updates) cadUpdates = cadPackageUpdates(resp.summary_lines ?? []);
+		} catch {
+			// Nothing to show.
+		} finally {
+			checkingUpdates = false;
+		}
+	}
+
+	function handleRecheck() {
+		updateDone = false;
+		void runProbe(selectedPythonPath);
 	}
 
 	function selectCandidate(path: string) {
@@ -206,6 +245,29 @@
 		}
 	}
 
+	async function handleUpdate() {
+		updateError = '';
+		updateDone = false;
+		updating = true;
+		installing = true;
+		showInstallLogs = true;
+		studio.clearSetupStream();
+		try {
+			const resp = await api.installSetupEnv({ library_roots: libraryRoots, upgrade: true });
+			if (!resp.ok) {
+				if (!resp.cancelled) updateError = resp.error || 'Failed to update the CAD packages.';
+				return;
+			}
+			await runProbe(selectedPythonPath);
+			updateDone = true;
+		} catch (err) {
+			updateError = err instanceof Error ? err.message : String(err);
+		} finally {
+			updating = false;
+			installing = false;
+		}
+	}
+
 	async function handleCancelActiveTask() {
 		try {
 			await api.cancelSetupTask();
@@ -215,20 +277,61 @@
 	}
 </script>
 
+{#snippet setupProgress()}
+	<div class="space-y-1.5">
+		<div class="flex items-center gap-2 text-xs">
+			<span class="loading loading-xs loading-spinner"></span>
+			<span class="truncate">
+				{studio.setupProgress?.message || 'Setting up Python environment…'}
+			</span>
+		</div>
+		<progress class="progress w-full progress-primary"></progress>
+	</div>
+{/snippet}
+
+{#snippet updateMarks(pkg: CadPackage)}
+	{@const update = cadUpdates[pkg]}
+	{#if update}
+		<Badge tone={STATUS_BADGES.updateAvailable.tone} title="{pkg} {update.to} is available">
+			{STATUS_BADGES.updateAvailable.label}
+		</Badge>
+		<span class="hint font-mono">→ {update.to}</span>
+	{/if}
+{/snippet}
+
+{#snippet installLogs()}
+	{#if studio.setupLogs.length > 0}
+		<div class="space-y-1 pt-0.5">
+			<button type="button" class="hint link link-hover" onclick={() => (showInstallLogs = !showInstallLogs)}>
+				{showInstallLogs ? 'Hide installer logs' : `Show installer logs (${studio.setupLogs.length} lines)`}
+			</button>
+			{#if showInstallLogs}
+				<pre
+					bind:this={logContainerEl}
+					class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-3xs break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
+						'\n',
+					)}</pre>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 <div class="space-y-3">
 	<div class="space-y-3 rounded-box border border-base-300 bg-base-200 p-4">
 		<div class="flex items-start justify-between gap-2">
 			<span class="text-xs font-semibold tracking-wider uppercase opacity-75"> Python Environment </span>
-			<button
-				type="button"
-				class="btn btn-square btn-ghost btn-xs"
-				title="Re-check Python environment"
-				aria-label="Re-check Python environment"
-				disabled={disabled || probing || installing}
-				onclick={() => void runProbe(selectedPythonPath)}
-			>
-				<LucideRotateCw class="h-3.5 w-3.5 {probing ? 'animate-spin' : ''}" aria-hidden="true" />
-			</button>
+			<div class="flex items-center gap-1">
+				<button
+					type="button"
+					class="btn btn-square btn-ghost btn-xs"
+					title="Re-check environment and updates"
+					aria-label="Re-check environment and updates"
+					disabled={disabled || probing || installing}
+					onclick={handleRecheck}
+				>
+					<LucideRotateCw class="h-3.5 w-3.5 {probing ? 'animate-spin' : ''}" aria-hidden="true" />
+				</button>
+			</div>
 		</div>
 
 		{#if !studio.hasDesktop}
@@ -330,6 +433,7 @@
 										? `v${selectedCandidate.build123d_version}`
 										: 'Installed'}
 								</Badge>
+								{@render updateMarks('build123d')}
 							{:else if build123dOutdated && selectedCandidate}
 								<Badge tone="warning" class="font-mono">
 									v{selectedCandidate.build123d_version} (0.12+ required)
@@ -340,6 +444,11 @@
 								<span class="opacity-60">Will be installed automatically</span>
 							{/if}
 						</div>
+						{#if build123dUntested && probe}
+							<div class="hint hint--warning">
+								Newer than SliderCAD has been tested with (up to {probe.build123d_tested_up_to})
+							</div>
+						{/if}
 						{#if isReady}
 							<div class="hint">Ready — build123d is installed and available.</div>
 						{:else if build123dOutdated}
@@ -374,14 +483,18 @@
 							<span class="font-semibold">3D Tessellation</span>
 							<code class="hint">ocp_tessellate</code>
 							<Badge variant="ghost">Required</Badge>
+							{#if cadUpdates.ocp_tessellate}
+								<Badge tone="success" class="font-mono">v{cadUpdates.ocp_tessellate.from}</Badge>
+								{@render updateMarks('ocp_tessellate')}
+							{/if}
 						</div>
 						{#if hasTessellate}
 							<div class="hint">Installed — builds the 3D viewport mesh with NumPy.</div>
 						{:else if isReady}
 							<div class="hint">
 								Not installed — renders will fail until it is. Run
-								<code>pip install 'ocp_tessellate&gt;=3.0,&lt;4.0'</code> in this environment, or let SliderCAD
-								install a managed one below.
+								<code>pip install ocp_tessellate</code> in this environment, or let SliderCAD install a managed
+								one below.
 							</div>
 						{:else if pythonOk}
 							<div class="hint">
@@ -480,6 +593,43 @@
 		{/if}
 	</div>
 
+	{#if hasCadUpdates || updateError || updateDone}
+		<div class="space-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-3">
+			{#if updating}
+				{@render setupProgress()}
+				{@render installLogs()}
+				<div class="flex justify-end">
+					<ToolbarButton label="Cancel" quiet onclick={() => void handleCancelActiveTask()} />
+				</div>
+			{:else}
+				{#if hasCadUpdates}
+					<RowNotice>
+						{describeUpdates(cadUpdates)}
+						<span class="block">
+							The 3D viewport restarts while it updates, and there is no one-click rollback.
+						</span>
+						{#snippet actions()}
+							<ToolbarButton
+								label="Update"
+								tone="primary"
+								disabled={disabled || probing || installing}
+								onclick={() => void handleUpdate()}
+							/>
+						{/snippet}
+					</RowNotice>
+				{:else if updateDone}
+					<p class="hint">CAD packages updated.</p>
+				{/if}
+				{#if updateError}
+					<p class="hint hint--error">{updateError}</p>
+				{/if}
+				{#if updateDone || updateError}
+					{@render installLogs()}
+				{/if}
+			{/if}
+		</div>
+	{/if}
+
 	<!-- Optional Isolated Venv Info Alert (when a working Python is already selected) -->
 	{#if probe && canOfferOptionalManagedVenv && (showManagedVenvOption || installing)}
 		<Alert
@@ -493,35 +643,10 @@
 			</p>
 
 			{#if installing}
-				<div class="space-y-1.5 pt-1">
-					<div class="flex items-center gap-2 text-xs">
-						<span class="loading loading-xs loading-spinner"></span>
-						<span class="truncate">
-							{studio.setupProgress?.message || 'Setting up Python environment…'}
-						</span>
-					</div>
-					<progress class="progress w-full progress-primary"></progress>
-				</div>
+				<div class="pt-1">{@render setupProgress()}</div>
 			{/if}
 
-			{#if studio.setupLogs.length > 0}
-				<div class="space-y-1 pt-1">
-					<button
-						type="button"
-						class="hint link link-hover"
-						onclick={() => (showInstallLogs = !showInstallLogs)}
-					>
-						{showInstallLogs ? 'Hide installer logs' : 'Show installer logs'}
-					</button>
-					{#if showInstallLogs}
-						<pre
-							bind:this={logContainerEl}
-							class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-3xs break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
-								'\n',
-							)}</pre>
-					{/if}
-				</div>
-			{/if}
+			{@render installLogs()}
 
 			{#if installError}
 				<div class="pt-0.5 font-medium text-error">{installError}</div>
@@ -551,24 +676,7 @@
 					{' '}{installSuccessHint}
 				{/if}
 			</p>
-			{#if studio.setupLogs.length > 0}
-				<div class="space-y-1 pt-0.5">
-					<button
-						type="button"
-						class="hint link link-hover"
-						onclick={() => (showInstallLogs = !showInstallLogs)}
-					>
-						{showInstallLogs ? 'Hide installer logs' : 'Show installer logs'}
-					</button>
-					{#if showInstallLogs}
-						<pre
-							bind:this={logContainerEl}
-							class="max-h-36 overflow-auto rounded-field bg-base-300/70 p-2 font-mono text-3xs break-all whitespace-pre-wrap text-base-content">{studio.setupLogs.join(
-								'\n',
-							)}</pre>
-					{/if}
-				</div>
-			{/if}
+			{@render installLogs()}
 		</Alert>
 	{/if}
 
@@ -608,33 +716,10 @@
 			</div>
 
 			{#if installing}
-				<div class="space-y-1.5">
-					<div class="flex items-center gap-2 text-xs">
-						<span class="loading loading-xs loading-spinner"></span>
-						<span class="truncate">
-							{studio.setupProgress?.message || 'Setting up Python environment…'}
-						</span>
-					</div>
-					<progress class="progress w-full progress-primary"></progress>
-				</div>
+				{@render setupProgress()}
 			{/if}
 
-			{#if studio.setupLogs.length > 0}
-				<div class="space-y-1">
-					<button type="button" class="hint link" onclick={() => (showInstallLogs = !showInstallLogs)}>
-						{showInstallLogs
-							? 'Hide installer logs'
-							: `Show installer logs (${studio.setupLogs.length} lines)`}
-					</button>
-					{#if showInstallLogs}
-						<pre
-							bind:this={logContainerEl}
-							class="max-h-36 overflow-y-auto rounded bg-base-300/70 p-2 font-mono text-3xs leading-relaxed break-all whitespace-pre-wrap">{studio.setupLogs.join(
-								'\n',
-							)}</pre>
-					{/if}
-				</div>
-			{/if}
+			{@render installLogs()}
 		</div>
 	{/if}
 

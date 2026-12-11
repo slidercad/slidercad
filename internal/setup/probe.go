@@ -36,9 +36,11 @@ type PythonCandidate struct {
 	HasBuild123d       bool   `json:"has_build123d"`
 	Build123dVersion   string `json:"build123d_version,omitempty"`
 	Build123dVersionOK bool   `json:"build123d_version_ok"`
-	HasOCPTessellate   bool   `json:"has_ocp_tessellate"`
-	SysPrefix          string `json:"sys_prefix,omitempty"`
-	Error              string `json:"error,omitempty"`
+	// Build123dTested is false when the installed build123d is newer than SliderCAD has been tested with.
+	Build123dTested  bool   `json:"build123d_tested"`
+	HasOCPTessellate bool   `json:"has_ocp_tessellate"`
+	SysPrefix        string `json:"sys_prefix,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 // ProbeResult summarizes Python, uv, and shared SliderCAD venv readiness across libraries.
@@ -51,6 +53,8 @@ type ProbeResult struct {
 	OS                   string            `json:"os"`
 	StudioVenvDir        string            `json:"studio_venv_dir"`
 	RequirementsFiles    []string          `json:"requirements_files"`
+	// Build123dTestedUpTo is the newest build123d minor SliderCAD has been tested with.
+	Build123dTestedUpTo string `json:"build123d_tested_up_to"`
 }
 
 const probeSnippet = `import importlib.metadata, importlib.util, json, sys
@@ -213,6 +217,7 @@ func Probe(ctx context.Context, libraryRoots []string, explicitPython string) Pr
 		OS:                   runtime.GOOS,
 		StudioVenvDir:        studioVenv,
 		RequirementsFiles:    FindRequirementsFiles(libraryRoots),
+		Build123dTestedUpTo:  Build123dTestedUpTo,
 	}
 
 	if uvPath, ok := FindUV(); ok {
@@ -319,6 +324,7 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 	cand.HasBuild123d = parsed.HasBuild123d
 	cand.Build123dVersion = parsed.Build123dVersion
 	cand.Build123dVersionOK = cand.Build123dSupported()
+	cand.Build123dTested = isBuild123dTested(cand.Build123dVersion)
 	cand.HasOCPTessellate = parsed.HasOCPTessellate
 	cand.SysPrefix = parsed.SysPrefix
 	return cand

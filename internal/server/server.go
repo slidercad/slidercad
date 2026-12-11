@@ -106,6 +106,7 @@ type Server struct {
 
 	setupMu     sync.Mutex
 	setupCancel context.CancelFunc
+	envOps      envOps
 
 	reconcileMu   sync.Mutex
 	reconciledSet string
@@ -116,6 +117,9 @@ type Server struct {
 	updates     *updates.Checker
 
 	shuttingDown atomic.Bool
+	// envUpgrading is set while uv replaces packages in the managed venv. A worker started then
+	// would load OCP's .pyd files from it, and on Windows uv could no longer replace them.
+	envUpgrading atomic.Bool
 }
 
 // SetVersion sets the build version reported by /api/config and /api/health.
@@ -216,6 +220,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		})
 	}
 
+	s.envOps = s.defaultEnvOps()
 	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)
 	s.registerRoutes()
 	return s
@@ -317,6 +322,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/setup/download-project", s.handleSetupDownloadProject)
 	s.mux.HandleFunc("POST /api/setup/create-library", s.handleSetupCreateLibrary)
 	s.mux.HandleFunc("POST /api/setup/install-env", s.handleSetupInstallEnv)
+	s.mux.HandleFunc("POST /api/setup/upgrade-preview", s.handleSetupUpgradePreview)
 	s.mux.HandleFunc("POST /api/setup/cancel", s.handleSetupCancel)
 	s.mux.HandleFunc("POST /api/setup/complete", s.handleSetupComplete)
 
@@ -602,6 +608,9 @@ func (s *Server) ensureWorkerRunning(ctx context.Context) error {
 	running, _ := s.worker.Status()
 	if running {
 		return nil
+	}
+	if s.envUpgrading.Load() {
+		return errEnvironmentUpgrading
 	}
 	cfg := s.cfgStore.Get()
 	return s.worker.EnsureStarted(cfg.ResolvePython(), librarySpecs(cfg))

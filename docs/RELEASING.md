@@ -109,11 +109,18 @@ go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 E2E_REQUIRE_CAD=1 go test -tags e2e -v -count=1 ./tests/e2e/...
 ```
 
-The E2E suite runs only here, never in CI (see
-[`TEST_INFRA.md`](TEST_INFRA.md)). It runs on Windows, Linux and macOS, but on
-Windows the few assertions that walk the process table skip, so a Linux or macOS
-run gives full coverage. On Windows, the `-race` step also needs MinGW `gcc` on
-`PATH`.
+The full E2E suite is this release gate; CI runs it against the CAD packages
+only (the `cad-e2e` job, see [`TEST_INFRA.md`](TEST_INFRA.md)). It runs on
+Windows, Linux and macOS, but on Windows the few assertions that walk the
+process table skip, so a Linux or macOS run gives full coverage. On Windows, the
+`-race` step also needs MinGW `gcc` on `PATH`.
+
+To support a newer build123d or ocp_tessellate, raise the upper bound in
+[`internal/setup/cad-requirements.txt`](../internal/setup/cad-requirements.txt)
+in the release whose `cad-e2e` job and local strict run pass on the new version
+(install it into a scratch venv and set `E2E_PYTHON_PATH`). Never raise it
+without that run: fresh installs and upgrades follow the file, and the panel
+warns about any version above it.
 
 Also run `python tests/validate_library.py` in a
 [`slidercad/models`](https://github.com/slidercad/models) checkout, and make
