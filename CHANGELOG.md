@@ -36,6 +36,10 @@ Presets you pinned as preferred are kept; a "reset to base" pin is forgotten. Sl
 
 - A model that fails to load, parse or build now shows its error in one place, the 3D viewport, titled **Model failed to load**, **Model failed to parse** or **Model failed to build**, with the message, a copy button and the Python traceback in the panel above the status bar. The Parameters pane no longer repeats it and just says there are no parameters.
 
+### Fixed
+
+- A library downloaded from GitHub no longer shows **Update available** straight away when SliderCAD had checked that library before: the update check could still hold the older latest commit and offer it as an update.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

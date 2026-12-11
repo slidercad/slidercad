@@ -211,6 +211,20 @@ func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode)
 	return out, firstErr
 }
 
+// RecordLibraryHead stores a library's latest commit that the caller has just read
+// from GitHub, such as the commit a download is about to install. Without it a
+// cached head from before that read would differ from the installed commit and be
+// offered as an update, which would in fact move the library backwards.
+func (c *Checker) RecordLibraryHead(source string, commit remote.Commit) {
+	owner, repo, ok := remote.ParseGitHubSource(source)
+	if !ok || !remote.ValidCommitSHA(commit.SHA) {
+		return
+	}
+	c.libMu.Lock()
+	defer c.libMu.Unlock()
+	c.cache.setLibraryHead(remote.SourceFor(owner, repo), headRecord{Commit: commit.SHA, Date: commit.Date, CheckedAt: c.now()})
+}
+
 func (c *Checker) fetchHead(ctx context.Context, owner, repo string, prev headRecord) (headRecord, error) {
 	commit, etag, notModified, err := c.source.LatestCommit(ctx, owner, repo, prev.ETag)
 	now := c.now()

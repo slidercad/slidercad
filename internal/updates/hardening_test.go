@@ -95,3 +95,27 @@ func TestLibraryHeadsAsksOncePerRepository(t *testing.T) {
 		t.Fatalf("GitHub was asked %d times for one repository", src.calls["slidercad/models"])
 	}
 }
+
+func TestRecordLibraryHeadReplacesAnOlderCachedHead(t *testing.T) {
+	older, newer := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	src := &headSource{
+		fakeSource: fakeSource{rel: release("v0.4.0")},
+		heads:      map[string]remote.Commit{"slidercad/models": {SHA: older}},
+	}
+	c, _, _ := newTestChecker(t, src)
+	sources := []string{"github.com/slidercad/models"}
+	if _, err := c.LibraryHeads(context.Background(), sources, Force); err != nil {
+		t.Fatal(err)
+	}
+
+	// A download then reads a newer head straight from GitHub and installs it.
+	c.RecordLibraryHead("https://github.com/slidercad/models", remote.Commit{SHA: newer})
+
+	heads, err := c.LibraryHeads(context.Background(), sources, Auto)
+	if err != nil || heads["github.com/slidercad/models"].Commit != newer {
+		t.Fatalf("heads = %+v, err = %v; want the recorded head", heads, err)
+	}
+	if src.calls["slidercad/models"] != 1 {
+		t.Fatalf("GitHub was asked %d times; the recorded head is fresh", src.calls["slidercad/models"])
+	}
+}

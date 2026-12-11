@@ -53,6 +53,7 @@ func (s *Server) handleResolveSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "github_unavailable", "Could not read "+remote.SourceFor(owner, repo)+" from GitHub: "+err.Error())
 		return
 	}
+	s.updateChecker().RecordLibraryHead(remote.SourceFor(owner, repo), commit)
 	writeJSON(w, http.StatusOK, resolvedSource{
 		Owner:      owner,
 		Repo:       repo,
