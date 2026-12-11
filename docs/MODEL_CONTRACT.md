@@ -194,30 +194,44 @@ __role__ = "component"  # or "spec"; omit for "model", the default
 
 - **Component (`"component"`)**: a reusable printable part intended to be
   embedded in other models via `group(...)` rather than built on its own.
-- **Spec (`"spec"`)**: a shared parameter specification or physical standard
-  (e.g. an extrusion profile, a rack standard, the size of a magnet). **Parents
-  consume a spec's values (and may use its geometry only as a visual reference);
-  parents embed a component's geometry into the printable solid.** A spec suits
-  values that end users need to add to or correct for the parts they own; a
-  fixed table users only choose from stays a lookup in a helper (see
-  `docs/KEY_CONCEPTS.md`, _Spec, Helper, or Plain Parameters?_).
+- **Spec (`"spec"`)**: a catalog of values describing something real: an
+  extrusion profile, a rack standard, the size of a magnet. It holds values and
+  nothing else. A spec suits values that end users need to add to or correct for
+  the parts they own; a fixed table users only choose from stays a lookup in a
+  helper (see `docs/KEY_CONCEPTS.md`, _Spec, Helper, or Plain Parameters?_). The
+  geometry the values describe lives in a component that takes the spec as a
+  group (see [Spec and component pair](#24-spec-and-component-pair)).
     - A spec shares definitions, not selections. Each linking `group(...)` picks
       its own preset, and a parent preset stores that choice as a key in
       `component_presets`, so editing a spec preset's values reaches every
       parent preset that names it, while choosing a different spec preset in one
-      model changes only that model.
+      model changes only that model. A spec's preset keys are therefore its
+      public API: renaming or removing one breaks the models that name it.
     - A spec file must define at least one `@dataclass`-decorated `*Params`
-      class.
-    - A spec may be **data-only** (no `create_<stem>` entrypoint — SliderCAD
-      still provides full schema, presets, and linked `group(...)` preset
-      pickers, while `/render` and `/export` are skipped) **or renderable**
-      (defines an exact `create_<stem>(params)` entrypoint, e.g. to
-      preview/print a calibration profile). Only an exact `create_<stem>` match
-      counts as an entrypoint for `"spec"`.
-    - When linked in a parent via `group(SpecParams)` without `show=` or
-      `hide=`, a spec's child fields default to hidden so the parent renders a
-      compact preset picker (open the spec directly to edit fields/presets, or
-      pass `show=(...)` / `hide=()` on the parent's `group(...)` to expose
+      class. **Its fields have no default** (`param(unit="mm")`, no first
+      argument), so Python rejects an incomplete preset and `MagnetDiscParams()`
+      cannot build a meaningless magnet. Only a spec may leave a field without a
+      default; a model or component, or a group dataclass inside one, with such
+      a field is an error naming the field.
+    - **Its whole catalog lives in `presets.json`, and every preset is
+      complete**: it sets every field. A spec has no Base preset, so no picker,
+      spec view or `component_presets` entry shows or accepts one. The spec's
+      own view opens on its `preferred` preset, else the first preset listed. A
+      new preset in the app starts as a copy of the one on screen.
+    - **A spec never defines geometry.** It must not import `build123d` or
+      define `create_<stem>` or `preview_<stem>`; computed values such as an
+      `@property` stay allowed. A spec never renders or exports, and
+      `update-defaults` and `@base_preset` do not apply to it.
+    - **A model names the spec preset it was designed around.**
+      `group(SpecParams, preset="<key>")` requires `preset=` for a spec, and the
+      key must exist in the spec's `presets.json`. A key a parent preset's
+      `component_presets` names that the spec lacks is an error too. Precedence,
+      weakest first: the group's `preset=`, then the model preset's
+      `component_presets`, then the user's pick in that model.
+    - When linked in a parent via `group(SpecParams, preset=...)` without
+      `show=` or `hide=`, a spec's child fields default to hidden so the parent
+      renders a compact preset picker (open the spec directly to edit presets,
+      or pass `show=(...)` / `hide=()` on the parent's `group(...)` to expose
       sliders).
 - **Helper (`"helper"`)**: not a kind of model; declares that a file is support
   code and is never discovered, whatever folder it sits in. It is the only way
@@ -225,6 +239,15 @@ __role__ = "component"  # or "spec"; omit for "model", the default
   it would otherwise look like a model — a module-level `build123d` import or
   `show()` call, a top-level `create_*()`, or a top-level function named
   `build`, `generate` or `create`.
+
+The four kinds differ in what they hold:
+
+| Kind          | `__role__`               | Holds     | Fields and presets                                                         | `create_<stem>` / `build123d` | In the Explorer                                    |
+| :------------ | :----------------------- | :-------- | :------------------------------------------------------------------------- | :---------------------------- | :------------------------------------------------- |
+| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets                                    | Required                      | Opens, renders and exports                         |
+| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets                                    | Required                      | Opens, renders and exports; embedded by models     |
+| **Spec**      | `"spec"`                 | Values    | `<Stem>Params` with fields **without defaults**; complete presets, no Base | Neither                       | Catalog view of its presets; never renders/exports |
+| **Helper**    | `"helper"`               | Functions | Shared code, optionally with inline `@dataclass` parameter groups          | Any                           | Never discovered                                   |
 
 Role is a presentation and composition hint. It affects the Explorer's row icon
 and sort order (models → components → specs within each folder), and the
@@ -235,6 +258,85 @@ logged as a warning rather than failing discovery.
 
 When `__role__` is omitted, a file defaults to `"model"` regardless of which
 folder it sits in.
+
+### 2.4 Spec and component pair
+
+The value/function/geometry split: a spec holds values, a helper holds
+functions, and a component or model holds geometry. When geometry is needed to
+show or print the thing a spec describes, it moves into a component. The spec
+keeps the standard's name and the component is named for the object, so their
+`<Stem>Params` classes never collide (`MagnetDiscParams` and `MagnetParams`).
+
+```python
+# specs/magnet_disc/magnet_disc.py: values only
+from __future__ import annotations
+
+__role__ = "spec"
+
+from dataclasses import dataclass
+
+from slidercad import param
+
+
+@dataclass
+class MagnetDiscParams:
+    diameter: float = param(unit="mm", min=2.0)  # no default
+    thickness: float = param(unit="mm", min=0.5)
+```
+
+```json
+{
+	"preferred": "disc_6x2",
+	"presets": {
+		"disc_6x2": {
+			"label": "6 × 2 mm Disc",
+			"params": { "diameter": 6.0, "thickness": 2.0 }
+		},
+		"disc_8x3": {
+			"label": "8 × 3 mm Disc",
+			"params": { "diameter": 8.0, "thickness": 3.0 }
+		}
+	}
+}
+```
+
+```python
+# components/magnet/magnet.py: the geometry the spec's values describe
+from __future__ import annotations
+
+__role__ = "component"
+
+from dataclasses import dataclass
+
+from build123d import Align, Cylinder, Part
+from slidercad import group
+from specs.magnet_disc import MagnetDiscParams
+
+
+@dataclass
+class MagnetParams:
+    magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")
+
+
+def create_magnet(params: MagnetParams) -> Part:
+    return Cylinder(params.magnet.diameter / 2, params.magnet.thickness, align=(Align.CENTER, Align.CENTER, Align.MIN))
+```
+
+A model that pockets the magnet links the spec the same way, and a model that
+draws it passes the group on:
+`create_magnet(MagnetParams(magnet=params.magnets.magnet))`.
+
+### 2.5 Spec errors
+
+| When                                                       | Message                                                                                                                                                                                        |
+| :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A spec imports `build123d` or defines `create_`/`preview_` | `A spec holds values and never defines geometry, so it must not import build123d or define create_<stem> or preview_<stem>: move the geometry into a component that takes the spec as a group` |
+| `group(Spec)` without `preset=`                            | `group(Spec) needs preset=<key>: a spec has no Base, so a model must name the preset it was designed around (presets: ...)`                                                                    |
+| `group(Spec, preset="base")` or `@base_preset` on a spec   | `specs have no Base`                                                                                                                                                                           |
+| A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                                       |
+| A preset leaves a field out                                | `Preset 'key' of spec Spec is missing field(s): name`                                                                                                                                          |
+| A spec with no presets                                     | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
+| A non-spec field without a default                         | `Class has no default for field 'name': only a spec's fields may omit one`                                                                                                                     |
 
 ---
 
@@ -294,9 +396,11 @@ automatically installs it into its managed Python environment:
 - **`@base_preset(label, *, desc=None)`**: Class decorator on the root
   `<Model>Params` dataclass setting
   `__base_preset__ = {"label": ..., "description": ...}` so the canonical code
-  defaults display a meaningful label instead of `"Base"`.
-- **`param(default, *, label=None, desc=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**:
-  Attaches standard `dataclasses.Field.metadata` keys:
+  defaults display a meaningful label instead of `"Base"`. A spec has no Base,
+  so `@base_preset` on a spec raises `ValueError`.
+- **`param(default=<none>, *, label=None, desc=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**:
+  Leave out `default` for a spec's fields. Attaches standard
+  `dataclasses.Field.metadata` keys:
     - `label` (`str`): Override auto-humanized field label.
     - `description` (`str`): Tooltip/help text (mapped from `desc`).
     - `unit` (`str`): Unit badge (`"mm"`, `"in"`, `"°"`, `"U"`, etc.).
@@ -312,8 +416,9 @@ automatically installs it into its managed Python environment:
   Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a
   nullable group (`SubParams | None`) to make the section optional and disabled
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
-  key from its `presets.json`) and/or `params={...}` (sparse per-model
-  overrides) to customize a shared component's defaults.
+  key from its `presets.json`; **required for a spec**, which has no Base)
+  and/or `params={...}` (sparse per-model overrides) to customize a shared
+  component's defaults.
     - Pass `show=("field_a", ...)` (allow-list, or `show=()` for a
       preset-picker-only card) or `hide=("field_b", ...)` (deny-list, or
       `hide=()` to force all fields visible) to scope which fields of the nested
@@ -384,11 +489,12 @@ automatically installs it into its managed Python environment:
 
 Three terms keep the preset vocabulary unambiguous:
 
-- **Base** is the preset made of the code's field values. It is always present,
-  keyed `"base"`, and its label comes from `@base_preset`.
+- **Base** is the preset made of the code's field values. It is always present
+  on a model or component, keyed `"base"`, and its label comes from
+  `@base_preset`. A spec has no field values in code, so it has no Base.
 - **Preferred** is the preset a model opens with: the library's `preferred`
   recommendation, overridden by the user's pin. Without either, a model opens on
-  base.
+  base, and a spec, which has none, on the first preset listed.
 - **Default** keeps only its Python meaning: a dataclass field's default value.
   That is why `update-defaults` writes field defaults into source.
 
@@ -443,6 +549,11 @@ negotiated through a version number.
   `model defaults → referenced component preset → sparse params overrides`.
   Saving a parent preset stores only the component preset key plus any per-field
   overrides beyond that component preset (omitting unchanged component fields).
+- **Spec presets**: a spec's catalog lives entirely in its presets, and every
+  one is complete: it sets every field, because there is no Base to fill in the
+  rest (stored in full, never as a sparse diff). A preset that leaves a field
+  out is reported by preset key and field name when the spec is opened, and the
+  `base` block and `"base"` as a `component_presets` value are not available.
 - **File scoping**:
     - Canonical model directory (`parent.name == file.stem`):
       `<dir>/presets.json`.
@@ -473,7 +584,9 @@ negotiated through a version number.
 ## 7. Safe Source Default Updates (`update-defaults`)
 
 SliderCAD can write modified parameter defaults and Base preset metadata
-(`@base_preset`) back into `<model>.py` via `POST /models/<id>/update-defaults`:
+(`@base_preset`) back into `<model>.py` via `POST /models/<id>/update-defaults`.
+A spec has no defaults in code to write, so the request is refused for one
+(`A spec has no defaults in its code to update: its values live in its presets.`):
 
 - **UTF-8 & BOM safe**: Preserves UTF-8 BOM (`\xef\xbb\xbf`) if present and
   computes AST byte spans accurately.
@@ -483,7 +596,7 @@ SliderCAD can write modified parameter defaults and Base preset metadata
   model's `@dataclass`:
     - Nullable local groups using `group(...)` can toggle `enabled=True` ↔
       `enabled=False` alongside local subfield default updates in the same pass.
-    - External shared component groups using `group(...)` can update
+    - External shared component and spec groups using `group(...)` can update
       `enabled=True`/`False`, `preset="<key>"`, and sparse `params={...}`
       overrides directly in the model's `.py` file without mutating the shared
       component file.

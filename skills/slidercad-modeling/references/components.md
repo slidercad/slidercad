@@ -29,6 +29,7 @@ The `group` helper comes from `slidercad`.
 | :----------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Include it                                       | `tab: TabParams = group(TabParams)`                                                                                                                                   |
 | Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})`                                                                                                     |
+| Link a spec (`preset=` is required)              | `magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")`                                                                                               |
 | Scope visible fields                             | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
 | Optional, off by default                         | `tab: TabParams \| None = group(TabParams, enabled=False)`                                                                                                            |
 
@@ -94,6 +95,21 @@ Keep the spec to facts about the real thing (a magnet's diameter and thickness).
 How a model uses it (fit clearance, recess, polarity) stays on the model,
 because the same magnet press-fits into one part and is glued into another.
 
+A spec holds **values**, a helper holds **functions**, and a component or model
+holds **geometry**:
+
+- A spec's fields have no default (`param(unit="mm")`), and its `presets.json`
+  holds every preset complete, with `preferred` naming the one to open on. It
+  has no Base preset.
+- It never imports `build123d` and never defines `create_<stem>` or
+  `preview_<stem>`; it never renders or exports. `@property` values stay fine.
+- A model links it with `group(SpecParams, preset="<key>")`, naming the preset
+  it was designed around (required). A preset's `component_presets` and the
+  user's pick override it, in that order. A key the spec lacks is an error, so a
+  spec's preset keys are its public API.
+- Geometry for the object goes in a component named for the object (`magnet`,
+  not `magnet_disc`), so the `<Stem>Params` classes never collide.
+
 A spec shares definitions, not selections: each model that links it picks its
 own preset.
 
@@ -127,14 +143,74 @@ insert(create_quarter_turn_lug(params.lug, profile=params.profile))
 The user picks the profile once at the top of the model, and both the model and
 the component stay in sync.
 
-### Renderable specs: keep preview-only arguments out of `*Params`
+### A spec and the component that draws it
 
-When a spec (`__role__ = "spec"`) defines `create_<stem>` to build a reference
-or calibration solid (such as an extrusion bar), keep only the real-world
-standard/mating dimensions in `<Spec>Params`. Pass display-only arguments like
-`length` or `centered` as keyword arguments on
-`create_<stem>(params, *, length: float = 80.0, centered: bool = False)` so they
-do not clutter the spec's presets.
+Keep only the real-world standard in the spec, and put the drawing's own
+arguments (`length`, `centered`, how many units to show) on the component, so
+they never clutter the spec's presets:
+
+```python
+# specs/magnet_disc/magnet_disc.py: values only
+from __future__ import annotations
+
+__role__ = "spec"
+
+from dataclasses import dataclass
+
+from slidercad import param
+
+
+@dataclass
+class MagnetDiscParams:
+    diameter: float = param(unit="mm", min=2.0)  # no default
+    thickness: float = param(unit="mm", min=0.5)
+```
+
+```json
+{
+	"preferred": "disc_6x2",
+	"presets": {
+		"disc_6x2": {
+			"label": "6 × 2 mm Disc",
+			"params": { "diameter": 6.0, "thickness": 2.0 }
+		},
+		"disc_8x3": {
+			"label": "8 × 3 mm Disc",
+			"params": { "diameter": 8.0, "thickness": 3.0 }
+		}
+	}
+}
+```
+
+```python
+# components/magnet/magnet.py: the geometry the spec's values describe
+from __future__ import annotations
+
+__role__ = "component"
+
+from dataclasses import dataclass
+
+from build123d import Align, Cylinder, Part
+from slidercad import group
+from specs.magnet_disc import MagnetDiscParams
+
+
+@dataclass
+class MagnetParams:
+    magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")
+
+
+def create_magnet(params: MagnetParams) -> Part:
+    return Cylinder(params.magnet.diameter / 2, params.magnet.thickness, align=(Align.CENTER, Align.CENTER, Align.MIN))
+```
+
+A model that pockets the magnet links the spec the same way, and a model that
+draws it passes the group on:
+`create_magnet(MagnetParams(magnet=params.magnets.magnet))`.
+
+A parent that needs the object at a size it computes builds the component's
+parameters itself:
+`create_tslot_extrusion(TslotExtrusionParams(profile=params.profile, length=60.0, centered=True))`.
 
 ### Reusable inline controls in a helper (`__role__ = "helper"`)
 

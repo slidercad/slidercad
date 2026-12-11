@@ -62,16 +62,33 @@ __role__ = "component"  # or "spec"; omit for "model", the default
 
 - `__role__ = "component"` marks a printable part meant to be embedded in other
   models.
-- `__role__ = "spec"` marks a shared parameter specification or physical
-  standard (parents consume its values and may use its geometry only as a visual
-  reference). A spec must define a `@dataclass` `*Params` class, and may omit
-  `create_<name>` (data-only) or define an exact `create_<name>` (renderable
-  reference/calibration part; pass preview-only sizing like `length` as keyword
-  arguments rather than `*Params` fields). When linked in a parent via
-  `group(SpecParams)`, its sliders are hidden by default so the parent shows a
-  compact preset picker unless `show=` or `hide=` is passed. Whether something
-  should be a spec at all is covered in
-  [`components.md`](components.md#spec-helper-or-plain-parameters).
+- `__role__ = "spec"` marks a catalog of values describing something real: a
+  physical standard, a part you bought. It holds values and nothing else:
+    - Its `*Params` `@dataclass` has **fields without defaults**
+      (`param(unit="mm")`), and its `presets.json` holds every preset
+      **complete**, setting every field, with `preferred` naming the one to open
+      on. There is no Base preset.
+    - It must not import `build123d` or define `create_<name>` or
+      `preview_<name>`, and it never renders or exports. Computed values such as
+      an `@property` are fine. Geometry the values describe goes in a component
+      that takes the spec as a group.
+    - A model links it with `group(SpecParams, preset="<key>")`. `preset=` is
+      required: it names the spec preset the model was designed around. Its
+      sliders are hidden by default so the parent shows a compact preset picker
+      unless `show=` or `hide=` is passed.
+    - Its preset keys are its public API: models name them, so do not rename or
+      remove one casually.
+
+    Whether something should be a spec at all is covered in
+    [`components.md`](components.md#spec-helper-or-plain-parameters).
+
+| Kind          | `__role__`               | Holds     | Fields and presets                                 | `create_<name>` / `build123d` |
+| :------------ | :----------------------- | :-------- | :------------------------------------------------- | :---------------------------- |
+| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets            | Required                      |
+| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets            | Required                      |
+| **Spec**      | `"spec"`                 | Values    | Fields without defaults; complete presets, no Base | Neither                       |
+| **Helper**    | `"helper"`               | Functions | Shared code; never discovered                      | Any                           |
+
 - Both affect the sidebar's row icon, sort order (models → components → specs),
   and `is:component` / `is:spec` searches, not importability.
 
@@ -146,15 +163,18 @@ only) and previews in `ocp_viewer` / `ocp_vscode` when installed.
 Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`,
-  `unit`, `min`, `max`, `step`, `item_label` and `when`.
+  `unit`, `min`, `max`, `step`, `item_label` and `when`. Leave out `default`
+  only in a spec; anywhere else a field without a default is an error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
+  `preset="<key>"` is required for a spec.
 - Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts)
   returns translucent context geometry in the same coordinate frame; SliderCAD
   excludes it from exports and printable bounding boxes. Share placement math
   via a small `_layout(params)` helper.
 - `@base_preset("<Label>", desc="...")` goes on the root `<Model>Params` class
-  only and names defaults that match a real object.
+  only and names defaults that match a real object. Not on a spec: it has no
+  Base.
 
 If you need zero third-party imports (not even `slidercad`), plain
 `dataclasses.field(metadata=...)` works identically — the help text key there is
@@ -291,24 +311,26 @@ if __name__ == "__main__":
 ```
 
 The **base** preset is the one made of the code's field values; it is always
-present and keyed `base`. The **preferred** preset is the one the model opens
-with. A **default** is only a dataclass field's default value.
+present and keyed `base`, except on a spec, which has none. The **preferred**
+preset is the one the model opens with (a spec's first preset when none is
+named). A **default** is only a dataclass field's default value.
 
 Optional keys:
 
-| Key                 | Where                       | Value                                                                                                                                                       |
-| :------------------ | :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the base preset (the code's field values)                                                                          |
-| `verification`      | Inside a preset             | Same shape, for that preset                                                                                                                                 |
-| `component_presets` | Inside a preset             | Group path to component preset key. See [`components.md`](components.md).                                                                                   |
-| `preferred`         | Top level, beside `presets` | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. |
+| Key                 | Where                       | Value                                                                                                                                                                             |
+| :------------------ | :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the base preset (the code's field values)                                                                                                |
+| `verification`      | Inside a preset             | Same shape, for that preset                                                                                                                                                       |
+| `component_presets` | Inside a preset             | Group path to component preset key. See [`components.md`](components.md).                                                                                                         |
+| `preferred`         | Top level, beside `presets` | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. A spec should set it. |
 
 `status` is `unverified`, `unusable`, `usable` or `verified`. It records a
 real-world verification result (such as a test print or datasheet/caliper
 check), so do not claim one the user has not reported.
 
-Store only values that differ from the defaults. Do not put preset dictionaries
-in Python. Never commit generated `.stl`, `.step`, `.stp` or `.3mf` files.
+Store only values that differ from the defaults, except in a spec, whose presets
+are each complete. Do not put preset dictionaries in Python. Never commit
+generated `.stl`, `.step`, `.stp` or `.3mf` files.
 
 Keep the initial set small: 2–4 presets that demonstrate the model's core
 capabilities, not a large speculative catalog. Ask the user before adding more.

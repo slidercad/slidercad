@@ -54,13 +54,17 @@ if __name__ == "__main__":
 
 - **`param(default, *, label, desc, item_label, unit, min, max, step, when)`** —
   defines a typed dataclass field with standard `dataclasses.Field.metadata`.
+  Leave out `default` for the fields of a spec (`__role__ = "spec"`), which has
+  no defaults: its values live in complete presets.
 - **`param_list(factory, *, ...)`** — defines a list-of-items dataclass field
   with structured metadata.
 - **`group(factory, *, enabled=True, preset=None, params=None, label, desc, when, show=None, hide=None)`**
   — embeds a nested parameter group, reusable component, or spec (with optional
-  preset, sparse default overrides, and `show`/`hide` field scoping).
+  preset, sparse default overrides, and `show`/`hide` field scoping). `preset`
+  is required for a spec, which has no Base, and must name a preset in its
+  `presets.json`.
 - **`@base_preset(label, *, desc=None)`** — attaches a display label and
-  description to a root `Params` dataclass.
+  description to a root `Params` dataclass. Not for a spec.
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active
   library root to `sys.path` and binds cross-library namespaces declared in
   `library.json` for standalone CLI runs.
