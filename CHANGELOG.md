@@ -8,10 +8,12 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 
 - **Manage Libraries** now updates downloaded libraries in place. **Check for updates** (the refresh button in its header) asks GitHub for the latest commit of each library downloaded from it, and a library with an update offers **Update** (installing exactly the version the check found) and **View changes**. A downloaded library whose files were edited or deleted offers **Restore**, which puts back the version SliderCAD installed. Beside each **Update** and **Restore** button, SliderCAD warns that files you changed or added are discarded, so you can copy anything you want to keep first; git checkouts are never replaced, a library's virtual environment and dot-folders carry over, and a folder another program has open (an editor, terminal or AI agent) is left untouched with a message to close it. The Setup Wizard's starter library is tracked from the moment it downloads. A library SliderCAD did not download itself (one from an earlier version, or imported) is checked like any other: if its files are the latest version SliderCAD starts tracking it, and otherwise it offers **Update** with the same warning, its badge saying on hover why. A cloud icon beside the padlock (in the Explorer and in Manage Libraries) marks a library downloaded from GitHub, and a branch icon marks a git checkout, each naming its source on hover. A dot on the Explorer's cloud icon and on the Manage Libraries button, and **Update Library…** in the Explorer's library menu, point to available updates.
-- A library whose `library.json` requires another library SliderCAD does not have now says so under its name in the Explorer and in **Manage Libraries**, with a dot on the Manage Libraries button. When a copy is already in SliderCAD's library folder, **Import** adds that copy; otherwise **Download…** fetches the library from GitHub after a confirmation warning that a library is code that runs on your computer. Either way the library is added read-only without restarting. **Manage Libraries** can also download a library from any GitHub repository (the cloud button in its header opens the address box above the list), and offers **Download SliderCAD Models** when the starter library is not in the list. Its header actions (check for updates, install from GitHub, add a folder) are now icon buttons.
+- A library whose `library.json` requires another library SliderCAD does not have now says so under its name in the Explorer and in **Manage Libraries**, with a dot on the Manage Libraries button. When a copy is already in SliderCAD's library folder, **Import** adds that copy; otherwise **Download…** fetches the library from GitHub after a confirmation warning that a library is code that runs on your computer. Either way the library is added read-only without restarting. **Manage Libraries** can also download a library from any GitHub repository (the cloud button in its header opens the address box above the list), and offers **Download SliderCAD Models** when the starter library is not in the list. Its header actions (check for updates, download from GitHub, add a folder) are now icon buttons.
 - **Settings → General → Updates** now says when a newer SliderCAD release is out. SliderCAD checks GitHub when it starts and when Settings opens (at most every six hours, never downloading anything), puts a dot on the Settings gear for a release you have not seen yet, and links to its release page. Automatic checks can be turned off there, and are off by default in server mode.
 
 ### Changed
@@ -154,7 +156,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/slidercad/slidercad/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/slidercad/slidercad/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/slidercad/slidercad/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0
