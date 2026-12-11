@@ -33,6 +33,7 @@ import type {
 	SetupDownloadResponse,
 	SetupInspectDirResponse,
 	SetupInstallEnvResponse,
+	SetupUpgradePreviewResponse,
 	SetupLogEvent,
 	SetupProbeResponse,
 	SetupProgressEvent,
@@ -189,7 +190,19 @@ export function createLibrary(path: string): Promise<SetupInspectDirResponse> {
 	});
 }
 
-export function installSetupEnv(payload: { library_roots: string[] }): Promise<SetupInstallEnvResponse> {
+/** Dry-runs an upgrade of build123d and ocp_tessellate in the managed environment. Changes nothing. */
+export function previewEnvUpgrade(libraryRoots: string[]): Promise<SetupUpgradePreviewResponse> {
+	return fetchJSON<SetupUpgradePreviewResponse>('/api/setup/upgrade-preview', {
+		method: 'POST',
+		body: JSON.stringify({ library_roots: libraryRoots }),
+	});
+}
+
+/** With `upgrade`, moves build123d and ocp_tessellate to newer versions instead of keeping what is installed. */
+export function installSetupEnv(payload: {
+	library_roots: string[];
+	upgrade?: boolean;
+}): Promise<SetupInstallEnvResponse> {
 	return fetchJSON<SetupInstallEnvResponse>('/api/setup/install-env', {
 		method: 'POST',
 		body: JSON.stringify(payload),

@@ -150,6 +150,15 @@ export interface SetupInstallEnvResponse {
 	error?: string;
 }
 
+export interface SetupUpgradePreviewResponse {
+	ok: boolean;
+	cancelled?: boolean;
+	has_updates?: boolean;
+	/** Package changes in uv's own notation: `- name==old`, `+ name==new`. */
+	summary_lines?: string[];
+	error?: string;
+}
+
 export interface SetupProgressEvent {
 	task: 'download' | 'install' | string;
 	stage: string;
