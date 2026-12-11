@@ -1429,7 +1429,10 @@ def _write_workshop_library(root: Path) -> None:
         "from slidercad import param\n"
         "@dataclass\n"
         "class HingeParams:\n"
-        "    pin: float = param(3.0, unit='mm')\n",
+        "    pin: float = param(unit='mm')\n",
+    )
+    _write(
+        root / "standards" / "hinge" / "presets.json", json.dumps({"presets": {"standard": {"params": {"pin": 3.0}}}})
     )
     _write(root / "parts" / "lid" / "__init__.py", "from .lid import LidParams, create_lid\n")
     _write(
@@ -1443,7 +1446,7 @@ def _write_workshop_library(root: Path) -> None:
         "@dataclass\n"
         "class LidParams:\n"
         "    width: float = param(40.0, unit='mm')\n"
-        "    hinge: HingeParams = group(HingeParams)\n"
+        "    hinge: HingeParams = group(HingeParams, preset='standard')\n"
         "def create_lid(params: LidParams):\n"
         "    import standards.hinge.hinge as hinge_module\n"
         "    return (params.hinge.pin, shared_math.SCALE, hinge_module.__name__, hasattr(json, 'dumps'))\n",
@@ -1846,51 +1849,63 @@ def test_rename_display_name_preserves_bytes_around_non_ascii(tmp_path: Path) ->
     assert model.read_bytes() == head.replace(b"Caf\xc3\xa9", b"New") + tail
 
 
-def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_available: None) -> None:
+def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_available: None) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "specs").mkdir(parents=True)
     (lib_dir / "models").mkdir(parents=True)
 
-    # Data-only spec with a stray create_* helper function must NOT use create_helper_cutout as entrypoint.
+    # A stray helper function is not an entrypoint: specs have none.
     (lib_dir / "specs" / "fastener_spec.py").write_text(
         '"""Fastener specifications."""\n'
         '__role__ = "spec"\n'
         "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
         "@dataclass\n"
         "class FastenerSpecParams:\n"
-        "    diameter: float = 8.4\n"
-        "    head_diameter: float = 13.0\n"
+        "    diameter: float = param(unit='mm')\n"
+        "    head_diameter: float = param(unit='mm')\n"
         "def create_helper_cutout(d: float):\n"
         "    return d\n",
         encoding="utf-8",
     )
-    # Renderable spec with exact create_<stem> entrypoint.
-    (lib_dir / "specs" / "profile_spec.py").write_text(
-        '"""Profile specifications."""\n'
-        '__role__ = "spec"\n'
-        "from dataclasses import dataclass\n"
-        "@dataclass\n"
-        "class ProfileSpecParams:\n"
-        "    width: float = 38.1\n"
-        "def create_profile_spec(params: ProfileSpecParams):\n"
-        "    return params.width\n",
+    (lib_dir / "specs" / "fastener_spec.presets.json").write_text(
+        json.dumps(
+            {
+                "preferred": "m8",
+                "presets": {
+                    "m8": {"label": "M8", "params": {"diameter": 8.4, "head_diameter": 13.0}},
+                    "m5": {"label": "M5", "params": {"diameter": 5.3, "head_diameter": 8.5}},
+                },
+            }
+        ),
         encoding="utf-8",
     )
-    # Spec without @dataclass *Params must be skipped.
+    # Geometry does not belong in a spec: build123d, create_<stem> and preview_<stem> are all refused.
+    for stem, extra in {
+        "imports_cad": "from build123d import Box\n",
+        "has_create": "def create_has_create(params):\n    return 1\n",
+        "has_preview": "def preview_has_preview(params):\n    return 1\n",
+    }.items():
+        (lib_dir / "specs" / f"{stem}.py").write_text(
+            f'__role__ = "spec"\nfrom dataclasses import dataclass\n{extra}'
+            f"@dataclass\nclass {''.join(w.capitalize() for w in stem.split('_'))}Params:\n    x: int\n",
+            encoding="utf-8",
+        )
+    # Spec without @dataclass *Params must be flagged.
     (lib_dir / "specs" / "bad_spec.py").write_text(
         '__role__ = "spec"\nclass BadSpecParams:\n    x: int = 1\n',
         encoding="utf-8",
     )
-    # Parent model linking the data-only spec (default picker-only, partial show=, and explicit hide=()).
+    # Parent model linking the spec (default picker-only, partial show=, and explicit hide=()).
     (lib_dir / "models" / "bracket.py").write_text(
         "from dataclasses import dataclass\n"
         "from slidercad import group\n"
         "from specs.fastener_spec import FastenerSpecParams\n"
         "@dataclass\n"
         "class BracketParams:\n"
-        "    fastener: FastenerSpecParams = group(FastenerSpecParams)\n"
-        '    fastener_partial: FastenerSpecParams = group(FastenerSpecParams, show=("diameter",))\n'
-        "    fastener_all: FastenerSpecParams = group(FastenerSpecParams, hide=())\n"
+        '    fastener: FastenerSpecParams = group(FastenerSpecParams, preset="m5")\n'
+        '    fastener_partial: FastenerSpecParams = group(FastenerSpecParams, preset="m8", show=("diameter",))\n'
+        '    fastener_all: FastenerSpecParams = group(FastenerSpecParams, preset="m8", hide=())\n'
         "def create_bracket(params: BracketParams):\n"
         "    return params.fastener.diameter\n",
         encoding="utf-8",
@@ -1900,38 +1915,50 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
     models, _ = state.discover_models()
     by_id = {m["id"]: m for m in models}
 
-    # Spec without @dataclass stays visible in Explorer with an actionable parse_error
-    bad_spec_meta = by_id["lib/specs/bad_spec"]
-    assert bad_spec_meta["role"] == "spec"
-    assert "@dataclass" in bad_spec_meta["parse_error"]
+    assert "@dataclass" in by_id["lib/specs/bad_spec"]["parse_error"]
+    for stem in ("imports_cad", "has_create", "has_preview"):
+        assert by_id[f"lib/specs/{stem}"]["role"] == "spec"
+        assert "move the geometry into a component" in by_id[f"lib/specs/{stem}"]["parse_error"]
+
     fastener_meta = by_id["lib/specs/fastener_spec"]
     assert fastener_meta["role"] == "spec"
     assert fastener_meta["parametric"] is True
+    assert fastener_meta["parse_error"] == ""
     assert fastener_meta["entrypoint"] == ""
+    assert not fastener_meta.get("has_preview")
 
-    profile_meta = by_id["lib/specs/profile_spec"]
-    assert profile_meta["role"] == "spec"
-    assert profile_meta["parametric"] is True
-    assert profile_meta["entrypoint"] == "create_profile_spec"
-
-    # Data-only spec schema succeeds, exposes all fields directly, and does not leak NoneType docstring.
+    # A spec's schema has fields but no defaults.
     sc = state.get_schema("lib/specs/fastener_spec")
     assert sc["description"] == "Fastener specifications."
-    assert sc["defaults"] == {"diameter": 8.4, "head_diameter": 13.0}
-    assert all(not f.get("hidden") for f in sc["fields"])
+    assert sc["defaults"] == {}
+    assert [f["name"] for f in sc["fields"]] == ["diameter", "head_diameter"]
+    assert all("default" not in f and not f.get("hidden") for f in sc["fields"])
 
-    # Data-only spec rejects render, export, and export-name with 400.
+    # A spec never renders or exports, and has no source defaults to update.
+    values = {"diameter": 8.4, "head_diameter": 13.0}
     with pytest.raises(errors.HttpError) as r_exc:
-        state.render("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
+        state.render("lib/specs/fastener_spec", values)
     assert r_exc.value.status == 400
-
     with pytest.raises(errors.HttpError) as e_exc:
-        state.export("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0}, "step", "")
+        state.export("lib/specs/fastener_spec", values, "step", "")
     assert e_exc.value.status == 400
-
     with pytest.raises(errors.HttpError) as n_exc:
-        state.get_export_filename("lib/specs/fastener_spec", {"diameter": 8.4, "head_diameter": 13.0})
+        state.get_export_filename("lib/specs/fastener_spec", values)
     assert n_exc.value.status == 400
+    with pytest.raises(errors.HttpError) as u_exc:
+        state.update_defaults("lib/specs/fastener_spec", values)
+    assert u_exc.value.status == 400
+    assert "no defaults in its code" in u_exc.value.message
+
+    # An incomplete preset is reported by preset key and field name when the spec is opened.
+    presets_file = lib_dir / "specs" / "fastener_spec.presets.json"
+    complete = presets_file.read_text(encoding="utf-8")
+    presets_file.write_text(json.dumps({"presets": {"m3": {"params": {"diameter": 3.4}}}}), encoding="utf-8")
+    with pytest.raises(errors.HttpError) as p_exc:
+        state.get_schema("lib/specs/fastener_spec")
+    assert p_exc.value.status == 422
+    assert "Preset 'm3' of spec FastenerSpecParams is missing field(s): head_diameter" in p_exc.value.message
+    presets_file.write_text(complete, encoding="utf-8")
 
     # Parent model links the spec as component_role="spec" and hides children by default unless show=/hide= is set.
     bracket_schema = state.get_schema("lib/models/bracket")
@@ -1939,13 +1966,39 @@ def test_spec_role_data_only_and_renderable_discovery(tmp_path: Path, cad_availa
 
     assert by_name["fastener"]["component_id"] == "lib/specs/fastener_spec"
     assert by_name["fastener"]["component_role"] == "spec"
+    assert by_name["fastener"]["component_preset"] == "m5"
+    assert by_name["fastener"]["default"] == {"diameter": 5.3, "head_diameter": 8.5}
     assert all(c.get("hidden") is True for c in by_name["fastener"]["children"])
+    # The group carries the values of the preset it names, so its children have defaults here.
+    assert {c["name"]: c["default"] for c in by_name["fastener"]["children"]} == {
+        "diameter": 5.3,
+        "head_diameter": 8.5,
+    }
 
     partial_children = {c["name"]: c for c in by_name["fastener_partial"]["children"]}
     assert not partial_children["diameter"].get("hidden")
     assert partial_children["head_diameter"].get("hidden") is True
 
     assert all(not c.get("hidden") for c in by_name["fastener_all"]["children"])
+
+
+def test_only_a_spec_may_leave_a_field_without_a_default(tmp_path: Path, cad_available: None) -> None:
+    lib_dir = tmp_path / "lib"
+    lib_dir.mkdir()
+    (lib_dir / "plain.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class PlainParams:\n"
+        "    width: float = param(unit='mm')\n"
+        "def create_plain(params: PlainParams):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    state.discover_models()
+    with pytest.raises(ValueError, match="has no default for field 'width': only a spec's fields may omit one"):
+        state.get_schema("lib/plain")
 
 
 def test_main_guard_preview_does_not_mark_script_has_preview(tmp_path: Path) -> None:

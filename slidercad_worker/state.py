@@ -16,6 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from slidercad.params import check_spec_presets
+
 from . import (
     base_preset,
     cad_warmup,
@@ -335,6 +337,11 @@ class WorkerState:
             params_cls, func = model_loader.resolve_entrypoints(meta, module)
 
             if params_cls is not None:
+                if meta.get("role") == "spec":
+                    try:
+                        check_spec_presets(params_cls)
+                    except ValueError as exc:
+                        raise errors.HttpError(422, str(exc)) from exc
                 comp_index = self._build_component_path_index(meta["library_id"])
                 fields, defaults = schema.introspect_dataclass(
                     params_cls,
@@ -429,6 +436,10 @@ class WorkerState:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
+            if meta.get("role") == "spec":
+                raise errors.HttpError(
+                    400, "A spec has no defaults in its code to update: its values live in its presets."
+                )
             params_cls = None
             if meta.get("parametric") is not False:
                 meta, module = self._load_model_module(model_id)
@@ -463,8 +474,8 @@ class WorkerState:
             meta = self._get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
-            if meta.get("role") == "spec" and not meta.get("entrypoint"):
-                raise errors.HttpError(400, "This specification defines parameters only and has no 3D geometry.")
+            if meta.get("role") == "spec":
+                raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
             if meta.get("parametric") is False:
                 fallback = export.sanitize_filename_stem(Path(meta["path"]).stem, "model")
                 return {
@@ -487,8 +498,8 @@ class WorkerState:
         meta = self._get_model_meta(model_id)
         if meta.get("parse_error"):
             raise errors.HttpError(422, meta["parse_error"])
-        if meta.get("role") == "spec" and not meta.get("entrypoint"):
-            raise errors.HttpError(400, "This specification defines parameters only and has no 3D geometry.")
+        if meta.get("role") == "spec":
+            raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
 
         cad_warmup.wait()
         if not cad_warmup.HAS_BUILD123D:

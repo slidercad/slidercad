@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import sys
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, get_args
 
+import pytest
 from slidercad import base_preset, group, param, param_list
 
 from slidercad_worker import coercion, schema
@@ -306,3 +308,40 @@ def test_group_show_hide_schema_marks_hidden_children_and_keeps_defaults() -> No
     assert "hidden" not in children["width"]
     assert "hidden" not in children["opening"]
     assert children["depth"]["hidden"] is True
+
+
+def test_a_spec_has_no_defaults_and_unset_fields_come_from_a_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = types.ModuleType("spec_fixture")
+    module.__role__ = "spec"  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "spec_fixture", module)
+
+    @dataclass
+    class MagnetParams:
+        diameter: float = param(unit="mm")
+        thickness: float = param(unit="mm")
+
+    MagnetParams.__module__ = "spec_fixture"
+
+    fields_schema, defaults = schema.introspect_dataclass(MagnetParams)
+    assert defaults == {}
+    assert [f["name"] for f in fields_schema] == ["diameter", "thickness"]
+    assert all("default" not in f for f in fields_schema)
+
+    # Given an instance (a model's group), the fields do carry its values.
+    _, with_values = schema.introspect_dataclass(MagnetParams, instance=MagnetParams(6.0, 2.0))
+    assert with_values == {"diameter": 6.0, "thickness": 2.0}
+
+    base = MagnetParams(6.0, 2.0)
+    built = coercion.instantiate_dataclass(MagnetParams, {"thickness": "3"}, base)
+    assert (built.diameter, built.thickness) == (6.0, 3.0)
+    with pytest.raises(ValueError, match="MagnetParams needs a value for: diameter"):
+        coercion.instantiate_dataclass(MagnetParams, {"thickness": 3})
+
+
+def test_only_a_spec_may_omit_a_default() -> None:
+    @dataclass
+    class WidgetParams:
+        width: float = param(unit="mm")
+
+    with pytest.raises(ValueError, match="WidgetParams has no default for field 'width'"):
+        schema.introspect_dataclass(WidgetParams)

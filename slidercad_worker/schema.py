@@ -10,6 +10,8 @@ import types
 from pathlib import Path
 from typing import Any, ForwardRef, Literal, Union, get_args, get_origin, get_type_hints
 
+from slidercad.params import is_spec
+
 from . import discovery
 
 try:
@@ -280,17 +282,44 @@ def _introspect_list_item(
     return None
 
 
+def _declared_default(f: dataclasses.Field[Any], instance: Any) -> tuple[Any, bool]:
+    """(value, has_default) for a dataclass field: from `instance` when there is one, else from the field."""
+    if instance is not None:
+        return getattr(instance, f.name), True
+    if f.default is not dataclasses.MISSING:
+        return f.default, True
+    if f.default_factory is not dataclasses.MISSING:
+        return f.default_factory(), True
+    return None, False
+
+
 def introspect_dataclass(
     cls: type,
     prefix: str = "",
     *,
+    instance: Any = None,
     current_py_path: Path | None = None,
     component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Introspect a @dataclass into UI schema fields and canonical default dict."""
+    """Introspect a @dataclass into UI schema fields and canonical default dict.
+
+    A spec's fields have no default, so its fields carry no `default` and `defaults` omits them.
+    `instance` is the value to read defaults from when `cls()` cannot be built, such as the spec
+    preset a model's group was designed around. No other dataclass may leave a field without one.
+    """
     hints = safe_get_type_hints(cls)
 
-    instance = cls()
+    spec = is_spec(cls)
+    if instance is None:
+        try:
+            instance = cls()
+        except TypeError:
+            if not spec:
+                missing = [f.name for f in dataclasses.fields(cls) if _declared_default(f, None)[1] is False]
+                raise ValueError(
+                    f"{cls.__name__} has no default for field '{missing[0] if missing else '?'}': "
+                    "only a spec's fields may omit one"
+                ) from None
     fields_schema: list[dict[str, Any]] = []
     defaults: dict[str, Any] = {}
 
@@ -300,9 +329,10 @@ def introspect_dataclass(
 
         raw_type = hints.get(f.name, f.type)
         unwrapped, is_nullable = unwrap_optional(raw_type)
-        default_val = getattr(instance, f.name)
+        default_val, has_default = _declared_default(f, instance)
         serialized_default = serialize_default(default_val)
-        defaults[f.name] = serialized_default
+        if has_default:
+            defaults[f.name] = serialized_default
 
         field_path = f"{prefix}.{f.name}" if prefix else f.name
         meta = dict(f.metadata) if f.metadata else {}
@@ -316,6 +346,7 @@ def introspect_dataclass(
             nested_fields, nested_defaults = introspect_dataclass(
                 nested_cls,
                 prefix=field_path,
+                instance=default_val if is_spec(nested_cls) and isinstance(default_val, nested_cls) else None,
                 current_py_path=current_py_path,
                 component_index=component_index,
             )
@@ -339,7 +370,8 @@ def introspect_dataclass(
                 group_default_val = serialize_default(default_val)
             else:
                 group_default_val = nested_defaults
-            defaults[f.name] = group_default_val
+            if has_default:
+                defaults[f.name] = group_default_val
             if not desc:
                 nested_doc = inspect.getdoc(nested_cls) or ""
                 desc = nested_doc.splitlines()[0].strip() if nested_doc else ""
@@ -352,6 +384,8 @@ def introspect_dataclass(
                 "description": desc,
                 "children": nested_fields,
             }
+            if not has_default:
+                del group_info["default"]
             if is_nullable:
                 group_info["nullable"] = True
                 group_info["group_defaults"] = nested_defaults
@@ -407,6 +441,8 @@ def introspect_dataclass(
                     if (is_nullable and serialized_default is None)
                     else (serialized_default if isinstance(serialized_default, list) else [])
                 )
+                if not has_default:
+                    field_info.pop("default", None)
                 fields_schema.append(field_info)
                 continue
 
@@ -462,6 +498,8 @@ def introspect_dataclass(
                 else ("" if serialized_default is None else str(serialized_default))
             )
 
+        if not has_default:
+            field_info.pop("default", None)
         fields_schema.append(field_info)
 
     return fields_schema, defaults

@@ -216,10 +216,10 @@ def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
 def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
     """Find a parametric model's entrypoint function and its Params dataclass (if any)."""
     entrypoint_name = str(meta.get("entrypoint") or "").strip()
-    is_data_only_spec = meta.get("role") == "spec" and not entrypoint_name
 
     func = None
-    if not is_data_only_spec:
+    # A spec holds values only, so it has no entrypoint.
+    if meta.get("role") != "spec":
         func = getattr(module, entrypoint_name, None)
         if func is None:
             raise AttributeError(f"Entrypoint {entrypoint_name} not found in {meta['path']}")

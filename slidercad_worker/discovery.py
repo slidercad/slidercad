@@ -195,6 +195,50 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
     }
 
 
+def _tree_imports_build123d(tree: ast.AST) -> bool:
+    """Return True if the file imports build123d anywhere, even inside a function."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] == "build123d" for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "build123d":
+            return True
+    return False
+
+
+def _classify_spec(
+    tree: ast.AST,
+    stem: str,
+    description: str,
+    model_name: str,
+    dataclass_params_classes: list[str],
+    create_funcs: list[str],
+    preview_funcs: list[str],
+) -> dict[str, Any]:
+    """Classify a `__role__ = "spec"` file: values only, so no geometry may be defined in it."""
+    problem = ""
+    if not dataclass_params_classes:
+        problem = '__role__ = "spec" requires a @dataclass *Params class'
+    elif _tree_imports_build123d(tree) or f"create_{stem}" in create_funcs or f"preview_{stem}" in preview_funcs:
+        problem = (
+            f"A spec holds values and never defines geometry, so it must not import build123d or define "
+            f"create_{stem} or preview_{stem}: move the geometry into a component that takes the spec as a group"
+        )
+    expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
+    params_class = ""
+    if dataclass_params_classes:
+        params_class = expected_cls if expected_cls in dataclass_params_classes else dataclass_params_classes[-1]
+    return {
+        "parametric": True,
+        "parse_error": problem,
+        "description": description,
+        "model_name": model_name,
+        "params_class": "" if problem else params_class,
+        "entrypoint": "",
+        "role": SPEC_ROLE,
+        "has_preview": False,
+    }
+
+
 def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     """Statically classify a .py file, or return None if it is not a CAD model."""
     try:
@@ -281,32 +325,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             )
 
     if role == SPEC_ROLE:
-        if not dataclass_params_classes:
-            return {
-                "parametric": True,
-                "parse_error": '__role__ = "spec" requires a @dataclass *Params class',
-                "description": first_line,
-                "model_name": model_name,
-                "params_class": "",
-                "entrypoint": "",
-                "role": SPEC_ROLE,
-                "has_preview": False,
-            }
-        expected_fn = f"create_{stem}"
-        entrypoint = expected_fn if expected_fn in create_funcs else ""
-        has_preview = bool(entrypoint) and (f"preview_{stem}" in preview_funcs)
-        expected_cls = "".join(part.capitalize() for part in stem.split("_")) + "Params"
-        params_class = expected_cls if expected_cls in dataclass_params_classes else dataclass_params_classes[-1]
-        return {
-            "parametric": True,
-            "parse_error": "",
-            "description": first_line,
-            "model_name": model_name,
-            "params_class": params_class,
-            "entrypoint": entrypoint,
-            "role": SPEC_ROLE,
-            "has_preview": has_preview,
-        }
+        return _classify_spec(tree, stem, first_line, model_name, dataclass_params_classes, create_funcs, preview_funcs)
 
     if create_funcs or fallback_funcs:
         expected_fn = f"create_{stem}"

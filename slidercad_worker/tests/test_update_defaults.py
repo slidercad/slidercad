@@ -710,7 +710,7 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
         "@dataclass\n"
         "class BracketParams:\n"
         "    length: float = param(40.0)\n"
-        "    profile: ProfileParams = group(ProfileParams, show=())\n"
+        '    profile: ProfileParams = group(ProfileParams, preset="s30", show=())\n'
         "def create_bracket(params: BracketParams):\n"
         "    return None\n",
         encoding="utf-8",
@@ -787,8 +787,8 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
         "@dataclass\n"
         "class AdapterParams:\n"
         "    thickness: float = param(4.0)\n"
-        "    rail_a: ExtrusionParams = group(ExtrusionParams)\n"
-        "    rail_b: ExtrusionParams = group(ExtrusionParams)\n"
+        '    rail_a: ExtrusionParams = group(ExtrusionParams, preset="s10")\n'
+        '    rail_b: ExtrusionParams = group(ExtrusionParams, preset="s10")\n'
         "def create_adapter(params: AdapterParams):\n"
         "    return None\n",
         encoding="utf-8",
@@ -846,8 +846,12 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
         "from slidercad import param\n"
         "@dataclass\n"
         "class PinnedProfileParams:\n"
-        "    width: float = param(40.0)\n"
-        "    slot: float = param(8.0)\n",
+        "    width: float = param()\n"
+        "    slot: float = param()\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "specs" / "pinned_profile.presets.json").write_text(
+        json.dumps({"presets": {"standard": {"params": {"width": 40.0, "slot": 8.0}}}}),
         encoding="utf-8",
     )
     (lib_dir / "components" / "pinned_fastener.py").write_text(
@@ -885,7 +889,7 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
         "@dataclass\n"
         "class PinnedBracketParams:\n"
         "    height: float = param(20.0)\n"
-        '    profile: PinnedProfileParams = group(PinnedProfileParams, params={"width": 45.0})\n'
+        '    profile: PinnedProfileParams = group(PinnedProfileParams, preset="standard", params={"width": 45.0})\n'
         '    fastener: PinnedFastenerParams = group(PinnedFastenerParams, params={"head_style": "through"}, hide=("head_style",))\n'
         "def create_pinned_bracket(params: PinnedBracketParams):\n"
         "    return None\n",

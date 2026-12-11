@@ -175,6 +175,16 @@ def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
     return params
 
 
+def check_spec_presets(spec: Any) -> None:
+    """Raise ValueError unless the spec's presets.json holds at least one preset and every preset is complete."""
+    entries = _read_preset_entries(spec)
+    if not entries:
+        name = getattr(spec, "__name__", repr(spec))
+        raise ValueError(f"Spec {name} has no presets: add a presets.json with at least one complete preset")
+    for key in entries:
+        spec_preset_params(spec, key)
+
+
 def _unwrap_optional_type(tp: Any) -> Any:
     origin = get_origin(tp)
     if origin is Union or origin is types.UnionType:
@@ -228,7 +238,7 @@ def _coerce_to_hint(value: Any, hint: Any) -> Any:
     return value
 
 
-def _build_spec_instance(factory: Callable[[], T], params: dict[str, Any]) -> T:
+def build_spec_instance(factory: Callable[[], T], params: dict[str, Any]) -> T:
     """A spec built from one preset's complete values: it has no defaults to start from."""
     try:
         hints = get_type_hints(factory)
@@ -246,7 +256,7 @@ def _build_group_instance(
     """Instantiate ``factory()`` layered with optional ``preset_key`` and ``overrides``."""
     if is_spec(factory):
         spec_params = spec_preset_params(factory, preset_key)
-        instance = _build_spec_instance(factory, spec_params)
+        instance = build_spec_instance(factory, spec_params)
         return _apply_group_overrides(instance, overrides) if overrides else instance
     instance = factory()
     if preset_key:
