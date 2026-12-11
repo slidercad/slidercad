@@ -16,6 +16,7 @@ import {
 	DEFAULT_SHOW_REFERENCE_EDGES,
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
+import { BASE_PRESET_KEY, openingPresetKey } from './presetSelection';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
@@ -296,6 +297,9 @@ export class StudioState {
 	/** The active model is a plain build123d script with no parameter schema. */
 	activeModelIsScript = $derived(this.activeModel?.parametric === false);
 	activeModelRenderable = $derived(isModelRenderable(this.activeModel));
+
+	/** The active model is a spec: values only, so no Base preset, no source defaults and no geometry. */
+	activeModelIsSpec = $derived(this.activeModel?.role === 'spec');
 
 	/** The active model sits in a read-only library: only user-scope presets can change. */
 	activeLibraryReadOnly = $derived(
@@ -988,11 +992,10 @@ export class StudioState {
 			const mem = this.paramMemory.get(modelId);
 			if (mem) {
 				const memPreset =
-					mem.selectedPresetKey === 'base' || this.presets.some((p) => p.key === mem.selectedPresetKey)
+					(mem.selectedPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec)
+					|| this.presets.some((p) => p.key === mem.selectedPresetKey)
 						? mem.selectedPresetKey
-						: this.preferredKey && this.presets.some((p) => p.key === this.preferredKey)
-							? this.preferredKey
-							: 'base';
+						: openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec);
 				this.selectedPresetKey = memPreset;
 				const foundMemPreset = this.presets.find((p) => p.key === memPreset) ?? null;
 				this.selectedComponentPresets = {
@@ -1004,16 +1007,10 @@ export class StudioState {
 					this.fields,
 				);
 			} else {
-				const pinned = this.preferredKey ? this.presets.find((p) => p.key === this.preferredKey) : undefined;
-				if (pinned) {
-					this.selectedPresetKey = pinned.key;
-					this.selectedComponentPresets = extractComponentPresetSelections(pinned, this.fields);
-					this.params = resolvePresetParams(this.defaults, this.fields, pinned, this.components);
-				} else {
-					this.selectedPresetKey = 'base';
-					this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
-					this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
-				}
+				const opening = this.openingPreset();
+				this.selectedPresetKey = opening?.key ?? BASE_PRESET_KEY;
+				this.selectedComponentPresets = extractComponentPresetSelections(opening, this.fields);
+				this.params = resolvePresetParams(this.defaults, this.fields, opening, this.components);
 			}
 
 			const stemFallback = resp.model.local_id?.split('/').pop() || modelId;
@@ -1047,13 +1044,24 @@ export class StudioState {
 		}
 	}
 
+	/** The preset the active model opens on: its preferred one, else Base (null), else a spec's first. */
+	private openingPreset(): Preset | null {
+		const key = openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec);
+		return this.presets.find((p) => p.key === key) ?? null;
+	}
+
+	/** Where to land when the selected preset is gone: Base (null), or for a spec, which has none, its opening preset. */
+	private presetAfterLoss(): Preset | null {
+		return this.activeModelIsSpec ? this.openingPreset() : null;
+	}
+
 	selectPreset(presetKey: string): void {
-		const found = this.presets.find((p) => p.key === presetKey);
-		this.selectedPresetKey = found ? found.key : 'base';
+		const found = this.presets.find((p) => p.key === presetKey) ?? this.presetAfterLoss();
+		this.selectedPresetKey = found ? found.key : BASE_PRESET_KEY;
 		this.exportFilenameEdited = false;
 		this.nullableGroupMemory.clear();
-		this.selectedComponentPresets = extractComponentPresetSelections(found ?? null, this.fields);
-		this.params = resolvePresetParams(this.defaults, this.fields, found ?? null, this.components);
+		this.selectedComponentPresets = extractComponentPresetSelections(found, this.fields);
+		this.params = resolvePresetParams(this.defaults, this.fields, found, this.components);
 		if (this.activeModelId) {
 			this.paramMemory.delete(this.activeModelId);
 		}
@@ -1413,9 +1421,10 @@ export class StudioState {
 				this.selectedComponentPresets = extractComponentPresetSelections(stillPresent, this.fields);
 				this.params = resolvePresetParams(this.defaults, this.fields, stillPresent, this.components);
 			} else {
-				this.selectedPresetKey = 'base';
-				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
-				this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
+				const fallback = this.presetAfterLoss();
+				this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
+				this.selectedComponentPresets = extractComponentPresetSelections(fallback, this.fields);
+				this.params = resolvePresetParams(this.defaults, this.fields, fallback, this.components);
 			}
 			this.paramMemory.delete(modelId);
 			void this.triggerRender(false);
@@ -1803,10 +1812,10 @@ export class StudioState {
 							this.presets = resp.presets ?? [];
 							this.preferredKey = resp.preferred_key ?? '';
 							if (
-								this.selectedPresetKey !== 'base'
+								(this.selectedPresetKey !== BASE_PRESET_KEY || this.activeModelIsSpec)
 								&& !this.presets.some((p) => p.key === this.selectedPresetKey)
 							) {
-								this.selectedPresetKey = 'base';
+								this.selectedPresetKey = this.presetAfterLoss()?.key ?? BASE_PRESET_KEY;
 							}
 							const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
 							this.selectedComponentPresets = {

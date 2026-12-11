@@ -630,3 +630,25 @@ describe('params helpers', () => {
 		expect(parentResolved.fastener).toEqual({ head_style: 'through', elongation: 6 });
 	});
 });
+
+describe('a spec has no defaults', () => {
+	const fields: ParamField[] = [
+		{ name: 'diameter', path: 'diameter', label: 'Diameter', type: 'float', description: '' },
+		{ name: 'thickness', path: 'thickness', label: 'Thickness', type: 'float', description: '' },
+	];
+
+	it('resolves a complete preset onto an empty defaults record', () => {
+		const preset: Preset = {
+			key: 'disc_6x2',
+			label: '6 x 2',
+			description: '',
+			source: 'project',
+			params: { diameter: 6, thickness: 2 },
+		};
+		expect(resolvePresetParams({}, fields, preset)).toEqual({ diameter: 6, thickness: 2 });
+	});
+
+	it('keeps remembered values for declared fields although defaults has no key for them', () => {
+		expect(mergeWithDefaults({}, { diameter: 8, stray: 1 }, fields)).toEqual({ diameter: 8 });
+	});
+});

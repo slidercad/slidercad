@@ -310,6 +310,73 @@ describe('StudioState', () => {
 		expect(state.params).toEqual({ width: 20 });
 	});
 
+	describe('a spec', () => {
+		function makeSpecDetail(preferredKey: string): ModelDetailResponse {
+			const spec: ModelInfo = {
+				...makeModel('lib/magnet_disc', '/lib/magnet_disc/magnet_disc.py'),
+				role: 'spec',
+				entrypoint: '',
+			};
+			const field = (name: string) => ({
+				name,
+				path: name,
+				label: name,
+				type: 'float' as const,
+				description: '',
+			});
+			return {
+				ok: true,
+				model: spec,
+				description: '',
+				fields: [field('diameter'), field('thickness')],
+				defaults: {},
+				presets: [
+					{
+						key: 'disc_6x2',
+						label: '6 x 2',
+						description: '',
+						source: 'project',
+						params: { diameter: 6, thickness: 2 },
+					},
+					{
+						key: 'disc_8x3',
+						label: '8 x 3',
+						description: '',
+						source: 'project',
+						params: { diameter: 8, thickness: 3 },
+					},
+				],
+				preferred_key: preferredKey,
+			};
+		}
+
+		it('opens on its preferred preset, else its first, and never renders', async () => {
+			state.attachViewport(fakeViewport as unknown as CadViewportController);
+			mockApi.getModel.mockResolvedValueOnce(makeSpecDetail('disc_8x3'));
+			await state.selectModel('lib/magnet_disc');
+			expect(state.selectedPresetKey).toBe('disc_8x3');
+			expect(state.params).toEqual({ diameter: 8, thickness: 3 });
+
+			mockApi.getModel.mockResolvedValueOnce(makeSpecDetail(''));
+			await state.selectModel('lib/magnet_disc');
+			expect(state.selectedPresetKey).toBe('disc_6x2');
+			expect(state.params).toEqual({ diameter: 6, thickness: 2 });
+			expect(state.paramsModified).toBe(false);
+
+			expect(state.activeModelIsSpec).toBe(true);
+			expect(state.activeModelRenderable).toBe(false);
+			expect(mockApi.renderModel).not.toHaveBeenCalled();
+		});
+
+		it('falls back to its opening preset, not Base, when the selected preset is gone', async () => {
+			mockApi.getModel.mockResolvedValueOnce(makeSpecDetail(''));
+			await state.selectModel('lib/magnet_disc');
+			state.selectPreset('missing');
+			expect(state.selectedPresetKey).toBe('disc_6x2');
+			expect(state.params).toEqual({ diameter: 6, thickness: 2 });
+		});
+	});
+
 	it('applyUpdateDefaults refreshes preferredKey and clears param memory when params updated', async () => {
 		state.attachViewport(fakeViewport as unknown as CadViewportController);
 		const box = makeModel('lib/box', '/lib/box/box.py');

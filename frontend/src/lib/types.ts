@@ -224,7 +224,8 @@ export interface ParamField {
 	path: string;
 	label: string;
 	type: ParamFieldType;
-	default: unknown;
+	/** Absent on a spec's fields, which have no default: its values live in its presets. */
+	default?: unknown;
 	group_defaults?: ParamsRecord;
 	component_id?: string;
 	component_name?: string;

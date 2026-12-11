@@ -129,10 +129,10 @@
 					</div>
 				{:else if studio.activeModel && !studio.activeModelRenderable}
 					<div class="max-w-sm space-y-2 text-center">
-						<div class="text-sm font-semibold opacity-80">Parameter Specification</div>
+						<div class="text-sm font-semibold opacity-80">Spec</div>
 						<div class="text-xs leading-relaxed opacity-60">
-							This specification defines shared parameters and presets only (no 3D geometry). Edit presets
-							in the panel or open a model that uses this spec.
+							A spec is a catalog of values with no geometry. Add or change presets in the panel, or open
+							a model or component that uses it to see them applied.
 						</div>
 					</div>
 				{:else}

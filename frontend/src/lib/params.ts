@@ -86,9 +86,10 @@ export function mergeWithDefaults(
 	const fieldByName = fields ? new Map(fields.map((f) => [f.name, f])) : null;
 
 	for (const [key, val] of Object.entries(overrides)) {
-		if (DANGEROUS_KEYS.has(key) || !hasOwn(merged, key)) continue;
-		const defVal = merged[key];
 		const field = fieldByName?.get(key);
+		// A spec's fields have no default, so a declared field is as good as a default's key.
+		if (DANGEROUS_KEYS.has(key) || !(hasOwn(merged, key) || field)) continue;
+		const defVal = merged[key];
 		if (isPlainObject(defVal) && isPlainObject(val)) {
 			merged[key] = mergeWithDefaults(defVal, val, field?.children);
 		} else if (defVal === null && isPlainObject(val) && field?.type === 'group') {

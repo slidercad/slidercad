@@ -213,7 +213,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Spec</span>
-						<span class="hint">Shared standards.</span>
+						<span class="hint">Shared values, no geometry.</span>
 					</span>
 				</label>
 			</div>

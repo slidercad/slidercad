@@ -266,6 +266,8 @@
 					>
 						<p>{overwriteNotice.detail}</p>
 					</Alert>
+				{:else if studio.activeModelIsSpec}
+					<p class="hint mt-1.5">Saves every value as a new preset, leaving the others as they are.</p>
 				{:else if isSavingFromBase}
 					<p class="hint mt-1.5">
 						Saves as a new preset without modifying
@@ -395,7 +397,7 @@
 	{#snippet footer()}
 		<div class="flex items-center justify-between gap-2">
 			<div>
-				{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
+				{#if studio.activeModel?.parametric && !studio.activeModelIsSpec && !studio.activeLibraryReadOnly}
 					<button
 						type="button"
 						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"

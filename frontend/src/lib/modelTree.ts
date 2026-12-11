@@ -24,8 +24,9 @@ export interface TreeModelNode {
 
 export type TreeNode = TreeFolderNode | TreeModelNode;
 
+/** A spec holds values only, so it has nothing to render or export. */
 export function isModelRenderable(model: ModelInfo | null | undefined): boolean {
-	return Boolean(model && !(model.role === 'spec' && !model.entrypoint));
+	return Boolean(model && model.role !== 'spec');
 }
 
 export interface TreeFilter {
