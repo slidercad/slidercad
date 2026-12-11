@@ -527,13 +527,20 @@ dialog.studio-dialog {
 		--status-step-error-bg: var(--color-error);
 		--status-step-error-color: var(--color-error-content);
 
-		/* CountPill */
-		--count-pill-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
-		--count-pill-color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
-		--count-pill-font-size: var(--text-3xs);
-		--count-pill-font-weight: 500;
-		--count-pill-pad-x: 0.375rem;
-		--count-pill-pad-y: 0.125rem;
+		/* RowBadge: a count or short label at the end of a list row */
+		--row-badge-pad-x: 0.375rem;
+		--row-badge-pad-y: 0.125rem;
+		--row-badge-radius: 9999px;
+		--row-badge-font-size: var(--text-3xs);
+		--row-badge-font-weight: 500;
+		--row-badge-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+		--row-badge-color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+
+		/* RowIcon: a bare status icon at the end of a list row (read-only padlock, a problem) */
+		--row-icon-size: calc(var(--spacing) * 3.5);
+		--row-icon-opacity: 0.55;
+		--row-icon-warning-color: var(--color-warning);
+		--row-icon-error-color: var(--color-error);
 	}
 }
 
@@ -638,16 +645,35 @@ dialog.studio-dialog {
 		right: var(--notice-dot-corner-offset);
 	}
 
-	.count-pill {
+	.row-badge {
+		display: inline-flex;
 		flex-shrink: 0;
-		border-radius: 9999px;
-		padding: var(--count-pill-pad-y) var(--count-pill-pad-x);
-		background-color: var(--count-pill-bg);
-		color: var(--count-pill-color);
-		font-size: var(--count-pill-font-size);
-		font-weight: var(--count-pill-font-weight);
+		align-items: center;
+		border-radius: var(--row-badge-radius);
+		padding: var(--row-badge-pad-y) var(--row-badge-pad-x);
+		font-size: var(--row-badge-font-size);
+		font-weight: var(--row-badge-font-weight);
+		background-color: var(--row-badge-bg);
+		color: var(--row-badge-color);
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
+	}
+
+	.row-icon {
+		width: var(--row-icon-size);
+		height: var(--row-icon-size);
+	}
+
+	.row-icon--muted {
+		opacity: var(--row-icon-opacity);
+	}
+
+	.row-icon--warning {
+		color: var(--row-icon-warning-color);
+	}
+
+	.row-icon--error {
+		color: var(--row-icon-error-color);
 	}
 
 	/*

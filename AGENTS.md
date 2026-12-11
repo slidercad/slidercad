@@ -208,24 +208,26 @@ These three principles come first and apply to every language in the repo.
       name with an optional suffix or joined button), `ExportFolderField`,
       `IconButton` (icon-only buttons; `iconButtonClass()` where it must be a
       `<div>`), `ToolbarButton` (small outlined text button in a list header),
-      `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `CountPill`,
-      `RowActionButton`, `RowNotice` (a message under a list row with its
-      buttons at the right), and the text role classes `.hint` (secondary text;
-      `.hint--error`, `.hint--warning` for messages), `.path-text` (file paths),
-      and `.quiet-action` for a secondary button that should not compete with
-      the main one. Each takes props for intended variations and reads
+      `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `RowBadge`,
+      `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list row with
+      its buttons at the right), and the text role classes `.hint` (secondary
+      text; `.hint--error`, `.hint--warning` for messages), `.path-text` (file
+      paths), and `.quiet-action` for a secondary button that should not compete
+      with the main one. Each takes props for intended variations and reads
       `--<component>-*` tokens in `src/styles.css`; extend one rather than
       restyling a copy.
-    - **Badges, notice dots and counts** — use `Badge`, `NoticeDot` and
-      `CountPill`, never a hand-styled `<span>`. `Badge` defaults to the house
+    - **Badges, notice dots and counts** — use `Badge`, `NoticeDot`, `RowBadge`
+      and `RowIcon`, never a hand-styled `<span>`. `Badge` defaults to the house
       style (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant`
       (`solid`, `outline`, `ghost`, `dash`) or `size="compact"` only when a
-      badge is meant to differ, so every departure is visible in review. Their
-      sizes and colours are tokens in `src/styles.css` (`--notice-dot-*`,
-      `--count-pill-*`, `--badge-compact-*`). A state shown on more than one
-      screen (Update available, Modified) takes its word and colour from
-      `STATUS_BADGES` in `src/lib/statusBadges.ts`, so it reads the same
-      everywhere.
+      badge is meant to differ, so every departure is visible in review. At the
+      end of a list row, data (a count, a short label) goes in a `RowBadge` and
+      status (read-only, a problem) is a bare `RowIcon`, muted or in the
+      problem's colour. Their sizes and colours are tokens in `src/styles.css`
+      (`--notice-dot-*`, `--row-badge-*`, `--row-icon-*`, `--badge-compact-*`).
+      A state shown on more than one screen (Update available, Modified) takes
+      its word and colour from `STATUS_BADGES` in `src/lib/statusBadges.ts`, so
+      it reads the same everywhere.
     - **Row actions** — a button that takes something out of a list is always
       `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
       nothing is lost (a library or skills folder stays on disk) and

@@ -13,8 +13,10 @@
 	import LucideLayers from '~icons/lucide/layers';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
-	import Badge from './Badge.svelte';
-	import CountPill from './CountPill.svelte';
+	import RowBadge from './RowBadge.svelte';
+	import RowIcon from './RowIcon.svelte';
+	import LucideCircleAlert from '~icons/lucide/circle-alert';
+	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
 
 	interface Props {
 		nodes: TreeNode[];
@@ -100,27 +102,21 @@
 						<!-- Where the library comes from answers "why is this locked?". -->
 						<LibrarySourceIcon
 							status={studio.libraryStatuses[node.libraryId]}
-							class="h-3 w-3 opacity-55"
+							class="row-icon row-icon--muted"
 							showUpdateDot
 						/>
 					{/if}
 
 					{#if isLibrary && studio.readOnlyLibraryIds.has(node.libraryId)}
-						<span
-							class="inline-flex shrink-0"
-							title="Read-only: SliderCAD will not change files in this library"
-						>
-							<LucideLock class="h-3 w-3 opacity-55" role="img" aria-label="Read-only" />
-						</span>
+						<RowIcon icon={LucideLock} title="Read-only: SliderCAD will not change files in this library" />
 					{/if}
 
 					{#if node.error}
-						<Badge tone="warning" variant="solid" title={node.error}>!</Badge>
+						<RowIcon icon={LucideTriangleAlert} tone="warning" title={node.error} />
 					{:else}
-						<CountPill
-							count={node.modelCount}
-							title="{node.modelCount} model{node.modelCount === 1 ? '' : 's'}"
-						/>
+						<RowBadge title="{node.modelCount} model{node.modelCount === 1 ? '' : 's'}">
+							{node.modelCount}
+						</RowBadge>
 					{/if}
 				</button>
 
@@ -187,15 +183,9 @@
 							{node.model.name}
 						</span>
 						{#if hasError}
-							<Badge tone="error" variant="solid" title={node.model.parse_error}>!</Badge>
+							<RowIcon icon={LucideCircleAlert} tone="error" title={node.model.parse_error ?? ''} />
 						{:else if node.model.parametric === false}
-							<Badge
-								variant="ghost"
-								class="opacity-70"
-								title="Standalone build123d script (no @dataclass parameters)"
-							>
-								Script
-							</Badge>
+							<RowBadge title="Standalone build123d script (no @dataclass parameters)">Script</RowBadge>
 						{/if}
 						{#if isActive}
 							<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />

@@ -29,7 +29,7 @@
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideLockOpen from '~icons/lucide/lock-open';
-	import CountPill from './CountPill.svelte';
+	import RowBadge from './RowBadge.svelte';
 	import IconButton from './IconButton.svelte';
 	import PathInput from './PathInput.svelte';
 
@@ -229,10 +229,9 @@
 						</div>
 						<div class="library-list__count">
 							{#if lib.modelCount !== undefined && !libErr}
-								<CountPill
-									count={lib.modelCount}
-									title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}"
-								/>
+								<RowBadge title="{lib.modelCount} model{lib.modelCount === 1 ? '' : 's'}">
+									{lib.modelCount}
+								</RowBadge>
 							{/if}
 						</div>
 						<div class="flex shrink-0 items-center gap-0.5">

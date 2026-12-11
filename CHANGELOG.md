@@ -32,6 +32,8 @@ Presets you pinned as preferred are kept; a "reset to base" pin is forgotten. Sl
 
 - The preset made of a model's own field values is now called **Base** everywhere, and "default" means only a field's default value. **Library authors:** rename the `"default"` block in `presets.json` to `"base"`, `@default_preset` to `@base_preset` (and `__default_preset__` to `__base_preset__`), and any `component_presets` value of `"default"` to `"base"`. The preset a model opens with is now called **Preferred** in the app (**Set as preferred**, **Preferred preset reset to base.**), and a "reset to base" you pinned before this change is forgotten, so those models open on their library's preferred preset again.
 
+- The end of an Explorer row is tidier: a library's model count and a model's **Script** label share one badge style, and status shows as a bare icon beside them. A library or model with a problem is marked with the same warning or error icon the rest of the app uses, in its colour, instead of a solid `!`.
+
 - A model that fails to load, parse or build now shows its error in one place, the 3D viewport, titled **Model failed to load**, **Model failed to parse** or **Model failed to build**, with the message, a copy button and the Python traceback in the panel above the status bar. The Parameters pane no longer repeats it and just says there are no parameters.
 
 ## [0.4.0] - 2026-12-11
