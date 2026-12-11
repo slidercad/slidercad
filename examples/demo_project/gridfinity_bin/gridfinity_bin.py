@@ -19,7 +19,7 @@ from typing import Literal
 
 from build123d import *
 from OCP.StdFail import StdFail_NotDone
-from slidercad import default_preset, group, param, register_libraries
+from slidercad import base_preset, group, param, register_libraries
 
 register_libraries(__file__)
 
@@ -258,7 +258,7 @@ class OverhangParams:
     )
 
 
-@default_preset(
+@base_preset(
     "2x2x6U - Scoop - Label 1U",
     desc="2x2x6U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
 )

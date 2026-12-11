@@ -19,7 +19,7 @@ __role__ = "spec"
 from dataclasses import dataclass
 
 from build123d import Align, Cylinder, Part
-from slidercad import default_preset, param
+from slidercad import base_preset, param
 
 # ==============================================================================
 # Standardized Export Configuration
@@ -28,7 +28,7 @@ EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
 EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 
-@default_preset(
+@base_preset(
     "6 × 2 mm Disc",
     desc="The most common hobby magnet, and the size Gridfinity bases are designed around",
 )

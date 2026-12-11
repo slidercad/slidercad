@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from build123d import *
-from slidercad import default_preset, param
+from slidercad import base_preset, param
 
 # ==============================================================================
 # SliderCAD Discovery
@@ -39,7 +39,7 @@ EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 LABEL_ROOF_THICKNESS: float = 0.6
 
 
-@default_preset(
+@base_preset(
     "Pred Printable Label (Standard Fit)",
     desc="Pred-compatible recessed label shelf with FDM-friendly clearance to prevent label buckling",
 )

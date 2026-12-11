@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import default_preset, group, param, register_libraries
+from slidercad import base_preset, group, param, register_libraries
 
 register_libraries(__file__)
 
@@ -38,7 +38,7 @@ GRIDFINITY_FOOT_HEIGHT: float = 4.75
 GRIDFINITY_CORNER_RADIUS: float = 3.75
 
 
-@default_preset(
+@base_preset(
     "Solid Feet (No Magnets)",
     desc="42 mm-pitch solid Gridfinity base feet without corner magnet pockets",
 )
