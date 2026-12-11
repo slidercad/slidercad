@@ -103,9 +103,11 @@ type PresetFile struct {
 }
 
 // BaseMeta carries optional display metadata for the synthesized canonical base preset.
+// NoBase marks a spec, whose values all live in its presets: it has no base preset to list.
 type BaseMeta struct {
 	Label       string
 	Description string
+	NoBase      bool
 }
 
 // Preset is the resolved preset returned to the UI.
@@ -646,14 +648,16 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 	}
 
 	result := make([]Preset, 0, len(keys)+1)
-	result = append(result, Preset{
-		Key:          "base",
-		Label:        baseLabel,
-		Description:  baseDesc,
-		Source:       "base",
-		Verification: baseVerification,
-		Params:       map[string]any{},
-	})
+	if baseMeta == nil || !baseMeta.NoBase {
+		result = append(result, Preset{
+			Key:          "base",
+			Label:        baseLabel,
+			Description:  baseDesc,
+			Source:       "base",
+			Verification: baseVerification,
+			Params:       map[string]any{},
+		})
+	}
 	for _, k := range keys {
 		result = append(result, byKey[k])
 	}

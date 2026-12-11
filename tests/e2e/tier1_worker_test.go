@@ -520,7 +520,8 @@ def create_full_meta(params: FullMetaParams):
 		"utils/helper_not_model.py":             "def helper(): return 1\n",
 		"components/comp_helper_not_cad.py":     "CONST = 123\n",
 		"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
-		"specs/sample_spec/sample_spec.py":      "__role__ = \"spec\"\nfrom dataclasses import dataclass\n@dataclass\nclass SampleSpecParams:\n    width: float = 10.0\n    depth: float = 5.0\n",
+		"specs/sample_spec/sample_spec.py":      "__role__ = \"spec\"\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass SampleSpecParams:\n    width: float = param()\n    depth: float = param()\n",
+		"specs/sample_spec/presets.json":        `{"presets": {"standard": {"params": {"width": 10.0, "depth": 5.0}}}}`,
 		"spec_consumer.py": `from dataclasses import dataclass
 from slidercad import group
 from specs.sample_spec.sample_spec import SampleSpecParams
@@ -528,7 +529,7 @@ import build123d as b3d
 
 @dataclass
 class SpecConsumerParams:
-    spec: SampleSpecParams = group(SampleSpecParams)
+    spec: SampleSpecParams = group(SampleSpecParams, preset="standard")
 
 def create_spec_consumer(params: SpecConsumerParams):
     return b3d.Box(params.spec.width, params.spec.depth, 5)
@@ -578,7 +579,7 @@ def preview_spec_consumer(params: SpecConsumerParams):
 		t.Fatalf("stdlib_dataclass schema failed: %v", stdSchema)
 	}
 
-	// Data-only spec discovery & schema
+	// Spec discovery & schema
 	specMeta, ok := byID["mylib/specs/sample_spec"]
 	if !ok {
 		t.Fatalf("sample_spec missing from models: %v", byID)
@@ -592,6 +593,11 @@ def preview_spec_consumer(params: SpecConsumerParams):
 	_, specSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/specs/sample_spec", "/schema"))
 	if sOK, _ := jsonBool(specSchema, "ok"); !sOK {
 		t.Fatalf("sample_spec schema failed: %v", specSchema)
+	}
+	for _, fieldRaw := range jsonSlice(t, specSchema["fields"], "sample_spec fields") {
+		if _, hasDefault := jsonMap(t, fieldRaw, "sample_spec field")["default"]; hasDefault {
+			t.Fatalf("a spec field has no default, got %v", fieldRaw)
+		}
 	}
 
 	// Linked spec defaults to picker-only (children hidden) and preview_<stem> populates reference_part_ids

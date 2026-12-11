@@ -902,29 +902,28 @@ func buildStarterModelSource(name, template, role string) string {
 	snake := toSnakeIdentifier(name)
 	declarations := starterDeclarations(role)
 	if role == "spec" {
+		// A spec holds values and no geometry: its fields have no defaults, because every
+		// value lives in a preset of its presets.json (see starterSpecPresets).
 		return fmt.Sprintf(`"""%s — shared parameter specification."""
 %s
 from dataclasses import dataclass
 
-from slidercad import base_preset, param
+from slidercad import param
 
 
-@base_preset("Standard %s", desc="Default specification values")
 @dataclass
 class %sParams:
     """Shared parameters."""
 
     width: float = param(
-        40.0,
         desc="Nominal width",
         unit="mm", min=5.0, max=300.0, step=1.0,
     )
     thickness: float = param(
-        6.0,
         desc="Nominal thickness",
         unit="mm", min=1.0, max=50.0, step=0.5,
     )
-`, name, declarations, pascal, pascal)
+`, name, declarations, pascal)
 	}
 
 	if template == "script" {
@@ -998,6 +997,23 @@ if __name__ == "__main__":
     run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 `, name, declarations, pascal, pascal, snake, snake, pascal, pascal, pascal, snake)
 }
+
+// starterSpecPresets is the presets.json a new spec starts with: one complete preset,
+// marked preferred, since a spec has no base preset to open on.
+const starterSpecPresets = `{
+	"preferred": "standard",
+	"presets": {
+		"standard": {
+			"label": "Standard",
+			"description": "Starting values: replace them with the real thing",
+			"params": {
+				"width": 40.0,
+				"thickness": 6.0
+			}
+		}
+	}
+}
+`
 
 func writeExclusiveFile(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -1462,6 +1478,12 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
 		}
+		if role == "spec" {
+			if err := writeExclusiveFile(filepath.Join(modelDir, "presets.json"), []byte(starterSpecPresets)); err != nil {
+				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+				return
+			}
+		}
 
 		if running, _ := s.worker.Status(); running {
 			_ = s.worker.Reload(r.Context())
@@ -1838,6 +1860,10 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		defaults = map[string]any{}
 	}
 	componentBundles := s.loadComponentBundles(r.Context(), modelID, fields)
+	if err := validateSpecPresetRefs(presetList, fields, componentBundles); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_spec_preset", err.Error())
+		return
+	}
 
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
@@ -1960,15 +1986,6 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.hasDesktop() {
-		if schema, schemaErr := s.worker.GetSchema(r.Context(), modelID); schemaErr == nil && schema != nil && schema.OK {
-			if schema.Model.Role == "spec" && strings.TrimSpace(schema.Model.Entrypoint) == "" {
-				writeError(w, http.StatusBadRequest, "not_renderable", "This specification defines parameters only and has no 3D geometry.")
-				return
-			}
-		}
-	}
-
 	var stem string
 	var libraryID string
 	if customStem := strings.TrimSpace(req.Filename); customStem != "" {
@@ -2073,7 +2090,13 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 }
 
 func schemaBasePresetMeta(schema *worker.SchemaResponse) *presets.BaseMeta {
-	if schema == nil || schema.BasePreset == nil {
+	if schema == nil {
+		return nil
+	}
+	if schema.Model.Role == "spec" {
+		return &presets.BaseMeta{NoBase: true}
+	}
+	if schema.BasePreset == nil {
 		return nil
 	}
 	return &presets.BaseMeta{
@@ -2186,10 +2209,11 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 	)
 
 	key, err := presets.Save(modelID, schema.Model.Dir, presets.SaveOptions{
-		Label:            label,
-		Description:      strings.TrimSpace(req.Description),
-		Scope:            scope,
-		FullSnapshot:     req.FullSnapshot,
+		Label:       label,
+		Description: strings.TrimSpace(req.Description),
+		Scope:       scope,
+		// A spec has no defaults to diff against, and every one of its presets is complete.
+		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
 		CurrentParams:    req.Params,
 		Defaults:         effectiveDefaults,
 		SchemaShape:      schemaShape,

@@ -2262,8 +2262,26 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	if !strings.Contains(src, `__role__ = "spec"`) || !strings.Contains(src, "class ExtrusionProfileParams:") {
 		t.Fatalf("unexpected spec scaffold source:\n%s", src)
 	}
-	if strings.Contains(src, "def create_") {
-		t.Fatalf("spec scaffold should be data-only without create_*, got:\n%s", src)
+	if strings.Contains(src, "def create_") || strings.Contains(src, "build123d") || strings.Contains(src, "base_preset") {
+		t.Fatalf("spec scaffold must hold values only, got:\n%s", src)
+	}
+	if strings.Contains(src, "param(40") || strings.Contains(src, "param(\n        40") {
+		t.Fatalf("spec scaffold fields must have no defaults, got:\n%s", src)
+	}
+	presetsRaw, err := os.ReadFile(filepath.Join(libDir, "extrusion_profile", "presets.json"))
+	if err != nil {
+		t.Fatalf("read scaffolded spec presets: %v", err)
+	}
+	var starter struct {
+		Preferred string                    `json:"preferred"`
+		Presets   map[string]map[string]any `json:"presets"`
+	}
+	if err := json.Unmarshal(presetsRaw, &starter); err != nil {
+		t.Fatalf("scaffolded spec presets.json is not valid JSON: %v", err)
+	}
+	params, _ := starter.Presets[starter.Preferred]["params"].(map[string]any)
+	if starter.Preferred == "" || len(params) != 2 {
+		t.Fatalf("scaffolded spec needs one complete preferred preset, got %s", presetsRaw)
 	}
 }
 
