@@ -41,13 +41,6 @@ type InstallResult struct {
 	UVPath     string          `json:"uv_path,omitempty"`
 }
 
-// The floor is 0.12 because that is where build123d added insert(), which the shipped models
-// use; add() still works but is deprecated from 0.13 and warns.
-var defaultCADPackages = []string{
-	"build123d>=0.12,<1.0",
-	"ocp_tessellate>=3.0,<4.0",
-}
-
 // InstallEnvironment provisions SliderCAD's shared managed virtual environment (or TargetVenvDir)
 // using uv + managed Python 3.14 and installs build123d + ocp_tessellate (plus any library
 // requirements.txt files), streaming live output via onEvent.
@@ -240,7 +233,7 @@ func cadInstallPlan(venvPython, defaultDir string, upgrade bool, reqFiles []stri
 	if upgrade {
 		args = append(args, "-P", "build123d", "-P", "ocp_tessellate")
 	}
-	args = append(args, defaultCADPackages...)
+	args = append(args, cadPackages...)
 	if upgrade {
 		for _, f := range reqFiles {
 			args = append(args, "-r", f)
