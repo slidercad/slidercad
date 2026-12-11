@@ -15,8 +15,11 @@
 		title?: string;
 		ariaLabel?: string;
 		icon?: Component<SVGAttributes<SVGSVGElement>>;
-		/** `warning` fills the button, for the one action that confirms a warning. */
-		tone?: 'neutral' | 'warning';
+		/**
+		 * `primary` fills the button for a row's main action (Update, as on the
+		 * Agent Skills screen); `warning` for the one action that confirms a warning.
+		 */
+		tone?: 'neutral' | 'primary' | 'warning';
 		/** Rests faded until hovered, for a secondary action. */
 		quiet?: boolean;
 		disabled?: boolean;
@@ -40,6 +43,7 @@
 
 	const TONE_CLASSES: Record<NonNullable<Props['tone']>, string> = {
 		neutral: 'btn-ghost border-(--toolbar-button-border-color)',
+		primary: 'btn-primary',
 		warning: 'btn-warning',
 	};
 </script>

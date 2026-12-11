@@ -92,12 +92,12 @@ describe('libraryRowAction', () => {
 
 describe('libraryBadges', () => {
 	it('flags updates and edits, but not edits inside a git checkout', () => {
-		expect(libraryBadges(undefined)).toEqual({ updateAvailable: false, edited: false });
+		expect(libraryBadges(undefined)).toEqual({ updateAvailable: false, modified: false });
 		expect(libraryBadges(status({ updatable: true, update_available: true, locally_modified: true }))).toEqual({
 			updateAvailable: true,
-			edited: true,
+			modified: true,
 		});
-		expect(libraryBadges(status({ is_git_repo: true, locally_modified: true })).edited).toBe(false);
+		expect(libraryBadges(status({ is_git_repo: true, locally_modified: true })).modified).toBe(false);
 	});
 });
 

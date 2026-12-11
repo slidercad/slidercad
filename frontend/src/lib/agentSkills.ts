@@ -1,12 +1,9 @@
-import type { BadgeTone, BadgeVariant, SkillTarget, SkillTargetStatus } from './types';
+import { STATUS_BADGES, type StatusBadgeLook } from './statusBadges';
+import type { SkillTarget, SkillTargetStatus } from './types';
 
 export const SHARED_SKILL_TARGET_ID = 'agents';
 
-export interface SkillStatusBadge {
-	label: string;
-	tone?: BadgeTone;
-	/** Defaults to the Badge default, soft. */
-	variant?: BadgeVariant;
+export interface SkillStatusBadge extends StatusBadgeLook {
 	hint: string;
 	/** Shown at the list's secondary strength (see inheritedBadge). */
 	secondary?: boolean;
@@ -25,13 +22,11 @@ export const SKILL_STATUS_BADGES: Partial<Record<SkillTargetStatus, SkillStatusB
 		hint: 'The current SliderCAD skill is installed here',
 	},
 	update_available: {
-		label: 'Update available',
-		tone: 'info',
+		...STATUS_BADGES.updateAvailable,
 		hint: 'A newer SliderCAD skill is available for this location',
 	},
 	modified: {
-		label: 'Modified',
-		tone: 'warning',
+		...STATUS_BADGES.modified,
 		hint: 'The installed skill folder was changed since SliderCAD wrote it',
 	},
 	symlink: {

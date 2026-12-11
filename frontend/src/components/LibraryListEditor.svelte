@@ -48,7 +48,7 @@
 		rowFooter?: Snippet<[LibraryDraft]>;
 		/** Status icons shown just before a row's padlock, such as where it came from. */
 		rowIcons?: Snippet<[LibraryDraft]>;
-		/** Badges shown just before a row's model count, such as its update state. */
+		/** Badges on the right of a row, just before its model count, such as its update state. */
 		rowBadges?: Snippet<[LibraryDraft]>;
 		onChange?: () => void;
 		onError?: (message: string) => void;
@@ -213,6 +213,8 @@
 							aria-label="Library display name"
 							class="input-bordered input min-w-0 text-xs font-medium input-xs"
 						/>
+						<!-- State badges sit on the right, as in Agent Skills, but before the count, so the
+						     count stays beside the buttons on every row whether or not it has a badge. -->
 						<div class="library-list__badges">
 							{#if rowBadges}
 								{@render rowBadges(lib)}

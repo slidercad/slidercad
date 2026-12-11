@@ -180,6 +180,7 @@
 			{#if studio.hasDesktop}
 				<ToolbarButton
 					label={busy === 'updating' ? 'Updating…' : busy === 'checking' ? 'Checking…' : 'Update'}
+					tone="primary"
 					disabled={disabled || busy !== ''}
 					data-library-action
 					onclick={() => void update(latest)}

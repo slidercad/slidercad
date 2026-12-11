@@ -57,11 +57,11 @@ export function libraryRowAction(status: LibraryStatus | undefined): LibraryRowA
 	return null;
 }
 
-/** The badges beside a library's count: an available update, and edits to a downloaded library. */
-export function libraryBadges(status: LibraryStatus | undefined): { updateAvailable: boolean; edited: boolean } {
+/** A library's badges: an available update, and edits to a downloaded library. */
+export function libraryBadges(status: LibraryStatus | undefined): { updateAvailable: boolean; modified: boolean } {
 	return {
 		updateAvailable: Boolean(status?.updatable && status.update_available),
-		edited: Boolean(status?.locally_modified && !status.is_git_repo),
+		modified: Boolean(status?.locally_modified && !status.is_git_repo),
 	};
 }
 

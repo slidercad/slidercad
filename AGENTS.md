@@ -221,7 +221,10 @@ These three principles come first and apply to every language in the repo.
       (`solid`, `outline`, `ghost`, `dash`) or `size="compact"` only when a
       badge is meant to differ, so every departure is visible in review. Their
       sizes and colours are tokens in `src/styles.css` (`--notice-dot-*`,
-      `--count-pill-*`, `--badge-compact-*`).
+      `--count-pill-*`, `--badge-compact-*`). A state shown on more than one
+      screen (Update available, Modified) takes its word and colour from
+      `STATUS_BADGES` in `src/lib/statusBadges.ts`, so it reads the same
+      everywhere.
     - **Row actions** — a button that takes something out of a list is always
       `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
       nothing is lost (a library or skills folder stays on disk) and
