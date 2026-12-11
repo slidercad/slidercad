@@ -8,6 +8,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- When a model file nearly follows the naming rules, its parameter panel now says so with a banner that names the fix, such as "Rename `build` to `create_my_bracket` to enable sliders". It covers a `build`, `generate` or `create` function, a `<Name>Params` class with no matching function, and a Params class with a typo or plural in its name. The file stays in the Explorer as a plain script.
+
+### Changed
+
+- Model discovery no longer guesses. A model or component is parametric only through a function named exactly `create_<file name>` and a class named `<FileName>Params` (any capitalisation, so `TSlotProfileParams` and `USBCMountParams` work). `build`, `generate`, `create`, the last `create_*` function and the last `*Params` class are no longer picked up. Renaming a model's file in SliderCAD now renames its `create_`, `preview_` and Params names to match.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

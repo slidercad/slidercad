@@ -214,7 +214,7 @@ def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
 
 
 def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
-    """Find a parametric model's entrypoint function and its Params dataclass (if any)."""
+    """Return a parametric model's `create_<stem>` function and its `<Stem>Params` dataclass (if any)."""
     entrypoint_name = str(meta.get("entrypoint") or "").strip()
     is_data_only_spec = meta.get("role") == "spec" and not entrypoint_name
 
@@ -224,34 +224,13 @@ def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None,
         if func is None:
             raise AttributeError(f"Entrypoint {entrypoint_name} not found in {meta['path']}")
 
+    # The Params class is whatever discovery matched by name: `<Stem>Params`, in any capitalisation.
+    # Nothing is inferred from annotations or other classes in the module.
     params_cls = None
-    # 1. Explicit type annotation on the first parameter of create_<model>(params: <Model>Params)
-    if func is not None:
-        try:
-            sig = inspect.signature(func)
-            hints = schema.safe_get_type_hints(func)
-            first_param = next(iter(sig.parameters.values()), None)
-            if first_param is not None:
-                ann = hints.get(first_param.name, first_param.annotation)
-                if inspect.isclass(ann) and dataclasses.is_dataclass(ann):
-                    params_cls = ann
-        except Exception:
-            pass
-
-    # 2. Discovered params_class name from AST
-    if params_cls is None and meta.get("params_class") and hasattr(module, meta["params_class"]):
+    if meta.get("params_class") and hasattr(module, meta["params_class"]):
         candidate = getattr(module, meta["params_class"])
         if dataclasses.is_dataclass(candidate) and isinstance(candidate, type):
             params_cls = candidate
-
-    # 3. Fallback: scan module for a *Params dataclass
-    if params_cls is None:
-        for attr_name in dir(module):
-            if attr_name.endswith("Params"):
-                candidate = getattr(module, attr_name)
-                if dataclasses.is_dataclass(candidate) and isinstance(candidate, type):
-                    params_cls = candidate
-                    break
 
     return params_cls, func
 

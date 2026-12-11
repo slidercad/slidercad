@@ -35,8 +35,8 @@ shared reference library).
   supports three tiers automatically:
     1. **Parametric (`<Model>Params` `@dataclass`):** Full structured UI form,
        presets, conditional fields, and saving defaults back to source.
-    2. **Function Parametric:** Sliders generated from typed `create_*` /
-       `build` / `generate` / `create` arguments.
+    2. **Function Parametric:** Sliders generated from typed
+       `create_<file name>` arguments.
     3. **Plain Script:** Any script importing `build123d` or calling `show()` —
        useful for quick experiments.
 - **Cross-library imports:** Libraries can declare an optional `library.json`

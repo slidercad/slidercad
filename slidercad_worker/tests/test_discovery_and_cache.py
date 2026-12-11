@@ -1793,8 +1793,8 @@ def _write_model(path: Path, content: bytes = b"X = 1\n") -> Path:
     return path
 
 
-def _model_source(extra: str = "") -> bytes:
-    return (extra + "def create_part():\n    return None\n").encode("utf-8")
+def _model_source(stem: str = "foo") -> bytes:
+    return f"def create_{stem}():\n    return None\n".encode()
 
 
 def _state_for(lib_dir: Path) -> WorkerState:
@@ -1815,7 +1815,7 @@ def test_rename_refuses_to_overwrite_sibling_in_model_folder(tmp_path: Path) -> 
 
 def test_rename_never_moves_the_library_root(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
-    _write_model(lib_dir / "lib.py", _model_source())
+    _write_model(lib_dir / "lib.py", _model_source("lib"))
     _write_model(lib_dir / "presets.json", b"{}")
     state = _state_for(lib_dir)
     model_id = next(iter(state.models))
@@ -1839,7 +1839,7 @@ def test_rename_rejects_names_discovery_skips(tmp_path: Path, rel_path: str, ste
 
 def test_rename_display_name_preserves_bytes_around_non_ascii(tmp_path: Path) -> None:
     head = b'\xef\xbb\xbf# a\x0cb\r\nMODEL_NAME = "Caf\xc3\xa9"\r\n'
-    tail = b"def create_part():\r\n    return None\r\n"
+    tail = b"def create_foo():\r\n    return None\r\n"
     model = _write_model(tmp_path / "foo.py", head + tail)
     state = _state_for(tmp_path)
     state.rename_model("lib/foo", name="New")

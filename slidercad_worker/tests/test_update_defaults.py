@@ -33,10 +33,10 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
     # Also test a BOM script with a dataclass field literal directly on line 1 to exercise bom_len offset math
     line1_py = model_dir / "line1_bom.py"
     line1_src = (
-        "class Line1Params: val: float = 5.0\n"
+        "class Line1BomParams: val: float = 5.0\n"
         "import dataclasses\n"
-        "Line1Params = dataclasses.dataclass(Line1Params)\n"
-        "def create_line1_bom(params: Line1Params): return None\n"
+        "Line1BomParams = dataclasses.dataclass(Line1BomParams)\n"
+        "def create_line1_bom(params: Line1BomParams): return None\n"
     )
     py_path.write_bytes(b"\xef\xbb\xbf" + src.encode("utf-8"))
     line1_py.write_bytes(b"\xef\xbb\xbf" + line1_src.encode("utf-8"))
@@ -84,7 +84,7 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
     )
     assert line1_apply["ok"] is True
     assert line1_apply["updated"] == 1
-    assert line1_py.read_bytes().startswith(b"\xef\xbb\xbfclass Line1Params: val: float = 9.25\n")
+    assert line1_py.read_bytes().startswith(b"\xef\xbb\xbfclass Line1BomParams: val: float = 9.25\n")
 
 
 def test_update_defaults_requires_expected_sha256_on_apply(tmp_path: Path) -> None:

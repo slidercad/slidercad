@@ -91,9 +91,9 @@ supported and neither is privileged.
   freely, and a model another model imports does not. Every folder on an import
   path must also be a valid Python identifier, while a model's own folders may
   be named anything, because models are loaded by path rather than imported.
-- Non-CAD helper modules (no `create_*`/`build`/`generate`/`create` entrypoint
-  and no `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery
-  wherever they live.
+- Non-CAD helper modules (no exact `create_<stem>` entrypoint and no
+  `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery wherever
+  they live.
 
 ### 1.1 Cross-Library Namespaced Imports & `library.json`
 
@@ -161,17 +161,52 @@ discovered file is described by three independent fields:
 | `parametric`  | Does it expose a parameter schema?            | `true`, `false`, or absent           | Derived from the AST                                                                               |
 | `role`        | Is it standalone, embedded, or a shared spec? | `"model"` / `"component"` / `"spec"` | Declared via `__role__`; defaults to `"model"`. `"helper"` opts the file out of discovery entirely |
 | `parse_error` | Is the file currently valid?                  | `""` or a diagnostic message         | Re-derived every discovery pass                                                                    |
+| `diagnostics` | Is a name one step from being recognised?     | A list of naming hints (see 2.1.1)   | Derived from the AST                                                                               |
 
 ### 2.1 Parameter interface (`parametric`)
 
-| Tier                             | `parametric` | Criteria                                                                                                                                            | Schema & Preview Behavior                                                                                                                                                                                                                                           |
-| -------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Model>Params` `@dataclass` + `create_<model>(params)` (or `create_*` / `build` / `generate` / `create`)                                   | Full structured UI form, `@default_preset`, presets, and safe source `update-defaults`.                                                                                                                                                                             |
-| **Tier 2 (Function Parametric)** | `true`       | Defines `create_*`, `build`, `generate`, or `create` with typed function parameters (no `@dataclass`)                                               | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported.                                                                                                                                                            |
-| **Tier 1 (Arbitrary Script)**    | `false`      | No `create_*`/`build`/`generate`/`create` entrypoint, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
+Naming is the contract: discovery never guesses. For a file whose stem is
+`<stem>` (the file name without `.py`):
 
-Files that contain neither a CAD entrypoint nor `build123d`/`ocp_vscode`/`show`
-AST usage are ignored.
+- the entrypoint is the function named exactly `create_<stem>`;
+- the Params class is the class named `<Stem>Params`, compared
+  **case-insensitively** after dropping underscores from the stem, so
+  `tslot_profile.py` accepts `TslotProfileParams` and `TSlotProfileParams`, and
+  `usbc_mount.py` accepts `USBCMountParams`, with no special case.
+
+Nothing else is an entrypoint or a Params class: not the last `create_*`
+function, not `build`, `generate` or `create`, not the last or only `*Params`
+class in the file, and not an annotation on the entrypoint's first argument.
+
+| Tier                             | `parametric` | Criteria                                                                                                                          | Schema & Preview Behavior                                                                                                                                                                                                                                           |
+| -------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Stem>Params` `@dataclass` + `create_<stem>(params)`                                                                     | Full structured UI form, `@default_preset`, presets, and safe source `update-defaults`.                                                                                                                                                                             |
+| **Tier 2 (Function Parametric)** | `true`       | Defines `create_<stem>` with typed function parameters and no `<Stem>Params` class                                                | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported.                                                                                                                                                            |
+| **Tier 1 (Arbitrary Script)**    | `false`      | No `create_<stem>`, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` at module level | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
+
+Files that contain neither `create_<stem>` nor `build123d`/`ocp_vscode`/`show`
+AST usage are ignored, unless they trip a naming hint below. A role of `"spec"`
+needs a `@dataclass` named `<Stem>Params` (it is a `parse_error` otherwise) and
+keeps the optional exact `create_<stem>`.
+
+#### 2.1.1 Naming hints (`diagnostics`)
+
+When a `model` or `component` file nearly follows the contract, discovery lists
+it as a Tier 1 script and attaches structured hints, which the UI shows as a
+banner above the parameters. Each hint is `{code, message, symbol, suggested}`:
+a stable `code`, a sentence naming the fix, the name found in the file, and the
+name it should have. Hints are produced only when the file imports `build123d`
+(or uses it at module level), and never for a `spec` or a `helper`.
+
+| `code`                | Raised when                                                                                                                       | Example message                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `entrypoint-misnamed` | A top-level `build`, `generate` or `create` exists and `create_<stem>` does not                                                   | Rename `build` to `create_my_bracket` to enable sliders.                                                              |
+| `entrypoint-missing`  | `<Stem>Params` exists, `create_<stem>` does not, and none of those generic names exists                                           | Add `create_my_bracket(params)` to enable sliders: the file defines `MyBracketParams` but no function with that name. |
+| `params-misnamed`     | No `<Stem>Params` exists, but a `*Param`/`*Params`/`*Parameters` class differs from it only by underscores, a plural, or one typo | Rename `MyBraketParams` to `MyBracketParams` so its fields become sliders.                                            |
+
+Extra `create_*` functions (for example `create_fastener_cutout`) are ordinary
+helpers and are never reported. The hints are plain data so a command-line check
+can reuse them later.
 
 ### 2.2 Broken files keep their identity
 
@@ -206,8 +241,7 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       `component_presets`, so editing a spec preset's values reaches every
       parent preset that names it, while choosing a different spec preset in one
       model changes only that model.
-    - A spec file must define at least one `@dataclass`-decorated `*Params`
-      class.
+    - A spec file must define a `@dataclass`-decorated `<Stem>Params` class.
     - A spec may be **data-only** (no `create_<stem>` entrypoint — SliderCAD
       still provides full schema, presets, and linked `group(...)` preset
       pickers, while `/render` and `/export` are skipped) **or renderable**
@@ -223,8 +257,8 @@ __role__ = "component"  # or "spec"; omit for "model", the default
   code and is never discovered, whatever folder it sits in. It is the only way
   to exclude a file, since no directory name does. A helper needs it only when
   it would otherwise look like a model — a module-level `build123d` import or
-  `show()` call, a top-level `create_*()`, or a top-level function named
-  `build`, `generate` or `create`.
+  `show()` call, or a lazy `build123d` import beside a function named `build`,
+  `generate` or `create` (which draws a naming hint).
 
 Role is a presentation and composition hint. It affects the Explorer's row icon
 and sort order (models → components → specs within each folder), and the
