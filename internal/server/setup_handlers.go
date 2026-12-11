@@ -120,9 +120,82 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// msgEnvironmentBusy replaces uv's raw "Access is denied" when another process holds a file in
+// the managed environment open.
+const msgEnvironmentBusy = "Close other programs using SliderCAD's Python environment, then try again."
+
+// envOps are the environment operations the setup handlers run. Tests replace them; New installs
+// the real ones.
+type envOps struct {
+	install        func(context.Context, setup.InstallOptions, func(setup.InstallEvent)) (setup.InstallResult, error)
+	previewUpgrade func(context.Context, setup.InstallOptions) (setup.UpgradePreview, error)
+	stopWorker     func()
+	// restartWorker brings back a worker stopped for an upgrade. After a successful upgrade it
+	// also reloads and tells the frontend to refresh.
+	restartWorker func(upgraded bool, venvDir string)
+}
+
+func (s *Server) defaultEnvOps() envOps {
+	return envOps{
+		install:        setup.InstallEnvironment,
+		previewUpgrade: setup.PreviewUpgrade,
+		stopWorker:     s.worker.Stop,
+		restartWorker: func(upgraded bool, venvDir string) {
+			if upgraded {
+				s.handlePyFileChanged(venvDir)
+				return
+			}
+			s.startWorkerReporting(context.Background())
+		},
+	}
+}
+
+// handleSetupUpgradePreview reports what upgrading the CAD packages would change. A dry run
+// touches no files, so the worker keeps running.
+func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		LibraryRoots []string `json:"library_roots"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	ctx, cleanup, err := s.beginSetupTask(r.Context())
+	if err != nil {
+		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+		return
+	}
+	defer cleanup()
+
+	preview, err := s.envOps.previewUpgrade(ctx, setup.InstallOptions{LibraryRoots: req.LibraryRoots})
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Preview cancelled"})
+			return
+		}
+		writeError(w, http.StatusUnprocessableEntity, "upgrade_preview_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"has_updates":   preview.HasUpdates,
+		"summary_lines": preview.SummaryLines,
+	})
+}
+
+// workerUsesManagedVenv reports whether the worker runs, or would run after a restart, from
+// SliderCAD's managed environment and so keeps files in it open.
+func (s *Server) workerUsesManagedVenv() bool {
+	venvDir, err := config.StudioVenvDir()
+	if err != nil {
+		return false
+	}
+	return s.workerPythonInside(venvDir)
+}
+
 func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		LibraryRoots []string `json:"library_roots"`
+		Upgrade      bool     `json:"upgrade"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -135,9 +208,17 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cleanup()
 
-	res, err := setup.InstallEnvironment(ctx, setup.InstallOptions{
+	// On Windows a running worker has OCP's .pyd files loaded, and uv cannot replace them.
+	workerStopped := false
+	if req.Upgrade && s.workerUsesManagedVenv() {
+		s.envOps.stopWorker()
+		workerStopped = true
+	}
+
+	res, err := s.envOps.install(ctx, setup.InstallOptions{
 		LibraryRoots: req.LibraryRoots,
 		SDKFS:        s.sdkFS,
+		Upgrade:      req.Upgrade,
 	}, func(ev setup.InstallEvent) {
 		if ev.Message != "" {
 			s.broadcastSSE("setup-progress", map[string]any{
@@ -154,9 +235,19 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	})
+	// Before answering, so the next request sees the worker as it is now. It comes back after a
+	// failed upgrade too, running whatever versions are still installed.
+	if workerStopped {
+		venvDir, _ := config.StudioVenvDir()
+		s.envOps.restartWorker(err == nil, venvDir)
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Installation cancelled"})
+			return
+		}
+		if req.Upgrade && setup.IsLockedFileError(err) {
+			writeError(w, http.StatusUnprocessableEntity, "environment_busy", msgEnvironmentBusy)
 			return
 		}
 		writeError(w, http.StatusUnprocessableEntity, "install_failed", err.Error())
