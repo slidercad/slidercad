@@ -290,6 +290,8 @@ export interface Preset {
 	verification?: PresetVerification | null;
 	component_presets?: Record<string, string>;
 	params: ParamsRecord;
+	/** Why this preset cannot be applied as saved (e.g. it names a spec preset that no longer exists). */
+	error?: string;
 }
 
 export interface ComponentPresetBundle {

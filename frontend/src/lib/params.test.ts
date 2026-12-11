@@ -352,6 +352,15 @@ describe('params helpers', () => {
 			hanging_hole: false,
 		});
 
+		// A flagged preset's picks are dropped: each group keeps the preset its own `preset=` names
+		const flagged: Preset = { ...preset, error: 'names a spec preset that is gone' };
+		expect(extractComponentPresetSelections(flagged, fields)).toEqual(
+			extractComponentPresetSelections(null, fields),
+		);
+		expect(resolvePresetParams(defaults, fields, flagged, components).pull_tab).toEqual(
+			resolvePresetParams(defaults, fields, { ...flagged, component_presets: {} }, components).pull_tab,
+		);
+
 		expect(extractComponentPresetSelections(preset, fields)).toEqual({
 			pull_tab: 'heavy_duty',
 			gridfinity: 'no_magnets',

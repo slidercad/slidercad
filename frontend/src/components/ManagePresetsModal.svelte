@@ -473,6 +473,9 @@
 											<Badge tone="primary">Preferred</Badge>
 										{/if}
 									</div>
+									{#if preset.error}
+										<p class="hint hint--error break-words">{preset.error}</p>
+									{/if}
 									{#if preset.description}
 										<p class="hint truncate">{preset.description}</p>
 									{/if}

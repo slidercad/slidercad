@@ -97,4 +97,7 @@
 		modified={studio.paramsModified}
 		onSelect={(key) => studio.selectPreset(key)}
 	/>
+	{#if selectedPreset?.error}
+		<p class="hint hint--error break-words">{selectedPreset.error}</p>
+	{/if}
 </div>
