@@ -290,7 +290,9 @@ These three principles come first and apply to every language in the repo.
       `release.yml` stamps it into the packaging files with
       `tools/stamp_version.py`, so those files and `frontend/package.json` stay
       at `0.0.0` in git. The Python package's `__version__` changes only in a
-      `chore: release` commit, following `docs/RELEASING.md`.
+      `chore: release` commit, following `docs/RELEASING.md`; its minor follows
+      the app minor that ships the change (app `0.7.0` ships `slidercad`
+      `0.7.0`).
     - Never move or delete a pushed tag.
 - **Branching & Pull Requests** (see
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#5-branching--pull-requests)):

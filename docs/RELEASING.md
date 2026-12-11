@@ -92,8 +92,9 @@ release commit only closes the changelog section:
    `[0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0`
 
 If `python/slidercad/` changed since its last `py-vX.Y.Z` tag, release the
-Python package in the same commit (see
-[The `slidercad` Python package](#the-slidercad-python-package)).
+Python package in the same commit, numbered to this release's minor (see
+[The `slidercad` Python package](#the-slidercad-python-package)): app `v0.7.0`
+ships `slidercad` `0.7.0`.
 
 Commit as `chore: release vX.Y.Z`.
 
@@ -151,7 +152,8 @@ Python is set up.
 
 ### 6. Tag and publish
 
-1. Make sure the starter library (`slidercad/models`) is clean and pushed.
+1. Make sure the starter library (`slidercad/models`) is clean and pushed,
+   except for changes held back for this release (below).
 2. Push the release commit, then an annotated tag:
 
     ```bash
@@ -164,6 +166,10 @@ Python is set up.
 4. Edit the draft: title it like `SliderCAD vX.Y.Z (Alpha)`, review the
    pre-filled notes, keep the unsigned-app instructions while builds are
    unsigned, and check the assets and `SHA256SUMS.txt`. Then publish.
+5. Push any `slidercad/models` change that needs this release's SDK. Such a
+   change waits on a branch until now: the library is downloaded from its
+   `main`, so pushing it earlier hands people on the current release models that
+   fail to import. Its CI already tested it against the app's `main`.
 
 Tags are permanent. Never move or delete a tag that has been pushed; if a
 release is broken, fix it and release the next patch.
@@ -205,12 +211,19 @@ opt-in test builds, expected closer to `1.0.0`.
 
 ## The `slidercad` Python package
 
-The `python/` package on PyPI is versioned separately from the app, with
-`py-vX.Y.Z` tags. Release it only when `python/slidercad/` has changed:
+The `python/` package on PyPI is released with `py-vX.Y.Z` tags, and only when
+`python/slidercad/` has changed since its last one. Its **minor follows the
+app's**: a change released with app `0.7.0` is `slidercad` `0.7.0`, so "models
+for SliderCAD 0.7 need `slidercad` 0.7 or later" holds without a lookup table.
+An app minor that does not touch the package does not release it, so its minors
+skip numbers (`0.5.0`, then `0.7.0`); semantic versioning allows the gap.
+Patches are the package's own: a fix to the package alone is the next `0.7.z`,
+whatever the app's patch number.
 
 1. Set `__version__` in `python/slidercad/__init__.py`, the package's only
    version (`pyproject.toml` reads it).
 2. Tag and push `py-vX.Y.Z`.
    [`pypi-publish.yml`](../.github/workflows/pypi-publish.yml) publishes it.
 
-This can happen alongside an app release or on its own.
+A minor goes out with its app release, in the same `chore: release` commit. A
+patch to the package alone can go out on its own.
