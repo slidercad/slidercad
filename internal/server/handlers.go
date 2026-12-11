@@ -1860,10 +1860,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		defaults = map[string]any{}
 	}
 	componentBundles := s.loadComponentBundles(r.Context(), modelID, fields)
-	if err := validateSpecPresetRefs(presetList, fields, componentBundles); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_spec_preset", err.Error())
-		return
-	}
+	flagSpecPresetRefs(presetList, fields, componentBundles)
 
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -99,17 +100,19 @@ func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamFi
 	return links
 }
 
-// validateSpecPresetRefs reports a preset that names a spec preset the spec does not have. A
-// spec's preset keys are its public API, so a dangling one is an error rather than a silent
-// fall back to other values.
-func validateSpecPresetRefs(
+// flagSpecPresetRefs sets Error on each preset that names a spec preset the spec does not have.
+// A spec's preset keys are its public API, so a dangling one is reported rather than silently
+// replaced, but only on that preset: one stale preset must not stop the model from opening.
+func flagSpecPresetRefs(
 	list []presets.Preset,
 	fields []worker.ParamField,
 	bundles map[string]ComponentPresetBundle,
-) error {
+) {
 	links := collectComponentLinks(fields)
-	for _, preset := range list {
-		for path, key := range preset.ComponentPresets {
+	for i := range list {
+		preset := &list[i]
+		for _, path := range slices.Sorted(maps.Keys(preset.ComponentPresets)) {
+			key := preset.ComponentPresets[path]
 			link, ok := links[path]
 			if !ok || link.ComponentRole != "spec" {
 				continue
@@ -118,11 +121,16 @@ func validateSpecPresetRefs(
 			if !ok || slices.ContainsFunc(bundle.Presets, func(p presets.Preset) bool { return p.Key == key }) {
 				continue
 			}
-			return fmt.Errorf("preset %q names preset %q of spec %q for %q, but the spec has no preset %q",
-				preset.Label, key, bundle.Name, path, key)
+			valid := make([]string, 0, len(bundle.Presets))
+			for _, p := range bundle.Presets {
+				valid = append(valid, p.Key)
+			}
+			preset.Error = fmt.Sprintf("This preset uses %q of spec %q for %q, but the spec has no preset %q (it has: %s). "+
+				"Pick a spec preset and save it again to fix it.",
+				key, bundle.Name, path, key, strings.Join(valid, ", "))
+			break
 		}
 	}
-	return nil
 }
 
 func (s *Server) loadComponentBundles(
