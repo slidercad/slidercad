@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { libraryBadges, libraryRowAction, librarySourceIcon, shortCommit } from './libraryStatus';
+import {
+	hasLibraryFromSource,
+	libraryBadges,
+	libraryRowAction,
+	librarySourceIcon,
+	requirementAction,
+	requirementLabel,
+	shortCommit,
+} from './libraryStatus';
 import type { LibraryStatus } from './types';
 
 const sha2 = '2'.repeat(40);
@@ -88,5 +96,32 @@ describe('libraryBadges', () => {
 			edited: true,
 		});
 		expect(libraryBadges(status({ is_git_repo: true, locally_modified: true })).edited).toBe(false);
+	});
+});
+
+describe('requirementAction', () => {
+	const fromGitHub = { alias: 'models', id: 'slidercad_models', source: 'github.com/slidercad/models' };
+
+	it('adds a copy already downloaded before offering a download', () => {
+		expect(requirementAction({ ...fromGitHub, existing_path: '/w/slidercad-models' }, true)).toBe('add-folder');
+		expect(requirementAction(fromGitHub, true)).toBe('install');
+	});
+
+	it('points to Manage Libraries when there is nothing to fetch, or no desktop app', () => {
+		expect(requirementAction({ alias: 'h', id: 'helpers', source: '' }, true)).toBe('manage');
+		expect(requirementAction(fromGitHub, false)).toBe('manage');
+	});
+
+	it('names a requirement by its source, then its id', () => {
+		expect(requirementLabel(fromGitHub)).toBe('github.com/slidercad/models');
+		expect(requirementLabel({ alias: 'h', id: 'helpers', source: '' })).toBe('helpers');
+	});
+});
+
+describe('hasLibraryFromSource', () => {
+	it('matches a configured library by source', () => {
+		const statuses = { models: status({ source: 'github.com/slidercad/models' }) };
+		expect(hasLibraryFromSource(statuses, 'github.com/slidercad/models')).toBe(true);
+		expect(hasLibraryFromSource(statuses, 'github.com/someone/else')).toBe(false);
 	});
 });

@@ -159,12 +159,14 @@
 
 				<IconButton
 					label="Manage libraries"
-					title={studio.hasLibraryUpdates
-						? 'Manage libraries (library update available)'
-						: 'Manage libraries'}
+					title={studio.hasMissingRequires
+						? 'Manage libraries (a library needs another library)'
+						: studio.hasLibraryUpdates
+							? 'Manage libraries (library update available)'
+							: 'Manage libraries'}
 					onclick={() => studio.openManageLibraries()}
 				>
-					{#if studio.hasLibraryUpdates}
+					{#if studio.hasLibraryUpdates || studio.hasMissingRequires}
 						<NoticeDot />
 					{/if}
 					<LucideFolderPlus aria-hidden="true" />

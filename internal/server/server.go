@@ -325,6 +325,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/status", s.handleLibrariesStatus)
 	s.mux.HandleFunc("POST /api/libraries/{id}/adopt", s.handleLibraryAdopt)
 	s.mux.HandleFunc("POST /api/libraries/{id}/update", s.handleLibraryUpdate)
+	s.mux.HandleFunc("GET /api/libraries/resolve-source", s.handleResolveSource)
+	s.mux.HandleFunc("POST /api/libraries/install-source", s.handleInstallSource)
 
 	// Native OS Dialogs
 	s.mux.HandleFunc("POST /api/dialogs/project", s.handleDialogProject)

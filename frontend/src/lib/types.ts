@@ -612,6 +612,41 @@ export interface LibraryChangeResponse {
 	status?: LibraryStatus | null;
 }
 
+/** GET /api/libraries/resolve-source: the commit an install from GitHub would download. */
+export interface ResolvedLibrarySource {
+	owner: string;
+	repo: string;
+	/** "github.com/<owner>/<repo>". */
+	source: string;
+	/** The latest commit of the default branch: what the user is asked to approve. */
+	commit: string;
+	commit_date?: string;
+	html_url: string;
+}
+
+/**
+ * POST /api/libraries/install-source. Either `source` + `commit` (download that
+ * exact commit), or `existing_path` with the `source` or `id` its library.json
+ * must declare (add a folder already in SliderCAD's workspace).
+ */
+export interface InstallLibraryRequest {
+	source?: string;
+	id?: string;
+	commit?: string;
+	name?: string;
+	existing_path?: string;
+}
+
+export interface InstallLibraryResponse {
+	ok: boolean;
+	cancelled?: boolean;
+	error?: string;
+	/** The library as configured, with the ID the server gave it. */
+	library?: Library;
+	config?: ConfigResponse;
+	statuses?: LibraryStatus[];
+}
+
 /** GET /api/updates/status: the running build against the latest SliderCAD release. */
 export interface AppUpdateStatus {
 	current_version: string;

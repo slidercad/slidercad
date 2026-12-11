@@ -1,15 +1,19 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
+	import { hasLibraryFromSource } from '../lib/libraryStatus';
 	import { pathsEqual } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Library } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import InstallSourceConfirm from './InstallSourceConfirm.svelte';
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import LibraryUpdateBadges from './LibraryUpdateBadges.svelte';
 	import LibraryUpdateRow from './LibraryUpdateRow.svelte';
+	import MissingRequires from './MissingRequires.svelte';
+	import PathInput from './PathInput.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
 	const formId = $props.id();
@@ -75,6 +79,34 @@
 		});
 	}
 
+	const STARTER_SOURCE = 'github.com/slidercad/models';
+
+	// Install from GitHub: the box is open, and which repository is being confirmed.
+	let installOpen = $state(false);
+	let installInput = $state('');
+	let installSource = $state('');
+	let offerStarter = $derived(studio.hasDesktop && !hasLibraryFromSource(studio.libraryStatuses, STARTER_SOURCE));
+
+	/**
+	 * Installs act at once, while the list is a draft saved on Save. Add the new
+	 * library to the draft too, so that Save keeps it alongside unsaved edits.
+	 */
+	function addInstalledToDraft(lib: Library): void {
+		if (libraries.some((l) => pathsEqual(l.path, lib.path, studio.os))) return;
+		libraries = [
+			...libraries,
+			{
+				uid: nextLibraryDraftUid(),
+				id: lib.id,
+				name: lib.name,
+				path: lib.path,
+				readOnly: true,
+			},
+		];
+		installOpen = false;
+		installInput = '';
+	}
+
 	let checkingUpdates = $state(false);
 	let checkError = $state('');
 
@@ -115,6 +147,9 @@
 			untrack(() => {
 				initializeLibraries();
 				checkError = '';
+				installOpen = false;
+				installInput = '';
+				installSource = '';
 				void studio.refreshLibraryStatus();
 				void revealFocusedLibrary();
 			});
@@ -197,6 +232,13 @@
 			onError={(msg) => (formError = msg)}
 		>
 			{#snippet headerActions()}
+				{#if studio.hasDesktop}
+					<ToolbarButton
+						label="Install from GitHub…"
+						disabled={busy}
+						onclick={() => (installOpen = !installOpen)}
+					/>
+				{/if}
 				<ToolbarButton
 					label={checkingUpdates ? 'Checking…' : 'Check for updates'}
 					disabled={busy || checkingUpdates || libraries.length === 0}
@@ -218,6 +260,12 @@
 			{/snippet}
 			{#snippet rowFooter(lib)}
 				{#if lib.id}
+					<MissingRequires
+						libraryId={lib.id}
+						disabled={busy || checkingUpdates}
+						oninstalled={addInstalledToDraft}
+						onbusychange={(working) => setRowBusy(`requires:${lib.id}`, working)}
+					/>
 					<LibraryUpdateRow
 						libraryId={lib.id}
 						readOnly={savedReadOnly(lib.id)}
@@ -235,6 +283,43 @@
 				</div>
 			{/snippet}
 		</LibraryListEditor>
+
+		{#if installOpen || offerStarter || installSource}
+			<div class="space-y-2">
+				{#if installOpen}
+					<PathInput
+						bind:value={installInput}
+						label="GitHub repository"
+						placeholder="owner/repo or https://github.com/owner/repo"
+						disabled={busy || installSource !== ''}
+						actionLabel="Install…"
+						actionDisabled={busy || installSource !== '' || installInput.trim() === ''}
+						onaction={() => (installSource = installInput.trim())}
+					/>
+				{/if}
+				{#if offerStarter && !installSource}
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="hint">The SliderCAD Models starter library is not in your list.</span>
+						<ToolbarButton
+							label="Download SliderCAD Models"
+							disabled={busy}
+							onclick={() => (installSource = STARTER_SOURCE)}
+						/>
+					</div>
+				{/if}
+				{#if installSource}
+					{#key installSource}
+						<InstallSourceConfirm
+							source={installSource}
+							disabled={saving}
+							oninstalled={addInstalledToDraft}
+							onbusychange={(working) => setRowBusy('install', working)}
+							onclose={() => (installSource = '')}
+						/>
+					{/key}
+				{/if}
+			</div>
+		{/if}
 
 		{#if librariesNeedingContext.length > 0}
 			<label class="flex cursor-pointer items-start gap-2 border-t border-base-300/70 pt-2">

@@ -11,6 +11,8 @@ import type {
 	ExportQuality,
 	ExportResult,
 	HealthCheckResponse,
+	InstallLibraryRequest,
+	InstallLibraryResponse,
 	Library,
 	ModelDetailResponse,
 	ModelsResponse,
@@ -21,6 +23,7 @@ import type {
 	RenameModelResponse,
 	RenamePresetResponse,
 	RenderResponse,
+	ResolvedLibrarySource,
 	SavePresetResponse,
 	ScaffoldRequest,
 	ScaffoldResponse,
@@ -628,6 +631,19 @@ export function getLibrariesStatus(checkRemote = false): Promise<LibrariesStatus
 	return fetchJSON<LibrariesStatusResponse>(
 		checkRemote ? '/api/libraries/status?check_remote=1' : '/api/libraries/status',
 	);
+}
+
+/** The latest commit of a GitHub repository, for the install confirmation. Desktop mode only. */
+export function resolveLibrarySource(source: string): Promise<ResolvedLibrarySource> {
+	return fetchJSON<ResolvedLibrarySource>(`/api/libraries/resolve-source?source=${encodeURIComponent(source)}`);
+}
+
+/** Installs a library from GitHub at an approved commit, or adds one already downloaded. Desktop mode only. */
+export function installLibrarySource(req: InstallLibraryRequest): Promise<InstallLibraryResponse> {
+	return fetchJSON<InstallLibraryResponse>('/api/libraries/install-source', {
+		method: 'POST',
+		body: JSON.stringify(req),
+	});
 }
 
 /** Starts tracking an untracked library if its files match `commit` exactly. Desktop mode only. */

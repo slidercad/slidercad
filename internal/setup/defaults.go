@@ -296,19 +296,19 @@ func Defaults() DefaultsResult {
 	}
 
 	if baseDir != "" {
-		res.DefaultDownloadDir = freeDir(baseDir, StarterDirName)
+		res.DefaultDownloadDir = FreeDir(baseDir, StarterDirName)
 		// An existing my-models folder is the user's own library from an earlier setup: reuse it.
 		res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
 	}
 	return res
 }
 
-// freeDir returns <base>/<name>, or <base>/<name>-2, -3, ... when that path is taken. A path is
-// freeDir returns the first available directory among base/name, base/name-2, ...
+// FreeDir returns the first available directory among base/name, base/name-2, ...
 // A path is free when nothing is there, or an empty real directory is. A link, even a broken
 // one, is taken, because the download refuses to extract through one. If base cannot be
-// searched (for example because it is a file or lacks permission), freeDir stops immediately.
-func freeDir(base, name string) string {
+// searched (for example because it is a file or lacks permission), FreeDir stops immediately
+// and returns base/name.
+func FreeDir(base, name string) string {
 	fallback := filepath.Join(base, name)
 	if st, err := os.Stat(base); err == nil && !st.IsDir() {
 		return fallback

@@ -3,6 +3,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
+	import MissingRequires from './MissingRequires.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideBox from '~icons/lucide/box';
@@ -126,6 +127,11 @@
 				{#if !collapsed}
 					<!-- A library's children are not indented; nav-tree__subtree steps the rest. -->
 					<div class={isLibrary ? '' : 'nav-tree__subtree'}>
+						{#if isLibrary && (studio.libraryStatuses[node.libraryId]?.missing_requires.length ?? 0) > 0}
+							<div class="nav-tree__message space-y-1">
+								<MissingRequires libraryId={node.libraryId} showManage />
+							</div>
+						{/if}
 						{#if node.error}
 							<div class="nav-tree__message text-2xs break-words text-warning/90">
 								{node.error}

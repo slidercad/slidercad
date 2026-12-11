@@ -36,6 +36,8 @@ import {
 } from './params';
 import type {
 	AppUpdateStatus,
+	InstallLibraryRequest,
+	InstallLibraryResponse,
 	LibraryChangeResponse,
 	LibraryStatus,
 	ComponentPresetBundle,
@@ -566,6 +568,22 @@ export class StudioState {
 	): Promise<LibraryChangeResponse> {
 		const resp = await api.updateLibrary(id, opts);
 		await this.afterLibraryChange(resp);
+		return resp;
+	}
+
+	/**
+	 * Installs a library from GitHub, or adds one already downloaded, and points
+	 * the app at it. Throws ApiRequestError when the server refuses.
+	 */
+	async installLibrary(req: InstallLibraryRequest): Promise<InstallLibraryResponse> {
+		const resp = await api.installLibrarySource(req);
+		if (!resp.ok) return resp;
+		if (resp.config) await this.applySavedConfig(resp.config);
+		if (resp.statuses) {
+			const byId: Record<string, LibraryStatus> = {};
+			for (const st of resp.statuses) byId[st.id] = st;
+			this.libraryStatuses = byId;
+		}
 		return resp;
 	}
 

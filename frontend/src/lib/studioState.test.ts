@@ -29,6 +29,7 @@ const mockApi = vi.hoisted(() => ({
 	getLibrariesStatus: vi.fn(),
 	adoptLibrary: vi.fn(),
 	updateLibrary: vi.fn(),
+	installLibrarySource: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
@@ -1050,7 +1051,13 @@ describe('StudioState library updates', () => {
 
 	beforeEach(() => {
 		state = new StudioState();
-		for (const fn of [mockApi.getLibrariesStatus, mockApi.adoptLibrary, mockApi.updateLibrary, mockApi.getConfig]) {
+		for (const fn of [
+			mockApi.getLibrariesStatus,
+			mockApi.adoptLibrary,
+			mockApi.updateLibrary,
+			mockApi.installLibrarySource,
+			mockApi.getConfig,
+		]) {
 			fn.mockReset();
 		}
 		mockApi.getConfig.mockResolvedValue({
@@ -1087,6 +1094,44 @@ describe('StudioState library updates', () => {
 		expect(mockApi.updateLibrary).toHaveBeenCalledWith('models', { commit: sha2 });
 		expect(mockApi.getConfig).toHaveBeenCalled();
 		expect(state.hasLibraryUpdates).toBe(false);
+	});
+
+	it('applies the config and statuses an install returns', async () => {
+		const installed = {
+			id: 'slidercad-models',
+			name: 'SliderCAD Models',
+			path: '/w/slidercad-models',
+			read_only: true,
+		};
+		const needsIt = { ...tracked, id: 'mine', missing_requires: [] };
+		mockApi.installLibrarySource.mockResolvedValue({
+			ok: true,
+			library: installed,
+			config: {
+				config: { libraries: [installed], python_path: '', theme: 'slider' },
+				resolved_python: '',
+				resolved_export_dir: '',
+				default_export_dir: '',
+				has_desktop: true,
+				worker_running: false,
+				worker_error: '',
+			},
+			statuses: [needsIt, { ...tracked, id: 'slidercad-models', update_available: false }],
+		});
+		state.libraryStatuses = {
+			mine: { ...needsIt, missing_requires: [{ alias: 'm', id: 'slidercad_models', source: tracked.source! }] },
+		};
+		expect(state.hasMissingRequires).toBe(true);
+
+		const resp = await state.installLibrary({ source: 'github.com/slidercad/models', commit: sha2 });
+		expect(mockApi.installLibrarySource).toHaveBeenCalledWith({
+			source: 'github.com/slidercad/models',
+			commit: sha2,
+		});
+		expect(resp.library).toEqual(installed);
+		expect(state.config.libraries).toEqual([installed]);
+		expect(state.hasMissingRequires).toBe(false);
+		expect(Object.keys(state.libraryStatuses).sort()).toEqual(['mine', 'slidercad-models']);
 	});
 
 	it('leaves state alone when a change is refused', async () => {
