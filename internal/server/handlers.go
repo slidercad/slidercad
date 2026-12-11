@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -336,31 +337,41 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	runningBefore, _ := s.worker.Status()
 	shouldStartStoppedWorker := !runningBefore && len(cfg.Libraries) > 0 && (req.Libraries != nil || req.PythonPath != nil)
 
-	var workerErr error
+	if libsChanged || pythonChanged || shouldStartStoppedWorker {
+		writeJSON(w, http.StatusOK, s.applyLibraries(r.Context(), cfg))
+		return
+	}
 	var health *worker.HealthResponse
 	var healthErr error
-
-	if libsChanged || pythonChanged || shouldStartStoppedWorker {
-		if roots := cfg.LibraryRoots(); len(roots) > 0 {
-			workerErr = s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
-			_ = s.watcher.Watch(roots)
-		} else {
-			if running, _ := s.worker.Status(); running {
-				_, _ = s.worker.Configure(r.Context(), []worker.LibrarySpec{})
-			}
-			s.watcher.Stop()
-		}
-		if workerErr != nil {
-			s.broadcastSSE("worker-error", map[string]string{"error": workerErr.Error()})
-		}
-		if running, _ := s.worker.Status(); running {
-			health, healthErr = s.worker.Health(r.Context())
-		}
-	} else if runningBefore {
+	if runningBefore {
 		health, healthErr = s.worker.Health(r.Context())
 	}
+	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, health, nil, healthErr))
+}
 
-	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, health, workerErr, healthErr))
+// applyLibraries points the worker and the file watcher at cfg's libraries
+// after the list changed, and returns the config response describing the
+// result. The caller holds libraryOpMu.
+func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configResponse {
+	var workerErr error
+	if roots := cfg.LibraryRoots(); len(roots) > 0 {
+		workerErr = s.worker.ConfigureOrRestart(ctx, cfg.ResolvePython(), librarySpecs(cfg))
+		_ = s.watcher.Watch(roots)
+	} else {
+		if running, _ := s.worker.Status(); running {
+			_, _ = s.worker.Configure(ctx, []worker.LibrarySpec{})
+		}
+		s.watcher.Stop()
+	}
+	if workerErr != nil {
+		s.broadcastSSE("worker-error", map[string]string{"error": workerErr.Error()})
+	}
+	var health *worker.HealthResponse
+	var healthErr error
+	if running, _ := s.worker.Status(); running {
+		health, healthErr = s.worker.Health(ctx)
+	}
+	return s.buildConfigResponse(cfg, health, workerErr, healthErr)
 }
 
 func (s *Server) handleSaveTheme(w http.ResponseWriter, r *http.Request) {

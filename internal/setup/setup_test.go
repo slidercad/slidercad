@@ -543,14 +543,14 @@ func TestInspectProjectDirReadsPublishedSource(t *testing.T) {
 
 func TestFreeDirSkipsTakenPaths(t *testing.T) {
 	base := t.TempDir()
-	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib") {
+	if got := FreeDir(base, "lib"); got != filepath.Join(base, "lib") {
 		t.Fatalf("nothing there: got %q", got)
 	}
 	// An empty real directory is free.
 	if err := os.Mkdir(filepath.Join(base, "lib"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib") {
+	if got := FreeDir(base, "lib"); got != filepath.Join(base, "lib") {
 		t.Fatalf("empty dir: got %q", got)
 	}
 	// A folder with anything in it is taken, and so is a file.
@@ -560,14 +560,14 @@ func TestFreeDirSkipsTakenPaths(t *testing.T) {
 	if err := os.Symlink(filepath.Join(base, "missing"), filepath.Join(base, "lib-3")); err != nil {
 		t.Skipf("symlinks unsupported: %v", err)
 	}
-	if got := freeDir(base, "lib"); got != filepath.Join(base, "lib-4") {
+	if got := FreeDir(base, "lib"); got != filepath.Join(base, "lib-4") {
 		t.Fatalf("got %q, want lib-4", got)
 	}
 
 	// If base itself is a regular file (ENOTDIR on Lstat), freeDir stops instead of looping.
 	fileBase := filepath.Join(base, "not-a-dir")
 	writeTestFileSetup(t, fileBase)
-	if got := freeDir(fileBase, "lib"); got != filepath.Join(fileBase, "lib") {
+	if got := FreeDir(fileBase, "lib"); got != filepath.Join(fileBase, "lib") {
 		t.Fatalf("file base: got %q, want %q", got, filepath.Join(fileBase, "lib"))
 	}
 }

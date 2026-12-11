@@ -95,6 +95,18 @@ workstation:
   cleaned up at the next start by moving the previous version and any staging
   folder, which may hold carried virtual environments, into `library-backups`;
   nothing is deleted.
+- **Installing Libraries:** A library is downloaded only after the user confirms
+  it, whether they asked for a repository in Manage Libraries or a library they
+  use names a missing `requires`. The confirmation shows the repository, the
+  exact commit and a warning that the library is Python code that runs with the
+  user's permissions, and the install (`/api/libraries/install-source`,
+  desktop-only) downloads that commit and no other. A requirement's own
+  requirements are not fetched with it; each needs its own confirmation.
+  SliderCAD chooses the folder inside its own library folder, never the request,
+  and adds the library read-only. Adding a library already downloaded there
+  accepts only a folder inside SliderCAD's library folder whose `library.json`
+  names the requested library, so the endpoint cannot be used to register or
+  probe other paths.
 - **Server / Docker Mode Caveats (`-tags server`):**
     - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
       does **not** implement multi-user authentication or authorization and
