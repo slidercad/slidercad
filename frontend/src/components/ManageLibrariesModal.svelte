@@ -17,7 +17,7 @@
 	import PathInput from './PathInput.svelte';
 	import RowNotice from './RowNotice.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
-	import LucideCloudDownload from '~icons/lucide/cloud-download';
+	import TablerCloudDownload from '~icons/tabler/cloud-download';
 	import LucideRefreshCw from '~icons/lucide/refresh-cw';
 
 	const formId = $props.id();
@@ -247,7 +247,7 @@
 				</IconButton>
 				{#if studio.hasDesktop}
 					<IconButton
-						icon={LucideCloudDownload}
+						icon={TablerCloudDownload}
 						label="Download a library from GitHub…"
 						size="header"
 						pressed={installOpen}
@@ -275,7 +275,7 @@
 								The SliderCAD Models starter library is not in your list.
 								{#snippet actions()}
 									<ToolbarButton
-										icon={LucideCloudDownload}
+										icon={TablerCloudDownload}
 										label="Download SliderCAD Models"
 										disabled={busy}
 										onclick={() => (installSource = STARTER_SOURCE)}

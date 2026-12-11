@@ -149,6 +149,7 @@ func (s *Server) fetchStarter(ctx context.Context, dir string, progress func(rem
 	commit, _, _, err := s.githubClient().LatestCommit(lookupCtx, starterOwner, starterRepo, "")
 	cancel()
 	if err == nil {
+		s.updateChecker().RecordLibraryHead(remote.SourceFor(starterOwner, starterRepo), commit)
 		return libraries.Fetch(ctx, libraries.FetchOptions{
 			Owner:      starterOwner,
 			Repo:       starterRepo,

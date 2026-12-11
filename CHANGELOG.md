@@ -24,6 +24,8 @@ Presets you pinned as preferred are kept; a "reset to base" pin is forgotten. Sl
 
 ### Changed
 
+- A downloaded library's cloud icon and the **Download** buttons now use the same cloud, a classic three-lobed one.
+
 - SliderCAD now installs and offers only versions of build123d (0.12 up to 0.14) and ocp_tessellate (3.0 up to 3.7) that it has been tested with, instead of anything newer in the same major version. When a selected Python interpreter has a newer build123d, the panel warns that it is newer than SliderCAD has been tested with.
 
 - Model discovery no longer guesses. A model or component is parametric only through a function named exactly `create_<file name>` and a class named `<FileName>Params` (any capitalisation, so `TSlotProfileParams` and `USBCMountParams` work). `build`, `generate`, `create`, the last `create_*` function and the last `*Params` class are no longer picked up. Renaming a model's file in SliderCAD now renames its `create_`, `preview_` and Params names to match.
@@ -35,6 +37,10 @@ Presets you pinned as preferred are kept; a "reset to base" pin is forgotten. Sl
 - The end of an Explorer row is tidier: a library's model count and a model's **Script** label share one badge style, and status shows as a bare icon beside them. A library or model with a problem is marked with the same warning or error icon the rest of the app uses, in its colour, instead of a solid `!`.
 
 - A model that fails to load, parse or build now shows its error in one place, the 3D viewport, titled **Model failed to load**, **Model failed to parse** or **Model failed to build**, with the message, a copy button and the Python traceback in the panel above the status bar. The Parameters pane no longer repeats it and just says there are no parameters.
+
+### Fixed
+
+- A library downloaded from GitHub no longer shows **Update available** straight away when SliderCAD had checked that library before: the update check could still hold the older latest commit and offer it as an update.
 
 ## [0.4.0] - 2026-12-11
 
