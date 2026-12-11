@@ -664,6 +664,21 @@ dialog.studio-dialog {
 		height: var(--row-icon-size);
 	}
 
+	/*
+	 * A cloud is wide and short, so in the same box as the padlock or branch it reads
+	 * smaller, and its flat base floats above theirs. Optical corrections for this one
+	 * glyph, not style choices, so they are not tokens: 1.2 keeps it inside its box,
+	 * the shift sets its base on theirs, and the stroke undoes the scale's thickening.
+	 */
+	.library-source-icon__cloud {
+		scale: 1.2;
+		translate: 0 calc(var(--spacing) * 0.25);
+	}
+
+	.library-source-icon__cloud path {
+		stroke-width: calc(2 / 1.2);
+	}
+
 	.row-icon--muted {
 		opacity: var(--row-icon-opacity);
 	}

@@ -6,7 +6,7 @@
 	import InstallSourceConfirm from './InstallSourceConfirm.svelte';
 	import RowNotice from './RowNotice.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
-	import LucideCloudDownload from '~icons/lucide/cloud-download';
+	import TablerCloudDownload from '~icons/tabler/cloud-download';
 	import LucideFolderInput from '~icons/lucide/folder-input';
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 
@@ -73,7 +73,7 @@
 				/>
 			{:else if action === 'install'}
 				<ToolbarButton
-					icon={LucideCloudDownload}
+					icon={TablerCloudDownload}
 					label="Download…"
 					title="Download {requirementLabel(req)} from GitHub. You confirm first."
 					disabled={blocked}

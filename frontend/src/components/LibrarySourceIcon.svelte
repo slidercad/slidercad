@@ -1,7 +1,7 @@
 <script lang="ts">
-	// GitHub's own branch and cloud icons: the branch is the one git users know, and
-	// the cloud keeps its three-lobed outline at 12px where Lucide's does not.
-	import OcticonCloud from '~icons/octicon/cloud-16';
+	// GitHub's own branch icon, the one git users know. The cloud is Tabler's: Lucide's
+	// has two lobes, and Tabler's three-lobed cloud pairs with the Download buttons' icon.
+	import TablerCloud from '~icons/tabler/cloud';
 	import OcticonGitBranch from '~icons/octicon/git-branch-16';
 	import { librarySourceIcon } from '../lib/libraryStatus';
 	import type { LibraryStatus } from '../lib/types';
@@ -25,7 +25,7 @@
 		{#if icon.kind === 'git'}
 			<OcticonGitBranch class={className} role="img" aria-label={icon.title} />
 		{:else}
-			<OcticonCloud class={className} role="img" aria-label={icon.title} />
+			<TablerCloud class="{className} library-source-icon__cloud" role="img" aria-label={icon.title} />
 		{/if}
 		{#if showUpdateDot && icon.updateAvailable}
 			<NoticeDot />

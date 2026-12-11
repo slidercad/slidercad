@@ -24,6 +24,8 @@ Presets you pinned as preferred are kept; a "reset to base" pin is forgotten. Sl
 
 ### Changed
 
+- A downloaded library's cloud icon and the **Download** buttons now use the same cloud, a classic three-lobed one.
+
 - SliderCAD now installs and offers only versions of build123d (0.12 up to 0.14) and ocp_tessellate (3.0 up to 3.7) that it has been tested with, instead of anything newer in the same major version. When a selected Python interpreter has a newer build123d, the panel warns that it is newer than SliderCAD has been tested with.
 
 - Model discovery no longer guesses. A model or component is parametric only through a function named exactly `create_<file name>` and a class named `<FileName>Params` (any capitalisation, so `TSlotProfileParams` and `USBCMountParams` work). `build`, `generate`, `create`, the last `create_*` function and the last `*Params` class are no longer picked up. Renaming a model's file in SliderCAD now renames its `create_`, `preview_` and Params names to match.
