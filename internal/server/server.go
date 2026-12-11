@@ -181,7 +181,7 @@ func (s *Server) SetScaffoldAssets(demoFS fs.FS) {
 	s.demoFS = demoFS
 }
 
-// SetSDKAssets configures the embedded python/ filesystem (pyproject.toml + slidercad/).
+// SetSDKAssets configures the embedded python/ filesystem (the slidercad/ package).
 func (s *Server) SetSDKAssets(sdkFS fs.FS) {
 	s.sdkFS = sdkFS
 }

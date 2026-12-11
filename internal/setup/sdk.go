@@ -20,20 +20,21 @@ import (
 	"github.com/slidercad/slidercad/internal/config"
 )
 
-var pyprojectVersionRe = regexp.MustCompile(`(?m)^version\s*=\s*"([^"]+)"`)
+var sdkVersionRe = regexp.MustCompile(`(?m)^__version__\s*=\s*"([^"]+)"`)
 
-// SDKVersion reads the slidercad Python package version from an embedded python/ filesystem.
+// SDKVersion reads the slidercad Python package version from an embedded python/
+// filesystem. __version__ is the package's only version; pyproject.toml reads it too.
 func SDKVersion(sdkFS fs.FS) (string, error) {
 	if sdkFS == nil {
 		return "", errors.New("embedded slidercad Python package is not configured")
 	}
-	raw, err := fs.ReadFile(sdkFS, "pyproject.toml")
+	raw, err := fs.ReadFile(sdkFS, "slidercad/__init__.py")
 	if err != nil {
-		return "", fmt.Errorf("read embedded pyproject.toml: %w", err)
+		return "", fmt.Errorf("read embedded slidercad/__init__.py: %w", err)
 	}
-	match := pyprojectVersionRe.FindSubmatch(raw)
+	match := sdkVersionRe.FindSubmatch(raw)
 	if len(match) < 2 || strings.TrimSpace(string(match[1])) == "" {
-		return "", errors.New("version not found in embedded pyproject.toml")
+		return "", errors.New("__version__ not found in embedded slidercad/__init__.py")
 	}
 	return strings.TrimSpace(string(match[1])), nil
 }

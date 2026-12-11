@@ -2,8 +2,8 @@
 
 ## Supported Versions
 
-`0.3.x` (alpha) is currently supported. Security fixes are applied to the `main`
-branch and shipped in the next `0.3.z` / `0.y.0` release.
+Only the latest release is supported during the alpha. Security fixes are
+applied to the `main` branch and shipped in the next release.
 
 ## Trust & Threat Model
 

@@ -18,7 +18,7 @@ var appIcon []byte
 //go:embed slidercad_worker/*.py
 var workerFS embed.FS
 
-//go:embed python/pyproject.toml python/slidercad/*.py python/slidercad/py.typed
+//go:embed python/slidercad/*.py python/slidercad/py.typed
 var slidercadSDKFS embed.FS
 
 // The demo library mirrors slidercad-models file for file, __init__.py included, so the
