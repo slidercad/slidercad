@@ -38,7 +38,8 @@ collected in the changelog since the last one.
   [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) headings (`Added`,
   `Changed`, `Fixed`, `Removed`, `Security`). Internal refactors and test-only
   changes don't need a line.
-- **Don't touch version numbers.** They change only in a release commit.
+- **Don't touch version numbers.** The app's version is the release tag, and no
+  file carries it in git; the Python package's changes only in a release commit.
 
 ---
 
@@ -76,39 +77,25 @@ what existing users will notice and what, if anything, to do about it. The
 release workflow copies that section into the release notes, so it reaches the
 people upgrading.
 
-### 2. Update the version everywhere
+### 2. Write the release commit
 
-Every one of these must carry the new version before tagging:
+The version itself goes only into the tag (step 6). The binary reads it at build
+time, and [`release.yml`](../.github/workflows/release.yml) writes it into the
+packaging files (`tools/stamp_version.py`), which hold `0.0.0` in git. So the
+release commit only closes the changelog section:
 
-1. `build/config.yml` (`info.version`) and the packaging files generated from
-   it: `build/darwin/Info.plist`, `build/darwin/Info.dev.plist`,
-   `build/linux/nfpm/nfpm.yaml`, `build/windows/info.json`,
-   `build/windows/wails.exe.manifest`, `build/windows/nsis/wails_tools.nsh`
-2. `frontend/package.json` (`version`) and `frontend/package-lock.json` (the two
-   `"version"` entries for the root package; run `npm --prefix frontend install`
-   to update them rather than editing by hand)
-3. `README.md`: the `Status: Alpha (vX.Y.Z)` line near the top
-4. `CHANGELOG.md`: rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
-   open a fresh, empty `## [Unreleased]` above it. Then update the links at the
-   bottom of the file: point `[Unreleased]` at `compare/vX.Y.Z...HEAD`, and add
-   a line for the new version comparing it with the previous one, e.g.
+1. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
+   open a fresh, empty `## [Unreleased]` above it.
+2. Update the links at the bottom of the file: point `[Unreleased]` at
+   `compare/vX.Y.Z...HEAD`, and add a line for the new version comparing it with
+   the previous one, e.g.
    `[0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0`
-5. `docs/SECURITY.md`: the Supported Versions section, when a new minor (or
-   major) line starts
 
-Finally, search for the old version to catch anything this list misses, and add
-it here if you find one:
-
-```bash
-git grep -n "X\.Y\.Z" -- ':!CHANGELOG.md' ':!examples/'   # the previous version
-```
-
-The hits that should stay are examples in prose (`docs/RELEASING.md`,
-`docs/CONTRIBUTING.md`). If `python/slidercad/` changed since its last
-`py-vX.Y.Z` tag, release the Python package in the same commit (see
+If `python/slidercad/` changed since its last `py-vX.Y.Z` tag, release the
+Python package in the same commit (see
 [The `slidercad` Python package](#the-slidercad-python-package)).
 
-Commit these together as `chore: release vX.Y.Z`.
+Commit as `chore: release vX.Y.Z`.
 
 ### 3. Run every check
 
@@ -116,7 +103,7 @@ From the repository root:
 
 ```bash
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
-pytest -v python/tests slidercad_worker/tests && python tools/sync_demo_library.py --check
+pytest -v python/tests slidercad_worker/tests tools && python tools/sync_demo_library.py --check
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 E2E_REQUIRE_CAD=1 go test -tags e2e -v -count=1 ./tests/e2e/...
@@ -135,8 +122,10 @@ sure `git status` shows no scratch files or `bin/` output.
 ### 4. Dry-run the packaging
 
 Run [`release.yml`](../.github/workflows/release.yml) from the Actions tab ("Run
-workflow") **before** tagging. Download the `release-bundle` artifact and check
-that every expected installer is there and that `SHA256SUMS.txt` lists them all.
+workflow") **before** tagging, with the version you are about to tag (`vX.Y.Z`)
+so the installers carry it; left empty, a dry run is stamped `0.0.0`. Download
+the `release-bundle` artifact and check that every expected installer is there
+and that `SHA256SUMS.txt` lists them all.
 
 ### 5. Smoke-test the installers
 
@@ -212,8 +201,8 @@ opt-in test builds, expected closer to `1.0.0`.
 The `python/` package on PyPI is versioned separately from the app, with
 `py-vX.Y.Z` tags. Release it only when `python/slidercad/` has changed:
 
-1. Set the same version in `python/pyproject.toml` (`version`) and
-   `python/slidercad/__init__.py` (`__version__`).
+1. Set `__version__` in `python/slidercad/__init__.py`, the package's only
+   version (`pyproject.toml` reads it).
 2. Tag and push `py-vX.Y.Z`.
    [`pypi-publish.yml`](../.github/workflows/pypi-publish.yml) publishes it.
 

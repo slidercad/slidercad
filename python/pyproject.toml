@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slidercad"
-version = "0.3.1"
+dynamic = ["version"]
 description = "Parameter metadata, cross-library imports, and standalone export helpers for SliderCAD build123d models."
 readme = "README.md"
 license = "Apache-2.0"
@@ -35,6 +35,10 @@ Homepage = "https://github.com/slidercad/slidercad"
 Repository = "https://github.com/slidercad/slidercad"
 Documentation = "https://github.com/slidercad/slidercad/blob/main/docs/MODEL_CONTRACT.md"
 Issues = "https://github.com/slidercad/slidercad/issues"
+
+# __version__ in slidercad/__init__.py is the one place the version is written.
+[tool.hatch.version]
+path = "slidercad/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["slidercad"]

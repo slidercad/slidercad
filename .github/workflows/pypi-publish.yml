@@ -28,20 +28,20 @@ jobs:
             - name: Run slidercad package tests
               run: pytest -v python/tests
 
-            - name: Verify tag matches python/pyproject.toml version
+            - name: Verify tag matches the package's __version__
               if: startsWith(github.ref, 'refs/tags/py-v')
               run: |
                   python - <<'EOF'
                   import os, re, sys
                   tag = os.environ["GITHUB_REF_NAME"]
                   expected = tag.removeprefix("py-v")
-                  text = open("python/pyproject.toml", encoding="utf-8").read()
-                  m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+                  text = open("python/slidercad/__init__.py", encoding="utf-8").read()
+                  m = re.search(r'(?m)^__version__\s*=\s*"([^"]+)"', text)
                   if not m:
-                      sys.exit("Could not find version in python/pyproject.toml")
+                      sys.exit("Could not find __version__ in python/slidercad/__init__.py")
                   actual = m.group(1)
                   if actual != expected:
-                      sys.exit(f"Tag {tag!r} expects version {expected!r}, but python/pyproject.toml has {actual!r}")
+                      sys.exit(f"Tag {tag!r} expects version {expected!r}, but __version__ is {actual!r}")
                   print(f"Verified slidercad package version: {actual}")
                   EOF
 

@@ -7,7 +7,8 @@ on:
     workflow_dispatch:
         inputs:
             version:
-                description: 'Optional version override for dry-run artifacts (defaults to dev-<sha>)'
+                description:
+                    'Version to stamp into dry-run installers, e.g. v0.4.0 (defaults to dev-<sha>, stamped 0.0.0)'
                 required: false
                 default: ''
                 type: string
@@ -63,84 +64,11 @@ jobs:
               with:
                   python-version: '3.12'
 
-            - name: Verify tag matches package metadata
-              if: github.ref_type == 'tag'
+            - name: Check the version can be stamped
               env:
-                  TAG_NAME: ${{ github.ref_name }}
-              run: |
-                  python3 - <<'EOF'
-                  import json
-                  import os
-                  import re
-                  import sys
-                  import xml.etree.ElementTree as ET
-
-                  tag = os.environ["TAG_NAME"]
-                  base = tag.lstrip("v").split("-", 1)[0]
-                  errors = []
-
-                  # --- Helpers ---
-                  def check(label, actual):
-                      if actual != base:
-                          errors.append(f"{label}={actual!r}")
-
-                  def re_extract(path, pattern, label):
-                      with open(path, encoding="utf-8") as f:
-                          m = re.search(pattern, f.read())
-                      if not m:
-                          errors.append(f"{label}: pattern not found")
-                      else:
-                          check(label, m.group(1))
-
-                  def plist_version(path, label):
-                      tree = ET.parse(path)
-                      keys = list(tree.iter())
-                      for i, el in enumerate(keys):
-                          if el.tag == "key" and el.text == "CFBundleShortVersionString":
-                              check(label, keys[i + 1].text)
-                              return
-                      errors.append(f"{label}: CFBundleShortVersionString not found")
-
-                  # --- Checks (mirrors docs/RELEASING.md step 2) ---
-                  with open("frontend/package.json", encoding="utf-8") as f:
-                      check("frontend/package.json", json.load(f)["version"])
-
-                  re_extract("build/config.yml",
-                             r'(?m)^\s*version:\s*"([^"]+)"',
-                             "build/config.yml")
-
-                  with open("build/windows/info.json", encoding="utf-8") as f:
-                      info = json.load(f)
-                      check("build/windows/info.json (file_version)",
-                            info["fixed"]["file_version"])
-                      check("build/windows/info.json (ProductVersion)",
-                            info["info"]["0000"]["ProductVersion"])
-
-                  re_extract("build/windows/wails.exe.manifest",
-                             r'version="([0-9]+\.[0-9]+\.[0-9]+)\.0"',
-                             "build/windows/wails.exe.manifest")
-
-                  re_extract("build/windows/nsis/wails_tools.nsh",
-                             r'!define INFO_PRODUCTVERSION "([^"]+)"',
-                             "build/windows/nsis/wails_tools.nsh")
-
-                  re_extract("build/linux/nfpm/nfpm.yaml",
-                             r'(?m)^version:\s*"([^"]+)"',
-                             "build/linux/nfpm/nfpm.yaml")
-
-                  plist_version("build/darwin/Info.plist",
-                                "build/darwin/Info.plist")
-
-                  plist_version("build/darwin/Info.dev.plist",
-                                "build/darwin/Info.dev.plist")
-
-                  if errors:
-                      sys.exit(
-                          f"Version mismatch for tag {tag!r} (expected base {base!r}): "
-                          + ", ".join(errors)
-                      )
-                  print(f"Verified version sync across all packaging files: tag={tag} base={base}")
-                  EOF
+                  APP_VERSION: ${{ steps.meta.outputs.version }}
+              # Fails fast on a tag that is not vX.Y.Z, before three runners spend time building.
+              run: python tools/stamp_version.py --check "$APP_VERSION"
 
             - name: Check, test, and build frontend
               working-directory: frontend
@@ -153,7 +81,7 @@ jobs:
             - name: Validate Python worker & slidercad package
               run: |
                   python -m pip install --upgrade pip pytest
-                  pytest -v python/tests slidercad_worker/tests
+                  pytest -v python/tests slidercad_worker/tests tools
 
             - name: Upload built frontend assets
               uses: actions/upload-artifact@v7
@@ -186,6 +114,14 @@ jobs:
               with:
                   name: frontend-dist
                   path: frontend/dist
+
+            - name: Stamp version into packaging files
+              shell: pwsh
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  python tools/stamp_version.py "$env:APP_VERSION"
 
             - name: Ensure MinGW gcc on PATH for -race tests
               shell: pwsh
@@ -336,6 +272,11 @@ jobs:
                   name: frontend-dist
                   path: frontend/dist
 
+            - name: Stamp version into packaging files
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run: python tools/stamp_version.py "$APP_VERSION"
+
             - name: Go vet & test (-race)
               env:
                   CGO_ENABLED: '1'
@@ -442,6 +383,11 @@ jobs:
               with:
                   name: frontend-dist
                   path: frontend/dist
+
+            - name: Stamp version into packaging files
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run: python tools/stamp_version.py "$APP_VERSION"
 
             - name: Go vet & test (-race)
               env:

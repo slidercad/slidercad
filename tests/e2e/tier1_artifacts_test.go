@@ -264,43 +264,6 @@ func TestT1_F17_04_ExportQualityPresetsAcceptedByServer(t *testing.T) {
 
 // ---------- Area I: Cross-Platform Packaging, Licensing & CI (F18) ----------
 
-// Releasing means bumping the version in seven places by hand (docs/RELEASING.md), and a miss ships an
-// installer that disagrees with the binary it installs. The source of truth is build/config.yml;
-// every other file is checked against it, so this test never needs touching on a bump.
-func TestT1_F18_03_PackagingVersionsAgree(t *testing.T) {
-	cfgRaw, err := os.ReadFile(repoPath("build", "config.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^\s+version:\s*"([^"]+)"`).FindStringSubmatch(string(cfgRaw))
-	if len(m) < 2 {
-		t.Fatalf("could not read info.version from build/config.yml")
-	}
-	version := m[1]
-
-	for _, tc := range []struct {
-		parts []string
-		want  string
-	}{
-		{[]string{"frontend", "package.json"}, version},
-		{[]string{"build", "windows", "info.json"}, version},
-		{[]string{"build", "linux", "nfpm", "nfpm.yaml"}, version},
-		{[]string{"build", "darwin", "Info.plist"}, version},
-		{[]string{"build", "darwin", "Info.dev.plist"}, version},
-		{[]string{"build", "windows", "nsis", "wails_tools.nsh"}, version},
-		// The Win32 assembly identity needs a four-part version, so 0.1.0 becomes 0.1.0.0.
-		{[]string{"build", "windows", "wails.exe.manifest"}, version + ".0"},
-	} {
-		raw, err := os.ReadFile(repoPath(tc.parts...))
-		if err != nil {
-			t.Fatalf("missing packaging file %s: %v", filepath.Join(tc.parts...), err)
-		}
-		if !strings.Contains(string(raw), tc.want) {
-			t.Errorf("%s does not carry version %q from build/config.yml", filepath.Join(tc.parts...), tc.want)
-		}
-	}
-}
-
 // The app is PolyForm Noncommercial while the model standard and Python helper package stay
 // permanently Apache 2.0. Nothing else enforces that split, and losing it by accident relicenses
 // the standard, so these files and the SPDX headers on python/slidercad/*.py are checked by

@@ -19,8 +19,10 @@ agent skill ([`slidercad-modeling`](#ai-agent-skill)) so your agent writes real,
 dimensioned geometry that SliderCAD can open, and the model standard is
 permanently Apache-2.0, so nothing you author is locked to this app.
 
-> **Status: Alpha (`v0.3.1`)** — Active pre-release development; on-disk formats
-> and the model contract may still evolve before `1.0.0`. See
+> **Status: Alpha**
+> [![Latest release](https://img.shields.io/github/v/release/slidercad/slidercad?include_prereleases&label=latest)](https://github.com/slidercad/slidercad/releases)
+> — Active pre-release development; on-disk formats and the model contract may
+> still evolve before `1.0.0`. See
 > [`docs/MODEL_CONTRACT.md`](docs/MODEL_CONTRACT.md) for the model & library
 > contract, [`CHANGELOG.md`](CHANGELOG.md) for release notes, and
 > [slidercad.com](https://slidercad.com) for the project page.
@@ -155,7 +157,7 @@ go build -tags server -o bin/slidercad-server .
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
 # Python worker & slidercad package unit tests
-pytest -v python/tests slidercad_worker/tests
+pytest -v python/tests slidercad_worker/tests tools
 
 # Go vet (both build tags) and race-checked unit tests
 go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...

@@ -66,8 +66,9 @@
       `register_libraries`, `run_model`, `show_in_viewer`, `get_exports_dir`).
       It is embedded in the Go binary (`embed.go`), injected into the worker,
       installed into SliderCAD's managed venv, and published to PyPI via
-      `.github/workflows/pypi-publish.yml`. Keep `python/pyproject.toml` and
-      `python/slidercad/__init__.py` (`__version__`) in sync.
+      `.github/workflows/pypi-publish.yml`. `__version__` in
+      `python/slidercad/__init__.py` is the package's only version:
+      `pyproject.toml` and the app both read it.
     - **The demo library is a mirror, not a fork.** `examples/demo_project`
       ships the same Gridfinity bin and components as `slidercad-models`, byte
       for byte, so a user who adds the reference library next finds what the
@@ -278,8 +279,11 @@ These three principles come first and apply to every language in the repo.
     - Every change a user would notice adds a line under `## [Unreleased]` in
       `CHANGELOG.md` in the **same commit** (Keep a Changelog 1.1.0 headings).
       Internal refactors and test-only changes don't need one.
-    - Never change a version number in a feature or fix commit. Versions change
-      only in a `chore: release vX.Y.Z` commit, following `docs/RELEASING.md`.
+    - The app's version is the release tag and is written nowhere else:
+      `release.yml` stamps it into the packaging files with
+      `tools/stamp_version.py`, so those files and `frontend/package.json` stay
+      at `0.0.0` in git. The Python package's `__version__` changes only in a
+      `chore: release` commit, following `docs/RELEASING.md`.
     - Never move or delete a pushed tag.
 - **Branching & Pull Requests** (see
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#5-branching--pull-requests)):
@@ -312,7 +316,7 @@ npm --prefix frontend run format:check && ruff format --check . && ruff check . 
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
 # Python worker & slidercad package (unit tests + demo library mirror)
-pytest -v python/tests slidercad_worker/tests
+pytest -v python/tests slidercad_worker/tests tools
 python tools/sync_demo_library.py --check
 
 # Go (vet both build tags + race-enabled unit tests)

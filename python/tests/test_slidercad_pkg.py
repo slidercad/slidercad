@@ -28,11 +28,14 @@ from slidercad import (
 )
 
 
-def test_version_matches_pyproject() -> None:
+def test_version_comes_from_init() -> None:
+    # pyproject.toml must not carry a version of its own: hatchling reads __version__, and the
+    # app reads it too when it builds the wheel it installs (internal/setup/sdk.go).
     pyproject = (PKG_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"', pyproject)
-    assert match is not None
-    assert slidercad.__version__ == match.group(1)
+    assert re.search(r"(?m)^version\s*=", pyproject) is None
+    assert re.search(r'(?m)^dynamic\s*=\s*\["version"\]', pyproject) is not None
+    assert re.search(r'(?m)^path\s*=\s*"slidercad/__init__\.py"', pyproject) is not None
+    assert re.fullmatch(r"\d+\.\d+\.\d+", slidercad.__version__)
 
 
 def test_readme_links_are_absolute_for_pypi() -> None:

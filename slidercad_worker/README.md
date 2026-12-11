@@ -82,7 +82,7 @@ runs in this one interpreter; it hands the actual work to the modules below.
 one test that needs real CAD skips without it. From the repository root:
 
 ```bash
-pytest -v python/tests slidercad_worker/tests
+pytest -v python/tests slidercad_worker/tests tools
 ```
 
 Go embeds `slidercad_worker/*.py` (see `embed.go`), so this README and the tests
