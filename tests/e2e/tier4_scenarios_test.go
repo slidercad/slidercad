@@ -224,7 +224,8 @@ func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
 		if dCode != http.StatusOK || !detail["ok"].(bool) {
 			t.Fatalf("GET %s failed (%d): %v", id, dCode, detail)
 		}
-		if jsonStr(im, "role") != "component" {
+		// Components are parts of other models and specs have no geometry: only models stand alone.
+		if jsonStr(im, "role") == "model" {
 			standalone = append(standalone, id)
 		}
 	}
