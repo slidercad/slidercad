@@ -841,16 +841,15 @@ func splitIdentifierWords(name string) []string {
 	return words
 }
 
-func toSnakeIdentifier(name string) string {
-	words := splitIdentifierWords(name)
-	if len(words) == 0 {
-		return "model"
-	}
-	parts := make([]string, 0, len(words))
-	for _, w := range words {
-		parts = append(parts, strings.ToLower(w))
-	}
-	return strings.Join(parts, "_")
+// toFileIdentifier is the file name as it appears in Python names, matching
+// the worker's identifier_stem: characters a name cannot hold become underscores.
+func toFileIdentifier(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return '_'
+	}, name)
 }
 
 func toPascalCase(name string) string {
@@ -899,7 +898,8 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 
 func buildStarterModelSource(name, template, role string) string {
 	pascal := toPascalCase(name)
-	snake := toSnakeIdentifier(name)
+	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
+	fileIdent := toFileIdentifier(name)
 	declarations := starterDeclarations(role)
 	if role == "spec" {
 		return fmt.Sprintf(`"""%s — shared parameter specification."""
@@ -996,7 +996,7 @@ if __name__ == "__main__":
     params = %sParams()
     part = create_%s(params)
     run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
-`, name, declarations, pascal, pascal, snake, snake, pascal, pascal, pascal, snake)
+`, name, declarations, pascal, pascal, fileIdent, fileIdent, pascal, pascal, pascal, fileIdent)
 }
 
 func writeExclusiveFile(path string, data []byte) error {
