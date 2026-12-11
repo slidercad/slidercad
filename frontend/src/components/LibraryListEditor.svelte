@@ -44,6 +44,8 @@
 		libraryErrors?: Record<string, string>;
 		/** Extra buttons before the add-folder button, which stays last. */
 		headerActions?: Snippet;
+		/** Content between the header and the rows, such as a form a header button opened. */
+		headerPanel?: Snippet;
 		/** Extra content under a row, such as its update state. */
 		rowFooter?: Snippet<[LibraryDraft]>;
 		/** Status icons shown just before a row's padlock, such as where it came from. */
@@ -64,6 +66,7 @@
 		reorderable = false,
 		libraryErrors = {},
 		headerActions,
+		headerPanel,
 		rowFooter,
 		rowIcons,
 		rowBadges,
@@ -192,6 +195,10 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if headerPanel}
+		{@render headerPanel()}
+	{/if}
 
 	{#if libraries.length === 0}
 		{#if emptyState}

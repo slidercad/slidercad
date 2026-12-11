@@ -69,18 +69,21 @@
 
 {#if resolved}
 	{@const target = resolved}
-	<Alert variant="warning" title="Install {target.source}?" onDismiss={stage === 'installing' ? undefined : onclose}>
-		<p>
-			Downloads the latest version{commitDate(target.commit_date)} and adds it as a read-only library. A library is
-			Python code that runs with your permissions whenever SliderCAD builds its models, so install only libraries you
-			trust.
-		</p>
-		<ToolbarButton
-			label={stage === 'installing' ? 'Installing…' : 'Install'}
-			tone="warning"
-			disabled={disabled || stage !== 'ready'}
-			onclick={() => void install(target)}
-		/>
+	<Alert variant="warning" title="Download {target.source}?" onDismiss={stage === 'installing' ? undefined : onclose}>
+		<!-- Laid out like a row's notice: the text, with its one button at the right. -->
+		<div class="flex items-center gap-2">
+			<p class="min-w-0 flex-1">
+				Downloads the latest version{commitDate(target.commit_date)} and adds it as a read-only library. A library
+				is Python code that runs with your permissions whenever SliderCAD builds its models, so install only libraries
+				you trust.
+			</p>
+			<ToolbarButton
+				label={stage === 'installing' ? 'Downloading…' : 'Download'}
+				tone="warning"
+				disabled={disabled || stage !== 'ready'}
+				onclick={() => void install(target)}
+			/>
+		</div>
 	</Alert>
 {:else if !error}
 	<p class="hint">Looking up {source} on GitHub…</p>

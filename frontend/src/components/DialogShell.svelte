@@ -62,6 +62,7 @@
 	let dialogEl: HTMLDialogElement | undefined = $state();
 	let panelEl: HTMLDivElement | undefined = $state();
 	let headerEl: HTMLDivElement | undefined = $state();
+	let bodyEl: HTMLDivElement | undefined = $state();
 
 	let offset = $state<Offset>({ x: 0, y: 0 });
 	let pressedOutside = false;
@@ -200,7 +201,37 @@
 			lastH = r.height;
 		});
 		ro.observe(panel);
+
+		// A remembered height is how much of the dialog the user wants to see, not a
+		// cap: when content appears (a form, a warning), grow to fit it rather than
+		// scroll, as far as the window allows (the panel's max-height).
+		// Only at an unchanged width: narrowing the dialog re-wraps text, and that is
+		// the user resizing, not content appearing (offsetWidth ignores a scrollbar).
+		const body = bodyEl;
+		let fitWidth = body?.offsetWidth ?? 0;
+		const fit = new ResizeObserver(() => {
+			if (!dialogEl?.open || !body || inlinePx(panel.style.height) === null) return;
+			if (body.offsetWidth !== fitWidth) {
+				fitWidth = body.offsetWidth;
+				return;
+			}
+			const overflow = body.scrollHeight - body.clientHeight;
+			if (overflow <= 0) return;
+			setInlineSize(inlinePx(panel.style.width), panel.getBoundingClientRect().height + overflow);
+			reclamp();
+		});
+		const observeContent = () => {
+			fit.disconnect();
+			for (const child of body?.children ?? []) fit.observe(child);
+		};
+		const children = new MutationObserver(observeContent);
+		if (body) {
+			observeContent();
+			children.observe(body, { childList: true });
+		}
 		return () => {
+			fit.disconnect();
+			children.disconnect();
 			ro.disconnect();
 			if (persistTimer !== undefined) clearTimeout(persistTimer);
 		};
@@ -338,7 +369,7 @@
 			</div>
 		{/if}
 
-		<div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4">
+		<div bind:this={bodyEl} class="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-4">
 			{@render children()}
 		</div>
 
