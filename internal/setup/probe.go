@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -258,6 +260,11 @@ func Probe(ctx context.Context, libraryRoots []string, explicitPython string) Pr
 	return res
 }
 
+// probeTimeout bounds one interpreter probe. It is generous because the first
+// launch of an interpreter on Windows can take several seconds while Defender
+// scans it. A variable so tests can shorten it.
+var probeTimeout = 15 * time.Second
+
 // ProbeExecutable runs a fast metadata probe against a single Python executable.
 func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail string) PythonCandidate {
 	cleanPath := ExpandPath(pythonPath)
@@ -271,16 +278,25 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 		return cand
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(probeCtx, cleanPath, "-c", probeSnippet)
 	configureCmd(cmd)
+	// Stop waiting for output shortly after a timeout kill, even if a child
+	// process the interpreter started still holds stdout open.
+	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
+		// A killed process exits 1 on Windows, so without this check a slow
+		// start would be reported as a bare "exit status 1".
+		if ctx.Err() == nil && errors.Is(probeCtx.Err(), context.DeadlineExceeded) {
+			cand.Error = fmt.Sprintf("Python did not respond within %s", probeTimeout)
+			return cand
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()

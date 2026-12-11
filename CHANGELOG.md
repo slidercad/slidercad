@@ -21,6 +21,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Fixed
 
 - The Setup Wizard's starter download now extracts beside the chosen folder and moves into place only when it succeeds, so a cancelled or failed download no longer leaves a half-filled folder, and it refuses relative paths, symlinked folders and folders inside a read-only library.
+- The Python check now waits up to 15 seconds for each interpreter instead of 5, so a slow first start on Windows (while antivirus scans Python) is no longer reported as broken, and an interpreter that does not answer in time says so instead of showing "exit status 1".
 - Downloads now refuse URLs that carry credentials or a non-default port, and no longer follow a redirect to your own machine. Library sources such as `https://gitea/models` or `git@gitserver:models.git` are no longer mistaken for GitHub repositories.
 
 ## [0.3.1] - 2026-12-09

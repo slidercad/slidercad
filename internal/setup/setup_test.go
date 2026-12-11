@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
 )
@@ -434,6 +435,28 @@ func TestWindowsStoreStubAndPyLauncherParsing(t *testing.T) {
 		parsed[0] != `C:\Users\Alice\AppData\Local\Programs\Python\Python312\python.exe` ||
 		parsed[1] != `C:\Program Files\Python 3.11\python.exe` {
 		t.Fatalf("parsePyLauncherOutput = %#v", parsed)
+	}
+}
+
+func TestProbeExecutableReportsTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the fake interpreter")
+	}
+	fakePython := filepath.Join(t.TempDir(), "python3")
+	if err := os.WriteFile(fakePython, []byte("#!/bin/sh\nsleep 10\n"), 0o755); err != nil {
+		t.Fatalf("write fake python: %v", err)
+	}
+	saved := probeTimeout
+	probeTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { probeTimeout = saved })
+
+	start := time.Now()
+	cand := ProbeExecutable(context.Background(), fakePython, "path", "")
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("probe took %s, want it to stop soon after the timeout", elapsed)
+	}
+	if !strings.Contains(cand.Error, "did not respond within") {
+		t.Fatalf("Error = %q, want a timeout message", cand.Error)
 	}
 }
 
