@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import inspect
 import json
+import sys
 import types
 from collections.abc import Callable, Sequence
-from dataclasses import field, fields, is_dataclass, replace
+from dataclasses import MISSING, Field, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
 
@@ -29,6 +30,8 @@ def base_preset(
     """Attach a friendly preset label and description to a root Params dataclass."""
 
     def _decorator(cls: type[T]) -> type[T]:
+        if is_spec(cls):
+            raise ValueError(f"{cls.__name__} is a spec, and specs have no Base: remove @base_preset")
         meta: dict[str, str] = {"label": label.strip()}
         if desc is not None and desc.strip():
             meta["description"] = desc.strip()
@@ -38,8 +41,19 @@ def base_preset(
     return _decorator
 
 
+def is_spec(cls: type) -> bool:
+    """Whether ``cls`` is defined in a module that declares ``__role__ = "spec"``."""
+    module = sys.modules.get(getattr(cls, "__module__", ""))
+    return getattr(module, "__role__", None) == "spec"
+
+
+def required_fields(cls: type) -> list[Field[Any]]:
+    """The dataclass fields of ``cls`` that have no default, which only a spec may have."""
+    return [f for f in fields(cls) if f.default is MISSING and f.default_factory is MISSING]
+
+
 def param(
-    default: T,
+    default: Any = MISSING,
     *,
     label: str | None = None,
     desc: str | None = None,
@@ -49,8 +63,12 @@ def param(
     max: float | None = None,
     step: float | None = None,
     when: dict[str, Any] | None = None,
-) -> T:
-    """Define a parametric dataclass field with structured UI metadata."""
+) -> Any:
+    """Define a parametric dataclass field with structured UI metadata.
+
+    Leave out ``default`` for a spec's fields: a spec has no values of its own, so Python
+    itself rejects a preset that does not set every field.
+    """
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
@@ -68,7 +86,7 @@ def param(
         meta["step"] = step
     if when is not None:
         meta["when"] = when
-    return cast(T, field(default=default, metadata=meta))
+    return field(default=default, metadata=meta)
 
 
 def param_list(
@@ -104,8 +122,8 @@ def param_list(
     return cast(list[T], field(default_factory=factory, metadata=meta))
 
 
-def _load_component_preset_params(factory: Callable[[], Any], preset_key: str) -> dict[str, Any]:
-    """Load sparse ``params`` for ``preset_key`` from the component's presets.json, or {}."""
+def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
+    """The ``presets`` object of the presets.json beside ``factory``'s module, or {} when there is none."""
     try:
         src = inspect.getsourcefile(factory)
     except Exception:
@@ -124,13 +142,37 @@ def _load_component_preset_params(factory: Callable[[], Any], preset_key: str) -
     if not isinstance(data, dict):
         return {}
     presets = data.get("presets")
-    if not isinstance(presets, dict):
-        return {}
-    entry = presets.get(preset_key)
+    return presets if isinstance(presets, dict) else {}
+
+
+def _load_component_preset_params(factory: Callable[[], Any], preset_key: str) -> dict[str, Any]:
+    """Load sparse ``params`` for ``preset_key`` from the component's presets.json, or {}."""
+    entry = _read_preset_entries(factory).get(preset_key)
     if not isinstance(entry, dict):
         return {}
     raw_params = entry.get("params")
     return dict(raw_params) if isinstance(raw_params, dict) else {}
+
+
+def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
+    """The complete values of one project preset of a spec, or ValueError naming what is wrong.
+
+    A spec's catalog lives entirely in its presets.json and every preset sets every field, so a
+    key the file lacks, or a field a preset leaves out, is a mistake to report rather than
+    something to fill in.
+    """
+    name = getattr(spec, "__name__", repr(spec))
+    entries = _read_preset_entries(spec)
+    if preset_key not in entries:
+        known = ", ".join(sorted(entries)) or "none"
+        raise ValueError(f"{name} is a spec with no preset {preset_key!r} (its presets: {known})")
+    entry = entries[preset_key]
+    raw_params = entry.get("params") if isinstance(entry, dict) else None
+    params = dict(raw_params) if isinstance(raw_params, dict) else {}
+    missing = [f.name for f in required_fields(spec) if f.name not in params]
+    if missing:
+        raise ValueError(f"Preset {preset_key!r} of spec {name} is missing field(s): {', '.join(missing)}")
+    return params
 
 
 def _unwrap_optional_type(tp: Any) -> Any:
@@ -176,12 +218,36 @@ def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
     return replace(instance, **updates) if updates else instance
 
 
+def _coerce_to_hint(value: Any, hint: Any) -> Any:
+    """JSON gives ints for floats and lists for tuples; turn them into what the field declares."""
+    hint = _unwrap_optional_type(hint)
+    if hint is float and isinstance(value, int) and not isinstance(value, bool):
+        return float(value)
+    if (hint is tuple or get_origin(hint) is tuple) and isinstance(value, list):
+        return tuple(value)
+    return value
+
+
+def _build_spec_instance(factory: Callable[[], T], params: dict[str, Any]) -> T:
+    """A spec built from one preset's complete values: it has no defaults to start from."""
+    try:
+        hints = get_type_hints(factory)
+    except Exception:
+        hints = {}
+    names = {f.name for f in fields(factory)}  # type: ignore[arg-type]
+    return factory(**{k: _coerce_to_hint(v, hints.get(k)) for k, v in params.items() if k in names})  # type: ignore[call-arg]
+
+
 def _build_group_instance(
     factory: Callable[[], T],
     preset_key: str,
     overrides: dict[str, Any] | None,
 ) -> T:
     """Instantiate ``factory()`` layered with optional ``preset_key`` and ``overrides``."""
+    if is_spec(factory):
+        spec_params = spec_preset_params(factory, preset_key)
+        instance = _build_spec_instance(factory, spec_params)
+        return _apply_group_overrides(instance, overrides) if overrides else instance
     instance = factory()
     if preset_key:
         preset_params = _load_component_preset_params(factory, preset_key)
@@ -241,7 +307,8 @@ def group(
     component preset key from the component's ``presets.json``) and/or ``params``
     (sparse per-model overrides) to customize a shared component's defaults.
     Pass ``show`` (allow-list) or ``hide`` (deny-list) to scope which fields of
-    the nested dataclass appear in the UI.
+    the nested dataclass appear in the UI. A spec (``__role__ = "spec"``) has no Base,
+    so ``preset`` is required for it and must name a preset in the spec's presets.json.
     """
     if show is not None and hide is not None:
         raise ValueError("group() accepts either 'show' or 'hide', not both")
@@ -277,7 +344,18 @@ def group(
         meta["hidden_fields"] = tuple(sorted(hidden_set))
 
     clean_preset = preset.strip() if isinstance(preset, str) else ""
-    if clean_preset == "base":
+    if is_spec(factory):
+        spec_name = getattr(factory, "__name__", repr(factory))
+        if clean_preset == "base":
+            raise ValueError(f"group({spec_name}, preset='base'): specs have no Base; name one of its presets")
+        if not clean_preset:
+            known = ", ".join(sorted(_read_preset_entries(factory))) or "none"
+            raise ValueError(
+                f"group({spec_name}) needs preset=<key>: a spec has no Base, so a model must name the preset "
+                f"it was designed around (presets: {known})"
+            )
+        spec_preset_params(factory, clean_preset)
+    elif clean_preset == "base":
         clean_preset = ""
     if clean_preset:
         meta["component_preset"] = clean_preset

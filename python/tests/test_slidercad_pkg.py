@@ -535,3 +535,72 @@ def test_nested_register_libraries_via_aliases_keeps_consumer_root_isolated(
         for mod_name in list(sys.modules):
             if mod_name in {"provider", "specs"} or mod_name.startswith(("provider.", "specs.")):
                 sys.modules.pop(mod_name, None)
+
+
+def _load_spec_module(tmp_path: Path, presets: dict[str, object]) -> types.ModuleType:
+    """Write a two-field `magnet` spec beside its presets.json and import it."""
+    spec_dir = tmp_path / "specs" / "magnet"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "magnet.py").write_text(
+        "from __future__ import annotations\n"
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class MagnetParams:\n"
+        "    diameter: float = param(unit='mm', min=2.0)\n"
+        "    thickness: float = param(unit='mm', min=1.0)\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "presets.json").write_text(json.dumps({"presets": presets}), encoding="utf-8")
+    module_spec = importlib.util.spec_from_file_location("test_magnet_spec", spec_dir / "magnet.py")
+    assert module_spec is not None and module_spec.loader is not None
+    module = importlib.util.module_from_spec(module_spec)
+    sys.modules[module_spec.name] = module
+    module_spec.loader.exec_module(module)
+    return module
+
+
+def test_param_without_a_default_makes_a_required_field(tmp_path: Path) -> None:
+    magnet = _load_spec_module(tmp_path, {"disc": {"params": {"diameter": 6, "thickness": 2}}})
+    try:
+        meta = dict(fields(magnet.MagnetParams)[0].metadata)
+        assert meta == {"unit": "mm", "min": 2.0}
+        with pytest.raises(TypeError, match="diameter"):
+            magnet.MagnetParams()
+    finally:
+        sys.modules.pop("test_magnet_spec", None)
+
+
+def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> None:
+    mod = _load_spec_module(
+        tmp_path,
+        {
+            "disc": {"params": {"diameter": 6, "thickness": 2}},
+            "thin": {"params": {"diameter": 6, "thickness": 1}},
+            "partial": {"params": {"diameter": 8}},
+        },
+    )
+    try:
+
+        @dataclass
+        class HolderParams:
+            magnet: mod.MagnetParams = group(mod.MagnetParams, preset="thin", show=())
+
+        built = HolderParams().magnet
+        assert (built.diameter, built.thickness) == (6.0, 1)
+        assert isinstance(built.diameter, float)
+        assert dict(fields(HolderParams)[0].metadata)["component_preset"] == "thin"
+
+        with pytest.raises(ValueError, match=r"group\(MagnetParams\) needs preset=.*disc, partial, thin"):
+            group(mod.MagnetParams, show=())
+        with pytest.raises(ValueError, match="specs have no Base"):
+            group(mod.MagnetParams, preset="base")
+        with pytest.raises(ValueError, match="no preset 'missing'"):
+            group(mod.MagnetParams, preset="missing")
+        with pytest.raises(ValueError, match="Preset 'partial' of spec MagnetParams is missing field.*thickness"):
+            group(mod.MagnetParams, preset="partial")
+        with pytest.raises(ValueError, match="specs have no Base"):
+            base_preset("Base")(mod.MagnetParams)
+    finally:
+        sys.modules.pop("test_magnet_spec", None)
