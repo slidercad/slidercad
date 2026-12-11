@@ -124,6 +124,9 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 // the managed environment open.
 const msgEnvironmentBusy = "Close other programs using SliderCAD's Python environment, then try again."
 
+// errEnvironmentUpgrading is why no worker starts while the CAD packages are being upgraded.
+var errEnvironmentUpgrading = errors.New("SliderCAD's Python environment is being upgraded; try again when it finishes")
+
 // envOps are the environment operations the setup handlers run. Tests replace them; New installs
 // the real ones.
 type envOps struct {
@@ -211,6 +214,8 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 	// On Windows a running worker has OCP's .pyd files loaded, and uv cannot replace them.
 	workerStopped := false
 	if req.Upgrade && s.workerUsesManagedVenv() {
+		// Set first, so a request arriving now cannot start the worker again behind the stop.
+		s.envUpgrading.Store(true)
 		s.envOps.stopWorker()
 		workerStopped = true
 	}
@@ -238,6 +243,7 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 	// Before answering, so the next request sees the worker as it is now. It comes back after a
 	// failed upgrade too, running whatever versions are still installed.
 	if workerStopped {
+		s.envUpgrading.Store(false)
 		venvDir, _ := config.StudioVenvDir()
 		s.envOps.restartWorker(err == nil, venvDir)
 	}

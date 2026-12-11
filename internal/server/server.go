@@ -117,6 +117,9 @@ type Server struct {
 	updates     *updates.Checker
 
 	shuttingDown atomic.Bool
+	// envUpgrading is set while uv replaces packages in the managed venv. A worker started then
+	// would load OCP's .pyd files from it, and on Windows uv could no longer replace them.
+	envUpgrading atomic.Bool
 }
 
 // SetVersion sets the build version reported by /api/config and /api/health.
@@ -605,6 +608,9 @@ func (s *Server) ensureWorkerRunning(ctx context.Context) error {
 	running, _ := s.worker.Status()
 	if running {
 		return nil
+	}
+	if s.envUpgrading.Load() {
+		return errEnvironmentUpgrading
 	}
 	cfg := s.cfgStore.Get()
 	return s.worker.EnsureStarted(cfg.ResolvePython(), librarySpecs(cfg))

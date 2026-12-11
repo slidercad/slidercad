@@ -145,3 +145,22 @@ func TestUpgradeSkipsWorkerStopOutsideManagedVenv(t *testing.T) {
 		t.Fatalf("status %d events %v", rec.Code, calls.events)
 	}
 }
+
+func TestUpgradeBlocksWorkerStartUntilItFinishes(t *testing.T) {
+	srv, _ := newUpgradeTestServer(t, nil)
+	var startErr error
+	srv.envOps.install = func(context.Context, setup.InstallOptions, func(setup.InstallEvent)) (setup.InstallResult, error) {
+		startErr = srv.ensureWorkerRunning(context.Background())
+		return setup.InstallResult{}, nil
+	}
+	rec := postSetup(t, srv, "/api/setup/install-env", map[string]any{"upgrade": true})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	if !errors.Is(startErr, errEnvironmentUpgrading) {
+		t.Fatalf("worker start during upgrade returned %v", startErr)
+	}
+	if srv.envUpgrading.Load() {
+		t.Fatal("upgrade flag still set after the upgrade finished")
+	}
+}
