@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as api from '../lib/api';
-	import { formatUpgradeSummary } from '../lib/envUpgrade';
+	import { cadPackageUpdates, describeUpdates, type CadPackage, type CadPackageUpdates } from '../lib/envUpgrade';
 	import { pathsEqual } from '../lib/paths';
+	import { STATUS_BADGES } from '../lib/statusBadges';
 	import { studio } from '../lib/studioState.svelte';
 	import type { PythonCandidate, SetupProbeResponse } from '../lib/types';
 	import Alert from './Alert.svelte';
-	import LucideCircleArrowUp from '~icons/lucide/circle-arrow-up';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import Badge from './Badge.svelte';
 	import PathInput from './PathInput.svelte';
+	import RowNotice from './RowNotice.svelte';
 	import StatusStep from './StatusStep.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
@@ -51,10 +52,12 @@
 	let showManagedVenvOption = $state(false);
 	let interpreterPickerOpen = $state(false);
 	let interpreterPickerInitialized = $state(false);
-	// The CAD package upgrade: a dry run first, then the user confirms what it would change.
-	type UpgradeStep = 'idle' | 'checking' | 'confirm' | 'upToDate' | 'upgrading' | 'done';
-	let upgradeStep = $state<UpgradeStep>('idle');
-	let upgradeSummary = $state<string[]>([]);
+	// Updates to the CAD packages in the managed environment, found by a dry run after each probe.
+	let cadUpdates = $state<CadPackageUpdates>({});
+	let checkingUpdates = false;
+	let updating = $state(false);
+	let updateError = $state('');
+	let updateDone = $state(false);
 	let logContainerEl: HTMLPreElement | undefined = $state();
 
 	let selectedCandidate = $derived.by<PythonCandidate | null>(() => {
@@ -96,8 +99,12 @@
 		Boolean(probe && canRender && selectedCandidate?.source !== 'studio_venv' && !hasReadyStudioVenv),
 	);
 
-	// Only SliderCAD's own environment is upgraded here; any other interpreter is the user's to manage.
-	let canUpgradeCadPackages = $derived(Boolean(canRender && selectedCandidate?.source === 'studio_venv'));
+	// Only SliderCAD's own environment is updated here; any other interpreter is the user's to manage.
+	let canUpdateCadPackages = $derived(Boolean(canRender && selectedCandidate?.source === 'studio_venv'));
+	let hasCadUpdates = $derived(Object.keys(cadUpdates).length > 0);
+	let build123dUntested = $derived(
+		Boolean(selectedCandidate?.has_build123d && selectedCandidate.build123d_tested === false),
+	);
 
 	$effect(() => {
 		envReady = canRender;
@@ -163,6 +170,28 @@
 		} finally {
 			probing = false;
 		}
+		void checkForUpdates();
+	}
+
+	// Looks for newer CAD packages without blocking the panel. A check that fails, or that cannot
+	// reach the package index, shows nothing: the installed versions work as they are.
+	async function checkForUpdates(): Promise<void> {
+		cadUpdates = {};
+		if (!canUpdateCadPackages || checkingUpdates) return;
+		checkingUpdates = true;
+		try {
+			const resp = await api.previewEnvUpgrade(libraryRoots);
+			if (resp.ok && resp.has_updates) cadUpdates = cadPackageUpdates(resp.summary_lines ?? []);
+		} catch {
+			// Nothing to show.
+		} finally {
+			checkingUpdates = false;
+		}
+	}
+
+	function handleRecheck() {
+		updateDone = false;
+		void runProbe(selectedPythonPath);
 	}
 
 	function selectCandidate(path: string) {
@@ -216,43 +245,25 @@
 		}
 	}
 
-	async function handlePreviewUpgrade() {
-		installError = '';
-		upgradeStep = 'checking';
-		try {
-			const resp = await api.previewEnvUpgrade(libraryRoots);
-			if (!resp.ok) {
-				upgradeStep = 'idle';
-				if (!resp.cancelled) installError = resp.error || 'Could not check for newer CAD packages.';
-				return;
-			}
-			upgradeSummary = formatUpgradeSummary(resp.summary_lines ?? []);
-			upgradeStep = resp.has_updates ? 'confirm' : 'upToDate';
-		} catch (err) {
-			upgradeStep = 'idle';
-			installError = err instanceof Error ? err.message : String(err);
-		}
-	}
-
-	async function handleUpgrade() {
-		installError = '';
-		upgradeStep = 'upgrading';
+	async function handleUpdate() {
+		updateError = '';
+		updateDone = false;
+		updating = true;
 		installing = true;
 		showInstallLogs = true;
 		studio.clearSetupStream();
 		try {
 			const resp = await api.installSetupEnv({ library_roots: libraryRoots, upgrade: true });
 			if (!resp.ok) {
-				upgradeStep = 'idle';
-				if (!resp.cancelled) installError = resp.error || 'Failed to upgrade the CAD packages.';
+				if (!resp.cancelled) updateError = resp.error || 'Failed to update the CAD packages.';
 				return;
 			}
 			await runProbe(selectedPythonPath);
-			upgradeStep = 'done';
+			updateDone = true;
 		} catch (err) {
-			upgradeStep = 'idle';
-			installError = err instanceof Error ? err.message : String(err);
+			updateError = err instanceof Error ? err.message : String(err);
 		} finally {
+			updating = false;
 			installing = false;
 		}
 	}
@@ -278,6 +289,16 @@
 	</div>
 {/snippet}
 
+{#snippet updateMarks(pkg: CadPackage)}
+	{@const update = cadUpdates[pkg]}
+	{#if update}
+		<Badge tone={STATUS_BADGES.updateAvailable.tone} title="{pkg} {update.to} is available">
+			{STATUS_BADGES.updateAvailable.label}
+		</Badge>
+		<span class="hint font-mono">→ {update.to}</span>
+	{/if}
+{/snippet}
+
 {#snippet installLogs()}
 	{#if studio.setupLogs.length > 0}
 		<div class="space-y-1 pt-0.5">
@@ -300,23 +321,13 @@
 		<div class="flex items-start justify-between gap-2">
 			<span class="text-xs font-semibold tracking-wider uppercase opacity-75"> Python Environment </span>
 			<div class="flex items-center gap-1">
-				{#if canUpgradeCadPackages}
-					<ToolbarButton
-						label="Upgrade CAD packages"
-						title="Check for newer versions of build123d and ocp_tessellate"
-						icon={LucideCircleArrowUp}
-						quiet
-						disabled={disabled || probing || installing || upgradeStep === 'checking'}
-						onclick={() => void handlePreviewUpgrade()}
-					/>
-				{/if}
 				<button
 					type="button"
 					class="btn btn-square btn-ghost btn-xs"
-					title="Re-check Python environment"
-					aria-label="Re-check Python environment"
+					title="Re-check environment and updates"
+					aria-label="Re-check environment and updates"
 					disabled={disabled || probing || installing}
-					onclick={() => void runProbe(selectedPythonPath)}
+					onclick={handleRecheck}
 				>
 					<LucideRotateCw class="h-3.5 w-3.5 {probing ? 'animate-spin' : ''}" aria-hidden="true" />
 				</button>
@@ -422,6 +433,7 @@
 										? `v${selectedCandidate.build123d_version}`
 										: 'Installed'}
 								</Badge>
+								{@render updateMarks('build123d')}
 							{:else if build123dOutdated && selectedCandidate}
 								<Badge tone="warning" class="font-mono">
 									v{selectedCandidate.build123d_version} (0.12+ required)
@@ -432,6 +444,11 @@
 								<span class="opacity-60">Will be installed automatically</span>
 							{/if}
 						</div>
+						{#if build123dUntested && probe}
+							<div class="hint hint--warning">
+								Newer than SliderCAD has been tested with (up to {probe.build123d_tested_up_to})
+							</div>
+						{/if}
 						{#if isReady}
 							<div class="hint">Ready — build123d is installed and available.</div>
 						{:else if build123dOutdated}
@@ -466,14 +483,18 @@
 							<span class="font-semibold">3D Tessellation</span>
 							<code class="hint">ocp_tessellate</code>
 							<Badge variant="ghost">Required</Badge>
+							{#if cadUpdates.ocp_tessellate}
+								<Badge tone="success" class="font-mono">v{cadUpdates.ocp_tessellate.from}</Badge>
+								{@render updateMarks('ocp_tessellate')}
+							{/if}
 						</div>
 						{#if hasTessellate}
 							<div class="hint">Installed — builds the 3D viewport mesh with NumPy.</div>
 						{:else if isReady}
 							<div class="hint">
 								Not installed — renders will fail until it is. Run
-								<code>pip install 'ocp_tessellate&gt;=3.0,&lt;4.0'</code> in this environment, or let SliderCAD
-								install a managed one below.
+								<code>pip install ocp_tessellate</code> in this environment, or let SliderCAD install a managed
+								one below.
 							</div>
 						{:else if pythonOk}
 							<div class="hint">
@@ -572,53 +593,41 @@
 		{/if}
 	</div>
 
-	{#if upgradeStep === 'checking'}
-		<Alert variant="info" title="Upgrade CAD packages">
-			<div class="flex items-center gap-2 text-xs">
-				<span class="loading loading-xs loading-spinner"></span>
-				<span>Checking for newer versions…</span>
-			</div>
-		</Alert>
-	{:else if upgradeStep === 'confirm'}
-		<Alert variant="info" title="Upgrade CAD packages" onDismiss={() => (upgradeStep = 'idle')}>
-			<p>These changes will be made to SliderCAD's Python environment:</p>
-			<ul class="list-inside list-disc font-mono text-xs">
-				{#each upgradeSummary as line (line)}
-					<li>{line}</li>
-				{/each}
-			</ul>
-			<p>
-				Pins in your libraries' <code>requirements.txt</code> files are respected. There is no one-click rollback,
-				and the 3D viewport restarts when the upgrade finishes.
-			</p>
-			<div class="flex justify-end gap-2 pt-1">
-				<button type="button" class="btn btn-ghost btn-xs" onclick={() => (upgradeStep = 'idle')}>
-					Not now
-				</button>
-				<button type="button" class="btn btn-primary btn-xs" {disabled} onclick={handleUpgrade}>
-					Upgrade
-				</button>
-			</div>
-		</Alert>
-	{:else if upgradeStep === 'upToDate'}
-		<Alert variant="success" title="Already up to date" onDismiss={() => (upgradeStep = 'idle')}>
-			<p>build123d and ocp_tessellate are the newest versions your libraries allow.</p>
-		</Alert>
-	{:else if upgradeStep === 'upgrading'}
-		<Alert variant="info" title="Upgrading CAD packages">
-			{@render setupProgress()}
-			{@render installLogs()}
-			<div class="flex justify-end pt-1">
-				<button type="button" class="btn btn-ghost text-error btn-xs" onclick={handleCancelActiveTask}>
-					Cancel
-				</button>
-			</div>
-		</Alert>
-	{:else if upgradeStep === 'done'}
-		<Alert variant="success" title="CAD packages upgraded" onDismiss={() => (upgradeStep = 'idle')}>
-			<p>The versions above are now installed.</p>
-			{@render installLogs()}
-		</Alert>
+	{#if hasCadUpdates || updateError || updateDone}
+		<div class="space-y-1.5 rounded-box border border-base-300 bg-base-200 px-4 py-3">
+			{#if updating}
+				{@render setupProgress()}
+				{@render installLogs()}
+				<div class="flex justify-end">
+					<ToolbarButton label="Cancel" quiet onclick={() => void handleCancelActiveTask()} />
+				</div>
+			{:else}
+				{#if hasCadUpdates}
+					<RowNotice>
+						{describeUpdates(cadUpdates)}
+						<span class="block">
+							The 3D viewport restarts while it updates, and there is no one-click rollback.
+						</span>
+						{#snippet actions()}
+							<ToolbarButton
+								label="Update"
+								tone="primary"
+								disabled={disabled || probing || installing}
+								onclick={() => void handleUpdate()}
+							/>
+						{/snippet}
+					</RowNotice>
+				{:else if updateDone}
+					<p class="hint">CAD packages updated.</p>
+				{/if}
+				{#if updateError}
+					<p class="hint hint--error">{updateError}</p>
+				{/if}
+				{#if updateDone || updateError}
+					{@render installLogs()}
+				{/if}
+			{/if}
+		</div>
 	{/if}
 
 	<!-- Optional Isolated Venv Info Alert (when a working Python is already selected) -->

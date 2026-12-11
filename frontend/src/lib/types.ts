@@ -117,6 +117,8 @@ export interface PythonCandidate {
 	has_build123d: boolean;
 	build123d_version?: string;
 	build123d_version_ok?: boolean;
+	/** False when build123d is newer than SliderCAD has been tested with. */
+	build123d_tested?: boolean;
 	has_ocp_tessellate: boolean;
 	sys_prefix?: string;
 	error?: string;
@@ -131,6 +133,8 @@ export interface SetupProbeResponse {
 	os: string;
 	studio_venv_dir: string;
 	requirements_files: string[];
+	/** The newest build123d minor SliderCAD has been tested with, such as `0.14`. */
+	build123d_tested_up_to: string;
 }
 
 export interface SetupDownloadResponse {
