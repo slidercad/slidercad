@@ -1,4 +1,4 @@
-import type { LibraryStatus } from './types';
+import type { LibraryMissingRequirement, LibraryStatus } from './types';
 
 /** The 7-character form GitHub shows. */
 export function shortCommit(sha: string | undefined): string {
@@ -66,4 +66,27 @@ export function libraryBadges(status: LibraryStatus | undefined): { updateAvaila
 		updateAvailable: Boolean(status?.updatable && status.update_available),
 		edited: Boolean(status?.locally_modified && !status.is_git_repo),
 	};
+}
+
+/**
+ * What a missing `requires` entry offers: add the copy already downloaded into
+ * SliderCAD's workspace, install it from GitHub, or (with no source to fetch
+ * from) only a pointer to Manage Libraries. Installing needs the desktop app.
+ */
+export type RequirementAction = 'add-folder' | 'install' | 'manage';
+
+export function requirementAction(req: LibraryMissingRequirement, hasDesktop: boolean): RequirementAction {
+	if (!hasDesktop) return 'manage';
+	if (req.existing_path) return 'add-folder';
+	return req.source ? 'install' : 'manage';
+}
+
+/** How a requirement is named to the user: its source when it has one, else its id. */
+export function requirementLabel(req: LibraryMissingRequirement): string {
+	return req.source || req.id || req.alias;
+}
+
+/** Whether any configured library was downloaded from, or declares, the given source. */
+export function hasLibraryFromSource(statuses: Record<string, LibraryStatus>, source: string): boolean {
+	return Object.values(statuses).some((st) => st.source === source);
 }
