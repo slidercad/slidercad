@@ -114,6 +114,21 @@ def test_params_class_is_not_taken_from_whatever_is_last(tmp_path: Path) -> None
     assert info["diagnostics"] == []
 
 
+@pytest.mark.parametrize("annotation", ["SomethingElseParams", "'SomethingElseParams'"])
+def test_class_annotated_on_the_entrypoint_is_flagged_with_the_rename(tmp_path: Path, annotation: str) -> None:
+    source = (
+        f"{DATACLASS_IMPORT}@dataclass\nclass SomethingElseParams:\n    w: float = 1.0\n"
+        f"def create_my_bracket(params: {annotation}): return None\n"
+    )
+    info = classify(tmp_path, "my_bracket", source)
+    assert info is not None
+    [diagnostic] = info["diagnostics"]
+    assert diagnostic["code"] == "params-misnamed"
+    assert diagnostic["symbol"] == "SomethingElseParams"
+    assert diagnostic["suggested"] == "MyBracketParams"
+    assert info["params_class"] == ""
+
+
 @pytest.mark.parametrize(
     "wrong",
     ["MyBracketParam", "MyBracketsParams", "MyBraketParams", "My_BracketParams", "MyBracketParameters"],

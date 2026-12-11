@@ -3,7 +3,7 @@ import build123d as b3d
 
 
 @dataclass
-class StdlibBoxParams:
+class StdlibDataclassParams:
     """Plain stdlib dataclass model without utils.params."""
 
     width: float = field(
@@ -20,11 +20,11 @@ class StdlibBoxParams:
     )
 
 
-def export_filename(params: StdlibBoxParams) -> str:
+def export_filename(params: StdlibDataclassParams) -> str:
     return f"stdlib_box_{int(round(params.width))}x{int(round(params.depth))}mm"
 
 
-def create_stdlib_dataclass(params: StdlibBoxParams):
+def create_stdlib_dataclass(params: StdlibDataclassParams):
     part = b3d.Box(params.width, params.depth, params.height)
     part.label = "StdlibBox"
     return part

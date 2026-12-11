@@ -11,7 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **CAD package updates** in the Python Environment panel (Setup Wizard and Settings). SliderCAD's own Python environment never moved past the first install; now the panel checks for newer build123d and ocp_tessellate whenever it looks at the environment, marks the package rows **Update available** with the new version, and one **Update** button moves both. `requirements.txt` pins in your libraries are respected and other packages are left alone. The 3D viewport restarts while it updates, there is no one-click rollback, and if another program is using the environment SliderCAD asks you to close it and try again.
-- When a model file nearly follows the naming rules, its parameter panel now says so with a banner that names the fix, such as "Rename `build` to `create_my_bracket` to enable sliders". It covers a `build`, `generate` or `create` function, a `<Name>Params` class with no matching function, and a Params class with a typo or plural in its name. The file stays in the Explorer as a plain script.
+- When a model file nearly follows the naming rules, its parameter panel now says so with a banner that names the fix, such as "Rename `build` to `create_my_bracket` to enable sliders". It covers a `build`, `generate` or `create` function, a `<Name>Params` class with no matching function, and a Params class with a typo or plural in its name or under another name that the `create_` function's argument is annotated with. The file stays in the Explorer as a plain script.
 
 ### Changed
 

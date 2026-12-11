@@ -274,6 +274,18 @@ def _diagnostic(code: str, symbol: str, suggested: str, message: str) -> dict[st
     return {"code": code, "message": message, "symbol": symbol, "suggested": suggested}
 
 
+def _entrypoint_arg_class(tree: ast.Module, entrypoint: str, class_names: list[str]) -> str:
+    """The class defined in this file that the entrypoint's first argument is annotated with, if any."""
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == entrypoint and node.args.args:
+            annotation = node.args.args[0].annotation
+            if isinstance(annotation, ast.Name) and annotation.id in class_names:
+                return annotation.id
+            if isinstance(annotation, ast.Constant) and annotation.value in class_names:
+                return str(annotation.value)
+    return ""
+
+
 def _near_miss_diagnostics(
     tree: ast.Module, stem: str, class_names: list[str], has_params: bool, has_entrypoint: bool
 ) -> list[dict[str, str]]:
@@ -313,7 +325,10 @@ def _near_miss_diagnostics(
                 )
             )
     if not has_params:
-        near = next((name for name in class_names if _is_near_miss_params_name(name, stem)), "")
+        # The class the entrypoint's argument is annotated with is the author's Params class
+        # under another name; without this hint the file builds as a plain function and fails.
+        near = _entrypoint_arg_class(tree, entrypoint, class_names) if has_entrypoint else ""
+        near = near or next((name for name in class_names if _is_near_miss_params_name(name, stem)), "")
         if near:
             expected = canonical_params_name(stem)
             diagnostics.append(
