@@ -15,8 +15,16 @@ nobody can tell apart from accumulated drift.
 > Process-group teardown lives behind `tests/e2e/procgroup_unix_test.go` and
 > `procgroup_windows_test.go`; the handful of assertions that walk the process
 > table (worker reaping, SIGKILL recovery) skip on Windows, where the server
-> scopes children with a Job Object instead. CI does not run the suite on any
-> platform today.
+> scopes children with a Job Object instead.
+
+**CI runs the CAD half of it on every change.** The `cad-e2e` job in
+`.github/workflows/ci.yml` installs `internal/setup/cad-requirements.txt` into a
+fresh uv venv and runs the whole suite on Ubuntu with `E2E_REQUIRE_CAD=1`, once
+per end of the range (`uv pip install --resolution highest` and
+`--resolution lowest-direct`). That file is the one place the supported
+build123d and ocp_tessellate range is written: the installer and the "newer than
+tested" warning read it too, so a version the range allows has passed this job.
+Other platforms and the release gate below are unchanged.
 
 ## 1. Purpose & Design Principles
 

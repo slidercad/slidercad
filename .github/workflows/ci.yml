@@ -165,3 +165,64 @@ jobs:
             - name: Build headless server binary (Windows)
               if: runner.os == 'Windows'
               run: go build -tags server -o bin/slidercad-server.exe .
+
+    cad-e2e:
+        name: CAD e2e (${{ matrix.resolution }} build123d)
+        needs: [frontend]
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                # The two ends of the range in internal/setup/cad-requirements.txt, the only
+                # place that range is written.
+                resolution: [highest, lowest-direct]
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Checkout the reference library
+              uses: actions/checkout@v7
+              with:
+                  repository: slidercad/models
+                  path: slidercad-models
+
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
+
+            - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
+              run: |
+                  sudo apt-get -o Acquire::Retries=3 update
+                  sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
+
+            - name: Download built frontend assets
+              uses: actions/download-artifact@v8
+              with:
+                  name: frontend-dist
+                  path: frontend/dist
+
+            - name: Install the CAD packages (${{ matrix.resolution }})
+              run: |
+                  python -m pip install uv
+                  uv venv --python 3.14 "$RUNNER_TEMP/cad-venv"
+                  uv pip install --python "$RUNNER_TEMP/cad-venv/bin/python" \
+                    --resolution ${{ matrix.resolution }} -r internal/setup/cad-requirements.txt
+                  "$RUNNER_TEMP/cad-venv/bin/python" -c "import importlib.metadata as m; print('build123d', m.version('build123d'), 'ocp_tessellate', m.version('ocp_tessellate'))"
+
+            - name: Run the CAD e2e suite
+              env:
+                  E2E_REQUIRE_CAD: '1'
+                  E2E_REQUIRE_LIBRARY: '1'
+                  E2E_SKIP_FRONTEND_BUILD: '1'
+                  E2E_SKIP_SSE_KEEPALIVE: '1'
+              run: |
+                  export E2E_PYTHON_PATH="$RUNNER_TEMP/cad-venv/bin/python"
+                  export E2E_LIBRARY_DIR="$GITHUB_WORKSPACE/slidercad-models"
+                  go test -tags e2e -v -count=1 ./tests/e2e/...
