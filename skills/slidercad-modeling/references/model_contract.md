@@ -87,7 +87,9 @@ Moving the file does change its ID.
   `create`, or another `create_*`) is not an entrypoint, and a differently named
   class is not the parameters class; the file shows as a plain script with a
   banner naming the rename that fixes it. Extra `create_*` helper functions are
-  fine. Renaming a file in SliderCAD renames these for you.
+  fine. A character a Python name cannot hold becomes an underscore
+  (`cable-clip.py` takes `create_cable_clip`). Renaming a file in SliderCAD
+  renames these for you.
 - A `<Model>Params` `@dataclass` is the single source of truth for parameters.
 - A syntax error never hides a model: SliderCAD keeps the row, shows the error,
   and restores the parameter form once the file parses again. Do not work around
