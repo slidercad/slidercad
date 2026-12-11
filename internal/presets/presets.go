@@ -119,6 +119,9 @@ type Preset struct {
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params"`
+	// Error is set by the server, never stored: it says why this one preset cannot be applied
+	// as saved, so the rest of the model still opens.
+	Error string `json:"error,omitempty"`
 }
 
 // SaveOptions configures saving a preset entry.

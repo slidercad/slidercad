@@ -349,6 +349,9 @@
 					<div class="truncate text-xs leading-4 {isSelected ? 'font-semibold' : 'font-medium'}">
 						{preset.label}
 					</div>
+					{#if preset.error}
+						<p class="hint hint--error truncate" title={preset.error}>Needs attention: {preset.error}</p>
+					{/if}
 					{#if preset.description}
 						<p class="mt-0.5 truncate text-3xs leading-tight opacity-55">
 							{preset.description}

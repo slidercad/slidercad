@@ -19,3 +19,12 @@ describe('openingPresetKey', () => {
 		expect(openingPresetKey(presets, 'gone', false)).toBe('disc_6x2');
 	});
 });
+
+describe('openingPresetKey with a flagged preset', () => {
+	const broken: Preset = { ...preset('mine'), error: 'names a spec preset that is gone' };
+
+	it('skips a preferred preset the server flagged', () => {
+		expect(openingPresetKey([preset('a'), broken], 'mine', true)).toBe('base');
+		expect(openingPresetKey([broken, preset('a')], 'mine', false)).toBe('a');
+	});
+});

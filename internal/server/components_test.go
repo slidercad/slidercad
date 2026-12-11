@@ -500,32 +500,45 @@ func TestSpecBundleShapeKeepsFieldsThatHaveNoDefault(t *testing.T) {
 	}
 }
 
-func TestValidateSpecPresetRefsNamesTheMissingKey(t *testing.T) {
+func TestFlagSpecPresetRefsMarksOnlyTheDanglingPreset(t *testing.T) {
 	fields := []worker.ParamField{
 		{Name: "magnet", Path: "magnet", Type: "group", ComponentID: "lib/specs/magnet_disc", ComponentRole: "spec"},
 		{Name: "lid", Path: "lid", Type: "group", ComponentID: "lib/components/lid", ComponentRole: "component"},
 	}
 	bundles := map[string]ComponentPresetBundle{
 		"lib/specs/magnet_disc": {
-			ID:      "lib/specs/magnet_disc",
-			Name:    "Magnet Disc",
-			Presets: []presets.Preset{{Key: "disc_6x2", Label: "6x2"}},
+			ID:   "lib/specs/magnet_disc",
+			Name: "Magnet Disc",
+			Presets: []presets.Preset{
+				{Key: "disc_6x2", Label: "6x2"},
+				{Key: "disc_8x3", Label: "8x3"},
+			},
 		},
 	}
-	good := []presets.Preset{{Key: "a", Label: "A", ComponentPresets: map[string]string{"magnet": "disc_6x2"}}}
-	if err := validateSpecPresetRefs(good, fields, bundles); err != nil {
-		t.Fatalf("a preset naming an existing spec preset must pass, got %v", err)
+	list := []presets.Preset{
+		{Key: "a", Label: "A", Source: "project", ComponentPresets: map[string]string{"magnet": "disc_6x2"}},
+		// A component's keys are not checked here: only a spec's preset keys are public API.
+		{Key: "b", Label: "B", Source: "user", ComponentPresets: map[string]string{"lid": "gone"}},
+		{Key: "c", Label: "C", Source: "user", ComponentPresets: map[string]string{"magnet": "default"}},
+		{Key: "d", Label: "D", Source: "base"},
+		{Key: "e", Label: "E", Source: "user", ComponentPresets: map[string]string{"magnet": "gone", "lid": "thin"}},
 	}
-	// A component's keys are not checked here: only a spec's preset keys are public API.
-	other := []presets.Preset{{Key: "b", Label: "B", ComponentPresets: map[string]string{"lid": "gone"}}}
-	if err := validateSpecPresetRefs(other, fields, bundles); err != nil {
-		t.Fatalf("component preset keys are not validated, got %v", err)
+	flagSpecPresetRefs(list, fields, bundles)
+	for _, key := range []string{"a", "b", "d"} {
+		for _, p := range list {
+			if p.Key == key && p.Error != "" {
+				t.Fatalf("preset %q must not be flagged, got %q", key, p.Error)
+			}
+		}
 	}
-	dangling := []presets.Preset{{Key: "c", Label: "C", ComponentPresets: map[string]string{"magnet": "disc_8x3"}}}
-	err := validateSpecPresetRefs(dangling, fields, bundles)
-	want := `preset "C" names preset "disc_8x3" of spec "Magnet Disc" for "magnet", but the spec has no preset "disc_8x3"`
-	if err == nil || err.Error() != want {
-		t.Fatalf("got %v, want %s", err, want)
+	want := `This preset uses "default" of spec "Magnet Disc" for "magnet", but the spec has no preset "default" ` +
+		`(it has: disc_6x2, disc_8x3). Pick a spec preset and save it again to fix it.`
+	if list[2].Error != want {
+		t.Fatalf("got %q, want %q", list[2].Error, want)
+	}
+	// Only the dangling pick is dropped from the response; the valid one stays.
+	if got := list[4].ComponentPresets; len(got) != 1 || got["lid"] != "thin" || list[4].Error == "" {
+		t.Fatalf("expected only the lid pick kept and Error set, got %#v / %q", got, list[4].Error)
 	}
 }
 
@@ -640,10 +653,27 @@ def create_holder(params: HolderParams):
 		t.Fatalf("expected the saved spec preset to be complete, got %#v", got)
 	}
 
-	// A model preset naming a spec preset the spec lacks is an error naming the key.
+	// A model preset naming a spec preset the spec lacks is flagged on that preset alone: the
+	// model still opens and its other presets are untouched.
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("lib/holder"), nil))
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `names preset \"disc_9x9\"`) {
-		t.Fatalf("expected 422 naming disc_9x9, got %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected the model to open, got %d %s", rec.Code, rec.Body.String())
+	}
+	var holderResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &holderResp); err != nil {
+		t.Fatal(err)
+	}
+	flagged := map[string]string{}
+	for _, p := range holderResp.Presets {
+		flagged[p.Key] = p.Error
+	}
+	if flagged["lost"] == "" || !strings.Contains(flagged["lost"], `"disc_9x9"`) {
+		t.Fatalf("expected preset lost flagged naming disc_9x9, got %#v", flagged)
+	}
+	if flagged["big"] != "" || flagged["base"] != "" {
+		t.Fatalf("expected the other presets unflagged, got %#v", flagged)
 	}
 }
