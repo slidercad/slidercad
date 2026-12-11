@@ -8,6 +8,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **CAD package updates** in the Python Environment panel (Setup Wizard and Settings). SliderCAD's own Python environment never moved past the first install; now the panel checks for newer build123d and ocp_tessellate whenever it looks at the environment, marks the package rows **Update available** with the new version, and one **Update** button moves both. `requirements.txt` pins in your libraries are respected and other packages are left alone. The 3D viewport restarts while it updates, there is no one-click rollback, and if another program is using the environment SliderCAD asks you to close it and try again.
+
+### Changed
+
+- SliderCAD now installs and offers only versions of build123d (0.12 up to 0.14) and ocp_tessellate (3.0 up to 3.7) that it has been tested with, instead of anything newer in the same major version. When a selected Python interpreter has a newer build123d, the panel warns that it is newer than SliderCAD has been tested with.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

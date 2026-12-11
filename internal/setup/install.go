@@ -21,6 +21,9 @@ type InstallOptions struct {
 	TargetVenvDir string // defaults to config.StudioVenvDir()
 	UVPath        string // optional override (primarily for tests); defaults to EnsureUV
 	SDKFS         fs.FS  // optional embedded python/ FS for installing the bundled slidercad package
+	// Upgrade moves build123d and ocp_tessellate to the newest versions that the libraries'
+	// requirements.txt files allow. Without it an install never touches packages already present.
+	Upgrade bool
 }
 
 // InstallEvent reports stage updates and streaming stdout/stderr lines during installation.
@@ -38,13 +41,6 @@ type InstallResult struct {
 	UVPath     string          `json:"uv_path,omitempty"`
 }
 
-// The floor is 0.12 because that is where build123d added insert(), which the shipped models
-// use; add() still works but is deprecated from 0.13 and warns.
-var defaultCADPackages = []string{
-	"build123d>=0.12,<1.0",
-	"ocp_tessellate>=3.0,<4.0",
-}
-
 // InstallEnvironment provisions SliderCAD's shared managed virtual environment (or TargetVenvDir)
 // using uv + managed Python 3.14 and installs build123d + ocp_tessellate (plus any library
 // requirements.txt files), streaming live output via onEvent.
@@ -53,13 +49,9 @@ func InstallEnvironment(
 	opts InstallOptions,
 	onEvent func(InstallEvent),
 ) (InstallResult, error) {
-	venvDir := ExpandPath(opts.TargetVenvDir)
-	if venvDir == "" {
-		defaultVenv, err := config.StudioVenvDir()
-		if err != nil {
-			return InstallResult{}, fmt.Errorf("resolve studio venv directory: %w", err)
-		}
-		venvDir = defaultVenv
+	venvDir, err := opts.venvDir()
+	if err != nil {
+		return InstallResult{}, err
 	}
 	if err := os.MkdirAll(filepath.Dir(venvDir), 0o755); err != nil {
 		return InstallResult{}, fmt.Errorf("create venv parent directory: %w", err)
@@ -73,13 +65,9 @@ func InstallEnvironment(
 	}
 
 	// Step 0: Ensure uv is available (reuse existing uv or download pinned release).
-	uvPath := ExpandPath(opts.UVPath)
-	if uvPath == "" {
-		var err error
-		uvPath, _, err = EnsureUV(ctx, emit)
-		if err != nil {
-			return InstallResult{}, fmt.Errorf("ensure uv: %w", err)
-		}
+	uvPath, err := opts.uvPath(ctx, emit)
+	if err != nil {
+		return InstallResult{}, err
 	}
 
 	// Step 1: Validate existing virtual environment before reuse, or create a clean one.
@@ -142,8 +130,11 @@ func InstallEnvironment(
 		Message: "Installing build123d and ocp_tessellate (this may take a few minutes)...",
 	})
 
-	installArgs := append([]string{"pip", "install", "--python", venvPython}, defaultCADPackages...)
-	if err := runStreamingCmd(ctx, workDir, uvPath, installArgs, "installing_packages", emit); err != nil {
+	// An upgrade resolves the libraries' requirements in the same uv run, so a pin such as
+	// build123d==0.13 holds the upgrade back instead of being broken by it afterwards.
+	reqFiles := FindRequirementsFiles(opts.LibraryRoots)
+	installArgs, installDir := cadInstallPlan(venvPython, workDir, opts.Upgrade, reqFiles)
+	if err := runStreamingCmd(ctx, installDir, uvPath, installArgs, "installing_packages", emit); err != nil {
 		return InstallResult{}, fmt.Errorf("install packages with uv: %w", err)
 	}
 
@@ -153,17 +144,19 @@ func InstallEnvironment(
 		}
 	}
 
-	// Optional: install requirements.txt from any configured library
-	for _, reqFile := range FindRequirementsFiles(opts.LibraryRoots) {
-		libName := filepath.Base(filepath.Dir(reqFile))
-		emit(InstallEvent{
-			Stage:   "installing_packages",
-			Message: fmt.Sprintf("Installing dependencies from %s/requirements.txt...", libName),
-		})
-		reqWorkDir := filepath.Dir(reqFile)
-		args := []string{"pip", "install", "--python", venvPython, "-r", reqFile}
-		if err := runStreamingCmd(ctx, reqWorkDir, uvPath, args, "installing_packages", emit); err != nil {
-			return InstallResult{}, fmt.Errorf("install %s/requirements.txt with uv: %w", libName, err)
+	if !opts.Upgrade {
+		// Optional: install requirements.txt from any configured library
+		for _, reqFile := range reqFiles {
+			libName := filepath.Base(filepath.Dir(reqFile))
+			emit(InstallEvent{
+				Stage:   "installing_packages",
+				Message: fmt.Sprintf("Installing dependencies from %s/requirements.txt...", libName),
+			})
+			reqWorkDir := filepath.Dir(reqFile)
+			args := []string{"pip", "install", "--python", venvPython, "-r", reqFile}
+			if err := runStreamingCmd(ctx, reqWorkDir, uvPath, args, "installing_packages", emit); err != nil {
+				return InstallResult{}, fmt.Errorf("install %s/requirements.txt with uv: %w", libName, err)
+			}
 		}
 	}
 
@@ -197,6 +190,59 @@ func InstallEnvironment(
 		Candidate:  cand,
 		UVPath:     uvPath,
 	}, nil
+}
+
+// venvDir is the virtual environment this run targets.
+func (o InstallOptions) venvDir() (string, error) {
+	if dir := ExpandPath(o.TargetVenvDir); dir != "" {
+		return dir, nil
+	}
+	dir, err := config.StudioVenvDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve studio venv directory: %w", err)
+	}
+	return dir, nil
+}
+
+// uvPath is the uv executable to run, bootstrapping it when none is installed.
+func (o InstallOptions) uvPath(ctx context.Context, emit func(InstallEvent)) (string, error) {
+	if uv := ExpandPath(o.UVPath); uv != "" {
+		return uv, nil
+	}
+	uv, _, err := EnsureUV(ctx, emit)
+	if err != nil {
+		return "", fmt.Errorf("ensure uv: %w", err)
+	}
+	return uv, nil
+}
+
+// cadInstallPlan returns the uv arguments and working directory that install the CAD packages.
+// Preview and real upgrade both use it, so a dry run shows exactly what the upgrade will do.
+//
+// An upgrade names only the CAD packages with -P (--upgrade-package) and never --upgrade, which
+// would move every installed package; their dependencies move only when the new version needs it.
+// The libraries' requirements files join the same run as -r so their pins constrain the result.
+//
+// uv reads a requirements file's nested "-r other.txt" relative to that file, but a bare local path
+// such as "./pkg" relative to the working directory. A single requirements file therefore runs from
+// its own folder, as a separate per-library install would; with several, only a bare relative path
+// in the second or later file can fail to resolve.
+func cadInstallPlan(venvPython, defaultDir string, upgrade bool, reqFiles []string) ([]string, string) {
+	args := []string{"pip", "install", "--python", venvPython}
+	dir := defaultDir
+	if upgrade {
+		args = append(args, "-P", "build123d", "-P", "ocp_tessellate")
+	}
+	args = append(args, cadPackages...)
+	if upgrade {
+		for _, f := range reqFiles {
+			args = append(args, "-r", f)
+		}
+		if len(reqFiles) == 1 {
+			dir = filepath.Dir(reqFiles[0])
+		}
+	}
+	return args, dir
 }
 
 func runStreamingCmd(

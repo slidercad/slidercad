@@ -1,0 +1,9 @@
+# The CAD packages SliderCAD installs and upgrades, and the versions it has been tested with.
+# This file is the only place the range is written: the installer, the upgrade preview, the
+# "newer than tested" warning and the CI job that runs the CAD end-to-end suite all read it.
+#
+# The lower bound is the oldest version the shipped models work with (build123d 0.12 added
+# insert()). The upper bound is the first version NOT tested. Raise it only in a release whose CAD
+# e2e suite passed on the new version (docs/RELEASING.md).
+build123d>=0.12,<0.15
+ocp_tessellate>=3.0,<3.8
