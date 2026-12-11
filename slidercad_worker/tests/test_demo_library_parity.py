@@ -91,3 +91,27 @@ def test_the_bin_declares_no_role_and_components_declare_component() -> None:
             assert role(rel) == "component", f"{rel} must declare __role__ = 'component'"
         if rel.startswith("specs/") and rel.endswith(".py") and "__init__" not in rel:
             assert role(rel) == "spec", f"{rel} must declare __role__ = 'spec'"
+
+
+def test_mirrored_specs_hold_values_only_with_complete_presets() -> None:
+    """A spec has no defaults and no geometry, so each of its presets sets every field."""
+    for rel in (r for r in MIRRORED if r.startswith("specs/") and r.endswith(".py") and "__init__" not in r):
+        tree = ast.parse((DEMO / rel).read_text(encoding="utf-8"), filename=rel)
+        imported = {
+            alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names
+        } | {(node.module or "").split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        assert "build123d" not in imported, f"{rel} must not import build123d"
+        assert not [
+            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith(("create_", "preview_"))
+        ]
+        fields = {
+            stmt.target.id
+            for cls in tree.body
+            if isinstance(cls, ast.ClassDef) and cls.name.endswith("Params")
+            for stmt in cls.body
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+        }
+        data = json.loads((DEMO / rel).with_name("presets.json").read_text(encoding="utf-8"))
+        assert data["preferred"] in data["presets"], f"{rel}: preferred must name one of its presets"
+        for key, entry in data["presets"].items():
+            assert set(entry["params"]) == fields, f"{rel}: preset {key!r} must set exactly {sorted(fields)}"

@@ -71,6 +71,7 @@ class GridfinityBaseParams:
     )
     magnet: MagnetDiscParams = group(
         MagnetDiscParams,
+        preset="disc_6x2",
         desc="The magnets you are using: pick a size, or add your own measured size to the Magnet Disc spec",
         when={"magnets": True},
     )
