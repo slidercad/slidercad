@@ -8,6 +8,15 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+**Upgrading from 0.4.** This release changes how model files are written, so a library made for 0.4 needs a few edits before it loads. The reference library and the demo already have them: update the reference library from **Manage Libraries**. For your own libraries:
+
+- **Rename the base preset.** In every `presets.json`, the `"default"` block becomes `"base"`; `@default_preset` becomes `@base_preset`; a `component_presets` value of `"default"` becomes `"base"`. A model still using the old names fails to load with `cannot import name 'default_preset'`.
+- **Use the exact names.** A model or component needs a function named `create_<file name>` and a class named `<FileName>Params`. A file that relied on another name now opens as a plain script, and its Parameters pane names the rename.
+- **Make specs value-only.** A spec's fields have no default, every preset in its `presets.json` sets every field and one is marked `preferred`, and it holds no geometry: move any `create_`/`preview_` code into a component that takes the spec as a group. Every `group(Spec)` must name the preset it was designed around with `preset="<key>"`.
+- **Running models outside SliderCAD** needs `slidercad` 0.4.0 or later from PyPI (`pip install -U slidercad`).
+
+Presets you pinned as preferred are kept; a "reset to base" pin is forgotten. SliderCAD's own Python environment is not upgraded automatically: **Settings → Python** offers the build123d update once it has been tested.
+
 ### Added
 
 - **CAD package updates** in the Python Environment panel (Setup Wizard and Settings). SliderCAD's own Python environment never moved past the first install; now the panel checks for newer build123d and ocp_tessellate whenever it looks at the environment, marks the package rows **Update available** with the new version, and one **Update** button moves both. `requirements.txt` pins in your libraries are respected and other packages are left alone. The 3D viewport restarts while it updates, there is no one-click rollback, and if another program is using the environment SliderCAD asks you to close it and try again.
