@@ -5,6 +5,9 @@
 	import Alert from './Alert.svelte';
 	import InstallSourceConfirm from './InstallSourceConfirm.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
+	import LucideCloudDownload from '~icons/lucide/cloud-download';
+	import LucideFolderInput from '~icons/lucide/folder-input';
+	import LucideFolderPlus from '~icons/lucide/folder-plus';
 
 	/**
 	 * The libraries a library's library.json requires that SliderCAD does not
@@ -50,25 +53,40 @@
 
 {#each missing as req (requirementLabel(req))}
 	{@const action = requirementAction(req, studio.hasDesktop)}
-	<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-		<span class="hint hint--warning">Requires {requirementLabel(req)}</span>
+	{@const blocked = disabled || adding || confirming !== null}
+	<!-- The action keeps to the right; the message wraps beside it. -->
+	<div class="flex items-center gap-2">
+		<p class="hint hint--warning min-w-0 flex-1 break-words">
+			Needs {requirementLabel(req)}.
+			{#if action === 'add-folder'}
+				A copy is already in <span class="path-text">{req.existing_path}</span>.
+			{:else if action === 'manage' && !showManage}
+				Add the folder that provides it with the folder button above.
+			{/if}
+		</p>
 		{#if action === 'add-folder'}
 			<ToolbarButton
-				label={adding ? 'Adding…' : 'Add folder'}
-				title="Add {req.existing_path}, already downloaded"
-				disabled={disabled || adding || confirming !== null}
+				icon={LucideFolderInput}
+				label={adding ? 'Importing…' : 'Import'}
+				title="Add the copy in {req.existing_path} as a read-only library. Nothing is downloaded."
+				disabled={blocked}
 				onclick={() => void addFolder(req)}
 			/>
 		{:else if action === 'install'}
 			<ToolbarButton
-				label="Install…"
-				disabled={disabled || adding || confirming !== null}
+				icon={LucideCloudDownload}
+				label="Download…"
+				title="Download {requirementLabel(req)} from GitHub. You confirm the exact version first."
+				disabled={blocked}
 				onclick={() => (confirming = req.source)}
 			/>
 		{:else if showManage}
-			<ToolbarButton label="Manage…" onclick={() => studio.openManageLibraries(libraryId)} />
-		{:else}
-			<span class="hint">Add the folder that provides it with Add Library.</span>
+			<ToolbarButton
+				icon={LucideFolderPlus}
+				label="Manage…"
+				title="Open Manage Libraries"
+				onclick={() => studio.openManageLibraries(libraryId)}
+			/>
 		{/if}
 	</div>
 	{#if confirming === req.source && req.source}

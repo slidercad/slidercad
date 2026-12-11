@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	hasLibraryFromSource,
+	isMissingRequirement,
 	libraryBadges,
 	libraryRowAction,
 	librarySourceIcon,
@@ -115,6 +116,19 @@ describe('requirementAction', () => {
 	it('names a requirement by its source, then its id', () => {
 		expect(requirementLabel(fromGitHub)).toBe('github.com/slidercad/models');
 		expect(requirementLabel({ alias: 'h', id: 'helpers', source: '' })).toBe('helpers');
+	});
+});
+
+describe('isMissingRequirement', () => {
+	it('finds a source some library requires and lacks', () => {
+		const statuses = {
+			mine: status({
+				id: 'mine',
+				missing_requires: [{ alias: 'm', id: 'slidercad_models', source: 'github.com/slidercad/models' }],
+			}),
+		};
+		expect(isMissingRequirement(statuses, 'github.com/slidercad/models')).toBe(true);
+		expect(isMissingRequirement(statuses, 'github.com/someone/else')).toBe(false);
 	});
 });
 

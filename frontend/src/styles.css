@@ -468,6 +468,7 @@ dialog.studio-dialog {
 
 		/* IconButton / iconButtonClass(): icon-only buttons */
 		--icon-button-icon-size: 0.875rem;
+		--icon-button-header-icon-size: 1rem;
 		--icon-button-titlebar-size: 1.625rem;
 		--icon-button-titlebar-icon-size: 1rem;
 		--icon-button-quiet-opacity: 0.6;

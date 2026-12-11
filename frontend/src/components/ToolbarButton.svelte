@@ -3,8 +3,8 @@
 	import type { HTMLAttributes, SVGAttributes } from 'svelte/elements';
 
 	/**
-	 * A small outlined text button for a list or panel header (Add Library, Check
-	 * for updates) and for the actions under a list row (Update, Restore). Height,
+	 * A small outlined text button for a list or panel header and for
+	 * the actions under a list row (Update, Restore). Height,
 	 * border and text size are --toolbar-button-* tokens. With `href` it renders a
 	 * link that opens in a new tab; other attributes (`data-*`) pass through.
 	 */

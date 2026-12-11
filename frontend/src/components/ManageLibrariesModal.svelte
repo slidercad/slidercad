@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
-	import { hasLibraryFromSource } from '../lib/libraryStatus';
+	import { hasLibraryFromSource, isMissingRequirement } from '../lib/libraryStatus';
 	import { pathsEqual } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Library } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import IconButton from './IconButton.svelte';
 	import InstallSourceConfirm from './InstallSourceConfirm.svelte';
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
@@ -15,6 +16,8 @@
 	import MissingRequires from './MissingRequires.svelte';
 	import PathInput from './PathInput.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
+	import LucideCloudDownload from '~icons/lucide/cloud-download';
+	import LucideRefreshCw from '~icons/lucide/refresh-cw';
 
 	const formId = $props.id();
 
@@ -85,7 +88,13 @@
 	let installOpen = $state(false);
 	let installInput = $state('');
 	let installSource = $state('');
-	let offerStarter = $derived(studio.hasDesktop && !hasLibraryFromSource(studio.libraryStatuses, STARTER_SOURCE));
+	// A library that requires the starter already offers it on its row, using a copy
+	// already on disk when there is one, so the general offer would only duplicate it.
+	let offerStarter = $derived(
+		studio.hasDesktop
+			&& !hasLibraryFromSource(studio.libraryStatuses, STARTER_SOURCE)
+			&& !isMissingRequirement(studio.libraryStatuses, STARTER_SOURCE),
+	);
 
 	/**
 	 * Installs act at once, while the list is a draft saved on Save. Add the new
@@ -232,18 +241,24 @@
 			onError={(msg) => (formError = msg)}
 		>
 			{#snippet headerActions()}
+				<IconButton
+					label={checkingUpdates ? 'Checking for updates…' : 'Check for updates'}
+					size="header"
+					disabled={busy || checkingUpdates || libraries.length === 0}
+					onclick={() => void checkForUpdates()}
+				>
+					<LucideRefreshCw class={checkingUpdates ? 'animate-spin' : ''} aria-hidden="true" />
+				</IconButton>
 				{#if studio.hasDesktop}
-					<ToolbarButton
-						label="Install from GitHub…"
+					<IconButton
+						icon={LucideCloudDownload}
+						label="Install a library from GitHub…"
+						size="header"
+						pressed={installOpen}
 						disabled={busy}
 						onclick={() => (installOpen = !installOpen)}
 					/>
 				{/if}
-				<ToolbarButton
-					label={checkingUpdates ? 'Checking…' : 'Check for updates'}
-					disabled={busy || checkingUpdates || libraries.length === 0}
-					onclick={() => void checkForUpdates()}
-				/>
 			{/snippet}
 			{#snippet rowIcons(lib)}
 				{#if lib.id}
@@ -277,7 +292,7 @@
 			{#snippet emptyState()}
 				<div class="rounded-box border border-dashed border-base-300 p-3 text-center text-xs opacity-70">
 					No libraries configured yet. {studio.hasDesktop
-						? 'Click Add Library above'
+						? 'Add a folder with the folder button above'
 						: 'Enter a folder path below'}, or run the Setup Wizard to try the offline demo or starter
 					library.
 				</div>

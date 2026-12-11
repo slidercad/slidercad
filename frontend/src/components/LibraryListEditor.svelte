@@ -26,13 +26,12 @@
 	import { studio } from '../lib/studioState.svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronUp from '~icons/lucide/chevron-up';
-	import LucidePlus from '~icons/lucide/plus';
+	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideLockOpen from '~icons/lucide/lock-open';
 	import CountPill from './CountPill.svelte';
 	import IconButton from './IconButton.svelte';
 	import PathInput from './PathInput.svelte';
-	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
 		libraries: LibraryDraft[];
@@ -43,7 +42,7 @@
 		os?: string;
 		reorderable?: boolean;
 		libraryErrors?: Record<string, string>;
-		/** Extra buttons beside Add Library. */
+		/** Extra buttons before the add-folder button, which stays last. */
 		headerActions?: Snippet;
 		/** Extra content under a row, such as its update state. */
 		rowFooter?: Snippet<[LibraryDraft]>;
@@ -183,7 +182,13 @@
 				{@render headerActions()}
 			{/if}
 			{#if studio.hasDesktop}
-				<ToolbarButton icon={LucidePlus} label="Add Library" disabled={busy} onclick={handleAddFolder} />
+				<IconButton
+					icon={LucideFolderPlus}
+					label="Add a library folder…"
+					size="header"
+					disabled={busy}
+					onclick={handleAddFolder}
+				/>
 			{/if}
 		</div>
 	</div>

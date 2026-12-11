@@ -86,6 +86,11 @@ export function requirementLabel(req: LibraryMissingRequirement): string {
 	return req.source || req.id || req.alias;
 }
 
+/** Whether some configured library requires the given source and does not have it. */
+export function isMissingRequirement(statuses: Record<string, LibraryStatus>, source: string): boolean {
+	return Object.values(statuses).some((st) => st.missing_requires.some((req) => req.source === source));
+}
+
 /** Whether any configured library was downloaded from, or declares, the given source. */
 export function hasLibraryFromSource(statuses: Record<string, LibraryStatus>, source: string): boolean {
 	return Object.values(statuses).some((st) => st.source === source);

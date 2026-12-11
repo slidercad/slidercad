@@ -16,6 +16,12 @@ describe('iconButtonClass', () => {
 		expect(cls).not.toContain('btn-xs');
 	});
 
+	it('gives header buttons a larger glyph in the same button', () => {
+		const cls = iconButtonClass({ size: 'header' });
+		expect(cls).toContain('btn-xs');
+		expect(cls).toContain('[&_svg]:size-(--icon-button-header-icon-size)');
+	});
+
 	it('adds the danger and quiet treatments only when asked', () => {
 		expect(iconButtonClass({ danger: true })).toContain('hover:bg-(--icon-button-danger-hover-bg)');
 		expect(iconButtonClass({ quiet: true })).toContain('opacity-(--icon-button-quiet-opacity)');

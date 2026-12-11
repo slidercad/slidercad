@@ -1,5 +1,9 @@
-/** `xs` matches daisyUI's btn-xs (toolbars, list rows); `titlebar` is the window and dialog title bar size. */
-export type IconButtonSize = 'xs' | 'titlebar';
+/**
+ * `xs` matches daisyUI's btn-xs (toolbars, list rows); `header` is the same button
+ * with a larger glyph, for a list's header actions; `titlebar` is the window and
+ * dialog title bar size.
+ */
+export type IconButtonSize = 'xs' | 'header' | 'titlebar';
 
 export interface IconButtonStyle {
 	size?: IconButtonSize;
@@ -11,6 +15,7 @@ export interface IconButtonStyle {
 
 const SIZE_CLASS: Record<IconButtonSize, string> = {
 	xs: 'btn-xs [&_svg]:size-(--icon-button-icon-size)',
+	header: 'btn-xs [&_svg]:size-(--icon-button-header-icon-size)',
 	titlebar: 'size-(--icon-button-titlebar-size) min-h-0 p-0 [&_svg]:size-(--icon-button-titlebar-icon-size)',
 };
 
