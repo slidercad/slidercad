@@ -517,7 +517,8 @@ export type StatusState =
 			previewTraceback?: string;
 	  }
 	| { kind: 'message'; message: string }
-	| { kind: 'error'; error: string; traceback?: string };
+	/** `action` names a failed side action (export, open in editor, ...); a build failure leaves it unset. */
+	| { kind: 'error'; error: string; traceback?: string; action?: string };
 
 export type SkillTargetStatus =
 	'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';

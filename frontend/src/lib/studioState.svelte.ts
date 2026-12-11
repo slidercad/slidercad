@@ -16,6 +16,7 @@ import {
 	DEFAULT_SHOW_REFERENCE_EDGES,
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
+import { modelFailure } from './modelFailure';
 import { BASE_PRESET_KEY, openingPresetKey } from './presetSelection';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
@@ -348,6 +349,16 @@ export class StudioState {
 	);
 	status = $state<StatusState>({ kind: 'idle' });
 
+	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
+	modelFailure = $derived(
+		modelFailure({
+			activeModel: this.activeModel,
+			modelLoadError: this.modelLoadError,
+			modelLoadTraceback: this.modelLoadTraceback,
+			status: this.status,
+		}),
+	);
+
 	private viewport: CadViewportController | null = null;
 	private pendingRender: {
 		modelId: string;
@@ -466,7 +477,7 @@ export class StudioState {
 			onWorkerError: (err) => {
 				this.workerError = err;
 				if (this.activeModelId) {
-					this.status = { kind: 'error', error: err };
+					this.status = { kind: 'error', action: 'Worker error', error: err };
 				}
 			},
 			onSetupProgress: (evt: SetupProgressEvent) => {
@@ -1563,6 +1574,7 @@ export class StudioState {
 				const error = resp.error || 'Export failed';
 				this.status = {
 					kind: 'error',
+					action: 'Export failed',
 					error,
 					traceback: resp.traceback,
 				};
@@ -1586,6 +1598,7 @@ export class StudioState {
 			const traceback = err instanceof ApiRequestError ? err.traceback : undefined;
 			this.status = {
 				kind: 'error',
+				action: 'Export failed',
 				error,
 				traceback,
 			};
@@ -1660,11 +1673,16 @@ export class StudioState {
 		try {
 			const resp = await api.openInEditor(targetPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to open model in editor' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't open the editor",
+					error: resp.error || 'Failed to open model in editor',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't open the editor",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1676,11 +1694,16 @@ export class StudioState {
 		try {
 			const resp = await api.revealFile(targetPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to reveal file' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't reveal the file",
+					error: resp.error || 'Failed to reveal file',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't reveal the file",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1699,11 +1722,16 @@ export class StudioState {
 		try {
 			const resp = await api.revealFile(this.lastExportPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to reveal exported file' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't reveal the exported file",
+					error: resp.error || 'Failed to reveal exported file',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't reveal the exported file",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}
@@ -1714,11 +1742,16 @@ export class StudioState {
 		try {
 			const resp = await api.openInSlicer(this.lastExportPath);
 			if (!resp.ok) {
-				this.status = { kind: 'error', error: resp.error || 'Failed to open in slicer' };
+				this.status = {
+					kind: 'error',
+					action: "Couldn't open the slicer",
+					error: resp.error || 'Failed to open in slicer',
+				};
 			}
 		} catch (err) {
 			this.status = {
 				kind: 'error',
+				action: "Couldn't open the slicer",
 				error: err instanceof Error ? err.message : String(err),
 			};
 		}

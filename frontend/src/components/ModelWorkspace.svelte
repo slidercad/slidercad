@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { externalComponentLibraries } from '../lib/modelTree';
+	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
@@ -8,7 +9,10 @@
 
 	let split = $derived(splitFields(studio.fields));
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
-	let hasModelError = $derived(studio.activeModelBroken);
+	// Load and parse failures leave no parameters; build and action failures keep them editable.
+	let modelBroken = $derived(
+		studio.modelFailure?.stage === 'load' || studio.modelFailure?.stage === 'parse' ? studio.modelFailure : null,
+	);
 	let crossLibraryComponents = $derived(
 		externalComponentLibraries(studio.activeModel?.library_id, studio.config.libraries ?? [], studio.models),
 	);
@@ -20,7 +24,7 @@
 		<div class="flex min-h-6 items-center justify-between gap-1">
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Parameters </span>
 		</div>
-		{#if studio.activeModel && !hasModelError && !studio.activeModelIsScript}
+		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript}
 			<PresetBar />
 		{/if}
 	</div>
@@ -30,45 +34,19 @@
 			<span class="loading loading-xs loading-spinner text-primary"></span>
 			<span>Loading model...</span>
 		</div>
-	{:else if studio.modelLoadError && !studio.activeModel}
-		<div class="nav-pane__body flex-1 space-y-2 overflow-y-auto">
-			<Alert variant="error" title="Failed to load model">
-				<p class="font-mono break-all">{studio.modelLoadError}</p>
-			</Alert>
-			{#if studio.modelLoadTraceback}
-				<details class="collapse-arrow collapse rounded-box border border-base-300 bg-base-200">
-					<summary class="collapse-title min-h-0 px-3 py-1.5 text-xs">Python Traceback</summary>
-					<pre
-						class="collapse-content overflow-x-auto p-2 font-mono text-3xs whitespace-pre-wrap">{studio.modelLoadTraceback}</pre>
-				</details>
-			{/if}
-		</div>
+	{:else if modelBroken}
+		<div class="nav-pane__notice hint">{noParametersHint(modelBroken)}</div>
 	{:else if !studio.activeModel}
 		<div class="nav-pane__notice text-xs opacity-60">No model selected.</div>
 	{:else}
-		<!-- Scrollable Parameters / Script / Error Body -->
+		<!-- Scrollable Parameters / Script Body -->
 		<div class="nav-pane__body @container flex-1 space-y-3 overflow-x-hidden overflow-y-auto">
-			{#if !hasModelError}
-				{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
-					<Alert variant="warning" title="Name not recognised">
-						<p>{diagnostic.message}</p>
-					</Alert>
-				{/each}
-			{/if}
-			{#if hasModelError}
-				<Alert variant="error" title="Model Parse Error">
-					<p class="font-mono break-all">
-						{studio.modelLoadError || studio.activeModel.parse_error || 'Failed to parse model script'}
-					</p>
+			{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
+				<Alert variant="warning" title="Name not recognised">
+					<p>{diagnostic.message}</p>
 				</Alert>
-				{#if studio.modelLoadTraceback}
-					<details class="collapse-arrow collapse rounded-box border border-base-300 bg-base-200">
-						<summary class="collapse-title min-h-0 px-3 py-1.5 text-xs">Python Traceback</summary>
-						<pre
-							class="collapse-content overflow-x-auto p-2 font-mono text-3xs whitespace-pre-wrap">{studio.modelLoadTraceback}</pre>
-					</details>
-				{/if}
-			{:else if studio.activeModelIsScript}
+			{/each}
+			{#if studio.activeModelIsScript}
 				<Alert variant="info" title="Direct build123d Script">
 					<p>
 						This script has no <code>@dataclass</code> parameters and renders its geometry directly. Edit

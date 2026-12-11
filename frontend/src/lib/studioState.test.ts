@@ -668,6 +668,7 @@ describe('StudioState', () => {
 		expect(state.lastExportPath).toBe('');
 		expect(state.status).toEqual({
 			kind: 'error',
+			action: 'Export failed',
 			error: 'Geometry invalid',
 			traceback: 'Traceback...',
 		});

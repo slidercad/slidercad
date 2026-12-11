@@ -51,9 +51,9 @@
 	});
 
 	let errorSummary = $derived.by(() => {
-		if (studio.status.kind !== 'error') return '';
-		const firstLine = studio.status.error.split(/\r?\n/)[0]?.trim();
-		return firstLine || studio.status.error;
+		const failure = studio.modelFailure;
+		if (!failure) return '';
+		return failure.message.split(/\r?\n/)[0]?.trim() || failure.message;
 	});
 
 	$effect(() => {
@@ -70,8 +70,9 @@
 	});
 
 	$effect(() => {
-		if (studio.status.kind === 'error') {
-			const key = `${studio.status.error}\n${studio.status.traceback ?? ''}`;
+		const failure = studio.modelFailure;
+		if (failure) {
+			const key = `${failure.stage}\n${failure.message}\n${failure.traceback}`;
 			if (key !== lastErrorKey) {
 				lastErrorKey = key;
 				errorDrawerOpen = true;
@@ -146,10 +147,9 @@
 	}
 
 	async function copyError() {
-		if (studio.status.kind !== 'error') return;
-		const text = studio.status.traceback
-			? `${studio.status.error}\n\n${studio.status.traceback}`
-			: studio.status.error;
+		const failure = studio.modelFailure;
+		if (!failure) return;
+		const text = failure.traceback ? `${failure.message}\n\n${failure.traceback}` : failure.message;
 		try {
 			await navigator.clipboard.writeText(text);
 		} catch {
@@ -170,13 +170,13 @@
 <div
 	class="viewport-status-bar @container relative grid min-h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-base-300 bg-base-200/60 py-1 text-xs @[520px]:gap-3"
 >
-	{#if studio.status.kind === 'error' && errorDrawerOpen}
+	{#if studio.modelFailure && errorDrawerOpen}
 		<div
 			class="absolute right-2 bottom-full left-2 z-20 mb-2 max-h-72 overflow-y-auto rounded-box border border-error/30 bg-base-100 shadow-lg"
 		>
 			<Alert
 				variant="error"
-				title="Build Error"
+				title={studio.modelFailure.title}
 				class="rounded-box border-0 select-text"
 				onDismiss={() => (errorDrawerOpen = false)}
 			>
@@ -195,15 +195,15 @@
 						{/if}
 					</button>
 				{/snippet}
-				<p class="font-mono break-words whitespace-pre-wrap select-text">{studio.status.error}</p>
-				{#if studio.status.traceback}
+				<p class="font-mono break-words whitespace-pre-wrap select-text">{studio.modelFailure.message}</p>
+				{#if studio.modelFailure.traceback}
 					<details class="w-full pt-1">
 						<summary class="cursor-pointer text-3xs opacity-75 select-none">
 							Show Python traceback
 						</summary>
 						<pre
 							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{studio
-								.status.traceback}</pre>
+								.modelFailure.traceback}</pre>
 					</details>
 				{/if}
 			</Alert>
@@ -309,18 +309,18 @@
 				>
 					Cancel
 				</button>
-			{:else if studio.status.kind === 'error'}
+			{:else if studio.modelFailure}
 				<button
 					type="button"
 					class="btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium text-error opacity-85 btn-xs hover:border-transparent hover:bg-error/15 hover:opacity-100"
 					aria-expanded={errorDrawerOpen}
-					aria-label={hasModelError ? 'Toggle model error details' : 'Toggle build error details'}
-					title={`${hasModelError ? 'Model Error' : 'Build Error'}: ${errorSummary}`}
+					aria-label={`Toggle error details: ${studio.modelFailure.title}`}
+					title={`${studio.modelFailure.title}: ${errorSummary}`}
 					onclick={() => (errorDrawerOpen = !errorDrawerOpen)}
 				>
 					<LucideCircleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 					<span class="hidden text-2xs @[440px]:inline">
-						{hasModelError ? 'Model Error' : 'Build Error'}
+						{studio.modelFailure.title}
 					</span>
 				</button>
 			{:else if studio.status.kind === 'message'}
