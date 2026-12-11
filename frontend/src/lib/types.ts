@@ -182,6 +182,17 @@ export interface DialogResponse {
 
 export type ModelRole = 'model' | 'component' | 'spec';
 
+/** A hint from discovery that a name in a model file is one letter or word from being recognised. */
+export interface ModelDiagnostic {
+	code: 'entrypoint-misnamed' | 'entrypoint-missing' | 'params-misnamed';
+	/** What to do, in a sentence naming the fix. */
+	message: string;
+	/** The name in the file the hint is about. */
+	symbol: string;
+	/** The name it should have. */
+	suggested: string;
+}
+
 export interface ModelInfo {
 	id: string;
 	local_id: string;
@@ -202,6 +213,8 @@ export interface ModelInfo {
 	 */
 	parametric?: boolean;
 	parse_error?: string;
+	/** Naming near misses that keep the file from being a parametric model; see `ModelDiagnostic`. */
+	diagnostics?: ModelDiagnostic[];
 	description: string;
 	params_class: string;
 	entrypoint: string;

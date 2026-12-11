@@ -48,6 +48,13 @@
 	{:else}
 		<!-- Scrollable Parameters / Script / Error Body -->
 		<div class="nav-pane__body @container flex-1 space-y-3 overflow-x-hidden overflow-y-auto">
+			{#if !hasModelError}
+				{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
+					<Alert variant="warning" title="Name not recognised">
+						<p>{diagnostic.message}</p>
+					</Alert>
+				{/each}
+			{/if}
 			{#if hasModelError}
 				<Alert variant="error" title="Model Parse Error">
 					<p class="font-mono break-all">
@@ -65,7 +72,8 @@
 				<Alert variant="info" title="Direct build123d Script">
 					<p>
 						This script has no <code>@dataclass</code> parameters and renders its geometry directly. Edit
-						the script to update the model, or add a <code>Params</code> dataclass for interactive controls.
+						the script to update the model, or add a <code>create_&lt;file name&gt;</code> function and a
+						<code>&lt;FileName&gt;Params</code> dataclass for interactive controls.
 					</p>
 					<div class="pt-1">
 						<button

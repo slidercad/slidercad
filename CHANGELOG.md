@@ -8,7 +8,13 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- When a model file nearly follows the naming rules, its parameter panel now says so with a banner that names the fix, such as "Rename `build` to `create_my_bracket` to enable sliders". It covers a `build`, `generate` or `create` function, a `<Name>Params` class with no matching function, and a Params class with a typo or plural in its name. The file stays in the Explorer as a plain script.
+
 ### Changed
+
+- Model discovery no longer guesses. A model or component is parametric only through a function named exactly `create_<file name>` and a class named `<FileName>Params` (any capitalisation, so `TSlotProfileParams` and `USBCMountParams` work). `build`, `generate`, `create`, the last `create_*` function and the last `*Params` class are no longer picked up. Renaming a model's file in SliderCAD now renames its `create_`, `preview_` and Params names to match.
 
 - A spec is now a catalog of values and nothing else. **Library authors:** give a spec's fields no default (`param(unit="mm")`, with no first argument); put every value in its `presets.json`, each preset setting every field, and mark one `preferred` (move the old base values into a preset, since a spec has no Base preset, and drop `@base_preset`); and remove `build123d`, `create_<stem>` and `preview_<stem>` from it, moving the geometry into a component that takes the spec as a group. Every `group(Spec)` must now name the preset the model was designed around, `group(Spec, preset="<key>")`, and a `component_presets` value naming a spec preset that does not exist is an error. A spec opens on its preferred preset (else its first), and SliderCAD no longer offers to render, export or update the source of one. A new spec starts with fields without defaults and a complete preferred preset. The reference library's `magnet_disc` and `equipment_rack` specs follow this, with their geometry moved into new `magnet` and `rack_rails` components.
 

@@ -19,9 +19,8 @@ file itself. Follow the layout the library already uses.
 - Helpers: library-specific helpers can live anywhere (e.g. `helpers.py` or
   beside the models they serve). No folder name hides a file, so a helper that
   would otherwise look like a model declares `__role__ = "helper"` to stay out
-  of the sidebar. That means a module-level `build123d` import or `show()` call,
-  a top-level `create_*()`, or a top-level `build`, `generate` or `create`. A
-  helper can also define a reusable `@dataclass` with `param()` for shared
+  of the sidebar. That means a module-level `build123d` import or `show()` call.
+  A helper can also define a reusable `@dataclass` with `param()` for shared
   inline controls (like fastener holes or alignment tabs) that models include
   via `group(...)`. A helper that imports `build123d` only inside its functions
   is never mistaken for a model and needs no declaration.
@@ -97,6 +96,17 @@ Moving the file does change its ID.
 
 ## Required shape
 
+- Names are the contract and nothing is guessed. For `my_bracket.py` the
+  entrypoint is exactly `create_my_bracket` and the parameters class is
+  `MyBracketParams`, matched case-insensitively with underscores dropped, so
+  `tslot_profile.py` may define `TSlotProfileParams` and `usbc_mount.py` may
+  define `USBCMountParams`. A differently named function (`build`, `generate`,
+  `create`, or another `create_*`) is not an entrypoint, and a differently named
+  class is not the parameters class; the file shows as a plain script with a
+  banner naming the rename that fixes it. Extra `create_*` helper functions are
+  fine. A character a Python name cannot hold becomes an underscore
+  (`cable-clip.py` takes `create_cable_clip`). Renaming a file in SliderCAD
+  renames these for you.
 - A `<Model>Params` `@dataclass` is the single source of truth for parameters.
 - A syntax error never hides a model: SliderCAD keeps the row, shows the error,
   and restores the parameter form once the file parses again. Do not work around

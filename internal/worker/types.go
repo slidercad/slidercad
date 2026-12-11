@@ -41,7 +41,19 @@ type ModelInfo struct {
 	// that has never parsed (absent) stays distinguishable from one that has.
 	Parametric *bool  `json:"parametric,omitempty"`
 	ParseError string `json:"parse_error,omitempty"`
-	Dir        string `json:"dir"`
+	// Diagnostics are naming near misses discovery noticed, such as a `build`
+	// function that would be an entrypoint if it were `create_<stem>`.
+	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Dir         string       `json:"dir"`
+}
+
+// Diagnostic is one structured hint about a model file, stable enough for a
+// UI banner or a future command-line check to share.
+type Diagnostic struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Symbol    string `json:"symbol"`
+	Suggested string `json:"suggested"`
 }
 
 type ModelsResponse struct {
