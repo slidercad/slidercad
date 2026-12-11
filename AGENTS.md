@@ -209,7 +209,8 @@ These three principles come first and apply to every language in the repo.
       `IconButton` (icon-only buttons; `iconButtonClass()` where it must be a
       `<div>`), `ToolbarButton` (small outlined text button in a list header),
       `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `CountPill`,
-      `RowActionButton`, and the text role classes `.hint` (secondary text;
+      `RowActionButton`, `RowNotice` (a message under a list row with its
+      buttons at the right), and the text role classes `.hint` (secondary text;
       `.hint--error`, `.hint--warning` for messages), `.path-text` (file paths),
       and `.quiet-action` for a secondary button that should not compete with
       the main one. Each takes props for intended variations and reads

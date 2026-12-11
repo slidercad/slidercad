@@ -119,11 +119,6 @@
 	let checkingUpdates = $state(false);
 	let checkError = $state('');
 
-	/** Update actions follow the saved read-only setting, not an unsaved toggle. */
-	function savedReadOnly(id: string): boolean {
-		return Boolean((studio.config.libraries ?? []).find((l) => l.id === id)?.read_only);
-	}
-
 	async function checkForUpdates(): Promise<void> {
 		checkingUpdates = true;
 		checkError = '';
@@ -283,7 +278,6 @@
 					/>
 					<LibraryUpdateRow
 						libraryId={lib.id}
-						readOnly={savedReadOnly(lib.id)}
 						disabled={busy || checkingUpdates}
 						onbusychange={(working) => setRowBusy(lib.id, working)}
 					/>

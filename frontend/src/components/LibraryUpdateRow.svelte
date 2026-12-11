@@ -5,83 +5,68 @@
 	import { libraryRowAction } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
+	import RowNotice from './RowNotice.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
+	/**
+	 * The line under a Manage Libraries row when its files can be replaced: an
+	 * update, or restoring what SliderCAD installed. The warning sits beside the
+	 * one button that acts on it, the same for every library, so a single click
+	 * is the user's informed yes. Why the row offers it is the badge's hover text.
+	 */
 	interface Props {
 		libraryId: string;
-		/** The library's saved read-only setting (not an unsaved draft change). */
-		readOnly: boolean;
 		/** Set by the dialog while it or a check is busy, so only one change runs at a time. */
 		disabled?: boolean;
 		/** Reports whether this row is changing files, so the dialog can refuse to close mid-swap. */
 		onbusychange?: (busy: boolean) => void;
 	}
 
-	let { libraryId, readOnly, disabled = false, onbusychange }: Props = $props();
+	let { libraryId, disabled = false, onbusychange }: Props = $props();
 
-	/**
-	 * A pending replacement of the library's files, awaiting the user's yes.
-	 * `restore` puts back the installed commit; otherwise it installs the latest one.
-	 */
-	type Confirm = { commit: string; reason: 'edited' | 'unlocked' | 'differs'; restore: boolean };
-
-	let busy = $state<'' | 'checking' | 'updating'>('');
-	let confirm = $state<Confirm | null>(null);
+	let busy = $state(false);
 	let error = $state('');
 	let notice = $state('');
 
 	$effect(() => {
-		const working = busy !== '';
+		const working = busy;
 		// The callback reads the dialog's state; keep that out of this effect's dependencies.
 		untrack(() => onbusychange?.(working));
 		return () => untrack(() => onbusychange?.(false));
 	});
 
 	let status = $derived(studio.libraryStatuses[libraryId]);
-	// Where the library comes from is the icon beside its padlock and its state is
-	// the badges beside its count; this line holds only what can be done about it.
-	let rowAction = $derived.by(() => {
-		const a = libraryRowAction(status);
-		if (studio.hasDesktop) return a;
-		// Without the desktop app only the link to the changes is useful.
-		return a === 'update' && status?.compare_url ? a : null;
-	});
+	let rowAction = $derived(libraryRowAction(status));
 
-	// A pending confirmation is moot once the row has nothing left to offer.
-	$effect(() => {
-		if (!rowAction) confirm = null;
-	});
+	const DISCARD_WARNING = 'Files you changed or added are discarded, so copy anything you want to keep first.';
 
 	function message(err: unknown): string {
 		return err instanceof Error ? err.message : String(err);
 	}
 
-	function errorCode(err: unknown): string {
-		return err instanceof ApiRequestError ? (err.code ?? '') : '';
-	}
-
 	/**
-	 * Installs exactly the commit the user saw: a newer one, or with `restore` the
-	 * one already installed, putting back files that were edited or deleted. Asks
-	 * first whenever local files would be replaced; `confirmed` is the user's yes.
+	 * Installs exactly the commit the row shows: the latest one, or with
+	 * `restore` the one already installed. A library SliderCAD did not download
+	 * may already be that version; then SliderCAD only records where it came
+	 * from and nothing is replaced.
 	 */
-	async function update(commit: string, restore = false, confirmed = false): Promise<void> {
+	async function apply(commit: string, restore = false): Promise<void> {
 		error = '';
 		notice = '';
-		if (!confirmed && status?.adoptable) {
-			await updateUntracked(commit);
-			return;
-		}
-		if (!confirmed && (restore || status?.locally_modified || !readOnly)) {
-			confirm = { commit, reason: !readOnly && !status?.locally_modified ? 'unlocked' : 'edited', restore };
-			return;
-		}
-		// The saved setting can lag the server's, so a confirmed "unlocked" warning forces too.
-		const force = confirmed && (!readOnly || confirm?.reason === 'unlocked');
-		confirm = null;
-		busy = 'updating';
+		busy = true;
 		try {
-			const resp = await studio.updateLibrary(libraryId, { commit, discard_modified: confirmed, force });
+			if (!restore && status?.adoptable) {
+				try {
+					await studio.adoptLibrary(libraryId, commit);
+					notice = 'Library is up to date.';
+					return;
+				} catch (err) {
+					if (!(err instanceof ApiRequestError && err.code === 'library_modified')) throw err;
+				}
+			}
+			// The warning beside the button is the user's consent to replace edited
+			// files, and to replace a library that is not read-only.
+			const resp = await studio.updateLibrary(libraryId, { commit, discard_modified: true, force: true });
 			if (!resp.ok || resp.cancelled) {
 				error = resp.error || 'The library was not changed.';
 				return;
@@ -91,51 +76,9 @@
 				notice = `${restore ? 'Restored' : 'Updated'}. Your previous files are kept in ${resp.backup_path}.`;
 			}
 		} catch (err) {
-			const code = errorCode(err);
-			if (code === 'library_modified' || code === 'library_writable') {
-				confirm = { commit, reason: code === 'library_writable' ? 'unlocked' : 'edited', restore };
-			} else {
-				error = message(err);
-			}
-		} finally {
-			busy = '';
-		}
-	}
-
-	/**
-	 * A library SliderCAD did not download: if its files already are the latest
-	 * version, SliderCAD records that and there is nothing to install; otherwise
-	 * updating replaces files it cannot vouch for, so it asks first.
-	 */
-	async function updateUntracked(commit: string): Promise<void> {
-		busy = 'checking';
-		try {
-			await studio.adoptLibrary(libraryId, commit);
-			notice = 'Already up to date.';
-		} catch (err) {
-			if (errorCode(err) === 'library_modified') {
-				confirm = { commit, reason: 'differs', restore: false };
-			} else {
-				error = message(err);
-			}
-		} finally {
-			busy = '';
-		}
-	}
-
-	/** Asks GitHub for the latest version, which the row then offers as an update if this folder differs. */
-	async function checkForUpdates(): Promise<void> {
-		error = '';
-		notice = '';
-		busy = 'checking';
-		try {
-			await studio.checkLibraryUpdates();
-			error = studio.libraryCheckError;
-			if (!error && !studio.libraryStatuses[libraryId]?.adoptable) notice = 'Up to date.';
-		} catch (err) {
 			error = message(err);
 		} finally {
-			busy = '';
+			busy = false;
 		}
 	}
 
@@ -148,83 +91,49 @@
 			error = message(err);
 		}
 	}
-
-	/** Why the user is being asked, by reason. */
-	const CONFIRM_REASON: Record<Confirm['reason'], string> = {
-		edited: 'Files in this library were changed after SliderCAD installed it.',
-		unlocked: 'This library is not read-only, so it may hold your own work.',
-		differs: 'SliderCAD did not download this library, so it cannot tell whether you changed any of its files.',
-	};
-
-	/** The confirming button's label: what will happen to the library. */
-	function confirmVerb(c: Confirm): string {
-		return c.restore ? 'Restore' : 'Update';
-	}
-
-	function confirmTitle(c: Confirm): string {
-		return c.restore ? 'Restore this library?' : 'Update this library?';
-	}
-
-	function confirmText(c: Confirm): string {
-		const what = c.restore
-			? 'Restoring puts the library back exactly as SliderCAD installed it: edited files are reverted and deleted files return.'
-			: 'Updating replaces it with the latest version from GitHub.';
-		return `${CONFIRM_REASON[c.reason]} ${what} Files you changed or added are discarded, so copy anything you want to keep first.`;
-	}
 </script>
 
-{#if rowAction}
-	<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-		{#if rowAction === 'update' && status?.latest_commit}
-			{@const latest = status.latest_commit}
-			{#if studio.hasDesktop}
+{#if rowAction === 'update' && status?.latest_commit}
+	{@const latest = status.latest_commit}
+	{@const compareUrl = status.compare_url}
+	{#if studio.hasDesktop}
+		<RowNotice tone="warning">
+			Updating replaces this library with the latest version from GitHub. {DISCARD_WARNING}
+			{#snippet actions()}
+				{#if compareUrl}
+					<ToolbarButton label="View changes" onclick={() => void viewChanges(compareUrl)} />
+				{/if}
 				<ToolbarButton
-					label={busy === 'updating' ? 'Updating…' : busy === 'checking' ? 'Checking…' : 'Update'}
+					label={busy ? 'Updating…' : 'Update'}
 					tone="primary"
-					disabled={disabled || busy !== ''}
+					disabled={disabled || busy}
 					data-library-action
-					onclick={() => void update(latest)}
+					onclick={() => void apply(latest)}
 				/>
-			{/if}
-			{#if status.compare_url}
-				{@const compareUrl = status.compare_url}
-				<ToolbarButton
-					label="View changes"
-					href={studio.hasDesktop ? undefined : compareUrl}
-					onclick={studio.hasDesktop ? () => void viewChanges(compareUrl) : undefined}
-				/>
-			{/if}
-		{:else if rowAction === 'restore' && status?.origin}
-			{@const installed = status.origin.commit}
+			{/snippet}
+		</RowNotice>
+	{:else if compareUrl}
+		<!-- Without the desktop app only the link to the changes is useful. -->
+		<RowNotice>
+			A newer version is on GitHub.
+			{#snippet actions()}
+				<ToolbarButton label="View changes" href={compareUrl} />
+			{/snippet}
+		</RowNotice>
+	{/if}
+{:else if rowAction === 'restore' && status?.origin && studio.hasDesktop}
+	{@const installed = status.origin.commit}
+	<RowNotice tone="warning">
+		Restoring puts back the version SliderCAD installed. {DISCARD_WARNING}
+		{#snippet actions()}
 			<ToolbarButton
-				label={busy === 'updating' ? 'Restoring…' : 'Restore'}
-				title="Put back the files SliderCAD installed"
-				disabled={disabled || busy !== ''}
+				label={busy ? 'Restoring…' : 'Restore'}
+				disabled={disabled || busy}
 				data-library-action
-				onclick={() => void update(installed, true)}
+				onclick={() => void apply(installed, true)}
 			/>
-		{:else if rowAction === 'check'}
-			<ToolbarButton
-				label={busy === 'checking' ? 'Checking…' : 'Check for updates'}
-				disabled={disabled || busy !== ''}
-				data-library-action
-				onclick={() => void checkForUpdates()}
-			/>
-		{/if}
-	</div>
-{/if}
-
-{#if confirm}
-	{@const pending = confirm}
-	<Alert variant="warning" title={confirmTitle(pending)} onDismiss={() => (confirm = null)}>
-		<p>{confirmText(pending)}</p>
-		<ToolbarButton
-			label={confirmVerb(pending)}
-			tone="warning"
-			disabled={disabled || busy !== ''}
-			onclick={() => void update(pending.commit, pending.restore, true)}
-		/>
-	</Alert>
+		{/snippet}
+	</RowNotice>
 {/if}
 {#if error}
 	<Alert variant="error" compact>{error}</Alert>

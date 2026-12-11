@@ -42,26 +42,42 @@ export function librarySourceIcon(status: LibraryStatus | undefined): LibrarySou
 
 /**
  * What the line under a Manage Libraries row offers, if anything: an update to
- * the latest version, restoring the installed version over local edits, or a
- * check for updates of a library SliderCAD did not download itself.
+ * the latest version, or restoring the installed version over local edits.
  */
-export type LibraryRowAction = 'update' | 'restore' | 'check' | null;
+export type LibraryRowAction = 'update' | 'restore' | null;
 
 export function libraryRowAction(status: LibraryStatus | undefined): LibraryRowAction {
 	if (!status || status.is_git_repo) return null;
 	if (status.updatable && status.update_available && status.latest_commit) return 'update';
 	if (status.updatable && status.locally_modified && status.origin?.commit) return 'restore';
-	// SliderCAD did not download this folder, so it cannot know whether it is
-	// current until a check has found the latest version to compare it with.
-	if (status.adoptable) return status.latest_commit ? 'update' : 'check';
+	// SliderCAD did not download this folder, so once a check has found the
+	// latest version it is offered like any update; updating it first looks
+	// whether the files already are that version.
+	if (status.adoptable && status.latest_commit) return 'update';
 	return null;
 }
 
-/** A library's badges: an available update, and edits to a downloaded library. */
-export function libraryBadges(status: LibraryStatus | undefined): { updateAvailable: boolean; modified: boolean } {
+/**
+ * A library's badges, each as its hover text saying why (null when not shown):
+ * an available update, and edits to a downloaded library.
+ */
+export function libraryBadges(status: LibraryStatus | undefined): {
+	updateAvailable: string | null;
+	modified: string | null;
+} {
+	let updateAvailable: string | null = null;
+	if (status?.updatable && status.update_available) {
+		updateAvailable = 'A newer version of this library is on GitHub.';
+	} else if (status?.adoptable && status.latest_commit) {
+		updateAvailable =
+			'SliderCAD did not download this library, so it cannot tell which version it holds or whether you changed it.';
+	}
 	return {
-		updateAvailable: Boolean(status?.updatable && status.update_available),
-		modified: Boolean(status?.locally_modified && !status.is_git_repo),
+		updateAvailable,
+		modified:
+			status?.locally_modified && !status.is_git_repo
+				? 'Files were changed after SliderCAD installed this library.'
+				: null,
 	};
 }
 

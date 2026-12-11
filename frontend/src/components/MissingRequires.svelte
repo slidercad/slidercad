@@ -4,6 +4,7 @@
 	import type { Library, LibraryMissingRequirement } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import InstallSourceConfirm from './InstallSourceConfirm.svelte';
+	import RowNotice from './RowNotice.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 	import LucideCloudDownload from '~icons/lucide/cloud-download';
 	import LucideFolderInput from '~icons/lucide/folder-input';
@@ -54,41 +55,40 @@
 {#each missing as req (requirementLabel(req))}
 	{@const action = requirementAction(req, studio.hasDesktop)}
 	{@const blocked = disabled || adding || confirming !== null}
-	<!-- The action keeps to the right; the message wraps beside it. -->
-	<div class="flex items-center gap-2">
-		<p class="hint hint--warning min-w-0 flex-1 break-words">
-			Needs {requirementLabel(req)}.
-			{#if action === 'add-folder'}
-				A copy is already in <span class="path-text">{req.existing_path}</span>.
-			{:else if action === 'manage' && !showManage}
-				Add the folder that provides it with the folder button above.
-			{/if}
-		</p>
+	<RowNotice tone="warning">
+		Needs {requirementLabel(req)}.
 		{#if action === 'add-folder'}
-			<ToolbarButton
-				icon={LucideFolderInput}
-				label={adding ? 'Importing…' : 'Import'}
-				title="Add the copy in {req.existing_path} as a read-only library. Nothing is downloaded."
-				disabled={blocked}
-				onclick={() => void addFolder(req)}
-			/>
-		{:else if action === 'install'}
-			<ToolbarButton
-				icon={LucideCloudDownload}
-				label="Download…"
-				title="Download {requirementLabel(req)} from GitHub. You confirm first."
-				disabled={blocked}
-				onclick={() => (confirming = req.source)}
-			/>
-		{:else if showManage}
-			<ToolbarButton
-				icon={LucideFolderPlus}
-				label="Manage…"
-				title="Open Manage Libraries"
-				onclick={() => studio.openManageLibraries(libraryId)}
-			/>
+			A copy is already in <span class="path-text">{req.existing_path}</span>.
+		{:else if action === 'manage' && !showManage}
+			Add the folder that provides it with the folder button above.
 		{/if}
-	</div>
+		{#snippet actions()}
+			{#if action === 'add-folder'}
+				<ToolbarButton
+					icon={LucideFolderInput}
+					label={adding ? 'Importing…' : 'Import'}
+					title="Add the copy in {req.existing_path} as a read-only library. Nothing is downloaded."
+					disabled={blocked}
+					onclick={() => void addFolder(req)}
+				/>
+			{:else if action === 'install'}
+				<ToolbarButton
+					icon={LucideCloudDownload}
+					label="Download…"
+					title="Download {requirementLabel(req)} from GitHub. You confirm first."
+					disabled={blocked}
+					onclick={() => (confirming = req.source)}
+				/>
+			{:else if showManage}
+				<ToolbarButton
+					icon={LucideFolderPlus}
+					label="Manage…"
+					title="Open Manage Libraries"
+					onclick={() => studio.openManageLibraries(libraryId)}
+				/>
+			{/if}
+		{/snippet}
+	</RowNotice>
 	{#if confirming === req.source && req.source}
 		<InstallSourceConfirm
 			source={req.source}

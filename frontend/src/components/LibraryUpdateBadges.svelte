@@ -11,12 +11,12 @@
 </script>
 
 {#if badges.updateAvailable}
-	<Badge tone={STATUS_BADGES.updateAvailable.tone} title="A newer version of this library is on GitHub">
+	<Badge tone={STATUS_BADGES.updateAvailable.tone} title={badges.updateAvailable}>
 		{STATUS_BADGES.updateAvailable.label}
 	</Badge>
 {/if}
 {#if badges.modified}
-	<Badge tone={STATUS_BADGES.modified.tone} title="Files differ from the version SliderCAD installed">
+	<Badge tone={STATUS_BADGES.modified.tone} title={badges.modified}>
 		{STATUS_BADGES.modified.label}
 	</Badge>
 {/if}

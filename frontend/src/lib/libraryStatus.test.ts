@@ -81,7 +81,8 @@ describe('libraryRowAction', () => {
 				}),
 			),
 		).toBe('update');
-		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r' }))).toBe('check');
+		// An untracked library is offered an update once a check has found the latest version.
+		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r' }))).toBeNull();
 		expect(libraryRowAction(status({ adoptable: true, source: 'github.com/o/r', latest_commit: sha2 }))).toBe(
 			'update',
 		);
@@ -92,12 +93,19 @@ describe('libraryRowAction', () => {
 
 describe('libraryBadges', () => {
 	it('flags updates and edits, but not edits inside a git checkout', () => {
-		expect(libraryBadges(undefined)).toEqual({ updateAvailable: false, modified: false });
+		expect(libraryBadges(undefined)).toEqual({ updateAvailable: null, modified: null });
 		expect(libraryBadges(status({ updatable: true, update_available: true, locally_modified: true }))).toEqual({
-			updateAvailable: true,
-			modified: true,
+			updateAvailable: 'A newer version of this library is on GitHub.',
+			modified: 'Files were changed after SliderCAD installed this library.',
 		});
-		expect(libraryBadges(status({ is_git_repo: true, locally_modified: true })).modified).toBe(false);
+		expect(libraryBadges(status({ is_git_repo: true, locally_modified: true })).modified).toBeNull();
+	});
+
+	it('says why an untracked library is offered an update', () => {
+		expect(libraryBadges(status({ adoptable: true, latest_commit: sha2 })).updateAvailable).toContain(
+			'SliderCAD did not download this library',
+		);
+		expect(libraryBadges(status({ adoptable: true })).updateAvailable).toBeNull();
 	});
 });
 
