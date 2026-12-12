@@ -198,6 +198,16 @@ def _install_namespace_pkg(alias: str, root: Path, *, active_root: Path | None =
     return True
 
 
+def _prefer_configured(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Narrow several copies of one library to those registered in SliderCAD.
+
+    A machine can hold the copy SliderCAD downloaded and a checkout of the same library beside
+    the one being worked on. The app uses the registered copy, so a standalone run does too.
+    """
+    configured = [c for c in candidates if c["configured"]]
+    return configured or candidates
+
+
 def register_libraries(
     caller_file: str | Path | None = None,
     *,
@@ -237,7 +247,7 @@ def register_libraries(
     candidates: list[dict[str, Any]] = []
     seen_roots: set[Path] = set()
 
-    def _add_candidate(path: Path, cfg_id: str = "", *, is_library: bool = True) -> None:
+    def _add_candidate(path: Path, cfg_id: str = "", *, is_library: bool = True, configured: bool = False) -> None:
         try:
             resolved = path.expanduser().resolve()
         except OSError:
@@ -255,11 +265,12 @@ def register_libraries(
                 "source": manifest["source"],
                 "default_ns": ns,
                 "is_library": is_library,
+                "configured": configured,
             }
         )
 
     for root, cfg_id in _configured_libraries():
-        _add_candidate(root, cfg_id, is_library=True)
+        _add_candidate(root, cfg_id, is_library=True, configured=True)
 
     if current_root is not None:
         try:
@@ -306,7 +317,7 @@ def register_libraries(
                     continue
                 if req_id and req_id in {c["manifest_id"], c["default_ns"], c["cfg_id"]}:
                     id_matches.append(c)
-            matches = source_matches if source_matches else id_matches
+            matches = _prefer_configured(source_matches or id_matches)
             if len(matches) == 1 and _install_namespace_pkg(alias, matches[0]["root"], active_root=current_root):
                 resolved_aliases[alias] = matches[0]["root"]
 
@@ -318,6 +329,7 @@ def register_libraries(
         if ns:
             by_ns.setdefault(ns, []).append(cand)
     for ns, group in by_ns.items():
+        group = _prefer_configured(group)
         if ns in resolved_aliases or len(group) != 1:
             continue
         if _install_namespace_pkg(ns, group[0]["root"], active_root=current_root):

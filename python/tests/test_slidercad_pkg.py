@@ -164,6 +164,50 @@ def test_register_libraries_adds_active_root_and_resolves_siblings(tmp_path: Pat
     assert proc.stdout.strip() == "5.0|12.5|['shared_parts']"
 
 
+def test_register_libraries_prefers_the_copy_registered_in_slidercad(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two copies of a required library: the one in SliderCAD's config wins over a sibling checkout.
+
+    Before, two matches bound neither, and the model's import failed.
+    """
+    from slidercad import _library_imports
+
+    manifest = json.dumps({"id": "shared_parts", "source": "github.com/example/shared-parts"})
+    downloaded = tmp_path / "downloaded" / "shared-parts"
+    checkout = tmp_path / "repos" / "shared-parts"
+    for root, width in ((downloaded, "12.5"), (checkout, "99.0")):
+        (root / "tab").mkdir(parents=True)
+        (root / "library.json").write_text(manifest, encoding="utf-8")
+        (root / "tab" / "__init__.py").write_text(f"TAB_W = {width}\n", encoding="utf-8")
+    consumer = tmp_path / "repos" / "my-lib"
+    consumer.mkdir()
+    (consumer / "library.json").write_text(
+        json.dumps({"id": "my_lib", "requires": [{"id": "shared_parts", "source": "github.com/example/shared-parts"}]}),
+        encoding="utf-8",
+    )
+    model = consumer / "box.py"
+    model.write_text("# model\n", encoding="utf-8")
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"libraries": [{"id": "shared-parts", "path": str(downloaded)}]}), encoding="utf-8")
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr("slidercad.libraries._slidercad_config_path", lambda: config)
+    for key in [k for k in __import__("os").environ if k.startswith("SLIDERCAD_LIB_")]:
+        monkeypatch.delenv(key)
+    prev_roots = set(_library_imports._library_roots)
+    try:
+        resolved = register_libraries(model)
+        assert resolved["shared_parts"] == downloaded.resolve()
+        assert importlib.import_module("shared_parts.tab").TAB_W == 12.5
+    finally:
+        _library_imports.uninstall()
+        _library_imports._library_roots = frozenset(prev_roots)
+        for mod_name in list(sys.modules):
+            if mod_name == "shared_parts" or mod_name.startswith("shared_parts."):
+                sys.modules.pop(mod_name, None)
+
+
 def test_register_libraries_keeps_a_namespaced_librarys_own_imports_inside_it(tmp_path: Path) -> None:
     """Standalone runs resolve a provider's plain imports in the provider, as the app does.
 

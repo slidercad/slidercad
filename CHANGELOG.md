@@ -22,6 +22,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - Keyboard focus rings are 1px across the app instead of daisyUI's bold 2px, and buttons use the same soft blue ring as text fields instead of a white one. A theme can change the width with `--focus-ring-width`.
 - A message under a list row (a library update, a missing requirement, a Python package update) now puts its buttons side by side at the bottom right, below the text when it is long, so the text keeps the row's width. In **Manage Libraries**, **View changes** is now **Changes**, with an external-link icon, to the left of **Update**. **Open Release Page** in Settings has the same icon.
 
+### Fixed
+
+- Running a model as a plain script no longer fails to import a library it requires when that library is on the computer twice, such as the copy SliderCAD downloaded and a git checkout beside your own library. `register_libraries(__file__)` now uses the copy registered in SliderCAD, as the app does, instead of neither.
+
 ### Removed
 
 - Removed top-level `EXPORT_STL` and `EXPORT_STEP` boilerplate from the model contract, **New Model** scaffolding, the `slidercad-modeling` skill, and the demo library; standalone scripts now import `run_model` inside `if __name__ == "__main__":` and pass `stl=True`, `step=True`, or `threemf=True` only when exporting from a script.
