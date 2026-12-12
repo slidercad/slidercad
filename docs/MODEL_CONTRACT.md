@@ -146,7 +146,10 @@ from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
   imports (or set `SLIDERCAD_LIB_<ALIAS>=/path/to/lib`); it appends the active
   library root to `sys.path`, resolves `library.json` dependencies via env vars,
   SliderCAD's `config.json`, or sibling folders, and applies the same
-  own-imports rule as the app.
+  own-imports rule as the app. Because `register_libraries(__file__)` resolves
+  cross-library namespaces at runtime only, static type checkers and IDEs (such
+  as Pyright/Pylance) may need sibling library roots configured in their extra
+  paths for static import resolution.
 
 ---
 
@@ -577,9 +580,9 @@ automatically installs it into its managed Python environment:
   viewers).
 - **Side-effect-free imports**: Never import `ocp_viewer` / `ocp_vscode`, call
   `set_defaults()`, or construct geometry at module top-level in parametric
-  models. Keep standalone execution inside `if __name__ == "__main__":`.
-- **Standalone export flags**: Top-level `EXPORT_STL: bool = False` and
-  `EXPORT_STEP: bool = False` must default to `False`.
+  models. Keep standalone execution and exports
+  (`slidercad.run_model(..., stl=True)`, etc.) inside
+  `if __name__ == "__main__":`.
 - **`export_filename(params)` hook (optional)**: Returns a lowercase
   `snake_case` stem (without extension) reused by standalone runs and SliderCAD
   exports (sanitized via `export.sanitize_filename_stem` in the worker).

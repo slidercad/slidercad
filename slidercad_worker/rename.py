@@ -31,8 +31,7 @@ def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem
     """The edit that sets top-level MODEL_NAME to `display_name`, or None if none is needed.
 
     An existing MODEL_NAME has its value replaced. Otherwise one is added -- unless the name
-    is what discovery would show for the file anyway -- before EXPORT_STL if the file has
-    one, else after the module docstring and imports.
+    is what discovery would show for the file anyway -- after the module docstring and imports.
     """
     literal = json.dumps(display_name)
     for node in src.tree.body:
@@ -47,11 +46,6 @@ def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem
 
     nl = src.newline
     stmt = f"MODEL_NAME: str = {literal}{nl}"
-
-    for node in src.tree.body:
-        if _top_level_name(node) == "EXPORT_STL":
-            offset = src.line_start(node.lineno)
-            return offset, offset, stmt.encode("utf-8")
 
     insert_after_line = 0
     for idx, node in enumerate(src.tree.body):

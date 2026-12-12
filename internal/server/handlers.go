@@ -943,11 +943,7 @@ part.label = "%s"
 %s
 from dataclasses import dataclass
 
-from slidercad import base_preset, group, param, run_model
-
-
-EXPORT_STL: bool = False
-EXPORT_STEP: bool = False
+from slidercad import base_preset, group, param
 
 
 @dataclass
@@ -992,9 +988,11 @@ def create_%s(params: %sParams):
 
 
 if __name__ == "__main__":
+    from slidercad import run_model
+
     params = %sParams()
     part = create_%s(params)
-    run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
+    run_model(part, export_filename(params))
 `, name, declarations, pascal, pascal, fileIdent, fileIdent, pascal, pascal, pascal, fileIdent)
 }
 

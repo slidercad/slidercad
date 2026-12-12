@@ -2203,6 +2203,9 @@ func TestStarterModelSourceDeclarations(t *testing.T) {
 		if strings.Contains(plain, "__role__") {
 			t.Fatalf("%s: defaults must not be declared:\n%s", template, plain)
 		}
+		if strings.Contains(plain, "EXPORT_STL") || strings.Contains(plain, "EXPORT_STEP") {
+			t.Fatalf("%s: starter model must not contain EXPORT_STL/EXPORT_STEP:\n%s", template, plain)
+		}
 		declared := buildStarterModelSource("clip", template, "component")
 		if !strings.Contains(declared, "\n__role__ = \"component\"\n") {
 			t.Fatalf("%s: missing __role__ in:\n%s", template, declared)

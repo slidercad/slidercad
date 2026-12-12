@@ -119,8 +119,6 @@ Moving the file does change its ID.
   viewer imports. Standalone code goes under `if __name__ == "__main__":`.
 - Optional `export_filename(params) -> str` returns a lowercase `snake_case`
   name without extension.
-- Define top-level `EXPORT_STL: bool = False` and `EXPORT_STEP: bool = False`,
-  always `False` by default.
 
 ## File skeleton
 
@@ -137,10 +135,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import param, run_model
-
-EXPORT_STL: bool = False
-EXPORT_STEP: bool = False
+from slidercad import param
 
 
 @dataclass
@@ -159,8 +154,10 @@ def export_filename(params: BlockParams) -> str:
 
 
 if __name__ == "__main__":
+    from slidercad import run_model
+
     params = BlockParams()
-    run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
+    run_model(create_block(params), export_filename(params))
 ```
 
 To run a saved preset instead of the defaults, use
@@ -170,7 +167,9 @@ To run a saved preset instead of the defaults, use
 `run_model`'s signature is
 `run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`.
 It exports requested formats to `<library_root>/exports/` (exporting `part`
-only) and previews in `ocp_viewer` / `ocp_vscode` when installed.
+only) and previews in `ocp_viewer` / `ocp_vscode` when installed. `stl`, `step`,
+and `threemf` all default to `False`; pass `stl=True`, `step=True`, or
+`threemf=True` when running a script directly to write export files.
 
 ## Parameters
 
@@ -280,9 +279,6 @@ These cannot be updated from the app:
 from dataclasses import dataclass, field
 
 from build123d import *
-
-EXPORT_STL: bool = False
-EXPORT_STEP: bool = False
 
 
 @dataclass

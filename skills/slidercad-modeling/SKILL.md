@@ -89,15 +89,14 @@ carry on without it and do not ask again.
 Confirm all of these before handing back a model:
 
 1. Importing the file has no side effects: no output, files or viewer.
-2. `EXPORT_STL` and `EXPORT_STEP` are `False` (when defined; specs omit them).
-3. The defaults build (a spec has none: its `*Params` dataclass has fields
+2. The defaults build (a spec has none: its `*Params` dataclass has fields
    without defaults and no `build123d` import).
-4. Every preset in `presets.json` builds (for a spec, each preset is complete:
+3. Every preset in `presets.json` builds (for a spec, each preset is complete:
    `*Params(**preset["params"])` constructs, and `preferred` names a preset).
-5. `part.is_valid` (a property) is true, and `preview_<stem>(params)`, if
+4. `part.is_valid` (a property) is true, and `preview_<stem>(params)`, if
    defined, also builds valid, non-empty context geometry.
-6. `part.bounding_box().size` is non-zero.
-7. `export_filename(params)`, if defined, returns a lowercase `snake_case` stem.
+5. `part.bounding_box().size` is non-zero.
+6. `export_filename(params)`, if defined, returns a lowercase `snake_case` stem.
 
 [`references/checking.md`](references/checking.md) has a script that runs these
 on a model file.

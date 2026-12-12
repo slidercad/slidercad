@@ -243,9 +243,6 @@ from dataclasses import dataclass
 from build123d import *
 from slidercad import param
 
-EXPORT_STL: bool = False
-EXPORT_STEP: bool = False
-
 
 @dataclass
 class FingerTabParams:
@@ -319,9 +316,6 @@ from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
 from components.finger_tab import FingerTabParams, create_finger_tab
-
-EXPORT_STL: bool = False
-EXPORT_STEP: bool = False
 
 
 @dataclass

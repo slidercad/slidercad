@@ -96,11 +96,6 @@ if role == "spec":
     for key, preset in data.get("presets", {}).items():
         check(f"preset {key} is complete", lambda: bool(spec_cls(**preset.get("params", {}))))
     sys.exit(1 if failed else 0)
-if create is not None or hasattr(module, "EXPORT_STL") or hasattr(module, "EXPORT_STEP"):
-    check(
-        "EXPORT_STL and EXPORT_STEP are False",
-        lambda: getattr(module, "EXPORT_STL", False) is False and getattr(module, "EXPORT_STEP", False) is False,
-    )
 if create is not None and getattr(create, "__annotations__", None):
     defaults_cls = next(iter(create.__annotations__.values()))
     defaults = (own[defaults_cls] if isinstance(defaults_cls, str) else defaults_cls)()

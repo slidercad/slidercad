@@ -542,7 +542,6 @@ def test_model_name_discovery_and_rename(tmp_path: Path) -> None:
     py_path.write_text(
         '"""Battery caddy."""\n'
         "from dataclasses import dataclass\n\n"
-        "EXPORT_STL: bool = False\n"
         "@dataclass\n"
         "class BatteryCaddyParams:\n"
         "    slots: int = 4\n"
@@ -556,7 +555,7 @@ def test_model_name_discovery_and_rename(tmp_path: Path) -> None:
         models, _ = state.discover_models()
         assert models[0]["name"] == "Battery Caddy"
 
-        # 1. Rename display name only -> writes MODEL_NAME before EXPORT_STL
+        # 1. Rename display name only -> writes MODEL_NAME after imports
         res1 = state.rename_model("lib/models/battery_caddy", name="RC Battery Caddy")
         assert res1["ok"] is True
         assert res1["model_id"] == "lib/models/battery_caddy"
