@@ -285,6 +285,29 @@ E2E tests in the same commit; see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
 go test -tags e2e -v -count=1 ./tests/e2e/...
 ```
 
+### Staging states for manual testing
+
+Some screens appear only in states that are slow to reach by hand: a library
+update needs a new upstream commit, an app update needs a release.
+`tools/qa_state.py` fakes them in SliderCAD's settings files, and each command
+has a partner that undoes it:
+
+| Command                                             | What SliderCAD then shows                                                                          |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `library-behind <id>` / `library-current <id>`      | Manage Libraries offers **Update** and **Changes** for it                                          |
+| `library-modified <id>` / `library-unmodified <id>` | It offers **Restore**                                                                              |
+| `app-update` / `app-current`                        | Settings offers a newer SliderCAD (a version-stamped build only; a plain `go build` reports `dev`) |
+
+`<id>` is a downloaded library's `id` in `config.json`. Quit SliderCAD before
+running it, since the app writes its settings back on save. Add a command here
+rather than a one-off script, with a test in `tools/test_qa_state.py`, so it
+keeps up with the settings format.
+
+For a first-run state such as the Setup Wizard, start from an empty profile
+instead. On Linux, `XDG_CONFIG_HOME=/tmp/slidercad-qa ./bin/slidercad` gives the
+app a throwaway settings folder; pass the tool
+`--config-dir /tmp/slidercad-qa/slidercad` to stage states there.
+
 ---
 
 ## 7. Semantic Versioning & Releases
