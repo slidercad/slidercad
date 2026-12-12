@@ -242,7 +242,7 @@ def call_entrypoint(func: Any, params_cls: type | None, params_dict: dict[str, A
     keyword argument, coerced to the parameter's annotation. `params_obj` is None in that case.
     """
     if params_cls is not None:
-        params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
+        params_obj = coercion.build_params(params_cls, params_dict)
         return func(params_obj), params_obj
     sig = inspect.signature(func)
     hints = schema.safe_get_type_hints(func)

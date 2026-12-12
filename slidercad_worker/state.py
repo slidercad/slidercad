@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad.params import check_spec_presets
+from slidercad.resolve import validate_bindings
 
 from . import (
     base_preset,
@@ -337,11 +338,12 @@ class WorkerState:
             params_cls, func = model_loader.resolve_entrypoints(meta, module)
 
             if params_cls is not None:
-                if meta.get("role") == "spec":
-                    try:
+                try:
+                    if meta.get("role") == "spec":
                         check_spec_presets(params_cls)
-                    except ValueError as exc:
-                        raise errors.HttpError(422, str(exc)) from exc
+                    validate_bindings(params_cls)
+                except ValueError as exc:
+                    raise errors.HttpError(422, str(exc)) from exc
                 comp_index = self._build_component_path_index(meta["library_id"])
                 fields, defaults = schema.introspect_dataclass(
                     params_cls,

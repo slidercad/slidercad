@@ -268,6 +268,43 @@ def _build_group_instance(
     return instance
 
 
+def _check_bind(
+    factory: Callable[[], Any], bind: Any, pins: dict[str, Any] | None, show: Sequence[str] | None
+) -> dict[str, str]:
+    """Validate ``group(bind=...)`` against the nested class, which is all that exists yet.
+
+    Source paths are checked by ``slidercad.resolve.validate_bindings`` once the declaring
+    class is complete.
+    """
+    cls_name = getattr(factory, "__name__", repr(factory))
+    if not isinstance(bind, dict):
+        raise TypeError(f'group({cls_name}) bind= must be a dict of {{"field": "source.path"}}, got {bind!r}')
+    if not is_dataclass(factory):
+        raise ValueError(f"group() 'bind' requires a dataclass factory, got {factory!r}")
+    valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
+    unknown = sorted(set(bind) - valid_names)
+    if unknown:
+        valid_list = ", ".join(sorted(valid_names)) or "(none)"
+        raise ValueError(
+            f"Unknown field(s) in group({cls_name}, bind=...): {', '.join(unknown)} (valid fields: {valid_list})"
+        )
+    for target, source in bind.items():
+        segments = source.split(".") if isinstance(source, str) else []
+        if not segments or not all(seg.isidentifier() for seg in segments):
+            raise ValueError(
+                f"group({cls_name}, bind=...): source for {target!r} must be a dotted field path, got {source!r}"
+            )
+    pinned = sorted(set(bind) & set(pins or {}))
+    if pinned:
+        raise ValueError(f"group({cls_name}): {', '.join(pinned)} cannot be both bound and pinned with params=")
+    shown = sorted(set(bind) & set(show or ()))
+    if shown:
+        raise ValueError(
+            f"group({cls_name}): bound field(s) {', '.join(shown)} are always hidden; drop them from show="
+        )
+    return dict(bind)
+
+
 @overload
 def group(
     factory: Callable[[], T],
@@ -280,6 +317,7 @@ def group(
     when: dict[str, Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
+    bind: dict[str, str] | None = None,
 ) -> T: ...
 
 
@@ -295,6 +333,7 @@ def group(
     when: dict[str, Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
+    bind: dict[str, str] | None = None,
 ) -> T | None: ...
 
 
@@ -309,6 +348,7 @@ def group(
     when: dict[str, Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
+    bind: dict[str, str] | None = None,
 ) -> Any:
     """Define a nested parameter-group dataclass field with optional UI metadata.
 
@@ -319,9 +359,17 @@ def group(
     Pass ``show`` (allow-list) or ``hide`` (deny-list) to scope which fields of
     the nested dataclass appear in the UI. A spec (``__role__ = "spec"``) has no Base,
     so ``preset`` is required for it and must name a preset in the spec's presets.json.
+
+    ``bind`` keeps a nested field equal to a value the parent already has, so a shared
+    spec is chosen once: ``bind={"profile": "profile"}`` sets this group's ``profile`` to
+    the declaring class's ``profile``. A source path is read from the class that declares
+    this group (``"mount.style"`` reaches into a sibling group). Bound fields are hidden,
+    cannot be pinned with ``params``, and take their value when the instance is built by
+    SliderCAD or by ``params_for()``; a plain ``Params()`` leaves them at their defaults.
     """
     if show is not None and hide is not None:
         raise ValueError("group() accepts either 'show' or 'hide', not both")
+    bound = _check_bind(factory, bind, params, show) if bind is not None else {}
 
     meta: dict[str, Any] = {}
     if label is not None:
@@ -351,7 +399,11 @@ def group(
                 f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)} (valid fields: {valid_list})"
             )
         hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
-        meta["hidden_fields"] = tuple(sorted(hidden_set))
+        meta["hidden_fields"] = tuple(sorted(hidden_set | set(bound)))
+    elif bound:
+        meta["hidden_fields"] = tuple(sorted(bound))
+    if bound:
+        meta["bind"] = bound
 
     clean_preset = preset.strip() if isinstance(preset, str) else ""
     if is_spec(factory):

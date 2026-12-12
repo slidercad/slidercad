@@ -137,7 +137,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import param, run_model
+from slidercad import param, params_for, run_model
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -159,9 +159,14 @@ def export_filename(params: BlockParams) -> str:
 
 
 if __name__ == "__main__":
-    params = BlockParams()
+    params = params_for(BlockParams)
     run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 ```
+
+`params_for(BlockParams, preset=None, **overrides)` builds the params the way
+SliderCAD does: a preset from the `presets.json` beside the model, then any
+fields you pass, then `bind=` values. Use it rather than `BlockParams()`, which
+skips presets and leaves bound fields at their defaults.
 
 `run_model`'s signature is
 `run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`.
@@ -177,7 +182,8 @@ Use the helpers from `slidercad`:
   only in a spec; anywhere else a field without a default is an error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
-  `preset="<key>"` is required for a spec.
+  `preset="<key>"` is required for a spec. `bind={"child_field": "path"}` keeps
+  a child field equal to a value of the class declaring the group, and hides it.
 - Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts)
   returns translucent context geometry in the same coordinate frame; SliderCAD
   excludes it from exports and printable bounding boxes. Share placement math

@@ -452,7 +452,7 @@ automatically installs it into its managed Python environment:
       resolve from root `<Model>Params`.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with
   the same UI metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None, show=None, hide=None)`**:
+- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None, show=None, hide=None, bind=None)`**:
   Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a
   nullable group (`SubParams | None`) to make the section optional and disabled
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
@@ -468,9 +468,28 @@ automatically installs it into its managed Python environment:
       hidden fields to pin constant values while keeping their sliders hidden.
       Linked `"spec"` groups default to all fields hidden unless `show=` or
       `hide=` is specified. Hidden fields remain in `defaults` and preset
-      resolution; **only hide a nested group when the parent's `create_*`
-      supplies its value explicitly** (e.g.
-      `create_quarter_turn_lug(params.lug, profile=params.profile)`).
+      resolution; to share a value the parent already has, bind it rather than
+      hiding the child's copy and passing the value in code.
+    - Pass `bind={"child_field": "source.path"}` to keep a child field equal to
+      a value of the class that declares the group, so a shared spec is chosen
+      once: `group(QuarterTurnLugParams, bind={"profile": "profile"})`. A source
+      path is read from the declaring class (bare names are its fields;
+      `"mount.style"` reaches into a sibling group). Bound fields are hidden and
+      cannot also be pinned with `params=` or listed in `show=`. SliderCAD sets
+      them before calling `create_<stem>`, `preview_<stem>` and
+      `export_filename`, outer groups first, so a child's own bindings read what
+      its parent bound into it; a disabled (`None`) group is skipped. `group()`
+      rejects unknown child fields, malformed paths and the conflicts above at
+      import; a source that does not exist, has another type than its target, or
+      can be `None` when the target cannot fails the model when it loads, naming
+      the binding.
+- **`params_for(cls, preset=None, **overrides)`**: Builds a `<Model>Params` the
+  way SliderCAD does, for `__main__` blocks and other standalone runs: `preset`
+  from the `presets.json` beside the model (with its `component_presets` layered
+  as in §6; required for a spec), then `overrides` (a whole value, or a dict
+  that changes only the fields it names in a group), then `bind=` values. Use it
+  instead of `<Model>Params()`, which skips presets and leaves bound fields at
+  their defaults. Presets saved in the app's user scope are not visible to it.
 - **`preview_<stem>(params)` (optional hook)** and
   **`show_reference(*objs, names=None, colors=None)`**: Provide visual-only
   context geometry in the same coordinate frame as `create_<stem>(params)` (or

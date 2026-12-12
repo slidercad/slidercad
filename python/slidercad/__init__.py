@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from .libraries import register_libraries
 from .params import base_preset, group, param, param_list
+from .resolve import params_for
 from .runner import DEFAULT_REFERENCE_COLOR, get_exports_dir, run_model, show_in_viewer, show_reference
 
 __version__ = "0.5.0"
@@ -18,6 +19,7 @@ __all__ = [
     "group",
     "param",
     "param_list",
+    "params_for",
     "register_libraries",
     "run_model",
     "show_in_viewer",
