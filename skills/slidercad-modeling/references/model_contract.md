@@ -163,6 +163,10 @@ if __name__ == "__main__":
     run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 ```
 
+To run a saved preset instead of the defaults, use
+`params = load_preset(BlockParams, "<key>")` (import `load_preset` from
+`slidercad`): it builds the values SliderCAD shows when you pick that preset.
+
 `run_model`'s signature is
 `run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`.
 It exports requested formats to `<library_root>/exports/` (exporting `part`
@@ -177,7 +181,8 @@ Use the helpers from `slidercad`:
   only in a spec; anywhere else a field without a default is an error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
-  `preset="<key>"` is required for a spec.
+  `preset="<key>"` is required for a spec. `bind={"child_field": "path"}` keeps
+  a child field equal to a value of the class declaring the group, and hides it.
 - Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts)
   returns translucent context geometry in the same coordinate frame; SliderCAD
   excludes it from exports and printable bounding boxes. Share placement math

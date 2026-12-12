@@ -32,6 +32,7 @@ The `group` helper comes from `slidercad`.
 | Link a spec (`preset=` is required)              | `magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")`                                                                                               |
 | Scope visible fields                             | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
 | Optional, off by default                         | `tab: TabParams \| None = group(TabParams, enabled=False)`                                                                                                            |
+| Share a value the parent already has             | `lug: LugParams = group(LugParams, bind={"profile": "profile"})`                                                                                                      |
 
 - Import the component's params class and `create_` function.
 - When the params class is defined in a discovered component of the same library
@@ -124,24 +125,30 @@ component can link its library's specs directly.
 
 If both a parent model and an embedded component need the same spec (for
 example, both a mount and its drop-in lug depend on `TSlotProfileParams`), keep
-`profile: TSlotProfileParams = group(TSlotProfileParams)` on the component so it
-still works standalone. On the parent model, declare `profile` once, hide the
-child's duplicate spec picker, and pass the parent's `params.profile` into the
-child's builder:
+`profile: TSlotProfileParams = group(TSlotProfileParams, preset="...")` on the
+component so it still works standalone. On the parent model, declare `profile`
+once and bind the child's copy to it:
 
 ```python
 @dataclass
 class MountParams:
-    profile: TSlotProfileParams = group(TSlotProfileParams)
-    lug: QuarterTurnLugParams = group(QuarterTurnLugParams, hide=("profile",))
+    profile: TSlotProfileParams = group(TSlotProfileParams, preset="15_series")
+    lug: QuarterTurnLugParams = group(QuarterTurnLugParams, bind={"profile": "profile"})
 
 
-# Inside create_mount(params):
-insert(create_quarter_turn_lug(params.lug, profile=params.profile))
+# Inside create_mount(params): params.lug.profile is params.profile.
+insert(create_quarter_turn_lug(params.lug))
 ```
 
-The user picks the profile once at the top of the model, and both the model and
-the component stay in sync.
+The user picks the profile once at the top of the model. SliderCAD hides the
+child's own profile picker. Whenever `MountParams` is built, in the app or in a
+script (`MountParams(profile=forty)`, `replace(params, profile=forty)`),
+`params.lug.profile` takes the value of `params.profile`, so the component reads
+its own field and never needs the value passed in. A source path is read from
+the class that declares the group (`"mount.style"` reaches into a sibling
+group); its type must match the target's, and a source that can be `None` needs
+a target that can be too. Assigning `params.profile = forty` afterwards does not
+re-bind; build a new instance with `replace()`.
 
 ### A spec and the component that draws it
 

@@ -452,7 +452,7 @@ automatically installs it into its managed Python environment:
       resolve from root `<Model>Params`.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with
   the same UI metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None, show=None, hide=None)`**:
+- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None, show=None, hide=None, bind=None)`**:
   Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a
   nullable group (`SubParams | None`) to make the section optional and disabled
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
@@ -468,9 +468,69 @@ automatically installs it into its managed Python environment:
       hidden fields to pin constant values while keeping their sliders hidden.
       Linked `"spec"` groups default to all fields hidden unless `show=` or
       `hide=` is specified. Hidden fields remain in `defaults` and preset
-      resolution; **only hide a nested group when the parent's `create_*`
-      supplies its value explicitly** (e.g.
-      `create_quarter_turn_lug(params.lug, profile=params.profile)`).
+      resolution; to share a value the parent already has, bind it rather than
+      hiding the child's copy and passing the value in code.
+    - Pass `bind={"child_field": "source.path"}` to keep a child field equal to
+      a value of the class that declares the group, so a shared spec is chosen
+      once: `group(QuarterTurnLugParams, bind={"profile": "profile"})`. A source
+      path is read from the declaring class (bare names are its fields;
+      `"mount.style"` reaches into a sibling group). Bound fields are hidden and
+      cannot also be pinned with `params=` or listed in `show=`.
+    - A binding is part of the class, not of SliderCAD: every time the class is
+      built (`TSlotHookParams()`, `TSlotHookParams(profile=forty)`,
+      `dataclasses.replace(params, profile=forty)`, or by the app) the bound
+      field takes its source's value, outer groups first, so a child's own
+      bindings read what its parent bound into it. A disabled (`None`) group is
+      skipped, and a value passed for a bound field is replaced. Assigning a
+      field afterwards (`params.profile = forty`) does not re-bind; use
+      `replace()`. `group()` rejects unknown child fields, malformed paths and
+      the conflicts above at import; a source that does not exist, has another
+      type than its target, or can be `None` when the target cannot fails the
+      model when it loads, and a script the first time it builds the class,
+      naming the binding.
+
+        For example, a hook that embeds a quarter-turn lug. Both need the T-slot
+        profile, and the lug declares its own so it can be printed on its own:
+
+        ```python
+        # quarter_turn_lug.py (a component)
+        @dataclass
+        class QuarterTurnLugParams:
+            profile: TSlotProfileParams = group(TSlotProfileParams, preset="15_series")
+            clearance: float = param(0.2, unit="mm")
+
+
+        # tslot_hook.py (a model)
+        @dataclass
+        class TSlotHookParams:
+            profile: TSlotProfileParams = group(TSlotProfileParams, preset="15_series")
+            lug: QuarterTurnLugParams = group(QuarterTurnLugParams, bind={"profile": "profile"})
+
+
+        def create_tslot_hook(params: TSlotHookParams) -> Part:
+            lug = create_quarter_turn_lug(params.lug)  # params.lug.profile == params.profile
+            ...
+        ```
+
+        The hook shows one profile picker. Pick 40 series and the lug gets 40
+        series too, without the hook's code passing it along. The lug's other
+        fields, such as `clearance`, still appear in the hook as usual. A script
+        behaves the same: `TSlotHookParams(profile=forty).lug.profile` is
+        `forty`.
+
+- **`load_preset(cls, key)`**: The params a preset gives: what SliderCAD shows
+  when you pick preset `key` in the app, built in a script. `key` names a preset
+  in the `presets.json` beside `cls`'s module (its `component_presets` are
+  layered as in §6), or `"base"` for the class defaults, which a spec does not
+  have. Change a value afterwards with `dataclasses.replace()`. Presets saved in
+  the app's user scope are not visible to it.
+
+    ```python
+    if __name__ == "__main__":
+        params = load_preset(TSlotHookParams, "40_series_8mm_j_hook")
+        run_model(create_tslot_hook(params), export_filename(params))
+    ```
+
 - **`preview_<stem>(params)` (optional hook)** and
   **`show_reference(*objs, names=None, colors=None)`**: Provide visual-only
   context geometry in the same coordinate frame as `create_<stem>(params)` (or
