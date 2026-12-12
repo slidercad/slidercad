@@ -238,7 +238,7 @@
 			{#if isModified}
 				<button
 					type="button"
-					class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+					class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary transition-colors hover:bg-primary/15 focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
 					title={resetActionLabel}
 					aria-label={resetActionLabel}
 					onclick={handleResetList}
@@ -292,7 +292,7 @@
 					<div class="flex min-w-0 items-center gap-1 px-2 py-1.5">
 						<button
 							type="button"
-							class="flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded px-0.5 text-left transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+							class="flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded px-0.5 text-left transition-colors hover:text-primary focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
 							aria-expanded={isOpen}
 							aria-controls={panelId}
 							onclick={() => toggleItemOpen(key)}

@@ -252,7 +252,7 @@
 									type="button"
 									aria-pressed={active}
 									title={opt.hint}
-									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
 										? `${opt.selectedButtonClass} font-semibold`
 										: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 									onclick={() => {
@@ -427,7 +427,7 @@
 											type="button"
 											aria-pressed={active}
 											title={opt.hint}
-											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary {active
+											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
 												? `${opt.selectedButtonClass} font-semibold`
 												: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 											onclick={() => {

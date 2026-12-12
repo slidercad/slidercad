@@ -330,14 +330,31 @@ dialog.studio-dialog {
 	border-top-color: var(--tab-active-indicator-color);
 }
 
-/* Refined, theme-aware focus highlight for form fields (replaces bold 2px daisyUI default outline) */
+/*
+ * One focus ring width for the whole app. daisyUI draws 2px rings on buttons,
+ * tabs, links and toggles; this sets only the width, so each component keeps
+ * its own colour and offset, and outline-none still hides a ring.
+ */
+:focus-visible,
+.btn:has(:focus-visible),
+.toggle:has(:focus-visible) {
+	outline-width: var(--focus-ring-width);
+}
+
+/* daisyUI rings a button in its own text colour; use the form fields' focus colour instead. */
+.btn:focus-visible,
+.btn:has(:focus-visible) {
+	outline-color: var(--focus-ring-color);
+}
+
+/* Theme-aware focus highlight for form fields: a soft ring plus a tinted border */
 .input:focus,
 .input:focus-within,
 .select:focus,
 .select:focus-within,
 .textarea:focus,
 .textarea:focus-within {
-	outline-width: 1px;
+	outline-width: var(--focus-ring-width);
 	outline-style: solid;
 	outline-offset: 1px;
 	outline-color: var(--focus-ring-color);
@@ -357,7 +374,6 @@ dialog.studio-dialog {
 .checkbox:focus-visible,
 .radio:focus-visible,
 .toggle:focus-visible {
-	outline-width: 1px;
 	outline-style: solid;
 	outline-offset: 2px;
 	outline-color: var(--focus-ring-toggle-color);
@@ -388,6 +404,7 @@ dialog.studio-dialog {
 		--tab-active-indicator-color: var(--color-secondary);
 		--splitter-color: var(--color-base-300);
 		--splitter-active-color: var(--color-primary);
+		--focus-ring-width: 1px;
 		--focus-ring-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
 		--focus-border-color: color-mix(in oklab, var(--color-primary) 65%, transparent);
 		--focus-ring-error-color: color-mix(in oklab, var(--color-error) 55%, transparent);
@@ -994,7 +1011,7 @@ dialog.studio-dialog {
 	}
 
 	.row-action:focus-visible {
-		outline: 2px solid currentColor;
+		outline: var(--focus-ring-width) solid currentColor;
 		outline-offset: 1px;
 	}
 

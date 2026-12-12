@@ -8,6 +8,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- Keyboard focus rings are 1px across the app instead of daisyUI's bold 2px, and buttons use the same soft blue ring as text fields instead of a white one. A theme can change the width with `--focus-ring-width`.
+- A message under a list row (a library update, a missing requirement, a Python package update) now puts its buttons side by side at the bottom right, below the text when it is long, so the text keeps the row's width. In **Manage Libraries**, **View changes** is now **Changes**, with an external-link icon, to the left of **Update**. **Open Release Page** in Settings has the same icon.
+
 ## [0.5.0] - 2026-12-11
 
 **Upgrading from 0.4.** This release changes how model files are written, so a library made for 0.4 needs a few edits before it loads. The reference library and the demo already have them: update the reference library from **Manage Libraries**. For your own libraries:

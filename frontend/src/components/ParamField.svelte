@@ -390,7 +390,7 @@
 {#snippet resetIconButton(actionLabel: string, onReset: (e: MouseEvent) => void)}
 	<button
 		type="button"
-		class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary transition-colors hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+		class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary transition-colors hover:bg-primary/15 focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
 		title={actionLabel}
 		aria-label={actionLabel}
 		onclick={onReset}

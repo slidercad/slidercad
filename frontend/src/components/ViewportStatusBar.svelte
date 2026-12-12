@@ -183,7 +183,7 @@
 				{#snippet action()}
 					<button
 						type="button"
-						class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-field p-0 text-current opacity-75 transition-colors hover:bg-error/15 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
+						class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-field p-0 text-current opacity-75 transition-colors hover:bg-error/15 hover:opacity-100 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid"
 						title={copied ? 'Copied!' : 'Copy error'}
 						aria-label={copied ? 'Copied error to clipboard' : 'Copy error to clipboard'}
 						onclick={copyError}
@@ -223,7 +223,7 @@
 				{#snippet action()}
 					<button
 						type="button"
-						class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-field p-0 text-current opacity-75 transition-colors hover:bg-warning/15 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current"
+						class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-field p-0 text-current opacity-75 transition-colors hover:bg-warning/15 hover:opacity-100 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid"
 						title={copiedWarning ? 'Copied!' : 'Copy warning'}
 						aria-label={copiedWarning ? 'Copied warning to clipboard' : 'Copy warning to clipboard'}
 						onclick={copyWarning}

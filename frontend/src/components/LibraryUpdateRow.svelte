@@ -38,6 +38,7 @@
 	let status = $derived(studio.libraryStatuses[libraryId]);
 	let rowAction = $derived(libraryRowAction(status));
 
+	const CHANGES_TITLE = 'See what changed on GitHub';
 	const DISCARD_WARNING = 'Files you changed or added are discarded, so copy anything you want to keep first.';
 
 	function message(err: unknown): string {
@@ -101,7 +102,12 @@
 			Updating replaces this library with the latest version from GitHub. {DISCARD_WARNING}
 			{#snippet actions()}
 				{#if compareUrl}
-					<ToolbarButton label="View changes" onclick={() => void viewChanges(compareUrl)} />
+					<ToolbarButton
+						label="Changes"
+						title={CHANGES_TITLE}
+						external
+						onclick={() => void viewChanges(compareUrl)}
+					/>
 				{/if}
 				<ToolbarButton
 					label={busy ? 'Updating…' : 'Update'}
@@ -117,7 +123,7 @@
 		<RowNotice>
 			A newer version is on GitHub.
 			{#snippet actions()}
-				<ToolbarButton label="View changes" href={compareUrl} />
+				<ToolbarButton label="Changes" title={CHANGES_TITLE} href={compareUrl} />
 			{/snippet}
 		</RowNotice>
 	{/if}

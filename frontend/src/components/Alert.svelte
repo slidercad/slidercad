@@ -52,7 +52,7 @@
 	const iconSizeClass = 'h-3.5 w-3.5';
 	const basePaddingClass = $derived(compact ? 'py-1.5! px-2! text-2xs!' : 'py-2! px-2.5! text-xs!');
 	const iconBtnClass = $derived(
-		`inline-flex items-center justify-center rounded-field h-6 w-6 p-0 text-current opacity-75 hover:opacity-100 ${VARIANT_HOVER_CLASSES[variant]} transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current shrink-0`,
+		`inline-flex items-center justify-center rounded-field h-6 w-6 p-0 text-current opacity-75 hover:opacity-100 ${VARIANT_HOVER_CLASSES[variant]} transition-colors cursor-pointer focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-current shrink-0`,
 	);
 </script>
 

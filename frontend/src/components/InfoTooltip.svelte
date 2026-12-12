@@ -90,8 +90,8 @@
 	bind:this={triggerEl}
 	type="button"
 	class={children
-		? `inline-flex shrink-0 cursor-help items-center rounded focus-visible:outline-1 focus-visible:outline-primary ${extraClass}`
-		: `inline-flex shrink-0 cursor-help items-center justify-center rounded-full p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content focus-visible:outline-1 focus-visible:outline-primary ${extraClass}`}
+		? `inline-flex shrink-0 cursor-help items-center rounded focus-visible:outline-primary focus-visible:outline-solid ${extraClass}`
+		: `inline-flex shrink-0 cursor-help items-center justify-center rounded-full p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content focus-visible:outline-primary focus-visible:outline-solid ${extraClass}`}
 	aria-label={label ? `Description for ${label}` : 'Parameter description'}
 	aria-describedby={open ? tooltipId : undefined}
 	onmouseenter={show}

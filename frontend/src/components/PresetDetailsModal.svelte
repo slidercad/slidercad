@@ -260,7 +260,7 @@
 						<button
 							type="button"
 							aria-pressed={active}
-							class="flex cursor-pointer items-start gap-2 rounded-field border px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 {active
+							class="flex cursor-pointer items-start gap-2 rounded-field border px-2.5 py-2 text-left focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-60 {active
 								? opt.selectedButtonClass
 								: 'border-base-300 bg-base-100 enabled:hover:border-base-content/30'}"
 							onclick={() => {

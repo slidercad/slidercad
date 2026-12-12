@@ -264,7 +264,7 @@
 			? `${selectedPreset.description || selectedPreset.label}${modified ? ' (modified)' : ''}`
 			: label}
 		disabled={presets.length === 0}
-		class="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-field border bg-base-100 px-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 {open
+		class="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-field border bg-base-100 px-2 text-left text-xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 {open
 			? 'border-primary/60'
 			: 'border-base-content/20 hover:border-base-content/35'}"
 		onclick={toggleMenu}

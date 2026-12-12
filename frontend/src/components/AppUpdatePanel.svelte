@@ -4,6 +4,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
 	import FormField from './FormField.svelte';
+	import LucideExternalLink from '~icons/lucide/external-link';
 
 	interface Props {
 		/** Draft of check_for_updates; the parent commits it through onToggle. */
@@ -81,10 +82,12 @@
 			{#if studio.hasDesktop}
 				<button type="button" class="btn btn-primary btn-sm" onclick={() => void openRelease()}>
 					Open Release Page
+					<LucideExternalLink class="size-4" aria-hidden="true" />
 				</button>
 			{:else}
 				<a class="btn btn-primary btn-sm" href={releaseUrl} target="_blank" rel="noopener noreferrer">
 					Open Release Page
+					<LucideExternalLink class="size-4" aria-hidden="true" />
 				</a>
 			{/if}
 		{/if}

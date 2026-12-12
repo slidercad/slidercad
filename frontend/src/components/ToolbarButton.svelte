@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
 	import type { HTMLAttributes, SVGAttributes } from 'svelte/elements';
+	import LucideExternalLink from '~icons/lucide/external-link';
 
 	/**
 	 * A small outlined text button for a list or panel header and for
@@ -25,6 +26,12 @@
 		disabled?: boolean;
 		/** Makes this a link to an external page, for server mode where nothing opens it for us. */
 		href?: string;
+		/**
+		 * Marks a button that leaves SliderCAD for a web page with a trailing
+		 * external-link icon. On by default with `href`; pass it when `onclick`
+		 * opens the page in the system browser instead.
+		 */
+		external?: boolean;
 		onclick?: () => void;
 	}
 
@@ -37,6 +44,7 @@
 		quiet = false,
 		disabled = false,
 		href,
+		external = href !== undefined,
 		onclick,
 		...rest
 	}: Props = $props();
@@ -67,4 +75,7 @@
 		<Icon aria-hidden="true" />
 	{/if}
 	<span>{label}</span>
+	{#if external}
+		<LucideExternalLink aria-hidden="true" />
+	{/if}
 </svelte:element>
