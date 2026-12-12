@@ -147,15 +147,6 @@ def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
     return presets if isinstance(presets, dict) else {}
 
 
-def _load_component_preset_params(factory: Callable[[], Any], preset_key: str) -> dict[str, Any]:
-    """Load sparse ``params`` for ``preset_key`` from the component's presets.json, or {}."""
-    entry = _read_preset_entries(factory).get(preset_key)
-    if not isinstance(entry, dict):
-        return {}
-    raw_params = entry.get("params")
-    return dict(raw_params) if isinstance(raw_params, dict) else {}
-
-
 def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
     """The complete values of one project preset of a spec, or ValueError naming what is wrong.
 
@@ -255,19 +246,11 @@ def _build_group_instance(
     preset_key: str,
     overrides: dict[str, Any] | None,
 ) -> T:
-    """Instantiate ``factory()`` layered with optional ``preset_key`` and ``overrides``."""
-    if is_spec(factory):
-        spec_params = spec_preset_params(factory, preset_key)
-        instance = build_spec_instance(factory, spec_params)
-        return _apply_group_overrides(instance, overrides) if overrides else instance
-    instance = factory()
-    if preset_key:
-        preset_params = _load_component_preset_params(factory, preset_key)
-        if preset_params:
-            instance = _apply_group_overrides(instance, preset_params)
-    if overrides:
-        instance = _apply_group_overrides(instance, overrides)
-    return instance
+    """``factory``'s preset ``preset_key`` (or its defaults), then the group's ``params=`` overrides."""
+    from .class_presets import load_preset  # class_presets builds on this module
+
+    instance = load_preset(factory, preset_key or "base")  # type: ignore[arg-type]
+    return _apply_group_overrides(instance, overrides) if overrides else instance
 
 
 def _check_bind(
@@ -421,6 +404,13 @@ def group(
         spec_preset_params(factory, clean_preset)
     elif clean_preset == "base":
         clean_preset = ""
+    elif clean_preset:
+        known = _read_preset_entries(factory)
+        if clean_preset not in known:
+            name = getattr(factory, "__name__", repr(factory))
+            raise ValueError(
+                f"group({name}) has no preset {clean_preset!r} (its presets: {', '.join(known) or 'none'})"
+            )
     if clean_preset:
         meta["component_preset"] = clean_preset
     overrides = dict(params) if params else None

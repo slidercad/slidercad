@@ -705,6 +705,54 @@ func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaRespons
 	return &out, nil
 }
 
+// ResolvedPresets is every preset's values, from the worker's preset engine.
+type ResolvedPresets struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
+	// Presets holds a model's values by preset key.
+	Presets map[string]map[string]any `json:"presets"`
+	// Components holds each component's values by component ID, then preset key, without the
+	// pins of the group that holds it.
+	Components map[string]map[string]map[string]any `json:"components"`
+}
+
+// ResolvePresets asks the worker what every preset in body gives. body carries the model's
+// defaults, fields, presets and component bundles; the worker reads no file and takes no lock.
+func (m *Manager) ResolvePresets(ctx context.Context, body any) (*ResolvedPresets, error) {
+	var out ResolvedPresets
+	if err := m.doJSON(ctx, http.MethodPost, "/presets/resolve", body, &out); err != nil {
+		return nil, err
+	}
+	if !out.OK {
+		return nil, fmt.Errorf("resolve presets: %s", out.Error)
+	}
+	return &out, nil
+}
+
+// PreparedSave is what saving the current values as a preset stores, before the sparse diff.
+type PreparedSave struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
+	// ComponentPresets holds the component presets worth keeping.
+	ComponentPresets map[string]string `json:"component_presets"`
+	// Baseline is what the preset's sparse params are measured against.
+	Baseline map[string]any `json:"baseline"`
+	// Params holds the current values without bind= fields, which a preset never stores.
+	Params map[string]any `json:"params"`
+}
+
+// PrepareSave asks the worker which component presets and values a new preset keeps.
+func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, error) {
+	var out PreparedSave
+	if err := m.doJSON(ctx, http.MethodPost, "/presets/prepare-save", body, &out); err != nil {
+		return nil, err
+	}
+	if !out.OK {
+		return nil, fmt.Errorf("prepare preset save: %s", out.Error)
+	}
+	return &out, nil
+}
+
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
 // and JSON response body without unmarshaling or re-marshaling large geometry buffers.
 func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool) (int, []byte, error) {

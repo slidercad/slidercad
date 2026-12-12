@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	applyBindings,
 	collectComponentFields,
+	componentPresetValues,
 	deepClone,
 	evaluateWhen,
 	extractComponentPresetSelections,
@@ -10,8 +12,7 @@ import {
 	normalizeParamsWithFields,
 	paramsEqual,
 	prefixFieldPaths,
-	resolveComponentPresetParams,
-	resolvePresetParams,
+	presetValues,
 	setParamByPath,
 	splitFields,
 	stepNumber,
@@ -180,7 +181,7 @@ describe('params helpers', () => {
 		expect(nestedGroups.map((f) => f.name)).toEqual(['g']);
 	});
 
-	it('resolves component presets, nullable groups, and save normalization', () => {
+	it('extracts component preset selections, normalizes them for save, and tests nullable groups', () => {
 		const fields: ParamField[] = [
 			{
 				name: 'core',
@@ -276,41 +277,6 @@ describe('params helpers', () => {
 			gridfinity: null,
 		};
 
-		const components: Record<string, ComponentPresetBundle> = {
-			'lib/components/pull_tab': {
-				id: 'lib/components/pull_tab',
-				name: 'Pull Tab',
-				defaults: { length: 6, width: 16, hanging_hole: false },
-				fields: fields[1].children,
-				presets: [
-					{ key: 'base', label: 'Standard', description: '', source: 'base', params: {} },
-					{
-						key: 'heavy_duty',
-						label: 'Heavy Duty',
-						description: '',
-						source: 'project',
-						params: { length: 8, width: 20 },
-					},
-				],
-			},
-			'lib/components/gridfinity_base': {
-				id: 'lib/components/gridfinity_base',
-				name: 'Gridfinity Base',
-				defaults: { magnets: true, magnet_diameter: 6.1 },
-				fields: fields[2].children,
-				presets: [
-					{ key: 'base', label: 'With Magnets', description: '', source: 'base', params: {} },
-					{
-						key: 'no_magnets',
-						label: 'No Magnets',
-						description: '',
-						source: 'project',
-						params: { magnets: false },
-					},
-				],
-			},
-		};
-
 		const preset: Preset = {
 			key: 'food_28oz',
 			label: 'Food 28oz',
@@ -319,38 +285,6 @@ describe('params helpers', () => {
 			component_presets: { pull_tab: 'heavy_duty', gridfinity: 'no_magnets' },
 			params: { core: { rim_diameter: 101.5 }, pull_tab: { hanging_hole: true } },
 		};
-
-		const resolved = resolvePresetParams(defaults, fields, preset, components);
-		expect(resolved).toEqual({
-			core: { rim_diameter: 101.5 },
-			pull_tab: { length: 8, width: 20, hanging_hole: true },
-			gridfinity: { magnets: false, magnet_diameter: 6.1 },
-		});
-
-		// Disabled nullable group overrides component_presets cleanly
-		const disabledPreset: Preset = {
-			key: 'no_tab',
-			label: 'No Tab',
-			description: '',
-			source: 'project',
-			params: { pull_tab: null },
-		};
-		expect(resolvePresetParams(defaults, fields, disabledPreset, components).pull_tab).toBeNull();
-
-		// Missing component preset falls back to component defaults
-		const missingRefPreset: Preset = {
-			key: 'broken_ref',
-			label: 'Broken Ref',
-			description: '',
-			source: 'project',
-			component_presets: { pull_tab: 'deleted_variant' },
-			params: {},
-		};
-		expect(resolvePresetParams(defaults, fields, missingRefPreset, components).pull_tab).toEqual({
-			length: 6,
-			width: 16,
-			hanging_hole: false,
-		});
 
 		expect(extractComponentPresetSelections(preset, fields)).toEqual({
 			pull_tab: 'heavy_duty',
@@ -407,7 +341,7 @@ describe('params helpers', () => {
 		).toBe(false);
 	});
 
-	it('skips hidden nested component links and resolves multiple fields referencing the same spec independently', () => {
+	it('skips hidden nested component links and keeps sibling spec selections independent', () => {
 		const specChildren: ParamField[] = [
 			{
 				name: 'slot_width',
@@ -492,31 +426,6 @@ describe('params helpers', () => {
 			},
 		];
 
-		const components: Record<string, ComponentPresetBundle> = {
-			'lib/specs/extrusion': {
-				id: 'lib/specs/extrusion',
-				name: 'Extrusion',
-				defaults: { slot_width: 6, profile_width: 20 },
-				presets: [
-					{ key: 'base', label: '2020', description: '', source: 'base', params: {} },
-					{
-						key: 's10',
-						label: '10 Series',
-						description: '',
-						source: 'project',
-						params: { slot_width: 6.5, profile_width: 25.4 },
-					},
-					{
-						key: 's15',
-						label: '15 Series',
-						description: '',
-						source: 'project',
-						params: { slot_width: 8.1, profile_width: 38.1 },
-					},
-				],
-			},
-		};
-
 		// Hidden nested lug.profile is excluded from active component links
 		expect(collectComponentFields(fields).map((f) => f.path)).toEqual(['rail_a', 'rail_b', 'lug']);
 
@@ -526,30 +435,9 @@ describe('params helpers', () => {
 			rail_b: 's10',
 			lug: 'base',
 		});
-
-		const swappedPreset: Preset = {
-			key: 'swapped',
-			label: 'Swapped',
-			description: '',
-			source: 'project',
-			component_presets: { rail_a: 's10', rail_b: 's15' },
-			params: {},
-		};
-		const resolved = resolvePresetParams(
-			{
-				rail_a: { slot_width: 8.1, profile_width: 38.1 },
-				rail_b: { slot_width: 6.5, profile_width: 25.4 },
-				lug: { clearance: 0.2, profile: { slot_width: 6, profile_width: 20 } },
-			},
-			fields,
-			swappedPreset,
-			components,
-		);
-		expect(resolved.rail_a).toEqual({ slot_width: 6.5, profile_width: 25.4 });
-		expect(resolved.rail_b).toEqual({ slot_width: 8.1, profile_width: 38.1 });
 	});
 
-	it('preserves hidden pinned_params on top of selected component presets', () => {
+	it("lays the group's pinned_params over a component preset's resolved values", () => {
 		const fields: ParamField[] = [
 			{
 				name: 'fastener',
@@ -597,37 +485,62 @@ describe('params helpers', () => {
 						description: '',
 						source: 'project',
 						params: { head_style: 'countersunk', elongation: 6 },
+						resolved_params: { head_style: 'countersunk', elongation: 6 },
 					},
 				],
 			},
 		};
 
-		// Direct preset switch preserves pinned hidden field
-		const direct = resolveComponentPresetParams(
-			'lib/components/fastener',
-			'heavy',
-			{ head_style: 'counterbore', elongation: 0 },
-			components,
-			undefined,
-			fields[0].pinned_params,
-		);
-		expect(direct).toEqual({ head_style: 'through', elongation: 6 });
+		expect(componentPresetValues(fields[0], 'heavy', components)).toEqual({ head_style: 'through', elongation: 6 });
+		// A key the bundle lacks falls back to the component's defaults, still pinned.
+		expect(componentPresetValues(fields[0], 'gone', components)).toEqual({ head_style: 'through', elongation: 0 });
+	});
+});
 
-		// Parent preset referencing component_presets preserves pinned hidden field
-		const parentResolved = resolvePresetParams(
-			{ fastener: { head_style: 'through', elongation: 0 } },
-			fields,
-			{
-				key: 'heavy_mount',
-				label: 'Heavy Mount',
-				description: '',
-				source: 'project',
-				component_presets: { fastener: 'heavy' },
-				params: {},
-			},
-			components,
-		);
-		expect(parentResolved.fastener).toEqual({ head_style: 'through', elongation: 6 });
+describe('applyBindings', () => {
+	const group = (name: string, path: string, children: ParamField[], bind?: Record<string, string>): ParamField => ({
+		name,
+		path,
+		label: name,
+		type: 'group',
+		description: '',
+		children,
+		...(bind ? { bind } : {}),
+	});
+	const value = (name: string, path: string): ParamField => ({
+		name,
+		path,
+		label: name,
+		type: 'float',
+		description: '',
+	});
+	const fields: ParamField[] = [
+		value('size', 'size'),
+		group(
+			'mid',
+			'mid',
+			[value('size', 'mid.size'), group('leaf', 'mid.leaf', [value('size', 'mid.leaf.size')], { size: 'size' })],
+			{ size: 'size' },
+		),
+		group('off', 'off', [value('size', 'off.size')], { size: 'size' }),
+	];
+
+	it('sets bound fields from their sources, outer groups first, and skips a disabled group', () => {
+		const params = { size: 9, mid: { size: 2, leaf: { size: 1 } }, off: null };
+		expect(applyBindings(params, fields)).toEqual({ size: 9, mid: { size: 9, leaf: { size: 9 } }, off: null });
+		expect(params.mid.size).toBe(2);
+	});
+
+	it('copies a group source rather than sharing it', () => {
+		const shared: ParamField[] = [
+			group('profile', 'profile', [value('width', 'profile.width')]),
+			group('lug', 'lug', [group('profile', 'lug.profile', [value('width', 'lug.profile.width')])], {
+				profile: 'profile',
+			}),
+		];
+		const bound = applyBindings({ profile: { width: 40 }, lug: { profile: { width: 15 } } }, shared);
+		expect(bound.lug).toEqual({ profile: { width: 40 } });
+		expect((bound.lug as ParamsRecord).profile).not.toBe(bound.profile);
 	});
 });
 
@@ -637,15 +550,18 @@ describe('a spec has no defaults', () => {
 		{ name: 'thickness', path: 'thickness', label: 'Thickness', type: 'float', description: '' },
 	];
 
-	it('resolves a complete preset onto an empty defaults record', () => {
+	it("takes a preset's resolved values, with no defaults to start from", () => {
 		const preset: Preset = {
 			key: 'disc_6x2',
 			label: '6 x 2',
 			description: '',
 			source: 'project',
 			params: { diameter: 6, thickness: 2 },
+			resolved_params: { diameter: 6, thickness: 2 },
 		};
-		expect(resolvePresetParams({}, fields, preset)).toEqual({ diameter: 6, thickness: 2 });
+		const values = presetValues(preset, {});
+		expect(values).toEqual({ diameter: 6, thickness: 2 });
+		expect(values).not.toBe(preset.resolved_params);
 	});
 
 	it('keeps remembered values for declared fields although defaults has no key for them', () => {

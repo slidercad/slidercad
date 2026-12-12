@@ -1845,10 +1845,8 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	schemaShape := buildSchemaShape(schema.Defaults, schema.Fields)
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaBasePresetMeta(schema))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	if !ok {
 		return
 	}
 	fields := schema.Fields
@@ -1859,8 +1857,6 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	if defaults == nil {
 		defaults = map[string]any{}
 	}
-	componentBundles := s.loadComponentBundles(r.Context(), modelID, fields)
-	flagSpecPresetRefs(presetList, fields, componentBundles)
 
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
@@ -2116,13 +2112,10 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 		writeWorkerSchemaError(w, schema, err)
 		return
 	}
-	schemaShape := buildSchemaShape(schema.Defaults, schema.Fields)
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaBasePresetMeta(schema))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	if !ok {
 		return
 	}
-	componentBundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
@@ -2190,20 +2183,17 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	schemaShape := buildSchemaShape(schema.Defaults, schema.Fields)
-	componentBundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
-	normalizedCompPresets := normalizeModelComponentPresets(
-		req.ComponentPresets,
-		req.Params,
-		schema.Defaults,
-		schema.Fields,
-	)
-	effectiveDefaults := buildEffectiveSaveDefaults(
-		schema.Defaults,
-		schema.Fields,
-		normalizedCompPresets,
-		componentBundles,
-	)
+	prepared, err := s.worker.PrepareSave(r.Context(), map[string]any{
+		"defaults":          schema.Defaults,
+		"fields":            schema.Fields,
+		"components":        s.loadComponentBundles(r.Context(), modelID, schema.Fields),
+		"params":            req.Params,
+		"component_presets": req.ComponentPresets,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return
+	}
 
 	key, err := presets.Save(modelID, schema.Model.Dir, presets.SaveOptions{
 		Label:       label,
@@ -2211,10 +2201,10 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		Scope:       scope,
 		// A spec has no defaults to diff against, and every one of its presets is complete.
 		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
-		CurrentParams:    req.Params,
-		Defaults:         effectiveDefaults,
-		SchemaShape:      schemaShape,
-		ComponentPresets: normalizedCompPresets,
+		CurrentParams:    prepared.Params,
+		Defaults:         prepared.Baseline,
+		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),
+		ComponentPresets: prepared.ComponentPresets,
 		Verification:     verification,
 	})
 	if err != nil {
@@ -2229,9 +2219,8 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, schemaShape, schemaBasePresetMeta(schema))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -2294,14 +2283,14 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"presets": presetList,
+		"ok":         true,
+		"presets":    presetList,
+		"components": componentBundles,
 	})
 }
 
@@ -2345,15 +2334,15 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"key":           newKey,
 		"presets":       presetList,
+		"components":    componentBundles,
 		"preferred_key": preferredKey,
 	})
 }
@@ -2387,14 +2376,14 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	presetList, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	if !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"presets":       presetList,
+		"components":    componentBundles,
 		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
 	})
 }

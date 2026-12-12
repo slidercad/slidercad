@@ -21,8 +21,10 @@ import { BASE_PRESET_KEY, openingPresetKey } from './presetSelection';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
+	applyBindings,
 	changedParams,
 	collectComponentFields,
+	componentPresetValues,
 	deepClone,
 	extractComponentPresetSelections,
 	getGroupDefaultsForField,
@@ -32,8 +34,7 @@ import {
 	normalizeComponentPresetsForSave,
 	normalizeParamsWithFields,
 	paramsEqual,
-	resolveComponentPresetParams,
-	resolvePresetParams,
+	presetValues,
 	setParamByPath,
 } from './params';
 import type {
@@ -275,7 +276,16 @@ export class StudioState {
 	modelLoadTraceback = $state('');
 	fields = $state<ParamField[]>([]);
 	defaults = $state<ParamsRecord>({});
-	params = $state<ParamsRecord>({});
+	#params = $state<ParamsRecord>({});
+
+	/** The current values. Setting them applies `bind=`, so a bound field always matches its source. */
+	get params(): ParamsRecord {
+		return this.#params;
+	}
+
+	set params(values: ParamsRecord) {
+		this.#params = applyBindings(values, this.fields);
+	}
 	presets = $state<Preset[]>([]);
 	components = $state<Record<string, ComponentPresetBundle>>({});
 	selectedComponentPresets = $state<Record<string, string>>({});
@@ -309,9 +319,7 @@ export class StudioState {
 
 	selectedPreset = $derived(this.presets.find((p) => p.key === this.selectedPresetKey) ?? null);
 
-	presetDefaults = $derived.by<ParamsRecord>(() =>
-		resolvePresetParams(this.defaults, this.fields, this.selectedPreset, this.components),
-	);
+	presetDefaults = $derived.by<ParamsRecord>(() => presetValues(this.selectedPreset, this.defaults));
 
 	presetComponentPresets = $derived.by<Record<string, string>>(() =>
 		extractComponentPresetSelections(this.selectedPreset, this.fields),
@@ -1021,7 +1029,7 @@ export class StudioState {
 				const opening = this.openingPreset();
 				this.selectedPresetKey = opening?.key ?? BASE_PRESET_KEY;
 				this.selectedComponentPresets = extractComponentPresetSelections(opening, this.fields);
-				this.params = resolvePresetParams(this.defaults, this.fields, opening, this.components);
+				this.params = presetValues(opening, this.defaults);
 			}
 
 			const stemFallback = resp.model.local_id?.split('/').pop() || modelId;
@@ -1072,26 +1080,18 @@ export class StudioState {
 		this.exportFilenameEdited = false;
 		this.nullableGroupMemory.clear();
 		this.selectedComponentPresets = extractComponentPresetSelections(found, this.fields);
-		this.params = resolvePresetParams(this.defaults, this.fields, found, this.components);
+		this.params = presetValues(found, this.defaults);
 		if (this.activeModelId) {
 			this.paramMemory.delete(this.activeModelId);
 		}
 		void this.triggerRender(false);
 	}
 
-	selectComponentPreset(groupPath: string, componentId: string, presetKey: string): void {
+	selectComponentPreset(groupPath: string, presetKey: string): void {
 		const normalizedKey = presetKey.trim() || 'base';
-		const currentGroup = getParamByPath(this.params, groupPath);
-		const fallback = isPlainObject(currentGroup) ? currentGroup : {};
 		const groupField = collectComponentFields(this.fields).find((f) => f.path === groupPath);
-		const resolved = resolveComponentPresetParams(
-			componentId,
-			normalizedKey,
-			fallback,
-			this.components,
-			undefined,
-			groupField?.pinned_params,
-		);
+		if (!groupField) return;
+		const resolved = componentPresetValues(groupField, normalizedKey, this.components);
 		this.selectedComponentPresets = {
 			...this.selectedComponentPresets,
 			[groupPath]: normalizedKey,
@@ -1104,9 +1104,9 @@ export class StudioState {
 		void this.triggerRender(false);
 	}
 
-	resetComponentGroupToPreset(groupPath: string, componentId: string): void {
+	resetComponentGroupToPreset(groupPath: string): void {
 		const activeKey = this.selectedComponentPresets[groupPath] || 'base';
-		this.selectComponentPreset(groupPath, componentId, activeKey);
+		this.selectComponentPreset(groupPath, activeKey);
 	}
 
 	toggleNullableGroup(groupPath: string, field: ParamField, enabled: boolean): void {
@@ -1123,14 +1123,7 @@ export class StudioState {
 				nextVal = deepClone(remembered);
 			} else if (field.component_id) {
 				const compKey = this.selectedComponentPresets[groupPath] || 'base';
-				nextVal = resolveComponentPresetParams(
-					field.component_id,
-					compKey,
-					getGroupDefaultsForField(field),
-					this.components,
-					undefined,
-					field.pinned_params,
-				);
+				nextVal = componentPresetValues(field, compKey, this.components);
 			} else {
 				nextVal = getGroupDefaultsForField(field);
 			}
@@ -1430,12 +1423,12 @@ export class StudioState {
 			const stillPresent = this.presets.find((p) => p.key === key);
 			if (stillPresent) {
 				this.selectedComponentPresets = extractComponentPresetSelections(stillPresent, this.fields);
-				this.params = resolvePresetParams(this.defaults, this.fields, stillPresent, this.components);
+				this.params = presetValues(stillPresent, this.defaults);
 			} else {
 				const fallback = this.presetAfterLoss();
 				this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
 				this.selectedComponentPresets = extractComponentPresetSelections(fallback, this.fields);
-				this.params = resolvePresetParams(this.defaults, this.fields, fallback, this.components);
+				this.params = presetValues(fallback, this.defaults);
 			}
 			this.paramMemory.delete(modelId);
 			void this.triggerRender(false);
@@ -1530,7 +1523,7 @@ export class StudioState {
 			if ((resp.updated ?? 0) > 0) {
 				this.selectedPresetKey = 'base';
 				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
-				this.params = resolvePresetParams(this.defaults, this.fields, null, this.components);
+				this.params = presetValues(null, this.defaults);
 				this.lastRenderedKey = '';
 				this.lastRenderedWithPreview = false;
 				this.paramMemory.delete(modelId);
@@ -1855,7 +1848,7 @@ export class StudioState {
 								...extractComponentPresetSelections(activePreset, this.fields),
 								...componentEdits,
 							};
-							const base = resolvePresetParams(this.defaults, this.fields, activePreset, this.components);
+							const base = presetValues(activePreset, this.defaults);
 							this.params = normalizeParamsWithFields(
 								mergeWithDefaults(base, edits, this.fields),
 								this.fields,
@@ -1902,7 +1895,7 @@ export class StudioState {
 				// If user has no local unsaved edits, re-resolve active preset so updated component presets apply immediately.
 				if (!wasModified) {
 					const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
-					const nextParams = resolvePresetParams(this.defaults, this.fields, activePreset, this.components);
+					const nextParams = presetValues(activePreset, this.defaults);
 					if (!paramsEqual(this.params, nextParams)) {
 						this.params = nextParams;
 						void this.triggerRender(false);

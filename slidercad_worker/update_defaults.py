@@ -19,9 +19,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from slidercad.params import build_spec_instance, is_spec, spec_preset_params
+from slidercad import load_preset
+from slidercad.params import is_spec
 
-from . import base_preset, coercion, errors, presets, schema, source_edit
+from . import base_preset, coercion, errors, schema, source_edit
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -126,18 +127,6 @@ def _apply_component_preset_to_instance(instance: Any, overrides: dict[str, Any]
         else:
             updates[f.name] = coercion.coerce_value(raw_val, target_type, cur_val)
     return dataclasses.replace(instance, **updates) if updates else instance
-
-
-def _preset_base_instance(nested_cls: type, preset_key: str) -> Any:
-    """The instance a group starts from: its component's preset layered on the component's defaults.
-
-    A spec has no defaults and no Base, so it is built from its preset alone.
-    """
-    if is_spec(nested_cls):
-        return build_spec_instance(nested_cls, spec_preset_params(nested_cls, preset_key))
-    return _apply_component_preset_to_instance(
-        nested_cls(), presets.load_component_preset_params(nested_cls, preset_key)
-    )
 
 
 def _collect_sparse_component_overrides(
@@ -623,7 +612,7 @@ def _plan_component_group(
         if is_spec(nested_cls) and not new_preset:
             # A spec has no Base to fall back to: an unchanged selection keeps the group's own preset.
             new_preset = cur_preset
-        preset_base_inst = _preset_base_instance(nested_cls, new_preset)
+        preset_base_inst = load_preset(nested_cls, new_preset or "base")
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
         field_meta = ch["field_obj"].metadata
         if "hidden_fields" in field_meta:

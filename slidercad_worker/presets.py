@@ -1,16 +1,26 @@
-"""Where a model's presets.json lives, and reading a component preset from it.
+"""The worker's side of presets: where a model's presets.json lives, and the preset endpoints.
 
-The Go side owns presets: it lists, saves and verifies them. The worker only needs the file's
-location (reported with each model, and moved along when a model is renamed) and, when
-update-defaults enables a component group from one of its presets, that preset's params.
+The Go side stores presets and ``slidercad.presets`` says what they mean. The endpoints run that
+engine on data Go sends (the model's schema, its components' bundles and the stored presets), so
+they read no file, import no model and take no lock: picking or saving a preset never waits for
+a CAD build.
 """
 
 from __future__ import annotations
 
-import inspect
-import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from slidercad.presets import (
+    normalize_component_presets,
+    resolve_component_preset,
+    resolve_preset,
+    save_baseline,
+    strip_bound,
+)
+
+from . import errors
 
 
 def sidecar_path(model_dir: Path, stem: str) -> Path:
@@ -18,31 +28,63 @@ def sidecar_path(model_dir: Path, stem: str) -> Path:
     return model_dir / ("presets.json" if model_dir.name == stem else f"{stem}.presets.json")
 
 
-def load_component_preset_params(cls: type, preset_key: str) -> dict[str, Any]:
-    """Load sparse ``params`` for ``preset_key`` from ``cls``'s component presets.json."""
-    if not preset_key or preset_key == "base":
+def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
+    """Every preset's values, for a model and for each component it links.
+
+    A component preset's values leave out the pins of the group that holds it, which differ
+    from one group to the next; the UI lays them over the values it is given.
+    """
+    defaults, fields, components = _model(body)
+    presets = {p["key"]: resolve_preset(defaults, fields, p, components) for p in _presets(body.get("presets"))}
+    by_component = {
+        component_id: {
+            p["key"]: resolve_component_preset(component_id, p["key"], components)
+            for p in _presets(bundle.get("presets"))
+        }
+        for component_id, bundle in components.items()
+    }
+    return {"ok": True, "presets": presets, "components": by_component}
+
+
+def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
+    """What saving the UI's current values as a preset stores, before Go diffs and writes it.
+
+    Returns the ``component_presets`` worth keeping, the ``baseline`` they imply (what the
+    preset's sparse ``params`` are measured against), and the values without the ``bind=``
+    fields, which a preset never stores.
+    """
+    defaults, fields, components = _model(body)
+    params = _mapping(body.get("params"), "params")
+    chosen = {str(k): str(v) for k, v in _mapping(body.get("component_presets"), "component_presets").items()}
+    kept = normalize_component_presets(chosen, params, defaults, fields)
+    return {
+        "ok": True,
+        "component_presets": kept,
+        "baseline": save_baseline(defaults, fields, kept, components),
+        "params": strip_bound(params, fields),
+    }
+
+
+def _model(body: Mapping[str, Any]) -> tuple[dict[str, Any], list[Any], dict[str, Any]]:
+    fields = body.get("fields")
+    if fields is None:
+        fields = []
+    if not isinstance(fields, list):
+        raise errors.HttpError(400, "fields must be a list")
+    return _mapping(body.get("defaults"), "defaults"), fields, _mapping(body.get("components"), "components")
+
+
+def _mapping(value: Any, name: str) -> dict[str, Any]:
+    if value is None:
         return {}
-    try:
-        src = inspect.getsourcefile(cls)
-    except Exception:
-        src = None
-    if not src:
-        return {}
-    src_path = Path(src).resolve()
-    presets_path = sidecar_path(src_path.parent, src_path.stem)
-    if not presets_path.is_file():
-        return {}
-    try:
-        data = json.loads(presets_path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    presets = data.get("presets")
-    if not isinstance(presets, dict):
-        return {}
-    entry = presets.get(preset_key)
-    if not isinstance(entry, dict):
-        return {}
-    raw_params = entry.get("params")
-    return dict(raw_params) if isinstance(raw_params, dict) else {}
+    if not isinstance(value, dict):
+        raise errors.HttpError(400, f"{name} must be an object")
+    return value
+
+
+def _presets(value: Any) -> list[dict[str, Any]]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(p, dict) and isinstance(p.get("key"), str) for p in value):
+        raise errors.HttpError(400, "presets must be a list of objects with a key")
+    return value

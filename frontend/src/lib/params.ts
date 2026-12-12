@@ -113,145 +113,46 @@ export function changedParams(current: ParamsRecord, baseline: ParamsRecord): Pa
 	return out;
 }
 
-export function resolveComponentPresetParams(
-	componentId: string,
-	presetKey: string,
-	fallbackDefaults: ParamsRecord,
-	components: Record<string, ComponentPresetBundle>,
-	visited: ReadonlySet<string> = new Set(),
-	pinnedParams?: ParamsRecord,
-): ParamsRecord {
-	const bundle = hasOwn(components, componentId) ? components[componentId] : undefined;
-	const baseDefaults =
-		bundle && isPlainObject(bundle.defaults) && Object.keys(bundle.defaults).length > 0
-			? deepClone(bundle.defaults)
-			: deepClone(fallbackDefaults);
-
-	let resolved: ParamsRecord;
-	if (!presetKey || presetKey === 'base' || !bundle || visited.has(componentId)) {
-		resolved = normalizeParamsWithFields(baseDefaults, bundle?.fields ?? []);
-	} else {
-		const matched = bundle.presets.find((p) => p.key === presetKey);
-		if (!matched) {
-			resolved = normalizeParamsWithFields(baseDefaults, bundle.fields ?? []);
-		} else {
-			const nextVisited = new Set(visited);
-			nextVisited.add(componentId);
-			resolved = resolvePresetParams(baseDefaults, bundle.fields ?? [], matched, components, nextVisited);
-		}
-	}
-
-	if (pinnedParams && isPlainObject(pinnedParams) && Object.keys(pinnedParams).length > 0) {
-		resolved = mergeWithDefaults(resolved, pinnedParams);
-	}
-	return resolved;
-}
-
-function applyPresetLayer(
-	target: ParamsRecord,
-	fields: ParamField[],
-	compPresets: Record<string, string> | undefined,
-	overrides: ParamsRecord | undefined,
-	components: Record<string, ComponentPresetBundle>,
-	visited: ReadonlySet<string>,
-): void {
-	const fieldByName = new Map(fields.map((f) => [f.name, f]));
-
-	// First handle declared schema fields (supporting nullable groups and component_presets)
-	for (const f of fields) {
-		if (DANGEROUS_KEYS.has(f.name)) continue;
-		const hasOverride = overrides !== undefined && hasOwn(overrides, f.name);
-		const overrideVal = hasOverride ? overrides[f.name] : undefined;
-
-		if (f.type === 'group') {
-			if (hasOverride && overrideVal === null) {
-				target[f.name] = null;
-				continue;
-			}
-
-			const compKey =
-				f.component_id && compPresets && hasOwn(compPresets, f.path)
-					? String(compPresets[f.path] ?? '').trim()
-					: '';
-
-			if (compKey && f.component_id) {
-				const fallback = isPlainObject(f.group_defaults)
-					? f.group_defaults
-					: isPlainObject(target[f.name])
-						? (target[f.name] as ParamsRecord)
-						: {};
-				const base = resolveComponentPresetParams(
-					f.component_id,
-					compKey,
-					fallback,
-					components,
-					visited,
-					f.pinned_params,
-				);
-				if (hasOverride && isPlainObject(overrideVal)) {
-					applyPresetLayer(base, f.children ?? [], undefined, overrideVal, components, visited);
-				}
-				target[f.name] = base;
-				continue;
-			}
-
-			if (hasOverride && isPlainObject(overrideVal)) {
-				const base = isPlainObject(target[f.name])
-					? deepClone(target[f.name] as ParamsRecord)
-					: getGroupDefaultsForField(f);
-				applyPresetLayer(base, f.children ?? [], compPresets, overrideVal, components, visited);
-				target[f.name] = base;
-				continue;
-			}
-
-			if (isPlainObject(target[f.name])) {
-				applyPresetLayer(
-					target[f.name] as ParamsRecord,
-					f.children ?? [],
-					compPresets,
-					undefined,
-					components,
-					visited,
-				);
-			}
-			continue;
-		}
-
-		if (hasOverride) {
-			target[f.name] = deepClone(overrideVal);
-		}
-	}
-
-	// Fallback for any keys present in defaults/overrides when schema fields weren't provided
-	if (overrides) {
-		for (const [key, val] of Object.entries(overrides)) {
-			if (DANGEROUS_KEYS.has(key) || fieldByName.has(key) || !hasOwn(target, key)) continue;
-			const defVal = target[key];
-			if (isPlainObject(defVal) && isPlainObject(val)) {
-				target[key] = mergeWithDefaults(defVal, val);
-			} else {
-				target[key] = deepClone(val);
-			}
-		}
-	}
+/** The values a preset gives, as the server resolved them; the model's defaults for Base (`null`). */
+export function presetValues(preset: Preset | null | undefined, defaults: ParamsRecord): ParamsRecord {
+	return deepClone(preset?.resolved_params ?? defaults);
 }
 
 /**
- * Resolve a model preset's effective parameters by layering:
- *   model defaults -> referenced component presets -> sparse preset param overrides
+ * The values a component group takes when its preset `key` is picked: that component preset as
+ * the server resolved it, then what the model pins on the group's hidden fields.
  */
-export function resolvePresetParams(
-	defaults: ParamsRecord,
-	fields: ParamField[],
-	preset: Preset | null | undefined,
-	components: Record<string, ComponentPresetBundle> = {},
-	visited: ReadonlySet<string> = new Set(),
+export function componentPresetValues(
+	field: ParamField,
+	key: string,
+	components: Record<string, ComponentPresetBundle>,
 ): ParamsRecord {
-	const resolved = deepClone(defaults);
-	if (preset) {
-		applyPresetLayer(resolved, fields, preset.component_presets, preset.params, components, visited);
+	const bundle =
+		field.component_id && hasOwn(components, field.component_id) ? components[field.component_id] : undefined;
+	const preset = bundle?.presets.find((p) => p.key === key);
+	const values =
+		preset?.resolved_params
+		?? (bundle && Object.keys(bundle.defaults).length > 0 ? bundle.defaults : getGroupDefaultsForField(field));
+	return field.pinned_params ? mergeWithDefaults(values, field.pinned_params) : deepClone(values);
+}
+
+/**
+ * `params` with every `bind=` field set from its source, outer groups first, as the model will
+ * see them. A source path is read from the level that declares the group; a disabled (`null`)
+ * group is skipped. Applying it as values change keeps `when` conditions on bound fields live.
+ */
+export function applyBindings(params: ParamsRecord, fields: ParamField[]): ParamsRecord {
+	const out = { ...params };
+	for (const f of fields) {
+		const child = out[f.name];
+		if (f.type !== 'group' || DANGEROUS_KEYS.has(f.name) || !isPlainObject(child)) continue;
+		const bound = { ...child };
+		for (const [target, source] of Object.entries(f.bind ?? {})) {
+			if (!DANGEROUS_KEYS.has(target)) bound[target] = deepClone(getParamByPath(out, source));
+		}
+		out[f.name] = applyBindings(bound, f.children ?? []);
 	}
-	return normalizeParamsWithFields(resolved, fields);
+	return out;
 }
 
 /**

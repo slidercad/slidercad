@@ -16,6 +16,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- **`group(Comp, preset="...")` naming a preset the component doesn't have now fails when the model loads**, listing the presets it does have, instead of quietly using the component's defaults. A preset that names component presets for its own groups now applies them when a model starts from it.
 - A model that still imports `default_preset`, written for SliderCAD 0.4, now fails with a message saying it was renamed `base_preset` in 0.5.0 and how to fix the library, instead of Python's bare `cannot import name`. Running models outside SliderCAD gets the same message from `slidercad` 0.6.0.
 - Presets are listed in the order `presets.json` gives them instead of alphabetically, so a library can put M3 before M10. A spec without a `preferred` preset opens on its first one. Saving or renaming a preset in the app keeps the file's order; a new preset goes at the end.
 - Keyboard focus rings are 1px across the app instead of daisyUI's bold 2px, and buttons use the same soft blue ring as text fields instead of a white one. A theme can change the width with `--focus-ring-width`.

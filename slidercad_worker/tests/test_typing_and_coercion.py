@@ -270,13 +270,16 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
         class ParentWithGroup:
             from_preset: WidgetParams = sdk_mod.group(WidgetParams, preset="heavy")
             layered: WidgetParams = sdk_mod.group(WidgetParams, preset="heavy", params={"count": 8})
-            missing: WidgetParams = sdk_mod.group(WidgetParams, preset="nonexistent", params={"size": 12.0})
             disabled: WidgetParams | None = sdk_mod.group(WidgetParams, enabled=False, preset="heavy")
+
+        with pytest.raises(
+            ValueError, match=r"group\(WidgetParams\) has no preset 'nonexistent' \(its presets: heavy\)"
+        ):
+            sdk_mod.group(WidgetParams, preset="nonexistent")
 
         p = ParentWithGroup()
         assert p.from_preset == WidgetParams(enabled_feature=True, size=25.0, count=4)
         assert p.layered == WidgetParams(enabled_feature=True, size=25.0, count=8)
-        assert p.missing == WidgetParams(enabled_feature=True, size=12.0, count=2)
         assert p.disabled is None
 
         fields, _ = schema.introspect_dataclass(ParentWithGroup)

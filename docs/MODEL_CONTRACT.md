@@ -458,7 +458,8 @@ automatically installs it into its managed Python environment:
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
   key from its `presets.json`; **required for a spec**, which has no Base)
   and/or `params={...}` (sparse per-model overrides) to customize a shared
-  component's defaults.
+  component's defaults. A `preset=` key that the component's `presets.json`
+  lacks fails at import, naming the presets it has.
     - Pass `show=("field_a", ...)` (allow-list, or `show=()` for a
       preset-picker-only card) or `hide=("field_b", ...)` (deny-list, or
       `hide=()` to force all fields visible) to scope which fields of the nested

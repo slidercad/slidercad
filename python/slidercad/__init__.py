@@ -4,9 +4,9 @@
 
 from __future__ import annotations
 
+from .class_presets import load_preset
 from .libraries import register_libraries
 from .params import base_preset, group, param, param_list
-from .presets import load_preset
 from .runner import DEFAULT_REFERENCE_COLOR, get_exports_dir, run_model, show_in_viewer, show_reference
 
 __version__ = "0.5.0"

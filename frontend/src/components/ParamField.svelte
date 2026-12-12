@@ -4,13 +4,13 @@
 	import ParamListField from './ParamListField.svelte';
 	import Self from './ParamField.svelte';
 	import {
+		componentPresetValues,
 		deepClone,
 		evaluateWhen,
 		getGroupDefaultsForField,
 		getParamByPath,
 		isPlainObject,
 		paramsEqual,
-		resolveComponentPresetParams,
 		setParamByPath,
 		stepNumber,
 	} from '../lib/params';
@@ -32,8 +32,8 @@
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
 		onPreviewCommit?: () => void;
 		onToggleNullableGroup?: (path: string, field: ParamField, enabled: boolean) => void;
-		onSelectComponentPreset?: (path: string, componentId: string, presetKey: string) => void;
-		onResetComponentGroup?: (path: string, componentId: string) => void;
+		onSelectComponentPreset?: (path: string, presetKey: string) => void;
+		onResetComponentGroup?: (path: string) => void;
 		onOpenComponent?: (componentId: string) => void;
 	}
 
@@ -127,14 +127,7 @@
 	);
 	let componentPresetBaseline = $derived.by<ParamsRecord | null>(() => {
 		if (!componentId) return null;
-		return resolveComponentPresetParams(
-			componentId,
-			activeComponentPresetKey,
-			getGroupDefaultsForField(field),
-			components,
-			undefined,
-			field.pinned_params,
-		);
+		return componentPresetValues(field, activeComponentPresetKey, components);
 	});
 	let isComponentGroupOverridden = $derived.by(() => {
 		if (!componentId || !toggleChecked || !isPlainObject(currentValue) || componentPresetBaseline === null) {
@@ -452,18 +445,18 @@
 						fallbackText={isMissingComponentPreset ? `${activeComponentPresetKey} (missing)` : 'Base'}
 						hideBaseBadge={isSpecLink}
 						compactTrigger={isSpecLink}
-						onSelect={(key) => onSelectComponentPreset?.(field.path, componentId, key)}
+						onSelect={(key) => onSelectComponentPreset?.(field.path, key)}
 					/>
 				</div>
 				{#if isComponentGroupOverridden}
 					{@render resetIconButton(
 						`Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,
-						() => onResetComponentGroup?.(field.path, componentId),
+						() => onResetComponentGroup?.(field.path),
 					)}
 				{:else if isComponentPresetRefModified}
 					{@render resetIconButton(
 						`Reset ${field.label} preset to ${componentBundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
-						() => onSelectComponentPreset?.(field.path, componentId, savedComponentPresetKey),
+						() => onSelectComponentPreset?.(field.path, savedComponentPresetKey),
 					)}
 				{/if}
 			</div>
