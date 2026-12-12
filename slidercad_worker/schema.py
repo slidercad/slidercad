@@ -404,6 +404,8 @@ def introspect_dataclass(
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):
                 group_info["when"] = meta["when"]
+            if meta.get("bind"):
+                group_info["bind"] = dict(meta["bind"])
             fields_schema.append(group_info)
             continue
 

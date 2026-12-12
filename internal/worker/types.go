@@ -93,17 +93,19 @@ type ParamField struct {
 	ComponentRole   string         `json:"component_role,omitempty"`
 	ComponentPreset string         `json:"component_preset,omitempty"`
 	PinnedParams    map[string]any `json:"pinned_params,omitempty"`
-	Hidden          bool           `json:"hidden,omitempty"`
-	Description     string         `json:"description"`
-	Unit            string         `json:"unit,omitempty"`
-	Nullable        bool           `json:"nullable,omitempty"`
-	When            map[string]any `json:"when,omitempty"`
-	Choices         []string       `json:"choices,omitempty"`
-	Min             *float64       `json:"min,omitempty"`
-	Max             *float64       `json:"max,omitempty"`
-	Step            *float64       `json:"step,omitempty"`
-	Children        []ParamField   `json:"children,omitempty"`
-	Item            *ParamField    `json:"item,omitempty"`
+	// Bind maps a child field to the path of the value it copies, from group(bind=...).
+	Bind        map[string]string `json:"bind,omitempty"`
+	Hidden      bool              `json:"hidden,omitempty"`
+	Description string            `json:"description"`
+	Unit        string            `json:"unit,omitempty"`
+	Nullable    bool              `json:"nullable,omitempty"`
+	When        map[string]any    `json:"when,omitempty"`
+	Choices     []string          `json:"choices,omitempty"`
+	Min         *float64          `json:"min,omitempty"`
+	Max         *float64          `json:"max,omitempty"`
+	Step        *float64          `json:"step,omitempty"`
+	Children    []ParamField      `json:"children,omitempty"`
+	Item        *ParamField       `json:"item,omitempty"`
 }
 
 type BasePresetMeta struct {

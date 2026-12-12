@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from . import cad_warmup, errors
+from . import cad_warmup, errors, presets
 from .state import WorkerState
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
@@ -247,6 +247,12 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                 return
             if path == "/reload":
                 self._send_json(state.models_payload(state.reload_project))
+                return
+            if path == "/presets/resolve":
+                self._send_json(presets.resolve_all(body))
+                return
+            if path == "/presets/prepare-save":
+                self._send_json(presets.prepare_save(body))
                 return
 
             model_id, action = _model_action(path)

@@ -41,6 +41,7 @@ def test_a_bound_field_is_hidden_and_takes_its_source_value(tmp_path: Path) -> N
     inner = next(f for f in schema["fields"] if f["name"] == "inner")
     hidden = {child["name"]: child.get("hidden", False) for child in inner["children"]}
     assert hidden == {"size": True, "depth": False}
+    assert inner["bind"] == {"size": "size"}
 
     [model] = state.discover_models()[0]
     module = state._load_model_module(model["id"])[1]
