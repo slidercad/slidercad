@@ -137,7 +137,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import param, params_for, run_model
+from slidercad import param, run_model
 
 EXPORT_STL: bool = False
 EXPORT_STEP: bool = False
@@ -159,14 +159,13 @@ def export_filename(params: BlockParams) -> str:
 
 
 if __name__ == "__main__":
-    params = params_for(BlockParams)
+    params = BlockParams()
     run_model(create_block(params), export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
 ```
 
-`params_for(BlockParams, preset=None, **overrides)` builds the params the way
-SliderCAD does: a preset from the `presets.json` beside the model, then any
-fields you pass, then `bind=` values. Use it rather than `BlockParams()`, which
-skips presets and leaves bound fields at their defaults.
+To run a saved preset instead of the defaults, use
+`params = load_preset(BlockParams, "<key>")` (import `load_preset` from
+`slidercad`): it builds the values SliderCAD shows when you pick that preset.
 
 `run_model`'s signature is
 `run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`.

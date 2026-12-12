@@ -16,8 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from slidercad.bindings import validate_bindings
 from slidercad.params import check_spec_presets
-from slidercad.resolve import validate_bindings
 
 from . import (
     base_preset,

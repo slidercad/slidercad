@@ -141,13 +141,14 @@ insert(create_quarter_turn_lug(params.lug))
 ```
 
 The user picks the profile once at the top of the model. SliderCAD hides the
-child's own profile picker and sets `params.lug.profile` from `params.profile`
-before calling `create_mount`, so the component reads its own field and never
-needs the value passed in. A source path is read from the class that declares
-the group (`"mount.style"` reaches into a sibling group); its type must match
-the target's, and a source that can be `None` needs a target that can be too.
-Build params with `params_for(MountParams)` in `__main__`: a plain
-`MountParams()` leaves bound fields at their defaults.
+child's own profile picker. Whenever `MountParams` is built, in the app or in a
+script (`MountParams(profile=forty)`, `replace(params, profile=forty)`),
+`params.lug.profile` takes the value of `params.profile`, so the component reads
+its own field and never needs the value passed in. A source path is read from
+the class that declares the group (`"mount.style"` reaches into a sibling
+group); its type must match the target's, and a source that can be `None` needs
+a target that can be too. Assigning `params.profile = forty` afterwards does not
+re-bind; build a new instance with `replace()`.
 
 ### A spec and the component that draws it
 

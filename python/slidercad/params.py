@@ -19,6 +19,8 @@ from dataclasses import MISSING, Field, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
 
+from .bindings import binding_field
+
 T = TypeVar("T")
 
 
@@ -273,7 +275,7 @@ def _check_bind(
 ) -> dict[str, str]:
     """Validate ``group(bind=...)`` against the nested class, which is all that exists yet.
 
-    Source paths are checked by ``slidercad.resolve.validate_bindings`` once the declaring
+    Source paths are checked by ``slidercad.bindings.validate_bindings`` once the declaring
     class is complete.
     """
     cls_name = getattr(factory, "__name__", repr(factory))
@@ -364,8 +366,8 @@ def group(
     spec is chosen once: ``bind={"profile": "profile"}`` sets this group's ``profile`` to
     the declaring class's ``profile``. A source path is read from the class that declares
     this group (``"mount.style"`` reaches into a sibling group). Bound fields are hidden,
-    cannot be pinned with ``params``, and take their value when the instance is built by
-    SliderCAD or by ``params_for()``; a plain ``Params()`` leaves them at their defaults.
+    cannot be pinned with ``params``, and take their value whenever the declaring class is
+    built, in a script or in SliderCAD (see ``slidercad.bindings``).
     """
     if show is not None and hide is not None:
         raise ValueError("group() accepts either 'show' or 'hide', not both")
@@ -425,10 +427,12 @@ def group(
     if overrides:
         meta["group_params"] = dict(overrides)
     if not enabled:
-        return field(default=None, metadata=meta)
-    if not clean_preset and not overrides:
-        return field(default_factory=factory, metadata=meta)
-    return field(
-        default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
-        metadata=meta,
-    )
+        built = field(default=None, metadata=meta)
+    elif not clean_preset and not overrides:
+        built = field(default_factory=factory, metadata=meta)
+    else:
+        built = field(
+            default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
+            metadata=meta,
+        )
+    return binding_field(built) if bound else built

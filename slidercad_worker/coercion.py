@@ -8,8 +8,6 @@ import inspect
 import json
 from typing import Any, Literal, get_args, get_origin
 
-from slidercad.resolve import apply_bindings
-
 from . import schema
 
 
@@ -173,15 +171,6 @@ def coerce_value(val: Any, target_type: Any, default_val: Any) -> Any:
         return float(val)
 
     return str(val)
-
-
-def build_params(cls: type, values: dict[str, Any]) -> Any:
-    """A model's Params instance from the UI's values, with its ``bind=`` targets set.
-
-    The UI sends a bound field's unbound default, since it never shows one; binding here is
-    what makes the model see the same values it gets from ``params_for()`` outside the app.
-    """
-    return apply_bindings(instantiate_dataclass(cls, values))
 
 
 def instantiate_dataclass(cls: type, overrides: dict[str, Any], base: Any = None) -> Any:

@@ -133,7 +133,7 @@ def filename_stem(
         return fallback
     try:
         if params_obj is None and params_cls is not None:
-            params_obj = coercion.build_params(params_cls, params_dict)
+            params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
         if params_obj is not None:
             raw = hook(params_obj)
         else:

@@ -70,9 +70,9 @@ describe('missingSdkName', () => {
 	const failure = (message: string, traceback = '') => ({ stage: 'load' as const, title: 't', message, traceback });
 
 	it('finds a slidercad name the SDK lacks, in the message or the traceback', () => {
-		const python = "cannot import name 'params_for' from 'slidercad' (/tmp/worker/sdk/slidercad/__init__.py)";
-		expect(missingSdkName(failure(python))).toBe('params_for');
-		expect(missingSdkName(failure('Model failed', `Traceback...\nImportError: ${python}`))).toBe('params_for');
+		const python = "cannot import name 'load_preset' from 'slidercad' (/tmp/worker/sdk/slidercad/__init__.py)";
+		expect(missingSdkName(failure(python))).toBe('load_preset');
+		expect(missingSdkName(failure('Model failed', `Traceback...\nImportError: ${python}`))).toBe('load_preset');
 	});
 
 	it("ignores other import errors and the SDK's own rename message", () => {

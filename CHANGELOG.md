@@ -10,8 +10,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **`group(..., bind=...)`** keeps a nested field equal to a value the parent already has, so a model that shares a spec with a component it embeds picks it once: `lug: LugParams = group(LugParams, bind={"profile": "profile"})` hides the lug's own profile picker and gives the lug the model's profile, with no value passed along in code. A binding that can't work (a missing source, a different type) fails the model when it loads and says which one.
-- **`params_for(MyParams, preset=None, **overrides)`** in the `slidercad` package builds a model's parameters the way SliderCAD does, for `__main__` blocks: a preset from its `presets.json`, then the fields you pass, then bindings. Use it instead of `MyParams()`, which skips presets and leaves bound fields at their defaults.
+- **`group(..., bind=...)`** keeps a nested field equal to a value the parent already has, so a model that shares a spec with a component it embeds picks it once: `lug: LugParams = group(LugParams, bind={"profile": "profile"})` hides the lug's own profile picker and gives the lug the model's profile, with no value passed along in code. It works the same in a script: `HookParams(profile=forty).lug.profile` is `forty`. A binding that can't work (a missing source, a different type) fails the model when it loads and says which one.
+- **`load_preset(MyParams, "<key>")`** in the `slidercad` package builds the values a preset gives, as SliderCAD does when you pick it, so a model's `__main__` block can run any of its presets.
 - When a model fails because its library uses something from `slidercad` that this SliderCAD doesn't have yet, the viewport says the library needs a newer SliderCAD and links the release, instead of showing only the Python error.
 
 ### Changed

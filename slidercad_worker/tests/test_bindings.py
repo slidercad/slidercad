@@ -45,7 +45,7 @@ def test_a_bound_field_is_hidden_and_takes_its_source_value(tmp_path: Path) -> N
     [model] = state.discover_models()[0]
     module = state._load_model_module(model["id"])[1]
     # The UI sends the bound field's unbound default; the model sees the source's value.
-    params = coercion.build_params(module.BoxParams, {"size": 7, "inner": {"size": 1, "depth": 3}})
+    params = coercion.instantiate_dataclass(module.BoxParams, {"size": 7, "inner": {"size": 1, "depth": 3}})
     assert (params.size, params.inner.size, params.inner.depth) == (7.0, 7.0, 3.0)
 
 
