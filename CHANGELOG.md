@@ -8,27 +8,29 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+**Upgrading from 0.5.** Most libraries need no changes. A model now stops loading if a `group(Comp, preset="...")` in it names a preset the component doesn't have; 0.5 quietly used the component's base values instead. The error lists the presets the component has, so fix the name. A model that uses the new `bind=` or `load_preset` needs `slidercad` 0.6.0 or later to run outside SliderCAD (`pip install -U slidercad`).
+
 ### Added
 
-- **`group(..., bind=...)`** keeps a nested field equal to a value the parent already has, so a model that shares a spec with a component it embeds picks it once: `lug: LugParams = group(LugParams, bind={"profile": "profile"})` hides the lug's own profile picker and gives the lug the model's profile, with no value passed along in code. It works the same in a script: `HookParams(profile=forty).lug.profile` is `forty`. A binding that can't work (a missing source, a different type) fails the model when it loads and says which one.
-- **`load_preset(MyParams, "<key>")`** in the `slidercad` package builds the values a preset gives, as SliderCAD does when you pick it, so a model's `__main__` block can run any of its presets.
-- When a model fails because its library uses something from `slidercad` that this SliderCAD doesn't have yet, the viewport says the library needs a newer SliderCAD and links the release, instead of showing only the Python error.
+- **Share a value with a nested part.** `group(..., bind=...)` keeps a field of a nested group equal to one the parent already has, so a model and a component it embeds pick a spec once. For example, `lug: LugParams = group(LugParams, bind={"profile": "profile"})` gives the lug the model's profile and hides the lug's own profile picker. It works the same when the model runs as a script, and saved presets don't store the bound values. A binding that can't work, such as a missing source or a different type, stops the model loading and names the binding.
+- **Run any preset from a script.** `load_preset(MyParams, "<key>")` returns the values a preset gives, built the same way SliderCAD builds them when you pick it, so a model's `if __name__ == "__main__":` block can build any of its presets.
+- When a model fails because its library needs a newer `slidercad` than this SliderCAD has, the viewport says so and links the latest release, instead of showing only the Python error.
 
 ### Changed
 
-- **`group(Comp, preset="...")` naming a preset the component doesn't have now fails when the model loads**, listing the presets it does have, instead of quietly using the component's defaults. A preset that names component presets for its own groups now applies them when a model starts from it.
-- A model that still imports `default_preset`, written for SliderCAD 0.4, now fails with a message saying it was renamed `base_preset` in 0.5.0 and how to fix the library, instead of Python's bare `cannot import name`. Running models outside SliderCAD gets the same message from `slidercad` 0.6.0.
-- Presets are listed in the order `presets.json` gives them instead of alphabetically, so a library can put M3 before M10. A spec without a `preferred` preset opens on its first one. Saving or renaming a preset in the app keeps the file's order; a new preset goes at the end.
-- Keyboard focus rings are 1px across the app instead of daisyUI's bold 2px, and buttons use the same soft blue ring as text fields instead of a white one. A theme can change the width with `--focus-ring-width`.
-- A message under a list row (a library update, a missing requirement, a Python package update) now puts its buttons side by side at the bottom right, below the text when it is long, so the text keeps the row's width. In **Manage Libraries**, **View changes** is now **Changes**, with an external-link icon, to the left of **Update**. **Open Release Page** in Settings has the same icon.
-
-### Fixed
-
-- Running a model as a plain script no longer fails to import a library it requires when that library is on the computer twice, such as the copy SliderCAD downloaded and a git checkout beside your own library. `register_libraries(__file__)` now uses the copy registered in SliderCAD, as the app does, instead of neither.
+- Presets appear in the order `presets.json` lists them instead of alphabetically, so a library can put M3 before M10. A spec without a preferred preset opens on its first one. Saving or renaming a preset keeps the file's order, and a new preset goes at the end.
+- The app and scripts now work out a preset's values with the same code, so a preset gives the same values in both. Two things behave differently as a result: a `group(Comp, preset="...")` naming a preset the component doesn't have stops the model loading, listing the presets it has, instead of quietly using the component's base values; and the presets a component preset picks for its own nested groups now apply too, where before those groups kept their base values.
+- A model that still imports `default_preset`, written for SliderCAD 0.4, now fails with a message saying it was renamed `base_preset` in 0.5.0 and how to fix the library, instead of Python's bare `cannot import name`. Running the model outside SliderCAD with `slidercad` 0.6.0 gives the same message.
+- Keyboard focus rings are thinner (1px instead of daisyUI's 2px), and buttons use the same soft blue ring as text fields instead of a white one.
+- Messages under a list row (a library update, a missing requirement, a Python package update) keep their buttons together at the bottom right, so the text uses the full width of the row. In **Manage Libraries**, **View changes** is now **Changes**, with an external-link icon, to the left of **Update**. **Open Release Page** in Settings has the same icon.
 
 ### Removed
 
-- Removed top-level `EXPORT_STL` and `EXPORT_STEP` boilerplate from the model contract, **New Model** scaffolding, the `slidercad-modeling` skill, and the demo library; standalone scripts now import `run_model` inside `if __name__ == "__main__":` and pass `stl=True`, `step=True`, or `threemf=True` only when exporting from a script.
+- New models, the `slidercad-modeling` skill and the demo library no longer start with `EXPORT_STL` and `EXPORT_STEP` flags, which SliderCAD never read. To export when running a model as a script, pass `stl=True`, `step=True` or `threemf=True` to `run_model(...)` in its `if __name__ == "__main__":` block. Models that still have the flags keep working.
+
+### Fixed
+
+- Running a model as a plain script no longer fails to import a library it needs when that library is on your computer twice, such as the copy SliderCAD downloaded and a git checkout next to your own library. `register_libraries(__file__)` now uses the copy registered in SliderCAD, as the app does.
 
 ## [0.5.0] - 2026-12-11
 
