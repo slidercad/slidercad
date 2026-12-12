@@ -323,7 +323,9 @@ if __name__ == "__main__":
 The **base** preset is the one made of the code's field values; it is always
 present and keyed `base`, except on a spec, which has none. The **preferred**
 preset is the one the model opens with (a spec's first preset when none is
-named). A **default** is only a dataclass field's default value.
+named). A **default** is only a dataclass field's default value. The app lists
+presets in the order `presets.json` gives them, so write them in the order a
+user should meet them.
 
 Optional keys:
 

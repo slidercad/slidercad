@@ -419,7 +419,7 @@ def create_can_lid(params: CanLidParams):
 	if err := json.Unmarshal(rawPresetDisk, &onDisk); err != nil {
 		t.Fatal(err)
 	}
-	entry := onDisk.Presets["food_can_28oz"]
+	entry, _ := onDisk.Presets.Get("food_can_28oz")
 	if entry.ComponentPresets["pull_tab"] != "heavy_duty" {
 		t.Fatalf("expected component_presets.pull_tab=heavy_duty on disk, got %#v", entry)
 	}
@@ -649,7 +649,8 @@ def create_holder(params: HolderParams):
 	if err := json.Unmarshal(raw, &onDisk); err != nil {
 		t.Fatal(err)
 	}
-	if got := onDisk.Presets["copy"].Params; got["diameter"] != 10.0 || got["thickness"] != 2.0 {
+	copied, _ := onDisk.Presets.Get("copy")
+	if got := copied.Params; got["diameter"] != 10.0 || got["thickness"] != 2.0 {
 		t.Fatalf("expected the saved spec preset to be complete, got %#v", got)
 	}
 

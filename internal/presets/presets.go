@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -97,9 +97,9 @@ type PresetFile struct {
 	Model string `json:"model,omitempty"`
 	// Preferred names the preset this model opens with. A user-scope pin wins over
 	// a project-scope one, so a library can ship a recommendation that a user may override.
-	Preferred string                 `json:"preferred,omitempty"`
-	Base      *BaseSection           `json:"base,omitempty"`
-	Presets   map[string]PresetEntry `json:"presets,omitempty"`
+	Preferred string        `json:"preferred,omitempty"`
+	Base      *BaseSection  `json:"base,omitempty"`
+	Presets   PresetEntries `json:"presets,omitzero"`
 }
 
 // BaseMeta carries optional display metadata for the synthesized canonical base preset.
@@ -321,7 +321,7 @@ func MoveUserPresets(oldModelID, newModelID string) error {
 }
 
 func readPresetFile(path string) (PresetFile, error) {
-	empty := PresetFile{Presets: map[string]PresetEntry{}}
+	var empty PresetFile
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -344,9 +344,6 @@ func readPresetFile(path string) (PresetFile, error) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		return PresetFile{}, fmt.Errorf("invalid presets JSON in %s: %w", path, err)
 	}
-	if file.Presets == nil {
-		file.Presets = map[string]PresetEntry{}
-	}
 	return file, nil
 }
 
@@ -357,14 +354,14 @@ func writePresetFile(path string, file PresetFile) error {
 			file.Base = nil
 		}
 	}
-	delete(file.Presets, "base")
+	file.Presets.Delete("base")
 
 	file.Preferred = strings.TrimSpace(file.Preferred)
 
 	// A recorded model ID is provenance for the data in the file, so it never keeps an
 	// otherwise-empty file alive. A pin on its own does: it may name a preset in the
 	// opposite scope.
-	if file.Base == nil && len(file.Presets) == 0 && file.Preferred == "" {
+	if file.Base == nil && file.Presets.Len() == 0 && file.Preferred == "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -588,7 +585,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 		baseVerification = NormalizeVerification(projFile.Base.Verification)
 	}
 
-	for key, entry := range projFile.Presets {
+	for key, entry := range projFile.Presets.All() {
 		if key == "base" {
 			continue
 		}
@@ -607,7 +604,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 		}
 	}
 
-	for key, entry := range userFile.Presets {
+	for key, entry := range userFile.Presets.All() {
 		if key == "base" {
 			continue
 		}
@@ -626,18 +623,16 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 		}
 	}
 
+	// The library's presets come first, in the order its file lists them, then the
+	// user's own in theirs. A user preset that replaces a library one keeps its place.
 	keys := make([]string, 0, len(byKey))
-	for k := range byKey {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		li := strings.ToLower(byKey[keys[i]].Label)
-		lj := strings.ToLower(byKey[keys[j]].Label)
-		if li != lj {
-			return li < lj
+	for _, file := range []PresetFile{projFile, userFile} {
+		for key := range file.Presets.All() {
+			if _, ok := byKey[key]; ok && !slices.Contains(keys, key) {
+				keys = append(keys, key)
+			}
 		}
-		return keys[i] < keys[j]
-	})
+	}
 
 	baseLabel := "Base"
 	baseDesc := "Parameters defined in the model script"
@@ -726,32 +721,21 @@ func List(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta)
 
 // findMatchingKey locates an existing non-base preset key matching the given label
 // (case-insensitive trimmed label match first, then slugified key match).
-func findMatchingKey(entries map[string]PresetEntry, label string) (string, bool) {
+func findMatchingKey(entries PresetEntries, label string) (string, bool) {
 	trimmed := strings.TrimSpace(label)
-	if trimmed == "" || len(entries) == 0 {
+	if trimmed == "" || entries.Len() == 0 {
 		return "", false
 	}
 
-	keys := make([]string, 0, len(entries))
-	for k := range entries {
-		if k == "base" {
-			continue
-		}
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	for _, k := range keys {
-		if strings.EqualFold(strings.TrimSpace(entries[k].Label), trimmed) {
+	for k, e := range entries.All() {
+		if k != "base" && strings.EqualFold(strings.TrimSpace(e.Label), trimmed) {
 			return k, true
 		}
 	}
 
 	slug := Slugify(trimmed)
-	if slug != "base" {
-		if _, ok := entries[slug]; ok {
-			return slug, true
-		}
+	if slug != "base" && entries.Has(slug) {
+		return slug, true
 	}
 	return "", false
 }
@@ -857,35 +841,29 @@ func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
 	}
 
 	if isProject {
-		if projFile.Presets == nil {
-			projFile.Presets = map[string]PresetEntry{}
-		}
-		projFile.Presets[key] = entry
+		projFile.Presets.Set(key, entry)
 		if err := writePresetFile(projPath, projFile); err != nil {
 			return "", err
 		}
 
-		if userPathErr == nil && userReadErr == nil && len(userFile.Presets) > 0 {
-			changed := false
-			for uk, ue := range userFile.Presets {
-				if uk == "base" {
-					continue
-				}
-				if uk == key || strings.EqualFold(strings.TrimSpace(ue.Label), trimmedLabel) {
-					delete(userFile.Presets, uk)
-					changed = true
+		if userPathErr == nil && userReadErr == nil && userFile.Presets.Len() > 0 {
+			var shadowed []string
+			for uk, ue := range userFile.Presets.All() {
+				if uk != "base" && (uk == key || strings.EqualFold(strings.TrimSpace(ue.Label), trimmedLabel)) {
+					shadowed = append(shadowed, uk)
 				}
 			}
+			for _, uk := range shadowed {
+				userFile.Presets.Delete(uk)
+			}
+			changed := len(shadowed) > 0
 			if changed {
 				userFile.Model = strings.TrimSpace(modelID)
 				_ = writePresetFile(userPath, userFile)
 			}
 		}
 	} else {
-		if userFile.Presets == nil {
-			userFile.Presets = map[string]PresetEntry{}
-		}
-		userFile.Presets[key] = entry
+		userFile.Presets.Set(key, entry)
 		userFile.Model = strings.TrimSpace(modelID)
 		if err := writePresetFile(userPath, userFile); err != nil {
 			return "", err
@@ -946,12 +924,12 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	if err != nil {
 		return err
 	}
-	entry, ok := existing.Presets[key]
+	entry, ok := existing.Presets.Get(key)
 	if !ok {
 		return errors.New("preset not found in target scope")
 	}
 	entry.Verification = norm
-	existing.Presets[key] = entry
+	existing.Presets.Set(key, entry)
 	if scope != "project" {
 		existing.Model = strings.TrimSpace(modelID)
 	}
@@ -1033,10 +1011,10 @@ func Delete(modelID, modelDir, key, scope string) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := existing.Presets[key]; !ok {
+	if !existing.Presets.Has(key) {
 		return errors.New("preset not found in target scope")
 	}
-	delete(existing.Presets, key)
+	existing.Presets.Delete(key)
 	if scope != "project" {
 		existing.Model = strings.TrimSpace(modelID)
 	}
@@ -1080,7 +1058,7 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 	if err != nil {
 		return "", err
 	}
-	entry, ok := existing.Presets[oldKey]
+	entry, ok := existing.Presets.Get(oldKey)
 	if !ok {
 		return "", errors.New("preset not found in target scope")
 	}
@@ -1089,7 +1067,7 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 	if !strings.EqualFold(strings.TrimSpace(entry.Label), trimmedLabel) {
 		newKey = Slugify(trimmedLabel)
 	}
-	for k, e := range existing.Presets {
+	for k, e := range existing.Presets.All() {
 		if k == oldKey || k == "base" {
 			continue
 		}
@@ -1097,13 +1075,10 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 			return "", errors.New("a preset with that name already exists")
 		}
 	}
-	if newKey != oldKey {
-		delete(existing.Presets, oldKey)
-	}
-
 	entry.Label = trimmedLabel
 	entry.Description = strings.TrimSpace(newDescription)
-	existing.Presets[newKey] = entry
+	existing.Presets.Rename(oldKey, newKey)
+	existing.Presets.Set(newKey, entry)
 	if scope != "project" {
 		existing.Model = strings.TrimSpace(modelID)
 	}
@@ -1147,7 +1122,7 @@ func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 	if err != nil || strings.TrimSpace(file.Preferred) != oldKey {
 		return
 	}
-	if _, ownCopy := file.Presets[oldKey]; scope == "project" && ownCopy {
+	if scope == "project" && file.Presets.Has(oldKey) {
 		return
 	}
 	file.Preferred = newKey
@@ -1183,12 +1158,12 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 			return true
 		}
 		if projOK {
-			if _, ok := projFile.Presets[key]; ok {
+			if projFile.Presets.Has(key) {
 				return true
 			}
 		}
 		if userOK {
-			if _, ok := userFile.Presets[key]; ok {
+			if userFile.Presets.Has(key) {
 				return true
 			}
 		}
@@ -1340,7 +1315,7 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 			if _, stillKnown := known[recorded]; stillKnown {
 				continue
 			}
-			if file.Base == nil && len(file.Presets) == 0 && strings.TrimSpace(file.Preferred) == "" {
+			if file.Base == nil && file.Presets.Len() == 0 && strings.TrimSpace(file.Preferred) == "" {
 				continue
 			}
 			orphans = append(orphans, orphan{path: path, modelID: recorded})

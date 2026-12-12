@@ -255,8 +255,9 @@ __role__ = "component"  # or "spec"; omit for "model", the default
     - **Its whole catalog lives in `presets.json`, and every preset is
       complete**: it sets every field. A spec has no Base preset, so no picker,
       spec view or `component_presets` entry shows or accepts one. The spec's
-      own view opens on its `preferred` preset, else the first preset listed. A
-      new preset in the app starts as a copy of the one on screen.
+      own view opens on its `preferred` preset, else the first in
+      `presets.json`. A new preset in the app starts as a copy of the one on
+      screen.
     - **A spec never defines geometry.** It must not import `build123d` or
       define `create_<stem>` or `preview_<stem>`; computed values such as an
       `@property` stay allowed. A spec never renders or exports, and
@@ -533,7 +534,7 @@ Three terms keep the preset vocabulary unambiguous:
   `@base_preset`. A spec has no field values in code, so it has no Base.
 - **Preferred** is the preset a model opens with: the library's `preferred`
   recommendation, overridden by the user's pin. Without either, a model opens on
-  base, and a spec, which has none, on the first preset listed.
+  base, and a spec, which has none, on the first in its `presets.json`.
 - **Default** keeps only its Python meaning: a dataclass field's default value.
   That is why `update-defaults` writes field defaults into source.
 
@@ -572,6 +573,10 @@ negotiated through a version number.
 }
 ```
 
+- **Order**: presets are listed in the order `presets.json` gives them, after
+  Base, so put them in the order a user should meet them (smallest size first,
+  say). A user's own presets follow the library's. Saving a preset adds it at
+  the end and keeps the rest in place; renaming one keeps its place.
 - **Preferred preset (`preferred`)**: Optional preset key used as the model's
   starting preset instead of the base preset. A library may ship one in its
   `presets.json` as a recommendation; a user pin, stored in the user-scope file,

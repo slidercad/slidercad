@@ -359,7 +359,7 @@ def group(
         if clean_preset == "base":
             raise ValueError(f"group({spec_name}, preset='base'): specs have no Base; name one of its presets")
         if not clean_preset:
-            known = ", ".join(sorted(_read_preset_entries(factory))) or "none"
+            known = ", ".join(_read_preset_entries(factory)) or "none"
             raise ValueError(
                 f"group({spec_name}) needs preset=<key>: a spec has no Base, so a model must name the preset "
                 f"it was designed around (presets: {known})"

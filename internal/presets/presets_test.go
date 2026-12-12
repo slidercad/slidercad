@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -237,7 +238,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	if err := json.Unmarshal(diskBytes, &env); err != nil {
 		t.Fatal(err)
 	}
-	if env.Presets["thin_clip"].Label != "Thin Clip" {
+	if clip, _ := env.Presets.Get("thin_clip"); clip.Label != "Thin Clip" {
 		t.Fatalf("unexpected presets file on disk: %#v", env)
 	}
 
@@ -911,7 +912,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 		t.Fatal(err)
 	}
 	userFile := readUserFileForTest(t, "lib/clip")
-	if userFile.Preferred != "shipped" || len(userFile.Presets) != 0 {
+	if userFile.Preferred != "shipped" || userFile.Presets.Len() != 0 {
 		t.Fatalf("expected pin-only user file, got %#v", userFile)
 	}
 	if userFile.Model != "lib/clip" {
@@ -1040,7 +1041,7 @@ func TestReconcileUserPresetsAdoptsMovedModel(t *testing.T) {
 	if adopted.Preferred != "tall_lid" {
 		t.Fatalf("expected pin to survive adoption, got %q", adopted.Preferred)
 	}
-	if _, ok := adopted.Presets["tall_lid"]; !ok {
+	if !adopted.Presets.Has("tall_lid") {
 		t.Fatalf("expected preset to survive adoption, got %#v", adopted.Presets)
 	}
 
@@ -1190,5 +1191,70 @@ func TestProjectRenameKeepsUserPinOnUsersOwnCopy(t *testing.T) {
 	}
 	if got := PreferredKey("lib/clip", dir); got != "thin" {
 		t.Fatalf("PreferredKey = %q, want thin (the user's own copy)", got)
+	}
+}
+
+func TestPresetsKeepTheirFileOrder(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "bolt")
+	const modelID = "lib/bolt"
+	raw := `{"presets": {
+		"m5": {"label": "M5", "params": {"size": 5}},
+		"m10": {"label": "M10", "params": {"size": 10}},
+		"m3": {"label": "M3", "params": {"size": 3}}
+	}}`
+	presetsPath := filepath.Join(dir, "presets.json")
+	if err := os.WriteFile(presetsPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaults := map[string]any{"size": 4.0}
+	listKeys := func() []string {
+		var keys []string
+		for _, p := range List(modelID, dir, defaults, nil) {
+			keys = append(keys, p.Key)
+		}
+		return keys
+	}
+	save := func(label, scope string, size float64) {
+		t.Helper()
+		if _, err := Save(modelID, dir, SaveOptions{
+			Label: label, Scope: scope, CurrentParams: map[string]any{"size": size}, Defaults: defaults,
+		}); err != nil {
+			t.Fatalf("Save(%q, %s): %v", label, scope, err)
+		}
+	}
+
+	if got := listKeys(); !slices.Equal(got, []string{"base", "m5", "m10", "m3"}) {
+		t.Fatalf("listed %v, want the file's order after base", got)
+	}
+
+	// The user's presets follow the library's; one replacing a library preset keeps its place.
+	save("A user preset", "user", 7)
+	save("M10", "user", 11)
+	if got := listKeys(); !slices.Equal(got, []string{"base", "m5", "m10", "m3", "a_user_preset"}) {
+		t.Fatalf("with user presets listed %v", got)
+	}
+
+	// Saving into the library's file adds at the end and leaves the rest where they were,
+	// and renaming keeps the preset's place.
+	save("M4", "project", 4.5)
+	save("M5", "project", 5.5)
+	if _, err := Rename(modelID, dir, "m10", "project", "M12", ""); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := os.ReadFile(presetsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file PresetFile
+	if err := json.Unmarshal(disk, &file); err != nil {
+		t.Fatal(err)
+	}
+	var onDisk []string
+	for k := range file.Presets.All() {
+		onDisk = append(onDisk, k)
+	}
+	if !slices.Equal(onDisk, []string{"m5", "m12", "m3", "m4"}) {
+		t.Fatalf("presets.json order = %v", onDisk)
 	}
 }

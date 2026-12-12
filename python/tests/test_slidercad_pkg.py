@@ -592,7 +592,7 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
         assert isinstance(built.diameter, float)
         assert dict(fields(HolderParams)[0].metadata)["component_preset"] == "thin"
 
-        with pytest.raises(ValueError, match=r"group\(MagnetParams\) needs preset=.*disc, partial, thin"):
+        with pytest.raises(ValueError, match=r"group\(MagnetParams\) needs preset=.*disc, thin, partial"):
             group(mod.MagnetParams, show=())
         with pytest.raises(ValueError, match="specs have no Base"):
             group(mod.MagnetParams, preset="base")
