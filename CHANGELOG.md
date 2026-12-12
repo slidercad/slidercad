@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
 **Upgrading from 0.5.** Most libraries need no changes. A model now stops loading if a `group(Comp, preset="...")` in it names a preset the component doesn't have; 0.5 quietly used the component's base values instead. The error lists the presets the component has, so fix the name. A model that uses the new `bind=` or `load_preset` needs `slidercad` 0.6.0 or later to run outside SliderCAD (`pip install -U slidercad`).
 
 ### Added
@@ -216,7 +218,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/slidercad/slidercad/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/slidercad/slidercad/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/slidercad/slidercad/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/slidercad/slidercad/compare/v0.3.0...v0.3.1
