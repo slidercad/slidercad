@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeAppUpdate } from './appUpdate';
+import { describeAppUpdate, LATEST_RELEASE_URL, releasePageUrl } from './appUpdate';
 import type { AppUpdateStatus } from './types';
 
 function status(overrides: Partial<AppUpdateStatus>): AppUpdateStatus {
@@ -48,5 +48,14 @@ describe('describeAppUpdate', () => {
 			available: false,
 		});
 		expect(describeAppUpdate(status({ current_version: 'dev', is_dev: true })).text).toBe('Development build');
+	});
+});
+
+describe('releasePageUrl', () => {
+	it('links the release a check found, else the latest', () => {
+		const found = 'https://github.com/slidercad/slidercad/releases/tag/v0.6.0';
+		expect(releasePageUrl(status({ update_available: true, release_url: found }))).toBe(found);
+		expect(releasePageUrl(status({ update_available: false, release_url: found }))).toBe(LATEST_RELEASE_URL);
+		expect(releasePageUrl(null)).toBe(LATEST_RELEASE_URL);
 	});
 });

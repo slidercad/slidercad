@@ -8,8 +8,13 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- When a model fails because its library uses something from `slidercad` that this SliderCAD doesn't have yet, the viewport says the library needs a newer SliderCAD and links the release, instead of showing only the Python error.
+
 ### Changed
 
+- A model that still imports `default_preset`, written for SliderCAD 0.4, now fails with a message saying it was renamed `base_preset` in 0.5.0 and how to fix the library, instead of Python's bare `cannot import name`. Running models outside SliderCAD gets the same message from `slidercad` 0.6.0.
 - Presets are listed in the order `presets.json` gives them instead of alphabetically, so a library can put M3 before M10. A spec without a `preferred` preset opens on its first one. Saving or renaming a preset in the app keeps the file's order; a new preset goes at the end.
 - Keyboard focus rings are 1px across the app instead of daisyUI's bold 2px, and buttons use the same soft blue ring as text fields instead of a white one. A theme can change the width with `--focus-ring-width`.
 - A message under a list row (a library update, a missing requirement, a Python package update) now puts its buttons side by side at the bottom right, below the text when it is long, so the text keeps the row's width. In **Manage Libraries**, **View changes** is now **Changes**, with an external-link icon, to the left of **Update**. **Open Release Page** in Settings has the same icon.

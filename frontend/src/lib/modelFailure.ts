@@ -61,3 +61,14 @@ export function modelFailure({
 export function noParametersHint(failure: ModelFailure): string {
 	return `No parameters: the model failed to ${failure.stage}. See the error in the viewport.`;
 }
+
+const MISSING_SDK_NAME = /cannot import name '([^']+)' from 'slidercad'/;
+
+/**
+ * The `slidercad` name a model imports that this SliderCAD's SDK lacks, or null. That means
+ * the library was written for a newer SliderCAD: a name the SDK renamed raises its own error
+ * naming the replacement, so a library written for an older one never matches.
+ */
+export function missingSdkName(failure: ModelFailure): string | null {
+	return (MISSING_SDK_NAME.exec(failure.message) ?? MISSING_SDK_NAME.exec(failure.traceback))?.[1] ?? null;
+}

@@ -28,6 +28,18 @@ from slidercad import (
 )
 
 
+def test_a_renamed_name_says_what_replaced_it() -> None:
+    # A library written for an older SliderCAD must not get the bare "cannot import name",
+    # which the app reads as the library needing a newer SliderCAD.
+    with pytest.raises(ImportError, match=r"slidercad 0\.5\.0 renamed 'default_preset' to 'base_preset'") as err:
+        from slidercad import default_preset  # noqa: F401
+    assert "cannot import name" not in str(err.value)
+
+    with pytest.raises(ImportError, match=r"cannot import name 'no_such_name' from 'slidercad'"):
+        from slidercad import no_such_name  # noqa: F401
+    assert not hasattr(slidercad, "no_such_name")
+
+
 def test_version_comes_from_init() -> None:
     # pyproject.toml must not carry a version of its own: hatchling reads __version__, and the
     # app reads it too when it builds the wheel it installs (internal/setup/sdk.go).

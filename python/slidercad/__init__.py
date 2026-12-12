@@ -23,3 +23,18 @@ __all__ = [
     "show_in_viewer",
     "show_reference",
 ]
+
+# Names a library written for an older SliderCAD may still import: (replacement, version that
+# renamed it). Importing one fails with this message rather than Python's bare
+# "cannot import name", which SliderCAD reads as a library needing a newer SliderCAD.
+_RENAMED = {"default_preset": ("base_preset", "0.5.0")}
+
+
+def __getattr__(name: str) -> object:
+    if name in _RENAMED:
+        new, version = _RENAMED[name]
+        raise ImportError(
+            f"slidercad {version} renamed {name!r} to {new!r}. This library was written for an older "
+            f"SliderCAD: rename {name} to {new} in it, or update the library if you downloaded it."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

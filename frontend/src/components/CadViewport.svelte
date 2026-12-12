@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { CadViewportController } from '../lib/cadViewer';
+	import { missingSdkName } from '../lib/modelFailure';
 	import { studio } from '../lib/studioState.svelte';
 	import BrandLogo from './BrandLogo.svelte';
+	import NewerSliderCadNotice from './NewerSliderCadNotice.svelte';
 	import ViewportStatusBar from './ViewportStatusBar.svelte';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
 
@@ -11,6 +13,8 @@
 	let contextLost = $state(false);
 	let activeController: CadViewportController | null = null;
 	let cancelled = false;
+	/** A slidercad name the failed model needs from a newer SliderCAD, if that is why it failed. */
+	let missingSdk = $derived(studio.modelFailure ? missingSdkName(studio.modelFailure) : null);
 
 	async function mountController() {
 		if (!containerEl) return;
@@ -102,7 +106,11 @@
 							<LucideCircleAlert class="h-5 w-5 shrink-0" aria-hidden="true" />
 							<span>{studio.modelFailure.title}</span>
 						</div>
-						<div class="text-xs opacity-60">See the error details below</div>
+						{#if missingSdk}
+							<NewerSliderCadNotice name={missingSdk} />
+						{:else}
+							<div class="text-xs opacity-60">See the error details below</div>
+						{/if}
 					</div>
 				{:else if !studio.hasLibraries}
 					<div class="pointer-events-auto max-w-md space-y-5 text-center">

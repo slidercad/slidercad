@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelFailure, noParametersHint, type ModelFailureInput } from './modelFailure';
+import { missingSdkName, modelFailure, noParametersHint, type ModelFailureInput } from './modelFailure';
 
 const healthy: ModelFailureInput = {
 	activeModel: { parse_error: undefined },
@@ -63,5 +63,21 @@ describe('modelFailure', () => {
 		expect(noParametersHint(failure!)).toBe(
 			'No parameters: the model failed to load. See the error in the viewport.',
 		);
+	});
+});
+
+describe('missingSdkName', () => {
+	const failure = (message: string, traceback = '') => ({ stage: 'load' as const, title: 't', message, traceback });
+
+	it('finds a slidercad name the SDK lacks, in the message or the traceback', () => {
+		const python = "cannot import name 'params_for' from 'slidercad' (/tmp/worker/sdk/slidercad/__init__.py)";
+		expect(missingSdkName(failure(python))).toBe('params_for');
+		expect(missingSdkName(failure('Model failed', `Traceback...\nImportError: ${python}`))).toBe('params_for');
+	});
+
+	it("ignores other import errors and the SDK's own rename message", () => {
+		expect(missingSdkName(failure("cannot import name 'Box' from 'build123d'"))).toBeNull();
+		expect(missingSdkName(failure("cannot import name 'x' from 'slidercad_extras'"))).toBeNull();
+		expect(missingSdkName(failure("slidercad 0.5.0 renamed 'default_preset' to 'base_preset'."))).toBeNull();
 	});
 });
