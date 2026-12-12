@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,256 +16,6 @@ import (
 	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/worker"
 )
-
-func TestComponentPresetResolutionAndSaveNormalization(t *testing.T) {
-	fields := []worker.ParamField{
-		{
-			Name: "core",
-			Path: "core",
-			Type: "group",
-			Children: []worker.ParamField{
-				{Name: "rim_diameter", Path: "core.rim_diameter", Type: "float", Default: 54.0},
-			},
-		},
-		{
-			Name:          "pull_tab",
-			Path:          "pull_tab",
-			Type:          "group",
-			Nullable:      true,
-			ComponentID:   "lib/components/pull_tab",
-			ComponentName: "Pull Tab",
-			Default:       map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
-			GroupDefaults: map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
-			Children: []worker.ParamField{
-				{Name: "length", Path: "pull_tab.length", Type: "float", Default: 6.0},
-				{Name: "width", Path: "pull_tab.width", Type: "float", Default: 16.0},
-				{Name: "hanging_hole", Path: "pull_tab.hanging_hole", Type: "bool", Default: false},
-			},
-		},
-		{
-			Name:          "gridfinity",
-			Path:          "gridfinity",
-			Type:          "group",
-			Nullable:      true,
-			ComponentID:   "lib/components/gridfinity_base",
-			ComponentName: "Gridfinity Base",
-			Default:       nil,
-			GroupDefaults: map[string]any{"magnets": true, "magnet_diameter": 6.1},
-			Children: []worker.ParamField{
-				{Name: "magnets", Path: "gridfinity.magnets", Type: "bool", Default: true},
-				{Name: "magnet_diameter", Path: "gridfinity.magnet_diameter", Type: "float", Default: 6.1},
-			},
-		},
-	}
-
-	modelDefaults := map[string]any{
-		"core":       map[string]any{"rim_diameter": 54.0},
-		"pull_tab":   map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
-		"gridfinity": nil,
-	}
-
-	bundles := map[string]ComponentPresetBundle{
-		"lib/components/pull_tab": {
-			ID:       "lib/components/pull_tab",
-			Name:     "Pull Tab",
-			Defaults: map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
-			Fields:   fields[1].Children,
-			Presets: []presets.Preset{
-				{Key: "base", Label: "Standard", Source: "base", Params: map[string]any{}},
-				{Key: "heavy_duty", Label: "Heavy Duty", Source: "project", Params: map[string]any{"length": 8.0, "width": 20.0}},
-			},
-		},
-		"lib/components/gridfinity_base": {
-			ID:       "lib/components/gridfinity_base",
-			Name:     "Gridfinity Base",
-			Defaults: map[string]any{"magnets": true, "magnet_diameter": 6.1},
-			Fields:   fields[2].Children,
-			Presets: []presets.Preset{
-				{Key: "base", Label: "With Magnets", Source: "base", Params: map[string]any{}},
-				{Key: "no_magnets", Label: "No Magnets", Source: "project", Params: map[string]any{"magnets": false}},
-			},
-		},
-	}
-
-	// Normalize drops redundant "base" for already-enabled pull_tab, but keeps explicit "base" for disabled-by-default gridfinity.
-	norm := normalizeModelComponentPresets(
-		map[string]string{
-			"pull_tab":   "base",
-			"gridfinity": "base",
-			"unknown":    "foo",
-		},
-		map[string]any{
-			"core":       map[string]any{"rim_diameter": 54.0},
-			"pull_tab":   map[string]any{"length": 6.0, "width": 16.0, "hanging_hole": false},
-			"gridfinity": map[string]any{"magnets": true, "magnet_diameter": 6.1},
-		},
-		modelDefaults,
-		fields,
-	)
-	if _, hasPullTab := norm["pull_tab"]; hasPullTab {
-		t.Fatalf("expected implicit base for enabled pull_tab to be omitted, got %#v", norm)
-	}
-	if norm["gridfinity"] != "base" {
-		t.Fatalf("expected explicit base for disabled-by-default gridfinity, got %#v", norm)
-	}
-	if _, hasUnknown := norm["unknown"]; hasUnknown {
-		t.Fatalf("expected unknown path stripped, got %#v", norm)
-	}
-
-	// When a component group has a base ComponentPreset in the model source, omit that preset and preserve "base"
-	fieldsWithBasePreset := []worker.ParamField{
-		fields[0],
-		{
-			Name:            "pull_tab",
-			Path:            "pull_tab",
-			Type:            "group",
-			ComponentID:     "lib/components/pull_tab",
-			ComponentPreset: "heavy_duty",
-		},
-	}
-	normBase := normalizeModelComponentPresets(
-		map[string]string{"pull_tab": "heavy_duty"},
-		map[string]any{"pull_tab": map[string]any{"length": 8.0}},
-		modelDefaults,
-		fieldsWithBasePreset,
-	)
-	if len(normBase) != 0 {
-		t.Fatalf("expected base component_preset heavy_duty to be omitted, got %#v", normBase)
-	}
-	normReverted := normalizeModelComponentPresets(
-		map[string]string{"pull_tab": "base"},
-		map[string]any{"pull_tab": map[string]any{"length": 6.0}},
-		modelDefaults,
-		fieldsWithBasePreset,
-	)
-	if normReverted["pull_tab"] != "base" {
-		t.Fatalf("expected explicit base preserved when base component_preset is heavy_duty, got %#v", normReverted)
-	}
-
-	// Resolve preset with component_presets + sparse override
-	resolved := resolvePresetParams(
-		modelDefaults,
-		fields,
-		presets.Preset{
-			Key: "soup",
-			ComponentPresets: map[string]string{
-				"pull_tab":   "heavy_duty",
-				"gridfinity": "no_magnets",
-			},
-			Params: map[string]any{
-				"core":     map[string]any{"rim_diameter": 75.0},
-				"pull_tab": map[string]any{"hanging_hole": true},
-			},
-		},
-		bundles,
-		map[string]bool{},
-	)
-	pt := resolved["pull_tab"].(map[string]any)
-	if pt["length"] != 8.0 || pt["width"] != 20.0 || pt["hanging_hole"] != true {
-		t.Fatalf("unexpected resolved pull_tab: %#v", pt)
-	}
-	gf := resolved["gridfinity"].(map[string]any)
-	if gf["magnets"] != false || gf["magnet_diameter"] != 6.1 {
-		t.Fatalf("unexpected resolved gridfinity: %#v", gf)
-	}
-
-	// Effective save defaults overlay component preset params so SparseDiff stays minimal
-	effective := buildEffectiveSaveDefaults(
-		modelDefaults,
-		fields,
-		map[string]string{"pull_tab": "heavy_duty"},
-		bundles,
-	)
-	effTab := effective["pull_tab"].(map[string]any)
-	if effTab["length"] != 8.0 || effTab["width"] != 20.0 || effTab["hanging_hole"] != false {
-		t.Fatalf("unexpected effective save defaults for pull_tab: %#v", effTab)
-	}
-}
-
-func TestHiddenNestedLinksSkippedAndMultipleSpecFieldsIndependent(t *testing.T) {
-	fields := []worker.ParamField{
-		{
-			Name:            "rail_a",
-			Path:            "rail_a",
-			Type:            "group",
-			ComponentID:     "lib/specs/extrusion",
-			ComponentRole:   "spec",
-			ComponentPreset: "s15",
-			GroupDefaults:   map[string]any{"slot_width": 6.0, "profile_width": 20.0},
-		},
-		{
-			Name:            "rail_b",
-			Path:            "rail_b",
-			Type:            "group",
-			ComponentID:     "lib/specs/extrusion",
-			ComponentRole:   "spec",
-			ComponentPreset: "s10",
-			GroupDefaults:   map[string]any{"slot_width": 6.0, "profile_width": 20.0},
-		},
-		{
-			Name:          "lug",
-			Path:          "lug",
-			Type:          "group",
-			ComponentID:   "lib/components/lug",
-			ComponentRole: "component",
-			Children: []worker.ParamField{
-				{
-					Name:          "profile",
-					Path:          "lug.profile",
-					Type:          "group",
-					Hidden:        true,
-					ComponentID:   "lib/specs/extrusion",
-					ComponentRole: "spec",
-				},
-			},
-		},
-	}
-
-	links := collectComponentLinks(fields)
-	if _, hasHidden := links["lug.profile"]; hasHidden {
-		t.Fatalf("expected hidden nested link lug.profile to be skipped, got %#v", links)
-	}
-	if len(links) != 3 {
-		t.Fatalf("expected 3 visible links (rail_a, rail_b, lug), got %#v", links)
-	}
-
-	bundles := map[string]ComponentPresetBundle{
-		"lib/specs/extrusion": {
-			ID:       "lib/specs/extrusion",
-			Name:     "Extrusion",
-			Defaults: map[string]any{"slot_width": 6.0, "profile_width": 20.0},
-			Fields: []worker.ParamField{
-				{Name: "slot_width", Path: "slot_width", Type: "float"},
-				{Name: "profile_width", Path: "profile_width", Type: "float"},
-			},
-			Presets: []presets.Preset{
-				{Key: "base", Label: "2020", Source: "base", Params: map[string]any{}},
-				{Key: "s10", Label: "10 Series", Source: "project", Params: map[string]any{"slot_width": 6.5, "profile_width": 25.4}},
-				{Key: "s15", Label: "15 Series", Source: "project", Params: map[string]any{"slot_width": 8.1, "profile_width": 38.1}},
-			},
-		},
-	}
-
-	modelDefaults := map[string]any{
-		"rail_a": map[string]any{"slot_width": 8.1, "profile_width": 38.1},
-		"rail_b": map[string]any{"slot_width": 6.5, "profile_width": 25.4},
-		"lug":    map[string]any{"profile": map[string]any{"slot_width": 6.0, "profile_width": 20.0}},
-	}
-	norm := normalizeModelComponentPresets(
-		map[string]string{"rail_a": "s10", "rail_b": "s15", "lug.profile": "s15"},
-		modelDefaults,
-		modelDefaults,
-		fields,
-	)
-	if norm["rail_a"] != "s10" || norm["rail_b"] != "s15" || norm["lug.profile"] != "" {
-		t.Fatalf("unexpected normalized component presets: %#v", norm)
-	}
-
-	eff := buildEffectiveSaveDefaults(modelDefaults, fields, norm, bundles)
-	if eff["rail_a"].(map[string]any)["profile_width"] != 25.4 || eff["rail_b"].(map[string]any)["profile_width"] != 38.1 {
-		t.Fatalf("expected independent resolved save defaults for rail_a/rail_b, got %#v", eff)
-	}
-}
 
 func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	py := findTestPython(t)
@@ -426,62 +178,26 @@ def create_can_lid(params: CanLidParams):
 	if _, hasTab := entry.Params["pull_tab"]; hasTab {
 		t.Fatalf("expected pull_tab omitted from on-disk params when matching component preset, got %#v", entry.Params)
 	}
-}
 
-func TestPinnedHiddenParamsPreservedAcrossComponentPresets(t *testing.T) {
-	fields := []worker.ParamField{
-		{
-			Name:          "fastener",
-			Path:          "fastener",
-			Type:          "group",
-			ComponentID:   "lib/components/fastener",
-			GroupDefaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
-			PinnedParams:  map[string]any{"head_style": "through"},
-			Children: []worker.ParamField{
-				{Name: "head_style", Path: "fastener.head_style", Type: "str", Hidden: true},
-				{Name: "elongation", Path: "fastener.elongation", Type: "float"},
-			},
-		},
+	// 4. The save's response gives each preset, and each component preset, the values it resolves to.
+	var saved struct {
+		Presets    []presets.Preset                 `json:"presets"`
+		Components map[string]ComponentPresetBundle `json:"components"`
 	}
-	bundles := map[string]ComponentPresetBundle{
-		"lib/components/fastener": {
-			ID:       "lib/components/fastener",
-			Defaults: map[string]any{"head_style": "counterbore", "elongation": 0.0},
-			Fields:   fields[0].Children,
-			Presets: []presets.Preset{
-				{Key: "base", Label: "Base", Source: "base"},
-				{
-					Key:    "heavy",
-					Label:  "Heavy",
-					Source: "project",
-					Params: map[string]any{"head_style": "countersunk", "elongation": 6.0},
-				},
-			},
-		},
+	if err := json.Unmarshal(recSave.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
 	}
-	modelDefaults := map[string]any{
-		"fastener": map[string]any{"head_style": "through", "elongation": 0.0},
+	foodCan := saved.Presets[slices.IndexFunc(saved.Presets, func(p presets.Preset) bool { return p.Key == "food_can_28oz" })]
+	wantFoodCan := map[string]any{
+		"core":     map[string]any{"rim_diameter": 101.5},
+		"pull_tab": map[string]any{"length": 8.0, "width": 20.0, "hanging_hole": false},
 	}
-
-	resolved := resolvePresetParams(
-		modelDefaults,
-		fields,
-		presets.Preset{
-			Key:              "p1",
-			ComponentPresets: map[string]string{"fastener": "heavy"},
-		},
-		bundles,
-		map[string]bool{},
-	)
-	fastenerMap, _ := resolved["fastener"].(map[string]any)
-	if fastenerMap["head_style"] != "through" || fastenerMap["elongation"] != 6.0 {
-		t.Fatalf("expected pinned head_style=through with heavy elongation=6.0, got %#v", fastenerMap)
+	if !reflect.DeepEqual(foodCan.ResolvedParams, wantFoodCan) {
+		t.Fatalf("food_can_28oz resolved_params = %#v, want %#v", foodCan.ResolvedParams, wantFoodCan)
 	}
-
-	effective := buildEffectiveSaveDefaults(modelDefaults, fields, map[string]string{"fastener": "heavy"}, bundles)
-	effFastener, _ := effective["fastener"].(map[string]any)
-	if effFastener["head_style"] != "through" || effFastener["elongation"] != 6.0 {
-		t.Fatalf("expected save baseline to keep pinned head_style=through, got %#v", effFastener)
+	heavy := saved.Components["lib/components/pull_tab"].Presets[1]
+	if heavy.ResolvedParams["length"] != 8.0 || heavy.ResolvedParams["hanging_hole"] != false {
+		t.Fatalf("heavy_duty resolved_params = %#v", heavy.ResolvedParams)
 	}
 }
 

@@ -122,6 +122,9 @@ type Preset struct {
 	// Error is set by the server, never stored: it says why this one preset cannot be applied
 	// as saved, so the rest of the model still opens.
 	Error string `json:"error,omitempty"`
+	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
+	// out by the worker's preset engine, so the UI applies a preset without resolving it.
+	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
 }
 
 // SaveOptions configures saving a preset entry.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -201,259 +202,46 @@ func (s *Server) loadComponentBundles(
 	return bundles
 }
 
-func getValueAtPath(root map[string]any, path string) (any, bool) {
-	if root == nil || path == "" {
-		return nil, false
+// presetListing loads what every preset response carries: the model's presets and its
+// components' bundles. Presets that name a spec preset the spec lacks are flagged, and every
+// preset gets the values it resolves to from the worker's preset engine, the one place that
+// knows how presets layer. On failure it writes the error response and returns false.
+func (s *Server) presetListing(
+	w http.ResponseWriter,
+	r *http.Request,
+	modelID string,
+	schema *worker.SchemaResponse,
+) ([]presets.Preset, map[string]ComponentPresetBundle, bool) {
+	list, err := presets.ListStrict(
+		modelID,
+		schema.Model.Dir,
+		buildSchemaShape(schema.Defaults, schema.Fields),
+		schemaBasePresetMeta(schema),
+	)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+		return nil, nil, false
 	}
-	parts := strings.Split(path, ".")
-	var cur any = root
-	for _, p := range parts {
-		m, ok := cur.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		v, exists := m[p]
-		if !exists {
-			return nil, false
-		}
-		cur = v
+	bundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
+	flagSpecPresetRefs(list, schema.Fields, bundles)
+	resolved, err := s.worker.ResolvePresets(r.Context(), map[string]any{
+		"defaults":   schema.Defaults,
+		"fields":     schema.Fields,
+		"presets":    list,
+		"components": bundles,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return nil, nil, false
 	}
-	return cur, true
-}
-
-func setValueAtPath(root map[string]any, path string, val any) {
-	if root == nil || path == "" {
-		return
+	for i := range list {
+		list[i].ResolvedParams = resolved.Presets[list[i].Key]
 	}
-	parts := strings.Split(path, ".")
-	cur := root
-	for i := 0; i < len(parts)-1; i++ {
-		next, ok := cur[parts[i]].(map[string]any)
-		if !ok {
-			next = map[string]any{}
-			cur[parts[i]] = next
-		}
-		cur = next
-	}
-	cur[parts[len(parts)-1]] = val
-}
-
-func applyPinnedParams(base map[string]any, pinned map[string]any) map[string]any {
-	if len(pinned) == 0 {
-		return base
-	}
-	for k, v := range pinned {
-		if vMap, ok := v.(map[string]any); ok {
-			if existing, eok := base[k].(map[string]any); eok {
-				base[k] = applyPinnedParams(deepCopyAnyMap(existing), vMap)
-				continue
-			}
-		}
-		base[k] = deepCopyAny(v)
-	}
-	return base
-}
-
-func resolveComponentPresetParams(
-	compID string,
-	presetKey string,
-	fallbackDefaults map[string]any,
-	bundles map[string]ComponentPresetBundle,
-	visited map[string]bool,
-) map[string]any {
-	bundle, ok := bundles[compID]
-	if !ok {
-		return deepCopyAnyMap(fallbackDefaults)
-	}
-	baseDefaults := bundle.Defaults
-	if len(baseDefaults) == 0 {
-		baseDefaults = fallbackDefaults
-	}
-	if presetKey == "" || presetKey == "base" {
-		return deepCopyAnyMap(baseDefaults)
-	}
-	if visited[compID] {
-		return deepCopyAnyMap(baseDefaults)
-	}
-	var matched *presets.Preset
-	for i := range bundle.Presets {
-		if bundle.Presets[i].Key == presetKey {
-			matched = &bundle.Presets[i]
-			break
+	for id, bundle := range bundles {
+		// bundle is a copy, but its Presets slice shares the map's backing array.
+		for i := range bundle.Presets {
+			bundle.Presets[i].ResolvedParams = resolved.Components[id][bundle.Presets[i].Key]
 		}
 	}
-	if matched == nil {
-		return deepCopyAnyMap(baseDefaults)
-	}
-	nextVisited := make(map[string]bool, len(visited)+1)
-	for k, v := range visited {
-		nextVisited[k] = v
-	}
-	nextVisited[compID] = true
-	return resolvePresetParams(baseDefaults, bundle.Fields, *matched, bundles, nextVisited)
-}
-
-func resolvePresetParams(
-	defaults map[string]any,
-	fields []worker.ParamField,
-	preset presets.Preset,
-	bundles map[string]ComponentPresetBundle,
-	visited map[string]bool,
-) map[string]any {
-	resolved := deepCopyAnyMap(defaults)
-	applyComponentPresetLayer(resolved, fields, preset.ComponentPresets, preset.Params, bundles, visited)
-	return resolved
-}
-
-func applyComponentPresetLayer(
-	target map[string]any,
-	fields []worker.ParamField,
-	compPresets map[string]string,
-	overrides map[string]any,
-	bundles map[string]ComponentPresetBundle,
-	visited map[string]bool,
-) {
-	for _, f := range fields {
-		var overrideVal any
-		hasOverride := false
-		if overrides != nil {
-			overrideVal, hasOverride = overrides[f.Name]
-		}
-
-		if f.Type == "group" {
-			if hasOverride && overrideVal == nil {
-				target[f.Name] = nil
-				continue
-			}
-
-			compKey := ""
-			if f.ComponentID != "" && compPresets != nil {
-				compKey = strings.TrimSpace(compPresets[f.Path])
-			}
-			overrideMap, overrideIsMap := overrideVal.(map[string]any)
-
-			if compKey != "" {
-				var fallback map[string]any
-				if len(f.GroupDefaults) > 0 {
-					fallback = f.GroupDefaults
-				} else if existing, ok := target[f.Name].(map[string]any); ok {
-					fallback = existing
-				}
-				base := resolveComponentPresetParams(f.ComponentID, compKey, fallback, bundles, visited)
-				base = applyPinnedParams(base, f.PinnedParams)
-				if hasOverride && overrideIsMap {
-					applyComponentPresetLayer(base, f.Children, nil, overrideMap, bundles, visited)
-				}
-				target[f.Name] = base
-				continue
-			}
-
-			if hasOverride && overrideIsMap {
-				var base map[string]any
-				if existing, ok := target[f.Name].(map[string]any); ok {
-					base = deepCopyAnyMap(existing)
-				} else if len(f.GroupDefaults) > 0 {
-					base = deepCopyAnyMap(f.GroupDefaults)
-				} else {
-					base = map[string]any{}
-				}
-				applyComponentPresetLayer(base, f.Children, compPresets, overrideMap, bundles, visited)
-				target[f.Name] = base
-				continue
-			}
-
-			if existing, ok := target[f.Name].(map[string]any); ok {
-				applyComponentPresetLayer(existing, f.Children, compPresets, nil, bundles, visited)
-			}
-			continue
-		}
-
-		if hasOverride {
-			target[f.Name] = deepCopyAny(overrideVal)
-		}
-	}
-}
-
-// normalizeModelComponentPresets filters component_presets to valid component-backed groups
-// that are currently enabled, omitting redundant "base" entries when the model default is already enabled.
-func normalizeModelComponentPresets(
-	raw map[string]string,
-	currentParams map[string]any,
-	modelDefaults map[string]any,
-	fields []worker.ParamField,
-) map[string]string {
-	links := collectComponentLinks(fields)
-	if len(links) == 0 {
-		return nil
-	}
-	out := map[string]string{}
-	for path, f := range links {
-		curVal, hasCur := getValueAtPath(currentParams, path)
-		if hasCur && curVal == nil {
-			// Disabled nullable component group should not carry a component_presets reference.
-			continue
-		}
-		defVal, hasDef := getValueAtPath(modelDefaults, path)
-		defaultIsNil := hasDef && defVal == nil
-		basePreset := strings.TrimSpace(f.ComponentPreset)
-		if basePreset == "" {
-			basePreset = "base"
-		}
-
-		rawKey := ""
-		if raw != nil {
-			rawKey = strings.TrimSpace(raw[path])
-		}
-		if rawKey == "" {
-			if defaultIsNil && hasCur && curVal != nil {
-				// Group is disabled by default in the model, so store explicit "base" to record activation.
-				out[path] = "base"
-			}
-			continue
-		}
-		if rawKey == basePreset && !defaultIsNil {
-			// Implicit base preset for an already-enabled component group; omit to keep presets.json clean.
-			continue
-		}
-		if f.ComponentID != "" {
-			out[path] = rawKey
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
-// buildEffectiveSaveDefaults overlays each selected component preset's resolved params onto
-// modelDefaults so SparseDiff records only per-field overrides beyond the referenced component preset.
-func buildEffectiveSaveDefaults(
-	modelDefaults map[string]any,
-	fields []worker.ParamField,
-	compPresets map[string]string,
-	bundles map[string]ComponentPresetBundle,
-) map[string]any {
-	effective := deepCopyAnyMap(modelDefaults)
-	if len(compPresets) == 0 {
-		return effective
-	}
-	links := collectComponentLinks(fields)
-	for path, compKey := range compPresets {
-		f, ok := links[path]
-		if !ok || f.ComponentID == "" {
-			continue
-		}
-		var fallback map[string]any
-		if len(f.GroupDefaults) > 0 {
-			fallback = f.GroupDefaults
-		} else if existing, ok := getValueAtPath(effective, path); ok {
-			if m, mok := existing.(map[string]any); mok {
-				fallback = m
-			}
-		}
-		resolved := resolveComponentPresetParams(f.ComponentID, compKey, fallback, bundles, map[string]bool{})
-		resolved = applyPinnedParams(resolved, f.PinnedParams)
-		setValueAtPath(effective, path, resolved)
-	}
-	return effective
+	return list, bundles, true
 }
