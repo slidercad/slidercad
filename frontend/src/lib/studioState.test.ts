@@ -337,6 +337,7 @@ describe('StudioState', () => {
 						description: '',
 						source: 'project',
 						params: { diameter: 6, thickness: 2 },
+						resolved_params: { diameter: 6, thickness: 2 },
 					},
 					{
 						key: 'disc_8x3',
@@ -344,6 +345,7 @@ describe('StudioState', () => {
 						description: '',
 						source: 'project',
 						params: { diameter: 8, thickness: 3 },
+						resolved_params: { diameter: 8, thickness: 3 },
 					},
 				],
 				preferred_key: preferredKey,

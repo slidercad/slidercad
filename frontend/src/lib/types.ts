@@ -258,6 +258,8 @@ export interface ParamField {
 	component_role?: ModelRole;
 	component_preset?: string;
 	pinned_params?: ParamsRecord;
+	/** `group(bind=...)`: each child field this group copies from a path of the level that declares it. */
+	bind?: Record<string, string>;
 	hidden?: boolean;
 	description: string;
 	unit?: string;
@@ -292,6 +294,11 @@ export interface Preset {
 	params: ParamsRecord;
 	/** Why this preset cannot be applied as saved (e.g. it names a spec preset that no longer exists). */
 	error?: string;
+	/**
+	 * Every value the preset gives, worked out by the server's preset engine (Python's
+	 * `slidercad.presets`, the only code that layers presets). Absent only when it would be empty.
+	 */
+	resolved_params?: ParamsRecord;
 }
 
 export interface ComponentPresetBundle {

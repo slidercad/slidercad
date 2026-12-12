@@ -5,7 +5,7 @@
 		extractComponentPresetSelections,
 		normalizeComponentPresetsForSave,
 		paramsEqual,
-		resolvePresetParams,
+		presetValues,
 	} from '../lib/params';
 	import { normalizePresetLabel, slugifyPresetLabel, suggestNewPresetName } from '../lib/presetNaming';
 	import { pathBasename } from '../lib/paths';
@@ -68,7 +68,7 @@
 
 	const matchingParamsChanged = $derived.by(() => {
 		if (!matchingExisting) return false;
-		const existingParams = resolvePresetParams(studio.defaults, studio.fields, matchingExisting, studio.components);
+		const existingParams = presetValues(matchingExisting, studio.defaults);
 		const existingCompPresets = normalizeComponentPresetsForSave(
 			extractComponentPresetSelections(matchingExisting, studio.fields),
 			existingParams,
