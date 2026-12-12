@@ -63,12 +63,12 @@
       `update-defaults`, and export quality presets.
     - `python/` holds the Apache-2.0, zero-dependency, stdlib-only `slidercad`
       Python package (`param`, `param_list`, `group`, `base_preset`,
-      `register_libraries`, `run_model`, `show_in_viewer`, `get_exports_dir`).
-      It is embedded in the Go binary (`embed.go`), injected into the worker,
-      installed into SliderCAD's managed venv, and published to PyPI via
-      `.github/workflows/pypi-publish.yml`. `__version__` in
-      `python/slidercad/__init__.py` is the package's only version:
-      `pyproject.toml` and the app both read it.
+      `load_preset`, `register_libraries`, `run_model`, `show_in_viewer`,
+      `show_reference`, `get_exports_dir`). It is embedded in the Go binary
+      (`embed.go`), injected into the worker, installed into SliderCAD's managed
+      venv, and published to PyPI via `.github/workflows/pypi-publish.yml`.
+      `__version__` in `python/slidercad/__init__.py` is the package's only
+      version: `pyproject.toml` and the app both read it.
     - **The demo library is a mirror, not a fork.** `examples/demo_project`
       ships the same Gridfinity bin and components as `slidercad-models`, byte
       for byte, so a user who adds the reference library next finds what the
@@ -83,6 +83,29 @@
     - Models use `insert(...)`, not `add(...)`: `build123d` deprecated the
       latter in 0.13. `insert` has existed since 0.12, which is the floor in
       `internal/setup/install.go`.
+    - **Progressive contract & DX philosophy**:
+        - **Plain Python first, progressive power tools:** Keep the entry floor
+          at vanilla `build123d` (Tier 1 scripts, Tier 2 typed `create_<stem>`
+          functions with zero imports, flat Tier 3 `@dataclass` + optional
+          `param()`). Geometry inside `create_<stem>` must stay ordinary
+          `build123d`.
+        - **SDK complexity budget:** Treat reusable-library features
+          (`__role__`, `spec`, `group(...)` keywords, preset layering) as opt-in
+          power tools. Before adding a new declarative keyword, special role
+          rule, or metaprogramming hook to `slidercad` or
+          `docs/MODEL_CONTRACT.md`, confirm the UI genuinely requires it and
+          ordinary Python inside `create_<stem>` cannot express it.
+        - **Two-track onboarding & docs:** Keep "writing a model" (minimal,
+          low-ceremony first) clearly separated from "building reusable
+          libraries" (components, specs, `bind`, `library.json`, preset
+          layering) so newcomers never meet library-author complexity before
+          their first slider.
+        - **State Python-vs-app sharp edges plainly:** Whenever SDK behavior
+          differs from naive Python expectations (for example, `group(bind=...)`
+          runs on construction and `dataclasses.replace()`, not attribute
+          assignment; `register_libraries(__file__)` resolves cross-library
+          namespaces at runtime rather than for static type checkers/IDEs),
+          document it explicitly in the contract and guides.
 - **Security & Persistence Invariants** (see `docs/SECURITY.md`):
     - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB
       body-size, and strict CSP middleware (`internal/server/security.go`).

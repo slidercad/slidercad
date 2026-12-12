@@ -77,7 +77,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
        (`param_list`), `@base_preset`, reusable components and shared
        `__role__ = "spec"` parameter specifications, and safe AST source default
        updates.
-    2. **Function Parametric**: Auto-generated controls from typed the signature
+    2. **Function Parametric**: Auto-generated controls from the typed signature
        of `create_<file name>`.
     3. **Arbitrary `build123d` Scripts**: Zero-boilerplate preview capturing
        `show()`/`show_object()` or top-level shapes—plus inline diagnostics for

@@ -135,9 +135,12 @@ preset that names it.
 - **Sharing one spec between a model and a child component:** Suppose a mount
   and the drop-in lug component it embeds both need the same T-slot profile
   spec. Keep `profile` on the lug so it still works when opened on its own, then
-  declare `profile` once on the parent model, hide the lug's duplicate picker
-  with `group(LugParams, hide=("profile",))`, and pass `params.profile` into
-  `create_lug(...)`. Users only pick the profile in one place.
+  declare `profile` once on the parent model and bind the lug's copy with
+  `group(LugParams, bind={"profile": "profile"})`. SliderCAD hides the lug's
+  duplicate picker and keeps `params.lug.profile` synced to `params.profile`
+  whenever the dataclass is built or updated with `dataclasses.replace()`, so
+  users only pick the profile in one place and `create_mount` can pass
+  `params.lug` straight to `create_lug(...)`.
 - **Drawing what a spec describes:** Put only the real-world mating dimensions
   in `<Spec>Params`. A component such as `tslot_extrusion` takes the spec as a
   group and adds the drawing's own parameters (`length`, `centered`), so the
@@ -177,6 +180,10 @@ helpers from the `slidercad` package (or plain
       appear in the parent's UI. Linked specs hide all fields by default; pass
       `show=("field_a",)` to expose specific sliders, or `hide=()` to expose all
       of them. Hidden fields still keep their values and participate in presets.
+    - **`bind={...}`:** Bind a nested field to a parent or sibling field path
+      (for example, `bind={"profile": "profile"}`), hiding the bound child field
+      so a shared spec or value is picked once. Bindings run on dataclass
+      construction and `dataclasses.replace()`, not plain attribute assignment.
 
 ---
 
@@ -205,6 +212,9 @@ SliderCAD keeps code clean by storing variations outside Python in JSON:
   reference).
 - **Save as Defaults:** Writes edited literal defaults back into `<model>.py`
   safely without touching surrounding code or comments.
+- **Loading presets in scripts:** Call `load_preset(ModelParams, "<key>")` from
+  `slidercad` in standalone scripts to construct the exact same layered preset
+  values (including `component_presets` and `bind=`) that SliderCAD shows.
 
 ---
 
