@@ -30,11 +30,6 @@ from slidercad import base_preset, param
 # ==============================================================================
 __role__ = "component"
 
-# ==============================================================================
-# Standardized Export Configuration
-# ==============================================================================
-EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 LABEL_ROOF_THICKNESS: float = 0.6
 
@@ -572,4 +567,4 @@ if __name__ == "__main__":
     params = GridfinityLabelHolderParams()
     part = create_gridfinity_label_holder(params)
     if part is not None:
-        run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
+        run_model(part, export_filename(params))

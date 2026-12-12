@@ -18,11 +18,6 @@ from slidercad import base_preset, param
 # ==============================================================================
 __role__ = "component"
 
-# ==============================================================================
-# Standardized Export Configuration
-# ==============================================================================
-EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 STACKING_LIP_DEPTH: float = 2.6
 STACKING_LIP_STEP_INSET: float = 1.9
@@ -163,4 +158,4 @@ if __name__ == "__main__":
 
     params = GridfinityStackingLipParams()
     part = create_gridfinity_stacking_lip(params)
-    run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
+    run_model(part, export_filename(params))

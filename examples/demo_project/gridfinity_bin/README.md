@@ -100,9 +100,4 @@ All geometric parameters are defined in [`GridfinityBinParams`](gridfinity_bin.p
 
 ## Export Configuration
 
-Standalone exports write to the gitignored repo-root `exports/` folder and are controlled by the top-level variables in [`gridfinity_bin.py`](gridfinity_bin.py):
-
-```python
-EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
-```
+To export from a script, pass `stl=True` or `step=True` to `run_model(...)` in the `__main__` block of `gridfinity_bin.py`. Files go to the gitignored repo-root `exports/` folder.

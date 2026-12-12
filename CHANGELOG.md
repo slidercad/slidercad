@@ -24,7 +24,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Removed
 
-- Removed top-level `EXPORT_STL` and `EXPORT_STEP` boilerplate from the model contract, **New Model** scaffolding, and the `slidercad-modeling` skill; standalone scripts now import `run_model` inside `if __name__ == "__main__":` and pass `stl=True`, `step=True`, or `threemf=True` only when exporting from a script.
+- Removed top-level `EXPORT_STL` and `EXPORT_STEP` boilerplate from the model contract, **New Model** scaffolding, the `slidercad-modeling` skill, and the demo library; standalone scripts now import `run_model` inside `if __name__ == "__main__":` and pass `stl=True`, `step=True`, or `threemf=True` only when exporting from a script.
 
 ## [0.5.0] - 2026-12-11
 

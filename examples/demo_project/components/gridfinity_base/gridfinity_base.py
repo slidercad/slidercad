@@ -26,11 +26,6 @@ from specs.magnet_disc import MagnetDiscParams
 # ==============================================================================
 __role__ = "component"
 
-# ==============================================================================
-# Standardized Export Configuration
-# ==============================================================================
-EXPORT_STL: bool = False  # Save .stl to repo-root exports/ (default: False)
-EXPORT_STEP: bool = False  # Save .step to repo-root exports/ (default: False)
 
 GRIDFINITY_UNIT_XY: float = 42.0
 GRIDFINITY_CLEARANCE: float = 0.5
@@ -222,4 +217,4 @@ if __name__ == "__main__":
 
     params = GridfinityBaseParams()
     part = create_gridfinity_base(params)
-    run_model(part, export_filename(params), stl=EXPORT_STL, step=EXPORT_STEP)
+    run_model(part, export_filename(params))
