@@ -521,7 +521,8 @@ def test_nested_register_libraries_via_aliases_keeps_consumer_root_isolated(
     consumer_model.write_text("# consumer\n", encoding="utf-8")
 
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setenv("SLIDERCAD_CONFIG_DIR", str(tmp_path / "empty_cfg"))
+    # Without this, the developer's own SliderCAD config.json supplies extra libraries.
+    monkeypatch.setattr("slidercad.libraries._slidercad_config_path", lambda: tmp_path / "missing-config.json")
     prev_roots = set(_library_imports._library_roots)
     try:
         register_libraries(consumer_model, aliases={"provider": provider})
