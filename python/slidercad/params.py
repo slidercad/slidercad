@@ -164,7 +164,7 @@ def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
     name = getattr(spec, "__name__", repr(spec))
     entries = _read_preset_entries(spec)
     if preset_key not in entries:
-        known = ", ".join(sorted(entries)) or "none"
+        known = ", ".join(entries) or "none"
         raise ValueError(f"{name} is a spec with no preset {preset_key!r} (its presets: {known})")
     entry = entries[preset_key]
     raw_params = entry.get("params") if isinstance(entry, dict) else None
