@@ -483,6 +483,34 @@ automatically installs it into its managed Python environment:
       import; a source that does not exist, has another type than its target, or
       can be `None` when the target cannot fails the model when it loads, naming
       the binding.
+
+        For example, a hook that embeds a quarter-turn lug. Both need the T-slot
+        profile, and the lug declares its own so it can be printed on its own:
+
+        ```python
+        # quarter_turn_lug.py (a component)
+        @dataclass
+        class QuarterTurnLugParams:
+            profile: TSlotProfileParams = group(TSlotProfileParams, preset="15_series")
+            clearance: float = param(0.2, unit="mm")
+
+
+        # tslot_hook.py (a model)
+        @dataclass
+        class TSlotHookParams:
+            profile: TSlotProfileParams = group(TSlotProfileParams, preset="15_series")
+            lug: QuarterTurnLugParams = group(QuarterTurnLugParams, bind={"profile": "profile"})
+
+
+        def create_tslot_hook(params: TSlotHookParams) -> Part:
+            lug = create_quarter_turn_lug(params.lug)  # params.lug.profile == params.profile
+            ...
+        ```
+
+        The hook shows one profile picker. Pick 40 series and the lug gets 40
+        series too, without the hook's code passing it along. The lug's other
+        fields, such as `clearance`, still appear in the hook as usual.
+
 - **`params_for(cls, preset=None, **overrides)`**: Builds a `<Model>Params` the
   way SliderCAD does, for `__main__` blocks and other standalone runs: `preset`
   from the `presets.json` beside the model (with its `component_presets` layered
@@ -490,6 +518,17 @@ automatically installs it into its managed Python environment:
   that changes only the fields it names in a group), then `bind=` values. Use it
   instead of `<Model>Params()`, which skips presets and leaves bound fields at
   their defaults. Presets saved in the app's user scope are not visible to it.
+
+    ```python
+    if __name__ == "__main__":
+        # The "40_series_8mm_j_hook" preset, printing only the hook.
+        params = params_for(TSlotHookParams, preset="40_series_8mm_j_hook", mount={"part_mode": "hook"})
+        run_model(create_tslot_hook(params), export_filename(params))
+    ```
+
+    A plain `TSlotHookParams(profile=forty)` would build a 40-series hook
+    holding a 15-series lug, because nothing would apply the binding.
+
 - **`preview_<stem>(params)` (optional hook)** and
   **`show_reference(*objs, names=None, colors=None)`**: Provide visual-only
   context geometry in the same coordinate frame as `create_<stem>(params)` (or
