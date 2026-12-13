@@ -18,7 +18,7 @@ export const STATUS_BADGES = {
 } as const satisfies Record<string, StatusBadgeLook>;
 
 export const PRESET_SOURCE_BADGES = {
-	base: { label: 'Base', tone: 'secondary' },
-	project: { label: 'Project', tone: 'accent' },
+	base: { label: 'Base', tone: 'accent' },
+	project: { label: 'Project', tone: 'secondary' },
 	user: { label: 'User', tone: 'neutral' },
 } as const satisfies Record<'base' | 'project' | 'user', StatusBadgeLook>;

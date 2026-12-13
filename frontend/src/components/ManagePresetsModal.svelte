@@ -468,7 +468,10 @@
 					>
 						<div class="flex items-center gap-1.5">
 							<span class="truncate text-xs font-semibold">{canonicalBase.label}</span>
-							<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
+							<Badge
+								tone={PRESET_SOURCE_BADGES.base.tone}
+								title="Base defaults defined in the model's Python source file"
+							>
 								Base
 							</Badge>
 						</div>
@@ -516,7 +519,10 @@
 						<div class="min-w-0">
 							<div class="flex min-w-0 items-center gap-1.5">
 								<span class="truncate text-xs font-medium">{canonicalBase.label}</span>
-								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
+								<Badge
+									tone={PRESET_SOURCE_BADGES.base.tone}
+									title="Base defaults defined in the model's Python source file"
+								>
 									Base
 								</Badge>
 								{#if isPreferredActive}

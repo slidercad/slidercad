@@ -281,7 +281,11 @@
 		{#if showTriggerBase || showTriggerUser || showTriggerPreferred}
 			<span class="hidden shrink-0 items-center gap-1 @[150px]:inline-flex">
 				{#if showTriggerBase}
-					<Badge tone="secondary" size="compact" title="Base defaults defined in the Python source file">
+					<Badge
+						tone={PRESET_SOURCE_BADGES.base.tone}
+						size="compact"
+						title="Base defaults defined in the Python source file"
+					>
 						Base
 					</Badge>
 				{:else if showTriggerUser}
@@ -364,7 +368,7 @@
 					<div class="flex h-4 shrink-0 items-center gap-1.5">
 						{#if showOptionBase}
 							<Badge
-								tone="secondary"
+								tone={PRESET_SOURCE_BADGES.base.tone}
 								size="compact"
 								title="Base defaults defined in the Python source file"
 							>
