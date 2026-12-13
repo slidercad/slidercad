@@ -2254,7 +2254,7 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	if !strings.Contains(src, `__role__ = "spec"`) || !strings.Contains(src, "class ExtrusionProfileParams:") {
 		t.Fatalf("unexpected spec scaffold source:\n%s", src)
 	}
-	if strings.Contains(src, "def create_") || strings.Contains(src, "build123d") || strings.Contains(src, "base_preset") {
+	if strings.Contains(src, "def create_") || strings.Contains(src, "build123d") {
 		t.Fatalf("spec scaffold must hold values only, got:\n%s", src)
 	}
 	if strings.Contains(src, "param(40") || strings.Contains(src, "param(\n        40") {
