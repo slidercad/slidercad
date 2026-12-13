@@ -1,4 +1,8 @@
 {
+  "tags": [
+    "Gridfinity",
+    "Label"
+  ],
   "base": {
     "label": "Pred Printable Label (Standard Fit)",
     "description": "Pred-compatible recessed label shelf with FDM-friendly clearance to prevent label buckling"
