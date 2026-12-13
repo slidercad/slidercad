@@ -3747,9 +3747,9 @@ def create_ro_box(p: RoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tagResp.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+	if !slices.Equal(tagResp.Tags, []string{"Functional", "Personal", "Workshop"}) ||
 		!slices.Equal(tagResp.ProjectTags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(tagResp.UserTags, []string{"workshop", "Personal"}) {
+		!slices.Equal(tagResp.UserTags, []string{"Personal", "workshop"}) {
 		t.Fatalf("PUT user tags response = %+v", tagResp)
 	}
 
@@ -3775,7 +3775,7 @@ def create_ro_box(p: RoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tagResp.Tags, []string{"Shipped", "Workshop", "Favorites"}) ||
+	if !slices.Equal(tagResp.Tags, []string{"Favorites", "Shipped", "Workshop"}) ||
 		!slices.Equal(tagResp.ProjectTags, []string{"Shipped", "Workshop"}) ||
 		!slices.Equal(tagResp.UserTags, []string{"Favorites", "shipped"}) {
 		t.Fatalf("PUT read-only user tags response = %+v", tagResp)
@@ -3835,16 +3835,16 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("models len = %d, want 2", len(byID))
 	}
 	m := byID["lib/tagged_box"]
-	if !slices.Equal(m.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+	if !slices.Equal(m.Tags, []string{"Functional", "Personal", "Workshop"}) ||
 		!slices.Equal(m.ProjectTags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(m.UserTags, []string{"workshop", "Personal"}) {
+		!slices.Equal(m.UserTags, []string{"Personal", "workshop"}) {
 		t.Fatalf("lib/tagged_box tags = %+v", m)
 	}
-	if len(m.Presets) != 2 || m.Presets[0].Key != "base" || m.Presets[1].Key != "wide" || !slices.Equal(m.Presets[1].Tags, []string{"Wide", "Desk"}) {
+	if len(m.Presets) != 2 || m.Presets[0].Key != "base" || m.Presets[1].Key != "wide" || !slices.Equal(m.Presets[1].Tags, []string{"Desk", "Wide"}) {
 		t.Fatalf("model.Presets = %+v", m.Presets)
 	}
 	ro := byID["ro/ro_box"]
-	if !slices.Equal(ro.Tags, []string{"Shipped", "Workshop", "Favorites"}) ||
+	if !slices.Equal(ro.Tags, []string{"Favorites", "Shipped", "Workshop"}) ||
 		!slices.Equal(ro.ProjectTags, []string{"Shipped", "Workshop"}) ||
 		!slices.Equal(ro.UserTags, []string{"Favorites", "shipped"}) {
 		t.Fatalf("ro/ro_box tags = %+v", ro)
@@ -3864,9 +3864,9 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("decode /api/models/{id}: %v", err)
 	}
 	if !schemaResp.OK ||
-		!slices.Equal(schemaResp.Model.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+		!slices.Equal(schemaResp.Model.Tags, []string{"Functional", "Personal", "Workshop"}) ||
 		!slices.Equal(schemaResp.Model.ProjectTags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(schemaResp.Model.UserTags, []string{"workshop", "Personal"}) ||
+		!slices.Equal(schemaResp.Model.UserTags, []string{"Personal", "workshop"}) ||
 		len(schemaResp.Model.Presets) != 2 ||
 		schemaResp.Model.Presets[0].Key != "base" ||
 		schemaResp.Model.Presets[1].Key != "wide" {
@@ -3889,7 +3889,7 @@ def create_ro_box(p: RoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &patchResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(patchResp.Presets) != 2 || !slices.Equal(patchResp.Presets[1].Tags, []string{"Wide", "Desk"}) {
+	if len(patchResp.Presets) != 2 || !slices.Equal(patchResp.Presets[1].Tags, []string{"Desk", "Wide"}) {
 		t.Fatalf("presets after PATCH without tags = %+v", patchResp.Presets)
 	}
 

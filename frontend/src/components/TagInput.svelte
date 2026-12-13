@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { studio } from '../lib/studioState.svelte';
-	import { appendTags, suggestTags, tagsEqual } from '../lib/tags';
+	import { appendTags, normalizeTags, suggestTags, tagsEqual } from '../lib/tags';
 	import XIcon from './XIcon.svelte';
 
 	interface Props {
@@ -40,7 +40,8 @@
 		}
 	});
 
-	const allExisting = $derived([...lockedTags, ...tags]);
+	const displayLockedTags = $derived(normalizeTags(lockedTags));
+	const allExisting = $derived([...displayLockedTags, ...tags]);
 	const suggestions = $derived(disabled ? [] : suggestTags(draft, allExisting, studio.knownTags));
 	const showSuggestions = $derived(!dismissed && suggestions.length > 0);
 	const effectivePlaceholder = $derived(tags.length === 0 && lockedTags.length === 0 ? placeholder : 'Add tag…');
@@ -154,7 +155,7 @@
 		class:tag-input--disabled={disabled}
 		onclick={handleContainerClick}
 	>
-		{#each lockedTags as tag (tag)}
+		{#each displayLockedTags as tag (tag)}
 			<span class="tag-input__chip tag-input__chip--locked" title="Library tag (read-only)">
 				<span class="truncate">{tag}</span>
 			</span>

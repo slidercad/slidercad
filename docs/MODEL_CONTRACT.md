@@ -331,7 +331,8 @@ directory-based taxonomy (no tag is ever derived from a folder name):
   lowercasing and replacing runs of non-alphanumeric characters with `-`
   (stripping leading/trailing `-`). Tags that normalize to the same slug
   collapse to one tag, preserving the first-seen trimmed display label. Empty
-  slugs are dropped.
+  slugs are dropped, and normalized tag lists are sorted alphabetically
+  (case-insensitively).
 - **Explorer & search**: the Explorer tag filter bar lets users combine one or
   more tags (`AND` filtering with faceted counts, plus an **Untagged** filter)
   to filter the Explorer tree in place, expanding matching presets under their

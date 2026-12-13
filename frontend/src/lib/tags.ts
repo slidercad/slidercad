@@ -34,8 +34,8 @@ export function tagSlug(raw: string): string {
 }
 
 /**
- * Trim and deduplicate a list of tag labels by normalized slug.
- * Drops empty-slug tags and keeps the first seen trimmed display label.
+ * Trim, deduplicate by normalized slug (keeping the first seen trimmed display label),
+ * drop empty-slug tags, and sort alphabetically (case-insensitively).
  */
 export function normalizeTags(raw: readonly string[] | undefined): string[] {
 	if (!raw || raw.length === 0) return [];
@@ -48,6 +48,11 @@ export function normalizeTags(raw: readonly string[] | undefined): string[] {
 		seen.add(slug);
 		out.push(trimmed);
 	}
+	out.sort((a, b) => {
+		const cmp = a.localeCompare(b, undefined, { sensitivity: 'base' });
+		if (cmp !== 0) return cmp;
+		return a.localeCompare(b);
+	});
 	return out;
 }
 
@@ -71,7 +76,7 @@ export function appendTags(
 		seen.add(slug);
 		base.push(candidate);
 	}
-	return base;
+	return normalizeTags(base);
 }
 
 /** Compare two tag lists after normalization. */

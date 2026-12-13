@@ -2,6 +2,7 @@ package presets
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -200,8 +202,9 @@ func TagSlug(raw string) string {
 	return strings.Trim(s, "-")
 }
 
-// NormalizeTags trims display labels, drops empty slugs, and deduplicates by slug,
-// keeping the first-seen trimmed display label. Returns nil when empty.
+// NormalizeTags trims display labels, drops empty slugs, deduplicates by slug
+// (keeping the first-seen trimmed display label), and sorts alphabetically
+// (case-insensitively). Returns nil when empty.
 func NormalizeTags(raw []string) []string {
 	if len(raw) == 0 {
 		return nil
@@ -223,6 +226,12 @@ func NormalizeTags(raw []string) []string {
 	if len(out) == 0 {
 		return nil
 	}
+	slices.SortFunc(out, func(a, b string) int {
+		if c := cmp.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a, b)
+	})
 	return out
 }
 

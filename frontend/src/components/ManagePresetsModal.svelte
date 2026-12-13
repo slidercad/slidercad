@@ -393,7 +393,7 @@
 				{#if locked(target)}
 					<div class="mt-1 flex flex-wrap items-center gap-1">
 						<LucideTag class="h-3 w-3 shrink-0 opacity-45" aria-hidden="true" />
-						{#each target.tags as tag (tag)}
+						{#each normalizeTags(target.tags) as tag (tag)}
 							<span class="tag-input__chip tag-input__chip--static tag-input__chip--locked">{tag}</span>
 						{/each}
 					</div>
@@ -406,7 +406,7 @@
 						onclick={() => startTagging(target)}
 					>
 						<LucideTag class="h-3 w-3 shrink-0 opacity-45" aria-hidden="true" />
-						{#each target.tags as tag (tag)}
+						{#each normalizeTags(target.tags) as tag (tag)}
 							<span class="tag-input__chip tag-input__chip--static">{tag}</span>
 						{/each}
 					</button>

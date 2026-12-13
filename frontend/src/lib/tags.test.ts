@@ -41,27 +41,27 @@ describe('tagSlug', () => {
 });
 
 describe('normalizeTags', () => {
-	it('drops empty-slug tags and deduplicates by slug keeping first display label', () => {
+	it('drops empty-slug tags, deduplicates by slug keeping first display label, and sorts alphabetically', () => {
 		expect(normalizeTags(undefined)).toEqual([]);
 		expect(normalizeTags(['  Gridfinity ', 'gridfinity', 'GRIDFINITY!', '---', '2x2'])).toEqual([
-			'Gridfinity',
 			'2x2',
+			'Gridfinity',
 		]);
 	});
 });
 
 describe('parseTagInput, appendTags & tagsEqual', () => {
 	it('parses comma-separated tags cleanly', () => {
-		expect(parseTagInput(' Gridfinity , , 2x2 , gridfinity , M3 Bolt ')).toEqual(['Gridfinity', '2x2', 'M3 Bolt']);
+		expect(parseTagInput(' Gridfinity , , 2x2 , gridfinity , M3 Bolt ')).toEqual(['2x2', 'Gridfinity', 'M3 Bolt']);
 	});
 
 	it('appends new tags while deduplicating against current and locked tags', () => {
 		expect(appendTags(['Gridfinity'], '2x2, gridfinity, M3 Bolt, locked-tag', ['Locked Tag'])).toEqual([
-			'Gridfinity',
 			'2x2',
+			'Gridfinity',
 			'M3 Bolt',
 		]);
-		expect(appendTags(['Gridfinity', 'Locked Tag'], '2x2', ['locked-tag'])).toEqual(['Gridfinity', '2x2']);
+		expect(appendTags(['Gridfinity', 'Locked Tag'], '2x2', ['locked-tag'])).toEqual(['2x2', 'Gridfinity']);
 	});
 
 	it('compares normalized tag lists', () => {

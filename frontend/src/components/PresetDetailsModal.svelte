@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { studio } from '../lib/studioState.svelte';
+	import { normalizeTags } from '../lib/tags';
 	import type { VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
 	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
@@ -133,7 +134,7 @@
 				{/if}
 				{#if preset.tags && preset.tags.length > 0}
 					<div class="flex flex-wrap gap-1 pt-0.5">
-						{#each preset.tags as tag (tag)}
+						{#each normalizeTags(preset.tags) as tag (tag)}
 							<span class="tag-input__chip tag-input__chip--static">{tag}</span>
 						{/each}
 					</div>
