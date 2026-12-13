@@ -916,11 +916,11 @@ class %sParams:
     """Shared parameters."""
 
     width: float = param(
-        desc="Nominal width",
+        description="Nominal width",
         unit="mm", min=5.0, max=300.0, step=1.0,
     )
     thickness: float = param(
-        desc="Nominal thickness",
+        description="Nominal thickness",
         unit="mm", min=1.0, max=50.0, step=0.5,
     )
 `, name, declarations, pascal)
@@ -943,7 +943,7 @@ part.label = "%s"
 %s
 from dataclasses import dataclass
 
-from slidercad import base_preset, group, param
+from slidercad import group, param
 
 
 @dataclass
@@ -952,22 +952,21 @@ class CoreParams:
 
     width: float = param(
         40.0,
-        desc="Overall width",
+        description="Overall width",
         unit="mm", min=5.0, max=300.0, step=1.0,
     )
     depth: float = param(
         30.0,
-        desc="Overall depth",
+        description="Overall depth",
         unit="mm", min=5.0, max=300.0, step=1.0,
     )
     height: float = param(
         10.0,
-        desc="Overall height",
+        description="Overall height",
         unit="mm", min=1.0, max=200.0, step=0.5,
     )
 
 
-@base_preset("Standard Block", desc="Default starter dimensions")
 @dataclass
 class %sParams:
     core: CoreParams = group(CoreParams)
@@ -1156,7 +1155,7 @@ it. Models are loaded by path and move freely.
 ## Rules
 
 - Declare parameters with helpers from the slidercad Python package (param, param_list, group,
-  base_preset, register_libraries, run_model) — bundled in SliderCAD and available on PyPI
+  register_libraries, run_model) — bundled in SliderCAD and available on PyPI
   (pip install slidercad).
 - Import components from another library via its namespace (e.g. from slidercad_models.components.pull_tab import ...),
   never bare components/ across libraries.
@@ -1767,7 +1766,7 @@ func attachModelSummary(modelID string, m *worker.ModelInfo) {
 	if m == nil || m.Dir == "" {
 		return
 	}
-	summary := presets.LoadModelSummary(modelID, m.Dir)
+	summary := presets.LoadModelSummary(modelID, m.Dir, m.Role == "spec")
 	m.Tags = summary.Tags
 	m.ProjectTags = summary.ProjectTags
 	m.UserTags = summary.UserTags
@@ -2102,13 +2101,7 @@ func schemaBasePresetMeta(schema *worker.SchemaResponse) *presets.BaseMeta {
 	if schema.Model.Role == "spec" {
 		return &presets.BaseMeta{NoBase: true}
 	}
-	if schema.BasePreset == nil {
-		return nil
-	}
-	return &presets.BaseMeta{
-		Label:       schema.BasePreset.Label,
-		Description: schema.BasePreset.Description,
-	}
+	return nil
 }
 
 func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
@@ -2532,11 +2525,10 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		Params           map[string]any           `json:"params"`
-		ComponentPresets map[string]string        `json:"component_presets,omitempty"`
-		BasePreset       *worker.BasePresetUpdate `json:"base_preset"`
-		DryRun           bool                     `json:"dry_run"`
-		ExpectedSHA256   string                   `json:"expected_sha256"`
+		Params           map[string]any    `json:"params"`
+		ComponentPresets map[string]string `json:"component_presets,omitempty"`
+		DryRun           bool              `json:"dry_run"`
+		ExpectedSHA256   string            `json:"expected_sha256"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -2553,7 +2545,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	resp, err := s.worker.UpdateDefaults(r.Context(), modelID, req.Params, req.ComponentPresets, req.BasePreset, req.DryRun, strings.TrimSpace(req.ExpectedSHA256))
+	resp, err := s.worker.UpdateDefaults(r.Context(), modelID, req.Params, req.ComponentPresets, req.DryRun, strings.TrimSpace(req.ExpectedSHA256))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
@@ -2576,11 +2568,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusBadRequest, "missing_sha256", resp.Error)
 			return
 		}
-		if strings.Contains(resp.Error, "Base preset name is required") {
-			writeError(w, http.StatusBadRequest, "invalid_base_preset", resp.Error)
-			return
-		}
-		if len(resp.Unsupported) == 0 && len(resp.Changes) == 0 && resp.BasePresetChange == nil && resp.SHA256 == "" {
+		if len(resp.Unsupported) == 0 && len(resp.Changes) == 0 && resp.SHA256 == "" {
 			writeError(w, http.StatusUnprocessableEntity, "update_defaults_failed", resp.Error, resp.Traceback)
 			return
 		}

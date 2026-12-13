@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import base_preset, param
+from slidercad import param
 
 # ==============================================================================
 # SliderCAD Discovery
@@ -28,17 +28,13 @@ STACKING_LIP_STAGE2_Z: float = 2.5
 STACKING_LIP_SHARP_HEIGHT: float = STACKING_LIP_STAGE2_Z + STACKING_LIP_STEP_INSET
 
 
-@base_preset(
-    "Standard Stacking Lip",
-    desc="Continuous Gridfinity top stacking rim with 0.6 mm printable flat top",
-)
 @dataclass
 class GridfinityStackingLipParams:
     """Continuous Gridfinity top stacking rim."""
 
     top_flat: float = param(
         0.6,
-        desc="Flat top rim width; wider is sturdier and slightly shorter",
+        description="Flat top rim width; wider is sturdier and slightly shorter",
         unit="mm",
         min=0.4,
         max=1.2,

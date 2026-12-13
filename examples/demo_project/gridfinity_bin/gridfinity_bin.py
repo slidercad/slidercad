@@ -19,7 +19,7 @@ from typing import Literal
 
 from build123d import *
 from OCP.StdFail import StdFail_NotDone
-from slidercad import base_preset, group, param, register_libraries
+from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
 
@@ -46,7 +46,7 @@ class CoreParams:
     grid_x: int = param(
         2,
         label="Grid X (Width)",
-        desc="Number of grid units along X",
+        description="Number of grid units along X",
         min=1,
         max=8,
         step=1,
@@ -54,7 +54,7 @@ class CoreParams:
     grid_y: int = param(
         2,
         label="Grid Y (Depth)",
-        desc="Number of grid units along Y",
+        description="Number of grid units along Y",
         min=1,
         max=8,
         step=1,
@@ -62,30 +62,30 @@ class CoreParams:
     grid_z: int = param(
         6,
         label="Grid Z (Height)",
-        desc="Number of 7 mm height units along Z",
+        description="Number of 7 mm height units along Z",
         min=2,
         max=12,
         step=1,
     )
     unit_size: float = param(
         42.0,
-        desc="Base XY grid pitch (standard Gridfinity = 42)",
+        description="Base XY grid pitch (standard Gridfinity = 42)",
         unit="mm",
     )
     unit_z: float = param(
         7.0,
         label="Z Unit Pitch",
-        desc="Vertical height unit pitch (standard = 7)",
+        description="Vertical height unit pitch (standard = 7)",
         unit="mm",
     )
     grid_clearance: float = param(
         0.5,
-        desc="Total XY clearance gap between adjacent bins",
+        description="Total XY clearance gap between adjacent bins",
         unit="mm",
     )
     wall_thickness: float = param(
         1.2,
-        desc="Exterior wall thickness",
+        description="Exterior wall thickness",
         unit="mm",
         min=0.8,
         max=4.0,
@@ -93,7 +93,7 @@ class CoreParams:
     )
     floor_thickness: float = param(
         2.0,
-        desc="Solid floor thickness above base feet",
+        description="Solid floor thickness above base feet",
         unit="mm",
         min=1.0,
         max=6.0,
@@ -101,7 +101,7 @@ class CoreParams:
     )
     corner_radius: float = param(
         3.75,
-        desc="Outer vertical corner radius",
+        description="Outer vertical corner radius",
         unit="mm",
         min=1.0,
         max=8.0,
@@ -115,15 +115,15 @@ class ScoopParams:
 
     enabled: bool = param(
         True,
-        desc="Enable interior finger scoops",
+        description="Enable interior finger scoops",
     )
     style: Literal["directional", "bowl"] = param(
         "directional",
-        desc="Per-wall scoops or 360° dish bottom",
+        description="Per-wall scoops or 360° dish bottom",
     )
     bowl_radius: float = param(
         8.0,
-        desc="All-around floor fillet radius",
+        description="All-around floor fillet radius",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -132,7 +132,7 @@ class ScoopParams:
     )
     front_radius: float = param(
         12.0,
-        desc="Front (-Y) finger scoop radius (0 = off)",
+        description="Front (-Y) finger scoop radius (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -141,7 +141,7 @@ class ScoopParams:
     )
     back_radius: float = param(
         6.0,
-        desc="Back (+Y) finger scoop radius (0 = off)",
+        description="Back (+Y) finger scoop radius (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -150,7 +150,7 @@ class ScoopParams:
     )
     left_radius: float = param(
         0.0,
-        desc="Left (-X) finger scoop radius (0 = off)",
+        description="Left (-X) finger scoop radius (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -159,7 +159,7 @@ class ScoopParams:
     )
     right_radius: float = param(
         0.0,
-        desc="Right (+X) finger scoop radius (0 = off)",
+        description="Right (+X) finger scoop radius (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -174,12 +174,12 @@ class DividersParams:
 
     enabled: bool = param(
         False,
-        desc="Add interior dividing walls",
+        description="Add interior dividing walls",
     )
     x: int = param(
         1,
         label="X Dividers",
-        desc="Divider walls along X (0 = undivided)",
+        description="Divider walls along X (0 = undivided)",
         min=0,
         max=6,
         step=1,
@@ -187,14 +187,14 @@ class DividersParams:
     y: int = param(
         0,
         label="Y Dividers",
-        desc="Divider walls along Y (0 = undivided)",
+        description="Divider walls along Y (0 = undivided)",
         min=0,
         max=6,
         step=1,
     )
     thickness: float = param(
         1.2,
-        desc="Dividing wall thickness",
+        description="Dividing wall thickness",
         unit="mm",
         min=0.8,
         max=3.0,
@@ -208,11 +208,11 @@ class OverhangParams:
 
     enabled: bool = param(
         False,
-        desc="Extend upper body over drawer spacer gaps",
+        description="Extend upper body over drawer spacer gaps",
     )
     front: float = param(
         0.0,
-        desc="Extension past front (-Y) grid boundary",
+        description="Extension past front (-Y) grid boundary",
         unit="mm",
         min=0.0,
         max=40.0,
@@ -220,7 +220,7 @@ class OverhangParams:
     )
     back: float = param(
         0.0,
-        desc="Extension past back (+Y) grid boundary",
+        description="Extension past back (+Y) grid boundary",
         unit="mm",
         min=0.0,
         max=40.0,
@@ -228,7 +228,7 @@ class OverhangParams:
     )
     left: float = param(
         0.0,
-        desc="Extension past left (-X) grid boundary",
+        description="Extension past left (-X) grid boundary",
         unit="mm",
         min=0.0,
         max=40.0,
@@ -236,7 +236,7 @@ class OverhangParams:
     )
     right: float = param(
         0.0,
-        desc="Extension past right (+X) grid boundary",
+        description="Extension past right (+X) grid boundary",
         unit="mm",
         min=0.0,
         max=40.0,
@@ -244,7 +244,7 @@ class OverhangParams:
     )
     chamfer_angle: float = param(
         45.0,
-        desc="Underside transition angle (flattened if the bin is too short)",
+        description="Underside transition angle (flattened if the bin is too short)",
         unit="°",
         min=30.0,
         max=65.0,
@@ -252,10 +252,6 @@ class OverhangParams:
     )
 
 
-@base_preset(
-    "2x2x6U - Scoop - Label 1U",
-    desc="2x2x6U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
-)
 @dataclass
 class GridfinityBinParams:
     """Single source of truth parameters for the parametric Gridfinity bin."""

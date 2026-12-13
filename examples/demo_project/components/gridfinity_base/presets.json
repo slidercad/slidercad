@@ -1,5 +1,7 @@
 {
   "base": {
+    "label": "Solid Feet (No Magnets)",
+    "description": "42 mm-pitch solid Gridfinity base feet without corner magnet pockets",
     "verification": {
       "status": "verified"
     }

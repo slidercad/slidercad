@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from build123d import *
-from slidercad import base_preset, param
+from slidercad import param
 
 # ==============================================================================
 # SliderCAD Discovery
@@ -34,25 +34,21 @@ __role__ = "component"
 LABEL_ROOF_THICKNESS: float = 0.6
 
 
-@base_preset(
-    "Pred Printable Label (Standard Fit)",
-    desc="Pred-compatible recessed label shelf with FDM-friendly clearance to prevent label buckling",
-)
 @dataclass
 class GridfinityLabelHolderParams:
     """Pred-compatible printable label holder shelf & recessed socket."""
 
     shelf_full_width: bool = param(
         False,
-        desc="Span shelf full compartment width instead of sizing to label",
+        description="Span shelf full compartment width instead of sizing to label",
     )
     placement: Literal["center", "left", "right", "per_column"] = param(
         "center",
-        desc="Label placement along X",
+        description="Label placement along X",
     )
     units: int = param(
         1,
-        desc="Label width in grid units (clamped to Grid X)",
+        description="Label width in grid units (clamped to Grid X)",
         min=1,
         max=6,
         step=1,
@@ -60,7 +56,7 @@ class GridfinityLabelHolderParams:
     )
     column: int | None = param(
         None,
-        desc="1-indexed column start (overrides left/center/right)",
+        description="1-indexed column start (overrides left/center/right)",
         min=1,
         max=8,
         step=1,
@@ -68,11 +64,11 @@ class GridfinityLabelHolderParams:
     )
     wall: Literal["back", "front"] = param(
         "back",
-        desc="Compartment wall for label shelf",
+        description="Compartment wall for label shelf",
     )
     width_margin: float = param(
         5.2,
-        desc="Margin subtracted from unit width for pocket X span (1U = 36.8 mm)",
+        description="Margin subtracted from unit width for pocket X span (1U = 36.8 mm)",
         unit="mm",
         min=4.0,
         max=8.0,
@@ -80,7 +76,7 @@ class GridfinityLabelHolderParams:
     )
     height: float = param(
         11.8,
-        desc="Label plate pocket depth (Y)",
+        description="Label plate pocket depth (Y)",
         unit="mm",
         min=8.0,
         max=20.0,
@@ -88,7 +84,7 @@ class GridfinityLabelHolderParams:
     )
     thickness: float = param(
         1.2,
-        desc="Recessed pocket & undercut tab slot height (Z)",
+        description="Recessed pocket & undercut tab slot height (Z)",
         unit="mm",
         min=0.6,
         max=3.0,
@@ -96,7 +92,7 @@ class GridfinityLabelHolderParams:
     )
     shelf_depth: float = param(
         14.5,
-        desc="Inward depth (Y) of supporting shelf overhang",
+        description="Inward depth (Y) of supporting shelf overhang",
         unit="mm",
         min=8.0,
         max=25.0,
@@ -104,7 +100,7 @@ class GridfinityLabelHolderParams:
     )
     shelf_thickness: float = param(
         2.6,
-        desc="Vertical thickness of shelf deck",
+        description="Vertical thickness of shelf deck",
         unit="mm",
         min=1.6,
         max=6.0,
@@ -112,14 +108,14 @@ class GridfinityLabelHolderParams:
     )
     fin_count: int | None = param(
         None,
-        desc="Manual support fin count per compartment (Auto = calculated)",
+        description="Manual support fin count per compartment (Auto = calculated)",
         min=0,
         max=12,
         step=1,
     )
     fin_max_span: float = param(
         12.0,
-        desc="Max unsupported bridge span when fin count is Auto",
+        description="Max unsupported bridge span when fin count is Auto",
         unit="mm",
         min=4.0,
         max=30.0,
@@ -128,7 +124,7 @@ class GridfinityLabelHolderParams:
     )
     fin_thickness: float = param(
         0.8,
-        desc="Thickness of each support fin",
+        description="Thickness of each support fin",
         unit="mm",
         min=0.4,
         max=2.4,
@@ -136,7 +132,7 @@ class GridfinityLabelHolderParams:
     )
     overhang_angle: float = param(
         35.0,
-        desc="Support fin angle underneath label shelf",
+        description="Support fin angle underneath label shelf",
         unit="°",
         min=25.0,
         max=65.0,
@@ -144,7 +140,7 @@ class GridfinityLabelHolderParams:
     )
     tab_width: float = param(
         6.8,
-        desc="Width (Y) of side snap-in retention tab slots",
+        description="Width (Y) of side snap-in retention tab slots",
         unit="mm",
         min=3.0,
         max=12.0,
@@ -152,7 +148,7 @@ class GridfinityLabelHolderParams:
     )
     tab_extension: float = param(
         0.8,
-        desc="Extension (X) of side retention tab notches per side",
+        description="Extension (X) of side retention tab notches per side",
         unit="mm",
         min=0.0,
         max=2.0,

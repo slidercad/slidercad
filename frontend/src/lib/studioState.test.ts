@@ -404,60 +404,51 @@ describe('StudioState', () => {
 		expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
 	});
 
-	it('applyUpdateDefaults metadata-only preserves live params and skips re-render', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const detail1 = makeDetail(box, 50);
-		const detail2 = {
-			...makeDetail(box, 50),
-			presets: [
-				{
-					key: 'base',
-					label: 'Renamed Base',
-					description: 'Updated desc',
-					source: 'base' as const,
-					params: {},
-				},
-			],
-		};
-		mockApi.getModel.mockResolvedValueOnce(detail1).mockResolvedValueOnce(detail2);
-		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
-		mockApi.updateModelDefaults.mockResolvedValueOnce({
-			ok: true,
-			updated: 0,
-			base_preset_updated: true,
-			changes: [],
-			unsupported: [],
-		});
-
-		await state.selectModel('lib/box');
-		state.updateParam('width', 77, 'preview');
-		await state.applyUpdateDefaults('abc123', {
-			includeParams: false,
-			basePreset: { label: 'Renamed Base', description: 'Updated desc' },
-		});
-
-		expect(mockApi.updateModelDefaults).toHaveBeenCalledWith('lib/box', {
-			params: {},
-			base_preset: { label: 'Renamed Base', description: 'Updated desc' },
-			dry_run: false,
-			expected_sha256: 'abc123',
-		});
-		expect(state.presets[0]?.label).toBe('Renamed Base');
-		expect(state.params).toEqual({ width: 77 });
-		expect(mockApi.renderModel).toHaveBeenCalledTimes(1);
-	});
-
-	it('openUpdateSourceModal closes preset modals and records intent', () => {
+	it('openUpdateSourceModal closes preset modals', () => {
 		state.savePresetModalOpen = true;
 		state.presetDetailsModalOpen = true;
 		state.managePresetsModalOpen = true;
-		state.openUpdateSourceModal('metadata');
+		state.openUpdateSourceModal();
 		expect(state.savePresetModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);
-		expect(state.updateSourceIntent).toBe('metadata');
 		expect(state.updateSourceModalOpen).toBe(true);
+	});
+
+	it('renamePreset on base updates presets and syncModelPresetSummaries', async () => {
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.models = [box];
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
+		await state.selectModel('lib/box');
+
+		mockApi.renamePreset.mockResolvedValueOnce({
+			ok: true,
+			key: 'base',
+			presets: [
+				{
+					key: 'base',
+					label: 'Standard Box',
+					description: '40mm baseline',
+					source: 'base',
+					tags: ['Workshop'],
+					params: {},
+				},
+			],
+		});
+
+		const newKey = await state.renamePreset('base', 'base', 'Standard Box', '40mm baseline', ['Workshop']);
+		expect(newKey).toBe('base');
+		expect(state.models[0]?.presets).toEqual([
+			{
+				key: 'base',
+				label: 'Standard Box',
+				description: '40mm baseline',
+				source: 'base',
+				tags: ['Workshop'],
+			},
+		]);
+		expect(state.activeModel?.presets).toEqual(state.models[0]?.presets);
 	});
 
 	it('preserves unsaved param edits in paramMemory across model switches and supports cancelActiveBuild & skipOnboarding', async () => {
@@ -1461,6 +1452,7 @@ describe('StudioState tags & browse mode', () => {
 		await state.savePreset('Compact', 'Small', 'user', false, null, ['Desk']);
 		expect(mockApi.savePreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
 		expect(state.models[0].presets).toEqual([
+			{ key: 'base', label: 'Base', source: 'base' },
 			{ key: 'compact', label: 'Compact', description: 'Small', source: 'user', tags: ['Desk'] },
 		]);
 
@@ -1487,6 +1479,7 @@ describe('StudioState tags & browse mode', () => {
 			tags: ['Travel'],
 		});
 		expect(state.models[0].presets).toEqual([
+			{ key: 'base', label: 'Base', source: 'base' },
 			{ key: 'mini', label: 'Mini', description: 'Tiny', source: 'user', tags: ['Travel'] },
 		]);
 

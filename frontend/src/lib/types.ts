@@ -484,36 +484,12 @@ export interface UnsupportedDefaultChange {
 	in_library?: boolean;
 }
 
-export interface BasePresetUpdate {
-	label: string;
-	description: string;
-}
-
-export interface BasePresetInfo {
-	label: string;
-	description: string;
-	can_edit: boolean;
-	unsupported_reason?: string;
-}
-
-export interface BasePresetChange {
-	action: 'add' | 'update' | 'remove';
-	line: number;
-	old_label: string;
-	new_label: string;
-	old_description: string;
-	new_description: string;
-}
-
 export interface UpdateDefaultsResponse {
 	ok: boolean;
 	file?: string;
 	rel_path?: string;
 	sha256?: string;
 	updated?: number;
-	base_preset?: BasePresetInfo;
-	base_preset_change?: BasePresetChange;
-	base_preset_updated?: boolean;
 	changes: DefaultChange[];
 	unsupported: UnsupportedDefaultChange[];
 	error?: string;

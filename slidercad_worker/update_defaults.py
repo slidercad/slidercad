@@ -22,7 +22,7 @@ from typing import Any
 from slidercad import load_preset
 from slidercad.params import is_spec
 
-from . import base_preset, coercion, errors, schema, source_edit
+from . import coercion, errors, schema, source_edit
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -725,7 +725,6 @@ def apply_to_file(
     *,
     dry_run: bool,
     expected_sha256: str,
-    new_base_preset: dict[str, Any] | None,
     component_presets: dict[str, Any] | None,
     component_index: dict[Path, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], bool]:
@@ -748,9 +747,6 @@ def apply_to_file(
         component_presets=component_presets if isinstance(component_presets, dict) else None,
         component_index=component_index,
     )
-    bp_info, bp_change, bp_spans, bp_error = base_preset.plan_base_preset_updates(
-        src, py_path, params_cls, library_root, new_base_preset
-    )
     changes = plan.changes
 
     base_resp: dict[str, Any] = {
@@ -760,20 +756,15 @@ def apply_to_file(
         "sha256": src.sha256,
         "changes": changes,
         "unsupported": plan.unsupported,
-        "base_preset": bp_info,
     }
-    if bp_change is not None:
-        base_resp["base_preset_change"] = bp_change
 
     def fail(error: str) -> tuple[dict[str, Any], bool]:
         return {**base_resp, "ok": False, "error": error}, False
 
-    if bp_error is not None and not changes:
-        return fail(bp_error)
     if dry_run:
         return base_resp, False
 
-    if not changes and bp_change is None and plan.unsupported:
+    if not changes and plan.unsupported:
         return fail("None of the changed fields can be updated in this model file; no changes were written.")
 
     expected_clean = expected_sha256.strip()
@@ -786,12 +777,11 @@ def apply_to_file(
     if expected_clean != src.sha256:
         return fail("File changed on disk since preview; please preview again before applying.")
 
-    all_spans = [*plan.spans, *bp_spans]
-    if not all_spans:
-        return {**base_resp, "updated": 0, "base_preset_updated": False}, False
+    if not plan.spans:
+        return {**base_resp, "updated": 0}, False
 
     try:
-        new_bytes = source_edit.apply_spans(src, all_spans, str(py_path))
+        new_bytes = source_edit.apply_spans(src, plan.spans, str(py_path))
     except source_edit.EditRejected as exc:
         return fail(str(exc))
     try:
@@ -805,17 +795,8 @@ def apply_to_file(
     except Exception:
         pass
 
-    updated_dp_info = dict(bp_info)
-    if bp_change is not None:
-        updated_dp_info = {
-            "label": bp_change["new_label"],
-            "description": bp_change["new_description"],
-            "can_edit": True,
-        }
     return {
         **base_resp,
         "sha256": hashlib.sha256(new_bytes).hexdigest(),
         "updated": len(changes),
-        "base_preset": updated_dp_info,
-        "base_preset_updated": bp_change is not None,
     }, True

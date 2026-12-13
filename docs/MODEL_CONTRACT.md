@@ -187,7 +187,7 @@ class in the file, and not an annotation on the entrypoint's first argument.
 
 | Tier                             | `parametric` | Criteria                                                                                                                          | Schema & Preview Behavior                                                                                                                                                                                                                                           |
 | -------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Stem>Params` `@dataclass` + `create_<stem>(params)`                                                                     | Full structured UI form, `@base_preset`, presets, and safe source `update-defaults`.                                                                                                                                                                                |
+| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Stem>Params` `@dataclass` + `create_<stem>(params)`                                                                     | Full structured UI form, presets, and safe source `update-defaults`.                                                                                                                                                                                                |
 | **Tier 2 (Function Parametric)** | `true`       | Defines `create_<stem>` with typed function parameters and no `<Stem>Params` class                                                | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported.                                                                                                                                                            |
 | **Tier 1 (Arbitrary Script)**    | `false`      | No `create_<stem>`, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` at module level | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
 
@@ -264,7 +264,7 @@ __role__ = "component"  # or "spec"; omit for "model", the default
     - **A spec never defines geometry.** It must not import `build123d` or
       define `create_<stem>` or `preview_<stem>`; computed values such as an
       `@property` stay allowed. A spec never renders or exports, and
-      `update-defaults` and `@base_preset` do not apply to it.
+      `update-defaults` does not apply to it.
     - **A model names the spec preset it was designed around.**
       `group(SpecParams, preset="<key>")` requires `preset=` for a spec, and the
       key must exist in the spec's `presets.json`. A key a parent preset's
@@ -411,7 +411,7 @@ draws it passes the group on:
 | :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A spec imports `build123d` or defines `create_`/`preview_` | `A spec holds values and never defines geometry, so it must not import build123d or define create_<stem> or preview_<stem>: move the geometry into a component that takes the spec as a group` |
 | `group(Spec)` without `preset=`                            | `group(Spec) needs preset=<key>: a spec has no Base, so a model must name the preset it was designed around (presets: ...)`                                                                    |
-| `group(Spec, preset="base")` or `@base_preset` on a spec   | `specs have no Base`                                                                                                                                                                           |
+| `group(Spec, preset="base")`                               | `specs have no Base`                                                                                                                                                                           |
 | A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                                       |
 | A preset leaves a field out                                | `Preset 'key' of spec Spec is missing field(s): name`                                                                                                                                          |
 | A spec with no presets                                     | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
@@ -472,16 +472,11 @@ SliderCAD bundles the Apache-2.0, zero-dependency `slidercad` Python package
 (`python/slidercad/`, also published on PyPI as `pip install slidercad`) and
 automatically installs it into its managed Python environment:
 
-- **`@base_preset(label, *, desc=None)`**: Class decorator on the root
-  `<Model>Params` dataclass setting
-  `__base_preset__ = {"label": ..., "description": ...}` so the canonical code
-  defaults display a meaningful label instead of `"Base"`. A spec has no Base,
-  so `@base_preset` on a spec raises `ValueError`.
-- **`param(default=<none>, *, label=None, desc=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**:
+- **`param(default=<none>, *, label=None, description=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**:
   Leave out `default` for a spec's fields. Attaches standard
   `dataclasses.Field.metadata` keys:
     - `label` (`str`): Override auto-humanized field label.
-    - `description` (`str`): Tooltip/help text (mapped from `desc`).
+    - `description` (`str`): Tooltip/help text.
     - `unit` (`str`): Unit badge (`"mm"`, `"in"`, `"°"`, `"U"`, etc.).
     - `min`, `max`, `step` (`int | float`): Numeric bounds and step increment.
     - `item_label` (`str`): Label for items inside a list field.
@@ -491,7 +486,7 @@ automatically installs it into its managed Python environment:
       resolve from root `<Model>Params`.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with
   the same UI metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label=None, desc=None, when=None, show=None, hide=None, bind=None)`**:
+- **`group(factory, *, enabled=True, preset=None, params=None, label=None, description=None, when=None, show=None, hide=None, bind=None)`**:
   Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a
   nullable group (`SubParams | None`) to make the section optional and disabled
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
@@ -630,8 +625,10 @@ automatically installs it into its managed Python environment:
 Three terms keep the preset vocabulary unambiguous:
 
 - **Base** is the preset made of the code's field values. It is always present
-  on a model or component, keyed `"base"`, and its label comes from
-  `@base_preset`. A spec has no field values in code, so it has no Base.
+  on a model or component, keyed `"base"`, and its optional `label`,
+  `description`, `tags`, and `verification` live in `presets.json`'s `"base"`
+  block (defaulting to `"Base"`). A spec has no field values in code, so it has
+  no Base.
 - **Preferred** is the preset a model opens with: the library's `preferred`
   recommendation, overridden by the user's pin. Without either, a model opens on
   base, and a spec, which has none, on the first in its `presets.json`.
@@ -648,6 +645,9 @@ negotiated through a version number.
 	"tags": ["spool", "workshop"],
 	"preferred": "prusa_spool_holder",
 	"base": {
+		"label": "Standard Spool Holder",
+		"description": "44 mm spool hub retaining clip",
+		"tags": ["standard"],
 		"verification": {
 			"status": "verified",
 			"note": "Printed in PETG, clean fit"
@@ -729,9 +729,9 @@ negotiated through a version number.
 
 ## 7. Safe Source Default Updates (`update-defaults`)
 
-SliderCAD can write modified parameter defaults and Base preset metadata
-(`@base_preset`) back into `<model>.py` via `POST /models/<id>/update-defaults`.
-A spec has no defaults in code to write, so the request is refused for one
+SliderCAD can write modified parameter defaults back into `<model>.py` via
+`POST /models/<id>/update-defaults`. A spec has no defaults in code to write, so
+the request is refused for one
 (`A spec has no defaults in its code to update: its values live in its presets.`):
 
 - **UTF-8 & BOM safe**: Preserves UTF-8 BOM (`\xef\xbb\xbf`) if present and
@@ -752,15 +752,8 @@ A spec has no defaults in code to write, so the request is refused for one
       `owner_class`, `in_library`, and optional `source_rel_path` /
       `source_file` for in-library components). When both local and unsupported
       fields are changed, applying updates writes only the local literals and
-      leaves external/unsupported fields untouched; when zero local fields (and
-      no `@base_preset` change) can be updated, apply fails closed without
-      touching disk.
-- **Optional `@base_preset` metadata**: Passing
-  `base_preset: { "label": "...", "description": "..." }` safely adds, updates,
-  or removes `@base_preset(...)` on the root `<Model>Params` dataclass
-  (inserting `base_preset` into `slidercad` imports — or adding
-  `from slidercad import base_preset` — when needed). Metadata-only updates
-  (`updated == 0`) preserve Base's verification status.
+      leaves external/unsupported fields untouched; when zero local fields can
+      be updated, apply fails closed without touching disk.
 - **Optimistic locking**: Non-dry-run applies (`dry_run: false`) require a
   non-empty `expected_sha256` matching the current file SHA-256 on disk;
   otherwise HTTP `400` or stale-file conflict is returned.

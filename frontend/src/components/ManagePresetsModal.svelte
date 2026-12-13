@@ -204,11 +204,17 @@
 			while (queuedPresetTags !== null) {
 				const batch = queuedPresetTags;
 				queuedPresetTags = null;
+				const effectiveLabel =
+					batch.preset.key === 'base' && batch.preset.label === 'Base' ? '' : batch.preset.label;
+				const effectiveDesc =
+					batch.preset.key === 'base' && batch.preset.description === 'Parameters defined in the model script'
+						? ''
+						: batch.preset.description;
 				await studio.renamePreset(
 					batch.preset.key,
 					batch.preset.source,
-					batch.preset.label,
-					batch.preset.description,
+					effectiveLabel,
+					effectiveDesc,
 					batch.tags,
 				);
 			}
@@ -230,8 +236,13 @@
 		manageError = '';
 		manageSuccess = '';
 		editingKey = preset.key;
-		editLabel = preset.label;
-		editDescription = preset.description;
+		if (preset.key === 'base') {
+			editLabel = preset.label === 'Base' ? '' : preset.label;
+			editDescription = preset.description === 'Parameters defined in the model script' ? '' : preset.description;
+		} else {
+			editLabel = preset.label;
+			editDescription = preset.description;
+		}
 	}
 
 	function startVerify(preset: Preset) {
@@ -264,7 +275,7 @@
 
 	async function submitEdit(preset: Preset) {
 		const trimmed = editLabel.replace(/\s+/g, ' ').trim();
-		if (!trimmed) {
+		if (!trimmed && preset.key !== 'base') {
 			manageError = 'Preset name is required.';
 			return;
 		}
@@ -274,7 +285,7 @@
 		try {
 			await studio.renamePreset(preset.key, preset.source, trimmed, editDescription.trim());
 			editingKey = null;
-			manageSuccess = `Updated preset "${trimmed}".`;
+			manageSuccess = preset.key === 'base' ? 'Updated Base preset.' : `Updated preset "${trimmed}".`;
 		} catch (err) {
 			manageError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -381,7 +392,47 @@
 			{@const baseVer = getPresetVerification(canonicalBase)}
 			{@const baseVerLabel = getVerificationMeta(baseVer.status).label}
 			<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 px-3 py-2">
-				{#if verifyingKey === canonicalBase.key}
+				{#if editingKey === canonicalBase.key}
+					<form
+						class="space-y-2"
+						onsubmit={(e) => {
+							e.preventDefault();
+							void submitEdit(canonicalBase);
+						}}
+					>
+						<label class="block space-y-1">
+							<span class="hint block font-medium">Preset Name</span>
+							<input
+								type="text"
+								bind:value={editLabel}
+								placeholder="Base"
+								class="input-bordered input w-full bg-base-100 text-xs input-xs"
+							/>
+						</label>
+						<label class="block space-y-1">
+							<span class="hint block font-medium">Description</span>
+							<textarea
+								bind:value={editDescription}
+								rows="2"
+								placeholder="Optional short note shown on hover"
+								class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"
+							></textarea>
+						</label>
+						<div class="flex justify-end gap-1.5">
+							<button
+								type="button"
+								class="btn btn-ghost btn-xs"
+								disabled={actionBusy}
+								onclick={() => {
+									editingKey = null;
+								}}
+							>
+								Cancel
+							</button>
+							<button type="submit" class="btn btn-primary btn-xs" disabled={actionBusy}> Save </button>
+						</div>
+					</form>
+				{:else if verifyingKey === canonicalBase.key}
 					<form
 						class="space-y-2"
 						onsubmit={(e) => {
@@ -454,6 +505,27 @@
 									{baseVer.note}
 								</p>
 							{/if}
+							{#if taggingKey !== canonicalBase.key && canonicalBase.tags && canonicalBase.tags.length > 0}
+								{#if locked(canonicalBase)}
+									<div class="mt-1 flex flex-wrap gap-1">
+										{#each canonicalBase.tags as tag (tag)}
+											<Badge>{tag}</Badge>
+										{/each}
+									</div>
+								{:else}
+									<button
+										type="button"
+										class="mt-1 flex cursor-pointer flex-wrap gap-1 text-left"
+										title="Click to edit tags"
+										disabled={actionBusy}
+										onclick={() => startTagging(canonicalBase)}
+									>
+										{#each canonicalBase.tags as tag (tag)}
+											<Badge>{tag}</Badge>
+										{/each}
+									</button>
+								{/if}
+							{/if}
 						</div>
 						<div class="flex shrink-0 items-center gap-0.5">
 							<button
@@ -487,18 +559,52 @@
 									aria-hidden="true"
 								/>
 							</button>
-							{#if studio.activeModel?.parametric && !studio.activeLibraryReadOnly}
-								<IconButton
-									icon={LucidePenLine}
-									label="Update base model in source file"
-									title="Update base model in source file…"
-									disabled={actionBusy}
-									quiet
-									onclick={() => studio.openUpdateSourceModal('metadata')}
-								/>
-							{/if}
+							<button
+								type="button"
+								aria-pressed={taggingKey === canonicalBase.key}
+								class={`btn btn-square btn-ghost btn-xs ${
+									taggingKey === canonicalBase.key ? 'text-primary' : 'opacity-60 hover:opacity-100'
+								}`}
+								disabled={actionBusy || locked(canonicalBase)}
+								title={locked(canonicalBase)
+									? READ_ONLY_TITLE
+									: taggingKey === canonicalBase.key
+										? 'Done editing tags'
+										: 'Edit tags'}
+								aria-label={`Edit tags for ${canonicalBase.label}`}
+								onclick={() => startTagging(canonicalBase)}
+							>
+								<LucideTag class="h-3.5 w-3.5" aria-hidden="true" />
+							</button>
+							<IconButton
+								icon={LucidePenLine}
+								label={`Edit ${canonicalBase.label}`}
+								title={locked(canonicalBase) ? READ_ONLY_TITLE : 'Edit preset'}
+								disabled={actionBusy || locked(canonicalBase)}
+								quiet
+								onclick={() => startEdit(canonicalBase)}
+							/>
 						</div>
 					</div>
+					{#if taggingKey === canonicalBase.key}
+						<div class="flex items-start gap-1.5 border-t border-base-300/60 pt-1.5">
+							<span class="flex h-7 shrink-0 items-center" title="Preset tags">
+								<LucideTag class="h-3.5 w-3.5 opacity-55" aria-hidden="true" />
+							</span>
+							<div class="min-w-0 flex-1">
+								<TagInput
+									id="manage-preset-tags-base"
+									bind:tags={taggingTags}
+									bind:draft={taggingDraft}
+									disabled={actionBusy}
+									subtle
+									autofocus
+									placeholder="Add preset tags…"
+									onchange={(next) => void queueSavePresetTags(canonicalBase, next)}
+								/>
+							</div>
+						</div>
+					{/if}
 				{/if}
 			</div>
 		{/if}

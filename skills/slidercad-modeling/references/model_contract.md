@@ -191,9 +191,10 @@ and `threemf` all default to `False`; pass `stl=True`, `step=True`, or
 
 Use the helpers from `slidercad`:
 
-- `param(default, ...)` and `param_list(factory, ...)` accept `label`, `desc`,
-  `unit`, `min`, `max`, `step`, `item_label` and `when`. Leave out `default`
-  only in a spec; anywhere else a field without a default is an error.
+- `param(default, ...)` and `param_list(factory, ...)` accept `label`,
+  `description`, `unit`, `min`, `max`, `step`, `item_label` and `when`. Leave
+  out `default` only in a spec; anywhere else a field without a default is an
+  error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
   `preset="<key>"` is required for a spec. `bind={"child_field": "path"}` keeps
@@ -202,13 +203,9 @@ Use the helpers from `slidercad`:
   returns translucent context geometry in the same coordinate frame; SliderCAD
   excludes it from exports and printable bounding boxes. Share placement math
   via a small `_layout(params)` helper.
-- `@base_preset("<Label>", desc="...")` goes on the root `<Model>Params` class
-  only and names defaults that match a real object. Not on a spec: it has no
-  Base.
 
 If you need zero third-party imports (not even `slidercad`), plain
-`dataclasses.field(metadata=...)` works identically — the help text key there is
-`description`, not `desc`. See
+`dataclasses.field(metadata=...)` works identically. See
 [Example without helpers](#example-without-helpers).
 
 SliderCAD reads types and field metadata, never `#` comments.
@@ -225,15 +222,15 @@ SliderCAD reads types and field metadata, never `#` comments.
 
 These apply to the `slidercad` helpers.
 
-| Item        | Rule                                                                                 |
-| :---------- | :----------------------------------------------------------------------------------- |
-| `desc`      | Help text.                                                                           |
-| `label`     | Overrides the automatic field label. Use it only when the automatic one reads badly. |
-| `unit`      | Shown as a badge.                                                                    |
-| `step`      | `0.1` for mm lengths.                                                                |
-| Auto values | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`.      |
-| Lists       | `param_list(...)`.                                                                   |
-| Long calls  | Put `param(...)` on multiple lines when it has more than about 3 keywords.           |
+| Item          | Rule                                                                                 |
+| :------------ | :----------------------------------------------------------------------------------- |
+| `description` | Help text.                                                                           |
+| `label`       | Overrides the automatic field label. Use it only when the automatic one reads badly. |
+| `unit`        | Shown as a badge.                                                                    |
+| `step`        | `0.1` for mm lengths.                                                                |
+| Auto values   | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`.      |
+| Lists         | `param_list(...)`.                                                                   |
+| Long calls    | Put `param(...)` on multiple lines when it has more than about 3 keywords.           |
 
 ### `when` paths
 
@@ -244,7 +241,7 @@ These apply to the `slidercad` helpers.
 from dataclasses import dataclass
 from typing import Literal
 
-from slidercad import base_preset, group, param
+from slidercad import group, param
 
 
 @dataclass
@@ -271,7 +268,6 @@ class HoleParams:
     )
 
 
-@base_preset("Small Knob", desc="Matches a 6 mm shaft")
 @dataclass
 class KnobParams:
     core: CoreParams = group(CoreParams)

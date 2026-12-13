@@ -366,4 +366,42 @@ describe('buildTagTree', () => {
 		expect(ancestorKeysForModel(full, 'cad/knob')).toEqual(['lib:cad', 'tag:cad:__untagged__']);
 		expect(ancestorKeysForModel(full, 'cad/bin')).toEqual(['lib:cad', 'tag:cad:compact']);
 	});
+
+	it('displays, groups, and filters base preset summaries alongside named presets', () => {
+		const models: ModelInfo[] = [
+			makeModel({
+				id: 'cad/caddy',
+				name: 'Bottle Caddy',
+				tags: ['Storage'],
+				presets: [
+					{ key: 'base', label: '6-Pack Flat', source: 'base', tags: ['RC'] },
+					{ key: '13pack', label: '13-Pack Magnetic', source: 'project', tags: ['TLR'] },
+				],
+			}),
+		];
+
+		const byTag = buildTagTree([CAD], models, {});
+		expect(shape(byTag)).toEqual([
+			[
+				'CAD',
+				[
+					['RC', ['Bottle Caddy']],
+					['Storage', ['Bottle Caddy']],
+					['TLR', ['Bottle Caddy']],
+				],
+			],
+		]);
+
+		const rcOnly = buildTagTree([CAD], models, {}, { query: 'tag:rc' });
+		const rcLib = asFolder(rcOnly[0]);
+		const rcGroup = asFolder(rcLib.children[0]);
+		const rcModel = rcGroup.children[0] as TreeModelNode;
+		expect(rcModel.presetsExpandedByDefault).toBe(true);
+		expect(rcModel.presets?.map((p) => p.preset.key)).toEqual(['base']);
+
+		const folderSearch = buildModelTree([CAD], models, {}, { query: '6-pack' });
+		const fLib = asFolder(folderSearch[0]);
+		const fModel = fLib.children[0] as TreeModelNode;
+		expect(fModel.presets?.map((p) => p.preset.key)).toEqual(['base']);
+	});
 });

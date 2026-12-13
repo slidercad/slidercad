@@ -179,7 +179,7 @@ export function resolveUniquePresetName(
  * Compute a smart collision-free starting name when saving a new preset from
  * the Base model configuration:
  * 1. Humanized dynamic suffix from `export_filename(params)` (e.g. `54 mm TPU`)
- * 2. Custom `@base_preset(...)` label if non-generic
+ * 2. Custom Base preset label if non-generic
  * 3. Model display name (e.g. `Spool Cap`)
  * 4. `'Custom Preset'`
  */

@@ -64,7 +64,6 @@ import type {
 	SetupLogEvent,
 	SetupProgressEvent,
 	StatusState,
-	BasePresetUpdate,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -195,7 +194,6 @@ export class StudioState {
 	presetDetailsModalOpen = $state(false);
 	savePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
-	updateSourceIntent = $state<'params' | 'metadata'>('params');
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
 	reloadedVisible = $state(false);
@@ -1440,16 +1438,34 @@ export class StudioState {
 	}
 
 	private syncModelPresetSummaries(modelId: string, presets: Preset[]): void {
-		const summaries: PresetSummary[] = presets
-			.filter((p) => p.key !== BASE_PRESET_KEY)
-			.map((p) => ({
-				key: p.key,
-				label: p.label,
-				...(p.description ? { description: p.description } : {}),
-				source: p.source,
-				...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
-			}));
+		const isSpec = this.models.find((m) => m.id === modelId)?.role === 'spec';
+		const basePreset = presets.find((p) => p.key === BASE_PRESET_KEY);
+		const named = presets.filter((p) => p.key !== BASE_PRESET_KEY);
+		const hasBaseMeta = Boolean(
+			basePreset
+			&& ((basePreset.label.trim() !== '' && basePreset.label.trim() !== 'Base')
+				|| (basePreset.description.trim() !== ''
+					&& basePreset.description.trim() !== 'Parameters defined in the model script')
+				|| (basePreset.tags && basePreset.tags.length > 0)),
+		);
+		const toSummary = (p: Preset): PresetSummary => ({
+			key: p.key,
+			label: p.label,
+			...(p.description ? { description: p.description } : {}),
+			source: p.source,
+			...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
+		});
+		const summaries: PresetSummary[] = [];
+		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta)) {
+			summaries.push(toSummary(basePreset));
+		}
+		for (const p of named) {
+			summaries.push(toSummary(p));
+		}
 		this.models = this.models.map((m) => (m.id === modelId ? { ...m, presets: summaries } : m));
+		if (this.activeModel?.id === modelId) {
+			this.activeModel = { ...this.activeModel, presets: summaries };
+		}
 	}
 
 	async savePreset(
@@ -1610,11 +1626,10 @@ export class StudioState {
 		}
 	}
 
-	openUpdateSourceModal(intent: 'params' | 'metadata' = 'params'): void {
+	openUpdateSourceModal(): void {
 		this.savePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
 		this.managePresetsModalOpen = false;
-		this.updateSourceIntent = intent;
 		this.updateSourceModalOpen = true;
 	}
 
@@ -1630,22 +1645,14 @@ export class StudioState {
 		});
 	}
 
-	async applyUpdateDefaults(
-		expectedSha256: string,
-		options?: {
-			includeParams?: boolean;
-			basePreset?: BasePresetUpdate;
-		},
-	): Promise<UpdateDefaultsResponse> {
+	async applyUpdateDefaults(expectedSha256: string): Promise<UpdateDefaultsResponse> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			throw new Error('No active model');
 		}
-		const includeParams = options?.includeParams !== false;
 		const resp = await api.updateModelDefaults(modelId, {
-			params: includeParams ? this.params : {},
-			...(includeParams ? { component_presets: this.selectedComponentPresets } : {}),
-			...(options?.basePreset ? { base_preset: options.basePreset } : {}),
+			params: this.params,
+			component_presets: this.selectedComponentPresets,
 			dry_run: false,
 			expected_sha256: expectedSha256,
 		});

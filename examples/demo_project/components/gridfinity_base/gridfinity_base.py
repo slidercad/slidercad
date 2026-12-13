@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass
 
 from build123d import *
-from slidercad import base_preset, group, param, register_libraries
+from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
 
@@ -33,10 +33,6 @@ GRIDFINITY_FOOT_HEIGHT: float = 4.75
 GRIDFINITY_CORNER_RADIUS: float = 3.75
 
 
-@base_preset(
-    "Solid Feet (No Magnets)",
-    desc="42 mm-pitch solid Gridfinity base feet without corner magnet pockets",
-)
 @dataclass
 class GridfinityBaseParams:
     """Standard 42 mm Gridfinity-compatible modular base feet."""
@@ -44,7 +40,7 @@ class GridfinityBaseParams:
     grid_x: int | None = param(
         None,
         label="Gridfinity X Override",
-        desc="Feet along X for standalone or auto-sized models (Gridfinity Bin uses Grid X)",
+        description="Feet along X for standalone or auto-sized models (Gridfinity Bin uses Grid X)",
         unit="U",
         min=1,
         max=12,
@@ -53,7 +49,7 @@ class GridfinityBaseParams:
     grid_y: int | None = param(
         None,
         label="Gridfinity Y Override",
-        desc="Feet along Y for standalone or auto-sized models (Gridfinity Bin uses Grid Y)",
+        description="Feet along Y for standalone or auto-sized models (Gridfinity Bin uses Grid Y)",
         unit="U",
         min=1,
         max=12,
@@ -62,18 +58,18 @@ class GridfinityBaseParams:
     magnets: bool = param(
         False,
         label="Base Magnet Pockets",
-        desc="Cut 4 corner magnet pockets per Gridfinity foot cell",
+        description="Cut 4 corner magnet pockets per Gridfinity foot cell",
     )
     magnet: MagnetDiscParams = group(
         MagnetDiscParams,
         preset="disc_6x2",
-        desc="The magnets you are using: pick a size, or add your own measured size to the Magnet Disc spec",
+        description="The magnets you are using: pick a size, or add your own measured size to the Magnet Disc spec",
         when={"magnets": True},
     )
     magnet_clearance: float = param(
         0.1,
         label="Magnet Diametral Clearance",
-        desc="Extra pocket diameter over the magnet (lower for a press fit, higher for glue)",
+        description="Extra pocket diameter over the magnet (lower for a press fit, higher for glue)",
         unit="mm",
         min=-0.2,
         max=0.6,
@@ -82,7 +78,7 @@ class GridfinityBaseParams:
     )
     magnet_recess: float = param(
         0.2,
-        desc="Extra pocket depth so magnets sit just below the foot's bottom face",
+        description="Extra pocket depth so magnets sit just below the foot's bottom face",
         unit="mm",
         min=0.0,
         max=1.0,
@@ -92,11 +88,11 @@ class GridfinityBaseParams:
     screws: bool = param(
         False,
         label="Screw Holes",
-        desc="Cut corner screw holes (combine with Base Magnet Pockets to recess screw heads flush)",
+        description="Cut corner screw holes (combine with Base Magnet Pockets to recess screw heads flush)",
     )
     screw_diameter: float = param(
         3.0,
-        desc="Screw through-hole diameter",
+        description="Screw through-hole diameter",
         unit="mm",
         min=2.0,
         max=6.0,

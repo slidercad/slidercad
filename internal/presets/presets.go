@@ -73,9 +73,18 @@ func NormalizeVerification(v *Verification) *Verification {
 	}
 }
 
+const defaultBaseDescription = "Parameters defined in the model script"
+
 // BaseSection holds metadata-only overrides for the canonical base preset.
 type BaseSection struct {
+	Label        string        `json:"label,omitempty"`
+	Description  string        `json:"description,omitempty"`
+	Tags         []string      `json:"tags,omitempty"`
 	Verification *Verification `json:"verification,omitempty"`
+}
+
+func (b *BaseSection) isEmpty() bool {
+	return b == nil || (b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil)
 }
 
 // PresetEntry is the JSON schema stored for each named preset inside presets.json.
@@ -103,12 +112,10 @@ type PresetFile struct {
 	Presets   PresetEntries `json:"presets,omitzero"`
 }
 
-// BaseMeta carries optional display metadata for the synthesized canonical base preset.
+// BaseMeta carries options for the synthesized canonical base preset.
 // NoBase marks a spec, whose values all live in its presets: it has no base preset to list.
 type BaseMeta struct {
-	Label       string
-	Description string
-	NoBase      bool
+	NoBase bool
 }
 
 // Preset is the resolved preset returned to the UI.
@@ -407,8 +414,11 @@ func readPresetFile(path string) (PresetFile, error) {
 
 func writePresetFile(path string, file PresetFile) error {
 	if file.Base != nil {
+		file.Base.Label = strings.TrimSpace(file.Base.Label)
+		file.Base.Description = strings.TrimSpace(file.Base.Description)
+		file.Base.Tags = NormalizeTags(file.Base.Tags)
 		file.Base.Verification = NormalizeVerification(file.Base.Verification)
-		if file.Base.Verification == nil {
+		if file.Base.isEmpty() {
 			file.Base = nil
 		}
 	}
@@ -678,24 +688,30 @@ func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
 	return out
 }
 
-func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
-	var baseVerification *Verification
-	if projFile.Base != nil {
-		baseVerification = NormalizeVerification(projFile.Base.Verification)
+func baseDisplayFields(base *BaseSection) (label, description string, tags []string, verification *Verification, hasCustomMeta bool) {
+	label = "Base"
+	description = defaultBaseDescription
+	if base == nil {
+		return label, description, nil, nil, false
 	}
+	l := strings.TrimSpace(base.Label)
+	d := strings.TrimSpace(base.Description)
+	tags = NormalizeTags(base.Tags)
+	verification = NormalizeVerification(base.Verification)
+	hasCustomMeta = l != "" || d != "" || len(tags) > 0
+	if l != "" {
+		label = l
+		description = d
+	} else if d != "" {
+		description = d
+	}
+	return label, description, tags, verification, hasCustomMeta
+}
+
+func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
+	baseLabel, baseDesc, baseTags, baseVerification, _ := baseDisplayFields(projFile.Base)
 
 	merged := mergePresetEntries(projFile, userFile)
-
-	baseLabel := "Base"
-	baseDesc := "Parameters defined in the model script"
-	if baseMeta != nil {
-		if l := strings.TrimSpace(baseMeta.Label); l != "" {
-			baseLabel = l
-		}
-		if d := strings.TrimSpace(baseMeta.Description); d != "" {
-			baseDesc = d
-		}
-	}
 
 	result := make([]Preset, 0, len(merged)+1)
 	if baseMeta == nil || !baseMeta.NoBase {
@@ -704,6 +720,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 			Label:        baseLabel,
 			Description:  baseDesc,
 			Source:       "base",
+			Tags:         baseTags,
 			Verification: baseVerification,
 			Params:       map[string]any{},
 		})
@@ -727,7 +744,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 	return result
 }
 
-func summarizeFiles(projFile, userFile PresetFile) ModelSummary {
+func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
 	projTags := NormalizeTags(projFile.Tags)
 	userTags := NormalizeTags(userFile.Tags)
 	var combined []string
@@ -738,9 +755,25 @@ func summarizeFiles(projFile, userFile PresetFile) ModelSummary {
 		combined = NormalizeTags(raw)
 	}
 	merged := mergePresetEntries(projFile, userFile)
+	baseLabel, baseDesc, baseTags, _, hasBaseMeta := baseDisplayFields(projFile.Base)
+	includeBase := !noBase && (len(merged) > 0 || hasBaseMeta)
+
 	var summaries []PresetSummary
-	if len(merged) > 0 {
-		summaries = make([]PresetSummary, 0, len(merged))
+	if includeBase || len(merged) > 0 {
+		capLen := len(merged)
+		if includeBase {
+			capLen++
+		}
+		summaries = make([]PresetSummary, 0, capLen)
+		if includeBase {
+			summaries = append(summaries, PresetSummary{
+				Key:         "base",
+				Label:       baseLabel,
+				Description: baseDesc,
+				Source:      "base",
+				Tags:        baseTags,
+			})
+		}
 		for _, m := range merged {
 			label := m.entry.Label
 			if label == "" {
@@ -766,7 +799,7 @@ func summarizeFiles(projFile, userFile PresetFile) ModelSummary {
 // LoadModelSummary reads a model's project and user preset files and returns its
 // normalized tags and lightweight preset summaries. Missing or malformed preset files
 // are ignored without logging.
-func LoadModelSummary(modelID, modelDir string) ModelSummary {
+func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
@@ -784,13 +817,13 @@ func LoadModelSummary(modelID, modelDir string) ModelSummary {
 		}
 	}
 
-	return summarizeFiles(projFile, userFile)
+	return summarizeFiles(projFile, userFile, noBase)
 }
 
-// ListSummaries returns lightweight preset summaries (excluding "base") in exact
-// presets.List order. Missing or malformed preset files are ignored without logging.
+// ListSummaries returns lightweight preset summaries in exact presets.List order.
+// Missing or malformed preset files are ignored without logging.
 func ListSummaries(modelID, modelDir string) []PresetSummary {
-	return LoadModelSummary(modelID, modelDir).Presets
+	return LoadModelSummary(modelID, modelDir, false).Presets
 }
 
 // SetModelTags replaces the model-level tags in the target scope ("project" or "user")
@@ -846,7 +879,7 @@ func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary,
 			}
 		}
 	}
-	return summarizeFiles(projFile, userFile), nil
+	return summarizeFiles(projFile, userFile, false), nil
 }
 
 // ListStrict returns the synthesized base preset followed by project and user presets,
@@ -1097,12 +1130,12 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 		if err != nil {
 			return err
 		}
-		if norm == nil {
+		if existing.Base == nil {
+			existing.Base = &BaseSection{}
+		}
+		existing.Base.Verification = norm
+		if existing.Base.isEmpty() {
 			existing.Base = nil
-		} else {
-			existing.Base = &BaseSection{
-				Verification: norm,
-			}
 		}
 		return writePresetFile(targetPath, existing)
 	}
@@ -1153,14 +1186,15 @@ func downgradeBaseVerificationAtPathLocked(targetPath string) error {
 		return nil
 	}
 	if norm.Note == "" {
-		existing.Base = nil
+		existing.Base.Verification = nil
 	} else {
-		existing.Base = &BaseSection{
-			Verification: &Verification{
-				Status: StatusUnverified,
-				Note:   norm.Note,
-			},
+		existing.Base.Verification = &Verification{
+			Status: StatusUnverified,
+			Note:   norm.Note,
 		}
+	}
+	if existing.Base.isEmpty() {
+		existing.Base = nil
 	}
 	return writePresetFile(targetPath, existing)
 }
@@ -1233,8 +1267,41 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 	defer storeMu.Unlock()
 
 	oldKey = strings.TrimSpace(oldKey)
-	if oldKey == "" || oldKey == "base" {
-		return "", errors.New("cannot rename canonical base preset")
+	if oldKey == "" {
+		return "", errors.New("preset key is required")
+	}
+	if oldKey == "base" {
+		targetPath := ProjectPresetPath(modelID, modelDir)
+		if targetPath == "" {
+			return "", errors.New("project model directory is unavailable")
+		}
+		existing, err := readPresetFile(targetPath)
+		if err != nil {
+			return "", err
+		}
+		if existing.Base == nil {
+			existing.Base = &BaseSection{}
+		}
+		trimmedLabel := strings.TrimSpace(newLabel)
+		if strings.EqualFold(trimmedLabel, "Base") {
+			trimmedLabel = ""
+		}
+		trimmedDesc := strings.TrimSpace(newDescription)
+		if trimmedLabel == "" && trimmedDesc == defaultBaseDescription {
+			trimmedDesc = ""
+		}
+		existing.Base.Label = trimmedLabel
+		existing.Base.Description = trimmedDesc
+		if tags != nil {
+			existing.Base.Tags = NormalizeTags(*tags)
+		}
+		if existing.Base.isEmpty() {
+			existing.Base = nil
+		}
+		if err := writePresetFile(targetPath, existing); err != nil {
+			return "", err
+		}
+		return "base", nil
 	}
 	trimmedLabel := strings.TrimSpace(newLabel)
 	if trimmedLabel == "" {

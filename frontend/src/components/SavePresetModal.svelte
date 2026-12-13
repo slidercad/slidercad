@@ -582,7 +582,7 @@
 						type="button"
 						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
 						disabled={saving}
-						onclick={() => studio.openUpdateSourceModal('params')}
+						onclick={() => studio.openUpdateSourceModal()}
 					>
 						Update source file…
 					</button>

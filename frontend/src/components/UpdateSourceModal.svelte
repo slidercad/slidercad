@@ -7,18 +7,13 @@
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
-	import FormField from './FormField.svelte';
 
 	const formId = $props.id();
-
-	let nameInputEl: HTMLInputElement | undefined = $state();
 
 	let previewLoading = $state(false);
 	let previewData = $state<UpdateDefaultsResponse | null>(null);
 	let previewError = $state('');
 
-	let draftLabel = $state('');
-	let draftDescription = $state('');
 	let acknowledged = $state(false);
 
 	let applying = $state(false);
@@ -29,33 +24,6 @@
 
 	const canonicalBase = $derived(studio.presets.find((p) => p.key === 'base') ?? null);
 	const baseVer = $derived(getPresetVerification(canonicalBase));
-
-	const dpInfo = $derived(previewData?.base_preset ?? null);
-	const canEditMeta = $derived(Boolean(dpInfo?.can_edit));
-
-	const origLabel = $derived(dpInfo?.label ?? '');
-	const origDesc = $derived(dpInfo?.description ?? '');
-	const trimmedLabel = $derived(draftLabel.trim());
-	const trimmedDesc = $derived(draftDescription.trim());
-
-	const metaValidationError = $derived(
-		canEditMeta && trimmedDesc !== '' && trimmedLabel === ''
-			? 'Base model name is required when a description is set.'
-			: '',
-	);
-
-	const metaDirty = $derived(Boolean(canEditMeta && (trimmedLabel !== origLabel || trimmedDesc !== origDesc)));
-
-	const metaActionHint = $derived.by(() => {
-		if (!metaDirty) return '';
-		if (origLabel === '' && origDesc === '') {
-			return 'Will add @base_preset to the root Params class.';
-		}
-		if (trimmedLabel === '' && trimmedDesc === '') {
-			return 'Will remove @base_preset (reverts display name to "Base").';
-		}
-		return 'Will update @base_preset in the source file.';
-	});
 
 	const unsupportedGroups = $derived(previewData ? groupUnsupportedDefaults(previewData.unsupported) : []);
 
@@ -69,25 +37,11 @@
 
 	const willApplyParams = $derived(paramChangesCount > 0);
 
-	const canSubmit = $derived(
-		Boolean(
-			previewData
-			&& !previewLoading
-			&& !applying
-			&& !metaValidationError
-			&& (metaDirty || willApplyParams)
-			&& acknowledged,
-		),
-	);
+	const canSubmit = $derived(Boolean(previewData && !previewLoading && !applying && willApplyParams && acknowledged));
 
 	const footerSummary = $derived.by(() => {
-		const parts: string[] = [];
-		if (metaDirty) parts.push('Base metadata');
-		if (willApplyParams) {
-			parts.push(`${paramChangesCount} parameter default${paramChangesCount === 1 ? '' : 's'}`);
-		}
-		if (parts.length === 0) return 'No changes to apply';
-		return `Updating ${parts.join(' + ')}`;
+		if (!willApplyParams) return 'No changes to apply';
+		return `Updating ${paramChangesCount} parameter default${paramChangesCount === 1 ? '' : 's'}`;
 	});
 
 	async function loadPreview(initForm: boolean): Promise<void> {
@@ -105,15 +59,7 @@
 			} else {
 				previewData = resp;
 				if (initForm) {
-					draftLabel = resp.base_preset?.label ?? '';
-					draftDescription = resp.base_preset?.description ?? '';
 					acknowledged = false;
-					if (studio.updateSourceIntent === 'metadata' && resp.base_preset?.can_edit) {
-						queueMicrotask(() => {
-							nameInputEl?.focus();
-							if (draftLabel) nameInputEl?.select();
-						});
-					}
 				}
 			}
 		} catch (err) {
@@ -138,8 +84,6 @@
 				previewError = '';
 				applyError = '';
 				applySuccess = '';
-				draftLabel = '';
-				draftDescription = '';
 				acknowledged = false;
 				void loadPreview(true);
 			});
@@ -173,43 +117,24 @@
 		applyError = '';
 		applySuccess = '';
 		try {
-			const resp = await studio.applyUpdateDefaults(previewData.sha256 ?? '', {
-				includeParams: willApplyParams,
-				basePreset: metaDirty ? { label: trimmedLabel, description: trimmedDesc } : undefined,
-			});
+			const resp = await studio.applyUpdateDefaults(previewData.sha256 ?? '');
 
 			const targetRel = resp.rel_path || previewData.rel_path || 'source file';
-			const updatedCount = resp.updated ?? (willApplyParams ? previewData.changes.length : 0);
-			const skippedCount = willApplyParams ? (resp.unsupported?.length ?? previewData.unsupported.length) : 0;
-			const didMeta = Boolean(resp.base_preset_updated ?? metaDirty);
+			const updatedCount = resp.updated ?? previewData.changes.length;
+			const skippedCount = resp.unsupported?.length ?? previewData.unsupported.length;
 
-			const summaryParts: string[] = [];
-			if (didMeta) {
-				summaryParts.push('base preset metadata');
-			}
-			if (updatedCount > 0) {
-				summaryParts.push(`${updatedCount} parameter default${updatedCount === 1 ? '' : 's'}`);
-			}
-			let msg = `Updated ${summaryParts.join(' and ')} in ${targetRel}.`;
+			let msg = `Updated ${updatedCount} parameter default${updatedCount === 1 ? '' : 's'} in ${targetRel}.`;
 			if (skippedCount > 0) {
 				msg += ` ${skippedCount} external/unsupported parameter(s) were skipped.`;
 			}
 			applySuccess = msg;
 
-			const nextDp = resp.base_preset ?? {
-				label: trimmedLabel,
-				description: trimmedDesc,
-				can_edit: canEditMeta,
-			};
-			draftLabel = nextDp.label;
-			draftDescription = nextDp.description;
 			acknowledged = false;
 			previewData = {
 				...previewData,
 				sha256: resp.sha256 ?? previewData.sha256,
-				base_preset: nextDp,
-				changes: willApplyParams ? [] : previewData.changes,
-				unsupported: willApplyParams ? [] : previewData.unsupported,
+				changes: [],
+				unsupported: [],
 			};
 		} catch (err) {
 			applyError = err instanceof Error ? err.message : String(err);
@@ -262,48 +187,7 @@
 				<Alert variant="error">{previewError}</Alert>
 			{:else if previewData}
 				<form id={formId} class="space-y-4" onsubmit={handleApply} novalidate>
-					<!-- Base Model Metadata -->
-					<section class="space-y-2.5">
-						{#if !canEditMeta && dpInfo?.unsupported_reason}
-							<p class="hint">{dpInfo.unsupported_reason}.</p>
-						{/if}
-
-						<div class="space-y-2.5">
-							<FormField label="Base Model Name" for="source-base-name-input">
-								<input
-									bind:this={nameInputEl}
-									id="source-base-name-input"
-									type="text"
-									bind:value={draftLabel}
-									disabled={!canEditMeta || applying}
-									placeholder="Base"
-									aria-invalid={metaValidationError ? 'true' : undefined}
-									class="input-bordered input w-full text-xs input-sm"
-									class:input-error={Boolean(metaValidationError)}
-								/>
-							</FormField>
-
-							<FormField label="Description" for="source-base-desc-input">
-								<textarea
-									id="source-base-desc-input"
-									bind:value={draftDescription}
-									disabled={!canEditMeta || applying}
-									rows="2"
-									placeholder="Optional description for the base defaults..."
-									class="textarea-bordered textarea w-full py-1.5 text-xs leading-relaxed"></textarea>
-							</FormField>
-
-							{#if metaValidationError}
-								<p class="hint hint--error">{metaValidationError}</p>
-							{:else if metaActionHint}
-								<p class="hint">{metaActionHint}</p>
-							{/if}
-						</div>
-					</section>
-
-					<div class="border-t border-base-300/70"></div>
-
-					<!-- Section 2: Parameter Defaults -->
+					<!-- Parameter Defaults -->
 					<section class="space-y-2.5">
 						<div class="flex items-center justify-between gap-2">
 							<h3 class="text-xs font-semibold">Parameter Defaults</h3>
@@ -430,12 +314,12 @@
 				<span class="hint truncate">{footerSummary}</span>
 				<div class="flex shrink-0 items-center gap-2">
 					<button type="button" class="btn btn-ghost btn-sm" disabled={applying} onclick={closeModal}>
-						{applySuccess && !metaDirty && !willApplyParams ? 'Close' : 'Cancel'}
+						{applySuccess && !willApplyParams ? 'Close' : 'Cancel'}
 					</button>
 					<button type="submit" form={formId} class="btn btn-primary btn-sm" disabled={!canSubmit}>
 						{#if applying}
 							<span class="loading loading-xs loading-spinner"></span>
-						{:else if hasPartialChanges && willApplyParams && !metaDirty}
+						{:else if hasPartialChanges && willApplyParams}
 							Update {previewData.changes.length} Local Default{previewData.changes.length === 1
 								? ''
 								: 's'}

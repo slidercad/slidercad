@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import http_request, running_worker_server
 
-from slidercad_worker import errors, source_edit
+from slidercad_worker import source_edit
 from slidercad_worker.state import WorkerState
 
 
@@ -315,20 +315,20 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
     assert comp_path.read_text(encoding="utf-8") == comp_src
 
 
-def test_update_defaults_base_preset_add_update_remove_and_bom(tmp_path: Path) -> None:
+def test_update_defaults_preserves_bom(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
     model_dir = lib_dir / "models" / "caddy"
     model_dir.mkdir(parents=True)
     py_path = model_dir / "caddy.py"
 
-    # Model with slidercad import, no @base_preset yet, and UTF-8 BOM
+    # Model with slidercad import and UTF-8 BOM
     src = (
         "from dataclasses import dataclass\n"
         "from slidercad import group, param\n"
         "\n"
         "@dataclass\n"
         "class CaddyParams:\n"
-        "    slots: int = param(4, desc='Number of slots')\n"
+        "    slots: int = param(4, description='Number of slots')\n"
         "\n"
         "def create_caddy(params: CaddyParams):\n"
         "    return None\n"
@@ -336,151 +336,21 @@ def test_update_defaults_base_preset_add_update_remove_and_bom(tmp_path: Path) -
     py_path.write_bytes(b"\xef\xbb\xbf" + src.encode("utf-8"))
 
     state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
-
-    # 1. Preview without base_preset returns empty raw metadata & can_edit=True
-    preview0 = state.update_defaults("demo/models/caddy", {}, dry_run=True)
-    assert preview0["ok"] is True
-    assert preview0["base_preset"] == {"label": "", "description": "", "can_edit": True}
-    assert "base_preset_change" not in preview0
-
-    # 2. Validation error when description is non-empty and label is empty
-    with pytest.raises(errors.HttpError) as exc_info:
-        state.update_defaults(
-            "demo/models/caddy",
-            {},
-            dry_run=True,
-            new_base_preset={"label": "   ", "description": "Some desc"},
-        )
-    assert exc_info.value.status == 400
-
-    # 3. Add @base_preset + update parameter default atomically (preserving BOM)
-    preview_add = state.update_defaults(
-        "demo/models/caddy",
-        {"slots": 6},
-        dry_run=True,
-        new_base_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
-    )
-    assert preview_add["ok"] is True
-    assert preview_add["base_preset_change"]["action"] == "add"
-    assert len(preview_add["changes"]) == 1
-
-    applied_add = state.update_defaults(
-        "demo/models/caddy",
-        {"slots": 6},
-        dry_run=False,
-        expected_sha256=preview_add["sha256"],
-        new_base_preset={"label": "2S Shorty 4×1", "description": "Upright pit caddy"},
-    )
-    assert applied_add["ok"] is True
-    assert applied_add["updated"] == 1
-    assert applied_add["base_preset_updated"] is True
-    assert applied_add["base_preset"] == {
-        "label": "2S Shorty 4×1",
-        "description": "Upright pit caddy",
-        "can_edit": True,
-    }
-    raw_after_add = py_path.read_bytes()
-    assert raw_after_add.startswith(b"\xef\xbb\xbf")
-    text_after_add = raw_after_add.decode("utf-8-sig")
-    assert "from slidercad import base_preset, group, param" in text_after_add
-    assert '@base_preset("2S Shorty 4×1", desc="Upright pit caddy")' in text_after_add
-
-    # Schema reflects newly added @base_preset
-    schema = state.get_schema("demo/models/caddy")
-    assert schema["base_preset"] == {
-        "label": "2S Shorty 4×1",
-        "description": "Upright pit caddy",
-    }
-
-    # 4. Update existing @base_preset to multi-line (long label+desc) without changing params
-    long_desc = "4-pack pinwheel on a 2x2 Gridfinity base with a support-free center finger pull loop"
-    preview_upd = state.update_defaults(
-        "demo/models/caddy",
-        {},
-        dry_run=True,
-        new_base_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
-    )
-    assert preview_upd["ok"] is True
-    assert preview_upd["base_preset_change"]["action"] == "update"
-    assert preview_upd["changes"] == []
-
-    applied_upd = state.update_defaults(
-        "demo/models/caddy",
-        {},
-        dry_run=False,
-        expected_sha256=preview_upd["sha256"],
-        new_base_preset={"label": "2S Shorty Pinwheel", "description": long_desc},
-    )
-    assert applied_upd["ok"] is True
-    assert applied_upd["updated"] == 0
-    assert applied_upd["base_preset_updated"] is True
-    schema2 = state.get_schema("demo/models/caddy")
-    assert schema2["base_preset"] == {
-        "label": "2S Shorty Pinwheel",
-        "description": long_desc,
-    }
-
-    # 5. Remove @base_preset by clearing both label and description
-    preview_rem = state.update_defaults(
-        "demo/models/caddy",
-        {},
-        dry_run=True,
-        new_base_preset={"label": "", "description": ""},
-    )
-    assert preview_rem["base_preset_change"]["action"] == "remove"
-    applied_rem = state.update_defaults(
-        "demo/models/caddy",
-        {},
-        dry_run=False,
-        expected_sha256=preview_rem["sha256"],
-        new_base_preset={"label": "", "description": ""},
-    )
-    assert applied_rem["ok"] is True
-    assert applied_rem["base_preset_updated"] is True
-    assert "@base_preset" not in py_path.read_text(encoding="utf-8-sig")
-    schema3 = state.get_schema("demo/models/caddy")
-    assert "base_preset" not in schema3
-
-
-def test_update_defaults_base_preset_on_bare_dataclass_inserts_slidercad_import(tmp_path: Path) -> None:
-    lib_dir = tmp_path / "lib"
-    model_dir = lib_dir / "models" / "bare"
-    model_dir.mkdir(parents=True)
-    py_path = model_dir / "bare.py"
-    py_path.write_text(
-        "from dataclasses import dataclass\n"
-        "@dataclass\n"
-        "class BareParams:\n"
-        "    width: float = 10.0\n"
-        "def create_bare(params: BareParams):\n"
-        "    return None\n",
-        encoding="utf-8",
-    )
-
-    state = WorkerState([{"id": "demo", "name": "Demo", "path": str(lib_dir)}])
-    preview = state.update_defaults(
-        "demo/models/bare",
-        {"width": 12.0},
-        dry_run=True,
-        new_base_preset={"label": "Standard Bare", "description": ""},
-    )
+    preview = state.update_defaults("demo/models/caddy", {"slots": 6}, dry_run=True)
     assert preview["ok"] is True
-    assert preview["base_preset"]["can_edit"] is True
     assert len(preview["changes"]) == 1
 
     applied = state.update_defaults(
-        "demo/models/bare",
-        {"width": 12.0},
+        "demo/models/caddy",
+        {"slots": 6},
         dry_run=False,
         expected_sha256=preview["sha256"],
-        new_base_preset={"label": "Standard Bare", "description": ""},
     )
     assert applied["ok"] is True
-    assert applied["base_preset_updated"] is True
-    updated_src = py_path.read_text(encoding="utf-8")
-    assert "from slidercad import base_preset\n" in updated_src
-    assert '@base_preset("Standard Bare")' in updated_src
-    assert state.get_schema("demo/models/bare")["base_preset"] == {"label": "Standard Bare"}
+    assert applied["updated"] == 1
+    raw_after = py_path.read_bytes()
+    assert raw_after.startswith(b"\xef\xbb\xbf")
+    assert "slots: int = param(6, description='Number of slots')" in raw_after.decode("utf-8-sig")
 
 
 def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path: Path) -> None:

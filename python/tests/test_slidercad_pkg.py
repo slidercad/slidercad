@@ -17,7 +17,6 @@ if str(PKG_ROOT) not in sys.path:
 
 import slidercad
 from slidercad import (
-    base_preset,
     get_exports_dir,
     group,
     param,
@@ -28,13 +27,7 @@ from slidercad import (
 )
 
 
-def test_a_renamed_name_says_what_replaced_it() -> None:
-    # A library written for an older SliderCAD must not get the bare "cannot import name",
-    # which the app reads as the library needing a newer SliderCAD.
-    with pytest.raises(ImportError, match=r"slidercad 0\.5\.0 renamed 'default_preset' to 'base_preset'") as err:
-        from slidercad import default_preset  # noqa: F401
-    assert "cannot import name" not in str(err.value)
-
+def test_unknown_export_raises_import_error() -> None:
     with pytest.raises(ImportError, match=r"cannot import name 'no_such_name' from 'slidercad'"):
         from slidercad import no_such_name  # noqa: F401
     assert not hasattr(slidercad, "no_such_name")
@@ -66,7 +59,7 @@ def test_all_package_modules_carry_apache_spdx_header() -> None:
         assert any("SPDX-License-Identifier: Apache-2.0" in line for line in head), py_file.name
 
 
-def test_param_param_list_group_and_base_preset(tmp_path: Path) -> None:
+def test_param_param_list_and_group_metadata(tmp_path: Path) -> None:
     comp_dir = tmp_path / "components" / "lip"
     comp_dir.mkdir(parents=True)
     (comp_dir / "lip.py").write_text(
@@ -91,15 +84,17 @@ def test_param_param_list_group_and_base_preset(tmp_path: Path) -> None:
         spec.loader.exec_module(lip_mod)
         LipParams = lip_mod.LipParams
 
-        @base_preset("Standard", desc="Baseline box")
         @dataclass
         class BoxParams:
-            width: float = param(40.0, label="Width", desc="Overall width", unit="mm", min=5.0, max=200.0, step=1.0)
-            holes: list[float] = param_list(lambda: [10.0, 20.0], item_label="Hole", unit="mm")
-            lip: LipParams = group(LipParams, preset="tall", params={"bevel": 1.2})
+            width: float = param(
+                40.0, label="Width", description="Overall width", unit="mm", min=5.0, max=200.0, step=1.0
+            )
+            holes: list[float] = param_list(
+                lambda: [10.0, 20.0], item_label="Hole", description="Hole positions", unit="mm"
+            )
+            lip: LipParams = group(LipParams, preset="tall", params={"bevel": 1.2}, description="Top lip")
             optional_lip: LipParams | None = group(LipParams, enabled=False)
 
-        assert BoxParams.__base_preset__ == {"label": "Standard", "description": "Baseline box"}
         meta_by_name = {f.name: dict(f.metadata) for f in fields(BoxParams)}
         assert meta_by_name["width"] == {
             "label": "Width",
@@ -109,8 +104,12 @@ def test_param_param_list_group_and_base_preset(tmp_path: Path) -> None:
             "max": 200.0,
             "step": 1.0,
         }
-        assert meta_by_name["holes"] == {"item_label": "Hole", "unit": "mm"}
-        assert meta_by_name["lip"] == {"component_preset": "tall", "group_params": {"bevel": 1.2}}
+        assert meta_by_name["holes"] == {"item_label": "Hole", "description": "Hole positions", "unit": "mm"}
+        assert meta_by_name["lip"] == {
+            "description": "Top lip",
+            "component_preset": "tall",
+            "group_params": {"bevel": 1.2},
+        }
 
         inst = BoxParams()
         assert inst.width == 40.0
@@ -657,7 +656,5 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
             group(mod.MagnetParams, preset="missing")
         with pytest.raises(ValueError, match="Preset 'partial' of spec MagnetParams is missing field.*thickness"):
             group(mod.MagnetParams, preset="partial")
-        with pytest.raises(ValueError, match="specs have no Base"):
-            base_preset("Base")(mod.MagnetParams)
     finally:
         sys.modules.pop("test_magnet_spec", None)

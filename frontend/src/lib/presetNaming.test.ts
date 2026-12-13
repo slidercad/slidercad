@@ -87,7 +87,7 @@ describe('presetNaming', () => {
 			}),
 		).toBe('54 mm TPU');
 
-		// 2. Custom @base_preset label when no dynamic suffix exists
+		// 2. Custom Base label when no dynamic suffix exists
 		expect(
 			suggestNewPresetName({
 				exportFilename: 'can_lid',
