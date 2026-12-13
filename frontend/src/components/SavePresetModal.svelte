@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import {
 		collectComponentFields,
 		extractComponentPresetSelections,
@@ -10,27 +10,58 @@
 	import { normalizePresetLabel, slugifyPresetLabel, suggestNewPresetName } from '../lib/presetNaming';
 	import { pathBasename } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
+	import { appendTags } from '../lib/tags';
 	import type { Preset, PresetVerification } from '../lib/types';
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
+	import Badge from './Badge.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import FormField from './FormField.svelte';
+	import TagInput from './TagInput.svelte';
 
 	const formId = $props.id();
 
 	let nameInputEl: HTMLInputElement | undefined = $state();
 
+	let saveMode = $state<'update' | 'new'>('new');
 	let label = $state('');
 	let description = $state('');
+	let tags = $state<string[]>([]);
+	let tagDraft = $state('');
 	let scope = $state<'user' | 'project'>('user');
 	let sparseOnly = $state(true);
 	let setAsPreferred = $state(false);
+	let moreOptionsOpen = $state(false);
 
 	let saving = $state(false);
 	let formError = $state('');
 
 	const savedPresets = $derived(
 		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
+	);
+
+	const activeSavedPreset = $derived.by<Preset | null>(() => {
+		const cur = studio.presets.find((p) => p.key === studio.selectedPresetKey);
+		if (!cur || cur.key === 'base' || (cur.source !== 'user' && cur.source !== 'project')) {
+			return null;
+		}
+		return cur;
+	});
+
+	const canUpdateActive = $derived(
+		Boolean(
+			activeSavedPreset
+			&& !(studio.activeLibraryReadOnly && activeSavedPreset.source === 'project')
+			&& studio.paramsModified,
+		),
+	);
+
+	const effectiveScope = $derived<'user' | 'project'>(
+		saveMode === 'update' && activeSavedPreset
+			? activeSavedPreset.source === 'project'
+				? 'project'
+				: 'user'
+			: scope,
 	);
 
 	const matchingExisting = $derived.by<Preset | null>(() => {
@@ -82,7 +113,7 @@
 	});
 
 	const userScopedComponentWarnings = $derived.by<string[]>(() => {
-		if (scope !== 'project') return [];
+		if (effectiveScope !== 'project') return [];
 		const warnings: string[] = [];
 		const activeRefs = studio.effectiveComponentPresets;
 		for (const f of collectComponentFields(studio.fields)) {
@@ -102,12 +133,17 @@
 
 	const isAlreadyPreferred = $derived(Boolean(matchingExisting && studio.preferredKey === matchingExisting.key));
 
-	const overwriteNotice = $derived.by<{ title: string; detail: string } | null>(() => {
+	const overwriteNotice = $derived.by<{
+		variant: 'info' | 'warning' | 'error';
+		title: string;
+		detail: string;
+	} | null>(() => {
 		if (!matchingExisting || !matchKind) return null;
 		const targetName = matchingExisting.label;
 		if (matchKind === 'overwrite') {
 			const scopeLabel = scope === 'project' ? 'project' : 'user';
 			return {
+				variant: scope === 'project' ? 'error' : 'warning',
 				title: `Existing ${scopeLabel} preset will be overwritten`,
 				detail: matchedByKeyOnly
 					? `Maps to the same preset key as "${targetName}". Change the name to save as a new preset.`
@@ -116,6 +152,7 @@
 		}
 		if (matchKind === 'override-local') {
 			return {
+				variant: 'info',
 				title: 'Existing project preset will be overridden',
 				detail: matchedByKeyOnly
 					? `Maps to the same preset key as "${targetName}" on this device. Change the name to save as a new preset.`
@@ -123,6 +160,7 @@
 			};
 		}
 		return {
+			variant: 'error',
 			title: 'Existing user preset will be replaced',
 			detail: matchedByKeyOnly
 				? `Maps to the same preset key as "${targetName}" and will remove your local user copy. Change the name to save as a new preset.`
@@ -131,6 +169,7 @@
 	});
 
 	const submitLabel = $derived.by(() => {
+		if (canUpdateActive && saveMode === 'update') return 'Update Preset';
 		if (matchKind === 'override-local') return 'Save Local Override';
 		if (matchKind === 'overwrite' || matchKind === 'replace-project') return 'Overwrite Preset';
 		return 'Save New Preset';
@@ -146,23 +185,21 @@
 		formError = '';
 		sparseOnly = true;
 		setAsPreferred = false;
+		moreOptionsOpen = false;
 
 		const cur = studio.presets.find((p) => p.key === studio.selectedPresetKey);
-		if (cur && cur.key !== 'base' && (cur.source === 'user' || cur.source === 'project')) {
-			label = cur.label;
-			description = cur.description;
-			scope = cur.source === 'project' ? 'project' : 'user';
-		} else {
-			label = suggestNewPresetName({
-				exportFilename: studio.defaultExportFilename,
-				modelName: studio.activeModel?.name,
-				modelRelPath: studio.activeModel?.rel_path,
-				basePresetLabel: cur?.label,
-				existingPresets: studio.presets,
-			});
-			description = '';
-			scope = studio.config.preset_save_scope === 'project' ? 'project' : 'user';
-		}
+		saveMode = canUpdateActive ? 'update' : 'new';
+		label = suggestNewPresetName({
+			exportFilename: studio.defaultExportFilename,
+			modelName: studio.activeModel?.name,
+			modelRelPath: studio.activeModel?.rel_path,
+			basePresetLabel: cur?.label,
+			existingPresets: studio.presets,
+		});
+		description = '';
+		tags = [];
+		tagDraft = '';
+		scope = studio.config.preset_save_scope === 'project' ? 'project' : 'user';
 		// A read-only library takes no project presets; the user's own settings always can.
 		if (studio.activeLibraryReadOnly) scope = 'user';
 	}
@@ -174,16 +211,32 @@
 		if (isOpen && !wasOpen) {
 			wasOpen = true;
 			untrack(() => initializeForm());
-			queueMicrotask(() => {
+			if (saveMode === 'new') {
+				queueMicrotask(() => {
+					nameInputEl?.focus();
+					if (label) {
+						nameInputEl?.select();
+					}
+				});
+			}
+		} else if (!isOpen && wasOpen) {
+			wasOpen = false;
+		}
+	});
+
+	function selectMode(nextMode: 'update' | 'new') {
+		if (saveMode === nextMode) return;
+		saveMode = nextMode;
+		formError = '';
+		if (nextMode === 'new') {
+			void tick().then(() => {
 				nameInputEl?.focus();
 				if (label) {
 					nameInputEl?.select();
 				}
 			});
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
 		}
-	});
+	}
 
 	function closeModal() {
 		if (saving) return;
@@ -192,6 +245,35 @@
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+
+		if (canUpdateActive && saveMode === 'update' && activeSavedPreset) {
+			const existingVer = getPresetVerification(activeSavedPreset);
+			const nextVerification: PresetVerification = { status: 'unverified', note: existingVer.note };
+			const targetScope = activeSavedPreset.source === 'project' ? 'project' : 'user';
+
+			saving = true;
+			formError = '';
+			try {
+				const saved = await studio.savePreset(
+					activeSavedPreset.label,
+					activeSavedPreset.description,
+					targetScope,
+					!sparseOnly,
+					nextVerification,
+					activeSavedPreset.tags,
+				);
+				if (saved) {
+					saving = false;
+					closeModal();
+				}
+			} catch (err) {
+				formError = err instanceof Error ? err.message : String(err);
+			} finally {
+				saving = false;
+			}
+			return;
+		}
+
 		const trimmed = label.trim();
 		if (!trimmed) {
 			formError = 'Preset name is required.';
@@ -210,7 +292,14 @@
 		saving = true;
 		formError = '';
 		try {
-			const saved = await studio.savePreset(trimmed, description.trim(), scope, !sparseOnly, nextVerification);
+			const saved = await studio.savePreset(
+				trimmed,
+				description.trim(),
+				scope,
+				!sparseOnly,
+				nextVerification,
+				appendTags(tags, tagDraft),
+			);
 			if (saved) {
 				if (setAsPreferred && !isAlreadyPreferred && saved.key) {
 					await studio.setPreferredPreset(saved.key);
@@ -237,106 +326,47 @@
 >
 	{#if studio.activeModel}
 		<form id={formId} class="space-y-3" aria-label="Save Preset" onsubmit={handleSubmit} novalidate>
-			<FormField label="Preset Name" for="preset-name-input">
-				<!-- svelte-ignore a11y_autofocus -->
-				<input
-					bind:this={nameInputEl}
-					id="preset-name-input"
-					name="preset-name"
-					type="text"
-					required
-					autofocus
-					bind:value={label}
-					oninput={() => {
-						if (formError) formError = '';
-					}}
-					aria-invalid={formError ? 'true' : undefined}
-					aria-describedby={nameDescribedBy || undefined}
-					placeholder="e.g. Gridfinity Bin - 2x2x6U"
-					class="input-bordered input w-full input-sm"
-					class:input-error={Boolean(formError)}
-				/>
-				{#if overwriteNotice}
-					<Alert
-						id="preset-name-match-notice"
-						variant="error"
-						role="status"
-						title={overwriteNotice.title}
-						class="mt-2"
+			{#if canUpdateActive && activeSavedPreset}
+				<div
+					class="grid grid-cols-2 gap-1 rounded-box border border-base-300 bg-base-200/70 p-1"
+					role="tablist"
+				>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={saveMode === 'update'}
+						class="btn h-7 min-h-0 truncate text-xs btn-xs {saveMode === 'update'
+							? 'btn-primary'
+							: 'btn-ghost'}"
+						onclick={() => selectMode('update')}
 					>
-						<p>{overwriteNotice.detail}</p>
-					</Alert>
-				{:else if studio.activeModelIsSpec}
-					<p class="hint mt-1.5">Saves every value as a new preset, leaving the others as they are.</p>
-				{:else if isSavingFromBase}
-					<p class="hint mt-1.5">
-						Saves as a new preset without modifying
-						<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
-					</p>
-				{/if}
-			</FormField>
-
-			<FormField label="Description" for="preset-desc-input">
-				<input
-					id="preset-desc-input"
-					name="preset-description"
-					type="text"
-					bind:value={description}
-					placeholder="Optional short note shown on hover"
-					class="input-bordered input w-full input-sm"
-				/>
-			</FormField>
-
-			<fieldset class="space-y-1.5">
-				<legend class="text-xs font-semibold">Preset Type</legend>
-				<div class="grid grid-cols-2 gap-2">
-					<label
-						class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
-							scope === 'user'
-								? 'border-primary bg-primary/5'
-								: 'border-base-300 bg-base-100 hover:border-base-content/25'
-						}`}
+						Update {activeSavedPreset.label}
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={saveMode === 'new'}
+						class="btn h-7 min-h-0 truncate text-xs btn-xs {saveMode === 'new'
+							? 'btn-primary'
+							: 'btn-ghost'}"
+						onclick={() => selectMode('new')}
 					>
-						<input
-							type="radio"
-							name="preset-scope"
-							value="user"
-							bind:group={scope}
-							class="radio mt-0.5 radio-xs radio-primary"
-						/>
-						<span class="leading-tight">
-							<span class="block font-medium">User</span>
-							<span class="hint">Saved only for you on this device.</span>
-						</span>
-					</label>
-
-					<label
-						class={`flex items-start gap-2 rounded-box border p-2.5 text-xs ${
-							studio.activeLibraryReadOnly
-								? 'cursor-not-allowed border-base-300 bg-base-100 opacity-60'
-								: scope === 'project'
-									? 'cursor-pointer border-primary bg-primary/5'
-									: 'cursor-pointer border-base-300 bg-base-100 hover:border-base-content/25'
-						}`}
-					>
-						<input
-							type="radio"
-							name="preset-scope"
-							value="project"
-							bind:group={scope}
-							disabled={studio.activeLibraryReadOnly}
-							class="radio mt-0.5 radio-xs radio-primary"
-						/>
-						<span class="leading-tight">
-							<span class="block font-medium">Project</span>
-							<span class="hint">
-								{studio.activeLibraryReadOnly
-									? 'Unavailable: this library is read-only.'
-									: 'Saved with the project so it can be shared.'}
-							</span>
-						</span>
-					</label>
+						Save as New Preset
+					</button>
 				</div>
+			{/if}
+
+			{#if canUpdateActive && saveMode === 'update' && activeSavedPreset}
+				<div class="space-y-1.5 rounded-box border border-base-300 bg-base-200/50 px-3 py-2.5">
+					<div class="flex flex-wrap items-center gap-1.5">
+						<span class="text-xs font-semibold">{activeSavedPreset.label}</span>
+						<Badge>{activeSavedPreset.source === 'project' ? 'Project' : 'User'}</Badge>
+					</div>
+					<p class="hint">
+						Updates parameter values for this preset while preserving its name, description, and tags.
+					</p>
+				</div>
+
 				{#if userScopedComponentWarnings.length > 0}
 					<Alert variant="warning" title="Local preset referenced">
 						{#each userScopedComponentWarnings as msg (msg)}
@@ -344,47 +374,197 @@
 						{/each}
 					</Alert>
 				{/if}
-			</fieldset>
 
-			<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 p-2.5">
-				<label class="flex cursor-pointer items-start gap-2 text-xs">
+				{#if !studio.activeModelIsSpec}
+					<details bind:open={moreOptionsOpen}>
+						<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
+							More options
+						</summary>
+						<div class="mt-2 rounded-box border border-base-300 bg-base-200/60 p-2.5">
+							<label class="flex cursor-pointer items-start gap-2 text-xs">
+								<input
+									type="checkbox"
+									name="sparse-only"
+									bind:checked={sparseOnly}
+									class="checkbox mt-0.5 checkbox-xs checkbox-primary"
+								/>
+								<span class="leading-tight">
+									<span class="block font-medium">Save only changed parameters</span>
+									<span class="hint">
+										Uncheck to save every setting, preventing future model updates from affecting
+										this preset.
+									</span>
+								</span>
+							</label>
+						</div>
+					</details>
+				{/if}
+			{:else}
+				<FormField label="Preset Name" for="preset-name-input">
+					<!-- svelte-ignore a11y_autofocus -->
 					<input
-						type="checkbox"
-						name="sparse-only"
-						bind:checked={sparseOnly}
-						class="checkbox mt-0.5 checkbox-xs checkbox-primary"
-					/>
-					<span class="leading-tight">
-						<span class="block font-medium">Save only changed parameters</span>
-						<span class="hint">
-							Uncheck to save every setting, preventing future model updates from affecting this preset.
-						</span>
-					</span>
-				</label>
-
-				<label
-					class="flex items-center gap-2 text-xs {isAlreadyPreferred
-						? 'cursor-default opacity-70'
-						: 'cursor-pointer'}"
-				>
-					<input
-						type="checkbox"
-						name="set-as-preferred"
-						checked={isAlreadyPreferred || setAsPreferred}
-						disabled={saving || isAlreadyPreferred}
-						onchange={(e) => {
-							setAsPreferred = e.currentTarget.checked;
+						bind:this={nameInputEl}
+						id="preset-name-input"
+						name="preset-name"
+						type="text"
+						required
+						autofocus
+						bind:value={label}
+						oninput={() => {
+							if (formError) formError = '';
 						}}
-						class="checkbox checkbox-xs checkbox-primary"
+						aria-invalid={formError ? 'true' : undefined}
+						aria-describedby={nameDescribedBy || undefined}
+						placeholder="e.g. Gridfinity Bin - 2x2x6U"
+						class="input-bordered input w-full input-sm"
+						class:input-error={Boolean(formError)}
 					/>
-					<span class="font-medium">
-						Set as preferred
-						{#if isAlreadyPreferred}
-							<span class="font-normal opacity-65">(currently preferred)</span>
-						{/if}
-					</span>
-				</label>
-			</div>
+					{#if overwriteNotice}
+						<Alert
+							id="preset-name-match-notice"
+							variant={overwriteNotice.variant}
+							role="status"
+							title={overwriteNotice.title}
+							class="mt-2"
+						>
+							<p>{overwriteNotice.detail}</p>
+						</Alert>
+					{:else if studio.activeModelIsSpec}
+						<p class="hint mt-1.5">Saves every value as a new preset, leaving the others as they are.</p>
+					{:else if isSavingFromBase}
+						<p class="hint mt-1.5">
+							Saves as a new preset without modifying
+							<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
+						</p>
+					{/if}
+				</FormField>
+
+				{#if studio.activeLibraryReadOnly}
+					<p class="hint">Saved locally on this device.</p>
+				{:else}
+					<fieldset class="space-y-1.5">
+						<legend class="text-xs font-semibold">Preset Type</legend>
+						<div class="grid grid-cols-2 gap-2">
+							<label
+								class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
+									scope === 'user'
+										? 'border-primary bg-primary/5'
+										: 'border-base-300 bg-base-100 hover:border-base-content/25'
+								}`}
+							>
+								<input
+									type="radio"
+									name="preset-scope"
+									value="user"
+									bind:group={scope}
+									class="radio mt-0.5 radio-xs radio-primary"
+								/>
+								<span class="leading-tight">
+									<span class="block font-medium">User</span>
+									<span class="hint">Saved only for you on this device.</span>
+								</span>
+							</label>
+
+							<label
+								class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
+									scope === 'project'
+										? 'border-primary bg-primary/5'
+										: 'border-base-300 bg-base-100 hover:border-base-content/25'
+								}`}
+							>
+								<input
+									type="radio"
+									name="preset-scope"
+									value="project"
+									bind:group={scope}
+									class="radio mt-0.5 radio-xs radio-primary"
+								/>
+								<span class="leading-tight">
+									<span class="block font-medium">Project</span>
+									<span class="hint">Saved with the project so it can be shared.</span>
+								</span>
+							</label>
+						</div>
+					</fieldset>
+				{/if}
+
+				{#if userScopedComponentWarnings.length > 0}
+					<Alert variant="warning" title="Local preset referenced">
+						{#each userScopedComponentWarnings as msg (msg)}
+							<p>{msg}</p>
+						{/each}
+					</Alert>
+				{/if}
+
+				<details bind:open={moreOptionsOpen}>
+					<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
+						More options
+					</summary>
+					<div class="mt-2 space-y-3">
+						<FormField label="Description" for="preset-desc-input">
+							<input
+								id="preset-desc-input"
+								name="preset-description"
+								type="text"
+								bind:value={description}
+								placeholder="Optional short note shown on hover"
+								class="input-bordered input w-full input-sm"
+							/>
+						</FormField>
+
+						<FormField
+							label="Tags"
+							for="preset-tags-input"
+							help="Press Enter or comma to add tags for filtering and Tag browse mode."
+						>
+							<TagInput id="preset-tags-input" bind:tags bind:draft={tagDraft} disabled={saving} />
+						</FormField>
+
+						<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 p-2.5">
+							{#if !studio.activeModelIsSpec}
+								<label class="flex cursor-pointer items-start gap-2 text-xs">
+									<input
+										type="checkbox"
+										name="sparse-only"
+										bind:checked={sparseOnly}
+										class="checkbox mt-0.5 checkbox-xs checkbox-primary"
+									/>
+									<span class="leading-tight">
+										<span class="block font-medium">Save only changed parameters</span>
+										<span class="hint">
+											Uncheck to save every setting, preventing future model updates from
+											affecting this preset.
+										</span>
+									</span>
+								</label>
+							{/if}
+
+							<label
+								class="flex items-center gap-2 text-xs {isAlreadyPreferred
+									? 'cursor-default opacity-70'
+									: 'cursor-pointer'}"
+							>
+								<input
+									type="checkbox"
+									name="set-as-preferred"
+									checked={isAlreadyPreferred || setAsPreferred}
+									disabled={saving || isAlreadyPreferred}
+									onchange={(e) => {
+										setAsPreferred = e.currentTarget.checked;
+									}}
+									class="checkbox checkbox-xs checkbox-primary"
+								/>
+								<span class="font-medium">
+									Set as preferred
+									{#if isAlreadyPreferred}
+										<span class="font-normal opacity-65">(currently preferred)</span>
+									{/if}
+								</span>
+							</label>
+						</div>
+					</div>
+				</details>
+			{/if}
 
 			{#if formError}
 				<Alert id="save-preset-form-error" variant="error">

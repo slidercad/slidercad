@@ -94,6 +94,22 @@ __role__ = "component"  # or "spec"; omit for "model", the default
 It does not change the model's ID, so adding or removing it is safe at any time.
 Moving the file does change its ID.
 
+## Tags
+
+Models and presets can declare tags in `presets.json` for _Browse by: Tag_ and
+`tag:<name>` searches (folder names never become tags):
+
+- **Model tags**: optional top-level `"tags": ["gridfinity", "storage"]` array
+  in `presets.json`, inherited by every preset of that model. Users can also add
+  personal model tags in SliderCAD (stored in user-scope preset settings, even
+  for read-only libraries).
+- **Preset tags**: optional `"tags": ["..."]` array on a preset entry in
+  `presets.json`. A preset's effective tags are its model's tags plus its own
+  `tags`.
+- **Normalization**: tags are deduplicated by slug (trimmed, lowercased,
+  non-alphanumeric runs replaced with `-`), keeping the first-seen display
+  label.
+
 ## Required shape
 
 - Names are the contract and nothing is guessed. For `my_bracket.py` the
@@ -330,12 +346,13 @@ user should meet them.
 
 Optional keys:
 
-| Key                 | Where                       | Value                                                                                                                                                                             |
-| :------------------ | :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base.verification` | Top level, beside `presets` | `{ "status": "...", "note": "..." }` for the base preset (the code's field values)                                                                                                |
-| `verification`      | Inside a preset             | Same shape, for that preset                                                                                                                                                       |
-| `component_presets` | Inside a preset             | Group path to component preset key. See [`components.md`](components.md).                                                                                                         |
-| `preferred`         | Top level, beside `presets` | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. A spec should set it. |
+| Key                 | Where                        | Value                                                                                                                                                                             |
+| :------------------ | :--------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base.verification` | Top level, beside `presets`  | `{ "status": "...", "note": "..." }` for the base preset (the code's field values)                                                                                                |
+| `verification`      | Inside a preset              | Same shape, for that preset                                                                                                                                                       |
+| `tags`              | Top level or inside a preset | Optional list of tag strings (`["rc", "tlr"]`). Top-level tags apply to the model and all its presets; per-preset tags add to them.                                               |
+| `component_presets` | Inside a preset              | Group path to component preset key. See [`components.md`](components.md).                                                                                                         |
+| `preferred`         | Top level, beside `presets`  | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. A spec should set it. |
 
 `status` is `unverified`, `unusable`, `usable` or `verified`. It records a
 real-world verification result (such as a test print or datasheet/caliper

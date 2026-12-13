@@ -1,6 +1,10 @@
 package worker
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/slidercad/slidercad/internal/presets"
+)
 
 // LibrarySpec identifies a model library configured on the Python worker.
 type LibrarySpec struct {
@@ -43,8 +47,12 @@ type ModelInfo struct {
 	ParseError string `json:"parse_error,omitempty"`
 	// Diagnostics are naming near misses discovery noticed, such as a `build`
 	// function that would be an entrypoint if it were `create_<stem>`.
-	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
-	Dir         string       `json:"dir"`
+	Diagnostics []Diagnostic            `json:"diagnostics,omitempty"`
+	Tags        []string                `json:"tags,omitempty"`
+	ProjectTags []string                `json:"project_tags,omitempty"`
+	UserTags    []string                `json:"user_tags,omitempty"`
+	Presets     []presets.PresetSummary `json:"presets,omitempty"`
+	Dir         string                  `json:"dir"`
 }
 
 // Diagnostic is one structured hint about a model file, stable enough for a

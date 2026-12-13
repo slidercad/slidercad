@@ -364,6 +364,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/models/{id}/presets/{key}/verification", s.handleSetPresetVerification)
 	s.mux.HandleFunc("DELETE /api/models/{id}/presets/{key}", s.handleDeletePreset)
 	s.mux.HandleFunc("POST /api/models/{id}/presets/preferred", s.handleSetPreferredPreset)
+	s.mux.HandleFunc("PUT /api/models/{id}/tags", s.handleSetModelTags)
 	s.mux.HandleFunc("POST /api/models/{id}/update-defaults", s.handleUpdateModelDefaults)
 	s.mux.HandleFunc("POST /api/models/{id}/rename", s.handleRenameModel)
 

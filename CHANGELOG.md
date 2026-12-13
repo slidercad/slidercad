@@ -8,6 +8,20 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Model and preset tags.** Models and presets can declare `tags` in `presets.json` (plus personal model tags stored locally for read-only libraries). Edit model tags from **Manage Presets** or **Edit Tags…** in the Explorer context menu, and edit preset tags in **Save Preset** or **Manage Presets** with suggestions from existing tags. The Explorer now offers a **Browse by: Tag** view (grouping each library's models and collapsible preset rows by tag, with an **Untagged** group at the bottom) and `tag:` / `is:preset` search filters.
+- **Updated Explorer icons.** Presets in the Explorer now use the sliders icon, and Specs use a table icon to distinguish value catalogs from presets.
+
+### Changed
+
+- Streamlined the preset modals: the Verification status dialog now focuses on verification status (all four statuses in a single row) and notes; **Save Preset** defaults to updating the active writable modified preset (or saving a fresh new preset without colliding names) with optional details tucked under **More options**; and **Manage Presets** places an inline wrapping chip tag bar for model tags in the dialog header, adds a dedicated per-preset **Tag** button for the same inline chip editing on each preset row, and keeps **Edit** focused on name and description.
+
+### Fixed
+
+- Resized dialogs now grow automatically when dynamic content (such as skill update banners) appears instead of clipping behind a scrollbar.
+- Unsaved library rows in **Manage Libraries** keep their trailing icons aligned with saved rows.
+
 ## [0.6.0] - 2026-12-12
 
 **Upgrading from 0.5.** Most libraries need no changes. A model now stops loading if a `group(Comp, preset="...")` in it names a preset the component doesn't have; 0.5 quietly used the component's base values instead. The error lists the presets the component has, so fix the name. A model that uses the new `bind=` or `load_preset` needs `slidercad` 0.6.0 or later to run outside SliderCAD (`pip install -U slidercad`).

@@ -27,6 +27,7 @@ import type {
 	SavePresetResponse,
 	ScaffoldRequest,
 	ScaffoldResponse,
+	SetModelTagsResponse,
 	SetPreferredPresetResponse,
 	SetPresetVerificationResponse,
 	SetupDefaultsResponse,
@@ -409,6 +410,7 @@ export function savePreset(
 		params: ParamsRecord;
 		component_presets?: Record<string, string>;
 		verification?: PresetVerification | null;
+		tags?: string[];
 	},
 ): Promise<SavePresetResponse> {
 	return fetchJSON<SavePresetResponse>(`/api/models/${encodeURIComponent(modelId)}/presets`, {
@@ -446,7 +448,7 @@ export function deletePreset(modelId: string, key: string, scope: string): Promi
 export function renamePreset(
 	modelId: string,
 	key: string,
-	payload: { scope: string; label: string; description: string },
+	payload: { scope: string; label: string; description: string; tags?: string[] },
 ): Promise<RenamePresetResponse> {
 	return fetchJSON<RenamePresetResponse>(
 		`/api/models/${encodeURIComponent(modelId)}/presets/${encodeURIComponent(key)}`,
@@ -484,6 +486,20 @@ export function renameModel(modelId: string, payload: RenameModelRequest): Promi
 	return fetchJSON<RenameModelResponse>(`/api/models/${encodeURIComponent(modelId)}/rename`, {
 		method: 'POST',
 		body: JSON.stringify(payload),
+	});
+}
+
+export function setModelTags(
+	modelId: string,
+	tags: string[],
+	scope?: 'project' | 'user',
+): Promise<SetModelTagsResponse> {
+	return fetchJSON<SetModelTagsResponse>(`/api/models/${encodeURIComponent(modelId)}/tags`, {
+		method: 'PUT',
+		body: JSON.stringify({
+			tags,
+			...(scope !== undefined ? { scope } : {}),
+		}),
 	});
 }
 

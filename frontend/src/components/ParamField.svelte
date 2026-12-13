@@ -18,7 +18,7 @@
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideComponent from '~icons/lucide/component';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
-	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
+	import LucideTable2 from '~icons/lucide/table-2';
 
 	interface Props {
 		field: ParamField;
@@ -403,7 +403,7 @@
 		onclick={() => onOpenComponent?.(componentId)}
 	>
 		{#if isSpecLink}
-			<LucideSlidersHorizontal class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+			<LucideTable2 class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 		{:else}
 			<LucideComponent class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 		{/if}

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/worker"
 	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
@@ -3662,5 +3664,281 @@ func TestSetupCreateLibraryRefusesReadOnlyLibrary(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(roDir, "nested")); !os.IsNotExist(err) {
 		t.Fatalf("expected nested dir not to be created in read-only library, err=%v", err)
+	}
+}
+
+func TestModelTagsAndPresetTagsHandlers(t *testing.T) {
+	pyExe := findTestPython(t)
+	libDir := t.TempDir()
+	modelDir := filepath.Join(libDir, "tagged_box")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pySrc := `from dataclasses import dataclass
+
+@dataclass
+class TaggedBoxParams:
+    width: float = 20.0
+
+def create_tagged_box(p: TaggedBoxParams):
+    return None
+`
+	if err := os.WriteFile(filepath.Join(modelDir, "tagged_box.py"), []byte(pySrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	roLibDir := t.TempDir()
+	roModelDir := filepath.Join(roLibDir, "ro_box")
+	if err := os.MkdirAll(roModelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	roPySrc := `from dataclasses import dataclass
+
+@dataclass
+class RoBoxParams:
+    width: float = 20.0
+
+def create_ro_box(p: RoBoxParams):
+    return None
+`
+	if err := os.WriteFile(filepath.Join(roModelDir, "ro_box.py"), []byte(roPySrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(roModelDir, "presets.json"), []byte(`{"tags":["Shipped","Workshop"]}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := newTestServer(t, &stubDialogs{})
+	cfgBody, _ := json.Marshal(map[string]any{
+		"libraries": []config.Library{
+			{ID: "lib", Name: "Lib", Path: libDir},
+			{ID: "ro", Name: "ReadOnly", Path: roLibDir, ReadOnly: true},
+		},
+		"python_path": pyExe,
+	})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/config", bytes.NewReader(cfgBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/config: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// PUT /api/models/{id}/tags with omitted scope defaults to "project" on a writable library.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPut,
+		modelPath("lib/tagged_box", "/tags"),
+		bytes.NewBufferString(`{"tags":["  Functional  ","functional","Workshop"]}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT project tags (omitted scope): %d %s", rec.Code, rec.Body.String())
+	}
+	var tagResp struct {
+		OK          bool     `json:"ok"`
+		Tags        []string `json:"tags"`
+		ProjectTags []string `json:"project_tags"`
+		UserTags    []string `json:"user_tags"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
+		t.Fatal(err)
+	}
+	if !tagResp.OK || !slices.Equal(tagResp.Tags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(tagResp.ProjectTags, []string{"Functional", "Workshop"}) ||
+		len(tagResp.UserTags) != 0 {
+		t.Fatalf("PUT project tags response = %+v", tagResp)
+	}
+
+	// Add user-scope tags on the writable library; overlapping slug keeps project's label.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPut,
+		modelPath("lib/tagged_box", "/tags"),
+		bytes.NewBufferString(`{"scope":"user","tags":["workshop","Personal"]}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT user tags: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tagResp.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+		!slices.Equal(tagResp.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(tagResp.UserTags, []string{"workshop", "Personal"}) {
+		t.Fatalf("PUT user tags response = %+v", tagResp)
+	}
+
+	// Read-only library refuses project scope, and omitted scope defaults to user.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPut,
+		modelPath("ro/ro_box", "/tags"),
+		bytes.NewBufferString(`{"scope":"project","tags":["Nope"]}`),
+	))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("PUT project tags on read-only library: %d %s, want 403", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPut,
+		modelPath("ro/ro_box", "/tags"),
+		bytes.NewBufferString(`{"tags":["Favorites","shipped"]}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT omitted-scope tags on read-only library: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tagResp.Tags, []string{"Shipped", "Workshop", "Favorites"}) ||
+		!slices.Equal(tagResp.ProjectTags, []string{"Shipped", "Workshop"}) ||
+		!slices.Equal(tagResp.UserTags, []string{"Favorites", "shipped"}) {
+		t.Fatalf("PUT read-only user tags response = %+v", tagResp)
+	}
+
+	// Unknown model returns 404.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPut,
+		modelPath("lib/does_not_exist", "/tags"),
+		bytes.NewBufferString(`{"tags":["X"]}`),
+	))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("PUT unknown model tags: %d %s, want 404", rec.Code, rec.Body.String())
+	}
+
+	// Save a project preset with tags and a user preset with tags.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPost,
+		modelPath("lib/tagged_box", "/presets"),
+		bytes.NewBufferString(`{"label":"Wide","scope":"project","params":{"width":40},"tags":["Wide","wide","Desk"]}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST save project preset: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Overwrite without tags field preserves existing tags.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPost,
+		modelPath("lib/tagged_box", "/presets"),
+		bytes.NewBufferString(`{"label":"Wide","scope":"project","params":{"width":45}}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST overwrite without tags: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/models returns model tags (merged, project, user) and preset summaries with normalized tags.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/models", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/models: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		OK     bool               `json:"ok"`
+		Models []worker.ModelInfo `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode /api/models: %v", err)
+	}
+	byID := map[string]worker.ModelInfo{}
+	for _, m := range listResp.Models {
+		byID[m.ID] = m
+	}
+	if len(byID) != 2 {
+		t.Fatalf("models len = %d, want 2", len(byID))
+	}
+	m := byID["lib/tagged_box"]
+	if !slices.Equal(m.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+		!slices.Equal(m.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(m.UserTags, []string{"workshop", "Personal"}) {
+		t.Fatalf("lib/tagged_box tags = %+v", m)
+	}
+	if len(m.Presets) != 1 || m.Presets[0].Key != "wide" || !slices.Equal(m.Presets[0].Tags, []string{"Wide", "Desk"}) {
+		t.Fatalf("model.Presets = %+v", m.Presets)
+	}
+	ro := byID["ro/ro_box"]
+	if !slices.Equal(ro.Tags, []string{"Shipped", "Workshop", "Favorites"}) ||
+		!slices.Equal(ro.ProjectTags, []string{"Shipped", "Workshop"}) ||
+		!slices.Equal(ro.UserTags, []string{"Favorites", "shipped"}) {
+		t.Fatalf("ro/ro_box tags = %+v", ro)
+	}
+
+	// GET /api/models/{id} includes the same model tags and preset summaries.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("lib/tagged_box", ""), nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/models/{id}: %d %s", rec.Code, rec.Body.String())
+	}
+	var schemaResp struct {
+		OK    bool             `json:"ok"`
+		Model worker.ModelInfo `json:"model"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &schemaResp); err != nil {
+		t.Fatalf("decode /api/models/{id}: %v", err)
+	}
+	if !schemaResp.OK ||
+		!slices.Equal(schemaResp.Model.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+		!slices.Equal(schemaResp.Model.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(schemaResp.Model.UserTags, []string{"workshop", "Personal"}) ||
+		len(schemaResp.Model.Presets) != 1 ||
+		schemaResp.Model.Presets[0].Key != "wide" {
+		t.Fatalf("schema model tags/presets = %+v", schemaResp.Model)
+	}
+
+	// PATCH without tags preserves tags.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPatch,
+		modelPath("lib/tagged_box", "/presets/wide"),
+		bytes.NewBufferString(`{"scope":"project","label":"Extra Wide","description":"Renamed"}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH without tags: %d %s", rec.Code, rec.Body.String())
+	}
+	var patchResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &patchResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(patchResp.Presets) != 2 || !slices.Equal(patchResp.Presets[1].Tags, []string{"Wide", "Desk"}) {
+		t.Fatalf("presets after PATCH without tags = %+v", patchResp.Presets)
+	}
+
+	// PATCH with tags replaces tags.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPatch,
+		modelPath("lib/tagged_box", "/presets/extra_wide"),
+		bytes.NewBufferString(`{"scope":"project","label":"Extra Wide","tags":["  Heavy  ","heavy"]}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH with tags: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &patchResp); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(patchResp.Presets[1].Tags, []string{"Heavy"}) {
+		t.Fatalf("presets after PATCH with tags = %+v", patchResp.Presets)
+	}
+
+	// POST with explicit empty tags clears them.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPost,
+		modelPath("lib/tagged_box", "/presets"),
+		bytes.NewBufferString(`{"label":"Extra Wide","scope":"project","params":{"width":45},"tags":[]}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST clear tags: %d %s", rec.Code, rec.Body.String())
+	}
+	var clearResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &clearResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(clearResp.Presets[1].Tags) != 0 {
+		t.Fatalf("expected cleared tags, got %v", clearResp.Presets[1].Tags)
 	}
 }

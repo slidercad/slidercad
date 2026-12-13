@@ -302,6 +302,42 @@ logged as a warning rather than failing discovery.
 When `__role__` is omitted, a file defaults to `"model"` regardless of which
 folder it sits in.
 
+### 2.3.1 Tags (`presets.json`)
+
+```json
+{
+	"tags": ["gridfinity", "storage"],
+	"presets": {
+		"tall": {
+			"label": "Tall",
+			"tags": ["desk"]
+		}
+	}
+}
+```
+
+Tags classify what a model **is** and what its presets are **for**, replacing
+directory-based taxonomy (no tag is ever derived from a folder name):
+
+- **Model tags (`tags` at top level of `presets.json`)**: optional array of tag
+  strings inherited by every preset of that model (for example
+  `"tags": ["gridfinity", "storage"]`). Users can also add personal model tags
+  in their user-scope preset file (effective model tags = project tags ∪ user
+  tags).
+- **Preset tags (`tags` on a preset entry)**: optional array of tag strings on a
+  preset entry (for example `"tags": ["rc", "tlr"]`). A preset's **effective
+  tags** are the union of its model's effective tags and its own `tags`.
+- **Slug normalization**: each tag string is trimmed and turned into a slug by
+  lowercasing and replacing runs of non-alphanumeric characters with `-`
+  (stripping leading/trailing `-`). Tags that normalize to the same slug
+  collapse to one tag, preserving the first-seen trimmed display label. Empty
+  slugs are dropped.
+- **Explorer & search**: _Browse by: Tag_ groups each library's models under
+  their tags (with an **Untagged** group at the bottom when neither the model
+  nor its presets declare any tags), nesting matching presets under their parent
+  model. The `tag:<name>` and `is:preset` search tokens filter by tags and
+  presets.
+
 ### 2.4 Spec and component pair
 
 The value/function/geometry split: a spec holds values, a helper holds
@@ -609,6 +645,7 @@ negotiated through a version number.
 
 ```json
 {
+	"tags": ["spool", "workshop"],
 	"preferred": "prusa_spool_holder",
 	"base": {
 		"verification": {
@@ -620,6 +657,7 @@ negotiated through a version number.
 		"prusa_spool_holder": {
 			"label": "Prusa Spool Holder (12.7mm)",
 			"description": "Press-fit cap for 1/2-inch rod",
+			"tags": ["spool", "prusa"],
 			"verification": {
 				"status": "usable",
 				"note": "Slightly tight on painted rods"

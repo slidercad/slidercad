@@ -14,17 +14,33 @@
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
+	import LucideTag from '~icons/lucide/tag';
+	import { normalizeTags } from '../lib/tags';
 	import Badge from './Badge.svelte';
 	import IconButton from './IconButton.svelte';
+	import TagInput from './TagInput.svelte';
 
 	let actionBusy = $state(false);
 	let manageError = $state('');
 	let manageSuccess = $state('');
 
-	// Inline rename state
+	// Inline model tags bar state
+	let modelTags = $state<string[]>([]);
+	let modelTagDraft = $state('');
+	let savingModelTags = $state(false);
+	let queuedModelTags: string[] | null = null;
+
+	// Inline edit state (name, description)
 	let editingKey = $state<string | null>(null);
 	let editLabel = $state('');
 	let editDescription = $state('');
+
+	// Inline preset tags state
+	let taggingKey = $state<string | null>(null);
+	let taggingTags = $state<string[]>([]);
+	let taggingDraft = $state('');
+	let savingPresetTags = $state(false);
+	let queuedPresetTags: { preset: Preset; tags: string[] } | null = null;
 
 	// Inline verification state
 	let verifyingKey = $state<string | null>(null);
@@ -33,6 +49,14 @@
 
 	// Inline delete confirm state
 	let deletingKey = $state<string | null>(null);
+
+	const activeModel = $derived(studio.activeModel);
+	const isReadOnlyLibrary = $derived(studio.activeLibraryReadOnly);
+	const projectModelTags = $derived(activeModel?.project_tags ?? []);
+	const userModelTags = $derived(activeModel?.user_tags ?? []);
+	const currentEditableModelTags = $derived(
+		normalizeTags(isReadOnlyLibrary ? userModelTags : [...projectModelTags, ...userModelTags]),
+	);
 
 	const savedPresets = $derived(
 		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
@@ -48,7 +72,12 @@
 	}
 
 	function initializeState() {
+		modelTags = [...currentEditableModelTags];
+		modelTagDraft = '';
+		queuedModelTags = null;
 		editingKey = null;
+		taggingKey = null;
+		queuedPresetTags = null;
 		verifyingKey = null;
 		deletingKey = null;
 		manageError = '';
@@ -80,6 +109,12 @@
 				editingKey = null;
 				return;
 			}
+			if (taggingKey) {
+				e.preventDefault();
+				e.stopPropagation();
+				taggingKey = null;
+				return;
+			}
 			if (verifyingKey) {
 				e.preventDefault();
 				e.stopPropagation();
@@ -100,6 +135,10 @@
 			editingKey = null;
 			return;
 		}
+		if (taggingKey) {
+			taggingKey = null;
+			return;
+		}
 		if (verifyingKey) {
 			verifyingKey = null;
 			return;
@@ -111,9 +150,83 @@
 		closeModal();
 	}
 
-	function startRename(preset: Preset) {
+	async function queueSaveModelTags(nextTags: string[]) {
+		if (!activeModel) return;
+		queuedModelTags = nextTags;
+		if (savingModelTags) return;
+
+		const modelId = activeModel.id;
+		const scope = isReadOnlyLibrary ? 'user' : 'project';
+		let clearUserScope = scope === 'project' && (activeModel.user_tags?.length ?? 0) > 0;
+		savingModelTags = true;
+		manageError = '';
+		try {
+			while (queuedModelTags !== null) {
+				const batch = queuedModelTags;
+				queuedModelTags = null;
+				await studio.setModelTags(modelId, batch, scope);
+				if (clearUserScope) {
+					await studio.setModelTags(modelId, [], 'user');
+					clearUserScope = false;
+				}
+			}
+		} catch (err) {
+			manageError = err instanceof Error ? err.message : String(err);
+			modelTags = [...currentEditableModelTags];
+			queuedModelTags = null;
+		} finally {
+			savingModelTags = false;
+		}
+	}
+
+	function startTagging(preset: Preset) {
+		if (taggingKey === preset.key) {
+			taggingKey = null;
+			return;
+		}
+		editingKey = null;
+		verifyingKey = null;
+		deletingKey = null;
+		manageError = '';
+		manageSuccess = '';
+		taggingKey = preset.key;
+		taggingTags = normalizeTags(preset.tags);
+		taggingDraft = '';
+	}
+
+	async function queueSavePresetTags(preset: Preset, nextTags: string[]) {
+		queuedPresetTags = { preset, tags: nextTags };
+		if (savingPresetTags) return;
+
+		savingPresetTags = true;
+		manageError = '';
+		try {
+			while (queuedPresetTags !== null) {
+				const batch = queuedPresetTags;
+				queuedPresetTags = null;
+				await studio.renamePreset(
+					batch.preset.key,
+					batch.preset.source,
+					batch.preset.label,
+					batch.preset.description,
+					batch.tags,
+				);
+			}
+		} catch (err) {
+			manageError = err instanceof Error ? err.message : String(err);
+			if (taggingKey === preset.key) {
+				taggingTags = normalizeTags(preset.tags);
+			}
+			queuedPresetTags = null;
+		} finally {
+			savingPresetTags = false;
+		}
+	}
+
+	function startEdit(preset: Preset) {
 		deletingKey = null;
 		verifyingKey = null;
+		taggingKey = null;
 		manageError = '';
 		manageSuccess = '';
 		editingKey = preset.key;
@@ -123,6 +236,7 @@
 
 	function startVerify(preset: Preset) {
 		editingKey = null;
+		taggingKey = null;
 		deletingKey = null;
 		manageError = '';
 		manageSuccess = '';
@@ -148,7 +262,7 @@
 		}
 	}
 
-	async function submitRename(preset: Preset) {
+	async function submitEdit(preset: Preset) {
 		const trimmed = editLabel.replace(/\s+/g, ' ').trim();
 		if (!trimmed) {
 			manageError = 'Preset name is required.';
@@ -160,7 +274,7 @@
 		try {
 			await studio.renamePreset(preset.key, preset.source, trimmed, editDescription.trim());
 			editingKey = null;
-			manageSuccess = `Renamed preset to "${trimmed}".`;
+			manageSuccess = `Updated preset "${trimmed}".`;
 		} catch (err) {
 			manageError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -200,6 +314,9 @@
 			if (editingKey === preset.key) {
 				editingKey = null;
 			}
+			if (taggingKey === preset.key) {
+				taggingKey = null;
+			}
 			if (verifyingKey === preset.key) {
 				verifyingKey = null;
 			}
@@ -216,8 +333,8 @@
 	open={isOpen}
 	title="Manage Presets"
 	subtitle={studio.activeModel?.name ?? ''}
-	busy={actionBusy}
-	width="w-[34rem]"
+	busy={actionBusy || savingModelTags || savingPresetTags}
+	width="w-[36rem]"
 	draggable
 	resizable
 	storageKey="manage-presets"
@@ -225,6 +342,39 @@
 	oncancel={handleDialogCancel}
 	onkeydown={handleDialogKeydown}
 >
+	{#snippet nav()}
+		{#if activeModel}
+			<div class="border-b border-base-300/70 pb-2.5">
+				<div class="flex items-start gap-1.5">
+					<span
+						class="flex h-7 shrink-0 items-center"
+						title={studio.activeModelIsSpec
+							? 'Spec tags (inherited by all presets)'
+							: 'Model tags (inherited by all presets)'}
+					>
+						<LucideTag class="h-3.5 w-3.5 opacity-55" aria-hidden="true" />
+					</span>
+					<div class="min-w-0 flex-1">
+						<TagInput
+							id="manage-model-tags"
+							bind:tags={modelTags}
+							bind:draft={modelTagDraft}
+							lockedTags={isReadOnlyLibrary ? projectModelTags : []}
+							disabled={actionBusy}
+							subtle
+							placeholder={isReadOnlyLibrary
+								? 'Add personal tags…'
+								: studio.activeModelIsSpec
+									? 'Add spec tags…'
+									: 'Add model tags…'}
+							onchange={(next) => void queueSaveModelTags(next)}
+						/>
+					</div>
+				</div>
+			</div>
+		{/if}
+	{/snippet}
+
 	<div class="space-y-2.5">
 		{#if canonicalBase}
 			{@const isPreferredActive = studio.preferredKey === ''}
@@ -245,21 +395,21 @@
 								Base
 							</Badge>
 						</div>
-						<div class="grid grid-cols-2 gap-1.5">
+						<div class="grid grid-cols-4 gap-1.5">
 							{#each VERIFICATION_STATUSES as opt (opt.value)}
 								{@const active = verifyStatus === opt.value}
 								<button
 									type="button"
 									aria-pressed={active}
 									title={opt.hint}
-									class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
+									class="flex cursor-pointer items-center justify-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
 										? `${opt.selectedButtonClass} font-semibold`
 										: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 									onclick={() => {
 										verifyStatus = opt.value;
 									}}
 								>
-									<VerificationIcon status={opt.value} class="h-3.5 w-3.5" />
+									<VerificationIcon status={opt.value} class="h-3.5 w-3.5 shrink-0" />
 									<span class="truncate">{opt.label}</span>
 								</button>
 							{/each}
@@ -369,7 +519,7 @@
 								class="space-y-2"
 								onsubmit={(e) => {
 									e.preventDefault();
-									void submitRename(preset);
+									void submitEdit(preset);
 								}}
 							>
 								<label class="block space-y-1">
@@ -420,21 +570,21 @@
 										{preset.source === 'project' ? 'Project' : 'User'}
 									</Badge>
 								</div>
-								<div class="grid grid-cols-2 gap-1.5">
+								<div class="grid grid-cols-4 gap-1.5">
 									{#each VERIFICATION_STATUSES as opt (opt.value)}
 										{@const active = verifyStatus === opt.value}
 										<button
 											type="button"
 											aria-pressed={active}
 											title={opt.hint}
-											class="flex cursor-pointer items-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
+											class="flex cursor-pointer items-center justify-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
 												? `${opt.selectedButtonClass} font-semibold`
 												: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
 											onclick={() => {
 												verifyStatus = opt.value;
 											}}
 										>
-											<VerificationIcon status={opt.value} class="h-3.5 w-3.5" />
+											<VerificationIcon status={opt.value} class="h-3.5 w-3.5 shrink-0" />
 											<span class="truncate">{opt.label}</span>
 										</button>
 									{/each}
@@ -483,6 +633,27 @@
 										<p class="hint truncate italic" title={ver.note}>
 											{ver.note}
 										</p>
+									{/if}
+									{#if taggingKey !== preset.key && preset.tags && preset.tags.length > 0}
+										{#if locked(preset)}
+											<div class="mt-1 flex flex-wrap gap-1">
+												{#each preset.tags as tag (tag)}
+													<Badge>{tag}</Badge>
+												{/each}
+											</div>
+										{:else}
+											<button
+												type="button"
+												class="mt-1 flex cursor-pointer flex-wrap gap-1 text-left"
+												title="Click to edit tags"
+												disabled={actionBusy}
+												onclick={() => startTagging(preset)}
+											>
+												{#each preset.tags as tag (tag)}
+													<Badge>{tag}</Badge>
+												{/each}
+											</button>
+										{/if}
 									{/if}
 								</div>
 
@@ -545,13 +716,33 @@
 											/>
 										</button>
 
+										<button
+											type="button"
+											aria-pressed={taggingKey === preset.key}
+											class={`btn btn-square btn-ghost btn-xs ${
+												taggingKey === preset.key
+													? 'text-primary'
+													: 'opacity-60 hover:opacity-100'
+											}`}
+											disabled={actionBusy || locked(preset)}
+											title={locked(preset)
+												? READ_ONLY_TITLE
+												: taggingKey === preset.key
+													? 'Done editing tags'
+													: 'Edit tags'}
+											aria-label={`Edit tags for ${preset.label}`}
+											onclick={() => startTagging(preset)}
+										>
+											<LucideTag class="h-3.5 w-3.5" aria-hidden="true" />
+										</button>
+
 										<IconButton
 											icon={LucidePenLine}
-											label={`Rename ${preset.label}`}
-											title={locked(preset) ? READ_ONLY_TITLE : 'Rename preset'}
+											label={`Edit ${preset.label}`}
+											title={locked(preset) ? READ_ONLY_TITLE : 'Edit preset'}
 											disabled={actionBusy || locked(preset)}
 											quiet
-											onclick={() => startRename(preset)}
+											onclick={() => startEdit(preset)}
 										/>
 
 										<RowActionButton
@@ -561,6 +752,7 @@
 											disabled={actionBusy || locked(preset)}
 											onclick={() => {
 												editingKey = null;
+												taggingKey = null;
 												verifyingKey = null;
 												deletingKey = preset.key;
 											}}
@@ -568,6 +760,25 @@
 									{/if}
 								</div>
 							</div>
+							{#if taggingKey === preset.key}
+								<div class="flex items-start gap-1.5 border-t border-base-300/60 pt-1.5">
+									<span class="flex h-7 shrink-0 items-center" title="Preset tags">
+										<LucideTag class="h-3.5 w-3.5 opacity-55" aria-hidden="true" />
+									</span>
+									<div class="min-w-0 flex-1">
+										<TagInput
+											id={`manage-preset-tags-${preset.key}`}
+											bind:tags={taggingTags}
+											bind:draft={taggingDraft}
+											disabled={actionBusy}
+											subtle
+											autofocus
+											placeholder="Add preset tags…"
+											onchange={(next) => void queueSavePresetTags(preset, next)}
+										/>
+									</div>
+								</div>
+							{/if}
 						{/if}
 					</div>
 				{/each}

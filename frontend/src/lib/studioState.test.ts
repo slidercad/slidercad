@@ -16,6 +16,7 @@ const mockApi = vi.hoisted(() => ({
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
 	setPreferredPreset: vi.fn(),
+	setModelTags: vi.fn(),
 	updateModelDefaults: vi.fn(),
 	scaffoldModel: vi.fn(),
 	openInEditor: vi.fn(),
@@ -1357,5 +1358,262 @@ describe('StudioState read-only libraries', () => {
 		expect(state.updateSourceModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
 		expect(state.exportModalOpen).toBe(false);
+	});
+});
+
+describe('StudioState tags & browse mode', () => {
+	let state: StudioState;
+
+	beforeEach(() => {
+		localStorage.clear();
+		state = new StudioState();
+		mockApi.getModel.mockReset();
+		mockApi.renderModel.mockReset();
+		mockApi.savePreset.mockReset();
+		mockApi.renamePreset.mockReset();
+		mockApi.deletePreset.mockReset();
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
+	});
+
+	it('switches browseMode, persists to localStorage, and computes knownTags', () => {
+		const model = {
+			...makeModel('lib/box', '/lib/box.py'),
+			tags: ['Gridfinity', 'Storage'],
+			presets: [{ key: 'small', label: 'Small', source: 'user', tags: ['Compact'] }],
+		};
+		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.models = [model];
+
+		expect(state.browseMode).toBe('folder');
+		expect(state.knownTags.map((t) => t.label)).toEqual(['Compact', 'Gridfinity', 'Storage']);
+
+		state.setBrowseMode('tag');
+		expect(state.browseMode).toBe('tag');
+		expect(localStorage.getItem('slidercad-explorer-browse-mode')).toBe('tag');
+		expect(state.modelTree.length).toBe(1);
+		const libNode = state.modelTree[0];
+		expect(libNode.kind).toBe('folder');
+		if (libNode.kind === 'folder') {
+			expect(libNode.children.some((c) => c.kind === 'folder' && c.nodeType === 'tag')).toBe(true);
+		}
+	});
+
+	it('tracks per-node collapse overrides with defaultCollapsed', () => {
+		expect(state.isNodeCollapsed('n1', true)).toBe(true);
+		expect(state.isNodeCollapsed('n2', false)).toBe(false);
+
+		state.toggleNodeCollapsed('n1', true);
+		expect(state.isNodeCollapsed('n1', true)).toBe(false);
+
+		state.toggleNodeCollapsed('n2', false);
+		expect(state.isNodeCollapsed('n2', false)).toBe(true);
+	});
+
+	it('selectModel(modelId, initialPresetKey) opens or switches directly to that preset', async () => {
+		const model = makeModel('lib/box', '/lib/box.py');
+		const detail = makeDetail(model, 10);
+		detail.presets = [
+			...(detail.presets ?? []),
+			{
+				key: 'wide',
+				label: 'Wide',
+				description: '',
+				source: 'user',
+				params: { width: 42 },
+				resolved_params: { width: 42 },
+			},
+		];
+		mockApi.getModel.mockResolvedValueOnce(detail);
+
+		await state.selectModel('lib/box', 'wide');
+		expect(state.activeModelId).toBe('lib/box');
+		expect(state.selectedPresetKey).toBe('wide');
+		expect(state.params.width).toBe(42);
+
+		// Calling selectModel on already-active model switches preset without re-fetching
+		await state.selectModel('lib/box', 'base');
+		expect(mockApi.getModel).toHaveBeenCalledTimes(1);
+		expect(state.selectedPresetKey).toBe('base');
+		expect(state.params.width).toBe(10);
+	});
+
+	it('syncs model.presets summaries after savePreset, renamePreset, and deletePreset', async () => {
+		const model = makeModel('lib/box', '/lib/box.py');
+		state.models = [model];
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 10));
+		await state.selectModel('lib/box');
+
+		mockApi.savePreset.mockResolvedValueOnce({
+			ok: true,
+			selected_key: 'compact',
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: { size: 10 } },
+				{
+					key: 'compact',
+					label: 'Compact',
+					description: 'Small',
+					source: 'user',
+					tags: ['Desk'],
+					params: { size: 8 },
+				},
+			],
+		});
+		await state.savePreset('Compact', 'Small', 'user', false, null, ['Desk']);
+		expect(mockApi.savePreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
+		expect(state.models[0].presets).toEqual([
+			{ key: 'compact', label: 'Compact', description: 'Small', source: 'user', tags: ['Desk'] },
+		]);
+
+		mockApi.renamePreset.mockResolvedValueOnce({
+			ok: true,
+			key: 'mini',
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: { size: 10 } },
+				{
+					key: 'mini',
+					label: 'Mini',
+					description: 'Tiny',
+					source: 'user',
+					tags: ['Travel'],
+					params: { size: 8 },
+				},
+			],
+		});
+		await state.renamePreset('compact', 'user', 'Mini', 'Tiny', ['Travel']);
+		expect(mockApi.renamePreset).toHaveBeenCalledWith('lib/box', 'compact', {
+			scope: 'user',
+			label: 'Mini',
+			description: 'Tiny',
+			tags: ['Travel'],
+		});
+		expect(state.models[0].presets).toEqual([
+			{ key: 'mini', label: 'Mini', description: 'Tiny', source: 'user', tags: ['Travel'] },
+		]);
+
+		mockApi.deletePreset.mockResolvedValueOnce({
+			ok: true,
+			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: { size: 10 } }],
+			preferred_key: '',
+		});
+		await state.deletePreset('mini', 'user');
+		expect(state.models[0].presets).toEqual([]);
+	});
+
+	it('collapses tag groups by default when not searching and expands them on search, toggle, or reveal', () => {
+		const state = new StudioState();
+		state.config.libraries = [{ id: 'lib', name: 'Lib', path: '/lib' }];
+		state.models = [
+			{
+				id: 'lib/bin',
+				local_id: 'bin',
+				library_id: 'lib',
+				library_name: 'Lib',
+				folders: [],
+				folder_labels: [],
+				name: 'Bin',
+				path: '/lib/bin.py',
+				rel_path: 'bin.py',
+				description: '',
+				params_class: 'BinParams',
+				entrypoint: 'create_bin',
+				dir: '/lib',
+				tags: ['Gridfinity'],
+			},
+		];
+		state.setBrowseMode('tag');
+
+		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
+
+		state.searchQuery = 'bin';
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
+		state.searchQuery = '';
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
+
+		state.toggleFolder('tag:lib:gridfinity');
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
+
+		state.collapseAllFolders();
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
+		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
+
+		state.expandAllFolders();
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
+		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
+
+		state.collapseAllFolders();
+		state.revealModelInExplorer('lib/bin');
+		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
+		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
+	});
+
+	it('updates models, activeModel, and knownTags when setModelTags succeeds', async () => {
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		const other = makeModel('lib/tray', '/lib/tray/tray.py');
+		other.tags = ['Desk'];
+		state.models = [box, other];
+		state.activeModelId = 'lib/box';
+		state.activeModel = box;
+
+		mockApi.setModelTags.mockResolvedValueOnce({
+			ok: true,
+			tags: ['Gridfinity', 'Storage'],
+			project_tags: ['Gridfinity'],
+			user_tags: ['Storage'],
+		});
+
+		await state.setModelTags('lib/box', ['Storage'], 'user');
+
+		expect(mockApi.setModelTags).toHaveBeenCalledWith('lib/box', ['Storage'], 'user');
+		expect(state.models[0]).toMatchObject({
+			tags: ['Gridfinity', 'Storage'],
+			project_tags: ['Gridfinity'],
+			user_tags: ['Storage'],
+		});
+		expect(state.activeModel).toMatchObject({
+			tags: ['Gridfinity', 'Storage'],
+			project_tags: ['Gridfinity'],
+			user_tags: ['Storage'],
+		});
+		expect(state.knownTags.map((t) => t.label)).toEqual(['Desk', 'Gridfinity', 'Storage']);
+
+		mockApi.setModelTags.mockResolvedValueOnce({
+			ok: false,
+			error: 'Cannot write tags',
+		});
+		await expect(state.setModelTags('lib/box', ['Fail'])).rejects.toThrow('Cannot write tags');
+	});
+
+	it('refreshModels syncs tags and preset summaries onto activeModel', async () => {
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.config = {
+			...state.config,
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+		};
+		state.models = [box];
+		state.activeModelId = 'lib/box';
+		state.activeModel = box;
+
+		const updatedBox: ModelInfo = {
+			...box,
+			tags: ['Gridfinity', 'Storage'],
+			project_tags: ['Gridfinity'],
+			user_tags: ['Storage'],
+			presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+		};
+		mockApi.listModels.mockResolvedValueOnce({
+			ok: true,
+			models: [updatedBox],
+			library_errors: {},
+		});
+
+		await state.refreshModels();
+
+		expect(state.activeModel).toMatchObject({
+			tags: ['Gridfinity', 'Storage'],
+			project_tags: ['Gridfinity'],
+			user_tags: ['Storage'],
+			presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+		});
 	});
 });

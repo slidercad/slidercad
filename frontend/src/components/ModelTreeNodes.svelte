@@ -7,12 +7,16 @@
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideBox from '~icons/lucide/box';
+	import LucideChevronDown from '~icons/lucide/chevron-down';
+	import LucideChevronRight from '~icons/lucide/chevron-right';
 	import LucideComponent from '~icons/lucide/component';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucideLayers from '~icons/lucide/layers';
 	import LucideLock from '~icons/lucide/lock';
+	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
+	import LucideTag from '~icons/lucide/tag';
 	import RowBadge from './RowBadge.svelte';
 	import RowIcon from './RowIcon.svelte';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
@@ -83,6 +87,11 @@
 							class="h-3.5 w-3.5 shrink-0 opacity-75 {node.error ? 'text-warning' : ''}"
 							aria-hidden="true"
 						/>
+					{:else if node.nodeType === 'tag'}
+						<LucideTag
+							class="h-3.5 w-3.5 shrink-0 {node.isUntagged ? 'opacity-45' : 'opacity-70'}"
+							aria-hidden="true"
+						/>
 					{:else}
 						{#if collapsed}
 							<LucideFolder class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
@@ -140,6 +149,26 @@
 					</div>
 				{/if}
 			</div>
+		{:else if node.kind === 'preset'}
+			{@const isPresetActive =
+				studio.activeModelId === node.model.id && studio.selectedPresetKey === node.preset.key}
+			<button
+				type="button"
+				class="nav-tree__row flex cursor-pointer items-center rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isPresetActive
+					? 'nav-tree__row--active font-semibold'
+					: 'font-normal'}"
+				aria-current={isPresetActive ? 'true' : undefined}
+				title={node.preset.description ? `${node.preset.label}\n${node.preset.description}` : node.preset.label}
+				onclick={() => studio.selectModel(node.model.id, node.preset.key)}
+			>
+				<LucideSlidersHorizontal class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+				<span class="min-w-0 flex-1 truncate text-xs {isPresetActive ? 'font-semibold' : 'font-normal'}">
+					{node.preset.label}
+				</span>
+				{#if isPresetActive}
+					<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+				{/if}
+			</button>
 		{:else}
 			{@const isActive = studio.activeModelId === node.model.id}
 			{@const isComponent = node.model.role === 'component'}
@@ -147,62 +176,156 @@
 			{@const roleLabel = isComponent ? 'Component' : isSpec ? 'Spec' : 'Model'}
 			{@const hasError = Boolean(node.model.parse_error)}
 			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'text-error' : isComponent ? 'text-secondary/90' : isSpec ? 'text-accent/85' : 'text-primary'}`}
-			<!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
-			<button
-				type="button"
-				data-model-id={node.model.id}
-				class="nav-tree__row flex cursor-pointer items-start rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
-					? 'nav-tree__row--active font-semibold'
-					: 'font-normal'}"
-				aria-current={isActive ? 'true' : undefined}
-				title={[node.model.rel_path, node.model.parse_error || node.subtitle].filter(Boolean).join('\n')}
-				onclick={() => studio.selectModel(node.model.id)}
-				oncontextmenu={(e) => {
-					e.preventDefault();
-					onModelContextMenu?.(e, node.model);
-				}}
-			>
-				<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
-				<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
-					{#if isComponent}
-						<LucideComponent class={roleIconClass} aria-hidden="true" />
-					{:else if isSpec}
-						<LucideSlidersHorizontal class={roleIconClass} aria-hidden="true" />
-					{:else}
-						<LucideBox class={roleIconClass} aria-hidden="true" />
-					{/if}
-					<span class="sr-only">{roleLabel}</span>
-				</span>
-
-				<span class="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span class="flex w-full min-w-0 items-center gap-1.5">
-						<span
-							class="min-w-0 flex-1 truncate text-xs {isActive ? 'font-semibold' : 'font-medium'}"
-							class:text-error={hasError}
+			{@const hasPresets = Boolean(node.presets && node.presets.length > 0)}
+			{@const defaultCollapsed = !node.presetsExpandedByDefault}
+			{@const presetsCollapsed = hasPresets ? studio.isNodeCollapsed(node.key, defaultCollapsed) : true}
+			{#if hasPresets}
+				<div>
+					<div
+						class="nav-tree__row flex items-start rounded-field text-left text-base-content transition-colors select-none {isActive
+							? 'nav-tree__row--active font-semibold'
+							: 'font-normal'}"
+					>
+						<button
+							type="button"
+							data-model-id={node.model.id}
+							class="nav-tree__row-select flex min-w-0 flex-1 cursor-pointer items-start rounded-field text-left focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
+							aria-current={isActive ? 'true' : undefined}
+							title={[node.model.rel_path, node.model.parse_error || node.subtitle]
+								.filter(Boolean)
+								.join('\n')}
+							onclick={() => studio.selectModel(node.model.id)}
+							oncontextmenu={(e) => {
+								e.preventDefault();
+								onModelContextMenu?.(e, node.model);
+							}}
 						>
-							{node.model.name}
-						</span>
-						{#if hasError}
-							<RowIcon icon={LucideCircleAlert} tone="error" title={node.model.parse_error ?? ''} />
-						{:else if node.model.parametric === false}
-							<RowBadge title="Standalone build123d script (no @dataclass parameters)">Script</RowBadge>
+							<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
+								{#if isComponent}
+									<LucideComponent class={roleIconClass} aria-hidden="true" />
+								{:else if isSpec}
+									<LucideTable2 class={roleIconClass} aria-hidden="true" />
+								{:else}
+									<LucideBox class={roleIconClass} aria-hidden="true" />
+								{/if}
+								<span class="sr-only">{roleLabel}</span>
+							</span>
+
+							<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span class="flex w-full min-w-0 items-center gap-1.5">
+									<span
+										class="min-w-0 flex-1 truncate text-xs {isActive
+											? 'font-semibold'
+											: 'font-medium'}"
+										class:text-error={hasError}
+									>
+										{node.model.name}
+									</span>
+									{#if hasError}
+										<RowIcon
+											icon={LucideCircleAlert}
+											tone="error"
+											title={node.model.parse_error ?? ''}
+										/>
+									{:else if node.model.parametric === false}
+										<RowBadge title="Standalone build123d script (no @dataclass parameters)">
+											Script
+										</RowBadge>
+									{/if}
+									{#if isActive}
+										<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+									{/if}
+								</span>
+								{#if hasError}
+									<span class="w-full truncate text-2xs font-normal text-error/85">
+										{node.model.parse_error}
+									</span>
+								{/if}
+							</span>
+						</button>
+						<button
+							type="button"
+							class="nav-tree__preset-toggle focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
+							aria-expanded={!presetsCollapsed}
+							title={presetsCollapsed
+								? `Show ${node.presets?.length ?? 0} preset${(node.presets?.length ?? 0) === 1 ? '' : 's'}`
+								: 'Hide presets'}
+							onclick={() => studio.toggleNodeCollapsed(node.key, defaultCollapsed)}
+						>
+							<span>{node.presets?.length ?? 0}</span>
+							{#if presetsCollapsed}
+								<LucideChevronRight class="h-3 w-3 shrink-0" aria-hidden="true" />
+							{:else}
+								<LucideChevronDown class="h-3 w-3 shrink-0" aria-hidden="true" />
+							{/if}
+						</button>
+					</div>
+					{#if !presetsCollapsed && node.presets}
+						<div class="nav-tree__subtree">
+							<ModelTreeNodes nodes={node.presets} {onModelContextMenu} {onLibraryContextMenu} />
+						</div>
+					{/if}
+				</div>
+			{:else}
+				<!-- The role icon shares the one glyph rail: nav-tree__row, as a folder row. -->
+				<button
+					type="button"
+					data-model-id={node.model.id}
+					class="nav-tree__row flex cursor-pointer items-start rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
+						? 'nav-tree__row--active font-semibold'
+						: 'font-normal'}"
+					aria-current={isActive ? 'true' : undefined}
+					title={[node.model.rel_path, node.model.parse_error || node.subtitle].filter(Boolean).join('\n')}
+					onclick={() => studio.selectModel(node.model.id)}
+					oncontextmenu={(e) => {
+						e.preventDefault();
+						onModelContextMenu?.(e, node.model);
+					}}
+				>
+					<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
+					<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
+						{#if isComponent}
+							<LucideComponent class={roleIconClass} aria-hidden="true" />
+						{:else if isSpec}
+							<LucideTable2 class={roleIconClass} aria-hidden="true" />
+						{:else}
+							<LucideBox class={roleIconClass} aria-hidden="true" />
 						{/if}
-						{#if isActive}
-							<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-						{/if}
+						<span class="sr-only">{roleLabel}</span>
 					</span>
-					<!--
+
+					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span class="flex w-full min-w-0 items-center gap-1.5">
+							<span
+								class="min-w-0 flex-1 truncate text-xs {isActive ? 'font-semibold' : 'font-medium'}"
+								class:text-error={hasError}
+							>
+								{node.model.name}
+							</span>
+							{#if hasError}
+								<RowIcon icon={LucideCircleAlert} tone="error" title={node.model.parse_error ?? ''} />
+							{:else if node.model.parametric === false}
+								<RowBadge title="Standalone build123d script (no @dataclass parameters)">
+									Script
+								</RowBadge>
+							{/if}
+							{#if isActive}
+								<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+							{/if}
+						</span>
+						<!--
             A healthy row is one line: the description moved to the row's tooltip so the
             list stays dense. A parse error keeps its second line, because a broken file
             is exactly what you should not have to hover to find out about.
           -->
-					{#if hasError}
-						<span class="w-full truncate text-2xs font-normal text-error/85">
-							{node.model.parse_error}
-						</span>
-					{/if}
-				</span>
-			</button>
+						{#if hasError}
+							<span class="w-full truncate text-2xs font-normal text-error/85">
+								{node.model.parse_error}
+							</span>
+						{/if}
+					</span>
+				</button>
+			{/if}
 		{/if}
 	{/each}
 </div>

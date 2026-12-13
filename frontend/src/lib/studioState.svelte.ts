@@ -2,13 +2,15 @@ import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
 import {
-	ancestorFolderKeysForModel,
+	ancestorKeysForModel,
 	buildModelTree,
+	buildTagTree,
 	collectFolderKeys,
 	isModelRenderable,
 	treeContainsModel,
 	type TreeNode,
 } from './modelTree';
+import { collectKnownTags, type KnownTag } from './tags';
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
@@ -47,6 +49,7 @@ import type {
 	Config,
 	SkillsStatusResponse,
 	ConfigResponse,
+	ExplorerBrowseMode,
 	ExportFormat,
 	ExportQuality,
 	ModelInfo,
@@ -54,6 +57,7 @@ import type {
 	ParamsRecord,
 	ParamUpdateMode,
 	Preset,
+	PresetSummary,
 	PresetVerification,
 	ScaffoldRequest,
 	ScaffoldResponse,
@@ -67,7 +71,22 @@ import type {
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
+const BROWSE_MODE_STORAGE_KEY = 'slidercad-explorer-browse-mode';
 const RENDER_DEBOUNCE_MS = 180;
+
+function loadBrowseMode(): ExplorerBrowseMode {
+	try {
+		const raw = localStorage.getItem(BROWSE_MODE_STORAGE_KEY);
+		if (raw === 'tag' || raw === 'folder') return raw;
+	} catch {
+		// ignore storage errors
+	}
+	return 'folder';
+}
+
+function defaultFolderCollapsed(key: string): boolean {
+	return key.startsWith('tag:');
+}
 
 function loadCollapsedFolders(): Record<string, boolean> {
 	try {
@@ -78,6 +97,13 @@ function loadCollapsedFolders(): Record<string, boolean> {
 			const out: Record<string, boolean> = {};
 			for (const k of parsed) {
 				if (typeof k === 'string' && k) out[k] = true;
+			}
+			return out;
+		}
+		if (parsed && typeof parsed === 'object') {
+			const out: Record<string, boolean> = {};
+			for (const [k, v] of Object.entries(parsed)) {
+				if (k && typeof v === 'boolean') out[k] = v;
 			}
 			return out;
 		}
@@ -181,21 +207,48 @@ export class StudioState {
 	modelsError = $state('');
 	searchQuery = $state('');
 	searchOpen = $state(false);
+	browseMode = $state<ExplorerBrowseMode>(loadBrowseMode());
 	collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
+	nodeCollapseOverrides = $state<Record<string, boolean>>({});
 	explorerRevealRequest = $state<{ modelId: string; seq: number } | null>(null);
 
-	modelTree = $derived.by<TreeNode[]>(() =>
-		buildModelTree(this.config.libraries ?? [], this.models, this.libraryErrors, {
-			query: this.searchQuery,
-		}),
-	);
+	knownTags = $derived.by<KnownTag[]>(() => collectKnownTags(this.models));
+
+	modelTree = $derived.by<TreeNode[]>(() => {
+		const libs = this.config.libraries ?? [];
+		const filter = { query: this.searchQuery };
+		return this.browseMode === 'tag'
+			? buildTagTree(libs, this.models, this.libraryErrors, filter)
+			: buildModelTree(libs, this.models, this.libraryErrors, filter);
+	});
 
 	expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
 
+	setBrowseMode(mode: ExplorerBrowseMode): void {
+		if (this.browseMode === mode) return;
+		this.browseMode = mode;
+		try {
+			localStorage.setItem(BROWSE_MODE_STORAGE_KEY, mode);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	isNodeCollapsed(key: string, defaultCollapsed = false): boolean {
+		if (key in this.nodeCollapseOverrides) {
+			return this.nodeCollapseOverrides[key];
+		}
+		return defaultCollapsed;
+	}
+
+	toggleNodeCollapsed(key: string, defaultCollapsed = false): void {
+		const current = this.isNodeCollapsed(key, defaultCollapsed);
+		this.nodeCollapseOverrides = { ...this.nodeCollapseOverrides, [key]: !current };
+	}
+
 	private saveCollapsedFolders(): void {
 		try {
-			const keys = Object.keys(this.collapsedFolders).filter((k) => this.collapsedFolders[k]);
-			localStorage.setItem(COLLAPSED_TREE_STORAGE_KEY, JSON.stringify(keys));
+			localStorage.setItem(COLLAPSED_TREE_STORAGE_KEY, JSON.stringify(this.collapsedFolders));
 		} catch {
 			// ignore storage errors
 		}
@@ -205,15 +258,16 @@ export class StudioState {
 		if (this.searchQuery.trim() !== '') {
 			return false;
 		}
-		return Boolean(this.collapsedFolders[key]);
+		return key in this.collapsedFolders ? this.collapsedFolders[key] : defaultFolderCollapsed(key);
 	}
 
 	toggleFolder(key: string): void {
 		const next = { ...this.collapsedFolders };
-		if (next[key]) {
+		const nextVal = !this.isFolderCollapsed(key);
+		if (nextVal === defaultFolderCollapsed(key)) {
 			delete next[key];
 		} else {
-			next[key] = true;
+			next[key] = nextVal;
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -222,7 +276,11 @@ export class StudioState {
 	expandAllFolders(): void {
 		const next = { ...this.collapsedFolders };
 		for (const key of this.expandableFolderKeys) {
-			delete next[key];
+			if (defaultFolderCollapsed(key)) {
+				next[key] = false;
+			} else {
+				delete next[key];
+			}
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -231,7 +289,11 @@ export class StudioState {
 	collapseAllFolders(): void {
 		const next = { ...this.collapsedFolders };
 		for (const key of this.expandableFolderKeys) {
-			next[key] = true;
+			if (defaultFolderCollapsed(key)) {
+				delete next[key];
+			} else {
+				next[key] = true;
+			}
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -241,12 +303,17 @@ export class StudioState {
 		if (this.searchQuery.trim() !== '' && !treeContainsModel(this.modelTree, modelId)) {
 			this.searchQuery = '';
 		}
-		const model = this.models.find((m) => m.id === modelId);
-		if (model) {
+		const keys = ancestorKeysForModel(this.modelTree, modelId);
+		if (keys.length > 0) {
 			const next = { ...this.collapsedFolders };
 			let changed = false;
-			for (const key of ancestorFolderKeysForModel(model)) {
-				if (next[key]) {
+			for (const key of keys) {
+				if (defaultFolderCollapsed(key)) {
+					if (next[key] !== false) {
+						next[key] = false;
+						changed = true;
+					}
+				} else if (next[key]) {
 					delete next[key];
 					changed = true;
 				}
@@ -914,6 +981,18 @@ export class StudioState {
 				this.modelsError = resp.error || 'Failed to list models';
 			} else {
 				this.models = resp.models ?? [];
+				if (this.activeModel) {
+					const refreshed = this.models.find((m) => m.id === this.activeModel?.id);
+					if (refreshed) {
+						this.activeModel = {
+							...this.activeModel,
+							tags: refreshed.tags,
+							project_tags: refreshed.project_tags,
+							user_tags: refreshed.user_tags,
+							presets: refreshed.presets,
+						};
+					}
+				}
 			}
 		} catch (err) {
 			this.models = [];
@@ -924,7 +1003,18 @@ export class StudioState {
 		}
 	}
 
-	async selectModel(modelId: string): Promise<void> {
+	async selectModel(modelId: string, initialPresetKey?: string): Promise<void> {
+		if (
+			initialPresetKey
+			&& this.activeModelId === modelId
+			&& this.activeModel?.id === modelId
+			&& !this.modelLoading
+			&& !this.modelLoadError
+		) {
+			this.selectPreset(initialPresetKey);
+			return;
+		}
+
 		// Save unsaved edits for the outgoing model before switching
 		if (
 			this.activeModelId
@@ -1008,8 +1098,16 @@ export class StudioState {
 			this.components = resp.components ?? {};
 			this.preferredKey = resp.preferred_key ?? '';
 
+			const explicitPreset = initialPresetKey
+				? (this.presets.find((p) => p.key === initialPresetKey)
+					?? (initialPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec ? null : undefined))
+				: undefined;
 			const mem = this.paramMemory.get(modelId);
-			if (mem) {
+			if (initialPresetKey && explicitPreset !== undefined) {
+				this.selectedPresetKey = explicitPreset?.key ?? BASE_PRESET_KEY;
+				this.selectedComponentPresets = extractComponentPresetSelections(explicitPreset, this.fields);
+				this.params = presetValues(explicitPreset, this.defaults);
+			} else if (mem) {
 				const memPreset =
 					(mem.selectedPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec)
 					|| this.presets.some((p) => p.key === mem.selectedPresetKey)
@@ -1341,12 +1439,26 @@ export class StudioState {
 		}
 	}
 
+	private syncModelPresetSummaries(modelId: string, presets: Preset[]): void {
+		const summaries: PresetSummary[] = presets
+			.filter((p) => p.key !== BASE_PRESET_KEY)
+			.map((p) => ({
+				key: p.key,
+				label: p.label,
+				...(p.description ? { description: p.description } : {}),
+				source: p.source,
+				...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
+			}));
+		this.models = this.models.map((m) => (m.id === modelId ? { ...m, presets: summaries } : m));
+	}
+
 	async savePreset(
 		label: string,
 		description: string,
 		scope: string,
 		fullSnapshot = false,
 		verification?: PresetVerification | null,
+		tags?: string[],
 	): Promise<{ key: string; message: string } | null> {
 		const modelId = this.activeModelId;
 		if (!modelId) return null;
@@ -1360,6 +1472,7 @@ export class StudioState {
 			params: this.params,
 			...(Object.keys(componentPresets).length > 0 ? { component_presets: componentPresets } : {}),
 			...(verification ? { verification } : {}),
+			...(tags !== undefined ? { tags } : {}),
 		});
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to save preset');
@@ -1369,6 +1482,7 @@ export class StudioState {
 		}
 		if (resp.presets) {
 			this.presets = resp.presets;
+			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
 		if (resp.selected_key) {
 			this.selectedPresetKey = resp.selected_key;
@@ -1417,6 +1531,7 @@ export class StudioState {
 		}
 		if (resp.presets) {
 			this.presets = resp.presets;
+			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
 		this.preferredKey = resp.preferred_key ?? '';
 		if (this.selectedPresetKey === key) {
@@ -1435,16 +1550,28 @@ export class StudioState {
 		}
 	}
 
-	async renamePreset(oldKey: string, scope: string, label: string, description: string): Promise<string> {
+	async renamePreset(
+		oldKey: string,
+		scope: string,
+		label: string,
+		description: string,
+		tags?: string[],
+	): Promise<string> {
 		const modelId = this.activeModelId;
 		if (!modelId) return oldKey;
 
-		const resp = await api.renamePreset(modelId, oldKey, { scope, label, description });
+		const resp = await api.renamePreset(modelId, oldKey, {
+			scope,
+			label,
+			description,
+			...(tags !== undefined ? { tags } : {}),
+		});
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to rename preset');
 		}
 		if (resp.presets) {
 			this.presets = resp.presets;
+			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
 		const newKey = resp.key || oldKey;
 		if (this.selectedPresetKey === oldKey) {
@@ -1465,6 +1592,22 @@ export class StudioState {
 			throw new Error(resp.error || 'Failed to set preferred preset');
 		}
 		this.preferredKey = resp.preferred_key ?? '';
+	}
+
+	async setModelTags(modelId: string, tags: string[], scope?: 'project' | 'user'): Promise<void> {
+		const resp = await api.setModelTags(modelId, tags, scope);
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to update model tags');
+		}
+		const patch = {
+			tags: resp.tags ?? [],
+			project_tags: resp.project_tags ?? [],
+			user_tags: resp.user_tags ?? [],
+		};
+		this.models = this.models.map((m) => (m.id === modelId ? { ...m, ...patch } : m));
+		if (this.activeModel?.id === modelId) {
+			this.activeModel = { ...this.activeModel, ...patch };
+		}
 	}
 
 	openUpdateSourceModal(intent: 'params' | 'metadata' = 'params'): void {

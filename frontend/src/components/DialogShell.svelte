@@ -78,6 +78,8 @@
 	let lastInlineH = '';
 	let lastW = 0;
 	let lastH = 0;
+	let fitWidth = 0;
+	let fitFrame: number | undefined;
 
 	let hasInteractiveLayout = $derived(draggable || resizable);
 	let canPersistSize = $derived(resizable && storageKey !== '');
@@ -145,9 +147,36 @@
 			}
 		}
 		await tick();
+		fitWidth = bodyEl?.offsetWidth ?? 0;
 		const size = dialogSize();
 		if (size.w === 0) return;
 		offset = clampOffset(offset, size, viewport());
+	}
+
+	function fitHeightToContent() {
+		if (!dialogEl?.open || !bodyEl || !panelEl || inlinePx(panelEl.style.height) === null) return;
+		const w = bodyEl.offsetWidth;
+		if (fitWidth > 0 && w !== fitWidth) {
+			fitWidth = w;
+			return;
+		}
+		fitWidth = w;
+		const overflow = bodyEl.scrollHeight - bodyEl.clientHeight;
+		if (overflow <= 0) return;
+		const maxH = Math.max(MIN_PANEL.h, viewport().height - 32);
+		const currentH = panelEl.getBoundingClientRect().height;
+		const nextH = Math.min(maxH, Math.ceil(currentH + overflow));
+		if (nextH <= Math.ceil(currentH)) return;
+		setInlineSize(inlinePx(panelEl.style.width), nextH);
+		reclamp();
+	}
+
+	function scheduleFitHeight() {
+		if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
+		fitFrame = requestAnimationFrame(() => {
+			fitFrame = undefined;
+			fitHeightToContent();
+		});
 	}
 
 	function resetLayout() {
@@ -188,6 +217,7 @@
 			lastInlineW = iw;
 			lastInlineH = ih;
 			if (userResized && lastW > 0 && lastH > 0) {
+				fitWidth = bodyEl?.offsetWidth ?? 0;
 				// The dialog is centred, so growing it moves the grip at half speed.
 				// Shift it so the top-left corner stays put and the grip tracks the pointer.
 				offset = clampOffset(
@@ -208,31 +238,29 @@
 		// Only at an unchanged width: narrowing the dialog re-wraps text, and that is
 		// the user resizing, not content appearing (offsetWidth ignores a scrollbar).
 		const body = bodyEl;
-		let fitWidth = body?.offsetWidth ?? 0;
-		const fit = new ResizeObserver(() => {
-			if (!dialogEl?.open || !body || inlinePx(panel.style.height) === null) return;
-			if (body.offsetWidth !== fitWidth) {
-				fitWidth = body.offsetWidth;
-				return;
-			}
-			const overflow = body.scrollHeight - body.clientHeight;
-			if (overflow <= 0) return;
-			setInlineSize(inlinePx(panel.style.width), panel.getBoundingClientRect().height + overflow);
-			reclamp();
-		});
+		const fit = new ResizeObserver(scheduleFitHeight);
 		const observeContent = () => {
 			fit.disconnect();
 			for (const child of body?.children ?? []) fit.observe(child);
 		};
-		const children = new MutationObserver(observeContent);
+		const children = new MutationObserver(() => {
+			observeContent();
+			scheduleFitHeight();
+		});
 		if (body) {
 			observeContent();
-			children.observe(body, { childList: true });
+			children.observe(body, {
+				childList: true,
+				subtree: true,
+				attributes: true,
+				attributeFilter: ['hidden', 'open'],
+			});
 		}
 		return () => {
 			fit.disconnect();
 			children.disconnect();
 			ro.disconnect();
+			if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
 			if (persistTimer !== undefined) clearTimeout(persistTimer);
 		};
 	});

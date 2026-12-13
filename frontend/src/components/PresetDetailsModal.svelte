@@ -4,17 +4,14 @@
 	import type { VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
+	import Badge from './Badge.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
-	import Badge from './Badge.svelte';
 
 	const formId = $props.id();
 
-	let draftLabel = $state('');
-	let draftDescription = $state('');
 	let draftStatus = $state<VerificationStatus>('unverified');
 	let draftNote = $state('');
-	let draftIsPreferred = $state(false);
 	let saving = $state(false);
 	let formError = $state('');
 
@@ -26,34 +23,15 @@
 	/** Library presets and the base preset's note are stored in a read-only library's files. */
 	const locked = $derived(Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user'));
 
-	const canEditMeta = $derived(
-		Boolean(
-			preset && !locked && preset.key !== 'base' && (preset.source === 'project' || preset.source === 'user'),
-		),
-	);
-
 	const isPreferred = $derived(
 		Boolean(preset && (studio.preferredKey !== '' ? preset.key === studio.preferredKey : preset.key === 'base')),
 	);
-	const isBasePreferred = $derived(Boolean(preset && preset.key === 'base' && isPreferred));
 
-	const metaDirty = $derived(
-		Boolean(
-			preset
-			&& canEditMeta
-			&& (draftLabel.trim() !== preset.label || draftDescription.trim() !== preset.description),
-		),
-	);
-	const verDirty = $derived(draftStatus !== current.status || draftNote.trim() !== current.note);
-	const preferredDirty = $derived(draftIsPreferred !== isPreferred);
-	const isDirty = $derived(metaDirty || verDirty || preferredDirty);
+	const isDirty = $derived(draftStatus !== current.status || draftNote.trim() !== current.note);
 
 	function initializeForm() {
-		draftLabel = preset?.label ?? '';
-		draftDescription = preset?.description ?? '';
 		draftStatus = current.status;
 		draftNote = current.note;
-		draftIsPreferred = isPreferred;
 		formError = '';
 	}
 
@@ -95,33 +73,12 @@
 	async function handleSave(e: SubmitEvent) {
 		e.preventDefault();
 		if (!preset) return;
-		if (canEditMeta && !draftLabel.trim()) {
-			formError = 'Preset name is required.';
-			return;
-		}
 
 		saving = true;
 		formError = '';
 		try {
-			let targetKey = preset.key;
-			if (metaDirty) {
-				targetKey = await studio.renamePreset(
-					targetKey,
-					preset.source,
-					draftLabel.trim(),
-					draftDescription.trim(),
-				);
-				prevPresetKey = targetKey;
-			}
-			if (verDirty) {
-				await studio.updatePresetVerification(targetKey, preset.source, draftStatus, draftNote);
-			}
-			if (preferredDirty) {
-				if (draftIsPreferred) {
-					await studio.setPreferredPreset(targetKey === 'base' ? '' : targetKey);
-				} else {
-					await studio.setPreferredPreset('');
-				}
+			if (isDirty) {
+				await studio.updatePresetVerification(preset.key, preset.source, draftStatus, draftNote);
 			}
 			studio.presetDetailsModalOpen = false;
 		} catch (err) {
@@ -134,11 +91,11 @@
 
 <DialogShell
 	open={isOpen}
-	title="Preset Details"
+	title="Verification"
 	subtitle={model?.name ?? ''}
 	subtitleMono={modelPath}
 	busy={saving}
-	width="w-[34rem]"
+	width="w-[32rem]"
 	draggable
 	resizable
 	storageKey="preset-details"
@@ -146,97 +103,38 @@
 >
 	{#if model && preset}
 		<form id={formId} class="space-y-3.5" onsubmit={handleSave} novalidate>
-			{#if canEditMeta}
-				<div>
-					<div class="mb-1 flex items-center justify-between gap-2">
-						<label for="preset-details-name" class="text-xs font-semibold">Preset Name</label>
-						<div class="flex shrink-0 items-center gap-1">
-							{#if preset.source === 'project'}
-								<Badge>Project</Badge>
-							{:else}
-								<Badge>User</Badge>
-							{/if}
-							{#if isPreferred}
-								<Badge tone="primary">Preferred</Badge>
-							{/if}
-							{#if modified}
-								<Badge tone="warning">Modified</Badge>
-							{/if}
-						</div>
-					</div>
-					<input
-						id="preset-details-name"
-						type="text"
-						required
-						bind:value={draftLabel}
-						oninput={() => {
-							if (formError) formError = '';
-						}}
-						placeholder="Preset name"
-						class="input-bordered input w-full text-xs input-sm"
-						class:input-error={Boolean(formError && !draftLabel.trim())}
-					/>
-				</div>
-
-				<div>
-					<label for="preset-details-description" class="mb-1 block text-xs font-semibold">
-						Description
-					</label>
-					<textarea
-						id="preset-details-description"
-						bind:value={draftDescription}
-						rows="2"
-						placeholder="Optional description for this preset..."
-						class="textarea-bordered textarea w-full py-1.5 text-xs leading-relaxed"></textarea>
-				</div>
-			{:else}
-				<div class="space-y-2">
-					<div class="space-y-1.5 rounded-box border border-base-300/80 bg-base-200/50 px-3.5 py-2.5">
-						<div class="flex flex-wrap items-center gap-1.5">
-							<h3 class="text-sm leading-snug font-semibold break-words">{preset.label}</h3>
-							{#if preset.key === 'base'}
-								<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
-									Base
-								</Badge>
-							{:else}
-								<Badge>Project</Badge>
-							{/if}
-							{#if isPreferred}
-								<Badge tone="primary">Preferred</Badge>
-							{/if}
-							{#if modified}
-								<Badge tone="warning">Modified</Badge>
-							{/if}
-						</div>
-						{#if preset.description}
-							<p class="text-xs leading-relaxed break-words whitespace-pre-wrap opacity-80">
-								{preset.description}
-							</p>
-						{/if}
-					</div>
-
+			<div class="space-y-1.5 rounded-box border border-base-300/80 bg-base-200/50 px-3.5 py-2.5">
+				<div class="flex flex-wrap items-center gap-1.5">
+					<h3 class="text-sm leading-snug font-semibold break-words">{preset.label}</h3>
 					{#if preset.key === 'base'}
-						<div class="space-y-1">
-							<Alert
-								variant="info"
-								title="Base model metadata and parameters are defined in the source code"
-							/>
-							{#if model.parametric && !studio.activeLibraryReadOnly}
-								<div class="flex justify-end">
-									<button
-										type="button"
-										class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
-										disabled={saving}
-										onclick={() => studio.openUpdateSourceModal('metadata')}
-									>
-										Update source file…
-									</button>
-								</div>
-							{/if}
-						</div>
+						<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
+							Base
+						</Badge>
+					{:else if preset.source === 'project'}
+						<Badge>Project</Badge>
+					{:else}
+						<Badge>User</Badge>
+					{/if}
+					{#if isPreferred}
+						<Badge tone="primary">Preferred</Badge>
+					{/if}
+					{#if modified}
+						<Badge tone="warning">Modified</Badge>
 					{/if}
 				</div>
-			{/if}
+				{#if preset.description}
+					<p class="text-xs leading-relaxed break-words whitespace-pre-wrap opacity-80">
+						{preset.description}
+					</p>
+				{/if}
+				{#if preset.tags && preset.tags.length > 0}
+					<div class="flex flex-wrap gap-1 pt-0.5">
+						{#each preset.tags as tag (tag)}
+							<Badge>{tag}</Badge>
+						{/each}
+					</div>
+				{/if}
+			</div>
 
 			{#if locked}
 				<Alert variant="info" title="This library is read-only">
@@ -254,26 +152,22 @@
 						<p>Save or reset them before setting verification status.</p>
 					</Alert>
 				{/if}
-				<div class="grid grid-cols-2 gap-2">
+				<div class="grid grid-cols-4 gap-1.5">
 					{#each VERIFICATION_STATUSES as opt (opt.value)}
 						{@const active = draftStatus === opt.value}
 						<button
 							type="button"
 							aria-pressed={active}
-							class="flex cursor-pointer items-start gap-2 rounded-field border px-2.5 py-2 text-left focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-60 {active
-								? opt.selectedButtonClass
+							title={opt.hint}
+							class="flex cursor-pointer items-center justify-center gap-1.5 rounded-field border px-2 py-1.5 text-xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-60 {active
+								? `${opt.selectedButtonClass} font-semibold`
 								: 'border-base-300 bg-base-100 enabled:hover:border-base-content/30'}"
 							onclick={() => {
 								draftStatus = opt.value;
 							}}
 						>
-							<VerificationIcon status={opt.value} class="mt-0.5 h-3.5 w-3.5" />
-							<div class="min-w-0 space-y-0.5">
-								<div class="text-xs leading-tight {active ? 'font-semibold' : 'font-medium'}">
-									{opt.label}
-								</div>
-								<div class="text-3xs leading-tight opacity-65">{opt.hint}</div>
-							</div>
+							<VerificationIcon status={opt.value} class="h-3.5 w-3.5 shrink-0" />
+							<span class="truncate">{opt.label}</span>
 						</button>
 					{/each}
 				</div>
@@ -291,29 +185,6 @@
 					placeholder="Material, measurements, tolerances, fit feedback, or known issues..."
 					class="textarea-bordered textarea w-full py-1.5 text-xs leading-relaxed"></textarea>
 			</div>
-
-			<label
-				class="flex items-center gap-2 text-xs {isBasePreferred
-					? 'cursor-default opacity-70'
-					: 'cursor-pointer'}"
-			>
-				<input
-					type="checkbox"
-					class="checkbox checkbox-xs checkbox-primary"
-					bind:checked={draftIsPreferred}
-					disabled={saving || isBasePreferred}
-				/>
-				<span class="font-medium">
-					Set as preferred
-					{#if isBasePreferred}
-						<span class="font-normal opacity-65">(currently preferred)</span>
-					{:else if !isPreferred && preset.key === 'base'}
-						<span class="font-normal opacity-65">(resets preferred to Base)</span>
-					{:else if isPreferred}
-						<span class="font-normal opacity-65">(uncheck to reset to Base)</span>
-					{/if}
-				</span>
-			</label>
 
 			{#if formError}
 				<Alert variant="error" compact>{formError}</Alert>

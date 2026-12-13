@@ -340,10 +340,10 @@
 		<!-- Settings apply as they change, so the footer closes rather than commits
          and the only primary button is the open tab's own action. -->
 		<!-- Equal side columns keep the version centred whatever the buttons weigh. -->
-		<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+		<div class="grid grid-cols-[auto_1fr_auto] items-center gap-3">
 			<button
 				type="button"
-				class="quiet-action btn justify-self-start btn-ghost btn-sm"
+				class="quiet-action btn justify-self-start btn-ghost whitespace-nowrap btn-sm"
 				disabled={busy}
 				onclick={() => void openSetupWizard()}
 			>

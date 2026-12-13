@@ -8,6 +8,7 @@
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import NewModelModal from './NewModelModal.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
+	import EditModelTagsModal from './EditModelTagsModal.svelte';
 	import LucideFilePlus from '~icons/lucide/file-plus';
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideSearch from '~icons/lucide/search';
@@ -26,6 +27,7 @@
 	let newModelOpen = $state(false);
 	let newModelLibraryId = $state<string | undefined>(undefined);
 	let renameModelTarget = $state<ModelInfo | null>(null);
+	let editTagsTarget = $state<ModelInfo | null>(null);
 	let searchInputEl: HTMLInputElement | undefined = $state();
 	let treeScrollEl: HTMLDivElement | undefined = $state();
 	let contextMenu = $state<{
@@ -60,7 +62,7 @@
 	let allCollapsed = $derived.by(() => {
 		const keys = studio.expandableFolderKeys;
 		if (keys.length === 0) return false;
-		return keys.every((k) => Boolean(studio.collapsedFolders[k]));
+		return keys.every((k) => studio.isFolderCollapsed(k));
 	});
 
 	function openNewModel(libraryId?: string) {
@@ -173,18 +175,46 @@
 				</IconButton>
 			</div>
 		</div>
+		{#if studio.hasLibraries}
+			<div class="flex items-center justify-between gap-2 text-2xs">
+				<span class="opacity-60">Browse by</span>
+				<div class="join" role="group" aria-label="Browse models by">
+					<button
+						type="button"
+						class="btn join-item h-5 min-h-0 px-2 text-2xs font-medium btn-xs {studio.browseMode
+						=== 'folder'
+							? 'btn-primary'
+							: 'border-base-300 btn-ghost'}"
+						aria-pressed={studio.browseMode === 'folder'}
+						onclick={() => studio.setBrowseMode('folder')}
+					>
+						Folder
+					</button>
+					<button
+						type="button"
+						class="btn join-item h-5 min-h-0 px-2 text-2xs font-medium btn-xs {studio.browseMode === 'tag'
+							? 'btn-primary'
+							: 'border-base-300 btn-ghost'}"
+						aria-pressed={studio.browseMode === 'tag'}
+						onclick={() => studio.setBrowseMode('tag')}
+					>
+						Tag
+					</button>
+				</div>
+			</div>
+		{/if}
 		{#if studio.hasLibraries && studio.searchOpen}
 			<input
 				id="model-search-input"
 				bind:this={searchInputEl}
 				type="search"
-				aria-label="Filter models and folders"
+				aria-label="Filter models, tags, and folders"
 				bind:value={studio.searchQuery}
 				onkeydown={handleSearchKeydown}
 				placeholder={studio.config.libraries.length > 1
-					? 'Filter libraries, folders, models...'
-					: 'Filter models & folders...'}
-				title="Add is:component or is:spec to filter by role"
+					? 'Filter libraries, models, tags...'
+					: 'Filter models, tags, folders...'}
+				title="Supports tag:<name>, is:component, is:spec, is:model, is:preset"
 				class="input-bordered input w-full input-xs"
 			/>
 		{/if}
@@ -229,6 +259,7 @@
 	onClose={closeContextMenu}
 	onNewModel={(libId) => openNewModel(libId)}
 	onRenameModel={(model) => (renameModelTarget = model)}
+	onEditTags={(model) => (editTagsTarget = model)}
 />
 
 <NewModelModal open={newModelOpen} initialLibraryId={newModelLibraryId} onClose={closeNewModel} />
@@ -238,3 +269,5 @@
 	model={renameModelTarget}
 	onClose={() => (renameModelTarget = null)}
 />
+
+<EditModelTagsModal open={editTagsTarget !== null} model={editTagsTarget} onClose={() => (editTagsTarget = null)} />

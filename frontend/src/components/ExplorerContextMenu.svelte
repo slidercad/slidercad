@@ -17,6 +17,7 @@
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import LucideTag from '~icons/lucide/tag';
 	import MenuItem from './MenuItem.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 
@@ -28,9 +29,10 @@
 		onClose: () => void;
 		onNewModel?: (libraryId: string) => void;
 		onRenameModel?: (model: ModelInfo) => void;
+		onEditTags?: (model: ModelInfo) => void;
 	}
 
-	let { open, x, y, target, onClose, onNewModel, onRenameModel }: Props = $props();
+	let { open, x, y, target, onClose, onNewModel, onRenameModel, onEditTags }: Props = $props();
 
 	const VIEWPORT_MARGIN = 8;
 	const READ_ONLY_TITLE = 'This library is read-only. Turn that off in Manage Libraries to change it.';
@@ -176,6 +178,11 @@
 		onRenameModel?.(model);
 	}
 
+	function handleEditTags(model: ModelInfo) {
+		onClose();
+		onEditTags?.(model);
+	}
+
 	async function handleExportModel(model: ModelInfo) {
 		onClose();
 		if (model.parse_error || !isModelRenderable(model)) return;
@@ -246,6 +253,8 @@
 				title={studio.readOnlyLibraryIds.has(model.library_id) ? READ_ONLY_TITLE : undefined}
 				onclick={() => handleRenameModel(model)}
 			/>
+
+			<MenuItem icon={LucideTag} label="Edit Tags…" onclick={() => handleEditTags(model)} />
 
 			{#if isRenderable}
 				<div class="my-1 border-t border-base-300" role="separator"></div>

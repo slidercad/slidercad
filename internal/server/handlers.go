@@ -1763,6 +1763,17 @@ func (s *Server) handleDesktopOpenSlicer(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func attachModelSummary(modelID string, m *worker.ModelInfo) {
+	if m == nil || m.Dir == "" {
+		return
+	}
+	summary := presets.LoadModelSummary(modelID, m.Dir)
+	m.Tags = summary.Tags
+	m.ProjectTags = summary.ProjectTags
+	m.UserTags = summary.UserTags
+	m.Presets = summary.Presets
+}
+
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
 	if len(cfg.Libraries) == 0 {
@@ -1799,6 +1810,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		libErrors = map[string]string{}
 	}
 	s.reconcileUserPresets(models)
+	for i := range models {
+		attachModelSummary(models[i].ID, &models[i])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"libraries":      cfg.Libraries,
@@ -1856,6 +1870,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		defaults = map[string]any{}
 	}
 
+	attachModelSummary(modelID, &schema.Model)
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -2114,6 +2129,7 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	attachModelSummary(modelID, &schema.Model)
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
@@ -2136,6 +2152,7 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		Params           map[string]any        `json:"params"`
 		ComponentPresets map[string]string     `json:"component_presets,omitempty"`
 		Verification     *presets.Verification `json:"verification,omitempty"`
+		Tags             *[]string             `json:"tags,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -2193,6 +2210,13 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var saveTags []string
+	var tagsSet bool
+	if req.Tags != nil {
+		saveTags = *req.Tags
+		tagsSet = true
+	}
+
 	key, err := presets.Save(modelID, schema.Model.Dir, presets.SaveOptions{
 		Label:       label,
 		Description: strings.TrimSpace(req.Description),
@@ -2204,6 +2228,8 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),
 		ComponentPresets: prepared.ComponentPresets,
 		Verification:     verification,
+		Tags:             saveTags,
+		TagsSet:          tagsSet,
 	})
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
@@ -2299,9 +2325,10 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 	}
 	oldKey := strings.TrimSpace(r.PathValue("key"))
 	var req struct {
-		Scope       string `json:"scope"`
-		Label       string `json:"label"`
-		Description string `json:"description"`
+		Scope       string    `json:"scope"`
+		Label       string    `json:"label"`
+		Description string    `json:"description"`
+		Tags        *[]string `json:"tags,omitempty"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -2324,12 +2351,13 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	newKey, err := presets.Rename(modelID, schema.Model.Dir, oldKey, scope, req.Label, req.Description)
+	newKey, err := presets.Rename(modelID, schema.Model.Dir, oldKey, scope, req.Label, req.Description, req.Tags)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "preset_rename_error", err.Error())
 		return
 	}
 
+	attachModelSummary(modelID, &schema.Model)
 	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
 
 	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
@@ -2417,6 +2445,84 @@ func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
+	})
+}
+
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Scope string   `json:"scope"`
+		Tags  []string `json:"tags"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+
+	scope := strings.TrimSpace(req.Scope)
+	if scope == "" {
+		if _, ro := s.cfgStore.Get().LibraryReadOnly(modelID); ro {
+			scope = "user"
+		} else {
+			scope = "project"
+		}
+	}
+	if scope != "project" && scope != "user" {
+		writeError(w, http.StatusBadRequest, "invalid_scope", fmt.Sprintf("invalid tag scope %q", scope))
+		return
+	}
+	if scope == "project" && s.refuseReadOnly(w, modelID) {
+		return
+	}
+
+	if err := s.ensureWorkerRunning(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+		return
+	}
+	resp, err := s.worker.ListModels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return
+	}
+	if !resp.OK {
+		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+		return
+	}
+
+	modelDir := ""
+	found := false
+	for _, m := range resp.Models {
+		if m.ID == modelID {
+			modelDir = m.Dir
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "model_not_found", fmt.Sprintf("model %q not found", modelID))
+		return
+	}
+
+	summary, err := presets.SetModelTags(modelID, modelDir, scope, req.Tags)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "model_tags_error", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"tags":         nonNilStrings(summary.Tags),
+		"project_tags": nonNilStrings(summary.ProjectTags),
+		"user_tags":    nonNilStrings(summary.UserTags),
 	})
 }
 

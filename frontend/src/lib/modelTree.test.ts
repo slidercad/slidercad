@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
 	ancestorFolderKeysForModel,
+	ancestorKeysForModel,
 	buildModelTree,
+	buildTagTree,
 	collectFolderKeys,
 	externalComponentLibraries,
 	treeContainsModel,
 	type TreeFolderNode,
+	type TreeModelNode,
 	type TreeNode,
 } from './modelTree';
 import type { Library, ModelInfo } from './types';
@@ -246,5 +249,121 @@ describe('reveal & cross-library helpers', () => {
 
 		const filtered = buildModelTree([CAD], models, {}, { query: 'is:spec' });
 		expect(shape(filtered)).toEqual([['CAD', ['A Spec']]]);
+	});
+
+	it('expands matching presets in folder search and supports is:model, is:preset, and tag:', () => {
+		const models: ModelInfo[] = [
+			makeModel({
+				id: 'cad/bin',
+				name: 'Bin',
+				tags: ['Gridfinity'],
+				presets: [
+					{ key: '2x2', label: '2x2x6U', source: 'project', tags: ['Compact'] },
+					{ key: '4x4', label: '4x4x6U', source: 'user', tags: ['Large'] },
+				],
+			}),
+			makeModel({
+				id: 'cad/clip',
+				name: 'Clip',
+				role: 'component',
+				tags: ['Hardware'],
+			}),
+		];
+
+		expect(shape(buildModelTree([CAD], models, {}, { query: 'is:model' }))).toEqual([['CAD', ['Bin']]]);
+
+		const byPresetText = buildModelTree([CAD], models, {}, { query: '2x2' });
+		const binNode = asFolder(byPresetText[0]).children[0] as TreeModelNode;
+		expect(binNode.model.id).toBe('cad/bin');
+		expect(binNode.presetsExpandedByDefault).toBe(true);
+		expect(binNode.presets?.map((p) => p.preset.key)).toEqual(['2x2']);
+
+		const byPresetToken = buildModelTree([CAD], models, {}, { query: 'is:preset' });
+		const binPresetNode = asFolder(byPresetToken[0]).children[0] as TreeModelNode;
+		expect(binPresetNode.presets?.map((p) => p.preset.key)).toEqual(['2x2', '4x4']);
+		expect(binPresetNode.presetsExpandedByDefault).toBe(true);
+
+		const byTag = buildModelTree([CAD], models, {}, { query: 'tag:compact' });
+		const binTagNode = asFolder(byTag[0]).children[0] as TreeModelNode;
+		expect(binTagNode.presets?.map((p) => p.preset.key)).toEqual(['2x2']);
+	});
+});
+
+describe('buildTagTree', () => {
+	it('groups models by normalized tag, puts Untagged last, and deduplicates library modelCount', () => {
+		const models: ModelInfo[] = [
+			makeModel({
+				id: 'cad/bin',
+				name: 'Bin',
+				tags: ['Gridfinity', 'Storage'],
+				presets: [
+					{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] },
+					{ key: '4x4', label: '4x4', source: 'user' },
+				],
+			}),
+			makeModel({
+				id: 'cad/tray',
+				name: 'Tray',
+				tags: ['storage'],
+			}),
+			makeModel({
+				id: 'cad/knob',
+				name: 'Knob',
+			}),
+		];
+
+		const tree = buildTagTree([CAD], models, {});
+		expect(shape(tree)).toEqual([
+			[
+				'CAD',
+				[
+					['Compact', ['Bin']],
+					['Gridfinity', ['Bin']],
+					['Storage', ['Bin', 'Tray']],
+					['Untagged', ['Knob']],
+				],
+			],
+		]);
+
+		const lib = asFolder(tree[0]);
+		// Unique models: Bin, Tray, Knob = 3 (not 4!)
+		expect(lib.modelCount).toBe(3);
+
+		const compactGroup = asFolder(lib.children[0]);
+		expect(compactGroup.nodeType).toBe('tag');
+		expect(compactGroup.modelCount).toBe(1);
+		const compactBin = compactGroup.children[0] as TreeModelNode;
+		expect(compactBin.key).toBe('tag-model:cad:compact:cad/bin');
+		expect(compactBin.presetsExpandedByDefault).toBe(true);
+		expect(compactBin.presets?.map((p) => p.key)).toEqual(['tag-preset:cad:compact:cad/bin:2x2']);
+
+		const gridfinityGroup = asFolder(lib.children[1]);
+		const gridfinityBin = gridfinityGroup.children[0] as TreeModelNode;
+		expect(gridfinityBin.key).toBe('tag-model:cad:gridfinity:cad/bin');
+		expect(gridfinityBin.presetsExpandedByDefault).toBe(false);
+		expect(gridfinityBin.presets?.map((p) => p.preset.key)).toEqual(['2x2', '4x4']);
+
+		const untaggedGroup = asFolder(lib.children[3]);
+		expect(untaggedGroup.isUntagged).toBe(true);
+		expect(untaggedGroup.key).toBe('tag:cad:__untagged__');
+	});
+
+	it('filters tag groups with tag: and text queries and finds ancestorKeysForModel', () => {
+		const models: ModelInfo[] = [
+			makeModel({
+				id: 'cad/bin',
+				name: 'Bin',
+				tags: ['Gridfinity', 'Storage'],
+				presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+			}),
+			makeModel({ id: 'cad/knob', name: 'Knob' }),
+		];
+
+		const byTag = buildTagTree([CAD], models, {}, { query: 'tag:grid' });
+		expect(shape(byTag)).toEqual([['CAD', [['Gridfinity', ['Bin']]]]]);
+
+		const full = buildTagTree([CAD], models, {});
+		expect(ancestorKeysForModel(full, 'cad/knob')).toEqual(['lib:cad', 'tag:cad:__untagged__']);
+		expect(ancestorKeysForModel(full, 'cad/bin')).toEqual(['lib:cad', 'tag:cad:compact']);
 	});
 });

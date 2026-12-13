@@ -15,8 +15,11 @@
 	const hasNoteOnly = $derived(current.status === 'unverified' && current.note !== '');
 
 	const statusTooltip = $derived.by(() => {
-		if (!selectedPreset) return 'Preset details & verification status';
-		return [formatVerificationTooltip(current.status, current.note, modified), 'Click to view preset details']
+		if (!selectedPreset) return 'Verification status';
+		return [
+			formatVerificationTooltip(current.status, current.note, modified),
+			'Click to update verification status',
+		]
 			.filter(Boolean)
 			.join('\n');
 	});
@@ -30,8 +33,8 @@
 				type="button"
 				disabled={!selectedPreset}
 				aria-label={selectedPreset
-					? `Preset details and verification status: ${currentMeta.label}${modified ? ' (parameters modified)' : ''}`
-					: 'Preset details and verification status'}
+					? `Verification status: ${currentMeta.label}${modified ? ' (parameters modified)' : ''}`
+					: 'Verification status'}
 				title={statusTooltip}
 				class="btn relative btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost btn-xs {current.status
 					=== 'unverified' && !hasNoteOnly

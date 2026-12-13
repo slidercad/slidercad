@@ -195,6 +195,16 @@ export interface DialogResponse {
 
 export type ModelRole = 'model' | 'component' | 'spec';
 
+export type ExplorerBrowseMode = 'folder' | 'tag';
+
+export interface PresetSummary {
+	key: string;
+	label: string;
+	description?: string;
+	source: 'base' | 'project' | 'user' | string;
+	tags?: string[];
+}
+
 /** A hint from discovery that a name in a model file is one letter or word from being recognised. */
 export interface ModelDiagnostic {
 	code: 'entrypoint-misnamed' | 'entrypoint-missing' | 'params-misnamed';
@@ -233,6 +243,10 @@ export interface ModelInfo {
 	entrypoint: string;
 	has_preview?: boolean;
 	dir: string;
+	tags?: string[];
+	project_tags?: string[];
+	user_tags?: string[];
+	presets?: PresetSummary[];
 }
 
 export interface ModelsResponse {
@@ -289,6 +303,7 @@ export interface Preset {
 	label: string;
 	description: string;
 	source: 'base' | 'project' | 'user' | string;
+	tags?: string[];
 	verification?: PresetVerification | null;
 	component_presets?: Record<string, string>;
 	params: ParamsRecord;
@@ -439,6 +454,14 @@ export interface SetPreferredPresetResponse {
 export interface SetPresetVerificationResponse {
 	ok: boolean;
 	presets?: Preset[];
+	error?: string;
+}
+
+export interface SetModelTagsResponse {
+	ok: boolean;
+	tags?: string[];
+	project_tags?: string[];
+	user_tags?: string[];
 	error?: string;
 }
 

@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -83,6 +82,7 @@ type BaseSection struct {
 type PresetEntry struct {
 	Label            string            `json:"label,omitempty"`
 	Description      string            `json:"description,omitempty"`
+	Tags             []string          `json:"tags,omitempty"`
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
@@ -98,6 +98,7 @@ type PresetFile struct {
 	// Preferred names the preset this model opens with. A user-scope pin wins over
 	// a project-scope one, so a library can ship a recommendation that a user may override.
 	Preferred string        `json:"preferred,omitempty"`
+	Tags      []string      `json:"tags,omitempty"`
 	Base      *BaseSection  `json:"base,omitempty"`
 	Presets   PresetEntries `json:"presets,omitzero"`
 }
@@ -116,6 +117,7 @@ type Preset struct {
 	Label            string            `json:"label"`
 	Description      string            `json:"description"`
 	Source           string            `json:"source"` // "base", "project", "user"
+	Tags             []string          `json:"tags,omitempty"`
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params"`
@@ -125,6 +127,24 @@ type Preset struct {
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
 	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
+}
+
+// PresetSummary is the lightweight preset metadata attached to ModelInfo listings.
+type PresetSummary struct {
+	Key         string   `json:"key"`
+	Label       string   `json:"label"`
+	Description string   `json:"description,omitempty"`
+	Source      string   `json:"source"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+// ModelSummary holds the lightweight model-level tags and preset summaries read
+// from a model's project and user preset files.
+type ModelSummary struct {
+	Tags        []string
+	ProjectTags []string
+	UserTags    []string
+	Presets     []PresetSummary
 }
 
 // SaveOptions configures saving a preset entry.
@@ -138,6 +158,8 @@ type SaveOptions struct {
 	SchemaShape      map[string]any
 	ComponentPresets map[string]string
 	Verification     *Verification
+	Tags             []string
+	TagsSet          bool
 }
 
 func normalizeComponentPresets(raw map[string]string) map[string]string {
@@ -163,6 +185,39 @@ var (
 	nonSlug             = regexp.MustCompile(`[^a-z0-9]+`)
 	nonSafeFilenameChar = regexp.MustCompile(`[^a-z0-9_-]+`)
 )
+
+// TagSlug normalizes a tag display label into its canonical matching slug.
+func TagSlug(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = nonSlug.ReplaceAllString(s, "-")
+	return strings.Trim(s, "-")
+}
+
+// NormalizeTags trims display labels, drops empty slugs, and deduplicates by slug,
+// keeping the first-seen trimmed display label. Returns nil when empty.
+func NormalizeTags(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		label := strings.TrimSpace(item)
+		slug := TagSlug(label)
+		if slug == "" {
+			continue
+		}
+		if _, ok := seen[slug]; ok {
+			continue
+		}
+		seen[slug] = struct{}{}
+		out = append(out, label)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // Slugify converts a human label into a clean preset key.
 func Slugify(label string) string {
@@ -360,11 +415,12 @@ func writePresetFile(path string, file PresetFile) error {
 	file.Presets.Delete("base")
 
 	file.Preferred = strings.TrimSpace(file.Preferred)
+	file.Tags = NormalizeTags(file.Tags)
 
 	// A recorded model ID is provenance for the data in the file, so it never keeps an
-	// otherwise-empty file alive. A pin on its own does: it may name a preset in the
-	// opposite scope.
-	if file.Base == nil && file.Presets.Len() == 0 && file.Preferred == "" {
+	// otherwise-empty file alive. A pin or model tags on their own do: a pin may name a
+	// preset in the opposite scope, and tags may be set on a model with no presets.
+	if file.Base == nil && file.Presets.Len() == 0 && file.Preferred == "" && len(file.Tags) == 0 {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -580,62 +636,55 @@ func deepCopyMap(src map[string]any) map[string]any {
 	return dst
 }
 
-func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
-	byKey := make(map[string]Preset)
-	var baseVerification *Verification
+type mergedEntry struct {
+	key    string
+	source string
+	entry  PresetEntry
+}
 
-	if projFile.Base != nil {
-		baseVerification = NormalizeVerification(projFile.Base.Verification)
-	}
-
+// mergePresetEntries merges project and user preset entries in file order: project presets
+// first in their file order, then user-only presets in theirs. A user preset overriding a
+// project preset keeps the project preset's position.
+func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
+	byKey := make(map[string]mergedEntry)
 	for key, entry := range projFile.Presets.All() {
 		if key == "base" {
 			continue
 		}
-		label := entry.Label
-		if label == "" {
-			label = key
-		}
-		byKey[key] = Preset{
-			Key:              key,
-			Label:            label,
-			Description:      entry.Description,
-			Source:           "project",
-			Verification:     NormalizeVerification(entry.Verification),
-			ComponentPresets: normalizeComponentPresets(entry.ComponentPresets),
-			Params:           FilterParams(entry.Params, defaults),
-		}
+		byKey[key] = mergedEntry{key: key, source: "project", entry: entry}
 	}
-
 	for key, entry := range userFile.Presets.All() {
 		if key == "base" {
 			continue
 		}
-		label := entry.Label
-		if label == "" {
-			label = key
-		}
-		byKey[key] = Preset{
-			Key:              key,
-			Label:            label,
-			Description:      entry.Description,
-			Source:           "user",
-			Verification:     NormalizeVerification(entry.Verification),
-			ComponentPresets: normalizeComponentPresets(entry.ComponentPresets),
-			Params:           FilterParams(entry.Params, defaults),
-		}
+		byKey[key] = mergedEntry{key: key, source: "user", entry: entry}
 	}
 
-	// The library's presets come first, in the order its file lists them, then the
-	// user's own in theirs. A user preset that replaces a library one keeps its place.
-	keys := make([]string, 0, len(byKey))
+	out := make([]mergedEntry, 0, len(byKey))
+	seen := make(map[string]struct{}, len(byKey))
 	for _, file := range []PresetFile{projFile, userFile} {
 		for key := range file.Presets.All() {
-			if _, ok := byKey[key]; ok && !slices.Contains(keys, key) {
-				keys = append(keys, key)
+			m, ok := byKey[key]
+			if !ok {
+				continue
 			}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, m)
 		}
 	}
+	return out
+}
+
+func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
+	var baseVerification *Verification
+	if projFile.Base != nil {
+		baseVerification = NormalizeVerification(projFile.Base.Verification)
+	}
+
+	merged := mergePresetEntries(projFile, userFile)
 
 	baseLabel := "Base"
 	baseDesc := "Parameters defined in the model script"
@@ -648,7 +697,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 		}
 	}
 
-	result := make([]Preset, 0, len(keys)+1)
+	result := make([]Preset, 0, len(merged)+1)
 	if baseMeta == nil || !baseMeta.NoBase {
 		result = append(result, Preset{
 			Key:          "base",
@@ -659,10 +708,145 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 			Params:       map[string]any{},
 		})
 	}
-	for _, k := range keys {
-		result = append(result, byKey[k])
+	for _, m := range merged {
+		label := m.entry.Label
+		if label == "" {
+			label = m.key
+		}
+		result = append(result, Preset{
+			Key:              m.key,
+			Label:            label,
+			Description:      m.entry.Description,
+			Source:           m.source,
+			Tags:             NormalizeTags(m.entry.Tags),
+			Verification:     NormalizeVerification(m.entry.Verification),
+			ComponentPresets: normalizeComponentPresets(m.entry.ComponentPresets),
+			Params:           FilterParams(m.entry.Params, defaults),
+		})
 	}
 	return result
+}
+
+func summarizeFiles(projFile, userFile PresetFile) ModelSummary {
+	projTags := NormalizeTags(projFile.Tags)
+	userTags := NormalizeTags(userFile.Tags)
+	var combined []string
+	if len(projTags) > 0 || len(userTags) > 0 {
+		raw := make([]string, 0, len(projTags)+len(userTags))
+		raw = append(raw, projTags...)
+		raw = append(raw, userTags...)
+		combined = NormalizeTags(raw)
+	}
+	merged := mergePresetEntries(projFile, userFile)
+	var summaries []PresetSummary
+	if len(merged) > 0 {
+		summaries = make([]PresetSummary, 0, len(merged))
+		for _, m := range merged {
+			label := m.entry.Label
+			if label == "" {
+				label = m.key
+			}
+			summaries = append(summaries, PresetSummary{
+				Key:         m.key,
+				Label:       label,
+				Description: m.entry.Description,
+				Source:      m.source,
+				Tags:        NormalizeTags(m.entry.Tags),
+			})
+		}
+	}
+	return ModelSummary{
+		Tags:        combined,
+		ProjectTags: projTags,
+		UserTags:    userTags,
+		Presets:     summaries,
+	}
+}
+
+// LoadModelSummary reads a model's project and user preset files and returns its
+// normalized tags and lightweight preset summaries. Missing or malformed preset files
+// are ignored without logging.
+func LoadModelSummary(modelID, modelDir string) ModelSummary {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	var projFile PresetFile
+	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+		if f, err := readPresetFile(projPath); err == nil {
+			projFile = f
+		}
+	}
+
+	var userFile PresetFile
+	if upath, err := userPresetPath(modelID); err == nil {
+		if f, rerr := readPresetFile(upath); rerr == nil {
+			userFile = f
+		}
+	}
+
+	return summarizeFiles(projFile, userFile)
+}
+
+// ListSummaries returns lightweight preset summaries (excluding "base") in exact
+// presets.List order. Missing or malformed preset files are ignored without logging.
+func ListSummaries(modelID, modelDir string) []PresetSummary {
+	return LoadModelSummary(modelID, modelDir).Presets
+}
+
+// SetModelTags replaces the model-level tags in the target scope ("project" or "user")
+// and returns the refreshed merged ModelSummary.
+func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	scope = strings.TrimSpace(scope)
+	if scope != "project" && scope != "user" {
+		return ModelSummary{}, fmt.Errorf("invalid tag scope %q (expected project or user)", scope)
+	}
+
+	var targetPath string
+	if scope == "project" {
+		targetPath = ProjectPresetPath(modelID, modelDir)
+		if targetPath == "" {
+			return ModelSummary{}, errors.New("project model directory is unavailable")
+		}
+	} else {
+		p, err := userPresetPath(modelID)
+		if err != nil {
+			return ModelSummary{}, err
+		}
+		targetPath = p
+	}
+
+	existing, err := readPresetFile(targetPath)
+	if err != nil {
+		return ModelSummary{}, err
+	}
+	existing.Tags = NormalizeTags(tags)
+	if scope == "user" {
+		existing.Model = strings.TrimSpace(modelID)
+	}
+	if err := writePresetFile(targetPath, existing); err != nil {
+		return ModelSummary{}, err
+	}
+
+	var projFile, userFile PresetFile
+	if scope == "project" {
+		projFile = existing
+		if upath, uerr := userPresetPath(modelID); uerr == nil {
+			if f, rerr := readPresetFile(upath); rerr == nil {
+				userFile = f
+			}
+		}
+	} else {
+		userFile = existing
+		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+			if f, rerr := readPresetFile(projPath); rerr == nil {
+				projFile = f
+			}
+		}
+	}
+	return summarizeFiles(projFile, userFile), nil
 }
 
 // ListStrict returns the synthesized base preset followed by project and user presets,
@@ -835,9 +1019,23 @@ func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
 		storedParams = sparseDiffWithShape(opts.CurrentParams, opts.Defaults, shape)
 	}
 
+	var tags []string
+	if opts.TagsSet {
+		tags = NormalizeTags(opts.Tags)
+	} else {
+		targetFile := userFile
+		if isProject {
+			targetFile = projFile
+		}
+		if prevEntry, ok := targetFile.Presets.Get(key); ok {
+			tags = NormalizeTags(prevEntry.Tags)
+		}
+	}
+
 	entry := PresetEntry{
 		Label:            trimmedLabel,
 		Description:      strings.TrimSpace(opts.Description),
+		Tags:             tags,
 		Verification:     NormalizeVerification(opts.Verification),
 		ComponentPresets: compPresets,
 		Params:           storedParams,
@@ -1028,9 +1226,9 @@ func Delete(modelID, modelDir, key, scope string) error {
 	return nil
 }
 
-// Rename updates a preset's label (and optional description) within its scope,
+// Rename updates a preset's label (and optional description and tags) within its scope,
 // migrating its JSON key to the slugified new label while preserving its params.
-func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (string, error) {
+func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, tags *[]string) (string, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
@@ -1080,6 +1278,9 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string) (
 	}
 	entry.Label = trimmedLabel
 	entry.Description = strings.TrimSpace(newDescription)
+	if tags != nil {
+		entry.Tags = NormalizeTags(*tags)
+	}
 	existing.Presets.Rename(oldKey, newKey)
 	existing.Presets.Set(newKey, entry)
 	if scope != "project" {
@@ -1318,7 +1519,7 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 			if _, stillKnown := known[recorded]; stillKnown {
 				continue
 			}
-			if file.Base == nil && file.Presets.Len() == 0 && strings.TrimSpace(file.Preferred) == "" {
+			if file.Base == nil && file.Presets.Len() == 0 && strings.TrimSpace(file.Preferred) == "" && len(file.Tags) == 0 {
 				continue
 			}
 			orphans = append(orphans, orphan{path: path, modelID: recorded})

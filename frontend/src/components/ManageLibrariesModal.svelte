@@ -298,12 +298,12 @@
 				{/if}
 			{/snippet}
 			{#snippet rowIcons(lib)}
-				{#if lib.id}
-					<!-- Sized like the padlock button beside it, so padlocks line up whether or not a row has an icon. -->
-					<span class="inline-flex h-6 w-6 items-center justify-center">
+				<!-- Sized like the padlock button beside it, so padlocks line up whether or not a row has an icon. -->
+				<span class="inline-flex h-6 w-6 items-center justify-center">
+					{#if lib.id}
 						<LibrarySourceIcon status={studio.libraryStatuses[lib.id]} class="h-3.5 w-3.5 opacity-60" />
-					</span>
-				{/if}
+					{/if}
+				</span>
 			{/snippet}
 			{#snippet rowBadges(lib)}
 				{#if lib.id}
