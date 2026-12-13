@@ -13,6 +13,13 @@ export interface FilterTagOption {
 	selected: boolean;
 }
 
+export type TagSortMode = 'alpha' | 'count';
+
+export interface ComputeExplorerTagsOptions {
+	sort?: TagSortMode;
+	allModels?: readonly ModelInfo[];
+}
+
 export interface ExplorerTagSummary {
 	tags: FilterTagOption[];
 	untaggedCount: number;
@@ -179,15 +186,19 @@ export function matchModelTagSlugs(model: ModelInfo, selectedSlugs: readonly str
 }
 
 /**
- * Compute all tags across `models` with faceted model counts given `selectedSlugs`.
- * Sorted alphabetically so chip positions stay stable as filters are toggled.
+ * Compute tags across `models` with faceted model counts given `selectedSlugs`.
+ * Preserves canonical display labels from `options.allModels` for selected tags
+ * that have 0 matches in `models`, and sorts either alphabetically (`alpha`) or
+ * by unfaceted model count within `models` (`count`) so chip positions stay
+ * stable as filters are toggled.
  */
 export function computeExplorerTags(
 	models: readonly ModelInfo[],
 	selectedSlugs: readonly string[],
+	options: ComputeExplorerTagsOptions = {},
 ): ExplorerTagSummary {
 	const canonicalLabels = new Map<string, string>();
-	const record = (rawList: readonly string[] | undefined) => {
+	const recordLabel = (rawList: readonly string[] | undefined) => {
 		for (const label of normalizeTags(rawList)) {
 			const slug = tagSlug(label);
 			if (slug && !canonicalLabels.has(slug)) {
@@ -196,11 +207,34 @@ export function computeExplorerTags(
 		}
 	};
 
-	let untaggedCount = 0;
-	for (const model of models) {
-		record(model.tags);
+	for (const model of options.allModels ?? models) {
+		recordLabel(model.tags);
 		for (const preset of model.presets ?? []) {
-			record(preset.tags);
+			recordLabel(preset.tags);
+		}
+	}
+
+	const presentSlugs = new Set<string>();
+	const unfacetedCounts = new Map<string, number>();
+	let untaggedCount = 0;
+
+	for (const model of models) {
+		recordLabel(model.tags);
+		const modelTagSlugs = new Set<string>();
+		for (const label of normalizeTags(model.tags)) {
+			const slug = tagSlug(label);
+			if (slug) modelTagSlugs.add(slug);
+		}
+		for (const preset of model.presets ?? []) {
+			recordLabel(preset.tags);
+			for (const label of normalizeTags(preset.tags)) {
+				const slug = tagSlug(label);
+				if (slug) modelTagSlugs.add(slug);
+			}
+		}
+		for (const slug of modelTagSlugs) {
+			presentSlugs.add(slug);
+			unfacetedCounts.set(slug, (unfacetedCounts.get(slug) ?? 0) + 1);
 		}
 		if (isModelUntagged(model)) {
 			untaggedCount += 1;
@@ -209,9 +243,11 @@ export function computeExplorerTags(
 
 	const active = [...new Set(selectedSlugs.map(tagSlug).filter(Boolean))];
 	const activeSet = new Set(active);
+	const allSlugs = new Set<string>([...presentSlugs, ...active]);
 
 	const tags: FilterTagOption[] = [];
-	for (const [slug, label] of canonicalLabels) {
+	for (const slug of allSlugs) {
+		const label = canonicalLabels.get(slug) ?? slug;
 		const selected = activeSet.has(slug);
 		const probe = selected ? active : [...active, slug];
 		let count = 0;
@@ -223,7 +259,12 @@ export function computeExplorerTags(
 		tags.push({ slug, label, count, selected });
 	}
 
+	const sortMode: TagSortMode = options.sort ?? 'alpha';
 	tags.sort((a, b) => {
+		if (sortMode === 'count') {
+			const countDiff = (unfacetedCounts.get(b.slug) ?? 0) - (unfacetedCounts.get(a.slug) ?? 0);
+			if (countDiff !== 0) return countDiff;
+		}
 		const labelCmp = a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
 		if (labelCmp !== 0) return labelCmp;
 		return a.slug.localeCompare(b.slug);

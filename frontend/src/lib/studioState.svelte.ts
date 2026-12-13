@@ -5,11 +5,21 @@ import {
 	ancestorKeysForModel,
 	buildModelTree,
 	collectFolderKeys,
+	filterModelsByQueryAndRole,
 	isModelRenderable,
+	modelRole,
 	treeContainsModel,
+	type ExplorerRole,
 	type TreeNode,
 } from './modelTree';
-import { collectKnownTags, computeExplorerTags, tagSlug, type ExplorerTagSummary, type KnownTag } from './tags';
+import {
+	collectKnownTags,
+	computeExplorerTags,
+	tagSlug,
+	type ExplorerTagSummary,
+	type KnownTag,
+	type TagSortMode,
+} from './tags';
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
@@ -68,7 +78,20 @@ import type {
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
+const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
+
+function loadTagSort(): TagSortMode {
+	try {
+		const raw = localStorage.getItem(EXPLORER_TAG_SORT_STORAGE_KEY);
+		if (raw === 'alpha' || raw === 'count') {
+			return raw;
+		}
+	} catch {
+		// ignore storage errors
+	}
+	return 'alpha';
+}
 
 function loadCollapsedFolders(): Record<string, boolean> {
 	try {
@@ -188,28 +211,73 @@ export class StudioState {
 	modelsError = $state('');
 	searchQuery = $state('');
 	searchOpen = $state(false);
-	tagFilterOpen = $state(false);
+	filterDrawerOpen = $state(false);
+	selectedRoles = $state<ExplorerRole[]>([]);
 	selectedTagSlugs = $state<string[]>([]);
 	filterUntagged = $state(false);
+	tagSort = $state<TagSortMode>(loadTagSort());
 	collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 	nodeCollapseOverrides = $state<Record<string, boolean>>({});
 	explorerRevealRequest = $state<{ modelId: string; seq: number } | null>(null);
 
+	availableRoles = $derived.by<ExplorerRole[]>(() => {
+		const present = new Set<ExplorerRole>();
+		for (const model of this.models) {
+			present.add(modelRole(model));
+		}
+		return (['model', 'component', 'spec'] as const).filter((r) => present.has(r));
+	});
+	hasActiveRoleFilter = $derived(this.selectedRoles.length > 0);
 	hasActiveTagFilter = $derived(this.selectedTagSlugs.length > 0 || this.filterUntagged);
-	isFiltering = $derived(this.searchQuery.trim() !== '' || this.hasActiveTagFilter);
+	hasActiveFilterDrawer = $derived(this.hasActiveRoleFilter || this.hasActiveTagFilter);
+	isFiltering = $derived(this.searchQuery.trim() !== '' || this.hasActiveFilterDrawer);
 	knownTags = $derived.by<KnownTag[]>(() => collectKnownTags(this.models));
-	explorerTags = $derived.by<ExplorerTagSummary>(() => computeExplorerTags(this.models, this.selectedTagSlugs));
+	explorerScopedModels = $derived.by<ModelInfo[]>(() =>
+		filterModelsByQueryAndRole(this.models, this.searchQuery, this.selectedRoles),
+	);
+	explorerTags = $derived.by<ExplorerTagSummary>(() =>
+		computeExplorerTags(this.explorerScopedModels, this.selectedTagSlugs, {
+			sort: this.tagSort,
+			allModels: this.models,
+		}),
+	);
 
 	modelTree = $derived.by<TreeNode[]>(() => {
 		const libs = this.config.libraries ?? [];
 		return buildModelTree(libs, this.models, this.libraryErrors, {
 			query: this.searchQuery,
+			roles: this.selectedRoles,
 			tags: this.selectedTagSlugs,
 			untagged: this.filterUntagged,
 		});
 	});
 
 	expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
+
+	toggleRoleFilter(role: ExplorerRole): void {
+		if (this.selectedRoles.includes(role)) {
+			this.selectedRoles = this.selectedRoles.filter((r) => r !== role);
+		} else {
+			this.selectedRoles = [...this.selectedRoles, role];
+		}
+	}
+
+	clearRoleFilters(): void {
+		this.selectedRoles = [];
+	}
+
+	setTagSort(mode: TagSortMode): void {
+		this.tagSort = mode;
+		try {
+			localStorage.setItem(EXPLORER_TAG_SORT_STORAGE_KEY, mode);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	toggleTagSort(): void {
+		this.setTagSort(this.tagSort === 'alpha' ? 'count' : 'alpha');
+	}
 
 	toggleTagFilter(rawTag: string): void {
 		const slug = tagSlug(rawTag);
@@ -235,10 +303,15 @@ export class StudioState {
 		this.filterUntagged = false;
 	}
 
-	clearExplorerFilters(): void {
-		this.searchQuery = '';
+	clearFilterDrawer(): void {
+		this.selectedRoles = [];
 		this.selectedTagSlugs = [];
 		this.filterUntagged = false;
+	}
+
+	clearExplorerFilters(): void {
+		this.searchQuery = '';
+		this.clearFilterDrawer();
 	}
 
 	isNodeCollapsed(key: string, defaultCollapsed = false): boolean {

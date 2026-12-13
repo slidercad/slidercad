@@ -183,4 +183,40 @@ describe('isModelUntagged, matchModelTagSlugs & computeExplorerTags', () => {
 		expect(withRc.tags.find((t) => t.slug === 'gridfinity')?.count).toBe(1);
 		expect(withRc.tags.find((t) => t.slug === 'hardware')?.count).toBe(0);
 	});
+
+	it('sorts by unfaceted count descending (stable while toggling) and preserves labels from allModels', () => {
+		const extra = makeModel({
+			id: 'lib1/bin',
+			name: 'Bin',
+			tags: ['Gridfinity', 'Storage'],
+		});
+		const byCount = computeExplorerTags([caddy, clip, extra], [], { sort: 'count' });
+		expect(byCount.tags.map((t) => t.label)).toEqual([
+			'Gridfinity',
+			'Storage',
+			'Bottle',
+			'Hardware',
+			'Prusa',
+			'RC',
+		]);
+
+		// Selecting 'Bottle' narrows live counts, but sort order stays pinned to unfaceted counts
+		const byCountSelected = computeExplorerTags([caddy, clip, extra], ['bottle'], { sort: 'count' });
+		expect(byCountSelected.tags.map((t) => t.label)).toEqual([
+			'Gridfinity',
+			'Storage',
+			'Bottle',
+			'Hardware',
+			'Prusa',
+			'RC',
+		]);
+
+		// Selected tag absent from scoped models still keeps its display label from allModels
+		const scoped = computeExplorerTags([clip], ['gridfinity'], {
+			sort: 'alpha',
+			allModels: [caddy, clip, extra],
+		});
+		const gridTag = scoped.tags.find((t) => t.slug === 'gridfinity');
+		expect(gridTag).toEqual({ slug: 'gridfinity', label: 'Gridfinity', count: 0, selected: true });
+	});
 });

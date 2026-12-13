@@ -173,18 +173,25 @@
 			{@const hasPresets = Boolean(node.presets && node.presets.length > 0)}
 			{@const defaultCollapsed = !node.presetsExpandedByDefault}
 			{@const presetsCollapsed = hasPresets ? studio.isNodeCollapsed(node.key, defaultCollapsed) : true}
+			{@const hasVisibleActivePreset =
+				isActive
+				&& !presetsCollapsed
+				&& Boolean(node.presets?.some((p) => p.preset.key === studio.selectedPresetKey))}
 			{#if hasPresets}
 				<div>
 					<div
 						class="nav-tree__row flex items-start rounded-field text-left text-base-content transition-colors select-none {isActive
+						&& !hasVisibleActivePreset
 							? 'nav-tree__row--active font-semibold'
-							: 'font-normal'}"
+							: hasVisibleActivePreset
+								? 'nav-tree__row--active-ancestor font-semibold'
+								: 'font-normal'}"
 					>
 						<button
 							type="button"
 							data-model-id={node.model.id}
 							class="nav-tree__row-select flex min-w-0 flex-1 cursor-pointer items-start rounded-field text-left focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
-							aria-current={isActive ? 'true' : undefined}
+							aria-current={isActive && !hasVisibleActivePreset ? 'true' : undefined}
 							title={[node.model.rel_path, node.model.parse_error || node.subtitle]
 								.filter(Boolean)
 								.join('\n')}
@@ -226,7 +233,7 @@
 											Script
 										</RowBadge>
 									{/if}
-									{#if isActive}
+									{#if isActive && !hasVisibleActivePreset}
 										<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
 									{/if}
 								</span>

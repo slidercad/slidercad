@@ -5,6 +5,7 @@ import {
 	buildModelTree,
 	collectFolderKeys,
 	externalComponentLibraries,
+	filterModelsByQueryAndRole,
 	treeContainsModel,
 	type TreeFolderNode,
 	type TreeModelNode,
@@ -361,5 +362,33 @@ describe('buildModelTree tag filtering', () => {
 
 		const none = buildModelTree([CAD], [models[0]], {}, { untagged: true });
 		expect(none).toEqual([]);
+	});
+
+	it('filters by Explorer role (OR) and scopes models for tag faceting', () => {
+		const typed: ModelInfo[] = [
+			makeModel({
+				id: 'cad/box',
+				name: 'Box',
+				tags: ['Storage'],
+				presets: [
+					{ key: 'grid', label: 'Gridfinity Box', source: 'project', tags: ['Gridfinity'] },
+					{ key: 'plain', label: 'Plain Box', source: 'project', tags: ['Simple'] },
+				],
+			}),
+			makeModel({ id: 'cad/lug', name: 'Lug', role: 'component', tags: ['Hardware'] }),
+			makeModel({ id: 'cad/screw', name: 'Screw', role: 'spec', tags: ['Hardware'] }),
+		];
+
+		expect(shape(buildModelTree([CAD], typed, {}, { roles: ['component'] }))).toEqual([['CAD', ['Lug']]]);
+		expect(shape(buildModelTree([CAD], typed, {}, { roles: ['component', 'spec'] }))).toEqual([
+			['CAD', ['Lug', 'Screw']],
+		]);
+		expect(shape(buildModelTree([CAD], typed, {}, { roles: ['model'], tags: ['hardware'] }))).toEqual([]);
+
+		// Role + search scoping narrows models and preset-only matches for tag faceting
+		expect(filterModelsByQueryAndRole(typed, '', ['spec']).map((m) => m.id)).toEqual(['cad/screw']);
+		const presetMatched = filterModelsByQueryAndRole(typed, 'gridfinity', ['model']);
+		expect(presetMatched).toHaveLength(1);
+		expect(presetMatched[0].presets?.map((p) => p.key)).toEqual(['grid']);
 	});
 });

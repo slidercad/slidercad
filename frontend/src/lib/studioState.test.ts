@@ -1401,6 +1401,48 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.isFiltering).toBe(false);
 	});
 
+	it('filters by Explorer role, facets tags by search/role, and persists tag sort mode', () => {
+		const box = {
+			...makeModel('lib/box', '/lib/box.py'),
+			tags: ['Storage'],
+			presets: [{ key: 'grid', label: 'Grid', source: 'project', tags: ['Gridfinity'] }],
+		};
+		const lug = {
+			...makeModel('lib/lug', '/lib/lug.py'),
+			role: 'component' as const,
+			tags: ['Hardware'],
+		};
+		const screw = {
+			...makeModel('lib/screw', '/lib/screw.py'),
+			role: 'spec' as const,
+			tags: ['Fastener'],
+		};
+		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.models = [box, lug, screw];
+
+		expect(state.availableRoles).toEqual(['model', 'component', 'spec']);
+
+		// Role filter facets explorerTags
+		state.toggleRoleFilter('component');
+		expect(state.hasActiveRoleFilter).toBe(true);
+		expect(state.hasActiveFilterDrawer).toBe(true);
+		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Hardware']);
+
+		state.clearRoleFilters();
+		expect(state.hasActiveRoleFilter).toBe(false);
+
+		// Search query facets explorerTags
+		state.searchQuery = 'grid';
+		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Gridfinity', 'Storage']);
+
+		state.clearExplorerFilters();
+		expect(state.tagSort).toBe('alpha');
+		state.toggleTagSort();
+		expect(state.tagSort).toBe('count');
+		state.toggleTagSort();
+		expect(state.tagSort).toBe('alpha');
+	});
+
 	it('tracks per-node collapse overrides with defaultCollapsed', () => {
 		expect(state.isNodeCollapsed('n1', true)).toBe(true);
 		expect(state.isNodeCollapsed('n2', false)).toBe(false);

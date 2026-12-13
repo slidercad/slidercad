@@ -34,6 +34,15 @@ export interface TreeModelNode {
 
 export type TreeNode = TreeFolderNode | TreeModelNode | TreePresetNode;
 
+export type ExplorerRole = 'model' | 'component' | 'spec';
+
+/** Normalize a model's declared role to one of the three Explorer role buckets. */
+export function modelRole(model: Pick<ModelInfo, 'role'>): ExplorerRole {
+	if (model.role === 'component') return 'component';
+	if (model.role === 'spec') return 'spec';
+	return 'model';
+}
+
 /** A spec holds values only, so it has nothing to render or export. */
 export function isModelRenderable(model: ModelInfo | null | undefined): boolean {
 	return Boolean(model && model.role !== 'spec');
@@ -41,6 +50,7 @@ export function isModelRenderable(model: ModelInfo | null | undefined): boolean 
 
 export interface TreeFilter {
 	query?: string;
+	roles?: readonly ExplorerRole[];
 	tags?: readonly string[];
 	untagged?: boolean;
 }
@@ -278,8 +288,40 @@ function toPresetNodes(
 }
 
 /**
+ * Filter `models` by Explorer role (OR) and search query so tag faceting
+ * reflects the current search and role scope.
+ */
+export function filterModelsByQueryAndRole(
+	models: readonly ModelInfo[],
+	query?: string,
+	roles?: readonly ExplorerRole[],
+): ModelInfo[] {
+	const selectedRoles = new Set<ExplorerRole>(roles ?? []);
+	const hasRoleFilter = selectedRoles.size > 0;
+	const { tokens } = parseSearch(query);
+	const isSearching = tokens.length > 0;
+
+	if (!hasRoleFilter && !isSearching) {
+		return [...models];
+	}
+
+	const out: ModelInfo[] = [];
+	for (const model of models) {
+		if (hasRoleFilter && !selectedRoles.has(modelRole(model))) continue;
+		if (!isSearching) {
+			out.push(model);
+			continue;
+		}
+		const { modelMatches, modelMatchesDirectly, matchingPresets } = matchingPresetsForModel(model, tokens);
+		if (!modelMatches) continue;
+		out.push(modelMatchesDirectly ? model : { ...model, presets: matchingPresets });
+	}
+	return out;
+}
+
+/**
  * Explorer tree: each library's directory tree as it is on disk, optionally filtered
- * by search query, selected tag slugs (AND), or untagged status.
+ * by search query, selected roles (OR), selected tag slugs (AND), or untagged status.
  */
 export function buildModelTree(
 	libraries: Library[],
@@ -289,9 +331,11 @@ export function buildModelTree(
 ): TreeFolderNode[] {
 	const { tokens } = parseSearch(filter.query);
 	const isSearching = tokens.length > 0;
+	const selectedRoles = new Set<ExplorerRole>(filter.roles ?? []);
+	const hasRoleFilter = selectedRoles.size > 0;
 	const selectedSlugs = [...new Set((filter.tags ?? []).map(tagSlug).filter(Boolean))];
 	const isUntagged = Boolean(filter.untagged) && selectedSlugs.length === 0;
-	const hasFilter = isSearching || selectedSlugs.length > 0 || isUntagged;
+	const hasFilter = isSearching || hasRoleFilter || selectedSlugs.length > 0 || isUntagged;
 
 	const { libOrder, nameCounts } = buildLibraryScaffold(libraries, models, libraryErrors);
 	const libNodes: TreeFolderNode[] = [];
@@ -305,6 +349,7 @@ export function buildModelTree(
 
 		for (const model of models) {
 			if (model.library_id !== lib.id) continue;
+			if (hasRoleFilter && !selectedRoles.has(modelRole(model))) continue;
 
 			if (isUntagged) {
 				if (!isModelUntagged(model)) continue;

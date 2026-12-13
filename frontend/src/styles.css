@@ -427,6 +427,7 @@ dialog.studio-dialog {
 		--list-item-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
 		--list-item-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
+		--list-item-active-ancestor-bg: transparent;
 
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
@@ -553,6 +554,11 @@ dialog.studio-dialog {
 		--tag-input-suggestion-active-border-color: var(--color-primary);
 
 		/* Explorer tag filter bar */
+		--explorer-filter-drawer-pad-x: var(--nav-pane-gutter);
+		--explorer-filter-drawer-pad-y: 0.5rem;
+		--explorer-filter-drawer-gap: 0.375rem;
+		--explorer-filter-drawer-heading-font-size: var(--text-3xs);
+		--explorer-filter-drawer-heading-opacity: 0.6;
 		--explorer-tag-bar-gap: 0.25rem;
 		--explorer-tag-bar-max-height: 7rem;
 		--explorer-tag-chip-bg: var(--tag-input-chip-bg);
@@ -848,6 +854,10 @@ dialog.studio-dialog {
 
 	.nav-tree__row--active:hover {
 		background-color: var(--list-item-active-hover-bg);
+	}
+
+	.nav-tree__row--active-ancestor {
+		background-color: var(--list-item-active-ancestor-bg);
 	}
 
 	/*
@@ -1250,6 +1260,35 @@ dialog.studio-dialog {
 		border-color: var(--tag-input-suggestion-active-border-color);
 	}
 
+	.explorer-filter-drawer {
+		display: flex;
+		flex-direction: column;
+		gap: var(--explorer-filter-drawer-gap);
+		padding: var(--explorer-filter-drawer-pad-y) var(--explorer-filter-drawer-pad-x);
+	}
+
+	.explorer-filter-drawer__roles {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--explorer-tag-bar-gap);
+	}
+
+	.explorer-filter-drawer__bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--explorer-tag-bar-gap);
+	}
+
+	.explorer-filter-drawer__heading {
+		font-size: var(--explorer-filter-drawer-heading-font-size);
+		font-weight: 600;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		opacity: var(--explorer-filter-drawer-heading-opacity);
+	}
+
 	.explorer-tag-bar {
 		display: flex;
 		flex-wrap: wrap;
@@ -1257,6 +1296,25 @@ dialog.studio-dialog {
 		gap: var(--explorer-tag-bar-gap);
 		max-height: var(--explorer-tag-bar-max-height);
 		overflow-y: auto;
+	}
+
+	.explorer-tag-bar__sort {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0.125rem;
+		border-radius: var(--radius-field);
+		color: inherit;
+		opacity: 0.65;
+		cursor: pointer;
+		transition:
+			opacity 120ms ease,
+			background-color 120ms ease;
+	}
+
+	.explorer-tag-bar__sort:hover {
+		opacity: 1;
+		background-color: var(--list-item-hover-bg);
 	}
 
 	.explorer-tag-chip {
