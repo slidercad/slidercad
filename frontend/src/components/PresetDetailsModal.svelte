@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { studio } from '../lib/studioState.svelte';
+	import { normalizeTags } from '../lib/tags';
 	import type { VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
+	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import Alert from './Alert.svelte';
 	import Badge from './Badge.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -107,13 +109,16 @@
 				<div class="flex flex-wrap items-center gap-1.5">
 					<h3 class="text-sm leading-snug font-semibold break-words">{preset.label}</h3>
 					{#if preset.key === 'base'}
-						<Badge tone="secondary" title="Base defaults defined in the model's Python source file">
+						<Badge
+							tone={PRESET_SOURCE_BADGES.base.tone}
+							title="Base defaults defined in the model's Python source file"
+						>
 							Base
 						</Badge>
 					{:else if preset.source === 'project'}
-						<Badge>Project</Badge>
+						<Badge tone={PRESET_SOURCE_BADGES.project.tone}>Project</Badge>
 					{:else}
-						<Badge>User</Badge>
+						<Badge tone={PRESET_SOURCE_BADGES.user.tone}>User</Badge>
 					{/if}
 					{#if isPreferred}
 						<Badge tone="primary">Preferred</Badge>
@@ -129,8 +134,8 @@
 				{/if}
 				{#if preset.tags && preset.tags.length > 0}
 					<div class="flex flex-wrap gap-1 pt-0.5">
-						{#each preset.tags as tag (tag)}
-							<Badge>{tag}</Badge>
+						{#each normalizeTags(preset.tags) as tag (tag)}
+							<span class="tag-input__chip tag-input__chip--static">{tag}</span>
 						{/each}
 					</div>
 				{/if}

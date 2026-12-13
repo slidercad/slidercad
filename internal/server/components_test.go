@@ -39,9 +39,8 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	}
 	pullTabSrc := `from __future__ import annotations
 from dataclasses import dataclass
-from slidercad import base_preset, param
+from slidercad import param
 
-@base_preset("Standard Tab", desc="Default pull tab")
 @dataclass
 class PullTabParams:
     length: float = param(6.0, unit="mm")

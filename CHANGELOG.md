@@ -10,12 +10,17 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Model and preset tags.** Models and presets can declare `tags` in `presets.json` (plus personal model tags stored locally for read-only libraries). Edit model tags from **Manage Presets** or **Edit Tags…** in the Explorer context menu, and edit preset tags in **Save Preset** or **Manage Presets** with suggestions from existing tags. The Explorer now offers a **Browse by: Tag** view (grouping each library's models and collapsible preset rows by tag, with an **Untagged** group at the bottom) and `tag:` / `is:preset` search filters.
+- **Model and preset tags.** Models and presets (including Base) can declare `tags` in `presets.json` (plus personal model tags stored locally for read-only libraries). Edit model tags from **Manage Presets** or **Edit Tags…** in the Explorer context menu, and edit preset tags in **Save Preset** or **Manage Presets** with suggestions from existing tags. The Explorer includes a collapsible **Filter** drawer for type (`Models`, `Components`, `Specs`) and multi-tag `AND` filtering with search-scoped faceted counts, alphabetical or count sorting, a resizable tag area, and **Untagged**, expanding matching presets under their parent model alongside `tag:` / `is:preset` search filters.
 - **Updated Explorer icons.** Presets in the Explorer now use the sliders icon, and Specs use a table icon to distinguish value catalogs from presets.
 
 ### Changed
 
+- **One name per concept in `slidercad` (`desc=` → `description=`, `@base_preset` retired).** `param()`, `param_list()`, and `group()` now take `description=` instead of `desc=`. Base preset display metadata (`label`, `description`, `tags`, `verification`) now lives in `presets.json`'s `"base"` block rather than a `@base_preset` decorator in Python, and Base is editable inline in **Manage Presets** and displayed, searched, and grouped like any other preset in the Explorer.
 - Streamlined the preset modals: the Verification status dialog now focuses on verification status (all four statuses in a single row) and notes; **Save Preset** defaults to updating the active writable modified preset (or saving a fresh new preset without colliding names) with optional details tucked under **More options**; and **Manage Presets** places an inline wrapping chip tag bar for model tags in the dialog header, adds a dedicated per-preset **Tag** button for the same inline chip editing on each preset row, and keeps **Edit** focused on name and description.
+
+### Removed
+
+- Removed `@base_preset`, the `desc=` keyword alias, and the legacy `default_preset` import error shim from the `slidercad` Python package.
 
 ### Fixed
 

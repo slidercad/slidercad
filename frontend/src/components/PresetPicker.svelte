@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import type { Preset } from '../lib/types';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
+	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
@@ -280,11 +281,15 @@
 		{#if showTriggerBase || showTriggerUser || showTriggerPreferred}
 			<span class="hidden shrink-0 items-center gap-1 @[150px]:inline-flex">
 				{#if showTriggerBase}
-					<Badge tone="secondary" size="compact" title="Base defaults defined in the Python source file">
+					<Badge
+						tone={PRESET_SOURCE_BADGES.base.tone}
+						size="compact"
+						title="Base defaults defined in the Python source file"
+					>
 						Base
 					</Badge>
 				{:else if showTriggerUser}
-					<Badge size="compact">User</Badge>
+					<Badge tone={PRESET_SOURCE_BADGES.user.tone} size="compact">User</Badge>
 				{/if}
 				{#if showTriggerPreferred}
 					<Badge tone="primary" size="compact">Preferred</Badge>
@@ -363,14 +368,14 @@
 					<div class="flex h-4 shrink-0 items-center gap-1.5">
 						{#if showOptionBase}
 							<Badge
-								tone="secondary"
+								tone={PRESET_SOURCE_BADGES.base.tone}
 								size="compact"
 								title="Base defaults defined in the Python source file"
 							>
 								Base
 							</Badge>
 						{:else if showOptionUser}
-							<Badge size="compact">User</Badge>
+							<Badge tone={PRESET_SOURCE_BADGES.user.tone} size="compact">User</Badge>
 						{/if}
 						{#if isPreferred}
 							<Badge tone="primary" size="compact">Preferred</Badge>

@@ -1,5 +1,10 @@
 {
+  "tags": [
+    "Gridfinity"
+  ],
   "base": {
+    "label": "Standard Stacking Lip",
+    "description": "Continuous Gridfinity top stacking rim with 0.6 mm printable flat top",
     "verification": {
       "status": "verified"
     }

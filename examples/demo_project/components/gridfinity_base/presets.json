@@ -1,5 +1,10 @@
 {
+  "tags": [
+    "Gridfinity"
+  ],
   "base": {
+    "label": "Solid Feet (No Magnets)",
+    "description": "42 mm-pitch solid Gridfinity base feet without corner magnet pockets",
     "verification": {
       "status": "verified"
     }
@@ -10,8 +15,8 @@
       "description": "Standard Gridfinity concentric 6×2 mm magnet/counterbore pockets with 3.0 mm M3 screw holes",
       "params": {
         "magnets": true,
-        "screws": true,
-        "screw_diameter": 3.0
+        "screw_diameter": 3,
+        "screws": true
       }
     },
     "magnets_6x2": {
@@ -27,11 +32,11 @@
     "magnets_6x3": {
       "label": "6×3 mm Magnets",
       "description": "Deeper 3.2 mm pockets for 6×3 mm neodymium magnets",
-      "params": {
-        "magnets": true
-      },
       "component_presets": {
         "magnet": "disc_6x3"
+      },
+      "params": {
+        "magnets": true
       }
     },
     "magnets_tight": {
@@ -41,7 +46,7 @@
         "status": "verified"
       },
       "params": {
-        "magnet_clearance": 0.0,
+        "magnet_clearance": 0,
         "magnet_recess": 0.1,
         "magnets": true
       }

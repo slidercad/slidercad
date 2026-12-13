@@ -1,5 +1,12 @@
 {
+  "tags": [
+    "Bin",
+    "Gridfinity",
+    "Storage"
+  ],
   "base": {
+    "label": "2x2x6U - Scoop - Label 1U",
+    "description": "2x2x6U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
     "verification": {
       "status": "verified"
     }

@@ -268,7 +268,7 @@
 		const target = e.target as HTMLElement | null;
 		const inEditable = Boolean(target?.closest('input, textarea, select, [contenteditable="true"]'));
 
-		if (mod && !e.altKey && key === 'k') {
+		if (mod && !e.altKey && key === 'f') {
 			e.preventDefault();
 			if (!studio.hasLibraries) return;
 			studio.searchOpen = true;

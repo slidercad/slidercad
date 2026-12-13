@@ -4,13 +4,22 @@ import type { CadViewportController } from './cadViewer';
 import {
 	ancestorKeysForModel,
 	buildModelTree,
-	buildTagTree,
 	collectFolderKeys,
+	filterModelsByQueryAndRole,
 	isModelRenderable,
+	modelRole,
 	treeContainsModel,
+	type ExplorerRole,
 	type TreeNode,
 } from './modelTree';
-import { collectKnownTags, type KnownTag } from './tags';
+import {
+	collectKnownTags,
+	computeExplorerTags,
+	tagSlug,
+	type ExplorerTagSummary,
+	type KnownTag,
+	type TagSortMode,
+} from './tags';
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
@@ -49,7 +58,6 @@ import type {
 	Config,
 	SkillsStatusResponse,
 	ConfigResponse,
-	ExplorerBrowseMode,
 	ExportFormat,
 	ExportQuality,
 	ModelInfo,
@@ -64,28 +72,25 @@ import type {
 	SetupLogEvent,
 	SetupProgressEvent,
 	StatusState,
-	BasePresetUpdate,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
-const BROWSE_MODE_STORAGE_KEY = 'slidercad-explorer-browse-mode';
+const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
 
-function loadBrowseMode(): ExplorerBrowseMode {
+function loadTagSort(): TagSortMode {
 	try {
-		const raw = localStorage.getItem(BROWSE_MODE_STORAGE_KEY);
-		if (raw === 'tag' || raw === 'folder') return raw;
+		const raw = localStorage.getItem(EXPLORER_TAG_SORT_STORAGE_KEY);
+		if (raw === 'alpha' || raw === 'count') {
+			return raw;
+		}
 	} catch {
 		// ignore storage errors
 	}
-	return 'folder';
-}
-
-function defaultFolderCollapsed(key: string): boolean {
-	return key.startsWith('tag:');
+	return 'alpha';
 }
 
 function loadCollapsedFolders(): Record<string, boolean> {
@@ -195,7 +200,6 @@ export class StudioState {
 	presetDetailsModalOpen = $state(false);
 	savePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
-	updateSourceIntent = $state<'params' | 'metadata'>('params');
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
 	reloadedVisible = $state(false);
@@ -207,31 +211,107 @@ export class StudioState {
 	modelsError = $state('');
 	searchQuery = $state('');
 	searchOpen = $state(false);
-	browseMode = $state<ExplorerBrowseMode>(loadBrowseMode());
+	filterDrawerOpen = $state(false);
+	selectedRoles = $state<ExplorerRole[]>([]);
+	selectedTagSlugs = $state<string[]>([]);
+	filterUntagged = $state(false);
+	tagSort = $state<TagSortMode>(loadTagSort());
 	collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 	nodeCollapseOverrides = $state<Record<string, boolean>>({});
 	explorerRevealRequest = $state<{ modelId: string; seq: number } | null>(null);
 
+	availableRoles = $derived.by<ExplorerRole[]>(() => {
+		const present = new Set<ExplorerRole>();
+		for (const model of this.models) {
+			present.add(modelRole(model));
+		}
+		return (['model', 'component', 'spec'] as const).filter((r) => present.has(r));
+	});
+	hasActiveRoleFilter = $derived(this.selectedRoles.length > 0);
+	hasActiveTagFilter = $derived(this.selectedTagSlugs.length > 0 || this.filterUntagged);
+	hasActiveFilterDrawer = $derived(this.hasActiveRoleFilter || this.hasActiveTagFilter);
+	isFiltering = $derived(this.searchQuery.trim() !== '' || this.hasActiveFilterDrawer);
 	knownTags = $derived.by<KnownTag[]>(() => collectKnownTags(this.models));
+	explorerScopedModels = $derived.by<ModelInfo[]>(() =>
+		filterModelsByQueryAndRole(this.models, this.searchQuery, this.selectedRoles),
+	);
+	explorerTags = $derived.by<ExplorerTagSummary>(() =>
+		computeExplorerTags(this.explorerScopedModels, this.selectedTagSlugs, {
+			sort: this.tagSort,
+			allModels: this.models,
+		}),
+	);
 
 	modelTree = $derived.by<TreeNode[]>(() => {
 		const libs = this.config.libraries ?? [];
-		const filter = { query: this.searchQuery };
-		return this.browseMode === 'tag'
-			? buildTagTree(libs, this.models, this.libraryErrors, filter)
-			: buildModelTree(libs, this.models, this.libraryErrors, filter);
+		return buildModelTree(libs, this.models, this.libraryErrors, {
+			query: this.searchQuery,
+			roles: this.selectedRoles,
+			tags: this.selectedTagSlugs,
+			untagged: this.filterUntagged,
+		});
 	});
 
 	expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
 
-	setBrowseMode(mode: ExplorerBrowseMode): void {
-		if (this.browseMode === mode) return;
-		this.browseMode = mode;
+	toggleRoleFilter(role: ExplorerRole): void {
+		if (this.selectedRoles.includes(role)) {
+			this.selectedRoles = this.selectedRoles.filter((r) => r !== role);
+		} else {
+			this.selectedRoles = [...this.selectedRoles, role];
+		}
+	}
+
+	clearRoleFilters(): void {
+		this.selectedRoles = [];
+	}
+
+	setTagSort(mode: TagSortMode): void {
+		this.tagSort = mode;
 		try {
-			localStorage.setItem(BROWSE_MODE_STORAGE_KEY, mode);
+			localStorage.setItem(EXPLORER_TAG_SORT_STORAGE_KEY, mode);
 		} catch {
 			// ignore storage errors
 		}
+	}
+
+	toggleTagSort(): void {
+		this.setTagSort(this.tagSort === 'alpha' ? 'count' : 'alpha');
+	}
+
+	toggleTagFilter(rawTag: string): void {
+		const slug = tagSlug(rawTag);
+		if (!slug) return;
+		this.filterUntagged = false;
+		if (this.selectedTagSlugs.includes(slug)) {
+			this.selectedTagSlugs = this.selectedTagSlugs.filter((s) => s !== slug);
+		} else {
+			this.selectedTagSlugs = [...this.selectedTagSlugs, slug];
+		}
+	}
+
+	toggleUntaggedFilter(): void {
+		const next = !this.filterUntagged;
+		this.filterUntagged = next;
+		if (next) {
+			this.selectedTagSlugs = [];
+		}
+	}
+
+	clearTagFilters(): void {
+		this.selectedTagSlugs = [];
+		this.filterUntagged = false;
+	}
+
+	clearFilterDrawer(): void {
+		this.selectedRoles = [];
+		this.selectedTagSlugs = [];
+		this.filterUntagged = false;
+	}
+
+	clearExplorerFilters(): void {
+		this.searchQuery = '';
+		this.clearFilterDrawer();
 	}
 
 	isNodeCollapsed(key: string, defaultCollapsed = false): boolean {
@@ -255,19 +335,18 @@ export class StudioState {
 	}
 
 	isFolderCollapsed(key: string): boolean {
-		if (this.searchQuery.trim() !== '') {
+		if (this.isFiltering) {
 			return false;
 		}
-		return key in this.collapsedFolders ? this.collapsedFolders[key] : defaultFolderCollapsed(key);
+		return Boolean(this.collapsedFolders[key]);
 	}
 
 	toggleFolder(key: string): void {
 		const next = { ...this.collapsedFolders };
-		const nextVal = !this.isFolderCollapsed(key);
-		if (nextVal === defaultFolderCollapsed(key)) {
+		if (this.isFolderCollapsed(key)) {
 			delete next[key];
 		} else {
-			next[key] = nextVal;
+			next[key] = true;
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -276,11 +355,7 @@ export class StudioState {
 	expandAllFolders(): void {
 		const next = { ...this.collapsedFolders };
 		for (const key of this.expandableFolderKeys) {
-			if (defaultFolderCollapsed(key)) {
-				next[key] = false;
-			} else {
-				delete next[key];
-			}
+			delete next[key];
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -289,31 +364,22 @@ export class StudioState {
 	collapseAllFolders(): void {
 		const next = { ...this.collapsedFolders };
 		for (const key of this.expandableFolderKeys) {
-			if (defaultFolderCollapsed(key)) {
-				delete next[key];
-			} else {
-				next[key] = true;
-			}
+			next[key] = true;
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
 	}
 
 	revealModelInExplorer(modelId: string): void {
-		if (this.searchQuery.trim() !== '' && !treeContainsModel(this.modelTree, modelId)) {
-			this.searchQuery = '';
+		if (this.isFiltering && !treeContainsModel(this.modelTree, modelId)) {
+			this.clearExplorerFilters();
 		}
 		const keys = ancestorKeysForModel(this.modelTree, modelId);
 		if (keys.length > 0) {
 			const next = { ...this.collapsedFolders };
 			let changed = false;
 			for (const key of keys) {
-				if (defaultFolderCollapsed(key)) {
-					if (next[key] !== false) {
-						next[key] = false;
-						changed = true;
-					}
-				} else if (next[key]) {
+				if (next[key]) {
 					delete next[key];
 					changed = true;
 				}
@@ -1440,16 +1506,34 @@ export class StudioState {
 	}
 
 	private syncModelPresetSummaries(modelId: string, presets: Preset[]): void {
-		const summaries: PresetSummary[] = presets
-			.filter((p) => p.key !== BASE_PRESET_KEY)
-			.map((p) => ({
-				key: p.key,
-				label: p.label,
-				...(p.description ? { description: p.description } : {}),
-				source: p.source,
-				...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
-			}));
+		const isSpec = this.models.find((m) => m.id === modelId)?.role === 'spec';
+		const basePreset = presets.find((p) => p.key === BASE_PRESET_KEY);
+		const named = presets.filter((p) => p.key !== BASE_PRESET_KEY);
+		const hasBaseMeta = Boolean(
+			basePreset
+			&& ((basePreset.label.trim() !== '' && basePreset.label.trim() !== 'Base')
+				|| (basePreset.description.trim() !== ''
+					&& basePreset.description.trim() !== 'Parameters defined in the model script')
+				|| (basePreset.tags && basePreset.tags.length > 0)),
+		);
+		const toSummary = (p: Preset): PresetSummary => ({
+			key: p.key,
+			label: p.label,
+			...(p.description ? { description: p.description } : {}),
+			source: p.source,
+			...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
+		});
+		const summaries: PresetSummary[] = [];
+		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta)) {
+			summaries.push(toSummary(basePreset));
+		}
+		for (const p of named) {
+			summaries.push(toSummary(p));
+		}
 		this.models = this.models.map((m) => (m.id === modelId ? { ...m, presets: summaries } : m));
+		if (this.activeModel?.id === modelId) {
+			this.activeModel = { ...this.activeModel, presets: summaries };
+		}
 	}
 
 	async savePreset(
@@ -1610,11 +1694,10 @@ export class StudioState {
 		}
 	}
 
-	openUpdateSourceModal(intent: 'params' | 'metadata' = 'params'): void {
+	openUpdateSourceModal(): void {
 		this.savePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
 		this.managePresetsModalOpen = false;
-		this.updateSourceIntent = intent;
 		this.updateSourceModalOpen = true;
 	}
 
@@ -1630,22 +1713,14 @@ export class StudioState {
 		});
 	}
 
-	async applyUpdateDefaults(
-		expectedSha256: string,
-		options?: {
-			includeParams?: boolean;
-			basePreset?: BasePresetUpdate;
-		},
-	): Promise<UpdateDefaultsResponse> {
+	async applyUpdateDefaults(expectedSha256: string): Promise<UpdateDefaultsResponse> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			throw new Error('No active model');
 		}
-		const includeParams = options?.includeParams !== false;
 		const resp = await api.updateModelDefaults(modelId, {
-			params: includeParams ? this.params : {},
-			...(includeParams ? { component_presets: this.selectedComponentPresets } : {}),
-			...(options?.basePreset ? { base_preset: options.basePreset } : {}),
+			params: this.params,
+			component_presets: this.selectedComponentPresets,
 			dry_run: false,
 			expected_sha256: expectedSha256,
 		});

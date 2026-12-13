@@ -120,11 +120,14 @@ func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 	}
 }
 
-func TestListUsesCustomBaseMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
+func TestListUsesBaseSectionMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "test_custom_base_model")
 	raw := `{
 		"base": {
+			"label": "Prusa Core One Spool",
+			"description": "44 mm spool hub retaining clip",
+			"tags": ["Spool", "spool", "Printer"],
 			"verification": {"status": "verified", "note": "Printed well"}
 		},
 		"presets": {
@@ -143,16 +146,15 @@ func TestListUsesCustomBaseMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
 	}
 
 	defaults := map[string]any{"shaft_diameter": 10.0}
-	meta := &BaseMeta{
-		Label:       "Prusa Core One Spool",
-		Description: "44 mm spool hub retaining clip",
-	}
-	list := List("lib/test_custom_base_model", dir, defaults, meta)
+	list := List("lib/test_custom_base_model", dir, defaults, nil)
 	if len(list) != 2 {
 		t.Fatalf("expected 2 presets (no duplicate base), got %d: %#v", len(list), list)
 	}
 	if list[0].Key != "base" || list[0].Label != "Prusa Core One Spool" || list[0].Description != "44 mm spool hub retaining clip" || list[0].Source != "base" {
 		t.Fatalf("unexpected custom base preset: %#v", list[0])
+	}
+	if !slices.Equal(list[0].Tags, []string{"Printer", "Spool"}) {
+		t.Fatalf("expected normalized base tags [Printer Spool], got %v", list[0].Tags)
 	}
 	if list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "Printed well" {
 		t.Fatalf("expected base verification from envelope, got %#v", list[0].Verification)
@@ -323,9 +325,14 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	dir := makeCanonicalModelDir(t, "lid")
 	defaults := map[string]any{"diameter": 150.0}
 
-	list := List("lib/lid", dir, defaults, &BaseMeta{Label: "Base Lid", Description: "Canonical"})
-	if len(list) != 1 || list[0].Verification != nil {
-		t.Fatalf("expected single unverified base preset, got %#v", list)
+	list := List("lib/lid", dir, defaults, nil)
+	if len(list) != 1 || list[0].Verification != nil || list[0].Label != "Base" {
+		t.Fatalf("expected single unverified stock base preset, got %#v", list)
+	}
+
+	baseTags := []string{"Kitchen", "Lid"}
+	if key, err := Rename("lib/lid", dir, "base", "base", "Base Lid", "Canonical", &baseTags); err != nil || key != "base" {
+		t.Fatalf("Rename base failed: key=%q err=%v", key, err)
 	}
 
 	if err := SetVerification("lib/lid", dir, "base", "base", &Verification{
@@ -334,24 +341,33 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SetVerification base failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, &BaseMeta{Label: "Base Lid", Description: "Canonical"})
-	if len(list) != 1 || list[0].Label != "Base Lid" || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
+	list = List("lib/lid", dir, defaults, nil)
+	if len(list) != 1 || list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
 		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
 
 	if err := DowngradeBaseVerification(dir); err != nil {
 		t.Fatalf("DowngradeBaseVerification failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, &BaseMeta{Label: "Base Lid"})
-	if list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
-		t.Fatalf("expected downgraded status with preserved note, got %#v", list[0].Verification)
+	list = List("lib/lid", dir, defaults, nil)
+	if list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
+		t.Fatalf("expected downgraded status with preserved metadata and note, got %#v", list[0])
 	}
 
 	if err := SetVerification("lib/lid", dir, "base", "base", &Verification{Status: StatusUnverified, Note: ""}); err != nil {
 		t.Fatalf("clearing base verification failed: %v", err)
 	}
+	// Base label/description/tags still keep presets.json alive until cleared too.
+	list = List("lib/lid", dir, defaults, nil)
+	if list[0].Verification != nil || list[0].Label != "Base Lid" {
+		t.Fatalf("expected base metadata preserved after clearing verification, got %#v", list[0])
+	}
+	emptyTags := []string{}
+	if _, err := Rename("lib/lid", dir, "base", "base", "", "", &emptyTags); err != nil {
+		t.Fatalf("resetting base metadata failed: %v", err)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "presets.json")); !os.IsNotExist(err) {
-		t.Fatalf("expected empty presets.json to be removed after clearing base verification")
+		t.Fatalf("expected empty presets.json to be removed after clearing base metadata and verification")
 	}
 
 	if _, err := Save("lib/lid", dir, SaveOptions{
@@ -1267,7 +1283,7 @@ func TestTagSlugAndNormalizeTags(t *testing.T) {
 		t.Fatalf("TagSlug(---) = %q, want empty", got)
 	}
 	got := NormalizeTags([]string{"  Functional  ", "functional", "3D Print!!", "3d-print", "---", "   "})
-	want := []string{"Functional", "3D Print!!"}
+	want := []string{"3D Print!!", "Functional"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("NormalizeTags = %v, want %v", got, want)
 	}
@@ -1318,7 +1334,7 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 		t.Fatalf("Save overwrite without TagsSet: %v", err)
 	}
 	listed := List(modelID, dir, defaults, nil)
-	if !slices.Equal(listed[1].Tags, []string{"Structural", "Heavy Duty"}) {
+	if !slices.Equal(listed[1].Tags, []string{"Heavy Duty", "Structural"}) {
 		t.Fatalf("Heavy tags after overwrite without TagsSet = %v", listed[1].Tags)
 	}
 
@@ -1327,7 +1343,7 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 		t.Fatalf("SetVerification: %v", err)
 	}
 	listed = List(modelID, dir, defaults, nil)
-	if !slices.Equal(listed[1].Tags, []string{"Structural", "Heavy Duty"}) {
+	if !slices.Equal(listed[1].Tags, []string{"Heavy Duty", "Structural"}) {
 		t.Fatalf("Heavy tags after SetVerification = %v", listed[1].Tags)
 	}
 
@@ -1354,32 +1370,35 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	}
 
 	summaries := ListSummaries(modelID, dir)
-	if len(summaries) != 3 {
-		t.Fatalf("ListSummaries len = %d, want 3: %+v", len(summaries), summaries)
+	if len(summaries) != 4 {
+		t.Fatalf("ListSummaries len = %d, want 4 (base + 3 presets): %+v", len(summaries), summaries)
 	}
-	if summaries[0].Key != "heavy" || summaries[0].Source != "user" || !slices.Equal(summaries[0].Tags, []string{"Custom"}) {
-		t.Fatalf("summaries[0] = %+v", summaries[0])
+	if summaries[0].Key != "base" || summaries[0].Source != "base" {
+		t.Fatalf("summaries[0] = %+v, want base", summaries[0])
 	}
-	if summaries[1].Key != "light" || summaries[1].Source != "project" || summaries[1].Tags != nil {
+	if summaries[1].Key != "heavy" || summaries[1].Source != "user" || !slices.Equal(summaries[1].Tags, []string{"Custom"}) {
 		t.Fatalf("summaries[1] = %+v", summaries[1])
 	}
-	if summaries[2].Key != "mini" || summaries[2].Source != "user" || !slices.Equal(summaries[2].Tags, []string{"Small"}) {
+	if summaries[2].Key != "light" || summaries[2].Source != "project" || summaries[2].Tags != nil {
 		t.Fatalf("summaries[2] = %+v", summaries[2])
+	}
+	if summaries[3].Key != "mini" || summaries[3].Source != "user" || !slices.Equal(summaries[3].Tags, []string{"Small"}) {
+		t.Fatalf("summaries[3] = %+v", summaries[3])
 	}
 
 	// Rename with nil tags preserves tags; Rename with non-nil tags replaces them.
 	if _, err := Rename(modelID, dir, "mini", "user", "Micro", "Tiny", nil); err != nil {
 		t.Fatalf("Rename(nil tags): %v", err)
 	}
-	if got := ListSummaries(modelID, dir)[2].Tags; !slices.Equal(got, []string{"Small"}) {
+	if got := ListSummaries(modelID, dir)[3].Tags; !slices.Equal(got, []string{"Small"}) {
 		t.Fatalf("tags after Rename(nil) = %v, want [Small]", got)
 	}
 	newTags := []string{"Tiny", "  tiny ", "Desk"}
 	if _, err := Rename(modelID, dir, "micro", "user", "Micro", "Tiny", &newTags); err != nil {
 		t.Fatalf("Rename(newTags): %v", err)
 	}
-	if got := ListSummaries(modelID, dir)[2].Tags; !slices.Equal(got, []string{"Tiny", "Desk"}) {
-		t.Fatalf("tags after Rename(newTags) = %v, want [Tiny Desk]", got)
+	if got := ListSummaries(modelID, dir)[3].Tags; !slices.Equal(got, []string{"Desk", "Tiny"}) {
+		t.Fatalf("tags after Rename(newTags) = %v, want [Desk Tiny]", got)
 	}
 
 	// Overwrite with TagsSet=true and empty slice clears tags.
@@ -1393,7 +1412,7 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Save clear tags: %v", err)
 	}
-	if got := ListSummaries(modelID, dir)[2].Tags; got != nil {
+	if got := ListSummaries(modelID, dir)[3].Tags; got != nil {
 		t.Fatalf("tags after clearing = %v, want nil", got)
 	}
 
@@ -1402,8 +1421,21 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	malformedSummaries := ListSummaries(modelID, dir)
-	if len(malformedSummaries) != 2 || malformedSummaries[0].Key != "heavy" || malformedSummaries[1].Key != "micro" {
+	if len(malformedSummaries) != 3 || malformedSummaries[0].Key != "base" || malformedSummaries[1].Key != "heavy" || malformedSummaries[2].Key != "micro" {
 		t.Fatalf("ListSummaries with malformed project file = %+v", malformedSummaries)
+	}
+
+	// Spec summary suppresses Base even when presets exist; 0-preset model with Base metadata includes Base.
+	if got := LoadModelSummary(modelID, dir, true).Presets; len(got) != 2 || got[0].Key != "heavy" {
+		t.Fatalf("spec LoadModelSummary should exclude base, got %+v", got)
+	}
+	baseOnlyDir := makeCanonicalModelDir(t, "base_only")
+	baseOnlyTags := []string{"RC"}
+	if _, err := Rename("lib/base_only", baseOnlyDir, "base", "base", "RC Default", "", &baseOnlyTags); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadModelSummary("lib/base_only", baseOnlyDir, false).Presets; len(got) != 1 || got[0].Key != "base" || got[0].Label != "RC Default" || !slices.Equal(got[0].Tags, []string{"RC"}) {
+		t.Fatalf("0-preset model with custom Base metadata = %+v", got)
 	}
 }
 
@@ -1414,7 +1446,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	defaults := map[string]any{"width": 20.0}
 
 	// Empty initially.
-	summary := LoadModelSummary(modelID, dir)
+	summary := LoadModelSummary(modelID, dir, false)
 	if summary.Tags != nil || summary.ProjectTags != nil || summary.UserTags != nil || summary.Presets != nil {
 		t.Fatalf("initial LoadModelSummary = %+v, want all nil", summary)
 	}
@@ -1443,11 +1475,11 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	if !slices.Equal(summary.ProjectTags, []string{"Functional", "Workshop"}) {
 		t.Fatalf("ProjectTags = %v", summary.ProjectTags)
 	}
-	if !slices.Equal(summary.UserTags, []string{"workshop", "My Favorites"}) {
+	if !slices.Equal(summary.UserTags, []string{"My Favorites", "workshop"}) {
 		t.Fatalf("UserTags = %v", summary.UserTags)
 	}
-	if !slices.Equal(summary.Tags, []string{"Functional", "Workshop", "My Favorites"}) {
-		t.Fatalf("merged Tags = %v, want [Functional Workshop My Favorites]", summary.Tags)
+	if !slices.Equal(summary.Tags, []string{"Functional", "My Favorites", "Workshop"}) {
+		t.Fatalf("merged Tags = %v, want [Functional My Favorites Workshop]", summary.Tags)
 	}
 	userFile := readUserFileForTest(t, modelID)
 	if userFile.Model != modelID {
@@ -1470,14 +1502,14 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 		t.Fatalf("SetVerification project: %v", err)
 	}
 
-	summary = LoadModelSummary(modelID, dir)
+	summary = LoadModelSummary(modelID, dir, false)
 	if !slices.Equal(summary.ProjectTags, []string{"Functional", "Workshop"}) {
 		t.Fatalf("ProjectTags after Save/Rename/SetVerification = %v", summary.ProjectTags)
 	}
-	if !slices.Equal(summary.UserTags, []string{"workshop", "My Favorites"}) {
+	if !slices.Equal(summary.UserTags, []string{"My Favorites", "workshop"}) {
 		t.Fatalf("UserTags after Save/Rename/SetVerification = %v", summary.UserTags)
 	}
-	if len(summary.Presets) != 1 || summary.Presets[0].Key != "sturdy" {
+	if len(summary.Presets) != 2 || summary.Presets[0].Key != "base" || summary.Presets[1].Key != "sturdy" {
 		t.Fatalf("Presets after round-trip = %+v", summary.Presets)
 	}
 
@@ -1508,7 +1540,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	if summary.ProjectTags != nil || summary.Tags != nil {
 		t.Fatalf("expected nil project/merged tags, got %+v", summary)
 	}
-	if len(summary.Presets) != 1 || summary.Presets[0].Key != "sturdy" {
+	if len(summary.Presets) != 2 || summary.Presets[0].Key != "base" || summary.Presets[1].Key != "sturdy" {
 		t.Fatalf("expected preset to remain after clearing project tags, got %+v", summary.Presets)
 	}
 
@@ -1538,8 +1570,8 @@ func TestReconcileUserPresetsAdoptsTagsOnlyFile(t *testing.T) {
 		t.Fatalf("Adopted = %+v, want lib/new/bracket <- lib/old/bracket", res.Adopted)
 	}
 
-	summary := LoadModelSummary("lib/new/bracket", "")
-	if !slices.Equal(summary.UserTags, []string{"Personal", "Desk"}) {
-		t.Fatalf("adopted UserTags = %v, want [Personal Desk]", summary.UserTags)
+	summary := LoadModelSummary("lib/new/bracket", "", false)
+	if !slices.Equal(summary.UserTags, []string{"Desk", "Personal"}) {
+		t.Fatalf("adopted UserTags = %v, want [Desk Personal]", summary.UserTags)
 	}
 }

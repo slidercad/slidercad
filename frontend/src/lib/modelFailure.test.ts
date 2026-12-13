@@ -75,9 +75,8 @@ describe('missingSdkName', () => {
 		expect(missingSdkName(failure('Model failed', `Traceback...\nImportError: ${python}`))).toBe('load_preset');
 	});
 
-	it("ignores other import errors and the SDK's own rename message", () => {
+	it('ignores other import errors', () => {
 		expect(missingSdkName(failure("cannot import name 'Box' from 'build123d'"))).toBeNull();
 		expect(missingSdkName(failure("cannot import name 'x' from 'slidercad_extras'"))).toBeNull();
-		expect(missingSdkName(failure("slidercad 0.5.0 renamed 'default_preset' to 'base_preset'."))).toBeNull();
 	});
 });

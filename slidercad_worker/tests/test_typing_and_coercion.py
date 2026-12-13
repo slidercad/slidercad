@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional, get_args
 
 import pytest
-from slidercad import base_preset, group, param, param_list
+from slidercad import group, param, param_list
 
 from slidercad_worker import coercion, schema
 
@@ -49,7 +49,6 @@ def test_bare_list_tuple_and_optional_bool_coercion() -> None:
     assert coercion.coerce_value("yes", bool, False) is True
 
 
-@base_preset("Custom Target", desc="Real-world target defaults")
 @dataclass
 class _WidgetParams:
     override_diameter: float | None = param(
@@ -62,7 +61,7 @@ class _WidgetParams:
     plain_list: list = field(default_factory=list)
 
 
-def test_introspect_dataclass_with_pep604_and_base_preset() -> None:
+def test_introspect_dataclass_with_pep604() -> None:
     fields, defaults = schema.introspect_dataclass(_WidgetParams)
     by_name = {f["name"]: f for f in fields}
 
@@ -86,10 +85,6 @@ def test_introspect_dataclass_with_pep604_and_base_preset() -> None:
     assert inst.override_diameter == 12.5
     assert inst.enabled is None
     assert inst.plain_list == ["x", "y"]
-    assert _WidgetParams.__base_preset__ == {
-        "label": "Custom Target",
-        "description": "Real-world target defaults",
-    }
 
 
 def test_multitype_nullable_unions_schema_and_coercion() -> None:

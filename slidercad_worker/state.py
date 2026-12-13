@@ -20,7 +20,6 @@ from slidercad.bindings import validate_bindings
 from slidercad.params import check_spec_presets
 
 from . import (
-    base_preset,
     cad_warmup,
     discovery,
     errors,
@@ -353,24 +352,19 @@ class WorkerState:
             else:
                 fields, defaults = schema.introspect_function_signature(func)
 
-            declared_preset = base_preset.declared(params_cls) if params_cls is not None else None
-
             doc = (
                 meta.get("description")
                 or inspect.getdoc(module)
                 or (inspect.getdoc(func) if func is not None else "")
                 or ""
             )
-            resp: dict[str, Any] = {
+            return {
                 "ok": True,
                 "model": meta,
                 "description": doc.splitlines()[0] if doc else "",
                 "fields": fields,
                 "defaults": defaults,
             }
-            if declared_preset is not None:
-                resp["base_preset"] = declared_preset
-            return resp
 
     def rename_model(
         self,
@@ -430,7 +424,6 @@ class WorkerState:
         params_dict: dict[str, Any],
         dry_run: bool = True,
         expected_sha256: str = "",
-        new_base_preset: dict[str, Any] | None = None,
         component_presets: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Preview, or write, `params_dict` as the model's defaults (see update_defaults.apply_to_file)."""
@@ -458,7 +451,6 @@ class WorkerState:
                 params_dict,
                 dry_run=dry_run,
                 expected_sha256=expected_sha256,
-                new_base_preset=new_base_preset,
                 component_presets=component_presets,
                 component_index=comp_index,
             )

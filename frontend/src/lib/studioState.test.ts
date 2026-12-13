@@ -404,60 +404,51 @@ describe('StudioState', () => {
 		expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
 	});
 
-	it('applyUpdateDefaults metadata-only preserves live params and skips re-render', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const detail1 = makeDetail(box, 50);
-		const detail2 = {
-			...makeDetail(box, 50),
-			presets: [
-				{
-					key: 'base',
-					label: 'Renamed Base',
-					description: 'Updated desc',
-					source: 'base' as const,
-					params: {},
-				},
-			],
-		};
-		mockApi.getModel.mockResolvedValueOnce(detail1).mockResolvedValueOnce(detail2);
-		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
-		mockApi.updateModelDefaults.mockResolvedValueOnce({
-			ok: true,
-			updated: 0,
-			base_preset_updated: true,
-			changes: [],
-			unsupported: [],
-		});
-
-		await state.selectModel('lib/box');
-		state.updateParam('width', 77, 'preview');
-		await state.applyUpdateDefaults('abc123', {
-			includeParams: false,
-			basePreset: { label: 'Renamed Base', description: 'Updated desc' },
-		});
-
-		expect(mockApi.updateModelDefaults).toHaveBeenCalledWith('lib/box', {
-			params: {},
-			base_preset: { label: 'Renamed Base', description: 'Updated desc' },
-			dry_run: false,
-			expected_sha256: 'abc123',
-		});
-		expect(state.presets[0]?.label).toBe('Renamed Base');
-		expect(state.params).toEqual({ width: 77 });
-		expect(mockApi.renderModel).toHaveBeenCalledTimes(1);
-	});
-
-	it('openUpdateSourceModal closes preset modals and records intent', () => {
+	it('openUpdateSourceModal closes preset modals', () => {
 		state.savePresetModalOpen = true;
 		state.presetDetailsModalOpen = true;
 		state.managePresetsModalOpen = true;
-		state.openUpdateSourceModal('metadata');
+		state.openUpdateSourceModal();
 		expect(state.savePresetModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);
-		expect(state.updateSourceIntent).toBe('metadata');
 		expect(state.updateSourceModalOpen).toBe(true);
+	});
+
+	it('renamePreset on base updates presets and syncModelPresetSummaries', async () => {
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.models = [box];
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
+		await state.selectModel('lib/box');
+
+		mockApi.renamePreset.mockResolvedValueOnce({
+			ok: true,
+			key: 'base',
+			presets: [
+				{
+					key: 'base',
+					label: 'Standard Box',
+					description: '40mm baseline',
+					source: 'base',
+					tags: ['Workshop'],
+					params: {},
+				},
+			],
+		});
+
+		const newKey = await state.renamePreset('base', 'base', 'Standard Box', '40mm baseline', ['Workshop']);
+		expect(newKey).toBe('base');
+		expect(state.models[0]?.presets).toEqual([
+			{
+				key: 'base',
+				label: 'Standard Box',
+				description: '40mm baseline',
+				source: 'base',
+				tags: ['Workshop'],
+			},
+		]);
+		expect(state.activeModel?.presets).toEqual(state.models[0]?.presets);
 	});
 
 	it('preserves unsaved param edits in paramMemory across model switches and supports cancelActiveBuild & skipOnboarding', async () => {
@@ -1375,27 +1366,81 @@ describe('StudioState tags & browse mode', () => {
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
 	});
 
-	it('switches browseMode, persists to localStorage, and computes knownTags', () => {
-		const model = {
-			...makeModel('lib/box', '/lib/box.py'),
+	it('computes knownTags and explorerTags and toggles multi-tag and untagged filters', () => {
+		const caddy = {
+			...makeModel('lib/caddy', '/lib/caddy.py'),
 			tags: ['Gridfinity', 'Storage'],
 			presets: [{ key: 'small', label: 'Small', source: 'user', tags: ['Compact'] }],
 		};
+		const knob = makeModel('lib/knob', '/lib/knob.py');
 		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
-		state.models = [model];
+		state.models = [caddy, knob];
 
-		expect(state.browseMode).toBe('folder');
 		expect(state.knownTags.map((t) => t.label)).toEqual(['Compact', 'Gridfinity', 'Storage']);
+		expect(state.explorerTags.untaggedCount).toBe(1);
+		expect(state.explorerTags.tags.map((t) => `${t.label}:${t.count}`)).toEqual([
+			'Compact:1',
+			'Gridfinity:1',
+			'Storage:1',
+		]);
 
-		state.setBrowseMode('tag');
-		expect(state.browseMode).toBe('tag');
-		expect(localStorage.getItem('slidercad-explorer-browse-mode')).toBe('tag');
+		state.toggleTagFilter('Gridfinity');
+		expect(state.selectedTagSlugs).toEqual(['gridfinity']);
+		expect(state.hasActiveTagFilter).toBe(true);
 		expect(state.modelTree.length).toBe(1);
-		const libNode = state.modelTree[0];
-		expect(libNode.kind).toBe('folder');
-		if (libNode.kind === 'folder') {
-			expect(libNode.children.some((c) => c.kind === 'folder' && c.nodeType === 'tag')).toBe(true);
-		}
+
+		state.toggleTagFilter('compact');
+		expect(state.selectedTagSlugs).toEqual(['gridfinity', 'compact']);
+
+		state.toggleUntaggedFilter();
+		expect(state.filterUntagged).toBe(true);
+		expect(state.selectedTagSlugs).toEqual([]);
+
+		state.clearExplorerFilters();
+		expect(state.hasActiveTagFilter).toBe(false);
+		expect(state.isFiltering).toBe(false);
+	});
+
+	it('filters by Explorer role, facets tags by search/role, and persists tag sort mode', () => {
+		const box = {
+			...makeModel('lib/box', '/lib/box.py'),
+			tags: ['Storage'],
+			presets: [{ key: 'grid', label: 'Grid', source: 'project', tags: ['Gridfinity'] }],
+		};
+		const lug = {
+			...makeModel('lib/lug', '/lib/lug.py'),
+			role: 'component' as const,
+			tags: ['Hardware'],
+		};
+		const screw = {
+			...makeModel('lib/screw', '/lib/screw.py'),
+			role: 'spec' as const,
+			tags: ['Fastener'],
+		};
+		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.models = [box, lug, screw];
+
+		expect(state.availableRoles).toEqual(['model', 'component', 'spec']);
+
+		// Role filter facets explorerTags
+		state.toggleRoleFilter('component');
+		expect(state.hasActiveRoleFilter).toBe(true);
+		expect(state.hasActiveFilterDrawer).toBe(true);
+		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Hardware']);
+
+		state.clearRoleFilters();
+		expect(state.hasActiveRoleFilter).toBe(false);
+
+		// Search query facets explorerTags
+		state.searchQuery = 'grid';
+		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Gridfinity', 'Storage']);
+
+		state.clearExplorerFilters();
+		expect(state.tagSort).toBe('alpha');
+		state.toggleTagSort();
+		expect(state.tagSort).toBe('count');
+		state.toggleTagSort();
+		expect(state.tagSort).toBe('alpha');
 	});
 
 	it('tracks per-node collapse overrides with defaultCollapsed', () => {
@@ -1461,6 +1506,7 @@ describe('StudioState tags & browse mode', () => {
 		await state.savePreset('Compact', 'Small', 'user', false, null, ['Desk']);
 		expect(mockApi.savePreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
 		expect(state.models[0].presets).toEqual([
+			{ key: 'base', label: 'Base', source: 'base' },
 			{ key: 'compact', label: 'Compact', description: 'Small', source: 'user', tags: ['Desk'] },
 		]);
 
@@ -1487,6 +1533,7 @@ describe('StudioState tags & browse mode', () => {
 			tags: ['Travel'],
 		});
 		expect(state.models[0].presets).toEqual([
+			{ key: 'base', label: 'Base', source: 'base' },
 			{ key: 'mini', label: 'Mini', description: 'Tiny', source: 'user', tags: ['Travel'] },
 		]);
 
@@ -1499,7 +1546,7 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.models[0].presets).toEqual([]);
 	});
 
-	it('collapses tag groups by default when not searching and expands them on search, toggle, or reveal', () => {
+	it('auto-expands folders while filtering and clears filters when revealing a hidden model', () => {
 		const state = new StudioState();
 		state.config.libraries = [{ id: 'lib', name: 'Lib', path: '/lib' }];
 		state.models = [
@@ -1519,32 +1566,19 @@ describe('StudioState tags & browse mode', () => {
 				dir: '/lib',
 				tags: ['Gridfinity'],
 			},
+			makeModel('lib/knob', '/lib/knob.py'),
 		];
-		state.setBrowseMode('tag');
-
-		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
-
-		state.searchQuery = 'bin';
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
-		state.searchQuery = '';
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
-
-		state.toggleFolder('tag:lib:gridfinity');
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
 
 		state.collapseAllFolders();
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
 
-		state.expandAllFolders();
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
+		state.toggleTagFilter('Gridfinity');
+		expect(state.isFiltering).toBe(true);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
 
-		state.collapseAllFolders();
-		state.revealModelInExplorer('lib/bin');
+		state.revealModelInExplorer('lib/knob');
+		expect(state.hasActiveTagFilter).toBe(false);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
 	});
 
 	it('updates models, activeModel, and knownTags when setModelTags succeeds', async () => {

@@ -4,8 +4,7 @@
 
 Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD
 (``label``, ``description``, ``unit``, ``min``, ``max``, ``step``, ``when``,
-``component_preset``) and optional root-class ``__base_preset__`` metadata
-with zero external dependencies.
+``component_preset``) with zero external dependencies.
 """
 
 from __future__ import annotations
@@ -24,25 +23,6 @@ from .bindings import binding_field
 T = TypeVar("T")
 
 
-def base_preset(
-    label: str,
-    *,
-    desc: str | None = None,
-) -> Callable[[type[T]], type[T]]:
-    """Attach a friendly preset label and description to a root Params dataclass."""
-
-    def _decorator(cls: type[T]) -> type[T]:
-        if is_spec(cls):
-            raise ValueError(f"{cls.__name__} is a spec, and specs have no Base: remove @base_preset")
-        meta: dict[str, str] = {"label": label.strip()}
-        if desc is not None and desc.strip():
-            meta["description"] = desc.strip()
-        cls.__base_preset__ = meta
-        return cls
-
-    return _decorator
-
-
 def is_spec(cls: type) -> bool:
     """Whether ``cls`` is defined in a module that declares ``__role__ = "spec"``."""
     module = sys.modules.get(getattr(cls, "__module__", ""))
@@ -58,7 +38,7 @@ def param(
     default: Any = MISSING,
     *,
     label: str | None = None,
-    desc: str | None = None,
+    description: str | None = None,
     item_label: str | None = None,
     unit: str | None = None,
     min: float | None = None,
@@ -74,8 +54,8 @@ def param(
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
-    if desc is not None:
-        meta["description"] = desc
+    if description is not None:
+        meta["description"] = description
     if item_label is not None:
         meta["item_label"] = item_label
     if unit is not None:
@@ -95,7 +75,7 @@ def param_list(
     factory: Callable[[], list[T]],
     *,
     label: str | None = None,
-    desc: str | None = None,
+    description: str | None = None,
     item_label: str | None = None,
     unit: str | None = None,
     min: float | None = None,
@@ -107,8 +87,8 @@ def param_list(
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
-    if desc is not None:
-        meta["description"] = desc
+    if description is not None:
+        meta["description"] = description
     if item_label is not None:
         meta["item_label"] = item_label
     if unit is not None:
@@ -298,7 +278,7 @@ def group(
     preset: str | None = None,
     params: dict[str, Any] | None = None,
     label: str | None = None,
-    desc: str | None = None,
+    description: str | None = None,
     when: dict[str, Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
@@ -314,7 +294,7 @@ def group(
     preset: str | None = None,
     params: dict[str, Any] | None = None,
     label: str | None = None,
-    desc: str | None = None,
+    description: str | None = None,
     when: dict[str, Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
@@ -329,7 +309,7 @@ def group(
     preset: str | None = None,
     params: dict[str, Any] | None = None,
     label: str | None = None,
-    desc: str | None = None,
+    description: str | None = None,
     when: dict[str, Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
@@ -359,8 +339,8 @@ def group(
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
-    if desc is not None:
-        meta["description"] = desc
+    if description is not None:
+        meta["description"] = description
     if when is not None:
         meta["when"] = when
 

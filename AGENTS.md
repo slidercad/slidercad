@@ -62,13 +62,13 @@
       introspection (no comment scraping), the `presets.json` shape, safe AST
       `update-defaults`, and export quality presets.
     - `python/` holds the Apache-2.0, zero-dependency, stdlib-only `slidercad`
-      Python package (`param`, `param_list`, `group`, `base_preset`,
-      `load_preset`, `register_libraries`, `run_model`, `show_in_viewer`,
-      `show_reference`, `get_exports_dir`). It is embedded in the Go binary
-      (`embed.go`), injected into the worker, installed into SliderCAD's managed
-      venv, and published to PyPI via `.github/workflows/pypi-publish.yml`.
-      `__version__` in `python/slidercad/__init__.py` is the package's only
-      version: `pyproject.toml` and the app both read it.
+      Python package (`param`, `param_list`, `group`, `load_preset`,
+      `register_libraries`, `run_model`, `show_in_viewer`, `show_reference`,
+      `get_exports_dir`). It is embedded in the Go binary (`embed.go`), injected
+      into the worker, installed into SliderCAD's managed venv, and published to
+      PyPI via `.github/workflows/pypi-publish.yml`. `__version__` in
+      `python/slidercad/__init__.py` is the package's only version:
+      `pyproject.toml` and the app both read it.
     - **The demo library is a mirror, not a fork.** `examples/demo_project`
       ships the same Gridfinity bin and components as `slidercad-models`, byte
       for byte, so a user who adds the reference library next finds what the

@@ -191,8 +191,9 @@ helpers from the `slidercad` package (or plain
 
 SliderCAD keeps code clean by storing variations outside Python in JSON:
 
-- **Code defaults (`@base_preset`):** The baseline parameters defined in
-  `<Model>Params`, labeled meaningfully in the preset bar. A spec has none: all
+- **Base preset (`"base"`):** The baseline parameters defined in
+  `<Model>Params`, with optional `label`, `description`, `tags`, and
+  `verification` stored in `presets.json`'s `"base"` block. A spec has none: all
   its values are in its presets.
 - **Project presets (`presets.json`):** Checked in beside the model (or
   `<stem>.presets.json` in a shared folder). Stores only **sparse diffs** from

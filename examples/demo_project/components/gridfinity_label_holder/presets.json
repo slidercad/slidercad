@@ -1,4 +1,12 @@
 {
+  "tags": [
+    "Gridfinity",
+    "Label"
+  ],
+  "base": {
+    "label": "Pred Printable Label (Standard Fit)",
+    "description": "Pred-compatible recessed label shelf with FDM-friendly clearance to prevent label buckling"
+  },
   "presets": {
     "pred_2u_wide": {
       "label": "Pred 2U Wide Label",

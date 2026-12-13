@@ -13,6 +13,7 @@
 	import { appendTags } from '../lib/tags';
 	import type { Preset, PresetVerification } from '../lib/types';
 	import { getPresetVerification } from '../lib/verification';
+	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import Alert from './Alert.svelte';
 	import Badge from './Badge.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -360,7 +361,13 @@
 				<div class="space-y-1.5 rounded-box border border-base-300 bg-base-200/50 px-3 py-2.5">
 					<div class="flex flex-wrap items-center gap-1.5">
 						<span class="text-xs font-semibold">{activeSavedPreset.label}</span>
-						<Badge>{activeSavedPreset.source === 'project' ? 'Project' : 'User'}</Badge>
+						<Badge
+							tone={activeSavedPreset.source === 'project'
+								? PRESET_SOURCE_BADGES.project.tone
+								: PRESET_SOURCE_BADGES.user.tone}
+						>
+							{activeSavedPreset.source === 'project' ? 'Project' : 'User'}
+						</Badge>
 					</div>
 					<p class="hint">
 						Updates parameter values for this preset while preserving its name, description, and tags.
@@ -582,7 +589,7 @@
 						type="button"
 						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
 						disabled={saving}
-						onclick={() => studio.openUpdateSourceModal('params')}
+						onclick={() => studio.openUpdateSourceModal()}
 					>
 						Update source file…
 					</button>

@@ -3,9 +3,9 @@ import {
 	ancestorFolderKeysForModel,
 	ancestorKeysForModel,
 	buildModelTree,
-	buildTagTree,
 	collectFolderKeys,
 	externalComponentLibraries,
+	filterModelsByQueryAndRole,
 	treeContainsModel,
 	type TreeFolderNode,
 	type TreeModelNode,
@@ -289,81 +289,106 @@ describe('reveal & cross-library helpers', () => {
 	});
 });
 
-describe('buildTagTree', () => {
-	it('groups models by normalized tag, puts Untagged last, and deduplicates library modelCount', () => {
-		const models: ModelInfo[] = [
-			makeModel({
-				id: 'cad/bin',
-				name: 'Bin',
-				tags: ['Gridfinity', 'Storage'],
-				presets: [
-					{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] },
-					{ key: '4x4', label: '4x4', source: 'user' },
-				],
-			}),
-			makeModel({
-				id: 'cad/tray',
-				name: 'Tray',
-				tags: ['storage'],
-			}),
-			makeModel({
-				id: 'cad/knob',
-				name: 'Knob',
-			}),
-		];
-
-		const tree = buildTagTree([CAD], models, {});
-		expect(shape(tree)).toEqual([
-			[
-				'CAD',
-				[
-					['Compact', ['Bin']],
-					['Gridfinity', ['Bin']],
-					['Storage', ['Bin', 'Tray']],
-					['Untagged', ['Knob']],
-				],
+describe('buildModelTree tag filtering', () => {
+	const models: ModelInfo[] = [
+		makeModel({
+			id: 'cad/caddy',
+			name: 'Bottle Caddy',
+			tags: ['Bottle', 'Storage'],
+			presets: [
+				{ key: 'base', label: '6-Pack Flat', source: 'base', tags: ['RC'] },
+				{ key: '13pack', label: '13-Pack Magnetic', source: 'project', tags: ['RC', 'TLR'] },
+				{ key: 'grid', label: '3x2 Gridfinity', source: 'project', tags: ['RC', 'Gridfinity'] },
+				{ key: 'collar', label: 'Test Collar', source: 'project' },
 			],
-		]);
+		}),
+		makeModel({
+			id: 'cad/clip',
+			name: 'C-Clip',
+			tags: ['Hardware'],
+			presets: [{ key: 'base', label: 'Spool Clip', source: 'base', tags: ['Prusa'] }],
+		}),
+		makeModel({
+			id: 'cad/knob',
+			name: 'Knob',
+		}),
+	];
 
-		const lib = asFolder(tree[0]);
-		// Unique models: Bin, Tray, Knob = 3 (not 4!)
-		expect(lib.modelCount).toBe(3);
-
-		const compactGroup = asFolder(lib.children[0]);
-		expect(compactGroup.nodeType).toBe('tag');
-		expect(compactGroup.modelCount).toBe(1);
-		const compactBin = compactGroup.children[0] as TreeModelNode;
-		expect(compactBin.key).toBe('tag-model:cad:compact:cad/bin');
-		expect(compactBin.presetsExpandedByDefault).toBe(true);
-		expect(compactBin.presets?.map((p) => p.key)).toEqual(['tag-preset:cad:compact:cad/bin:2x2']);
-
-		const gridfinityGroup = asFolder(lib.children[1]);
-		const gridfinityBin = gridfinityGroup.children[0] as TreeModelNode;
-		expect(gridfinityBin.key).toBe('tag-model:cad:gridfinity:cad/bin');
-		expect(gridfinityBin.presetsExpandedByDefault).toBe(false);
-		expect(gridfinityBin.presets?.map((p) => p.preset.key)).toEqual(['2x2', '4x4']);
-
-		const untaggedGroup = asFolder(lib.children[3]);
-		expect(untaggedGroup.isUntagged).toBe(true);
-		expect(untaggedGroup.key).toBe('tag:cad:__untagged__');
+	it('filters by a single model-level tag without duplicating models and keeps presets collapsed', () => {
+		const tree = buildModelTree([CAD], models, {}, { tags: ['bottle'] });
+		expect(shape(tree)).toEqual([['CAD', ['Bottle Caddy']]]);
+		const node = asFolder(tree[0]).children[0] as TreeModelNode;
+		expect(node.presets?.length).toBe(4);
+		expect(node.presetsExpandedByDefault).toBe(false);
 	});
 
-	it('filters tag groups with tag: and text queries and finds ancestorKeysForModel', () => {
-		const models: ModelInfo[] = [
+	it('filters by preset-level tags (including Base) and expands matching presets', () => {
+		const tree = buildModelTree([CAD], models, {}, { tags: ['rc'] });
+		expect(shape(tree)).toEqual([['CAD', ['Bottle Caddy']]]);
+		const node = asFolder(tree[0]).children[0] as TreeModelNode;
+		expect(node.presets?.map((p) => p.preset.key)).toEqual(['base', '13pack', 'grid']);
+		expect(node.presetsExpandedByDefault).toBe(true);
+	});
+
+	it('applies multi-tag AND across model and preset tags', () => {
+		const bottleAndGrid = buildModelTree([CAD], models, {}, { tags: ['bottle', 'gridfinity'] });
+		expect(shape(bottleAndGrid)).toEqual([['CAD', ['Bottle Caddy']]]);
+		const node1 = asFolder(bottleAndGrid[0]).children[0] as TreeModelNode;
+		expect(node1.presets?.map((p) => p.preset.key)).toEqual(['grid']);
+		expect(node1.presetsExpandedByDefault).toBe(true);
+
+		const rcAndGrid = buildModelTree([CAD], models, {}, { tags: ['rc', 'gridfinity'] });
+		const node2 = asFolder(rcAndGrid[0]).children[0] as TreeModelNode;
+		expect(node2.presets?.map((p) => p.preset.key)).toEqual(['grid']);
+
+		expect(buildModelTree([CAD], models, {}, { tags: ['rc', 'prusa'] })).toEqual([]);
+	});
+
+	it('combines tag filters with text search queries', () => {
+		const byModelName = buildModelTree([CAD], models, {}, { tags: ['rc'], query: 'caddy' });
+		const m1 = asFolder(byModelName[0]).children[0] as TreeModelNode;
+		expect(m1.presets?.map((p) => p.preset.key)).toEqual(['base', '13pack', 'grid']);
+
+		const byPresetName = buildModelTree([CAD], models, {}, { tags: ['rc'], query: 'magnetic' });
+		const m2 = asFolder(byPresetName[0]).children[0] as TreeModelNode;
+		expect(m2.presets?.map((p) => p.preset.key)).toEqual(['13pack']);
+
+		expect(buildModelTree([CAD], models, {}, { tags: ['rc'], query: 'collar' })).toEqual([]);
+	});
+
+	it('filters untagged models and hides empty libraries', () => {
+		const tree = buildModelTree([CAD], models, {}, { untagged: true });
+		expect(shape(tree)).toEqual([['CAD', ['Knob']]]);
+
+		const none = buildModelTree([CAD], [models[0]], {}, { untagged: true });
+		expect(none).toEqual([]);
+	});
+
+	it('filters by Explorer role (OR) and scopes models for tag faceting', () => {
+		const typed: ModelInfo[] = [
 			makeModel({
-				id: 'cad/bin',
-				name: 'Bin',
-				tags: ['Gridfinity', 'Storage'],
-				presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+				id: 'cad/box',
+				name: 'Box',
+				tags: ['Storage'],
+				presets: [
+					{ key: 'grid', label: 'Gridfinity Box', source: 'project', tags: ['Gridfinity'] },
+					{ key: 'plain', label: 'Plain Box', source: 'project', tags: ['Simple'] },
+				],
 			}),
-			makeModel({ id: 'cad/knob', name: 'Knob' }),
+			makeModel({ id: 'cad/lug', name: 'Lug', role: 'component', tags: ['Hardware'] }),
+			makeModel({ id: 'cad/screw', name: 'Screw', role: 'spec', tags: ['Hardware'] }),
 		];
 
-		const byTag = buildTagTree([CAD], models, {}, { query: 'tag:grid' });
-		expect(shape(byTag)).toEqual([['CAD', [['Gridfinity', ['Bin']]]]]);
+		expect(shape(buildModelTree([CAD], typed, {}, { roles: ['component'] }))).toEqual([['CAD', ['Lug']]]);
+		expect(shape(buildModelTree([CAD], typed, {}, { roles: ['component', 'spec'] }))).toEqual([
+			['CAD', ['Lug', 'Screw']],
+		]);
+		expect(shape(buildModelTree([CAD], typed, {}, { roles: ['model'], tags: ['hardware'] }))).toEqual([]);
 
-		const full = buildTagTree([CAD], models, {});
-		expect(ancestorKeysForModel(full, 'cad/knob')).toEqual(['lib:cad', 'tag:cad:__untagged__']);
-		expect(ancestorKeysForModel(full, 'cad/bin')).toEqual(['lib:cad', 'tag:cad:compact']);
+		// Role + search scoping narrows models and preset-only matches for tag faceting
+		expect(filterModelsByQueryAndRole(typed, '', ['spec']).map((m) => m.id)).toEqual(['cad/screw']);
+		const presetMatched = filterModelsByQueryAndRole(typed, 'gridfinity', ['model']);
+		expect(presetMatched).toHaveLength(1);
+		expect(presetMatched[0].presets?.map((p) => p.key)).toEqual(['grid']);
 	});
 });

@@ -28,14 +28,14 @@ class MagnetDiscParams:
     """Measured dimensions of a round disc magnet."""
 
     diameter: float = param(
-        desc="Magnet diameter, as measured",
+        description="Magnet diameter, as measured",
         unit="mm",
         min=2.0,
         max=30.0,
         step=0.01,
     )
     thickness: float = param(
-        desc="Magnet thickness, as measured",
+        description="Magnet thickness, as measured",
         unit="mm",
         min=0.5,
         max=10.0,

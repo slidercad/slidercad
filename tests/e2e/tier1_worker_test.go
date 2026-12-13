@@ -498,21 +498,20 @@ func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
 		"stdlib_dataclass.py": "",
 		"syntax_error.py":     "",
 		"full_meta/full_meta.py": `from dataclasses import dataclass
-from slidercad import base_preset, group, param, param_list
+from slidercad import group, param, param_list
 import build123d as b3d
 
 @dataclass
 class SubGroup:
     """Nested group doc."""
-    enabled: bool = param(True, desc="Enable feature")
-    count: int = param(2, desc="Count", when={"enabled": True})
+    enabled: bool = param(True, description="Enable feature")
+    count: int = param(2, description="Count", when={"enabled": True})
 
-@base_preset("Bench Fixture", desc="Canonical bench defaults")
 @dataclass
 class FullMetaParams:
-    mode: str = param("a", desc="Mode")
+    mode: str = param("a", description="Mode")
     sub: SubGroup = group(SubGroup)
-    holes: list[float] = param_list(lambda: [3.0, 5.0], desc="Hole diameters", unit="mm")
+    holes: list[float] = param_list(lambda: [3.0, 5.0], description="Hole diameters", unit="mm")
 
 def create_full_meta(params: FullMetaParams):
     return b3d.Box(10, 10, 10)
@@ -648,9 +647,8 @@ def preview_spec_consumer(params: SpecConsumerParams):
 		t.Fatalf("full_meta expected kind=parametric, got %v", fullModel)
 	}
 	_, fullSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/full_meta", "/schema"))
-	dp := jsonMap(t, fullSchema["base_preset"], "base_preset")
-	if jsonStr(dp, "label") != "Bench Fixture" {
-		t.Fatalf("base_preset label = %q, want Bench Fixture", jsonStr(dp, "label"))
+	if _, hasLegacyBase := fullSchema["base_preset"]; hasLegacyBase {
+		t.Fatalf("schema should no longer carry base_preset: %v", fullSchema["base_preset"])
 	}
 
 	// T1-F5-04: syntax-errored script stays visible
@@ -729,24 +727,23 @@ func TestT1_F6_03_04_SlidercadPackageStandaloneRuntime(t *testing.T) {
 import sys
 sys.path.insert(0, sys.argv[1])
 from dataclasses import dataclass, fields
-from slidercad import base_preset, param, param_list, group, register_libraries, run_model
+from slidercad import param, param_list, group, register_libraries, run_model
 
 @dataclass
 class Child:
-    enabled: bool = param(True, desc="Toggle")
+    enabled: bool = param(True, description="Toggle")
 
-@base_preset("Test", desc="Desc")
 @dataclass
 class Root:
-    child: Child = group(Child, label="Child")
+    child: Child = group(Child, label="Child", description="Child group")
     items: list[int] = param_list(lambda: [1, 2], unit="mm")
 
 r = Root()
-assert Root.__base_preset__ == {"label": "Test", "description": "Desc"}, Root.__base_preset__
 assert r.child.enabled is True
 assert r.items == [1, 2]
 fmap = {f.name: dict(f.metadata) for f in fields(Root)}
 assert fmap["child"]["label"] == "Child"
+assert fmap["child"]["description"] == "Child group"
 assert fmap["items"]["unit"] == "mm"
 assert callable(register_libraries) and callable(run_model)
 print("OK")

@@ -290,7 +290,6 @@ class ExtraParams:
 
 @dataclass
 class DemoBoxParams:
-    __base_preset__ = {"label": "Bench Demo Box", "description": "Standard benchtop enclosure"}
     core: CoreParams = field(default_factory=CoreParams)
     extra: ExtraParams = field(default_factory=ExtraParams)
 
@@ -302,6 +301,10 @@ def create_demo_box(params: DemoBoxParams):
 `
 	if err := os.WriteFile(filepath.Join(modelDir, "demo_box.py"), []byte(modelSrc), 0o644); err != nil {
 		t.Fatalf("write demo_box.py: %v", err)
+	}
+	presetsJSON := `{"base":{"label":"Bench Demo Box","description":"Standard benchtop enclosure"}}`
+	if err := os.WriteFile(filepath.Join(modelDir, "presets.json"), []byte(presetsJSON), 0o644); err != nil {
+		t.Fatalf("write presets.json: %v", err)
 	}
 
 	dialogs := &stubDialogs{}
@@ -356,7 +359,7 @@ def create_demo_box(params: DemoBoxParams):
 		t.Fatalf("unexpected schema response: %+v", modelResp)
 	}
 	if len(modelResp.Presets) != 1 || modelResp.Presets[0].Key != "base" || modelResp.Presets[0].Label != "Bench Demo Box" || modelResp.Presets[0].Description != "Standard benchtop enclosure" {
-		t.Fatalf("expected custom base preset from __base_preset__, got %+v", modelResp.Presets)
+		t.Fatalf("expected custom base preset from presets.json, got %+v", modelResp.Presets)
 	}
 	coreGroup := modelResp.Fields[0]
 	if coreGroup.Description != "Core shape settings." {
@@ -556,7 +559,7 @@ class CoreParams:
     """Core dimensions — UTF-8 check (°)."""
     thickness: float = param(
         12.0,
-        desc="Thickness — keep this comment intact",
+        description="Thickness — keep this comment intact",
         unit="mm",
     )
     angle: float = 95.0  # Opening angle in °
@@ -740,7 +743,7 @@ def create_clip_demo(params: ClipDemoParams):
 	}
 	updatedStr := string(updatedBytes)
 	for _, mustContain := range []string{
-		`desc="Thickness — keep this comment intact"`,
+		`description="Thickness — keep this comment intact"`,
 		`# Opening angle in °`,
 		`10.5,`,
 		`angle: float = 110.0  # Opening angle in °`,
@@ -1004,13 +1007,11 @@ func TestPresetVerificationHandlers(t *testing.T) {
 	}
 
 	modelSrc := `from dataclasses import dataclass, field
-from slidercad import base_preset
 
 @dataclass
 class CoreParams:
     width: float = 40.0
 
-@base_preset("Standard Block", desc="40mm block")
 @dataclass
 class VerDemoParams:
     core: CoreParams = field(default_factory=CoreParams)
@@ -1020,6 +1021,9 @@ def create_ver_demo(params: VerDemoParams):
 `
 	if err := os.WriteFile(filepath.Join(modelDir, "ver_demo.py"), []byte(modelSrc), 0o644); err != nil {
 		t.Fatalf("write ver_demo.py: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(modelDir, "presets.json"), []byte(`{"base":{"label":"Standard Block","description":"40mm block"}}`), 0o644); err != nil {
+		t.Fatalf("write presets.json: %v", err)
 	}
 
 	srv := newTestServer(t, &stubDialogs{})
@@ -1108,32 +1112,15 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("PUT project verification status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// 5. Metadata-only update-defaults must update @base_preset without downgrading canonical "base" verification
+	// 5. Updating Base metadata via PATCH .../presets/base must preserve canonical "base" verification
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
-		http.MethodPost,
-		modelPath("test-lib/models/ver_demo", "/update-defaults"),
-		bytes.NewBufferString(`{"dry_run":true,"params":{},"base_preset":{"label":"Refined Block","description":"40mm updated note"}}`),
+		http.MethodPatch,
+		modelPath("test-lib/models/ver_demo", "/presets/base"),
+		bytes.NewBufferString(`{"scope":"base","label":"Refined Block","description":"40mm updated note","tags":["Block"]}`),
 	))
-	var metaPreview worker.UpdateDefaultsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &metaPreview); err != nil || !metaPreview.OK || metaPreview.BasePresetChange == nil {
-		t.Fatalf("metadata preview update-defaults failed: %s", rec.Body.String())
-	}
-
-	metaApplyBody, _ := json.Marshal(map[string]any{
-		"dry_run":         false,
-		"expected_sha256": metaPreview.SHA256,
-		"params":          map[string]any{},
-		"base_preset":     map[string]any{"label": "Refined Block", "description": "40mm updated note"},
-	})
-	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/ver_demo", "/update-defaults"), bytes.NewReader(metaApplyBody)))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("apply metadata update-defaults status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	var metaApply worker.UpdateDefaultsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &metaApply); err != nil || !metaApply.OK || !metaApply.BasePresetUpdated || metaApply.Updated != 0 {
-		t.Fatalf("unexpected metadata apply response: %+v", metaApply)
+		t.Fatalf("PATCH base preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
@@ -2267,7 +2254,7 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	if !strings.Contains(src, `__role__ = "spec"`) || !strings.Contains(src, "class ExtrusionProfileParams:") {
 		t.Fatalf("unexpected spec scaffold source:\n%s", src)
 	}
-	if strings.Contains(src, "def create_") || strings.Contains(src, "build123d") || strings.Contains(src, "base_preset") {
+	if strings.Contains(src, "def create_") || strings.Contains(src, "build123d") {
 		t.Fatalf("spec scaffold must hold values only, got:\n%s", src)
 	}
 	if strings.Contains(src, "param(40") || strings.Contains(src, "param(\n        40") {
@@ -3760,9 +3747,9 @@ def create_ro_box(p: RoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tagResp.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+	if !slices.Equal(tagResp.Tags, []string{"Functional", "Personal", "Workshop"}) ||
 		!slices.Equal(tagResp.ProjectTags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(tagResp.UserTags, []string{"workshop", "Personal"}) {
+		!slices.Equal(tagResp.UserTags, []string{"Personal", "workshop"}) {
 		t.Fatalf("PUT user tags response = %+v", tagResp)
 	}
 
@@ -3788,7 +3775,7 @@ def create_ro_box(p: RoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tagResp.Tags, []string{"Shipped", "Workshop", "Favorites"}) ||
+	if !slices.Equal(tagResp.Tags, []string{"Favorites", "Shipped", "Workshop"}) ||
 		!slices.Equal(tagResp.ProjectTags, []string{"Shipped", "Workshop"}) ||
 		!slices.Equal(tagResp.UserTags, []string{"Favorites", "shipped"}) {
 		t.Fatalf("PUT read-only user tags response = %+v", tagResp)
@@ -3848,16 +3835,16 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("models len = %d, want 2", len(byID))
 	}
 	m := byID["lib/tagged_box"]
-	if !slices.Equal(m.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+	if !slices.Equal(m.Tags, []string{"Functional", "Personal", "Workshop"}) ||
 		!slices.Equal(m.ProjectTags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(m.UserTags, []string{"workshop", "Personal"}) {
+		!slices.Equal(m.UserTags, []string{"Personal", "workshop"}) {
 		t.Fatalf("lib/tagged_box tags = %+v", m)
 	}
-	if len(m.Presets) != 1 || m.Presets[0].Key != "wide" || !slices.Equal(m.Presets[0].Tags, []string{"Wide", "Desk"}) {
+	if len(m.Presets) != 2 || m.Presets[0].Key != "base" || m.Presets[1].Key != "wide" || !slices.Equal(m.Presets[1].Tags, []string{"Desk", "Wide"}) {
 		t.Fatalf("model.Presets = %+v", m.Presets)
 	}
 	ro := byID["ro/ro_box"]
-	if !slices.Equal(ro.Tags, []string{"Shipped", "Workshop", "Favorites"}) ||
+	if !slices.Equal(ro.Tags, []string{"Favorites", "Shipped", "Workshop"}) ||
 		!slices.Equal(ro.ProjectTags, []string{"Shipped", "Workshop"}) ||
 		!slices.Equal(ro.UserTags, []string{"Favorites", "shipped"}) {
 		t.Fatalf("ro/ro_box tags = %+v", ro)
@@ -3877,11 +3864,12 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("decode /api/models/{id}: %v", err)
 	}
 	if !schemaResp.OK ||
-		!slices.Equal(schemaResp.Model.Tags, []string{"Functional", "Workshop", "Personal"}) ||
+		!slices.Equal(schemaResp.Model.Tags, []string{"Functional", "Personal", "Workshop"}) ||
 		!slices.Equal(schemaResp.Model.ProjectTags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(schemaResp.Model.UserTags, []string{"workshop", "Personal"}) ||
-		len(schemaResp.Model.Presets) != 1 ||
-		schemaResp.Model.Presets[0].Key != "wide" {
+		!slices.Equal(schemaResp.Model.UserTags, []string{"Personal", "workshop"}) ||
+		len(schemaResp.Model.Presets) != 2 ||
+		schemaResp.Model.Presets[0].Key != "base" ||
+		schemaResp.Model.Presets[1].Key != "wide" {
 		t.Fatalf("schema model tags/presets = %+v", schemaResp.Model)
 	}
 
@@ -3901,7 +3889,7 @@ def create_ro_box(p: RoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &patchResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(patchResp.Presets) != 2 || !slices.Equal(patchResp.Presets[1].Tags, []string{"Wide", "Desk"}) {
+	if len(patchResp.Presets) != 2 || !slices.Equal(patchResp.Presets[1].Tags, []string{"Desk", "Wide"}) {
 		t.Fatalf("presets after PATCH without tags = %+v", patchResp.Presets)
 	}
 

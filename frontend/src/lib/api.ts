@@ -44,7 +44,6 @@ import type {
 	SkillRemoveCustomResponse,
 	SkillsStatusResponse,
 	LibraryInitContextResponse,
-	BasePresetUpdate,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -471,7 +470,6 @@ export function updateModelDefaults(
 	payload: {
 		params: ParamsRecord;
 		component_presets?: Record<string, string>;
-		base_preset?: BasePresetUpdate;
 		dry_run: boolean;
 		expected_sha256?: string;
 	},
