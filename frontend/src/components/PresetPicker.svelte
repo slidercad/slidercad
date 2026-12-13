@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import type { Preset } from '../lib/types';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
+	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
@@ -284,7 +285,7 @@
 						Base
 					</Badge>
 				{:else if showTriggerUser}
-					<Badge size="compact">User</Badge>
+					<Badge tone={PRESET_SOURCE_BADGES.user.tone} size="compact">User</Badge>
 				{/if}
 				{#if showTriggerPreferred}
 					<Badge tone="primary" size="compact">Preferred</Badge>
@@ -370,7 +371,7 @@
 								Base
 							</Badge>
 						{:else if showOptionUser}
-							<Badge size="compact">User</Badge>
+							<Badge tone={PRESET_SOURCE_BADGES.user.tone} size="compact">User</Badge>
 						{/if}
 						{#if isPreferred}
 							<Badge tone="primary" size="compact">Preferred</Badge>

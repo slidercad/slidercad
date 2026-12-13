@@ -1,17 +1,16 @@
-import { normalizeTags, tagSlug } from './tags';
+import { isModelUntagged, matchModelTagSlugs, normalizeTags, tagSlug } from './tags';
 import type { Library, ModelInfo, PresetSummary } from './types';
 
 export interface TreeFolderNode {
 	kind: 'folder';
 	key: string;
-	/** A library header, a real directory below it, or a tag group in Tag browse mode. */
-	nodeType: 'library' | 'directory' | 'tag';
+	/** A library header or a real directory below it. */
+	nodeType: 'library' | 'directory';
 	label: string;
 	subtitle?: string;
 	path?: string;
 	libraryId: string;
 	error?: string;
-	isUntagged?: boolean;
 	children: TreeNode[];
 	modelCount: number;
 }
@@ -42,27 +41,17 @@ export function isModelRenderable(model: ModelInfo | null | undefined): boolean 
 
 export interface TreeFilter {
 	query?: string;
+	tags?: readonly string[];
+	untagged?: boolean;
 }
 
 interface ParsedSearch {
 	tokens: string[];
-	tagQueries: string[];
-	hasPresetToken: boolean;
 }
 
 function parseSearch(query: string | undefined): ParsedSearch {
 	const tokens = (query ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-	const tagQueries: string[] = [];
-	let hasPresetToken = false;
-	for (const tok of tokens) {
-		if (tok.startsWith('tag:')) {
-			const val = tok.slice(4);
-			if (val) tagQueries.push(val);
-		} else if (tok === 'is:preset') {
-			hasPresetToken = true;
-		}
-	}
-	return { tokens, tagQueries, hasPresetToken };
+	return { tokens };
 }
 
 function parentDirLabel(fullPath: string): string {
@@ -144,9 +133,9 @@ function matchingPresetsForModel(
 	model: ModelInfo,
 	tokens: string[],
 	candidates: readonly PresetSummary[] = model.presets ?? [],
-): { modelMatches: boolean; matchingPresets: PresetSummary[] } {
+): { modelMatches: boolean; modelMatchesDirectly: boolean; matchingPresets: PresetSummary[] } {
 	if (tokens.length === 0) {
-		return { modelMatches: true, matchingPresets: [] };
+		return { modelMatches: true, modelMatchesDirectly: true, matchingPresets: [] };
 	}
 
 	const haystack = modelOwnHaystack(model);
@@ -176,11 +165,12 @@ function matchingPresetsForModel(
 
 	return {
 		modelMatches: modelMatchesDirectly || matchingPresets.length > 0,
+		modelMatchesDirectly,
 		matchingPresets,
 	};
 }
 
-/** Groups first (with Untagged last among tag groups), then model rows, then component rows, then spec rows. */
+/** Groups first, then model rows, then component rows, then spec rows. */
 function nodeRank(node: TreeNode): number {
 	if (node.kind === 'folder') return 0;
 	if (node.kind === 'preset') return 4;
@@ -199,11 +189,6 @@ function sortTreeChildren(nodes: TreeNode[]): void {
 	nodes.sort((a, b) => {
 		const rankDiff = nodeRank(a) - nodeRank(b);
 		if (rankDiff !== 0) return rankDiff;
-		if (a.kind === 'folder' && b.kind === 'folder') {
-			const untaggedA = Boolean(a.isUntagged);
-			const untaggedB = Boolean(b.isUntagged);
-			if (untaggedA !== untaggedB) return untaggedA ? 1 : -1;
-		}
 		const la = nodeLabel(a).toLowerCase();
 		const lb = nodeLabel(b).toLowerCase();
 		if (la !== lb) return la.localeCompare(lb);
@@ -293,8 +278,8 @@ function toPresetNodes(
 }
 
 /**
- * Explorer "Folder" projection: each library's directory tree as it is on disk.
- * No directory name is treated specially.
+ * Explorer tree: each library's directory tree as it is on disk, optionally filtered
+ * by search query, selected tag slugs (AND), or untagged status.
  */
 export function buildModelTree(
 	libraries: Library[],
@@ -304,27 +289,85 @@ export function buildModelTree(
 ): TreeFolderNode[] {
 	const { tokens } = parseSearch(filter.query);
 	const isSearching = tokens.length > 0;
+	const selectedSlugs = [...new Set((filter.tags ?? []).map(tagSlug).filter(Boolean))];
+	const isUntagged = Boolean(filter.untagged) && selectedSlugs.length === 0;
+	const hasFilter = isSearching || selectedSlugs.length > 0 || isUntagged;
+
 	const { libOrder, nameCounts } = buildLibraryScaffold(libraries, models, libraryErrors);
 	const libNodes: TreeFolderNode[] = [];
 
 	for (const lib of libOrder) {
-		const matchedEntries: { model: ModelInfo; matchingPresets: PresetSummary[] }[] = [];
+		const matchedEntries: {
+			model: ModelInfo;
+			matchingPresets: PresetSummary[];
+			presetsExpandedByDefault: boolean;
+		}[] = [];
+
 		for (const model of models) {
 			if (model.library_id !== lib.id) continue;
+
+			if (isUntagged) {
+				if (!isModelUntagged(model)) continue;
+				if (!isSearching) {
+					matchedEntries.push({ model, matchingPresets: [], presetsExpandedByDefault: false });
+				} else {
+					const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens);
+					if (modelMatches) {
+						matchedEntries.push({ model, matchingPresets, presetsExpandedByDefault: true });
+					}
+				}
+				continue;
+			}
+
+			if (selectedSlugs.length > 0) {
+				const tagMatch = matchModelTagSlugs(model, selectedSlugs);
+				if (!tagMatch.matches) continue;
+
+				if (!isSearching) {
+					matchedEntries.push({
+						model,
+						matchingPresets: tagMatch.matchingPresets,
+						presetsExpandedByDefault: !tagMatch.modelMatchesDirectly,
+					});
+				} else {
+					const textMatch = matchingPresetsForModel(model, tokens, tagMatch.matchingPresets);
+					if (!tagMatch.modelMatchesDirectly) {
+						if (!textMatch.modelMatchesDirectly && textMatch.matchingPresets.length === 0) continue;
+						const attached =
+							textMatch.matchingPresets.length > 0 ? textMatch.matchingPresets : tagMatch.matchingPresets;
+						matchedEntries.push({
+							model,
+							matchingPresets: attached,
+							presetsExpandedByDefault: true,
+						});
+					} else {
+						if (!textMatch.modelMatches) continue;
+						const attached =
+							textMatch.matchingPresets.length > 0 ? textMatch.matchingPresets : tagMatch.matchingPresets;
+						matchedEntries.push({
+							model,
+							matchingPresets: attached,
+							presetsExpandedByDefault: textMatch.matchingPresets.length > 0,
+						});
+					}
+				}
+				continue;
+			}
+
 			const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens);
 			if (modelMatches) {
-				matchedEntries.push({ model, matchingPresets });
+				matchedEntries.push({ model, matchingPresets, presetsExpandedByDefault: true });
 			}
 		}
 
-		if (isSearching && matchedEntries.length === 0) {
+		if (hasFilter && matchedEntries.length === 0) {
 			continue;
 		}
 
 		const rootNode = createLibraryRoot(lib, nameCounts, libraryErrors);
 		const groupNodes = new Map<string, TreeFolderNode>();
 
-		for (const { model, matchingPresets } of matchedEntries) {
+		for (const { model, matchingPresets, presetsExpandedByDefault } of matchedEntries) {
 			const folders = model.folders ?? [];
 			let parent = rootNode;
 
@@ -349,187 +392,14 @@ export function buildModelTree(
 				parent = node;
 			}
 
-			const presetNodes = isSearching ? toPresetNodes(model, matchingPresets, `preset:${model.id}`) : undefined;
+			const presetNodes = hasFilter ? toPresetNodes(model, matchingPresets, `preset:${model.id}`) : undefined;
 			parent.children.push({
 				kind: 'model',
 				key: model.id,
 				model,
 				subtitle: model.description,
-				...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault: true } : {}),
+				...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault } : {}),
 			});
-		}
-
-		sortTreeChildren(rootNode.children);
-		collectUniqueModelIds(rootNode);
-		libNodes.push(rootNode);
-	}
-
-	return libNodes;
-}
-
-/**
- * Explorer "Tag" projection: groups models and presets beneath each library by normalized tag slug.
- */
-export function buildTagTree(
-	libraries: Library[],
-	models: ModelInfo[],
-	libraryErrors: Record<string, string>,
-	filter: TreeFilter = {},
-): TreeFolderNode[] {
-	const { tokens, tagQueries } = parseSearch(filter.query);
-	const isSearching = tokens.length > 0;
-	const { libOrder, nameCounts } = buildLibraryScaffold(libraries, models, libraryErrors);
-
-	// Canonical slug -> first seen trimmed display label across all models and presets
-	const canonicalLabels = new Map<string, string>();
-	const recordLabels = (rawTags: readonly string[] | undefined) => {
-		for (const label of normalizeTags(rawTags)) {
-			const slug = tagSlug(label);
-			if (slug && !canonicalLabels.has(slug)) {
-				canonicalLabels.set(slug, label);
-			}
-		}
-	};
-	for (const model of models) {
-		recordLabels(model.tags);
-		for (const preset of model.presets ?? []) {
-			recordLabels(preset.tags);
-		}
-	}
-
-	const libNodes: TreeFolderNode[] = [];
-
-	for (const lib of libOrder) {
-		const libModels = models.filter((m) => m.library_id === lib.id);
-		const rootNode = createLibraryRoot(lib, nameCounts, libraryErrors);
-		const tagGroups = new Map<string, TreeFolderNode>();
-
-		const getOrCreateTagGroup = (slug: string, label: string, isUntagged = false): TreeFolderNode => {
-			const key = `tag:${lib.id}:${slug}`;
-			let group = tagGroups.get(key);
-			if (!group) {
-				group = {
-					kind: 'folder',
-					key,
-					nodeType: 'tag',
-					label,
-					libraryId: lib.id,
-					...(isUntagged ? { isUntagged: true } : {}),
-					children: [],
-					modelCount: 0,
-				};
-				tagGroups.set(key, group);
-				rootNode.children.push(group);
-			}
-			return group;
-		};
-
-		for (const model of libModels) {
-			const modelTags = normalizeTags(model.tags);
-			const modelTagSlugs = new Set(modelTags.map(tagSlug));
-			const allPresets = model.presets ?? [];
-
-			// Map slug -> presets whose own tags include this slug (or all presets when model has it)
-			const presetSlugs = new Map<string, PresetSummary[]>();
-			for (const preset of allPresets) {
-				for (const pTag of normalizeTags(preset.tags)) {
-					const slug = tagSlug(pTag);
-					if (!slug) continue;
-					let list = presetSlugs.get(slug);
-					if (!list) {
-						list = [];
-						presetSlugs.set(slug, list);
-					}
-					list.push(preset);
-				}
-			}
-
-			const allSlugs = new Set<string>([...modelTagSlugs, ...presetSlugs.keys()]);
-
-			if (allSlugs.size === 0) {
-				if (isSearching) {
-					if (tagQueries.length > 0) continue;
-					const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens);
-					if (!modelMatches) continue;
-					const group = getOrCreateTagGroup('__untagged__', 'Untagged', true);
-					const presetNodes = toPresetNodes(
-						model,
-						matchingPresets,
-						`tag-preset:${lib.id}:__untagged__:${model.id}`,
-					);
-					group.children.push({
-						kind: 'model',
-						key: `tag-model:${lib.id}:__untagged__:${model.id}`,
-						model,
-						subtitle: model.description,
-						...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault: true } : {}),
-					});
-				} else {
-					const group = getOrCreateTagGroup('__untagged__', 'Untagged', true);
-					const presetNodes = toPresetNodes(
-						model,
-						allPresets,
-						`tag-preset:${lib.id}:__untagged__:${model.id}`,
-					);
-					group.children.push({
-						kind: 'model',
-						key: `tag-model:${lib.id}:__untagged__:${model.id}`,
-						model,
-						subtitle: model.description,
-						...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault: false } : {}),
-					});
-				}
-				continue;
-			}
-
-			for (const slug of allSlugs) {
-				const tagLabel = canonicalLabels.get(slug) ?? slug;
-				if (isSearching && tagQueries.length > 0) {
-					const matchesAllTagQueries = tagQueries.every((q) => tagListMatchesQuery([tagLabel, slug], q));
-					if (!matchesAllTagQueries) continue;
-				}
-
-				const declaredOnModel = modelTagSlugs.has(slug);
-				const candidatePresets = declaredOnModel ? allPresets : (presetSlugs.get(slug) ?? []);
-
-				if (isSearching) {
-					const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens, candidatePresets);
-					if (!modelMatches) continue;
-
-					const group = getOrCreateTagGroup(slug, tagLabel);
-					const presetsToAttach = declaredOnModel ? matchingPresets : matchingPresets;
-					const presetNodes = toPresetNodes(
-						model,
-						presetsToAttach,
-						`tag-preset:${lib.id}:${slug}:${model.id}`,
-					);
-					group.children.push({
-						kind: 'model',
-						key: `tag-model:${lib.id}:${slug}:${model.id}`,
-						model,
-						subtitle: model.description,
-						...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault: true } : {}),
-					});
-				} else {
-					const group = getOrCreateTagGroup(slug, tagLabel);
-					const presetNodes = toPresetNodes(
-						model,
-						candidatePresets,
-						`tag-preset:${lib.id}:${slug}:${model.id}`,
-					);
-					group.children.push({
-						kind: 'model',
-						key: `tag-model:${lib.id}:${slug}:${model.id}`,
-						model,
-						subtitle: model.description,
-						...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault: !declaredOnModel } : {}),
-					});
-				}
-			}
-		}
-
-		if (isSearching && rootNode.children.length === 0) {
-			continue;
 		}
 
 		sortTreeChildren(rootNode.children);

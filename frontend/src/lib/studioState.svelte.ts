@@ -4,13 +4,12 @@ import type { CadViewportController } from './cadViewer';
 import {
 	ancestorKeysForModel,
 	buildModelTree,
-	buildTagTree,
 	collectFolderKeys,
 	isModelRenderable,
 	treeContainsModel,
 	type TreeNode,
 } from './modelTree';
-import { collectKnownTags, type KnownTag } from './tags';
+import { collectKnownTags, computeExplorerTags, tagSlug, type ExplorerTagSummary, type KnownTag } from './tags';
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
@@ -49,7 +48,6 @@ import type {
 	Config,
 	SkillsStatusResponse,
 	ConfigResponse,
-	ExplorerBrowseMode,
 	ExportFormat,
 	ExportQuality,
 	ModelInfo,
@@ -70,22 +68,7 @@ import type {
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
-const BROWSE_MODE_STORAGE_KEY = 'slidercad-explorer-browse-mode';
 const RENDER_DEBOUNCE_MS = 180;
-
-function loadBrowseMode(): ExplorerBrowseMode {
-	try {
-		const raw = localStorage.getItem(BROWSE_MODE_STORAGE_KEY);
-		if (raw === 'tag' || raw === 'folder') return raw;
-	} catch {
-		// ignore storage errors
-	}
-	return 'folder';
-}
-
-function defaultFolderCollapsed(key: string): boolean {
-	return key.startsWith('tag:');
-}
 
 function loadCollapsedFolders(): Record<string, boolean> {
 	try {
@@ -205,31 +188,57 @@ export class StudioState {
 	modelsError = $state('');
 	searchQuery = $state('');
 	searchOpen = $state(false);
-	browseMode = $state<ExplorerBrowseMode>(loadBrowseMode());
+	tagFilterOpen = $state(false);
+	selectedTagSlugs = $state<string[]>([]);
+	filterUntagged = $state(false);
 	collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 	nodeCollapseOverrides = $state<Record<string, boolean>>({});
 	explorerRevealRequest = $state<{ modelId: string; seq: number } | null>(null);
 
+	hasActiveTagFilter = $derived(this.selectedTagSlugs.length > 0 || this.filterUntagged);
+	isFiltering = $derived(this.searchQuery.trim() !== '' || this.hasActiveTagFilter);
 	knownTags = $derived.by<KnownTag[]>(() => collectKnownTags(this.models));
+	explorerTags = $derived.by<ExplorerTagSummary>(() => computeExplorerTags(this.models, this.selectedTagSlugs));
 
 	modelTree = $derived.by<TreeNode[]>(() => {
 		const libs = this.config.libraries ?? [];
-		const filter = { query: this.searchQuery };
-		return this.browseMode === 'tag'
-			? buildTagTree(libs, this.models, this.libraryErrors, filter)
-			: buildModelTree(libs, this.models, this.libraryErrors, filter);
+		return buildModelTree(libs, this.models, this.libraryErrors, {
+			query: this.searchQuery,
+			tags: this.selectedTagSlugs,
+			untagged: this.filterUntagged,
+		});
 	});
 
 	expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
 
-	setBrowseMode(mode: ExplorerBrowseMode): void {
-		if (this.browseMode === mode) return;
-		this.browseMode = mode;
-		try {
-			localStorage.setItem(BROWSE_MODE_STORAGE_KEY, mode);
-		} catch {
-			// ignore storage errors
+	toggleTagFilter(rawTag: string): void {
+		const slug = tagSlug(rawTag);
+		if (!slug) return;
+		this.filterUntagged = false;
+		if (this.selectedTagSlugs.includes(slug)) {
+			this.selectedTagSlugs = this.selectedTagSlugs.filter((s) => s !== slug);
+		} else {
+			this.selectedTagSlugs = [...this.selectedTagSlugs, slug];
 		}
+	}
+
+	toggleUntaggedFilter(): void {
+		const next = !this.filterUntagged;
+		this.filterUntagged = next;
+		if (next) {
+			this.selectedTagSlugs = [];
+		}
+	}
+
+	clearTagFilters(): void {
+		this.selectedTagSlugs = [];
+		this.filterUntagged = false;
+	}
+
+	clearExplorerFilters(): void {
+		this.searchQuery = '';
+		this.selectedTagSlugs = [];
+		this.filterUntagged = false;
 	}
 
 	isNodeCollapsed(key: string, defaultCollapsed = false): boolean {
@@ -253,19 +262,18 @@ export class StudioState {
 	}
 
 	isFolderCollapsed(key: string): boolean {
-		if (this.searchQuery.trim() !== '') {
+		if (this.isFiltering) {
 			return false;
 		}
-		return key in this.collapsedFolders ? this.collapsedFolders[key] : defaultFolderCollapsed(key);
+		return Boolean(this.collapsedFolders[key]);
 	}
 
 	toggleFolder(key: string): void {
 		const next = { ...this.collapsedFolders };
-		const nextVal = !this.isFolderCollapsed(key);
-		if (nextVal === defaultFolderCollapsed(key)) {
+		if (this.isFolderCollapsed(key)) {
 			delete next[key];
 		} else {
-			next[key] = nextVal;
+			next[key] = true;
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -274,11 +282,7 @@ export class StudioState {
 	expandAllFolders(): void {
 		const next = { ...this.collapsedFolders };
 		for (const key of this.expandableFolderKeys) {
-			if (defaultFolderCollapsed(key)) {
-				next[key] = false;
-			} else {
-				delete next[key];
-			}
+			delete next[key];
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
@@ -287,31 +291,22 @@ export class StudioState {
 	collapseAllFolders(): void {
 		const next = { ...this.collapsedFolders };
 		for (const key of this.expandableFolderKeys) {
-			if (defaultFolderCollapsed(key)) {
-				delete next[key];
-			} else {
-				next[key] = true;
-			}
+			next[key] = true;
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
 	}
 
 	revealModelInExplorer(modelId: string): void {
-		if (this.searchQuery.trim() !== '' && !treeContainsModel(this.modelTree, modelId)) {
-			this.searchQuery = '';
+		if (this.isFiltering && !treeContainsModel(this.modelTree, modelId)) {
+			this.clearExplorerFilters();
 		}
 		const keys = ancestorKeysForModel(this.modelTree, modelId);
 		if (keys.length > 0) {
 			const next = { ...this.collapsedFolders };
 			let changed = false;
 			for (const key of keys) {
-				if (defaultFolderCollapsed(key)) {
-					if (next[key] !== false) {
-						next[key] = false;
-						changed = true;
-					}
-				} else if (next[key]) {
+				if (next[key]) {
 					delete next[key];
 					changed = true;
 				}

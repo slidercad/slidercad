@@ -1366,27 +1366,39 @@ describe('StudioState tags & browse mode', () => {
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
 	});
 
-	it('switches browseMode, persists to localStorage, and computes knownTags', () => {
-		const model = {
-			...makeModel('lib/box', '/lib/box.py'),
+	it('computes knownTags and explorerTags and toggles multi-tag and untagged filters', () => {
+		const caddy = {
+			...makeModel('lib/caddy', '/lib/caddy.py'),
 			tags: ['Gridfinity', 'Storage'],
 			presets: [{ key: 'small', label: 'Small', source: 'user', tags: ['Compact'] }],
 		};
+		const knob = makeModel('lib/knob', '/lib/knob.py');
 		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
-		state.models = [model];
+		state.models = [caddy, knob];
 
-		expect(state.browseMode).toBe('folder');
 		expect(state.knownTags.map((t) => t.label)).toEqual(['Compact', 'Gridfinity', 'Storage']);
+		expect(state.explorerTags.untaggedCount).toBe(1);
+		expect(state.explorerTags.tags.map((t) => `${t.label}:${t.count}`)).toEqual([
+			'Compact:1',
+			'Gridfinity:1',
+			'Storage:1',
+		]);
 
-		state.setBrowseMode('tag');
-		expect(state.browseMode).toBe('tag');
-		expect(localStorage.getItem('slidercad-explorer-browse-mode')).toBe('tag');
+		state.toggleTagFilter('Gridfinity');
+		expect(state.selectedTagSlugs).toEqual(['gridfinity']);
+		expect(state.hasActiveTagFilter).toBe(true);
 		expect(state.modelTree.length).toBe(1);
-		const libNode = state.modelTree[0];
-		expect(libNode.kind).toBe('folder');
-		if (libNode.kind === 'folder') {
-			expect(libNode.children.some((c) => c.kind === 'folder' && c.nodeType === 'tag')).toBe(true);
-		}
+
+		state.toggleTagFilter('compact');
+		expect(state.selectedTagSlugs).toEqual(['gridfinity', 'compact']);
+
+		state.toggleUntaggedFilter();
+		expect(state.filterUntagged).toBe(true);
+		expect(state.selectedTagSlugs).toEqual([]);
+
+		state.clearExplorerFilters();
+		expect(state.hasActiveTagFilter).toBe(false);
+		expect(state.isFiltering).toBe(false);
 	});
 
 	it('tracks per-node collapse overrides with defaultCollapsed', () => {
@@ -1492,7 +1504,7 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.models[0].presets).toEqual([]);
 	});
 
-	it('collapses tag groups by default when not searching and expands them on search, toggle, or reveal', () => {
+	it('auto-expands folders while filtering and clears filters when revealing a hidden model', () => {
 		const state = new StudioState();
 		state.config.libraries = [{ id: 'lib', name: 'Lib', path: '/lib' }];
 		state.models = [
@@ -1512,32 +1524,19 @@ describe('StudioState tags & browse mode', () => {
 				dir: '/lib',
 				tags: ['Gridfinity'],
 			},
+			makeModel('lib/knob', '/lib/knob.py'),
 		];
-		state.setBrowseMode('tag');
-
-		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
-
-		state.searchQuery = 'bin';
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
-		state.searchQuery = '';
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
-
-		state.toggleFolder('tag:lib:gridfinity');
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
 
 		state.collapseAllFolders();
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(true);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
 
-		state.expandAllFolders();
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
+		state.toggleTagFilter('Gridfinity');
+		expect(state.isFiltering).toBe(true);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
 
-		state.collapseAllFolders();
-		state.revealModelInExplorer('lib/bin');
+		state.revealModelInExplorer('lib/knob');
+		expect(state.hasActiveTagFilter).toBe(false);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-		expect(state.isFolderCollapsed('tag:lib:gridfinity')).toBe(false);
 	});
 
 	it('updates models, activeModel, and knownTags when setModelTags succeeds', async () => {

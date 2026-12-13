@@ -1,9 +1,27 @@
-import type { ModelInfo } from './types';
+import type { ModelInfo, PresetSummary } from './types';
 
 export interface KnownTag {
 	slug: string;
 	label: string;
 	count: number;
+}
+
+export interface FilterTagOption {
+	slug: string;
+	label: string;
+	count: number;
+	selected: boolean;
+}
+
+export interface ExplorerTagSummary {
+	tags: FilterTagOption[];
+	untaggedCount: number;
+}
+
+export interface ModelTagMatch {
+	modelMatchesDirectly: boolean;
+	matchingPresets: PresetSummary[];
+	matches: boolean;
 }
 
 /** Normalize a raw tag label into a URL/filter-safe slug. */
@@ -122,4 +140,89 @@ export function suggestTags(
 		}
 	}
 	return matches;
+}
+
+/** True when neither `model` nor any of its presets declare a tag. */
+export function isModelUntagged(model: ModelInfo): boolean {
+	if (normalizeTags(model.tags).length > 0) return false;
+	return (model.presets ?? []).every((p) => normalizeTags(p.tags).length === 0);
+}
+
+/**
+ * Evaluate whether `model` (and which of its presets) match all `selectedSlugs` (AND semantics).
+ * A preset inherits `model.tags`.
+ */
+export function matchModelTagSlugs(model: ModelInfo, selectedSlugs: readonly string[]): ModelTagMatch {
+	const presets = model.presets ?? [];
+	if (selectedSlugs.length === 0) {
+		return { modelMatchesDirectly: true, matchingPresets: presets, matches: true };
+	}
+
+	const modelSlugs = new Set(normalizeTags(model.tags).map(tagSlug));
+	const modelMatchesDirectly = selectedSlugs.every((s) => modelSlugs.has(s));
+
+	const matchingPresets = presets.filter((preset) => {
+		const effectiveSlugs = new Set([...modelSlugs, ...normalizeTags(preset.tags).map(tagSlug)]);
+		return selectedSlugs.every((s) => effectiveSlugs.has(s));
+	});
+
+	return {
+		modelMatchesDirectly,
+		matchingPresets,
+		matches: modelMatchesDirectly || matchingPresets.length > 0,
+	};
+}
+
+/**
+ * Compute all tags across `models` with faceted model counts given `selectedSlugs`.
+ * Sorted alphabetically so chip positions stay stable as filters are toggled.
+ */
+export function computeExplorerTags(
+	models: readonly ModelInfo[],
+	selectedSlugs: readonly string[],
+): ExplorerTagSummary {
+	const canonicalLabels = new Map<string, string>();
+	const record = (rawList: readonly string[] | undefined) => {
+		for (const label of normalizeTags(rawList)) {
+			const slug = tagSlug(label);
+			if (slug && !canonicalLabels.has(slug)) {
+				canonicalLabels.set(slug, label);
+			}
+		}
+	};
+
+	let untaggedCount = 0;
+	for (const model of models) {
+		record(model.tags);
+		for (const preset of model.presets ?? []) {
+			record(preset.tags);
+		}
+		if (isModelUntagged(model)) {
+			untaggedCount += 1;
+		}
+	}
+
+	const active = [...new Set(selectedSlugs.map(tagSlug).filter(Boolean))];
+	const activeSet = new Set(active);
+
+	const tags: FilterTagOption[] = [];
+	for (const [slug, label] of canonicalLabels) {
+		const selected = activeSet.has(slug);
+		const probe = selected ? active : [...active, slug];
+		let count = 0;
+		for (const model of models) {
+			if (matchModelTagSlugs(model, probe).matches) {
+				count += 1;
+			}
+		}
+		tags.push({ slug, label, count, selected });
+	}
+
+	tags.sort((a, b) => {
+		const labelCmp = a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+		if (labelCmp !== 0) return labelCmp;
+		return a.slug.localeCompare(b.slug);
+	});
+
+	return { tags, untaggedCount };
 }

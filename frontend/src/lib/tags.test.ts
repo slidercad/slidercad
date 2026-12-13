@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { appendTags, collectKnownTags, normalizeTags, parseTagInput, suggestTags, tagSlug, tagsEqual } from './tags';
+import {
+	appendTags,
+	collectKnownTags,
+	computeExplorerTags,
+	isModelUntagged,
+	matchModelTagSlugs,
+	normalizeTags,
+	parseTagInput,
+	suggestTags,
+	tagSlug,
+	tagsEqual,
+} from './tags';
 import type { ModelInfo } from './types';
 
 function makeModel(overrides: Partial<ModelInfo> & { id: string; name: string }): ModelInfo {
@@ -110,5 +121,66 @@ describe('suggestTags', () => {
 
 	it('respects limit', () => {
 		expect(suggestTags('g', [], known, 1).map((t) => t.label)).toEqual(['Gridfinity']);
+	});
+});
+
+describe('isModelUntagged, matchModelTagSlugs & computeExplorerTags', () => {
+	const caddy = makeModel({
+		id: 'lib1/caddy',
+		name: 'Bottle Caddy',
+		tags: ['Bottle', 'Storage'],
+		presets: [
+			{ key: 'base', label: 'Flat Base', source: 'base', tags: ['RC'] },
+			{ key: 'grid', label: '3x2 Gridfinity', source: 'project', tags: ['RC', 'Gridfinity'] },
+		],
+	});
+	const clip = makeModel({
+		id: 'lib1/clip',
+		name: 'C-Clip',
+		tags: ['Hardware'],
+		presets: [{ key: 'base', label: 'Spool Clip', source: 'base', tags: ['Prusa'] }],
+	});
+	const knob = makeModel({
+		id: 'lib1/knob',
+		name: 'Knob',
+		presets: [{ key: 'base', label: 'Base', source: 'base' }],
+	});
+
+	it('detects untagged models only when neither model nor presets have tags', () => {
+		expect(isModelUntagged(caddy)).toBe(false);
+		expect(isModelUntagged(clip)).toBe(false);
+		expect(isModelUntagged(knob)).toBe(true);
+	});
+
+	it('matches multi-tag AND across model tags and inherited preset tags', () => {
+		expect(matchModelTagSlugs(caddy, ['bottle'])).toEqual({
+			modelMatchesDirectly: true,
+			matchingPresets: caddy.presets,
+			matches: true,
+		});
+		expect(matchModelTagSlugs(caddy, ['bottle', 'gridfinity'])).toEqual({
+			modelMatchesDirectly: false,
+			matchingPresets: [caddy.presets![1]],
+			matches: true,
+		});
+		expect(matchModelTagSlugs(caddy, ['rc', 'prusa']).matches).toBe(false);
+	});
+
+	it('computes alphabetical tags with faceted intersection counts and untaggedCount', () => {
+		const initial = computeExplorerTags([caddy, clip, knob], []);
+		expect(initial.untaggedCount).toBe(1);
+		expect(initial.tags.map((t) => `${t.label}:${t.count}`)).toEqual([
+			'Bottle:1',
+			'Gridfinity:1',
+			'Hardware:1',
+			'Prusa:1',
+			'RC:1',
+			'Storage:1',
+		]);
+
+		const withRc = computeExplorerTags([caddy, clip, knob], ['RC']);
+		expect(withRc.tags.find((t) => t.slug === 'rc')?.selected).toBe(true);
+		expect(withRc.tags.find((t) => t.slug === 'gridfinity')?.count).toBe(1);
+		expect(withRc.tags.find((t) => t.slug === 'hardware')?.count).toBe(0);
 	});
 });

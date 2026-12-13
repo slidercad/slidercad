@@ -12,11 +12,13 @@
 	import LucideFilePlus from '~icons/lucide/file-plus';
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideSearch from '~icons/lucide/search';
+	import LucideTag from '~icons/lucide/tag';
 	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import IconButton from './IconButton.svelte';
 	import NoticeDot from './NoticeDot.svelte';
+	import XIcon from './XIcon.svelte';
 
 	interface Props {
 		style?: string;
@@ -38,9 +40,14 @@
 	}>({ open: false, x: 0, y: 0, target: null });
 
 	$effect(() => {
-		if (!studio.hasLibraries && (studio.searchOpen || studio.searchQuery)) {
+		if (
+			!studio.hasLibraries
+			&& (studio.searchOpen || studio.searchQuery || studio.tagFilterOpen || studio.hasActiveTagFilter)
+		) {
 			studio.searchOpen = false;
 			studio.searchQuery = '';
+			studio.tagFilterOpen = false;
+			studio.clearTagFilters();
 		}
 	});
 
@@ -134,10 +141,21 @@
 						onclick={toggleSearch}
 					/>
 
+					<IconButton
+						icon={LucideTag}
+						label={studio.tagFilterOpen ? 'Hide tag filters' : 'Filter by tags'}
+						title={studio.tagFilterOpen ? 'Hide tag filters' : 'Filter by tags'}
+						pressed={studio.tagFilterOpen || studio.hasActiveTagFilter}
+						class={studio.tagFilterOpen || studio.hasActiveTagFilter ? 'bg-base-200 text-primary' : ''}
+						onclick={() => {
+							studio.tagFilterOpen = !studio.tagFilterOpen;
+						}}
+					/>
+
 					<IconButton icon={LucideFilePlus} label="New Model" onclick={() => openNewModel()} />
 				{/if}
 
-				{#if hasExpandable && !studio.searchQuery.trim()}
+				{#if hasExpandable && !studio.isFiltering}
 					<IconButton
 						label={allCollapsed ? 'Expand all folders' : 'Collapse all folders'}
 						onclick={() => (allCollapsed ? studio.expandAllFolders() : studio.collapseAllFolders())}
@@ -175,34 +193,6 @@
 				</IconButton>
 			</div>
 		</div>
-		{#if studio.hasLibraries}
-			<div class="flex items-center justify-between gap-2 text-2xs">
-				<span class="opacity-60">Browse by</span>
-				<div class="join" role="group" aria-label="Browse models by">
-					<button
-						type="button"
-						class="btn join-item h-5 min-h-0 px-2 text-2xs font-medium btn-xs {studio.browseMode
-						=== 'folder'
-							? 'btn-primary'
-							: 'border-base-300 btn-ghost'}"
-						aria-pressed={studio.browseMode === 'folder'}
-						onclick={() => studio.setBrowseMode('folder')}
-					>
-						Folder
-					</button>
-					<button
-						type="button"
-						class="btn join-item h-5 min-h-0 px-2 text-2xs font-medium btn-xs {studio.browseMode === 'tag'
-							? 'btn-primary'
-							: 'border-base-300 btn-ghost'}"
-						aria-pressed={studio.browseMode === 'tag'}
-						onclick={() => studio.setBrowseMode('tag')}
-					>
-						Tag
-					</button>
-				</div>
-			</div>
-		{/if}
 		{#if studio.hasLibraries && studio.searchOpen}
 			<input
 				id="model-search-input"
@@ -218,6 +208,89 @@
 				class="input-bordered input w-full input-xs"
 			/>
 		{/if}
+		{#if studio.hasLibraries && (studio.tagFilterOpen || studio.hasActiveTagFilter)}
+			{#if studio.tagFilterOpen}
+				{#if studio.explorerTags.tags.length === 0 && studio.explorerTags.untaggedCount === 0}
+					<p class="hint">No tags yet.</p>
+				{:else}
+					<div class="explorer-tag-bar" role="group" aria-label="Filter by tags">
+						{#each studio.explorerTags.tags as tag (tag.slug)}
+							<button
+								type="button"
+								class="explorer-tag-chip"
+								class:explorer-tag-chip--active={tag.selected}
+								class:explorer-tag-chip--empty={!tag.selected && tag.count === 0}
+								aria-pressed={tag.selected}
+								disabled={!tag.selected && tag.count === 0}
+								title={!tag.selected && tag.count === 0
+									? 'No models match with selected tags'
+									: undefined}
+								onclick={() => studio.toggleTagFilter(tag.slug)}
+							>
+								<span>{tag.label}</span>
+								<span class="explorer-tag-chip__count">{tag.count}</span>
+							</button>
+						{/each}
+						{#if studio.explorerTags.untaggedCount > 0}
+							<button
+								type="button"
+								class="explorer-tag-chip"
+								class:explorer-tag-chip--active={studio.filterUntagged}
+								aria-pressed={studio.filterUntagged}
+								onclick={() => studio.toggleUntaggedFilter()}
+							>
+								<span>Untagged</span>
+								<span class="explorer-tag-chip__count">{studio.explorerTags.untaggedCount}</span>
+							</button>
+						{/if}
+						{#if studio.hasActiveTagFilter}
+							<button
+								type="button"
+								class="explorer-tag-bar__clear"
+								onclick={() => studio.clearTagFilters()}
+							>
+								Clear
+							</button>
+						{/if}
+					</div>
+				{/if}
+			{:else}
+				<div class="explorer-tag-bar" role="group" aria-label="Active tag filters">
+					{#if studio.filterUntagged}
+						<button
+							type="button"
+							class="explorer-tag-chip explorer-tag-chip--active"
+							title="Remove filter"
+							onclick={() => studio.toggleUntaggedFilter()}
+						>
+							<span>Untagged</span>
+							<XIcon class="h-2.5 w-2.5 shrink-0" />
+						</button>
+					{:else}
+						{#each studio.explorerTags.tags.filter((t) => t.selected) as tag (tag.slug)}
+							<button
+								type="button"
+								class="explorer-tag-chip explorer-tag-chip--active"
+								title="Remove filter"
+								onclick={() => studio.toggleTagFilter(tag.slug)}
+							>
+								<span>{tag.label}</span>
+								<XIcon class="h-2.5 w-2.5 shrink-0" />
+							</button>
+						{/each}
+						{#if studio.selectedTagSlugs.length > 1}
+							<button
+								type="button"
+								class="explorer-tag-bar__clear"
+								onclick={() => studio.clearTagFilters()}
+							>
+								Clear
+							</button>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+		{/if}
 	</div>
 
 	<div class="flex-1 overflow-y-auto" bind:this={treeScrollEl}>
@@ -231,11 +304,16 @@
 			<div class="nav-pane__notice text-xs opacity-60">Loading models...</div>
 		{:else if studio.modelTree.length === 0}
 			<div class="nav-pane__notice space-y-2 text-xs opacity-60">
-				<div>
-					No models found{#if studio.searchQuery.trim()}
-						matching "{studio.searchQuery.trim()}"{/if}.
-				</div>
-				{#if !studio.searchQuery.trim()}
+				{#if studio.isFiltering}
+					<div>
+						No models match the current filter{#if studio.searchQuery.trim()}
+							("{studio.searchQuery.trim()}"){/if}.
+					</div>
+					<button type="button" class="btn btn-outline btn-xs" onclick={() => studio.clearExplorerFilters()}>
+						Clear filters
+					</button>
+				{:else}
+					<div>No models found.</div>
 					<button type="button" class="btn btn-outline btn-xs" onclick={() => openNewModel()}>
 						+ New Model
 					</button>

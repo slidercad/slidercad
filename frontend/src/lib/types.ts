@@ -195,8 +195,6 @@ export interface DialogResponse {
 
 export type ModelRole = 'model' | 'component' | 'spec';
 
-export type ExplorerBrowseMode = 'folder' | 'tag';
-
 export interface PresetSummary {
 	key: string;
 	label: string;

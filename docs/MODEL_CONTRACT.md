@@ -332,11 +332,11 @@ directory-based taxonomy (no tag is ever derived from a folder name):
   (stripping leading/trailing `-`). Tags that normalize to the same slug
   collapse to one tag, preserving the first-seen trimmed display label. Empty
   slugs are dropped.
-- **Explorer & search**: _Browse by: Tag_ groups each library's models under
-  their tags (with an **Untagged** group at the bottom when neither the model
-  nor its presets declare any tags), nesting matching presets under their parent
-  model. The `tag:<name>` and `is:preset` search tokens filter by tags and
-  presets.
+- **Explorer & search**: the Explorer tag filter bar lets users combine one or
+  more tags (`AND` filtering with faceted counts, plus an **Untagged** filter)
+  to filter the Explorer tree in place, expanding matching presets under their
+  parent model without duplicating models. The `tag:<name>` and `is:preset`
+  search tokens also filter by tags and presets.
 
 ### 2.4 Spec and component pair
 

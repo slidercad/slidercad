@@ -10,7 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Model and preset tags.** Models and presets (including Base) can declare `tags` in `presets.json` (plus personal model tags stored locally for read-only libraries). Edit model tags from **Manage Presets** or **Edit Tags…** in the Explorer context menu, and edit preset tags in **Save Preset** or **Manage Presets** with suggestions from existing tags. The Explorer now offers a **Browse by: Tag** view (grouping each library's models and collapsible preset rows by tag, with an **Untagged** group at the bottom) and `tag:` / `is:preset` search filters.
+- **Model and preset tags.** Models and presets (including Base) can declare `tags` in `presets.json` (plus personal model tags stored locally for read-only libraries). Edit model tags from **Manage Presets** or **Edit Tags…** in the Explorer context menu, and edit preset tags in **Save Preset** or **Manage Presets** with suggestions from existing tags. The Explorer includes a collapsible **Tag Filter Bar** for multi-tag `AND` filtering with faceted counts (plus **Untagged**), expanding matching presets under their parent model alongside `tag:` / `is:preset` search filters.
 - **Updated Explorer icons.** Presets in the Explorer now use the sliders icon, and Specs use a table icon to distinguish value catalogs from presets.
 
 ### Changed

@@ -16,6 +16,7 @@
 	import LucidePin from '~icons/lucide/pin';
 	import LucideTag from '~icons/lucide/tag';
 	import { normalizeTags } from '../lib/tags';
+	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import Badge from './Badge.svelte';
 	import IconButton from './IconButton.svelte';
 	import TagInput from './TagInput.svelte';
@@ -390,7 +391,8 @@
 		{#snippet restingTags(target: Preset)}
 			{#if taggingKey !== target.key && target.tags && target.tags.length > 0}
 				{#if locked(target)}
-					<div class="mt-1 flex flex-wrap gap-1">
+					<div class="mt-1 flex flex-wrap items-center gap-1">
+						<LucideTag class="h-3 w-3 shrink-0 opacity-45" aria-hidden="true" />
 						{#each target.tags as tag (tag)}
 							<span class="tag-input__chip tag-input__chip--static tag-input__chip--locked">{tag}</span>
 						{/each}
@@ -398,11 +400,12 @@
 				{:else}
 					<button
 						type="button"
-						class="tag-input__chip-trigger mt-1 flex cursor-pointer flex-wrap gap-1 text-left"
+						class="tag-input__chip-trigger mt-1 flex cursor-pointer flex-wrap items-center gap-1 text-left"
 						title="Click to edit tags"
 						disabled={actionBusy}
 						onclick={() => startTagging(target)}
 					>
+						<LucideTag class="h-3 w-3 shrink-0 opacity-45" aria-hidden="true" />
 						{#each target.tags as tag (tag)}
 							<span class="tag-input__chip tag-input__chip--static">{tag}</span>
 						{/each}
@@ -675,7 +678,11 @@
 							>
 								<div class="flex items-center gap-1.5">
 									<span class="truncate text-xs font-semibold">{preset.label}</span>
-									<Badge>
+									<Badge
+										tone={preset.source === 'project'
+											? PRESET_SOURCE_BADGES.project.tone
+											: PRESET_SOURCE_BADGES.user.tone}
+									>
 										{preset.source === 'project' ? 'Project' : 'User'}
 									</Badge>
 								</div>
@@ -725,7 +732,11 @@
 								<div class="min-w-0">
 									<div class="flex min-w-0 items-center gap-1.5">
 										<span class="truncate text-xs font-medium">{preset.label}</span>
-										<Badge>
+										<Badge
+											tone={preset.source === 'project'
+												? PRESET_SOURCE_BADGES.project.tone
+												: PRESET_SOURCE_BADGES.user.tone}
+										>
 											{preset.source === 'project' ? 'Project' : 'User'}
 										</Badge>
 										{#if isPinned}
