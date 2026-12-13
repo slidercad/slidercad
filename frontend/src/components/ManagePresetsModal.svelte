@@ -387,6 +387,29 @@
 	{/snippet}
 
 	<div class="space-y-2.5">
+		{#snippet restingTags(target: Preset)}
+			{#if taggingKey !== target.key && target.tags && target.tags.length > 0}
+				{#if locked(target)}
+					<div class="mt-1 flex flex-wrap gap-1">
+						{#each target.tags as tag (tag)}
+							<span class="tag-input__chip tag-input__chip--static tag-input__chip--locked">{tag}</span>
+						{/each}
+					</div>
+				{:else}
+					<button
+						type="button"
+						class="tag-input__chip-trigger mt-1 flex cursor-pointer flex-wrap gap-1 text-left"
+						title="Click to edit tags"
+						disabled={actionBusy}
+						onclick={() => startTagging(target)}
+					>
+						{#each target.tags as tag (tag)}
+							<span class="tag-input__chip tag-input__chip--static">{tag}</span>
+						{/each}
+					</button>
+				{/if}
+			{/if}
+		{/snippet}
 		{#if canonicalBase}
 			{@const isPreferredActive = studio.preferredKey === ''}
 			{@const baseVer = getPresetVerification(canonicalBase)}
@@ -505,27 +528,7 @@
 									{baseVer.note}
 								</p>
 							{/if}
-							{#if taggingKey !== canonicalBase.key && canonicalBase.tags && canonicalBase.tags.length > 0}
-								{#if locked(canonicalBase)}
-									<div class="mt-1 flex flex-wrap gap-1">
-										{#each canonicalBase.tags as tag (tag)}
-											<Badge>{tag}</Badge>
-										{/each}
-									</div>
-								{:else}
-									<button
-										type="button"
-										class="mt-1 flex cursor-pointer flex-wrap gap-1 text-left"
-										title="Click to edit tags"
-										disabled={actionBusy}
-										onclick={() => startTagging(canonicalBase)}
-									>
-										{#each canonicalBase.tags as tag (tag)}
-											<Badge>{tag}</Badge>
-										{/each}
-									</button>
-								{/if}
-							{/if}
+							{@render restingTags(canonicalBase)}
 						</div>
 						<div class="flex shrink-0 items-center gap-0.5">
 							<button
@@ -740,27 +743,7 @@
 											{ver.note}
 										</p>
 									{/if}
-									{#if taggingKey !== preset.key && preset.tags && preset.tags.length > 0}
-										{#if locked(preset)}
-											<div class="mt-1 flex flex-wrap gap-1">
-												{#each preset.tags as tag (tag)}
-													<Badge>{tag}</Badge>
-												{/each}
-											</div>
-										{:else}
-											<button
-												type="button"
-												class="mt-1 flex cursor-pointer flex-wrap gap-1 text-left"
-												title="Click to edit tags"
-												disabled={actionBusy}
-												onclick={() => startTagging(preset)}
-											>
-												{#each preset.tags as tag (tag)}
-													<Badge>{tag}</Badge>
-												{/each}
-											</button>
-										{/if}
-									{/if}
+									{@render restingTags(preset)}
 								</div>
 
 								<div class="flex shrink-0 items-center gap-0.5">

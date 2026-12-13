@@ -1162,8 +1162,8 @@ dialog.studio-dialog {
 			border-color 120ms ease;
 	}
 
-	.tag-input__chip:not(.tag-input__chip--locked):hover:not(:disabled),
-	.tag-input__chip:not(.tag-input__chip--locked):focus-visible:not(:disabled) {
+	.tag-input__chip:not(.tag-input__chip--locked):not(.tag-input__chip--static):hover:not(:disabled),
+	.tag-input__chip:not(.tag-input__chip--locked):not(.tag-input__chip--static):focus-visible:not(:disabled) {
 		background-color: var(--tag-input-chip-hover-bg);
 		border-color: var(--tag-input-chip-hover-border-color);
 	}
@@ -1195,6 +1195,16 @@ dialog.studio-dialog {
 	.tag-input__chip--locked {
 		cursor: default;
 		opacity: var(--tag-input-chip-locked-opacity);
+	}
+
+	.tag-input__chip--static {
+		cursor: inherit;
+	}
+
+	.tag-input__chip-trigger:hover:not(:disabled) .tag-input__chip--static,
+	.tag-input__chip-trigger:focus-visible:not(:disabled) .tag-input__chip--static {
+		background-color: var(--tag-input-chip-hover-bg);
+		border-color: var(--tag-input-chip-hover-border-color);
 	}
 
 	.tag-input__suggestions {

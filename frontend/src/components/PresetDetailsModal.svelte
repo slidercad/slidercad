@@ -130,7 +130,7 @@
 				{#if preset.tags && preset.tags.length > 0}
 					<div class="flex flex-wrap gap-1 pt-0.5">
 						{#each preset.tags as tag (tag)}
-							<Badge>{tag}</Badge>
+							<span class="tag-input__chip tag-input__chip--static">{tag}</span>
 						{/each}
 					</div>
 				{/if}
