@@ -12,12 +12,12 @@ from __future__ import annotations
 import inspect
 import json
 import sys
-import types
 from collections.abc import Callable, Sequence
 from dataclasses import MISSING, Field, field, fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
+from typing import Any, Literal, TypeVar, cast, get_origin, overload
 
+from ._typing import safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
 from .when import check_when_shape
 
@@ -163,23 +163,11 @@ def check_spec_presets(spec: Any) -> None:
         spec_preset_params(spec, key)
 
 
-def _unwrap_optional_type(tp: Any) -> Any:
-    origin = get_origin(tp)
-    if origin is Union or origin is types.UnionType:
-        non_none = [a for a in get_args(tp) if a is not type(None)]
-        if len(non_none) == 1:
-            return non_none[0]
-    return tp
-
-
 def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
     """Return a copy of ``instance`` with sparse ``overrides`` applied recursively."""
     if not is_dataclass(instance) or not isinstance(overrides, dict) or not overrides:
         return instance
-    try:
-        hints = get_type_hints(type(instance))
-    except Exception:
-        hints = {}
+    hints = safe_get_type_hints(type(instance))
 
     updates: dict[str, Any] = {}
     for f in fields(instance):
@@ -193,7 +181,7 @@ def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
             elif isinstance(val, dict):
                 updates[f.name] = _apply_group_overrides(cur, val)
         elif cur is None and isinstance(val, dict):
-            unwrapped = _unwrap_optional_type(hints.get(f.name, f.type))
+            unwrapped, _ = unwrap_optional(hints.get(f.name, f.type))
             if is_dataclass(unwrapped) and isinstance(unwrapped, type):
                 updates[f.name] = _apply_group_overrides(unwrapped(), val)
         elif isinstance(cur, tuple) and isinstance(val, list):
@@ -208,7 +196,7 @@ def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
 
 def _coerce_to_hint(value: Any, hint: Any) -> Any:
     """JSON gives ints for floats and lists for tuples; turn them into what the field declares."""
-    hint = _unwrap_optional_type(hint)
+    hint, _ = unwrap_optional(hint)
     if hint is float and isinstance(value, int) and not isinstance(value, bool):
         return float(value)
     if (hint is tuple or get_origin(hint) is tuple) and isinstance(value, list):
@@ -218,10 +206,7 @@ def _coerce_to_hint(value: Any, hint: Any) -> Any:
 
 def build_spec_instance(factory: Callable[[], T], params: dict[str, Any]) -> T:
     """A spec built from one preset's complete values: it has no defaults to start from."""
-    try:
-        hints = get_type_hints(factory)
-    except Exception:
-        hints = {}
+    hints = safe_get_type_hints(factory)
     names = {f.name for f in fields(factory)}  # type: ignore[arg-type]
     return factory(**{k: _coerce_to_hint(v, hints.get(k)) for k, v in params.items() if k in names})  # type: ignore[call-arg]
 

@@ -16,7 +16,7 @@ from dataclasses import MISSING, Field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, TypeVar, get_args, get_origin
 
-from .bindings import type_hints, unwrap_optional
+from ._typing import safe_get_type_hints, unwrap_optional
 from .params import _coerce_to_hint, _read_preset_entries, build_spec_instance, is_spec, spec_preset_params
 from .presets import resolve_preset
 
@@ -42,7 +42,7 @@ def load_preset(cls: type[T], key: str) -> T:
 
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """``cls``'s fields as schema field dicts, registering each linked component's bundle."""
-    hints = type_hints(cls)
+    hints = safe_get_type_hints(cls)
     out: list[dict[str, Any]] = []
     for f in fields(cls):
         path = prefix + f.name
@@ -125,7 +125,7 @@ def _values(obj: Any) -> Any:
 
 def _build(cls: type[T], values: dict[str, Any]) -> T:
     """An instance of ``cls`` from resolved values, turning preset JSON into the declared types."""
-    hints = type_hints(cls)
+    hints = safe_get_type_hints(cls)
     kwargs = {
         f.name: _typed(values[f.name], hints.get(f.name, f.type)) for f in fields(cls) if f.init and f.name in values
     }
