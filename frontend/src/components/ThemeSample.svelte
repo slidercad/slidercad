@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { PRESET_SOURCE_BADGES, STATUS_BADGES } from '../lib/statusBadges';
 	import { provideThemeSampleReport } from '../lib/themeSampleReport.svelte';
-	import type { BadgeTone, BadgeVariant } from '../lib/types';
+	import type { BadgeTone } from '../lib/types';
 	import { VERIFICATION_STATUSES } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import Badge from './Badge.svelte';
@@ -59,7 +59,8 @@
 		'warning',
 		'error',
 	];
-	const BADGE_VARIANTS: BadgeVariant[] = ['soft', 'solid', 'outline', 'ghost', 'dash'];
+	/** Tones the compact badge is used with: Base (accent), User (neutral) and Preferred (primary). */
+	const COMPACT_BADGE_TONES: BadgeTone[] = ['accent', 'neutral', 'primary'];
 	const FILLS = [
 		{ name: 'primary', class: 'bg-primary text-primary-content' },
 		{ name: 'secondary', class: 'bg-secondary text-secondary-content' },
@@ -197,18 +198,31 @@
 
 	<ThemeSampleSection title="Badges">
 		<div class="theme-sample__stack">
-			{#each BADGE_TONES as tone (tone)}
-				<div class="theme-sample__row">
-					{#each BADGE_VARIANTS as variant (variant)}
-						<ContrastSample label="badge {tone} {variant}" inner>
-							<Badge {tone} {variant}>{tone}</Badge>
-						</ContrastSample>
-					{/each}
+			<!-- Mirrors how the app uses Badge (grep "<Badge"): the house soft style in every tone, the
+			     compact size on the preset-picker badges, and the few other variants in use. Keep it in
+			     step with real usage rather than showing every combination. -->
+			<div class="theme-sample__row">
+				{#each BADGE_TONES as tone (tone)}
+					<ContrastSample label="badge {tone} soft" inner>
+						<Badge {tone}>{tone}</Badge>
+					</ContrastSample>
+				{/each}
+			</div>
+			<div class="theme-sample__row">
+				{#each COMPACT_BADGE_TONES as tone (tone)}
 					<ContrastSample label="badge {tone} compact" inner>
 						<Badge {tone} size="compact">{tone}</Badge>
 					</ContrastSample>
-				</div>
-			{/each}
+				{/each}
+				<ContrastSample label="badge ghost" inner><Badge variant="ghost">ghost</Badge></ContrastSample>
+				<ContrastSample label="badge outline" inner><Badge variant="outline">outline</Badge></ContrastSample>
+				<ContrastSample label="badge success outline" inner>
+					<Badge tone="success" variant="outline">success</Badge>
+				</ContrastSample>
+				<ContrastSample label="badge neutral solid" inner>
+					<Badge tone="neutral" variant="solid">neutral</Badge>
+				</ContrastSample>
+			</div>
 			<div class="theme-sample__row">
 				{#each Object.entries(STATUS_BADGES) as [key, look] (key)}
 					<ContrastSample label="status badge {look.label}" inner>

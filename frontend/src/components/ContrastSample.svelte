@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import { ICON_MIN_CONTRAST, TEXT_MIN_CONTRAST } from '../lib/contrast';
 	import { measureElementContrast } from '../lib/contrastMeasure';
-	import { useThemeSampleReport } from '../lib/themeSampleReport.svelte';
+	import { measureGeneration, useThemeSampleReport } from '../lib/themeSampleReport.svelte';
 
 	/**
 	 * A coloured sample with its measured contrast ratio beside it, computed from the colours the
@@ -29,11 +29,30 @@
 	let target: HTMLElement | undefined = $state();
 	let ratio = $state<number | null>(null);
 
-	onMount(() => {
+	const id = $props.id();
+
+	// Measures once the colours have settled, and again whenever `remeasureThemeSamples` is called
+	// (the dev page does after a hot reload): a ratio read before a style update would stay stale.
+	$effect(() => {
+		measureGeneration();
 		const element = inner ? target?.firstElementChild : target;
 		if (!element) return;
-		ratio = measureElementContrast(element);
-		report?.record({ label, ratio, minimum });
+		let cancelled = false;
+		const frame = requestAnimationFrame(async () => {
+			// A cancelled animation rejects `finished`; only its settling matters here.
+			const settled = element
+				.getAnimations({ subtree: true })
+				.map((animation) => animation.finished.catch(() => {}));
+			await Promise.all(settled);
+			if (cancelled) return;
+			ratio = measureElementContrast(element);
+			report?.record(id, { label, ratio, minimum });
+		});
+		return () => {
+			cancelled = true;
+			cancelAnimationFrame(frame);
+			report?.forget(id);
+		};
 	});
 
 	const failing = $derived(ratio !== null && ratio < minimum);

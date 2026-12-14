@@ -6,14 +6,35 @@ export interface MeasuredSample {
 	minimum: number;
 }
 
+/**
+ * Bumped to make every ContrastSample measure again: after styles change under a running page
+ * (Vite hot reload) or on request. Shared by all samples, whichever ThemeSample holds them.
+ */
+const measurement = $state({ generation: 0 });
+
+export function remeasureThemeSamples(): void {
+	measurement.generation += 1;
+}
+
+/** The current generation. Read it inside an `$effect` to re-run that effect on `remeasureThemeSamples`. */
+export function measureGeneration(): number {
+	return measurement.generation;
+}
+
 /** What one ThemeSample measured, so it can summarise the samples under target. */
 export class ThemeSampleReport {
-	measured = $state(0);
-	failures = $state<MeasuredSample[]>([]);
+	private samples = $state<Record<string, MeasuredSample>>({});
 
-	record(sample: MeasuredSample): void {
-		this.measured += 1;
-		if (sample.ratio < sample.minimum) this.failures = [...this.failures, sample];
+	measured = $derived(Object.keys(this.samples).length);
+	failures = $derived(Object.values(this.samples).filter((sample) => sample.ratio < sample.minimum));
+
+	/** Keeps the latest measurement of one sample, by an id unique to it. */
+	record(id: string, sample: MeasuredSample): void {
+		this.samples[id] = sample;
+	}
+
+	forget(id: string): void {
+		delete this.samples[id];
 	}
 }
 

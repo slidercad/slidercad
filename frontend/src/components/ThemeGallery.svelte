@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { remeasureThemeSamples } from '../lib/themeSampleReport.svelte';
 	import { THEME_OPTIONS } from '../lib/themes';
 	import ThemeSample from './ThemeSample.svelte';
 
@@ -26,6 +27,7 @@
 				{option.label}
 			</button>
 		{/each}
+		<button type="button" class="btn ml-auto btn-ghost btn-xs" onclick={remeasureThemeSamples}>Re-measure</button>
 	</div>
 	<div class="theme-gallery__columns">
 		{#each shown as option (option.id)}
