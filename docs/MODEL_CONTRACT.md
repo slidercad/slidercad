@@ -737,7 +737,15 @@ negotiated through a version number.
 - **Read-only libraries**: a library with `"read_only": true` in SliderCAD's
   `config.json` takes user-scope presets only. SliderCAD refuses to write its
   project-scope preset files (including the base preset's verification) or its
-  source.
+  source. SliderCAD does watch a read-only library: a file that appears or
+  changes there (an AI assistant writing directly to disk) is reported once, and
+  the app offers to move new models into the first writable library. A move
+  copies the model and its project presets file to the same relative path,
+  rewrites the model's plain imports of the read-only library's own modules to
+  that library's namespace (`from components.x import y` becomes
+  `from <namespace>.components.x import y`; relative imports, imports of
+  anything the library does not provide, and files moving with it stay as
+  written), then removes the originals.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`,
   `"verified"`.
 - **Fail-closed parsing**: Malformed preset files raise an explicit error and

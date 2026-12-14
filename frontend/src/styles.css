@@ -9,13 +9,26 @@
 	--text-2xs: 0.6875rem;
 	--text-3xs: 0.625rem;
 }
+/* No built-in daisyUI themes: SliderCAD ships only the three it defines below, so
+   `themes: false` keeps the stock palettes (and their CSS) out of the bundle. */
+/*
+ * Utilities for the coloured roles (text-primary-text, text-secondary-text, hover:..., text-brand and
+ * bg-brand). `inline` keeps the var() reference, so they follow whichever theme the element sits in.
+ */
+@theme inline {
+	--color-primary-text: var(--primary-text-color);
+	--color-secondary-text: var(--secondary-text-color);
+	--color-accent-text: var(--accent-text-color);
+	--color-brand: var(--brand-color);
+}
+
 @plugin 'daisyui' {
-	themes: dark, light, dracula, night, emerald;
+	themes: false;
 	exclude: themecontroller;
 }
 
 @plugin 'daisyui/theme' {
-	name: 'slider';
+	name: 'slider-dark';
 	default: true;
 	prefersdark: true;
 	color-scheme: dark;
@@ -27,10 +40,88 @@
 	--color-primary-content: oklch(16% 0.03 245);
 	--color-secondary: oklch(74.202% 0.148 301.883);
 	--color-secondary-content: oklch(14.84% 0.029 301.883);
-	--color-accent: oklch(83.392% 0.124 66.558);
-	--color-accent-content: oklch(16.678% 0.024 66.558);
+	--color-accent: oklch(75.461% 0.183 346.812);
+	--color-accent-content: oklch(16% 0.03 346.812);
 	--color-neutral: oklch(39.445% 0.032 275.524);
 	--color-neutral-content: oklch(87.889% 0.006 275.524);
+	--color-info: oklch(80% 0.085 210);
+	--color-info-content: oklch(17% 0.02 210);
+	--color-success: oklch(82% 0.165 150);
+	--color-success-content: oklch(17% 0.035 150);
+	--color-warning: oklch(84% 0.12 85);
+	--color-warning-content: oklch(18% 0.03 85);
+	--color-error: oklch(68.22% 0.206 24.43);
+	--color-error-content: oklch(13.644% 0.041 24.43);
+	--radius-selector: 0.5rem;
+	--radius-field: 0.5rem;
+	--radius-box: 0.5rem;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+}
+
+/*
+ * The theme's --color-* are fills: badges, alert washes, button backgrounds, each
+ * paired with its -content. Coloured text on a base background reads the separate
+ * --<tone>-text-color role tokens, set per theme in the blocks after :root.
+ * The three accents (primary, secondary, accent) and their -content stay plain
+ * variables here, with nothing derived from them in a theme-specific way, so a
+ * later user setting can override them on <html> without touching a theme.
+ */
+
+/* Built on daisyUI's Emerald: neutral bases in clear steps, slate text and saturated fills, at Dark's
+   hues and radii. Base-100 stays a little under white so the page is not glaring. */
+@plugin 'daisyui/theme' {
+	name: 'slider-light';
+	color-scheme: light;
+	--color-base-100: oklch(97.5% 0 0);
+	--color-base-200: oklch(94% 0 0);
+	--color-base-300: oklch(90.5% 0 0);
+	--color-base-content: oklch(35.5% 0.032 263);
+	--color-primary: oklch(62% 0.156 245);
+	--color-primary-content: oklch(18% 0.03 245);
+	--color-secondary: oklch(56% 0.21 302);
+	--color-secondary-content: oklch(98% 0.01 302);
+	--color-accent: oklch(75.461% 0.183 346.812);
+	--color-accent-content: oklch(16% 0.03 346.812);
+	--color-neutral: oklch(35.5% 0.032 263);
+	--color-neutral-content: oklch(98% 0.005 263);
+	--color-info: oklch(72% 0.136 225);
+	--color-info-content: oklch(18% 0.03 225);
+	--color-success: oklch(66% 0.17 150);
+	--color-success-content: oklch(18% 0.03 150);
+	--color-warning: oklch(82% 0.148 72);
+	--color-warning-content: oklch(18% 0.03 72);
+	--color-error: oklch(68.22% 0.206 24.43);
+	--color-error-content: oklch(13.644% 0.041 24.43);
+	--radius-selector: 0.5rem;
+	--radius-field: 0.5rem;
+	--radius-box: 0.5rem;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 1px;
+	--depth: 0;
+	--noise: 0;
+}
+
+/* A dim dark theme, not a mid-gray: no text colour keeps good contrast on 50% gray. */
+@plugin 'daisyui/theme' {
+	name: 'slider-gray';
+	color-scheme: dark;
+	--color-base-100: oklch(40% 0.02 277.5);
+	--color-base-200: oklch(38% 0.02 277.5);
+	--color-base-300: oklch(35.5% 0.019 277.5);
+	--color-base-content: oklch(97% 0.006 277);
+	--color-primary: oklch(75% 0.145 245);
+	--color-primary-content: oklch(16% 0.03 245);
+	--color-secondary: oklch(74.202% 0.148 301.883);
+	--color-secondary-content: oklch(14.84% 0.029 301.883);
+	--color-accent: oklch(75.461% 0.183 346.812);
+	--color-accent-content: oklch(16% 0.03 346.812);
+	--color-neutral: oklch(50% 0.03 275.5);
+	--color-neutral-content: oklch(97% 0.006 275.5);
 	--color-info: oklch(80% 0.085 210);
 	--color-info-content: oklch(17% 0.02 210);
 	--color-success: oklch(82% 0.165 150);
@@ -315,7 +406,7 @@ dialog.studio-dialog {
 /*
  * Active tab indicator in the theme's secondary colour. The label itself stays
  * base-content: secondary and accent drop under the 4.5:1 text contrast ratio
- * in the light and emerald themes, while an underline only needs 3:1, which
+ * in the light theme, while an underline only needs 3:1, which
  * secondary clears in all of them.
  *
  * daisyUI draws the active line as a `border-top: 3px solid currentColor` on a
@@ -395,7 +486,11 @@ dialog.studio-dialog {
  * They sit in @layer base, so any unlayered stylesheet loaded later wins.
  */
 @layer base {
-	:root {
+	/* Declared on every themed container as well as :root: a token that reads another (--hint-warning-color
+	   reads --warning-text-color) resolves where it is declared, so a nested data-theme needs its own copy
+	   to follow its own overrides. A theme, and so a preview of one, can then apply to any subtree. */
+	:root,
+	[data-theme] {
 		/* App-wide */
 		--app-font-family: var(--font-sans);
 		--app-bg: var(--color-base-100);
@@ -414,14 +509,53 @@ dialog.studio-dialog {
 		/* .quiet-action: a secondary action that should not compete with the main one */
 		--quiet-action-opacity: 0.65;
 
+		/* Coloured text on a base background (hints, soft alerts and badges, links, role icons). The
+		   theme's own --color-* are fills, chosen to be good fills, so text reads these and a theme sets the
+		   ones whose fill is not legible on its bases. Neutral is a fill too dark or light to read as text. */
+		--primary-text-color: var(--color-primary);
+		--secondary-text-color: var(--color-secondary);
+		--accent-text-color: var(--color-accent);
+		--neutral-text-color: color-mix(
+			in oklab,
+			var(--color-base-content) calc(var(--hint-opacity) * 100%),
+			transparent
+		);
+		--error-text-color: var(--color-error);
+		--warning-text-color: var(--color-warning);
+		--info-text-color: var(--color-info);
+		--success-text-color: var(--color-success);
+		--status-bar-alert-opacity: 0.85;
+		--soft-wash-strength: 12%;
+
+		/* The logo's blue (the cube, "CAD" and the slider bar). A logotype has no contrast floor, so it
+		   keeps the primary fill in every theme rather than the paler or darker primary text colour. */
+		--brand-color: var(--color-primary);
+
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
 		--hint-opacity: 0.7;
-		--hint-error-color: var(--color-error);
-		--hint-warning-color: var(--color-warning);
+		--hint-error-color: var(--error-text-color);
+		--hint-warning-color: var(--warning-text-color);
 		--path-text-font-family: var(--font-mono);
 		--path-text-font-size: var(--text-2xs);
 		--path-text-opacity: 0.65;
+
+		/* ThemeSample / ThemeGallery: the theme preview (dev page now, a Settings preview later) */
+		--theme-sample-pad: calc(var(--spacing) * 3);
+		--theme-sample-gap: calc(var(--spacing) * 2);
+		--theme-sample-section-gap: calc(var(--spacing) * 4);
+		--theme-sample-pane-radius: var(--radius-box);
+		--theme-sample-pane-border-color: color-mix(in oklab, var(--color-base-content) 15%, transparent);
+		--theme-sample-title-font-size: var(--text-2xs);
+		--theme-sample-title-opacity: var(--hint-opacity);
+		--theme-sample-name-font-size: var(--text-lg);
+		--theme-sample-ratio-font-size: var(--text-3xs);
+		--theme-sample-ratio-opacity: var(--hint-opacity);
+		--theme-sample-fill-pad-x: calc(var(--spacing) * 2);
+		--theme-sample-fill-radius: var(--radius-field);
+		--theme-sample-column-width: 26rem;
+		/* ThemeSample's header and its seven sections: one gallery row each, so they line up across themes. */
+		--theme-sample-rows: 8;
 
 		/* Lists: hover and selection washes shared by tree rows and menus */
 		--list-item-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
@@ -486,7 +620,7 @@ dialog.studio-dialog {
 		--menu-item-gap: 0.5rem;
 		--menu-item-icon-size: 0.875rem;
 		--menu-item-icon-opacity: 0.75;
-		--menu-item-check-color: var(--color-primary);
+		--menu-item-check-color: var(--primary-text-color);
 		--menu-item-active-font-weight: 600;
 		--menu-item-disabled-opacity: 0.4;
 
@@ -573,7 +707,7 @@ dialog.studio-dialog {
 		--explorer-tag-chip-hover-border-color: var(--tag-input-chip-hover-border-color);
 		--explorer-tag-chip-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--explorer-tag-chip-active-border-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
-		--explorer-tag-chip-active-color: var(--color-primary);
+		--explorer-tag-chip-active-color: var(--primary-text-color);
 		--explorer-tag-chip-font-size: var(--tag-input-chip-font-size);
 		--explorer-tag-chip-pad-x: var(--tag-input-chip-pad-x);
 		--explorer-tag-chip-pad-y: var(--tag-input-chip-pad-y);
@@ -616,12 +750,218 @@ dialog.studio-dialog {
 		/* RowIcon: a bare status icon at the end of a list row (read-only padlock, a problem) */
 		--row-icon-size: calc(var(--spacing) * 3.5);
 		--row-icon-opacity: 0.55;
-		--row-icon-warning-color: var(--color-warning);
-		--row-icon-error-color: var(--color-error);
+		--row-icon-warning-color: var(--warning-text-color);
+		--row-icon-error-color: var(--error-text-color);
+	}
+
+	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
+	   the defaults above and win their specificity tie. They apply to any element with the theme's
+	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Dark needs
+	   only a brighter error: its other fills are pale enough to read as text, which is the default. */
+	[data-theme='slider-light'] {
+		--primary-text-color: oklch(44% 0.114 245);
+		--secondary-text-color: oklch(43% 0.2 302);
+		--accent-text-color: oklch(52% 0.2 347);
+		--error-text-color: oklch(50% 0.19 28);
+		--warning-text-color: oklch(56% 0.135 65);
+		--info-text-color: oklch(45% 0.092 232);
+		--success-text-color: oklch(44% 0.122 152);
+		--soft-wash-strength: 18%;
+		--status-bar-alert-opacity: 1;
+		--hint-opacity: 0.85;
+		--path-text-opacity: 0.85;
+	}
+
+	[data-theme='slider-dark'] {
+		--error-text-color: oklch(76% 0.17 24.43);
+	}
+
+	[data-theme='slider-gray'] {
+		--primary-text-color: oklch(83% 0.083 245);
+		--secondary-text-color: oklch(84% 0.086 302);
+		--accent-text-color: oklch(84% 0.099 346.812);
+		--error-text-color: oklch(82.5% 0.098 28);
+		--warning-text-color: oklch(85% 0.151 85);
+		--info-text-color: oklch(83% 0.131 210);
+		--success-text-color: oklch(82% 0.208 150);
+		--status-bar-alert-opacity: 1;
+		--hint-opacity: 0.8;
+		--path-text-opacity: 0.75;
+	}
+}
+
+@layer daisyui {
+	/* daisyUI mixes a fixed 8% of the tone into the base for soft badges and alerts; this makes that
+	   amount a role token (12% by default, a touch more than daisyUI's), so a theme can give its
+	   washes more tint. It sits in daisyUI's own layer
+	   because that layer comes after components and would win otherwise. */
+	.badge-soft {
+		background-color: color-mix(
+			in oklab,
+			var(--badge-color, var(--color-base-content)) var(--soft-wash-strength),
+			var(--color-base-100)
+		);
+	}
+
+	.alert-soft {
+		background: color-mix(
+			in oklab,
+			var(--alert-color, var(--color-base-content)) var(--soft-wash-strength),
+			var(--color-base-100)
+		);
+	}
+
+	/* Scrolls itself: the app locks html and body to the window, and a Settings preview will sit in a pane. */
+}
+
+/* daisyUI has alert-info, -success, -warning and -error but no alert-primary, -secondary or -accent.
+   These set the same three properties alert-info does, in the same nested daisyUI layer (daisyUI
+   nests its layers inside utilities), so soft
+   and solid win and lose against the other alert rules exactly as the built-in tones do (the text
+   colour of a soft one comes from toneTextClass). */
+@layer utilities {
+	@layer daisyui.l1.l2 {
+		.alert--primary {
+			color: var(--color-primary-content);
+			--alert-border-color: var(--color-primary);
+			--alert-color: var(--color-primary);
+		}
+
+		.alert--secondary {
+			color: var(--color-secondary-content);
+			--alert-border-color: var(--color-secondary);
+			--alert-color: var(--color-secondary);
+		}
+
+		.alert--accent {
+			color: var(--color-accent-content);
+			--alert-border-color: var(--color-accent);
+			--alert-color: var(--color-accent);
+		}
 	}
 }
 
 @layer components {
+	.theme-gallery {
+		height: 100%;
+		overflow: auto;
+	}
+
+	.theme-gallery__toolbar {
+		display: flex;
+		align-items: center;
+		gap: var(--theme-sample-gap);
+		padding: var(--theme-sample-pad);
+	}
+
+	.theme-gallery__columns {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(var(--theme-sample-column-width), 1fr);
+		grid-template-rows: repeat(var(--theme-sample-rows), auto);
+	}
+
+	/* Each sample's header and sections share the gallery's rows, so a sample lines up with the
+	   same sample in every other theme however tall any one of them grows. */
+	.theme-gallery__columns > .theme-sample {
+		display: grid;
+		grid-row: 1 / -1;
+		grid-template-rows: subgrid;
+	}
+
+	.theme-sample {
+		display: flex;
+		flex-direction: column;
+		gap: var(--theme-sample-section-gap);
+		padding: var(--theme-sample-pad);
+	}
+
+	.theme-sample__name {
+		font-size: var(--theme-sample-name-font-size);
+		font-weight: 600;
+	}
+
+	.theme-sample__report-summary {
+		cursor: pointer;
+	}
+
+	.theme-sample__failures {
+		list-style: disc inside;
+	}
+
+	.theme-sample__section,
+	.theme-sample__stack,
+	.theme-sample__panes {
+		display: flex;
+		flex-direction: column;
+		gap: var(--theme-sample-gap);
+	}
+
+	.theme-sample__title,
+	.theme-sample__pane-name {
+		font-size: var(--theme-sample-title-font-size);
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		opacity: var(--theme-sample-title-opacity);
+	}
+
+	.theme-sample__pane {
+		display: flex;
+		flex-direction: column;
+		gap: var(--theme-sample-gap);
+		padding: var(--theme-sample-pad);
+		border: 1px solid var(--theme-sample-pane-border-color);
+		border-radius: var(--theme-sample-pane-radius);
+	}
+
+	.theme-sample__row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--theme-sample-gap);
+	}
+
+	.theme-sample__verification {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--theme-sample-gap);
+	}
+
+	.theme-sample__fill {
+		display: inline-block;
+		padding-inline: var(--theme-sample-fill-pad-x);
+		border-radius: var(--theme-sample-fill-radius);
+		font-size: var(--text-xs);
+	}
+
+	.theme-sample__measure {
+		display: inline-flex;
+		align-items: center;
+		gap: calc(var(--spacing) * 1.5);
+	}
+
+	.theme-sample__measured--inner {
+		display: contents;
+	}
+
+	.theme-sample__ratio {
+		font-size: var(--theme-sample-ratio-font-size);
+		font-variant-numeric: tabular-nums;
+		opacity: var(--theme-sample-ratio-opacity);
+	}
+
+	.theme-sample__ratio--accepted,
+	.theme-sample__accepted {
+		text-decoration: underline dotted;
+	}
+
+	.theme-sample__ratio--fail {
+		color: var(--error-text-color);
+		font-weight: 700;
+		opacity: 1;
+	}
+
 	.quiet-action {
 		opacity: var(--quiet-action-opacity);
 	}
@@ -645,6 +985,54 @@ dialog.studio-dialog {
 	.hint--warning {
 		color: var(--hint-warning-color);
 		opacity: 1;
+	}
+
+	/* Coloured text (or icon) on a base background, legible on every theme. A daisyUI
+	   button takes its colour from --btn-rest-fg at rest and --btn-fg on hover, both set
+	   in a layer that beats ours, so a .btn carrying a tone class sets them too. */
+	.tone-text--primary,
+	.tone-text--secondary,
+	.tone-text--accent,
+	.tone-text--neutral,
+	.tone-text--error,
+	.tone-text--warning,
+	.tone-text--info,
+	.tone-text--success {
+		color: var(--tone-text-color);
+		--btn-rest-fg: var(--tone-text-color);
+		--btn-fg: var(--tone-text-color) !important;
+	}
+
+	.tone-text--primary {
+		--tone-text-color: var(--primary-text-color);
+	}
+
+	.tone-text--secondary {
+		--tone-text-color: var(--secondary-text-color);
+	}
+
+	.tone-text--accent {
+		--tone-text-color: var(--accent-text-color);
+	}
+
+	.tone-text--neutral {
+		--tone-text-color: var(--neutral-text-color);
+	}
+
+	.tone-text--error {
+		--tone-text-color: var(--error-text-color);
+	}
+
+	.tone-text--warning {
+		--tone-text-color: var(--warning-text-color);
+	}
+
+	.tone-text--info {
+		--tone-text-color: var(--info-text-color);
+	}
+
+	.tone-text--success {
+		--tone-text-color: var(--success-text-color);
 	}
 
 	.path-text {

@@ -740,11 +740,13 @@
 										{#if inspectingStarter}
 											<span class="opacity-60">Checking destination folder…</span>
 										{:else if starterDownloadedPath && pathsEqual(starterDownloadedPath, starterDir, currentOs)}
-											<span class="font-medium text-success">
+											<span class="tone-text--success font-medium">
 												✓ Starter library downloaded ({starterDirInfo?.model_count ?? 0} models found).
 											</span>
 										{:else if starterDirInfo?.exists && !starterDirInfo.is_dir}
-											<span class="text-error">Path exists and is a file, not a folder.</span>
+											<span class="tone-text--error">
+												Path exists and is a file, not a folder.
+											</span>
 										{:else if starterDirInfo?.exists && !starterDirInfo.is_empty}
 											<Alert variant="warning" title="Folder is not empty" class="mt-1">
 												<p>
@@ -846,7 +848,7 @@
 								</span>
 								<button
 									type="button"
-									class="btn btn-ghost text-error btn-xs"
+									class="tone-text--error btn btn-ghost btn-xs"
 									onclick={handleCancelActiveTask}
 								>
 									Cancel

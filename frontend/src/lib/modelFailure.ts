@@ -7,6 +7,8 @@ export interface ModelFailure {
 	stage: ModelFailureStage;
 	/** Heading shared by the viewport message and the status-bar error panel. */
 	title: string;
+	/** Plain-words explanation of a recognised geometry failure; shown above the raw message. */
+	summary?: string;
 	message: string;
 	traceback: string;
 }
@@ -15,6 +17,7 @@ export interface ModelFailureInput {
 	activeModel: Pick<ModelInfo, 'parse_error'> | null;
 	modelLoadError: string;
 	modelLoadTraceback: string;
+	modelLoadSummary?: string;
 	status: StatusState;
 }
 
@@ -35,24 +38,44 @@ export function modelFailure({
 	activeModel,
 	modelLoadError,
 	modelLoadTraceback,
+	modelLoadSummary,
 	status,
 }: ModelFailureInput): ModelFailure | null {
 	if (activeModel?.parse_error) {
 		return {
 			stage: 'parse',
 			title: TITLES.parse,
+			summary: modelLoadSummary,
 			message: modelLoadError || activeModel.parse_error,
 			traceback: modelLoadTraceback,
 		};
 	}
 	if (modelLoadError) {
-		return { stage: 'load', title: TITLES.load, message: modelLoadError, traceback: modelLoadTraceback };
+		return {
+			stage: 'load',
+			title: TITLES.load,
+			summary: modelLoadSummary,
+			message: modelLoadError,
+			traceback: modelLoadTraceback,
+		};
 	}
 	if (status.kind === 'error' && status.action) {
-		return { stage: 'action', title: status.action, message: status.error, traceback: status.traceback ?? '' };
+		return {
+			stage: 'action',
+			title: status.action,
+			summary: status.summary,
+			message: status.error,
+			traceback: status.traceback ?? '',
+		};
 	}
 	if (status.kind === 'error') {
-		return { stage: 'build', title: TITLES.build, message: status.error, traceback: status.traceback ?? '' };
+		return {
+			stage: 'build',
+			title: TITLES.build,
+			summary: status.summary,
+			message: status.error,
+			traceback: status.traceback ?? '',
+		};
 	}
 	return null;
 }

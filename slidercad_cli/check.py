@@ -152,14 +152,12 @@ def _inspect_geometry(
 
 
 def _format_build_error(exc: Exception) -> str:
-    describe = getattr(worker_errors, "describe_build_error", None)
-    if callable(describe):
-        try:
-            sentence = describe(exc)
-            if isinstance(sentence, str) and sentence.strip():
-                return f"{sentence.strip()} ({type(exc).__name__}: {exc})"
-        except Exception:
-            pass
+    try:
+        sentence = worker_errors.describe_build_error(exc)
+        if isinstance(sentence, str) and sentence.strip():
+            return f"{sentence.strip()} ({type(exc).__name__}: {exc})"
+    except Exception:
+        pass
     return f"{type(exc).__name__}: {exc}"
 
 

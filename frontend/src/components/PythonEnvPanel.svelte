@@ -394,7 +394,7 @@
 								</Badge>
 							{:else if selectedCandidate?.error}
 								<span class="font-semibold">Python</span>
-								<span class="text-error">Selected interpreter failed check</span>
+								<span class="tone-text--error">Selected interpreter failed check</span>
 							{:else}
 								<span class="font-semibold">Python</span>
 								<span class="opacity-70">
@@ -439,7 +439,7 @@
 									v{selectedCandidate.build123d_version} (0.12+ required)
 								</Badge>
 							{:else if pythonOk}
-								<span class="text-warning">Not installed in this Python environment</span>
+								<span class="tone-text--warning">Not installed in this Python environment</span>
 							{:else}
 								<span class="opacity-60">Will be installed automatically</span>
 							{/if}
@@ -649,12 +649,16 @@
 			{@render installLogs()}
 
 			{#if installError}
-				<div class="pt-0.5 font-medium text-error">{installError}</div>
+				<div class="tone-text--error pt-0.5 font-medium">{installError}</div>
 			{/if}
 
 			<div class="flex justify-end pt-1">
 				{#if installing}
-					<button type="button" class="btn btn-ghost text-error btn-xs" onclick={handleCancelActiveTask}>
+					<button
+						type="button"
+						class="tone-text--error btn btn-ghost btn-xs"
+						onclick={handleCancelActiveTask}
+					>
 						Cancel
 					</button>
 				{:else}
@@ -703,7 +707,7 @@
 				{#if installing}
 					<button
 						type="button"
-						class="btn shrink-0 btn-ghost text-error btn-xs"
+						class="tone-text--error btn shrink-0 btn-ghost btn-xs"
 						onclick={handleCancelActiveTask}
 					>
 						Cancel

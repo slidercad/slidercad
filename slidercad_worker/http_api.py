@@ -61,7 +61,7 @@ def _model_action(path: str) -> tuple[str, str]:
     return unquote(m.group(1)), m.group(2)
 
 
-_JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string"}
+_JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string", list: "a list"}
 
 
 def _optional(body: dict[str, Any], key: str, kind: type) -> Any:
@@ -192,14 +192,11 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             except errors.HttpError as exc:
                 self._send_json({"ok": False, "error": exc.message, **exc.extra}, status=exc.status)
             except Exception as exc:
-                self._send_json(
-                    {
-                        "ok": False,
-                        "error": str(exc),
-                        "traceback": traceback.format_exc(),
-                    },
-                    status=500,
-                )
+                body: dict[str, Any] = {"ok": False, "error": str(exc), "traceback": traceback.format_exc()}
+                summary = errors.describe_build_error(exc)
+                if summary:
+                    body["summary"] = summary
+                self._send_json(body, status=500)
 
         def _not_found(self, path: str) -> None:
             self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)
@@ -253,6 +250,15 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
                 return
             if path == "/presets/prepare-save":
                 self._send_json(presets.prepare_save(body))
+                return
+            if path == "/libraries/qualify-imports":
+                self._send_json(
+                    state.qualify_imports(
+                        str(body.get("path", "")),
+                        str(body.get("source_library_id", "")),
+                        [str(p) for p in _optional(body, "moving", list) or []],
+                    )
+                )
                 return
 
             model_id, action = _model_action(path)

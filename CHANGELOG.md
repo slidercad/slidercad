@@ -12,6 +12,18 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Headless CLI (`slidercad_cli`).** Added `python -m slidercad_cli` with `check`, `info`, and `--version` commands to validate model discovery, side-effect-free imports, schemas, presets, and geometry, and to inspect libraries, presets, component links, and catalog Markdown using SliderCAD's own pipeline.
 
+## [0.8.0] - 2026-12-14
+
+### Added
+
+- **Plain-words geometry errors.** A failed fillet or chamfer, an empty boolean result, an invalid shape or any other OCCT `StdFail_NotDone` now leads the error panel (and the export dialog) with one readable sentence; the raw message and Python traceback stay below it.
+- **Warning when a read-only library changes.** Read-only libraries are replaced when they update, but an AI assistant can still write files into one. SliderCAD now notices a file added or changed there and shows one notice per library each session: **Move** takes new models (with their presets and with their imports of the library's own modules rewritten to its namespace) to your first writable library, **Leave it** dismisses the notice, and **Unlock library** turns off read-only after asking.
+
+### Changed
+
+- **Themes: Dark, Gray and Light.** SliderCAD's own dark theme, previously called Slider, is now Dark, and two new themes join it: Gray, a dim gray, and Light. daisyUI's stock Dark, Light, Dracula, Night and Emerald themes are removed, and a saved choice of one of them falls back to Dark. Warning, error, info and success text (hints, soft alerts and badges, notes and status icons) is legible on every theme.
+- **Presets no longer wait for a running build.** Picking, saving, renaming, deleting or starring a preset, and listing a model's presets, now answer from the model's last-known schema instead of queueing behind a build in the worker. The schema is refreshed whenever you open a model, and dropped when a library or model file changes.
+
 ### Fixed
 
 - Renaming the canonical Base preset in a read-only library is now refused on the server just like project preset writes.
@@ -255,7 +267,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/slidercad/slidercad/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/slidercad/slidercad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/slidercad/slidercad/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/slidercad/slidercad/compare/v0.4.0...v0.5.0

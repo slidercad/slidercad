@@ -74,6 +74,8 @@ type Server struct {
 	worker   *worker.Manager
 	watcher  *watcher.Watcher
 	dialogs  DesktopDialogs
+	// readOnly reports files that appear or change inside read-only libraries.
+	readOnly *readOnlyChanges
 
 	windowMu sync.RWMutex
 	window   DesktopWindow
@@ -222,6 +224,12 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 
 	s.envOps = s.defaultEnvOps()
 	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)
+	s.readOnly = newReadOnlyChanges(
+		readOnlyChangeDebounce,
+		func() []config.Library { return s.cfgStore.Get().Libraries },
+		func(ev readOnlyChangeEvent) { s.broadcastSSE("readonly-library-changed", ev) },
+	)
+	s.watcher.OnFileChange(s.readOnly.record)
 	s.registerRoutes()
 	return s
 }
@@ -268,6 +276,7 @@ func (s *Server) StartServices() {
 // Shutdown stops any in-flight setup task, the file watcher, and the Python worker cleanly.
 func (s *Server) Shutdown() {
 	s.shuttingDown.Store(true)
+	s.readOnly.stop()
 	s.cancelSetupTask()
 	if s.watcher != nil {
 		s.watcher.Stop()
@@ -331,6 +340,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/status", s.handleLibrariesStatus)
 	s.mux.HandleFunc("POST /api/libraries/{id}/adopt", s.handleLibraryAdopt)
 	s.mux.HandleFunc("POST /api/libraries/{id}/update", s.handleLibraryUpdate)
+	s.mux.HandleFunc("POST /api/libraries/{id}/transfer-files", s.handleTransferFiles)
 	s.mux.HandleFunc("GET /api/libraries/resolve-source", s.handleResolveSource)
 	s.mux.HandleFunc("POST /api/libraries/install-source", s.handleInstallSource)
 
@@ -393,14 +403,23 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, code, message string, traceback ...string) {
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeWorkerError(w, status, code, message, worker.ErrorDetail{})
+}
+
+// writeWorkerError is writeError for a failure the worker reported, passing its traceback
+// and plain-words summary through to the UI.
+func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
 	payload := map[string]any{
 		"ok":    false,
 		"code":  code,
 		"error": message,
 	}
-	if len(traceback) > 0 && strings.TrimSpace(traceback[0]) != "" {
-		payload["traceback"] = traceback[0]
+	if strings.TrimSpace(detail.Traceback) != "" {
+		payload["traceback"] = detail.Traceback
+	}
+	if strings.TrimSpace(detail.Summary) != "" {
+		payload["summary"] = detail.Summary
 	}
 	writeJSON(w, status, payload)
 }
@@ -476,6 +495,9 @@ func (s *Server) handlePyFileChanged(path string) {
 	if s.shuttingDown.Load() {
 		return
 	}
+	// Preset routes read cached schemas; drop them now rather than when the reload runs,
+	// which may be queued behind a build.
+	s.worker.InvalidateSchemas()
 	// Fast warm reload (~20ms) keeps build123d/OCP loaded in memory. It queues behind any
 	// running build or export, so it has no deadline: a busy worker must not be killed.
 	if err := s.worker.Reload(context.Background()); err != nil {

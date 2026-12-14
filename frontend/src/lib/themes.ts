@@ -1,12 +1,17 @@
-export const DEFAULT_THEME = 'slider';
+export const DEFAULT_THEME = 'slider-dark';
 
-export const LIGHT_THEMES = new Set(['light', 'emerald']);
+/** Themes drawn in light colours: they put three-cad-viewer in its light mode. */
+export const LIGHT_THEMES = new Set(['slider-light']);
 
-export const DAISY_THEMES: ReadonlyArray<{ id: string; label: string }> = [
-	{ id: 'slider', label: 'Slider' },
-	{ id: 'dark', label: 'Dark' },
-	{ id: 'light', label: 'Light' },
-	{ id: 'dracula', label: 'Dracula' },
-	{ id: 'night', label: 'Night' },
-	{ id: 'emerald', label: 'Emerald' },
+export const THEME_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
+	{ id: 'slider-dark', label: 'Dark' },
+	{ id: 'slider-gray', label: 'Gray' },
+	{ id: 'slider-light', label: 'Light' },
 ];
+
+const KNOWN_THEMES = new Set(THEME_OPTIONS.map((option) => option.id));
+
+/** A saved theme we no longer ship (a removed daisyUI theme, a typo) falls back to the default. */
+export function normalizeTheme(theme: string | null | undefined): string {
+	return theme && KNOWN_THEMES.has(theme) ? theme : DEFAULT_THEME;
+}

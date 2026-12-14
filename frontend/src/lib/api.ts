@@ -25,6 +25,7 @@ import type {
 	RenderResponse,
 	ResolvedLibrarySource,
 	SavePresetResponse,
+	ReadOnlyLibraryChange,
 	ScaffoldRequest,
 	ScaffoldResponse,
 	SetModelTagsResponse,
@@ -44,6 +45,8 @@ import type {
 	SkillRemoveCustomResponse,
 	SkillsStatusResponse,
 	LibraryInitContextResponse,
+	TransferFilesRequest,
+	TransferFilesResponse,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -52,13 +55,15 @@ export class ApiRequestError extends Error {
 	status: number;
 	code?: string;
 	traceback?: string;
+	summary?: string;
 
-	constructor(message: string, status: number, code?: string, traceback?: string) {
+	constructor(message: string, status: number, code?: string, traceback?: string, summary?: string) {
 		super(message);
 		this.name = 'ApiRequestError';
 		this.status = status;
 		this.code = code;
 		this.traceback = traceback;
+		this.summary = summary;
 	}
 }
 
@@ -100,7 +105,8 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
 				: `HTTP ${res.status}: ${text}`;
 		const code = typeof obj.code === 'string' ? obj.code : undefined;
 		const traceback = typeof obj.traceback === 'string' ? obj.traceback : undefined;
-		throw new ApiRequestError(errMsg, res.status, code, traceback);
+		const summary = typeof obj.summary === 'string' ? obj.summary : undefined;
+		throw new ApiRequestError(errMsg, res.status, code, traceback, summary);
 	}
 	if (!res.ok) {
 		throw new ApiRequestError(`HTTP ${res.status}: ${text}`, res.status);
@@ -374,6 +380,7 @@ export async function exportModel(
 							: errText || `Export failed (${res.status})`,
 					code: typeof obj.code === 'string' ? obj.code : undefined,
 					traceback: typeof obj.traceback === 'string' ? obj.traceback : undefined,
+					summary: typeof obj.summary === 'string' ? obj.summary : undefined,
 				};
 			}
 		} catch {
@@ -505,6 +512,7 @@ export interface SSEHandlers {
 	onFileChanged: (path: string) => void;
 	onPresetsChanged: (path: string) => void;
 	onWorkerError: (error: string) => void;
+	onReadOnlyLibraryChanged?: (event: ReadOnlyLibraryChange) => void;
 	onSetupProgress?: (event: SetupProgressEvent) => void;
 	onSetupLog?: (event: SetupLogEvent) => void;
 	onOpen?: () => void;
@@ -552,6 +560,14 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 				handlers.onPresetsChanged(data.path ?? '');
 			} catch {
 				handlers.onPresetsChanged('');
+			}
+		});
+
+		es.addEventListener('readonly-library-changed', (evt) => {
+			try {
+				handlers.onReadOnlyLibraryChanged?.(JSON.parse((evt as MessageEvent).data) as ReadOnlyLibraryChange);
+			} catch {
+				// ignore malformed payload
 			}
 		});
 
@@ -693,6 +709,18 @@ export function updateLibrary(
 	return fetchJSON<LibraryChangeResponse>(`/api/libraries/${encodeURIComponent(id)}/update`, {
 		method: 'POST',
 		body: JSON.stringify(opts),
+	});
+}
+
+/**
+ * Copies model files (with their presets files) from one library into a writable
+ * one, pointing their imports at the library they came from. With `delete_source`
+ * the originals are removed: a move. All or nothing.
+ */
+export function transferLibraryFiles(libraryId: string, req: TransferFilesRequest): Promise<TransferFilesResponse> {
+	return fetchJSON<TransferFilesResponse>(`/api/libraries/${encodeURIComponent(libraryId)}/transfer-files`, {
+		method: 'POST',
+		body: JSON.stringify(req),
 	});
 }
 

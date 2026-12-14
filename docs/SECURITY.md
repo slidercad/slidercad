@@ -34,6 +34,14 @@ workstation:
       when it is still a directory link; a path _through_ a junction already
       fails to resolve. A junction planted inside a configured root therefore
       cannot redirect these actions outside it.
+    - `POST /api/libraries/{id}/transfer-files` copies model files and their
+      presets files between libraries. Every path is validated as a relative
+      `.py` path, resolved through symlinks and checked against the real library
+      roots (source and destination), an existing destination is refused, and
+      the destination must not be read-only. With `delete_source` it also
+      removes the originals, the one time SliderCAD changes a read-only
+      library's files itself: the user asked to move them out, and a failure at
+      any step restores both libraries.
     - Scaffolding writes (demo project, new model,
       `/api/libraries/init-context`, workspace `AGENTS.md`) and skill `.zip`
       saves refuse to write through a directory link, rejecting POSIX symlinks

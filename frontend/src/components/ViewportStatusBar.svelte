@@ -195,6 +195,9 @@
 						{/if}
 					</button>
 				{/snippet}
+				{#if studio.modelFailure.summary}
+					<p class="select-text">{studio.modelFailure.summary}</p>
+				{/if}
 				<p class="font-mono break-words whitespace-pre-wrap select-text">{studio.modelFailure.message}</p>
 				{#if studio.modelFailure.traceback}
 					<details class="w-full pt-1">
@@ -298,13 +301,13 @@
 		<!-- Center cluster: viewport-centered build status, progress, or dimensions & timing -->
 		<div class="flex min-w-0 items-center justify-center gap-1.5">
 			{#if studio.rendering}
-				<span class="loading loading-xs shrink-0 loading-spinner text-primary"></span>
+				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
 				<span class="font-mono text-2xs whitespace-nowrap opacity-85">
 					Building… ({(elapsedMs / 1000).toFixed(1)}s)
 				</span>
 				<button
 					type="button"
-					class="btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 text-error btn-xs"
+					class="tone-text--error btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 btn-xs"
 					onclick={() => void studio.cancelActiveBuild()}
 				>
 					Cancel
@@ -312,7 +315,7 @@
 			{:else if studio.modelFailure}
 				<button
 					type="button"
-					class="btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium text-error opacity-85 btn-xs hover:border-transparent hover:bg-error/15 hover:opacity-100"
+					class="tone-text--error btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium opacity-(--status-bar-alert-opacity) btn-xs hover:border-transparent hover:bg-error/15 hover:opacity-100"
 					aria-expanded={errorDrawerOpen}
 					aria-label={`Toggle error details: ${studio.modelFailure.title}`}
 					title={`${studio.modelFailure.title}: ${errorSummary}`}
@@ -325,7 +328,7 @@
 				</button>
 			{:else if studio.status.kind === 'message'}
 				<span
-					class="max-w-[min(18rem,32cqi)] truncate text-2xs font-medium text-success select-text"
+					class="tone-text--success max-w-[min(18rem,32cqi)] truncate text-2xs font-medium select-text"
 					title={studio.status.message}
 				>
 					{studio.status.message}
@@ -373,7 +376,7 @@
 				{#if studio.status.previewWarning}
 					<button
 						type="button"
-						class="btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium text-warning opacity-85 btn-xs hover:border-transparent hover:bg-warning/15 hover:opacity-100"
+						class="tone-text--warning btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium opacity-(--status-bar-alert-opacity) btn-xs hover:border-transparent hover:bg-warning/15 hover:opacity-100"
 						aria-expanded={warningDrawerOpen}
 						aria-label="Toggle preview warning details"
 						title={studio.status.previewWarning}

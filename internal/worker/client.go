@@ -35,6 +35,8 @@ type Manager struct {
 	libraryInfoMu sync.RWMutex
 	libraryInfo   map[string]LibraryInfo
 
+	schemas schemaCache
+
 	workerFS         fs.FS
 	sdkFS            fs.FS
 	extractDir       string
@@ -420,6 +422,7 @@ func (m *Manager) onProcessExited(cmd *exec.Cmd, waitErr error) {
 		cb = m.onUnexpectedExit
 	}
 	m.stateMu.Unlock()
+	m.schemas.clear()
 
 	if cb != nil && errMsg != "" {
 		cb(errMsg)
@@ -550,6 +553,7 @@ func (m *Manager) stopLocked() {
 	m.authToken = ""
 	m.workerGen++
 	m.stateMu.Unlock()
+	m.schemas.clear()
 
 	if proc != nil {
 		proc.kill()
@@ -646,9 +650,11 @@ func (m *Manager) Configure(ctx context.Context, libraries []LibrarySpec) (*Mode
 		libraries = []LibrarySpec{}
 	}
 	var out ModelsResponse
+	m.schemas.clear()
 	err := m.doJSON(ctx, http.MethodPost, "/configure", map[string]any{
 		"libraries": libraries,
 	}, &out)
+	m.schemas.clear()
 	if err != nil {
 		return nil, err
 	}
@@ -677,7 +683,10 @@ func (m *Manager) LibraryInfo(libraryID string) (info LibraryInfo, ok bool) {
 // Reload evicts project modules and clears caches inside the running worker without restarting Python.
 func (m *Manager) Reload(ctx context.Context) error {
 	var out ModelsResponse
-	if err := m.doJSON(ctx, http.MethodPost, "/reload", map[string]any{}, &out); err != nil {
+	m.schemas.clear()
+	err := m.doJSON(ctx, http.MethodPost, "/reload", map[string]any{}, &out)
+	m.schemas.clear()
+	if err != nil {
 		return err
 	}
 	if !out.OK {
@@ -696,11 +705,18 @@ func (m *Manager) ListModels(ctx context.Context) (*ModelsResponse, error) {
 	return &out, nil
 }
 
+// GetSchema asks the worker for modelID's schema, which waits behind any running build,
+// and refreshes the cache that CachedSchema serves. Use it where the schema must be fresh.
 func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaResponse, error) {
+	gen := m.schemas.generation()
 	var out SchemaResponse
 	p := "/models/" + url.PathEscape(modelID) + "/schema"
 	if err := m.doJSON(ctx, http.MethodGet, p, nil, &out); err != nil {
 		return nil, err
+	}
+	if out.OK {
+		stored := out
+		m.schemas.put(modelID, &stored, gen)
 	}
 	return &out, nil
 }
@@ -857,6 +873,10 @@ func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map
 		payload["component_presets"] = componentPresets
 	}
 	err := m.doJSON(ctx, http.MethodPost, p, payload, &out)
+	if !dryRun {
+		// The edited defaults are in the schema; do not wait for the file watcher to say so.
+		m.schemas.clear()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -873,7 +893,25 @@ func (m *Manager) RenameModel(ctx context.Context, modelID string, name, fileSte
 	if fileStem != nil {
 		payload["file_stem"] = *fileStem
 	}
-	if err := m.doJSON(ctx, http.MethodPost, p, payload, &out); err != nil {
+	err := m.doJSON(ctx, http.MethodPost, p, payload, &out)
+	m.schemas.clear()
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// QualifyImports rewrites the plain imports of pyFile, a model copied out of sourceLibraryID, to that
+// library's namespace. moving lists the source library files (slash-separated, relative to it) that
+// move along with the model; imports of those stay plain.
+func (m *Manager) QualifyImports(ctx context.Context, pyFile, sourceLibraryID string, moving []string) (*QualifyImportsResponse, error) {
+	var out QualifyImportsResponse
+	err := m.doJSON(ctx, http.MethodPost, "/libraries/qualify-imports", map[string]any{
+		"path":              pyFile,
+		"source_library_id": sourceLibraryID,
+		"moving":            moving,
+	}, &out)
+	if err != nil {
 		return nil, err
 	}
 	return &out, nil

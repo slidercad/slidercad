@@ -277,7 +277,9 @@
 												<td>
 													<span class="opacity-60">{ch.old_literal}</span>
 													<span class="mx-1 opacity-50">→</span>
-													<span class="font-semibold text-primary">{ch.new_literal}</span>
+													<span class="font-semibold text-primary-text">
+														{ch.new_literal}
+													</span>
 												</td>
 											</tr>
 										{/each}

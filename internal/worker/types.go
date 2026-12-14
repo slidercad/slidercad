@@ -116,6 +116,13 @@ type ParamField struct {
 	Item        *ParamField       `json:"item,omitempty"`
 }
 
+// ErrorDetail is what the worker adds to a failure beyond its message: the Python
+// traceback, and a plain-words summary when the failure is a recognised geometry error.
+type ErrorDetail struct {
+	Traceback string `json:"traceback,omitempty"`
+	Summary   string `json:"summary,omitempty"`
+}
+
 type SchemaResponse struct {
 	OK          bool           `json:"ok"`
 	Model       ModelInfo      `json:"model"`
@@ -123,7 +130,7 @@ type SchemaResponse struct {
 	Fields      []ParamField   `json:"fields"`
 	Defaults    map[string]any `json:"defaults"`
 	Error       string         `json:"error,omitempty"`
-	Traceback   string         `json:"traceback,omitempty"`
+	ErrorDetail
 }
 
 type BBox struct {
@@ -153,7 +160,7 @@ type RenderResponse struct {
 	PreviewTraceback string          `json:"preview_traceback,omitempty"`
 	ExportFilename   string          `json:"export_filename,omitempty"`
 	Error            string          `json:"error,omitempty"`
-	Traceback        string          `json:"traceback,omitempty"`
+	ErrorDetail
 }
 
 type ExportNameResponse struct {
@@ -164,11 +171,11 @@ type ExportNameResponse struct {
 }
 
 type ExportResponse struct {
-	OK        bool   `json:"ok"`
-	Path      string `json:"path,omitempty"`
-	Size      int64  `json:"size,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Traceback string `json:"traceback,omitempty"`
+	OK    bool   `json:"ok"`
+	Path  string `json:"path,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	Error string `json:"error,omitempty"`
+	ErrorDetail
 }
 
 // ExportOptions configures CAD export format, destination, and tessellation quality.
@@ -208,7 +215,7 @@ type UpdateDefaultsResponse struct {
 	Changes     []DefaultChange            `json:"changes"`
 	Unsupported []UnsupportedDefaultChange `json:"unsupported"`
 	Error       string                     `json:"error,omitempty"`
-	Traceback   string                     `json:"traceback,omitempty"`
+	ErrorDetail
 }
 
 type RenameModelResponse struct {
@@ -220,5 +227,14 @@ type RenameModelResponse struct {
 	Path       string `json:"path,omitempty"`
 	Changed    bool   `json:"changed"`
 	Error      string `json:"error,omitempty"`
-	Traceback  string `json:"traceback,omitempty"`
+	ErrorDetail
+}
+
+// QualifyImportsResponse answers /libraries/qualify-imports.
+type QualifyImportsResponse struct {
+	OK bool `json:"ok"`
+	// Changed is false when the file had no imports of the source library's own modules.
+	Changed   bool   `json:"changed"`
+	Namespace string `json:"namespace,omitempty"`
+	Error     string `json:"error,omitempty"`
 }

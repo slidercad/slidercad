@@ -89,12 +89,21 @@ def _provides(namespace: ModuleType, top: str) -> bool:
 
 def _lookup(namespace: ModuleType, top: str) -> bool:
     """Whether `top` is a module or package of `namespace`'s library that nothing installed shadows."""
-    if top == namespace.__name__ or top in sys.builtin_module_names:
+    return library_provides([str(p) for p in namespace.__path__], top, namespace.__name__)
+
+
+def library_provides(library_paths: Iterable[str | Path], top: str, namespace: str = "") -> bool:
+    """Whether the top-level name `top` is a module or package of the library at `library_paths`
+    that nothing installed shadows: the test for "a plain import of this stays in the library".
+
+    `namespace` is the library's own namespace, which is never one of its top-level names.
+    """
+    if top == namespace or top in sys.builtin_module_names:
         return False
     if top in getattr(sys, "stdlib_module_names", ()):
         return False
     finder = importlib.machinery.PathFinder
-    if finder.find_spec(top, [str(p) for p in namespace.__path__]) is None:
+    if finder.find_spec(top, [str(p) for p in library_paths]) is None:
         return False
     installed = [p for p in sys.path if isinstance(p, str) and _norm(p) not in _library_roots]
     return finder.find_spec(top, installed) is None
