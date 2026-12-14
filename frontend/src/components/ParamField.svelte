@@ -397,8 +397,8 @@
 	<button
 		type="button"
 		class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-3xs font-medium transition-colors {isSpecLink
-			? 'text-accent-text/90 hover:bg-accent/10 hover:text-accent-text'
-			: 'text-secondary-text/90 hover:bg-secondary/10 hover:text-secondary-text'}"
+			? 'text-accent-text hover:bg-accent/10 hover:text-accent-text'
+			: 'text-secondary-text hover:bg-secondary/10 hover:text-secondary-text'}"
 		title={componentActionTitle}
 		aria-label={componentActionTitle}
 		onclick={() => onOpenComponent?.(componentId)}

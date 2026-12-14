@@ -29,8 +29,8 @@
 
 	const ROLE_META: Record<ExplorerRole, { label: string; icon: typeof LucideBox; iconClass: string }> = {
 		model: { label: 'Models', icon: LucideBox, iconClass: 'text-primary-text' },
-		component: { label: 'Components', icon: LucideComponent, iconClass: 'text-secondary-text/90' },
-		spec: { label: 'Specs', icon: LucideTable2, iconClass: 'text-accent-text/85' },
+		component: { label: 'Components', icon: LucideComponent, iconClass: 'text-secondary-text' },
+		spec: { label: 'Specs', icon: LucideTable2, iconClass: 'text-accent-text' },
 	};
 
 	function loadTagBarHeight(): number | null {
