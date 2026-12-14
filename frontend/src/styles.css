@@ -524,7 +524,7 @@ dialog.studio-dialog {
 		--info-text-color: var(--color-info);
 		--success-text-color: var(--color-success);
 		--status-bar-alert-opacity: 0.85;
-		--soft-wash-strength: 8%;
+		--soft-wash-strength: 12%;
 
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
@@ -787,7 +787,8 @@ dialog.studio-dialog {
 
 @layer daisyui {
 	/* daisyUI mixes a fixed 8% of the tone into the base for soft badges and alerts; this makes that
-	   amount a role token, so a theme can give its washes more tint. It sits in daisyUI's own layer
+	   amount a role token (12% by default, a touch more than daisyUI's), so a theme can give its
+	   washes more tint. It sits in daisyUI's own layer
 	   because that layer comes after components and would win otherwise. */
 	.badge-soft {
 		background-color: color-mix(
