@@ -9,7 +9,6 @@
   <g stroke="#6eb5ff" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12.25 25L5 32L12.25 39" stroke-width="3.25" />
     <path d="M51.75 25L59 32L51.75 39" stroke-width="3.25" />
-    <polygon points="32,17.5 44.56,24.75 32,32 19.44,24.75" fill="#6eb5ff" fill-opacity="0.22" stroke="none" />
     <polygon points="32,17.5 44.56,24.75 44.56,39.25 32,46.5 19.44,39.25 19.44,24.75" stroke-width="3.1" />
     <path d="M19.44 24.75L32 32L44.56 24.75M32 32V46.5" stroke-width="3.1" />
   </g>
