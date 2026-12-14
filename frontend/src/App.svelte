@@ -271,7 +271,6 @@
 		if (mod && !e.altKey && key === 'f') {
 			e.preventDefault();
 			if (!studio.hasLibraries) return;
-			studio.searchOpen = true;
 			void tick().then(() => {
 				const searchEl = document.getElementById('model-search-input') as HTMLInputElement | null;
 				searchEl?.focus();

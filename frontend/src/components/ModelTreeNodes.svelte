@@ -247,13 +247,19 @@
 						<button
 							type="button"
 							class="nav-tree__preset-toggle focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
+							class:nav-tree__preset-toggle--expanded={!presetsCollapsed}
 							aria-expanded={!presetsCollapsed}
 							title={presetsCollapsed
 								? `Show ${node.presets?.length ?? 0} preset${(node.presets?.length ?? 0) === 1 ? '' : 's'}`
 								: 'Hide presets'}
 							onclick={() => studio.toggleNodeCollapsed(node.key, defaultCollapsed)}
 						>
-							<span>{node.presets?.length ?? 0}</span>
+							<span
+								class="nav-tree__preset-count"
+								class:nav-tree__preset-count--visible={studio.isFiltering}
+							>
+								{node.presets?.length ?? 0}
+							</span>
 							{#if presetsCollapsed}
 								<LucideChevronRight class="h-3 w-3 shrink-0" aria-hidden="true" />
 							{:else}

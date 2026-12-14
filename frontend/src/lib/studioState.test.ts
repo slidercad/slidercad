@@ -1569,7 +1569,7 @@ describe('StudioState tags & browse mode', () => {
 			makeModel('lib/knob', '/lib/knob.py'),
 		];
 
-		state.collapseAllFolders();
+		state.collapseAll();
 		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
 
 		state.toggleTagFilter('Gridfinity');
@@ -1579,6 +1579,49 @@ describe('StudioState tags & browse mode', () => {
 		state.revealModelInExplorer('lib/knob');
 		expect(state.hasActiveTagFilter).toBe(false);
 		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
+	});
+
+	it('tracks hasExpandedTreeNodes across folders and presets and collapseAll folds both without blocking search', () => {
+		const caddy = {
+			...makeModel('lib/caddy', '/lib/caddy.py'),
+			presets: [
+				{ key: 'base', label: 'Base', source: 'base' },
+				{ key: '13pack', label: '13-Pack', source: 'project', tags: ['RC'] },
+			],
+		};
+		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.models = [caddy];
+
+		expect(state.hasExpandedTreeNodes).toBe(true);
+		expect(state.canExpandFolders).toBe(false);
+
+		state.toggleNodeCollapsed('lib/caddy', true);
+		expect(state.isNodeCollapsed('lib/caddy', true)).toBe(false);
+
+		state.collapseAll();
+		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
+		expect(state.isNodeCollapsed('lib/caddy', true)).toBe(true);
+		expect(state.hasExpandedTreeNodes).toBe(false);
+		expect(state.canExpandFolders).toBe(true);
+
+		state.expandAllFolders();
+		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
+		expect(state.isNodeCollapsed('lib/caddy', true)).toBe(true);
+		expect(state.hasExpandedTreeNodes).toBe(true);
+		expect(state.canExpandFolders).toBe(false);
+
+		// A subsequent search still auto-expands matching presets
+		state.searchQuery = '13-Pack';
+		const searchedNode = state.presetModelNodes[0];
+		expect(searchedNode.presetsExpandedByDefault).toBe(true);
+		expect(state.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(false);
+		expect(state.hasExpandedTreeNodes).toBe(true);
+		expect(state.canExpandFolders).toBe(false);
+
+		state.collapseAll();
+		expect(state.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(true);
+		expect(state.hasExpandedTreeNodes).toBe(false);
+		expect(state.canExpandFolders).toBe(false);
 	});
 
 	it('updates models, activeModel, and knownTags when setModelTags succeeds', async () => {
