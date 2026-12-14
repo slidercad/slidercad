@@ -238,7 +238,7 @@
 				{/each}
 				{#each Object.entries(PRESET_SOURCE_BADGES) as [key, look] (key)}
 					<ContrastSample label="preset badge {look.label}" inner>
-						<Badge tone={look.tone}>{look.label}</Badge>
+						<Badge tone={look.tone}>Preset: {look.label}</Badge>
 					</ContrastSample>
 				{/each}
 			</div>
