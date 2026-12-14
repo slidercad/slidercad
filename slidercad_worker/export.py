@@ -10,6 +10,8 @@ from typing import Any
 from . import coercion, errors, tessellate
 
 ALLOWED_EXPORT_FORMATS = {"stl", "step", "stp", "3mf"}
+_EXPORT_EXTENSIONS = tuple(f".{fmt}" for fmt in ("step", "stp", "stl", "3mf"))
+_VALID_STEM_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$")
 EXPORT_QUALITY_PRESETS: dict[str, tuple[float, float]] = {
     "draft": (0.02, 0.3),
     "standard": (0.001, 0.1),
@@ -17,10 +19,27 @@ EXPORT_QUALITY_PRESETS: dict[str, tuple[float, float]] = {
 }
 
 
+def validate_filename_stem(raw: Any) -> str | None:
+    """Return an error sentence if `raw` is not a lowercase snake_case export stem, else None."""
+    if not isinstance(raw, str) or not raw.strip():
+        return "export_filename() must return a non-empty string"
+    if raw != raw.strip():
+        return f"export_filename() returned leading/trailing whitespace: {raw!r}"
+    if raw != raw.lower():
+        return f"export_filename() must be lowercase: {raw!r}"
+    if any(ch.isspace() for ch in raw) or "/" in raw or "\\" in raw:
+        return f"export_filename() must be a filename stem without spaces or slashes: {raw!r}"
+    if raw.lower().endswith(_EXPORT_EXTENSIONS):
+        return f"export_filename() must not include a file extension: {raw!r}"
+    if ".." in raw or not _VALID_STEM_RE.fullmatch(raw):
+        return f"export_filename() must be a lowercase snake_case stem: {raw!r}"
+    return None
+
+
 def sanitize_filename_stem(raw: str, fallback: str) -> str:
     """Sanitize a candidate filename stem to safe lowercase snake_case without extension."""
     stem = Path(str(raw).strip()).name
-    for ext in (".step", ".stp", ".stl", ".3mf"):
+    for ext in _EXPORT_EXTENSIONS:
         if stem.lower().endswith(ext):
             stem = stem[: -len(ext)]
             break

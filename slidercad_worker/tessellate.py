@@ -176,7 +176,7 @@ def collect_named_parts(
     return parts
 
 
-def _compute_bbox_bounds(wrapped: Any) -> tuple[float, float, float, float, float, float]:
+def compute_bbox_bounds(wrapped: Any) -> tuple[float, float, float, float, float, float]:
     """Compute (xmin, ymin, zmin, xmax, ymax, zmax) compatible across OCCT 7.7-7.9+."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
@@ -244,7 +244,7 @@ def _tessellate_shape(
     from ocp_tessellate.tessellator import tessellate as ocp_tess
 
     wrapped = getattr(shape, "wrapped", shape)
-    xmin, ymin, zmin, xmax, ymax, zmax = _compute_bbox_bounds(wrapped)
+    xmin, ymin, zmin, xmax, ymax, zmax = compute_bbox_bounds(wrapped)
     diag = math.sqrt((xmax - xmin) ** 2 + (ymax - ymin) ** 2 + (zmax - zmin) ** 2)
     defl = max(0.02, min(linear_deflection, diag * 0.002 if diag > 0 else 0.1))
 

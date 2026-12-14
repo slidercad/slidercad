@@ -160,6 +160,21 @@ HELPER_ROLE = "helper"
 SPEC_ROLE = "spec"
 
 
+def read_declared_role(py_file: Path) -> str:
+    """Return the module-level `__role__` string literal from `py_file`, or "" if absent/unreadable."""
+    try:
+        source = py_file.read_text(encoding="utf-8-sig")
+        tree = ast.parse(source, filename=str(py_file))
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return ""
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            name, value = _module_string_declaration(node)
+            if name == "__role__" and value is not None:
+                return value
+    return ""
+
+
 def _has_dataclass_decorator(node: ast.ClassDef) -> bool:
     """Return True if ClassDef carries a @dataclass / @dataclasses.dataclass decorator."""
     for dec in node.decorator_list:
@@ -532,14 +547,16 @@ def build_model_info(
     return info
 
 
-def iter_model_files(root: Path) -> Iterator[Path]:
-    """Every file under a library root that could be a model, in a stable order.
+def iter_model_files(root: Path, *, library_root: Path | None = None) -> Iterator[Path]:
+    """Every file under `root` that could be a model, in a stable order.
 
     That is each .py file not starting with an underscore (and not setup.py), outside hidden,
-    tool and cache folders, and outside exports/ and tests/ at the library root.
+    tool and cache folders, and outside exports/ and tests/ at the library root (`library_root`,
+    or `root` when omitted).
     """
+    lib_root = library_root if library_root is not None else root
     for dirpath, dirnames, filenames in os.walk(root):
-        is_root = Path(dirpath) == root
+        is_root = Path(dirpath) == lib_root
         skip = (ALWAYS_SKIP_DIRS | ROOT_ONLY_SKIP_DIRS) if is_root else ALWAYS_SKIP_DIRS
         dirnames[:] = sorted(d for d in dirnames if d not in skip and not d.startswith("."))
         for fname in sorted(filenames):

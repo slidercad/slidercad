@@ -1,0 +1,538 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from slidercad_cli import check, info, workspace
+from slidercad_cli.__main__ import main as cli_main
+from slidercad_worker import errors as worker_errors
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEMO_DIR = REPO_ROOT / "examples" / "demo_project"
+HAS_REAL_BUILD123D = importlib.util.find_spec("build123d") is not None
+
+
+@dataclass
+class _FakeVec:
+    X: float
+    Y: float
+    Z: float
+
+
+@dataclass
+class _FakeBBox:
+    min: _FakeVec
+    max: _FakeVec
+
+
+class _FakeShape:
+    def __init__(
+        self,
+        *,
+        size: tuple[float, float, float] = (10.0, 20.0, 30.0),
+        solids: int = 1,
+        is_valid: bool = True,
+        volume: float = 6000.0,
+    ) -> None:
+        self._size = size
+        self._solids = solids
+        self.is_valid = is_valid
+        self.volume = volume
+
+    def bounding_box(self) -> _FakeBBox:
+        return _FakeBBox(_FakeVec(0.0, 0.0, 0.0), _FakeVec(*self._size))
+
+    def solids(self) -> list[object]:
+        return [object() for _ in range(self._solids)]
+
+
+def _write_model(
+    directory: Path,
+    stem: str,
+    source: str,
+    presets: dict[str, Any] | None = None,
+    *,
+    init_reexport: bool = False,
+) -> Path:
+    model_dir = directory / stem
+    model_dir.mkdir(parents=True, exist_ok=True)
+    py_path = model_dir / f"{stem}.py"
+    py_path.write_text(source, encoding="utf-8")
+    if init_reexport:
+        (model_dir / "__init__.py").write_text(f"from .{stem} import *\n", encoding="utf-8")
+    if presets is not None:
+        (model_dir / "presets.json").write_text(json.dumps(presets), encoding="utf-8")
+    return py_path
+
+
+def test_cli_version_and_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli_main(["--version"]) == 0
+    assert capsys.readouterr().out.startswith("slidercad-cli ")
+
+    assert cli_main(["check", str(tmp_path / "missing")]) == 2
+    assert "Path not found" in capsys.readouterr().err
+
+    assert cli_main(["check", str(tmp_path), "--library", str(tmp_path / "no_lib")]) == 2
+    assert "Library folder not found" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli_main(["info", "--json", "--markdown"])
+    assert exc_info.value.code == 2
+
+
+def test_workspace_reads_config_env_and_ad_hoc_library_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lib_a = tmp_path / "lib_a"
+    lib_a.mkdir()
+    (lib_a / "library.json").write_text(json.dumps({"id": "alpha_lib"}), encoding="utf-8")
+    _write_model(
+        lib_a,
+        "box",
+        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create_box(p: BoxParams):\n    return p\n",
+    )
+
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text(
+        json.dumps({"libraries": [{"id": "alpha", "name": "Alpha", "path": str(lib_a)}]}), encoding="utf-8"
+    )
+    monkeypatch.setenv("SLIDERCAD_CONFIG_PATH", str(cfg_file))
+
+    libs = workspace.load_configured_libraries()
+    assert libs == [{"id": "alpha", "name": "Alpha", "path": str(lib_a.resolve()), "read_only": False}]
+
+    # A file inside an ad-hoc library walks up to library.json.
+    ad_hoc = tmp_path / "ad_hoc"
+    nested = ad_hoc / "nested"
+    nested.mkdir(parents=True)
+    (ad_hoc / "library.json").write_text(json.dumps({"id": "adhoc"}), encoding="utf-8")
+    model_file = _write_model(
+        nested,
+        "peg",
+        "from dataclasses import dataclass\n@dataclass\nclass PegParams:\n    d: float = 5.0\ndef create_peg(p: PegParams):\n    return p\n",
+    )
+    assert workspace.find_ad_hoc_library_root(model_file) == ad_hoc
+
+    # Without library.json, ad-hoc root falls back to the target folder/parent.
+    plain_dir = tmp_path / "plain"
+    plain_file = _write_model(plain_dir, "tab", "x = 1\n")
+    assert workspace.find_ad_hoc_library_root(plain_file) == plain_file.parent
+
+    # SLIDERCAD_LIBRARIES_JSON overrides config.json when present.
+    monkeypatch.setenv("SLIDERCAD_LIBRARIES_JSON", json.dumps([{"id": "envlib", "name": "Env", "path": str(ad_hoc)}]))
+    env_libs = workspace.load_configured_libraries()
+    assert env_libs[0]["id"] == "envlib"
+
+
+def test_check_no_build_validates_classification_imports_presets_and_specs(
+    tmp_path: Path, cad_warmup_done: None
+) -> None:
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "library.json").write_text(json.dumps({"id": "test_lib"}), encoding="utf-8")
+
+    # Helper (skipped)
+    (lib / "helpers.py").write_text('__role__ = "helper"\nimport build123d\n', encoding="utf-8")
+
+    # Parse error
+    _write_model(lib, "broken_syntax", "def create_broken_syntax(:\n")
+
+    # Near-miss diagnostics
+    _write_model(
+        lib,
+        "near_miss",
+        "import build123d\nfrom dataclasses import dataclass\n@dataclass\nclass NearMisParams:\n    x: float = 1.0\ndef build(p):\n    return p\n",
+    )
+
+    # Import stdout side effect
+    _write_model(
+        lib,
+        "noisy",
+        "from dataclasses import dataclass\nprint('oops')\n@dataclass\nclass NoisyParams:\n    w: float = 10.0\ndef create_noisy(p: NoisyParams):\n    return p\n",
+    )
+
+    # Import file-creation side effect
+    _write_model(
+        lib,
+        "writes_file",
+        f"from dataclasses import dataclass\nfrom pathlib import Path\nPath({str(lib / 'junk.txt')!r}).write_text('hi')\n@dataclass\nclass WritesFileParams:\n    w: float = 10.0\ndef create_writes_file(p: WritesFileParams):\n    return p\n",
+    )
+
+    # Clean spec + broken spec
+    _write_model(
+        lib / "specs",
+        "bolt",
+        "__role__ = 'spec'\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass BoltParams:\n    d: float = param(unit='mm')\n",
+        presets={"preferred": "m3", "presets": {"m3": {"label": "M3", "params": {"d": 3.0}}}},
+        init_reexport=True,
+    )
+    _write_model(
+        lib / "specs",
+        "bad_spec",
+        "__role__ = 'spec'\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass BadSpecParams:\n    d: float = param(unit='mm')\n",
+        presets={"preferred": "missing", "presets": {"m4": {"label": "M4", "params": {"d": 4.0}}}},
+    )
+
+    # Component + model with stale preset param, dangling component_presets, and bound warning
+    _write_model(
+        lib / "components",
+        "lug",
+        "__role__ = 'component'\nfrom dataclasses import dataclass\nfrom slidercad import group\nfrom specs.bolt import BoltParams\n@dataclass\nclass LugParams:\n    bolt: BoltParams = group(BoltParams, preset='m3')\n    width: float = 10.0\ndef create_lug(p: LugParams):\n    return p\n",
+        presets={"presets": {"wide": {"label": "Wide", "params": {"width": 20.0}}}},
+        init_reexport=True,
+    )
+    _write_model(
+        lib,
+        "bracket",
+        "from dataclasses import dataclass\nfrom slidercad import group\nfrom specs.bolt import BoltParams\nfrom components.lug import LugParams\n@dataclass\nclass BracketParams:\n    bolt: BoltParams = group(BoltParams, preset='m3')\n    lug: LugParams = group(LugParams, bind={'bolt': 'bolt'})\n    length: float = 30.0\ndef create_bracket(p: BracketParams):\n    return p\n",
+        presets={
+            "presets": {
+                "stale": {"label": "Stale", "params": {"old_len": 40.0}, "component_presets": {"lug": "gone"}},
+                "bound_warn": {"label": "Bound Warn", "component_presets": {"lug.bolt": "m3"}},
+            }
+        },
+    )
+
+    code, report = check.run_check([lib], no_build=True)
+    assert code == 1
+    assert report["version"] == 1
+    by_id = {f["id"]: f for f in report["files"] if f["id"]}
+
+    assert any(f["kind"] == "helper" and f["ok"] for f in report["files"])
+    assert by_id["test-lib/broken_syntax"]["checks"][0]["code"] == "parse-error"
+    assert {c["code"] for c in by_id["test-lib/near_miss"]["checks"]} >= {"entrypoint-misnamed", "params-misnamed"}
+    assert by_id["test-lib/noisy"]["checks"][0]["code"] == "import-side-effect"
+    assert by_id["test-lib/writes_file"]["checks"][0]["code"] == "import-side-effect"
+    assert by_id["test-lib/specs/bolt"]["ok"] is True
+    assert by_id["test-lib/specs/bad_spec"]["checks"][-1]["code"] == "unknown-preferred"
+
+    bracket_codes = {
+        (c["code"], c.get("key"), c.get("path"), c["severity"]) for c in by_id["test-lib/bracket"]["checks"]
+    }
+    assert ("unknown-param", "stale", "old_len", "error") in bracket_codes
+    assert ("unknown-component-preset", "stale", "lug", "error") in bracket_codes
+    assert ("bound-param", "bound_warn", "lug.bolt", "warning") in bracket_codes
+
+
+def test_check_strict_fails_on_warnings_and_export_filename(tmp_path: Path, cad_available: None) -> None:
+    lib = tmp_path / "lib"
+    _write_model(
+        lib,
+        "hook",
+        """
+from dataclasses import dataclass
+from slidercad import group
+
+@dataclass
+class InnerParams:
+    size: float = 5.0
+
+@dataclass
+class HookParams:
+    size: float = 10.0
+    inner: InnerParams = group(InnerParams, bind={"size": "size"})
+
+class _Shape:
+    is_valid = True
+    volume = 100.0
+    def bounding_box(self):
+        class _BB:
+            class _V:
+                def __init__(self, x, y, z):
+                    self.X, self.Y, self.Z = x, y, z
+            min = _V(0.0, 0.0, 0.0)
+            max = _V(10.0, 10.0, 10.0)
+        return _BB()
+    def solids(self):
+        return [object()]
+
+def create_hook(p: HookParams):
+    return _Shape()
+
+def preview_hook(p: HookParams):
+    return _Shape()
+
+def export_filename(p: HookParams) -> str:
+    return f"hook_{int(p.size)}mm"
+""",
+        presets={"presets": {"big": {"label": "Big", "params": {"size": 20.0, "inner": {"size": 1.0}}}}},
+    )
+
+    code_normal, report_normal = check.run_check([lib])
+    assert code_normal == 0
+    assert report_normal["summary"]["warnings"] == 1
+
+    code_strict, report_strict = check.run_check([lib], strict=True)
+    assert code_strict == 1
+    assert report_strict["ok"] is False
+
+    # Invalid export_filename fails
+    (lib / "hook" / "hook.py").write_text(
+        (lib / "hook" / "hook.py").read_text(encoding="utf-8").replace('f"hook_{int(p.size)}mm"', '"Hook Bad.stl"'),
+        encoding="utf-8",
+    )
+    code_bad_stem, report_bad_stem = check.run_check([lib])
+    assert code_bad_stem == 1
+    assert report_bad_stem["files"][0]["checks"][-1]["code"] == "export-filename"
+
+
+def test_check_build_failures_multi_solids_preview_and_scripts(
+    tmp_path: Path, cad_available: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = tmp_path / "lib"
+    lib.mkdir()
+
+    # Model with multiple solids (warning) + valid preview
+    _write_model(
+        lib,
+        "multi",
+        """
+from dataclasses import dataclass
+@dataclass
+class MultiParams:
+    count: int = 2
+def create_multi(p: MultiParams):
+    return ("multi", p.count)
+def preview_multi(p: MultiParams):
+    return ("preview", 1)
+""",
+    )
+    # Model producing invalid solid
+    _write_model(
+        lib,
+        "invalid_geom",
+        """
+from dataclasses import dataclass
+@dataclass
+class InvalidGeomParams:
+    x: float = 1.0
+def create_invalid_geom(p: InvalidGeomParams):
+    return ("invalid", 1)
+""",
+    )
+    # Model raising a build error handled by optional describe_build_error
+    _write_model(
+        lib,
+        "fillet_fail",
+        """
+from dataclasses import dataclass
+@dataclass
+class FilletFailParams:
+    r: float = 99.0
+def create_fillet_fail(p: FilletFailParams):
+    raise ValueError("StdFail_NotDone")
+""",
+    )
+    # Plain script (Tier 1)
+    script_path = lib / "plain_box.py"
+    script_path.write_text(
+        "from ocp_vscode import show\nshow('plain_ok')\n",
+        encoding="utf-8",
+    )
+
+    from slidercad_worker import model_loader, tessellate
+
+    def fake_collect_named_parts(result: Any, root_name: str, *, is_reference: bool = False):
+        if result == ("multi", 2):
+            return [("multi", _FakeShape(solids=2), "#55a0e3", 1.0, is_reference)]
+        if result == ("preview", 1):
+            return [("preview", _FakeShape(size=(5.0, 5.0, 5.0), solids=0), "#8c94a3", 0.25, True)]
+        if result == ("invalid", 1):
+            return [("invalid", _FakeShape(is_valid=False), "#55a0e3", 1.0, is_reference)]
+        if result == "plain_ok":
+            return [("plain_ok", _FakeShape(size=(12.0, 12.0, 12.0), solids=1), "#55a0e3", 1.0, is_reference)]
+        return []
+
+    monkeypatch.setattr(tessellate, "collect_named_parts", fake_collect_named_parts)
+    monkeypatch.setattr(model_loader, "_is_script_shape", lambda v: v == "plain_ok")
+    monkeypatch.setattr(
+        worker_errors,
+        "describe_build_error",
+        lambda exc: "A fillet or chamfer failed." if "StdFail_NotDone" in str(exc) else None,
+        raising=False,
+    )
+
+    code, report = check.run_check([lib])
+    assert code == 1
+    by_id = {f["id"]: f for f in report["files"]}
+
+    multi_checks = by_id["lib/multi"]["checks"]
+    assert by_id["lib/multi"]["ok"] is True
+    assert any(c["code"] == "multiple-solids" and c["severity"] == "warning" for c in multi_checks)
+    assert any(c["code"] == "preview" and c["severity"] == "ok" for c in multi_checks)
+
+    assert by_id["lib/invalid_geom"]["checks"][-1]["code"] == "geometry-error"
+    assert "A fillet or chamfer failed." in by_id["lib/fillet_fail"]["checks"][-1]["message"]
+
+    plain_file = by_id["lib/plain_box"]
+    assert plain_file["ok"] is True
+    assert plain_file["kind"] == "script"
+    assert "script (no sliders)" in plain_file["checks"][-1]["message"]
+
+    # --strict turns multi-solid warning into failure on a single clean model
+    code_strict, _ = check.run_check([lib / "multi" / "multi.py"], strict=True)
+    assert code_strict == 1
+
+
+def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: None) -> None:
+    lib = tmp_path / "my_lib"
+    lib.mkdir()
+    (lib / "library.json").write_text(
+        json.dumps({"id": "my_lib", "requires": [{"id": "missing_dep", "source": "github.com/x/missing"}]}),
+        encoding="utf-8",
+    )
+    _write_model(
+        lib / "specs",
+        "disc",
+        '"""Disc magnet sizes."""\n__role__ = "spec"\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass DiscParams:\n    d: float = param(unit="mm")\n',
+        presets={"preferred": "d6", "tags": ["Magnet"], "presets": {"d6": {"label": "6 mm", "params": {"d": 6.0}}}},
+        init_reexport=True,
+    )
+    _write_model(
+        lib,
+        "tray",
+        '"""Parametric tray."""\nfrom dataclasses import dataclass\nfrom slidercad import group\nfrom specs.disc import DiscParams\n@dataclass\nclass TrayParams:\n    disc: DiscParams = group(DiscParams, preset="d6")\ndef create_tray(p: TrayParams):\n    return p\n',
+        presets={"tags": ["Storage"], "presets": {"wide": {"label": "Wide", "tags": ["Desk"]}}},
+    )
+
+    code, payload = info.run_info(lib)
+    assert code == 0
+    assert payload["version"] == 1
+    assert payload["libraries"][0]["manifest_id"] == "my_lib"
+    assert payload["libraries"][0]["missing_requires"][0]["id"] == "missing_dep"
+
+    by_id = {m["local_id"]: m for m in payload["models"]}
+    assert by_id["tray"]["tags"] == ["Storage"]
+    assert by_id["tray"]["links"][0]["component_id"] == "my-lib/specs/disc"
+    assert by_id["specs/disc"]["presets"][0]["preferred"] is True
+
+    md = info.format_markdown(payload)
+    assert "| [`tray`](tray/) | Parametric tray. | [`disc`](specs/disc/) |" in md
+    assert "### Shared Specs" in md
+    assert "- [`specs/disc`](specs/disc/) — Disc magnet sizes." in md
+
+    human = info.format_human(payload)
+    assert "my_lib" in human
+    assert "missing requires: missing_dep" in human
+    assert "disc -> my-lib/specs/disc" in human
+
+
+@pytest.mark.skipif(not HAS_REAL_BUILD123D, reason="build123d not installed")
+def test_real_cad_check_demo_project_and_failures(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli_main(["check", str(DEMO_DIR)]) == 0
+    out = capsys.readouterr().out
+    assert "PASS:" in out
+
+    assert cli_main(["info", str(DEMO_DIR), "--markdown"]) == 0
+    md = capsys.readouterr().out
+    assert "| [`gridfinity_bin`](gridfinity_bin/) |" in md
+    assert "### Shared Components" in md
+    assert "### Shared Specs" in md
+
+    # Build a temp library exercising real CAD failures.
+    bad_lib = tmp_path / "bad_lib"
+    bad_lib.mkdir()
+    _write_model(
+        bad_lib,
+        "broken_preset",
+        """
+from dataclasses import dataclass
+from build123d import Box, Part
+@dataclass
+class BrokenPresetParams:
+    size: float = 10.0
+def create_broken_preset(p: BrokenPresetParams) -> Part:
+    if p.size <= 0:
+        raise ValueError("size must be positive")
+    return Box(p.size, p.size, p.size)
+""",
+        presets={"presets": {"zero": {"label": "Zero", "params": {"size": 0.0}}}},
+    )
+    assert cli_main(["check", str(bad_lib / "broken_preset" / "broken_preset.py")]) == 1
+    err_out = capsys.readouterr().out
+    assert "broken_preset.py" in err_out
+    assert "[zero]" in err_out
+
+    # Empty compound / zero solids fails geometry check.
+    _write_model(
+        bad_lib,
+        "empty_part",
+        """
+from dataclasses import dataclass
+from build123d import Compound
+@dataclass
+class EmptyPartParams:
+    w: float = 10.0
+def create_empty_part(p: EmptyPartParams) -> Compound:
+    return Compound()
+""",
+    )
+    assert cli_main(["check", str(bad_lib / "empty_part" / "empty_part.py")]) == 1
+    empty_out = capsys.readouterr().out
+    assert "0 solid" in empty_out or "zero bounding box" in empty_out
+
+
+def test_shared_worker_helpers_stem_links_evict_discovery_and_tags(tmp_path: Path, cad_warmup_done: None) -> None:
+    import sys
+
+    from slidercad_worker import discovery, export, model_loader, schema
+    from slidercad_worker.state import WorkerState
+
+    # 1. export.validate_filename_stem
+    assert export.validate_filename_stem("bin_2x2x6u_mag6.1mm") is None
+    for bad in ("", "  ", "Bin", "has space", "a/b", "part.stl", "bad..name", "-leading"):
+        assert export.validate_filename_stem(bad) is not None
+
+    # 2. schema.iter_component_links (nested groups + list-item groups)
+    fields = [
+        {"name": "plain", "path": "plain", "type": "float"},
+        {
+            "name": "outer",
+            "path": "outer",
+            "type": "group",
+            "component_id": "lib/outer",
+            "children": [
+                {"name": "inner", "path": "outer.inner", "type": "group", "component_id": "lib/inner", "children": []}
+            ],
+        },
+        {
+            "name": "items",
+            "path": "items",
+            "type": "list",
+            "item": {"name": "item", "path": "", "type": "group", "component_id": "lib/item", "children": []},
+        },
+    ]
+    assert [(p, n["component_id"]) for p, n in schema.iter_component_links(fields)] == [
+        ("outer", "lib/outer"),
+        ("outer.inner", "lib/inner"),
+        ("items", "lib/item"),
+    ]
+
+    # 3. WorkerState.evict_model + discovery.iter_model_files(library_root=...)
+    lib = tmp_path / "lib"
+    (lib / "tests").mkdir(parents=True)
+    (lib / "tests" / "ignored_at_root.py").write_text("x = 1\n", encoding="utf-8")
+    (lib / "sub" / "tests").mkdir(parents=True)
+    nested_helper = lib / "sub" / "tests" / "helper_in_sub.py"
+    nested_helper.write_text('__role__ = "helper"\n', encoding="utf-8")
+    model_py = _write_model(
+        lib,
+        "box",
+        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create_box(p: BoxParams):\n    return p\n",
+    )
+    assert list(discovery.iter_model_files(lib)) == [model_py, nested_helper]
+    assert list(discovery.iter_model_files(lib / "sub", library_root=lib)) == [nested_helper]
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib)}])
+    state.load_model_module("lib/box")
+    assert "lib/box" in state.loaded_modules
+    assert model_loader.module_name("lib/box") in sys.modules
+    state.evict_model("lib/box")
+    assert "lib/box" not in state.loaded_modules
+    assert model_loader.module_name("lib/box") not in sys.modules
+
+    # 4. Tag normalization in info.py
+    assert info._normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]

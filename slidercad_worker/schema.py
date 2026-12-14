@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import inspect
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
@@ -498,3 +499,19 @@ def introspect_function_signature(func: Any) -> tuple[list[dict[str, Any]], dict
         fields_schema.append(field_info)
 
     return fields_schema, defaults
+
+
+def iter_component_links(fields: Sequence[Mapping[str, Any]]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    """Yield `(group_path, schema_node)` for every nested group or list-item group linked to a component."""
+    for field in fields:
+        ftype = field.get("type")
+        if ftype == "group":
+            if isinstance(field.get("component_id"), str) and field.get("component_id"):
+                yield str(field.get("path") or field.get("name") or ""), field
+            yield from iter_component_links(field.get("children") or ())
+        elif ftype == "list":
+            item = field.get("item")
+            if isinstance(item, Mapping) and item.get("type") == "group":
+                if isinstance(item.get("component_id"), str) and item.get("component_id"):
+                    yield str(field.get("path") or field.get("name") or ""), item
+                yield from iter_component_links(item.get("children") or ())

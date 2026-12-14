@@ -18,6 +18,9 @@ var appIcon []byte
 //go:embed slidercad_worker/*.py
 var workerFS embed.FS
 
+//go:embed slidercad_cli/*.py
+var cliFS embed.FS
+
 //go:embed python/slidercad/*.py python/slidercad/py.typed
 var slidercadSDKFS embed.FS
 

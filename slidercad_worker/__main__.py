@@ -12,30 +12,9 @@ import argparse
 import json
 import os
 import secrets
-from pathlib import Path
 from typing import Any
 
-
-def _ensure_bundled_sdk(sdk_dir: str | Path | None = None) -> Path | None:
-    """Ensure the bundled pure-Python slidercad package is importable on sys.path."""
-    candidate: Path | None = None
-    if sdk_dir:
-        p = Path(sdk_dir).expanduser().resolve()
-        if (p / "slidercad" / "__init__.py").is_file():
-            candidate = p
-    if candidate is None:
-        repo_sdk = Path(__file__).resolve().parent.parent / "python"
-        if (repo_sdk / "slidercad" / "__init__.py").is_file():
-            candidate = repo_sdk.resolve()
-    if candidate is None:
-        return None
-    cand_str = str(candidate)
-    norm_cand = os.path.normcase(os.path.normpath(cand_str))
-    sys.path[:] = [
-        entry for entry in sys.path if not (entry and os.path.normcase(os.path.normpath(entry)) == norm_cand)
-    ]
-    sys.path.insert(0, cand_str)
-    return candidate
+from . import bootstrap
 
 
 def main() -> None:
@@ -50,7 +29,7 @@ def main() -> None:
     # worker (or, when run from a checkout, the repository's python/ folder) over whatever the
     # venv has installed. The worker's own modules are imported only after this, so nothing
     # caches an older installed copy first.
-    _ensure_bundled_sdk(args.sdk_dir or None)
+    bootstrap.ensure_bundled_sdk(args.sdk_dir or None)
 
     from . import cad_warmup, http_api
     from .state import WorkerState

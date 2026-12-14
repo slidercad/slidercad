@@ -163,6 +163,14 @@ class WorkerState:
         with self._seq_lock:
             return self._render_seq
 
+    def evict_model(self, model_id: str) -> None:
+        """Drop `model_id`'s imported module and script captures so its next load runs fresh."""
+        with self.lock:
+            self.loaded_modules.pop(model_id, None)
+            self._script_captures.pop(model_id, None)
+            self._script_ref_captures.pop(model_id, None)
+            sys.modules.pop(model_loader.module_name(model_id), None)
+
     def _evict_project_modules(self) -> None:
         """Forget every imported model and library module, for a warm reload."""
         self.libraries.unload_all()
@@ -275,32 +283,35 @@ class WorkerState:
                 }
             return info
 
-    def _get_model_meta(self, model_id: str) -> dict[str, Any]:
-        _validate_model_id(model_id)
-        if model_id not in self.models:
-            self.discover_models()
-        if model_id not in self.models:
-            raise errors.HttpError(404, f"Unknown model: {model_id}")
-        return self.models[model_id]
+    def get_model_meta(self, model_id: str) -> dict[str, Any]:
+        """Return discovery metadata for `model_id`, scanning libraries if needed."""
+        with self.lock:
+            _validate_model_id(model_id)
+            if model_id not in self.models:
+                self.discover_models()
+            if model_id not in self.models:
+                raise errors.HttpError(404, f"Unknown model: {model_id}")
+            return self.models[model_id]
 
-    def _load_model_module(self, model_id: str) -> tuple[dict[str, Any], Any]:
-        """The model's metadata and imported module, importing it on first use."""
-        meta = self._get_model_meta(model_id)
-        if meta.get("parse_error"):
-            raise errors.HttpError(422, meta["parse_error"])
+    def load_model_module(self, model_id: str) -> tuple[dict[str, Any], Any]:
+        """Return the model's metadata and imported module, importing it on first use."""
+        with self.lock:
+            meta = self.get_model_meta(model_id)
+            if meta.get("parse_error"):
+                raise errors.HttpError(422, meta["parse_error"])
 
-        self.libraries.activate(meta["library_id"])
-        if model_id in self.loaded_modules:
-            return meta, self.loaded_modules[model_id]
+            self.libraries.activate(meta["library_id"])
+            if model_id in self.loaded_modules:
+                return meta, self.loaded_modules[model_id]
 
-        module, captured = model_loader.load(model_id, meta, self.libraries)
-        if captured is not None:
-            printable_cap, ref_cap = captured
-            self._script_captures[model_id] = printable_cap
-            if ref_cap:
-                self._script_ref_captures[model_id] = ref_cap
-        self.loaded_modules[model_id] = module
-        return meta, module
+            module, captured = model_loader.load(model_id, meta, self.libraries)
+            if captured is not None:
+                printable_cap, ref_cap = captured
+                self._script_captures[model_id] = printable_cap
+                if ref_cap:
+                    self._script_ref_captures[model_id] = ref_cap
+            self.loaded_modules[model_id] = module
+            return meta, module
 
     def _build_component_path_index(self, library_id: str) -> dict[Path, dict[str, Any]]:
         """Map resolved .py file paths across configured libraries to discovered parametric metadata.
@@ -323,7 +334,7 @@ class WorkerState:
     def get_schema(self, model_id: str) -> dict[str, Any]:
         """The model's parameter schema, defaults and metadata, for building its slider panel."""
         with self.lock:
-            meta = self._get_model_meta(model_id)
+            meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
             if meta.get("parametric") is False:
@@ -335,7 +346,7 @@ class WorkerState:
                     "defaults": {},
                 }
 
-            meta, module = self._load_model_module(model_id)
+            meta, module = self.load_model_module(model_id)
             params_cls, func = model_loader.resolve_entrypoints(meta, module)
 
             if params_cls is not None:
@@ -377,7 +388,7 @@ class WorkerState:
     ) -> dict[str, Any]:
         """Rename a model's display name and/or file (see rename.apply), then rediscover it."""
         with self.lock:
-            meta = self._get_model_meta(model_id)
+            meta = self.get_model_meta(model_id)
             py_file = Path(meta["path"]).resolve()
             lib_entry = self.libraries.get(meta.get("library_id", ""))
             lib_root = lib_entry["root"].resolve() if isinstance(lib_entry, dict) else None
@@ -394,9 +405,7 @@ class WorkerState:
                     "changed": False,
                 }
 
-            self.loaded_modules.pop(model_id, None)
-            self._script_captures.pop(model_id, None)
-            self._script_ref_captures.pop(model_id, None)
+            self.evict_model(model_id)
             self._ast_cache.clear()
             self.models.clear()
             self._render_cache.clear()
@@ -452,7 +461,7 @@ class WorkerState:
     ) -> dict[str, Any]:
         """Preview, or write, `params_dict` as the model's defaults (see update_defaults.apply_to_file)."""
         with self.lock:
-            meta = self._get_model_meta(model_id)
+            meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
             if meta.get("role") == "spec":
@@ -461,7 +470,7 @@ class WorkerState:
                 )
             params_cls = None
             if meta.get("parametric") is not False:
-                meta, module = self._load_model_module(model_id)
+                meta, module = self.load_model_module(model_id)
                 params_cls, _func = model_loader.resolve_entrypoints(meta, module)
 
             py_path = Path(meta["path"])
@@ -489,7 +498,7 @@ class WorkerState:
     def get_export_filename(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
         """The file name an export of the model with `params_dict` would get, without building it."""
         with self.lock:
-            meta = self._get_model_meta(model_id)
+            meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
             if meta.get("role") == "spec":
@@ -502,7 +511,7 @@ class WorkerState:
                     "library_id": meta["library_id"],
                 }
 
-            meta, module = self._load_model_module(model_id)
+            meta, module = self.load_model_module(model_id)
             params_cls, _ = model_loader.resolve_entrypoints(meta, module)
             stem = export.filename_stem(meta, module, params_cls, params_dict)
             return {
@@ -511,48 +520,74 @@ class WorkerState:
                 "library_id": meta["library_id"],
             }
 
-    def _build_shape(self, model_id: str, params_dict: dict[str, Any]) -> tuple[dict[str, Any], Any, float, str]:
+    def build_shape(self, model_id: str, params_dict: dict[str, Any]) -> tuple[dict[str, Any], Any, float, str]:
         """Run the model with `params_dict`. Returns (meta, result, build_ms, export_stem)."""
-        meta = self._get_model_meta(model_id)
-        if meta.get("parse_error"):
-            raise errors.HttpError(422, meta["parse_error"])
-        if meta.get("role") == "spec":
-            raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
+        with self.lock:
+            meta = self.get_model_meta(model_id)
+            if meta.get("parse_error"):
+                raise errors.HttpError(422, meta["parse_error"])
+            if meta.get("role") == "spec":
+                raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
 
-        cad_warmup.wait()
-        if not cad_warmup.HAS_BUILD123D:
-            raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
+            cad_warmup.wait()
+            if not cad_warmup.HAS_BUILD123D:
+                raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
-        meta, module = self._load_model_module(model_id)
-        params_obj: Any = None
+            meta, module = self.load_model_module(model_id)
+            params_obj: Any = None
 
-        if meta.get("parametric") is False:
-            # A plain script already ran when it was imported; pick out what it showed.
-            t0 = time.perf_counter()
-            result = model_loader.extract_script_geometry(
-                module,
-                self._script_captures.get(model_id, []),
-                self._script_ref_captures.get(model_id, []),
-            )
-            build_ms = (time.perf_counter() - t0) * 1000.0
-            export_stem = export.filename_stem(meta, module, None, params_dict)
-        else:
-            params_cls, func = model_loader.resolve_entrypoints(meta, module)
-            t0 = time.perf_counter()
+            if meta.get("parametric") is False:
+                # A plain script already ran when it was imported; pick out what it showed.
+                t0 = time.perf_counter()
+                result = model_loader.extract_script_geometry(
+                    module,
+                    self._script_captures.get(model_id, []),
+                    self._script_ref_captures.get(model_id, []),
+                )
+                build_ms = (time.perf_counter() - t0) * 1000.0
+                export_stem = export.filename_stem(meta, module, None, params_dict)
+            else:
+                params_cls, func = model_loader.resolve_entrypoints(meta, module)
+                t0 = time.perf_counter()
+                with model_loader.running(meta, self.libraries):
+                    result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
+                build_ms = (time.perf_counter() - t0) * 1000.0
+                export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
+
+            self.last_build = {
+                "model_id": model_id,
+                "params_json": json.dumps(params_dict, sort_keys=True),
+                "result": result,
+                "params_obj": params_obj,
+                "meta": meta,
+                "export_filename": export_stem,
+            }
+            return meta, result, build_ms, export_stem
+
+    def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
+        """Return reference/context geometry for `model_id` (captured `show_reference` or `preview_<stem>`), or None."""
+        with self.lock:
+            meta = self.get_model_meta(model_id)
+            if meta.get("parse_error"):
+                raise errors.HttpError(422, meta["parse_error"])
+            if meta.get("parametric") is False:
+                self.load_model_module(model_id)
+                return self._script_ref_captures.get(model_id) or None
+
+            cad_warmup.wait()
+            if not cad_warmup.HAS_BUILD123D:
+                raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
+
+            meta, module = self.load_model_module(model_id)
+            preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
+            if preview_fn is None:
+                return None
             with model_loader.running(meta, self.libraries):
-                result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
-            build_ms = (time.perf_counter() - t0) * 1000.0
-            export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
-
-        self.last_build = {
-            "model_id": model_id,
-            "params_json": json.dumps(params_dict, sort_keys=True),
-            "result": result,
-            "params_obj": params_obj,
-            "meta": meta,
-            "export_filename": export_stem,
-        }
-        return meta, result, build_ms, export_stem
+                if params_obj is not None:
+                    return preview_fn(params_obj)
+                params_cls, _ = model_loader.resolve_entrypoints(meta, module)
+                preview_result, _ = model_loader.call_entrypoint(preview_fn, params_cls, params_dict)
+                return preview_result
 
     def render(
         self,
@@ -572,7 +607,7 @@ class WorkerState:
             if my_seq != self._latest_render_seq():
                 return {"ok": False, "superseded": True, "model_id": model_id}
 
-            meta = self._get_model_meta(model_id)
+            meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
 
@@ -594,7 +629,7 @@ class WorkerState:
                     export_stem = self.last_build.get("export_filename") or "model"
                     build_ms = 0.0
                 else:
-                    meta, result, build_ms, export_stem = self._build_shape(model_id, params_dict)
+                    meta, result, build_ms, export_stem = self.build_shape(model_id, params_dict)
                     params_obj = self.last_build.get("params_obj")
             except Exception:
                 if my_seq != self._latest_render_seq():
@@ -608,26 +643,16 @@ class WorkerState:
             preview_traceback = ""
             if want_preview:
                 if meta.get("parametric") is False:
-                    preview_result = self._script_ref_captures.get(model_id) or None
+                    preview_result = self.build_preview(model_id, params_dict)
                 else:
-                    meta, module = self._load_model_module(model_id)
-                    preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
-                    if preview_fn is not None:
-                        t_prev = time.perf_counter()
-                        try:
-                            with model_loader.running(meta, self.libraries):
-                                if params_obj is not None:
-                                    preview_result = preview_fn(params_obj)
-                                else:
-                                    params_cls, _ = model_loader.resolve_entrypoints(meta, module)
-                                    preview_result, _ = model_loader.call_entrypoint(
-                                        preview_fn, params_cls, params_dict
-                                    )
-                        except Exception as exc:
-                            preview_result = None
-                            preview_warning = f"Preview failed: {exc}"
-                            preview_traceback = traceback.format_exc()
-                        build_ms += (time.perf_counter() - t_prev) * 1000.0
+                    t_prev = time.perf_counter()
+                    try:
+                        preview_result = self.build_preview(model_id, params_dict, params_obj=params_obj)
+                    except Exception as exc:
+                        preview_result = None
+                        preview_warning = f"Preview failed: {exc}"
+                        preview_traceback = traceback.format_exc()
+                    build_ms += (time.perf_counter() - t_prev) * 1000.0
                 if my_seq != self._latest_render_seq():
                     return {"ok": False, "superseded": True, "model_id": model_id}
 
@@ -702,7 +727,7 @@ class WorkerState:
         lin_defl, ang_defl = export.resolve_export_deflection(quality, linear_deflection, angular_deflection)
 
         with self.lock:
-            meta = self._get_model_meta(model_id)
+            meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
 
@@ -715,7 +740,7 @@ class WorkerState:
                 result = self.last_build["result"]
                 export_stem = self.last_build.get("export_filename") or "model"
             else:
-                _, result, _, export_stem = self._build_shape(model_id, params_dict)
+                _, result, _, export_stem = self.build_shape(model_id, params_dict)
 
             if output_path:
                 out = Path(output_path).expanduser().resolve()
