@@ -12,13 +12,14 @@
 /* No built-in daisyUI themes: SliderCAD ships only the three it defines below, so
    `themes: false` keeps the stock palettes (and their CSS) out of the bundle. */
 /*
- * Text utilities for the coloured roles (text-primary-text, text-secondary-text, hover:...). `inline`
- * keeps the var() reference, so they follow whichever theme the element sits in.
+ * Utilities for the coloured roles (text-primary-text, text-secondary-text, hover:..., text-brand and
+ * bg-brand). `inline` keeps the var() reference, so they follow whichever theme the element sits in.
  */
 @theme inline {
 	--color-primary-text: var(--primary-text-color);
 	--color-secondary-text: var(--secondary-text-color);
 	--color-accent-text: var(--accent-text-color);
+	--color-brand: var(--brand-color);
 }
 
 @plugin 'daisyui' {
@@ -525,6 +526,10 @@ dialog.studio-dialog {
 		--success-text-color: var(--color-success);
 		--status-bar-alert-opacity: 0.85;
 		--soft-wash-strength: 12%;
+
+		/* The logo's blue (the cube, "CAD" and the slider bar). A logotype has no contrast floor, so it
+		   keeps the primary fill in every theme rather than the paler or darker primary text colour. */
+		--brand-color: var(--color-primary);
 
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
