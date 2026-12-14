@@ -901,6 +901,22 @@ func (m *Manager) RenameModel(ctx context.Context, modelID string, name, fileSte
 	return &out, nil
 }
 
+// QualifyImports rewrites the plain imports of pyFile, a model copied out of sourceLibraryID, to that
+// library's namespace. moving lists the source library files (slash-separated, relative to it) that
+// move along with the model; imports of those stay plain.
+func (m *Manager) QualifyImports(ctx context.Context, pyFile, sourceLibraryID string, moving []string) (*QualifyImportsResponse, error) {
+	var out QualifyImportsResponse
+	err := m.doJSON(ctx, http.MethodPost, "/libraries/qualify-imports", map[string]any{
+		"path":              pyFile,
+		"source_library_id": sourceLibraryID,
+		"moving":            moving,
+	}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func buildExportPayload(params map[string]any, opts ExportOptions) map[string]any {
 	if params == nil {
 		params = map[string]any{}
