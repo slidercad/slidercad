@@ -92,41 +92,6 @@
 	--noise: 0;
 }
 
-/* Dark text on a mid-light gray. Primary, secondary and accent are dark enough to be read as text and
-   icons on the base, so they take light -content. */
-@plugin 'daisyui/theme' {
-	name: 'slider-light-gray';
-	color-scheme: light;
-	--color-base-100: oklch(78% 0.01 277.5);
-	--color-base-200: oklch(75.5% 0.011 277.5);
-	--color-base-300: oklch(72.5% 0.012 277.5);
-	--color-base-content: oklch(20% 0.03 277);
-	--color-primary: oklch(37% 0.09 245);
-	--color-primary-content: oklch(97% 0.01 245);
-	--color-secondary: oklch(36% 0.17 302);
-	--color-secondary-content: oklch(97% 0.01 302);
-	--color-accent: oklch(30% 0.065 67);
-	--color-accent-content: oklch(97% 0.01 67);
-	--color-neutral: oklch(36% 0.03 275.5);
-	--color-neutral-content: oklch(95% 0.01 275.5);
-	--color-info: oklch(68% 0.1 215);
-	--color-info-content: oklch(16% 0.03 215);
-	--color-success: oklch(66% 0.15 150);
-	--color-success-content: oklch(16% 0.03 150);
-	--color-warning: oklch(78% 0.15 65);
-	--color-warning-content: oklch(16% 0.03 65);
-	--color-error: oklch(62% 0.2 24.43);
-	--color-error-content: oklch(16% 0.03 24.43);
-	--radius-selector: 0.5rem;
-	--radius-field: 0.5rem;
-	--radius-box: 0.5rem;
-	--size-selector: 0.25rem;
-	--size-field: 0.25rem;
-	--border: 1px;
-	--depth: 0;
-	--noise: 0;
-}
-
 /* A dim dark theme, not a mid-gray: no text colour keeps good contrast on 50% gray. */
 @plugin 'daisyui/theme' {
 	name: 'slider-dark-gray';
@@ -773,16 +738,6 @@ dialog.studio-dialog {
 		--status-bar-alert-opacity: 1;
 		--hint-opacity: 0.8;
 		--path-text-opacity: 0.8;
-	}
-
-	[data-theme='slider-light-gray'] {
-		--error-text-color: oklch(36% 0.15 24);
-		--warning-text-color: oklch(35% 0.09 55);
-		--info-text-color: oklch(34% 0.075 235);
-		--success-text-color: oklch(33% 0.085 155);
-		--status-bar-alert-opacity: 1;
-		--hint-opacity: 0.85;
-		--path-text-opacity: 0.85;
 	}
 
 	[data-theme='slider-dark-gray'] {

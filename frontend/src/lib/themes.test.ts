@@ -16,11 +16,7 @@ describe('normalizeTheme', () => {
 });
 
 describe('LIGHT_THEMES', () => {
-	it('lists the themes with dark text, in picker order', () => {
-		expect(THEME_OPTIONS.map((o) => o.id).filter((id) => LIGHT_THEMES.has(id))).toEqual([
-			'slider-light-gray',
-			'slider-light',
-		]);
-		expect(THEME_OPTIONS.map((o) => o.id)).toEqual(expect.arrayContaining([...LIGHT_THEMES]));
+	it('lists only the light theme', () => {
+		expect([...LIGHT_THEMES]).toEqual(['slider-light']);
 	});
 });

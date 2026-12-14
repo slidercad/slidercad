@@ -15,7 +15,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
-- **New themes: Slider Dark Gray, Slider Light Gray and Slider Light.** Three more themes join Slider, from a dim gray to near-white. The stock Dark, Light, Dracula, Night and Emerald themes are removed, and a saved choice of one of them falls back to Slider. Warning, error, info and success text (hints, soft alerts and badges, notes and status icons) is legible on every theme.
+- **New themes: Slider Dark Gray and Slider Light.** Two more themes join Slider, a dim gray and a light one. The stock Dark, Light, Dracula, Night and Emerald themes are removed, and a saved choice of one of them falls back to Slider. Warning, error, info and success text (hints, soft alerts and badges, notes and status icons) is legible on every theme.
 
 ### Fixed
 

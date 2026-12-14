@@ -1,12 +1,11 @@
 export const DEFAULT_THEME = 'slider';
 
 /** Themes drawn in light colours: they put three-cad-viewer in its light mode. */
-export const LIGHT_THEMES = new Set(['slider-light', 'slider-light-gray']);
+export const LIGHT_THEMES = new Set(['slider-light']);
 
 export const THEME_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
 	{ id: 'slider', label: 'Slider' },
 	{ id: 'slider-dark-gray', label: 'Slider Dark Gray' },
-	{ id: 'slider-light-gray', label: 'Slider Light Gray' },
 	{ id: 'slider-light', label: 'Slider Light' },
 ];
 
