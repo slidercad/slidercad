@@ -29,9 +29,7 @@
 	</div>
 	<div class="theme-gallery__columns">
 		{#each shown as option (option.id)}
-			<div class="theme-gallery__column">
-				<ThemeSample theme={option.id} label={option.label} />
-			</div>
+			<ThemeSample theme={option.id} label={option.label} />
 		{/each}
 	</div>
 </div>

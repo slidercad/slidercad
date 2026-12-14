@@ -561,6 +561,8 @@ dialog.studio-dialog {
 		--theme-sample-fill-pad-x: calc(var(--spacing) * 2);
 		--theme-sample-fill-radius: var(--radius-field);
 		--theme-sample-column-width: 26rem;
+		/* ThemeSample's header and its seven sections: one gallery row each, so they line up across themes. */
+		--theme-sample-rows: 8;
 
 		/* Lists: hover and selection washes shared by tree rows and menus */
 		--list-item-hover-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
@@ -808,14 +810,18 @@ dialog.studio-dialog {
 	}
 
 	.theme-gallery__columns {
-		display: flex;
-		align-items: flex-start;
-		overflow-x: auto;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(var(--theme-sample-column-width), 1fr);
+		grid-template-rows: repeat(var(--theme-sample-rows), auto);
 	}
 
-	.theme-gallery__column {
-		flex: 1 0 var(--theme-sample-column-width);
-		min-width: var(--theme-sample-column-width);
+	/* Each sample's header and sections share the gallery's rows, so a sample lines up with the
+	   same sample in every other theme however tall any one of them grows. */
+	.theme-gallery__columns > .theme-sample {
+		display: grid;
+		grid-row: 1 / -1;
+		grid-template-rows: subgrid;
 	}
 
 	.theme-sample {
@@ -828,6 +834,10 @@ dialog.studio-dialog {
 	.theme-sample__name {
 		font-size: var(--theme-sample-name-font-size);
 		font-weight: 600;
+	}
+
+	.theme-sample__report-summary {
+		cursor: pointer;
 	}
 
 	.theme-sample__failures {
