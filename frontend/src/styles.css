@@ -109,9 +109,9 @@
 @plugin 'daisyui/theme' {
 	name: 'slider-gray';
 	color-scheme: dark;
-	--color-base-100: oklch(42% 0.02 277.5);
-	--color-base-200: oklch(40% 0.02 277.5);
-	--color-base-300: oklch(37.5% 0.019 277.5);
+	--color-base-100: oklch(40% 0.02 277.5);
+	--color-base-200: oklch(38% 0.02 277.5);
+	--color-base-300: oklch(35.5% 0.019 277.5);
 	--color-base-content: oklch(97% 0.006 277);
 	--color-primary: oklch(75% 0.145 245);
 	--color-primary-content: oklch(16% 0.03 245);
@@ -772,9 +772,9 @@ dialog.studio-dialog {
 	}
 
 	[data-theme='slider-gray'] {
-		--primary-text-color: oklch(87% 0.08 245);
-		--secondary-text-color: oklch(89% 0.062 302);
-		--accent-text-color: oklch(90% 0.1 346.812);
+		--primary-text-color: oklch(90% 0.064 245);
+		--secondary-text-color: oklch(92% 0.05 302);
+		--accent-text-color: oklch(93% 0.08 346.812);
 		--error-text-color: oklch(88% 0.1 24);
 		--warning-text-color: oklch(90% 0.11 85);
 		--info-text-color: oklch(88% 0.07 210);
