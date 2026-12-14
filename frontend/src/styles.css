@@ -69,29 +69,32 @@
  * variables here, with nothing derived from them in a theme-specific way, so a
  * later user setting can override them on <html> without touching a theme.
  */
+
+/* Built on daisyUI's Emerald: neutral bases in clear steps, slate text and saturated fills, at Slider's
+   hues and radii. Base-100 stays a little under white so the page is not glaring. */
 @plugin 'daisyui/theme' {
 	name: 'slider-light';
 	color-scheme: light;
-	--color-base-100: oklch(98.5% 0.004 277.5);
-	--color-base-200: oklch(96% 0.008 277.5);
-	--color-base-300: oklch(93% 0.012 277.5);
-	--color-base-content: oklch(24% 0.03 277);
-	--color-primary: oklch(66% 0.15 245);
-	--color-primary-content: oklch(16% 0.03 245);
-	--color-secondary: oklch(66% 0.17 302);
-	--color-secondary-content: oklch(16% 0.03 302);
-	--color-accent: oklch(80% 0.14 67);
-	--color-accent-content: oklch(16% 0.03 67);
-	--color-neutral: oklch(40% 0.03 275.5);
-	--color-neutral-content: oklch(97% 0.01 275.5);
-	--color-info: oklch(74% 0.09 215);
-	--color-info-content: oklch(16% 0.03 215);
-	--color-success: oklch(72% 0.15 150);
-	--color-success-content: oklch(16% 0.03 150);
-	--color-warning: oklch(82% 0.14 72);
-	--color-warning-content: oklch(16% 0.03 72);
-	--color-error: oklch(66% 0.2 24.43);
-	--color-error-content: oklch(16% 0.03 24.43);
+	--color-base-100: oklch(97.5% 0 0);
+	--color-base-200: oklch(91% 0 0);
+	--color-base-300: oklch(85% 0 0);
+	--color-base-content: oklch(35.5% 0.032 263);
+	--color-primary: oklch(62% 0.156 245);
+	--color-primary-content: oklch(18% 0.03 245);
+	--color-secondary: oklch(56% 0.21 302);
+	--color-secondary-content: oklch(98% 0.01 302);
+	--color-accent: oklch(80% 0.16 67);
+	--color-accent-content: oklch(18% 0.03 67);
+	--color-neutral: oklch(35.5% 0.032 263);
+	--color-neutral-content: oklch(98% 0.005 263);
+	--color-info: oklch(72% 0.136 225);
+	--color-info-content: oklch(18% 0.03 225);
+	--color-success: oklch(66% 0.17 150);
+	--color-success-content: oklch(18% 0.03 150);
+	--color-warning: oklch(82% 0.148 72);
+	--color-warning-content: oklch(18% 0.03 72);
+	--color-error: oklch(64% 0.22 24.43);
+	--color-error-content: oklch(18% 0.03 24.43);
 	--radius-selector: 0.5rem;
 	--radius-field: 0.5rem;
 	--radius-box: 0.5rem;
@@ -750,13 +753,16 @@ dialog.studio-dialog {
 	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Slider needs
 	   none: its fills are pale enough to read as text, which is the default. */
 	[data-theme='slider-light'] {
-		--error-text-color: oklch(50% 0.19 24);
-		--warning-text-color: oklch(54% 0.15 55);
-		--info-text-color: oklch(46% 0.12 232);
-		--success-text-color: oklch(46% 0.11 155);
+		--primary-text-color: oklch(44% 0.114 245);
+		--secondary-text-color: oklch(43% 0.2 302);
+		--accent-text-color: oklch(38% 0.085 67);
+		--error-text-color: oklch(47% 0.19 24);
+		--warning-text-color: oklch(46% 0.12 55);
+		--info-text-color: oklch(45% 0.092 232);
+		--success-text-color: oklch(44% 0.122 152);
 		--status-bar-alert-opacity: 1;
-		--hint-opacity: 0.8;
-		--path-text-opacity: 0.8;
+		--hint-opacity: 0.85;
+		--path-text-opacity: 0.85;
 	}
 
 	[data-theme='slider'] {
