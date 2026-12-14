@@ -27,6 +27,7 @@ from . import (
     export,
     library_isolation,
     model_loader,
+    qualify_imports,
     rename,
     schema,
     tessellate,
@@ -419,6 +420,27 @@ class WorkerState:
                 "path": new_meta["path"],
                 "changed": True,
             }
+
+    def qualify_imports(self, path: str, source_library_id: str, moving: list[str]) -> dict[str, Any]:
+        """Qualify the plain imports in `path`, a model copied out of `source_library_id`, with that
+        library's namespace (see qualify_imports). `moving` lists the files, relative to the source
+        library, that move along with it."""
+        with self.lock:
+            source = self.libraries.get(source_library_id)
+            if source is None:
+                raise errors.HttpError(404, f"Unknown library: {source_library_id}")
+            namespace = source.get("default_namespace", "")
+            if not namespace:
+                raise errors.HttpError(422, f"Library {source_library_id} has no namespace to import it by")
+            py_file = Path(path).resolve()
+            if py_file.suffix != ".py" or not any(
+                py_file.is_relative_to(lib["root"].resolve()) for lib in self.libraries
+            ):
+                raise errors.HttpError(403, "Model path is outside the configured libraries")
+            root = source["root"].resolve()
+            changed = qualify_imports.apply(py_file, root, namespace, {(root / rel).resolve() for rel in moving})
+            self._ast_cache.clear()
+            return {"ok": True, "changed": changed, "namespace": namespace}
 
     def update_defaults(
         self,
