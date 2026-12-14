@@ -335,6 +335,8 @@ export interface ModelDetailResponse {
 	error?: string;
 	code?: string;
 	traceback?: string;
+	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
+	summary?: string;
 }
 
 export interface BBox {
@@ -366,6 +368,8 @@ export interface RenderResponse {
 	error?: string;
 	code?: string;
 	traceback?: string;
+	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
+	summary?: string;
 }
 
 export interface CancelRenderResponse {
@@ -383,6 +387,8 @@ export interface ExportResult {
 	error?: string;
 	code?: string;
 	traceback?: string;
+	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
+	summary?: string;
 }
 
 export interface ScaffoldRequest {
@@ -537,7 +543,7 @@ export type StatusState =
 	  }
 	| { kind: 'message'; message: string }
 	/** `action` names a failed side action (export, open in editor, ...); a build failure leaves it unset. */
-	| { kind: 'error'; error: string; traceback?: string; action?: string };
+	| { kind: 'error'; error: string; traceback?: string; summary?: string; action?: string };
 
 export type SkillTargetStatus =
 	'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';

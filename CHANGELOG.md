@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Plain-words geometry errors.** A failed fillet or chamfer, an empty boolean result, an invalid shape or any other OCCT `StdFail_NotDone` now leads the error panel (and the export dialog) with one readable sentence; the raw message and Python traceback stay below it.
+
 ### Fixed
 
 - Renaming the canonical Base preset in a read-only library is now refused on the server just like project preset writes.

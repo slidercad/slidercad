@@ -439,6 +439,7 @@ export class StudioState {
 	modelLoading = $state(false);
 	modelLoadError = $state('');
 	modelLoadTraceback = $state('');
+	modelLoadSummary = $state('');
 	fields = $state<ParamField[]>([]);
 	defaults = $state<ParamsRecord>({});
 	#params = $state<ParamsRecord>({});
@@ -528,6 +529,7 @@ export class StudioState {
 			activeModel: this.activeModel,
 			modelLoadError: this.modelLoadError,
 			modelLoadTraceback: this.modelLoadTraceback,
+			modelLoadSummary: this.modelLoadSummary,
 			status: this.status,
 		}),
 	);
@@ -985,6 +987,7 @@ export class StudioState {
 		this.lastExportPath = '';
 		this.modelLoadError = '';
 		this.modelLoadTraceback = '';
+		this.modelLoadSummary = '';
 		this.lastRenderedKey = '';
 		this.lastRenderedWithPreview = false;
 		this.hasMesh = false;
@@ -1144,6 +1147,7 @@ export class StudioState {
 		this.modelLoading = true;
 		this.modelLoadError = '';
 		this.modelLoadTraceback = '';
+		this.modelLoadSummary = '';
 		this.lastExportPath = '';
 		this.defaultExportFilename = '';
 		this.exportFilename = '';
@@ -1168,6 +1172,7 @@ export class StudioState {
 				this.viewport?.clear();
 				this.modelLoadError = resp.error || 'Failed to load model schema';
 				this.modelLoadTraceback = resp.traceback || '';
+				this.modelLoadSummary = resp.summary || '';
 				return;
 			}
 
@@ -1185,6 +1190,7 @@ export class StudioState {
 				this.viewport?.clear();
 				this.modelLoadError = resp.error || resp.model.parse_error || 'Failed to parse model script';
 				this.modelLoadTraceback = resp.traceback || '';
+				this.modelLoadSummary = resp.summary || '';
 				return;
 			}
 
@@ -1252,6 +1258,7 @@ export class StudioState {
 			this.viewport?.clear();
 			this.modelLoadError = err instanceof Error ? err.message : String(err);
 			this.modelLoadTraceback = err instanceof ApiRequestError ? (err.traceback ?? '') : '';
+			this.modelLoadSummary = err instanceof ApiRequestError ? (err.summary ?? '') : '';
 		} finally {
 			if (this.activeModelId === modelId) {
 				this.modelLoading = false;
@@ -1470,6 +1477,7 @@ export class StudioState {
 					kind: 'error',
 					error: resp.error || 'Model build failed',
 					traceback: resp.traceback,
+					summary: resp.summary,
 				};
 				return;
 			}
@@ -1526,6 +1534,7 @@ export class StudioState {
 				kind: 'error',
 				error: err instanceof Error ? err.message : String(err),
 				traceback: err instanceof ApiRequestError ? err.traceback : undefined,
+				summary: err instanceof ApiRequestError ? err.summary : undefined,
 			};
 		} finally {
 			if (seq === this.latestRenderSeq) {
@@ -1792,6 +1801,7 @@ export class StudioState {
 		size?: number;
 		error?: string;
 		traceback?: string;
+		summary?: string;
 	}> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
@@ -1814,8 +1824,9 @@ export class StudioState {
 					action: 'Export failed',
 					error,
 					traceback: resp.traceback,
+					summary: resp.summary,
 				};
-				return { ok: false, error, traceback: resp.traceback };
+				return { ok: false, error, traceback: resp.traceback, summary: resp.summary };
 			}
 			if (resp.cancelled) {
 				return { ok: true, cancelled: true };
@@ -1833,13 +1844,15 @@ export class StudioState {
 			this.lastExportPath = '';
 			const error = err instanceof Error ? err.message : String(err);
 			const traceback = err instanceof ApiRequestError ? err.traceback : undefined;
+			const summary = err instanceof ApiRequestError ? err.summary : undefined;
 			this.status = {
 				kind: 'error',
 				action: 'Export failed',
 				error,
 				traceback,
+				summary,
 			};
-			return { ok: false, error, traceback };
+			return { ok: false, error, traceback, summary };
 		} finally {
 			this.exporting = false;
 		}
@@ -2055,6 +2068,7 @@ export class StudioState {
 								kind: 'error',
 								error: resp.error || 'Failed to reload model schema',
 								traceback: resp.traceback,
+								summary: resp.summary,
 							};
 						} else if (resp.model.parse_error) {
 							this.activeModel = resp.model;
@@ -2062,6 +2076,7 @@ export class StudioState {
 								kind: 'error',
 								error: resp.error || resp.model.parse_error || 'Failed to parse model script',
 								traceback: resp.traceback,
+								summary: resp.summary,
 							};
 						} else {
 							// Carry over only what the user changed, so edited source defaults take effect.
@@ -2099,6 +2114,7 @@ export class StudioState {
 							);
 							this.modelLoadError = '';
 							this.modelLoadTraceback = '';
+							this.modelLoadSummary = '';
 							this.lastRenderedKey = '';
 							this.lastRenderedWithPreview = false;
 							this.observedHasPreview = false;
@@ -2112,6 +2128,7 @@ export class StudioState {
 							kind: 'error',
 							error: err instanceof Error ? err.message : String(err),
 							traceback: err instanceof ApiRequestError ? err.traceback : undefined,
+							summary: err instanceof ApiRequestError ? err.summary : undefined,
 						};
 					}
 				}

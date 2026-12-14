@@ -109,7 +109,7 @@
 						{#if missingSdk}
 							<MissingSdkNameNotice name={missingSdk} />
 						{:else}
-							<div class="text-xs opacity-60">See the error details below</div>
+							<div class="hint">{studio.modelFailure.summary ?? 'See the error details below'}</div>
 						{/if}
 					</div>
 				{:else if !studio.hasLibraries}

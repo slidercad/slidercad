@@ -64,6 +64,7 @@
 
 	let exportError = $state('');
 	let exportTraceback = $state('');
+	let exportSummary = $state('');
 	let exportSuccess = $state<{ filename: string; sizeKb: number } | null>(null);
 
 	let revealLabel = $derived(revealActionLabel(studio.os));
@@ -74,6 +75,7 @@
 		quality = studio.exportQuality ?? studio.config.export_quality ?? 'standard';
 		exportError = '';
 		exportTraceback = '';
+		exportSummary = '';
 		exportSuccess = null;
 	}
 
@@ -99,6 +101,7 @@
 		saveExportFormat(next);
 		exportError = '';
 		exportTraceback = '';
+		exportSummary = '';
 	}
 
 	function handleQualityChange(next: ExportQuality) {
@@ -106,6 +109,7 @@
 		studio.setExportQuality(next);
 		exportError = '';
 		exportTraceback = '';
+		exportSummary = '';
 	}
 
 	async function handleSubmit(e: SubmitEvent) {
@@ -114,6 +118,7 @@
 
 		exportError = '';
 		exportTraceback = '';
+		exportSummary = '';
 		exportSuccess = null;
 
 		if (isMeshFormat && quality === 'custom') {
@@ -146,6 +151,7 @@
 		if (!res.ok) {
 			exportError = res.error || 'Export failed';
 			exportTraceback = res.traceback || '';
+			exportSummary = res.summary || '';
 			return;
 		}
 
@@ -322,6 +328,9 @@
 			<!-- Inline feedback -->
 			{#if exportError}
 				<Alert variant="error" title="Export Failed">
+					{#if exportSummary}
+						<p class="select-text">{exportSummary}</p>
+					{/if}
 					<p class="font-mono break-words whitespace-pre-wrap select-text">{exportError}</p>
 					{#if exportTraceback}
 						<details class="w-full pt-1">

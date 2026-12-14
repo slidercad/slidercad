@@ -393,14 +393,23 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, code, message string, traceback ...string) {
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeWorkerError(w, status, code, message, worker.ErrorDetail{})
+}
+
+// writeWorkerError is writeError for a failure the worker reported, passing its traceback
+// and plain-words summary through to the UI.
+func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
 	payload := map[string]any{
 		"ok":    false,
 		"code":  code,
 		"error": message,
 	}
-	if len(traceback) > 0 && strings.TrimSpace(traceback[0]) != "" {
-		payload["traceback"] = traceback[0]
+	if strings.TrimSpace(detail.Traceback) != "" {
+		payload["traceback"] = detail.Traceback
+	}
+	if strings.TrimSpace(detail.Summary) != "" {
+		payload["summary"] = detail.Summary
 	}
 	writeJSON(w, status, payload)
 }

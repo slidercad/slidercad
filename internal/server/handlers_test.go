@@ -1975,7 +1975,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/models/lib%2Ffast/render":
             return self._send({"ok": True, "model_id": "lib/fast", "shapes": {"parts": []}, "raw_marker": 42})
         if self.path == "/models/lib%2Fbroken/render":
-            return self._send({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1"}, 422)
+            return self._send({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1", "summary": "A fillet or chamfer failed."}, 422)
         self._send({"ok": False, "error": "Unknown model: missing"}, 404)
 
 srv = _Server(("127.0.0.1", 0), H)
@@ -2013,8 +2013,9 @@ srv.serve_forever()
 		Code      string `json:"code"`
 		Error     string `json:"error"`
 		Traceback string `json:"traceback"`
+		Summary   string `json:"summary"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil || errResp.OK || errResp.Code != "model_build_error" || errResp.Traceback != "tb line 1" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil || errResp.OK || errResp.Code != "model_build_error" || errResp.Traceback != "tb line 1" || errResp.Summary != "A fillet or chamfer failed." {
 		t.Fatalf("unexpected 422 envelope: %s", rec.Body.String())
 	}
 

@@ -195,6 +195,9 @@
 						{/if}
 					</button>
 				{/snippet}
+				{#if studio.modelFailure.summary}
+					<p class="select-text">{studio.modelFailure.summary}</p>
+				{/if}
 				<p class="font-mono break-words whitespace-pre-wrap select-text">{studio.modelFailure.message}</p>
 				{#if studio.modelFailure.traceback}
 					<details class="w-full pt-1">

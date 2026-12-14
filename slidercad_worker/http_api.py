@@ -192,14 +192,11 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             except errors.HttpError as exc:
                 self._send_json({"ok": False, "error": exc.message, **exc.extra}, status=exc.status)
             except Exception as exc:
-                self._send_json(
-                    {
-                        "ok": False,
-                        "error": str(exc),
-                        "traceback": traceback.format_exc(),
-                    },
-                    status=500,
-                )
+                body: dict[str, Any] = {"ok": False, "error": str(exc), "traceback": traceback.format_exc()}
+                summary = errors.describe_build_error(exc)
+                if summary:
+                    body["summary"] = summary
+                self._send_json(body, status=500)
 
         def _not_found(self, path: str) -> None:
             self._send_json({"ok": False, "error": f"Not found: {path}"}, status=404)

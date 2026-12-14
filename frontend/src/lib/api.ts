@@ -52,13 +52,15 @@ export class ApiRequestError extends Error {
 	status: number;
 	code?: string;
 	traceback?: string;
+	summary?: string;
 
-	constructor(message: string, status: number, code?: string, traceback?: string) {
+	constructor(message: string, status: number, code?: string, traceback?: string, summary?: string) {
 		super(message);
 		this.name = 'ApiRequestError';
 		this.status = status;
 		this.code = code;
 		this.traceback = traceback;
+		this.summary = summary;
 	}
 }
 
@@ -100,7 +102,8 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
 				: `HTTP ${res.status}: ${text}`;
 		const code = typeof obj.code === 'string' ? obj.code : undefined;
 		const traceback = typeof obj.traceback === 'string' ? obj.traceback : undefined;
-		throw new ApiRequestError(errMsg, res.status, code, traceback);
+		const summary = typeof obj.summary === 'string' ? obj.summary : undefined;
+		throw new ApiRequestError(errMsg, res.status, code, traceback, summary);
 	}
 	if (!res.ok) {
 		throw new ApiRequestError(`HTTP ${res.status}: ${text}`, res.status);
@@ -374,6 +377,7 @@ export async function exportModel(
 							: errText || `Export failed (${res.status})`,
 					code: typeof obj.code === 'string' ? obj.code : undefined,
 					traceback: typeof obj.traceback === 'string' ? obj.traceback : undefined,
+					summary: typeof obj.summary === 'string' ? obj.summary : undefined,
 				};
 			}
 		} catch {
