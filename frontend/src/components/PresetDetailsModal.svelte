@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { presetDisplayDescription } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
 	import { normalizeTags } from '../lib/tags';
 	import type { VerificationStatus } from '../lib/types';
@@ -19,6 +20,7 @@
 
 	const model = $derived(studio.activeModel);
 	const preset = $derived(studio.selectedPreset);
+	const presetDesc = $derived(preset ? presetDisplayDescription(preset) : '');
 	const current = $derived(getPresetVerification(preset));
 	const modified = $derived(studio.paramsModified);
 
@@ -127,9 +129,9 @@
 						<Badge tone="warning">Modified</Badge>
 					{/if}
 				</div>
-				{#if preset.description}
+				{#if presetDesc}
 					<p class="text-xs leading-relaxed break-words whitespace-pre-wrap opacity-80">
-						{preset.description}
+						{presetDesc}
 					</p>
 				{/if}
 				{#if preset.tags && preset.tags.length > 0}

@@ -30,7 +30,7 @@ import {
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
 import { modelFailure } from './modelFailure';
-import { BASE_PRESET_KEY, openingPresetKey } from './presetSelection';
+import { BASE_PRESET_KEY, hasCustomBaseMeta, openingPresetKey } from './presetSelection';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
@@ -1541,13 +1541,7 @@ export class StudioState {
 		const isSpec = this.models.find((m) => m.id === modelId)?.role === 'spec';
 		const basePreset = presets.find((p) => p.key === BASE_PRESET_KEY);
 		const named = presets.filter((p) => p.key !== BASE_PRESET_KEY);
-		const hasBaseMeta = Boolean(
-			basePreset
-			&& ((basePreset.label.trim() !== '' && basePreset.label.trim() !== 'Base')
-				|| (basePreset.description.trim() !== ''
-					&& basePreset.description.trim() !== 'Parameters defined in the model script')
-				|| (basePreset.tags && basePreset.tags.length > 0)),
-		);
+		const hasBaseMeta = Boolean(basePreset && hasCustomBaseMeta(basePreset));
 		const toSummary = (p: Preset): PresetSummary => ({
 			key: p.key,
 			label: p.label,

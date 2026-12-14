@@ -1,3 +1,4 @@
+import { BASE_PRESET_KEY, isCustomBaseLabel } from './presetSelection';
 import { isModelUntagged, matchModelTagSlugs, normalizeTags, tagSlug } from './tags';
 import type { Library, ModelInfo, PresetSummary } from './types';
 
@@ -104,6 +105,11 @@ function modelOwnHaystack(model: ModelInfo): string {
 }
 
 function presetHaystack(preset: PresetSummary): string {
+	if (preset.key === BASE_PRESET_KEY) {
+		return [isCustomBaseLabel(preset.label) ? preset.label : '', preset.description ?? '', ...(preset.tags ?? [])]
+			.join(' ')
+			.toLowerCase();
+	}
 	return [preset.label, preset.key, preset.description ?? '', ...(preset.tags ?? [])].join(' ').toLowerCase();
 }
 
