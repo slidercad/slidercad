@@ -74,6 +74,8 @@ type Server struct {
 	worker   *worker.Manager
 	watcher  *watcher.Watcher
 	dialogs  DesktopDialogs
+	// readOnly reports files that appear or change inside read-only libraries.
+	readOnly *readOnlyChanges
 
 	windowMu sync.RWMutex
 	window   DesktopWindow
@@ -222,6 +224,12 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 
 	s.envOps = s.defaultEnvOps()
 	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)
+	s.readOnly = newReadOnlyChanges(
+		readOnlyChangeDebounce,
+		func() []config.Library { return s.cfgStore.Get().Libraries },
+		func(ev readOnlyChangeEvent) { s.broadcastSSE("readonly-library-changed", ev) },
+	)
+	s.watcher.OnFileChange(s.readOnly.record)
 	s.registerRoutes()
 	return s
 }
@@ -268,6 +276,7 @@ func (s *Server) StartServices() {
 // Shutdown stops any in-flight setup task, the file watcher, and the Python worker cleanly.
 func (s *Server) Shutdown() {
 	s.shuttingDown.Store(true)
+	s.readOnly.stop()
 	s.cancelSetupTask()
 	if s.watcher != nil {
 		s.watcher.Stop()
