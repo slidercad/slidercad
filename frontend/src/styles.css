@@ -794,6 +794,12 @@ dialog.studio-dialog {
 }
 
 @layer components {
+	/* Scrolls itself: the app locks html and body to the window, and a Settings preview will sit in a pane. */
+	.theme-gallery {
+		height: 100%;
+		overflow: auto;
+	}
+
 	.theme-gallery__toolbar {
 		display: flex;
 		align-items: center;
