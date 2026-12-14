@@ -4,9 +4,9 @@ export const DEFAULT_THEME = 'slider';
 export const LIGHT_THEMES = new Set(['slider-light']);
 
 export const THEME_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
-	{ id: 'slider', label: 'Slider' },
-	{ id: 'slider-gray', label: 'Slider Gray' },
-	{ id: 'slider-light', label: 'Slider Light' },
+	{ id: 'slider', label: 'Dark' },
+	{ id: 'slider-gray', label: 'Gray' },
+	{ id: 'slider-light', label: 'Light' },
 ];
 
 const KNOWN_THEMES = new Set(THEME_OPTIONS.map((option) => option.id));
