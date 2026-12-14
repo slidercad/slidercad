@@ -8,6 +8,13 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Fixed
+
+- Renaming the canonical Base preset in a read-only library is now refused on the server just like project preset writes.
+- `when=` validation now accepts `Enum` and `StrEnum` members (and serializes them cleanly for the UI), multi-member optional unions such as `int | float | None`, and sibling `TYPE_CHECKING`-only annotations.
+- The viewport notice for an unresolved `slidercad` import now covers both newer libraries and older libraries referencing removed names instead of always telling users to update SliderCAD.
+- Explorer search no longer matches every model with presets when searching generic words such as `base`, `model`, `script`, or `parameters`.
+
 ## [0.7.0] - 2026-12-13
 
 **Upgrading from 0.6.** Update models that used the old `slidercad` aliases or decorators: replace `desc=` with `description=` in `param()`, `param_list()`, and `group()`, move any `@base_preset` label or description into `presets.json`'s `"base"` block, and update `run_model(..., stl=True, step=True, show_part=...)` to `export=("stl", "step")` and `show=...` (or switch to `from slidercad import main; main()`). Invalid `when=` paths, choices, or types now fail on model load instead of silently hiding fields. Standalone scripts using the new APIs need `slidercad` 0.7.0 or later (`pip install -U slidercad`).
