@@ -15,9 +15,12 @@ class HttpError(Exception):
 
 
 _OCCT_NOT_DONE = ("StdFail_NotDone", "Standard_Failure")
-_EMPTY_RESULT = re.compile(r"\bempty (shape|solid|compound|result|part|boolean)\b|\bnothing (left|remains)\b", re.IGNORECASE)
+_EMPTY_RESULT = re.compile(
+    r"\bempty (shape|solid|compound|result|part|boolean)\b|\bnothing (left|remains)\b", re.IGNORECASE
+)
 _NULL_OR_INVALID = re.compile(
-    r"null ?(topods_)?(shape|solid|object)|standard_nullobject|invalid (shape|solid)|not a valid (shape|solid)", re.IGNORECASE
+    r"null ?(topods_)?(shape|solid|object)|standard_nullobject|invalid (shape|solid)|not a valid (shape|solid)",
+    re.IGNORECASE,
 )
 _FILLET_OR_CHAMFER = re.compile(r"fillet|chamfer", re.IGNORECASE)
 
