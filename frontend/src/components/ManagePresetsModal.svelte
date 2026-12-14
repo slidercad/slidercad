@@ -563,8 +563,8 @@
 								type="button"
 								class={`btn btn-square shrink-0 btn-ghost btn-xs ${
 									isPreferredActive
-										? 'text-primary'
-										: 'opacity-60 hover:text-primary hover:opacity-100'
+										? 'text-primary-text'
+										: 'opacity-60 hover:text-primary-text hover:opacity-100'
 								}`}
 								disabled={actionBusy || isPreferredActive}
 								title={isPreferredActive ? 'Preferred preset' : 'Set base preset as preferred'}
@@ -580,7 +580,9 @@
 								type="button"
 								aria-pressed={taggingKey === canonicalBase.key}
 								class={`btn btn-square btn-ghost btn-xs ${
-									taggingKey === canonicalBase.key ? 'text-primary' : 'opacity-60 hover:opacity-100'
+									taggingKey === canonicalBase.key
+										? 'text-primary-text'
+										: 'opacity-60 hover:opacity-100'
 								}`}
 								disabled={actionBusy || locked(canonicalBase)}
 								title={locked(canonicalBase)
@@ -809,8 +811,8 @@
 											type="button"
 											class={`btn btn-square btn-ghost btn-xs ${
 												isPinned
-													? 'text-primary'
-													: 'opacity-60 hover:text-primary hover:opacity-100'
+													? 'text-primary-text'
+													: 'opacity-60 hover:text-primary-text hover:opacity-100'
 											}`}
 											disabled={actionBusy}
 											title={isPinned
@@ -832,7 +834,7 @@
 											aria-pressed={taggingKey === preset.key}
 											class={`btn btn-square btn-ghost btn-xs ${
 												taggingKey === preset.key
-													? 'text-primary'
+													? 'text-primary-text'
 													: 'opacity-60 hover:opacity-100'
 											}`}
 											disabled={actionBusy || locked(preset)}

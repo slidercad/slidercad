@@ -211,7 +211,7 @@
 					{#if studio.exportFilenameEdited}
 						<button
 							type="button"
-							class="btn h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary btn-xs"
+							class="btn h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary-text btn-xs"
 							disabled={studio.exporting}
 							onclick={() => studio.resetExportFilename()}
 						>

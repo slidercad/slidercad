@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { softToneTextClass } from '../lib/softToneText';
+	import { toneTextClass } from '../lib/toneText';
 	import XIcon from './XIcon.svelte';
 	import type { Snippet } from 'svelte';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
@@ -87,7 +87,7 @@
 	<div
 		{id}
 		role={resolvedRole}
-		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {softToneTextClass(
+		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {toneTextClass(
 			variant,
 			soft,
 		)} flex! w-full items-start! gap-1.5! {basePaddingClass} {className}"
@@ -114,7 +114,7 @@
 	<div
 		{id}
 		role={resolvedRole}
-		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {softToneTextClass(
+		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {toneTextClass(
 			variant,
 			soft,
 		)} flex! w-full items-start! gap-1.5! {basePaddingClass} {className}"

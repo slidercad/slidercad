@@ -5,7 +5,7 @@ export const LIGHT_THEMES = new Set(['slider-light']);
 
 export const THEME_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
 	{ id: 'slider', label: 'Slider' },
-	{ id: 'slider-dark-gray', label: 'Slider Dark Gray' },
+	{ id: 'slider-gray', label: 'Slider Gray' },
 	{ id: 'slider-light', label: 'Slider Light' },
 ];
 

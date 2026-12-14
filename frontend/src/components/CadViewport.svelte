@@ -92,7 +92,7 @@
 		{:else if viewportLoading}
 			<div class="pointer-events-none absolute inset-0 flex items-center justify-center">
 				<div class="flex items-center gap-2 text-xs opacity-60">
-					<span class="loading loading-xs loading-spinner text-primary"></span>
+					<span class="loading loading-xs loading-spinner text-primary-text"></span>
 					<span>Initializing 3D Viewport…</span>
 				</div>
 			</div>

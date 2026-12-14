@@ -27,17 +27,17 @@
 {/snippet}
 
 {#if variant === 'cube'}
-	{@render cubeSvg(className || 'h-4 w-auto text-primary shrink-0')}
+	{@render cubeSvg(className || 'h-4 w-auto text-primary-text shrink-0')}
 {:else}
 	<div class="inline-flex items-center gap-3.5 select-none {className}" role="img" aria-label="SliderCAD">
 		<div
 			class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-base-300 bg-base-200 shadow-sm"
 		>
-			{@render cubeSvg('w-10 h-auto text-primary')}
+			{@render cubeSvg('w-10 h-auto text-primary-text')}
 		</div>
 		<div class="flex flex-col justify-center gap-1.5">
 			<span class="text-[28px] leading-none font-extrabold tracking-[0.06em]">
-				<span class="text-base-content">SLIDER</span><span class="text-primary">CAD</span>
+				<span class="text-base-content">SLIDER</span><span class="text-primary-text">CAD</span>
 			</span>
 			<div class="relative h-[5px] w-full rounded-full bg-base-content/20">
 				<div class="absolute inset-y-0 left-0 w-[64%] rounded-full bg-primary"></div>

@@ -160,7 +160,7 @@
 					{node.preset.label}
 				</span>
 				{#if isPresetActive}
-					<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+					<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden="true" />
 				{/if}
 			</button>
 		{:else}
@@ -169,7 +169,7 @@
 			{@const isSpec = node.model.role === 'spec'}
 			{@const roleLabel = isComponent ? 'Component' : isSpec ? 'Spec' : 'Model'}
 			{@const hasError = Boolean(node.model.parse_error)}
-			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'tone-text--error' : isComponent ? 'text-secondary/90' : isSpec ? 'text-accent/85' : 'text-primary'}`}
+			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'tone-text--error' : isComponent ? 'text-secondary-text/90' : isSpec ? 'text-accent-text/85' : 'text-primary-text'}`}
 			{@const hasPresets = Boolean(node.presets && node.presets.length > 0)}
 			{@const defaultCollapsed = !node.presetsExpandedByDefault}
 			{@const presetsCollapsed = hasPresets ? studio.isNodeCollapsed(node.key, defaultCollapsed) : true}
@@ -234,7 +234,10 @@
 										</RowBadge>
 									{/if}
 									{#if isActive && !hasVisibleActivePreset}
-										<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+										<LucideCheck
+											class="h-3.5 w-3.5 shrink-0 text-primary-text"
+											aria-hidden="true"
+										/>
 									{/if}
 								</span>
 								{#if hasError}
@@ -317,7 +320,7 @@
 								</RowBadge>
 							{/if}
 							{#if isActive}
-								<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+								<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden="true" />
 							{/if}
 						</span>
 						<!--

@@ -28,9 +28,9 @@
 	const TAG_HEIGHT_STORAGE_KEY = 'slidercad-explorer-tag-height';
 
 	const ROLE_META: Record<ExplorerRole, { label: string; icon: typeof LucideBox; iconClass: string }> = {
-		model: { label: 'Models', icon: LucideBox, iconClass: 'text-primary' },
-		component: { label: 'Components', icon: LucideComponent, iconClass: 'text-secondary/90' },
-		spec: { label: 'Specs', icon: LucideTable2, iconClass: 'text-accent/85' },
+		model: { label: 'Models', icon: LucideBox, iconClass: 'text-primary-text' },
+		component: { label: 'Components', icon: LucideComponent, iconClass: 'text-secondary-text/90' },
+		spec: { label: 'Specs', icon: LucideTable2, iconClass: 'text-accent-text/85' },
 	};
 
 	function loadTagBarHeight(): number | null {
@@ -243,7 +243,9 @@
 					label={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
 					title={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
 					pressed={studio.filterDrawerOpen || studio.hasActiveFilterDrawer}
-					class={studio.filterDrawerOpen || studio.hasActiveFilterDrawer ? 'bg-base-200 text-primary' : ''}
+					class={studio.filterDrawerOpen || studio.hasActiveFilterDrawer
+						? 'bg-base-200 text-primary-text'
+						: ''}
 					onclick={() => {
 						studio.filterDrawerOpen = !studio.filterDrawerOpen;
 					}}

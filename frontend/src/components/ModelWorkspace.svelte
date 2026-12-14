@@ -31,7 +31,7 @@
 
 	{#if studio.modelLoading && !studio.activeModel}
 		<div class="nav-pane__notice flex items-center gap-2 text-xs opacity-60">
-			<span class="loading loading-xs loading-spinner text-primary"></span>
+			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>Loading model...</span>
 		</div>
 	{:else if modelBroken}

@@ -384,7 +384,7 @@
 {#snippet resetIconButton(actionLabel: string, onReset: (e: MouseEvent) => void)}
 	<button
 		type="button"
-		class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary transition-colors hover:bg-primary/15 focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
+		class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
 		title={actionLabel}
 		aria-label={actionLabel}
 		onclick={onReset}
@@ -397,8 +397,8 @@
 	<button
 		type="button"
 		class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-3xs font-medium transition-colors {isSpecLink
-			? 'text-accent/90 hover:bg-accent/10 hover:text-accent'
-			: 'text-secondary/90 hover:bg-secondary/10 hover:text-secondary'}"
+			? 'text-accent-text/90 hover:bg-accent/10 hover:text-accent-text'
+			: 'text-secondary-text/90 hover:bg-secondary/10 hover:text-secondary-text'}"
 		title={componentActionTitle}
 		aria-label={componentActionTitle}
 		onclick={() => onOpenComponent?.(componentId)}
@@ -428,7 +428,7 @@
 				{#if onOpenComponent}
 					<button
 						type="button"
-						class="shrink-0 cursor-pointer text-2xs text-primary hover:underline"
+						class="shrink-0 cursor-pointer text-2xs text-primary-text hover:underline"
 						onclick={() => onOpenComponent(componentId)}
 					>
 						Add presets…

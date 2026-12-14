@@ -301,7 +301,7 @@
 		<!-- Center cluster: viewport-centered build status, progress, or dimensions & timing -->
 		<div class="flex min-w-0 items-center justify-center gap-1.5">
 			{#if studio.rendering}
-				<span class="loading loading-xs shrink-0 loading-spinner text-primary"></span>
+				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
 				<span class="font-mono text-2xs whitespace-nowrap opacity-85">
 					Building… ({(elapsedMs / 1000).toFixed(1)}s)
 				</span>

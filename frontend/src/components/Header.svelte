@@ -117,10 +117,10 @@
 >
 	<div class="flex min-w-0 flex-1 items-center gap-3">
 		<div class="pointer-events-none flex items-center gap-2 font-bold tracking-tight select-none">
-			<BrandLogo class="h-4 w-auto shrink-0 text-primary" />
+			<BrandLogo class="h-4 w-auto shrink-0 text-primary-text" />
 			<div class="flex flex-col justify-center gap-[3px]">
 				<span class="text-[13px] leading-none font-extrabold tracking-[0.06em]">
-					<span class="text-base-content">SLIDER</span><span class="text-primary">CAD</span>
+					<span class="text-base-content">SLIDER</span><span class="text-primary-text">CAD</span>
 				</span>
 				<div class="relative h-[3px] w-full rounded-full bg-base-content/20">
 					<div class="absolute inset-y-0 left-0 w-[64%] rounded-full bg-primary"></div>

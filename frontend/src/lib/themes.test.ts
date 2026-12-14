@@ -9,7 +9,7 @@ describe('normalizeTheme', () => {
 	});
 
 	it('falls back to the default for removed or unknown themes', () => {
-		for (const saved of ['dracula', 'emerald', 'slider-gray', 'system', '', null, undefined]) {
+		for (const saved of ['dracula', 'emerald', 'slider-dark-gray', 'system', '', null, undefined]) {
 			expect(normalizeTheme(saved)).toBe(DEFAULT_THEME);
 		}
 	});

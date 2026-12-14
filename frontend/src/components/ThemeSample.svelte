@@ -77,7 +77,6 @@
 		{ name: 'neutral', class: 'btn-neutral' },
 		{ name: 'ghost', class: 'btn-ghost' },
 		{ name: 'outline', class: 'btn-outline' },
-		{ name: 'outline primary', class: 'btn-outline btn-primary' },
 	] as const;
 </script>
 
@@ -111,20 +110,24 @@
 			{/each}
 		</div>
 		<div class="theme-sample__row">
-			<ContrastSample label="{name} text-primary" class="text-xs text-primary">Primary text</ContrastSample>
-			<ContrastSample label="{name} text-secondary/90" class="text-xs text-secondary/90">
+			<ContrastSample label="{name} text-primary-text" class="text-xs text-primary-text">
+				Primary text
+			</ContrastSample>
+			<ContrastSample label="{name} text-secondary-text/90" class="text-xs text-secondary-text/90">
 				Secondary text
 			</ContrastSample>
-			<ContrastSample label="{name} text-accent/85" class="text-xs text-accent/85">Accent text</ContrastSample>
+			<ContrastSample label="{name} text-accent-text/85" class="text-xs text-accent-text/85">
+				Accent text
+			</ContrastSample>
 		</div>
 		<div class="theme-sample__row">
-			<ContrastSample label="{name} primary icon" kind="icon" class="text-primary">
+			<ContrastSample label="{name} primary icon" kind="icon" class="text-primary-text">
 				<LucideFolder class="h-3.5 w-3.5" aria-hidden="true" />
 			</ContrastSample>
-			<ContrastSample label="{name} secondary icon" kind="icon" class="text-secondary/90">
+			<ContrastSample label="{name} secondary icon" kind="icon" class="text-secondary-text/90">
 				<LucideComponent class="h-3.5 w-3.5" aria-hidden="true" />
 			</ContrastSample>
-			<ContrastSample label="{name} accent icon" kind="icon" class="text-accent/85">
+			<ContrastSample label="{name} accent icon" kind="icon" class="text-accent-text/85">
 				<LucideTable2 class="h-3.5 w-3.5" aria-hidden="true" />
 			</ContrastSample>
 		</div>

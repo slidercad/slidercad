@@ -11,6 +11,16 @@
 }
 /* No built-in daisyUI themes: SliderCAD ships only the three it defines below, so
    `themes: false` keeps the stock palettes (and their CSS) out of the bundle. */
+/*
+ * Text utilities for the coloured roles (text-primary-text, text-secondary-text/90, hover:...). `inline`
+ * keeps the var() reference, so they follow whichever theme the element sits in.
+ */
+@theme inline {
+	--color-primary-text: var(--primary-text-color);
+	--color-secondary-text: var(--secondary-text-color);
+	--color-accent-text: var(--accent-text-color);
+}
+
 @plugin 'daisyui' {
 	themes: false;
 	exclude: themecontroller;
@@ -94,18 +104,18 @@
 
 /* A dim dark theme, not a mid-gray: no text colour keeps good contrast on 50% gray. */
 @plugin 'daisyui/theme' {
-	name: 'slider-dark-gray';
+	name: 'slider-gray';
 	color-scheme: dark;
 	--color-base-100: oklch(44% 0.02 277.5);
 	--color-base-200: oklch(42% 0.02 277.5);
 	--color-base-300: oklch(39.5% 0.019 277.5);
 	--color-base-content: oklch(97% 0.006 277);
-	--color-primary: oklch(83% 0.09 245);
+	--color-primary: oklch(75% 0.145 245);
 	--color-primary-content: oklch(16% 0.03 245);
-	--color-secondary: oklch(89% 0.062 302);
-	--color-secondary-content: oklch(16% 0.03 302);
-	--color-accent: oklch(90% 0.075 67);
-	--color-accent-content: oklch(16% 0.03 67);
+	--color-secondary: oklch(74.202% 0.148 301.883);
+	--color-secondary-content: oklch(14.84% 0.029 301.883);
+	--color-accent: oklch(83.392% 0.124 66.558);
+	--color-accent-content: oklch(16.678% 0.024 66.558);
 	--color-neutral: oklch(50% 0.03 275.5);
 	--color-neutral-content: oklch(97% 0.006 275.5);
 	--color-info: oklch(80% 0.085 210);
@@ -495,8 +505,17 @@ dialog.studio-dialog {
 		/* .quiet-action: a secondary action that should not compete with the main one */
 		--quiet-action-opacity: 0.65;
 
-		/* Coloured text on a base background (hints, soft alerts and badges, notes). The theme's own
-		   --color-* are fills and can be too pale to read as text on a light theme, so text reads these. */
+		/* Coloured text on a base background (hints, soft alerts and badges, links, role icons). The
+		   theme's own --color-* are fills, chosen to be good fills, so text reads these and a theme sets the
+		   ones whose fill is not legible on its bases. Neutral is a fill too dark or light to read as text. */
+		--primary-text-color: var(--color-primary);
+		--secondary-text-color: var(--color-secondary);
+		--accent-text-color: var(--color-accent);
+		--neutral-text-color: color-mix(
+			in oklab,
+			var(--color-base-content) calc(var(--hint-opacity) * 100%),
+			transparent
+		);
 		--error-text-color: var(--color-error);
 		--warning-text-color: var(--color-warning);
 		--info-text-color: var(--color-info);
@@ -592,7 +611,7 @@ dialog.studio-dialog {
 		--menu-item-gap: 0.5rem;
 		--menu-item-icon-size: 0.875rem;
 		--menu-item-icon-opacity: 0.75;
-		--menu-item-check-color: var(--color-primary);
+		--menu-item-check-color: var(--primary-text-color);
 		--menu-item-active-font-weight: 600;
 		--menu-item-disabled-opacity: 0.4;
 
@@ -679,7 +698,7 @@ dialog.studio-dialog {
 		--explorer-tag-chip-hover-border-color: var(--tag-input-chip-hover-border-color);
 		--explorer-tag-chip-active-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--explorer-tag-chip-active-border-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
-		--explorer-tag-chip-active-color: var(--color-primary);
+		--explorer-tag-chip-active-color: var(--primary-text-color);
 		--explorer-tag-chip-font-size: var(--tag-input-chip-font-size);
 		--explorer-tag-chip-pad-x: var(--tag-input-chip-pad-x);
 		--explorer-tag-chip-pad-y: var(--tag-input-chip-pad-y);
@@ -740,11 +759,19 @@ dialog.studio-dialog {
 		--path-text-opacity: 0.8;
 	}
 
-	[data-theme='slider-dark-gray'] {
+	[data-theme='slider'] {
+		--error-text-color: oklch(76% 0.17 24.43);
+	}
+
+	[data-theme='slider-gray'] {
+		--primary-text-color: oklch(87% 0.08 245);
+		--secondary-text-color: oklch(89% 0.062 302);
+		--accent-text-color: oklch(90% 0.075 67);
 		--error-text-color: oklch(88% 0.1 24);
 		--warning-text-color: oklch(90% 0.11 85);
 		--info-text-color: oklch(88% 0.07 210);
 		--success-text-color: oklch(89% 0.12 150);
+		--status-bar-alert-opacity: 1;
 		--hint-opacity: 0.8;
 		--path-text-opacity: 0.75;
 	}
@@ -895,6 +922,10 @@ dialog.studio-dialog {
 	/* Coloured text (or icon) on a base background, legible on every theme. A daisyUI
 	   button takes its colour from --btn-rest-fg at rest and --btn-fg on hover, both set
 	   in a layer that beats ours, so a .btn carrying a tone class sets them too. */
+	.tone-text--primary,
+	.tone-text--secondary,
+	.tone-text--accent,
+	.tone-text--neutral,
 	.tone-text--error,
 	.tone-text--warning,
 	.tone-text--info,
@@ -902,6 +933,22 @@ dialog.studio-dialog {
 		color: var(--tone-text-color);
 		--btn-rest-fg: var(--tone-text-color);
 		--btn-fg: var(--tone-text-color) !important;
+	}
+
+	.tone-text--primary {
+		--tone-text-color: var(--primary-text-color);
+	}
+
+	.tone-text--secondary {
+		--tone-text-color: var(--secondary-text-color);
+	}
+
+	.tone-text--accent {
+		--tone-text-color: var(--accent-text-color);
+	}
+
+	.tone-text--neutral {
+		--tone-text-color: var(--neutral-text-color);
 	}
 
 	.tone-text--error {

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import { softToneTextClass } from '../lib/softToneText';
+	import { toneTextClass } from '../lib/toneText';
 	import type { BadgeSize, BadgeTone, BadgeVariant } from '../lib/types';
 
 	/**
@@ -46,9 +46,9 @@
 </script>
 
 <span
-	class="badge shrink-0 {SIZE_CLASS[size]} {VARIANT_CLASS[variant]} {TONE_CLASS[tone]} {softToneTextClass(
+	class="badge shrink-0 {SIZE_CLASS[size]} {VARIANT_CLASS[variant]} {TONE_CLASS[tone]} {toneTextClass(
 		tone,
-		variant === 'soft',
+		variant === 'soft' || variant === 'outline' || variant === 'dash',
 	)} {className}"
 	{...rest}
 >
