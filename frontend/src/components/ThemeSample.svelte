@@ -157,9 +157,9 @@
 					{:else}
 						all at target
 					{/if}
-					{#if report.acceptedBelowTarget.length > 0}
-						, {report.acceptedBelowTarget.length} accepted below target
-					{/if}
+					{report.acceptedBelowTarget.length > 0
+						? `(${report.acceptedBelowTarget.length} accepted below target)`
+						: ''}
 				</summary>
 				<ul class="hint theme-sample__failures">
 					{#each report.failures as failure (failure.label)}
