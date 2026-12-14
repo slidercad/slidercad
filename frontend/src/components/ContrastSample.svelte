@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { ICON_MIN_CONTRAST, TEXT_MIN_CONTRAST } from '../lib/contrast';
 	import { measureElementContrast } from '../lib/contrastMeasure';
+	import { afterPageSettles } from '../lib/pageSettled';
 	import { measureGeneration, useThemeSampleReport } from '../lib/themeSampleReport.svelte';
 
 	/**
@@ -40,6 +41,7 @@
 		if (!element) return;
 		let cancelled = false;
 		const frame = requestAnimationFrame(async () => {
+			await afterPageSettles();
 			// A cancelled animation rejects `finished`; only its settling matters here.
 			const settled = element
 				.getAnimations({ subtree: true })
