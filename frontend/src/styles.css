@@ -669,21 +669,32 @@ dialog.studio-dialog {
 		opacity: 1;
 	}
 
-	/* Coloured text (or icon) on a base background, legible on every theme. */
+	/* Coloured text (or icon) on a base background, legible on every theme. A daisyUI
+	   button takes its colour from --btn-rest-fg at rest and --btn-fg on hover, both set
+	   in a layer that beats ours, so a .btn carrying a tone class sets them too. */
+	.tone-text--error,
+	.tone-text--warning,
+	.tone-text--info,
+	.tone-text--success {
+		color: var(--tone-text-color);
+		--btn-rest-fg: var(--tone-text-color);
+		--btn-fg: var(--tone-text-color) !important;
+	}
+
 	.tone-text--error {
-		color: var(--error-text-color);
+		--tone-text-color: var(--error-text-color);
 	}
 
 	.tone-text--warning {
-		color: var(--warning-text-color);
+		--tone-text-color: var(--warning-text-color);
 	}
 
 	.tone-text--info {
-		color: var(--info-text-color);
+		--tone-text-color: var(--info-text-color);
 	}
 
 	.tone-text--success {
-		color: var(--success-text-color);
+		--tone-text-color: var(--success-text-color);
 	}
 
 	.path-text {
