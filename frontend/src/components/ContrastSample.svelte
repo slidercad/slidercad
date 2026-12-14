@@ -60,7 +60,9 @@
 	});
 
 	const unmeasured = $derived(measuredOnce && ratio === null);
-	const failing = $derived(ratio !== null && ratio < minimum);
+	const acceptedReason = $derived(report?.acceptedReason(label));
+	const belowTarget = $derived(ratio !== null && ratio < minimum);
+	const failing = $derived(belowTarget && !acceptedReason);
 </script>
 
 <span class="theme-sample__measure">
@@ -75,8 +77,15 @@
 			unmeasured
 		</span>
 	{:else if ratio !== null}
-		<span class="theme-sample__ratio" class:theme-sample__ratio--fail={failing} title="{label}: needs {minimum}:1">
-			{ratio.toFixed(1)}{failing ? ' low' : ''}
+		<span
+			class="theme-sample__ratio"
+			class:theme-sample__ratio--fail={failing}
+			class:theme-sample__ratio--accepted={belowTarget && acceptedReason}
+			title={acceptedReason
+				? `${label}: accepted below ${minimum}:1. ${acceptedReason}`
+				: `${label}: needs ${minimum}:1`}
+		>
+			{ratio.toFixed(1)}{failing ? ' low' : acceptedReason && belowTarget ? ' accepted' : ''}
 		</span>
 	{/if}
 </span>

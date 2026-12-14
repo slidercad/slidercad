@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { PRESET_SOURCE_BADGES, STATUS_BADGES } from '../lib/statusBadges';
+	import { ACCEPTED_BELOW_TARGET } from '../lib/acceptedContrast';
 	import { provideThemeSampleReport } from '../lib/themeSampleReport.svelte';
 	import type { BadgeTone } from '../lib/types';
 	import { VERIFICATION_STATUSES } from '../lib/verification';
@@ -38,7 +39,9 @@
 
 	let { theme, label = theme }: Props = $props();
 
-	const report = provideThemeSampleReport();
+	// A ThemeSample shows one theme for its whole life, so reading `theme` once is right.
+	// svelte-ignore state_referenced_locally
+	const report = provideThemeSampleReport(ACCEPTED_BELOW_TARGET[theme]);
 	const noop = () => {};
 
 	const PANES = [
@@ -114,10 +117,10 @@
 			<ContrastSample label="{name} text-primary-text" class="text-xs text-primary-text">
 				Primary text
 			</ContrastSample>
-			<ContrastSample label="{name} text-secondary-text/90" class="text-xs text-secondary-text/90">
+			<ContrastSample label="{name} text-secondary-text" class="text-xs text-secondary-text">
 				Secondary text
 			</ContrastSample>
-			<ContrastSample label="{name} text-accent-text/85" class="text-xs text-accent-text/85">
+			<ContrastSample label="{name} text-accent-text" class="text-xs text-accent-text">
 				Accent text
 			</ContrastSample>
 		</div>
@@ -125,10 +128,10 @@
 			<ContrastSample label="{name} primary icon" kind="icon" class="text-primary-text">
 				<LucideFolder class="h-3.5 w-3.5" aria-hidden="true" />
 			</ContrastSample>
-			<ContrastSample label="{name} secondary icon" kind="icon" class="text-secondary-text/90">
+			<ContrastSample label="{name} secondary icon" kind="icon" class="text-secondary-text">
 				<LucideComponent class="h-3.5 w-3.5" aria-hidden="true" />
 			</ContrastSample>
-			<ContrastSample label="{name} accent icon" kind="icon" class="text-accent-text/85">
+			<ContrastSample label="{name} accent icon" kind="icon" class="text-accent-text">
 				<LucideTable2 class="h-3.5 w-3.5" aria-hidden="true" />
 			</ContrastSample>
 		</div>
@@ -138,18 +141,25 @@
 <div class="theme-sample bg-base-100 text-base-content" data-theme={theme}>
 	<header class="theme-sample__header">
 		<h2 class="theme-sample__name">{label}</h2>
-		{#if report.failures.length === 0 && report.unmeasured.length === 0}
+		{#if report.failures.length === 0 && report.unmeasured.length === 0 && report.acceptedBelowTarget.length === 0}
 			<div class="hint">{report.measured} measured, all at target</div>
 		{:else}
 			<!-- Collapsed by default so every theme's header is the same height and the sections line up. -->
 			<details>
 				<summary class="hint theme-sample__report-summary">
 					{report.measured} measured,
-					<span class="tone-text--error font-semibold">
-						{report.failures.length} under target{report.unmeasured.length > 0
-							? `, ${report.unmeasured.length} unmeasured`
-							: ''}
-					</span>
+					{#if report.failures.length > 0 || report.unmeasured.length > 0}
+						<span class="tone-text--error font-semibold">
+							{report.failures.length} under target{report.unmeasured.length > 0
+								? `, ${report.unmeasured.length} unmeasured`
+								: ''}
+						</span>
+					{:else}
+						all at target
+					{/if}
+					{#if report.acceptedBelowTarget.length > 0}
+						, {report.acceptedBelowTarget.length} accepted below target
+					{/if}
 				</summary>
 				<ul class="hint theme-sample__failures">
 					{#each report.failures as failure (failure.label)}
@@ -157,6 +167,12 @@
 					{/each}
 					{#each report.unmeasured as sample (sample.label)}
 						<li>{sample.label} unmeasured</li>
+					{/each}
+					{#each report.acceptedBelowTarget as sample (sample.label)}
+						<li class="theme-sample__accepted">
+							{sample.label}
+							{sample.ratio?.toFixed(2)} &lt; {sample.minimum} (accepted)
+						</li>
 					{/each}
 				</ul>
 			</details>

@@ -12,7 +12,7 @@
 /* No built-in daisyUI themes: SliderCAD ships only the three it defines below, so
    `themes: false` keeps the stock palettes (and their CSS) out of the bundle. */
 /*
- * Text utilities for the coloured roles (text-primary-text, text-secondary-text/90, hover:...). `inline`
+ * Text utilities for the coloured roles (text-primary-text, text-secondary-text, hover:...). `inline`
  * keeps the var() reference, so they follow whichever theme the element sits in.
  */
 @theme inline {
@@ -756,9 +756,9 @@ dialog.studio-dialog {
 	[data-theme='slider-light'] {
 		--primary-text-color: oklch(44% 0.114 245);
 		--secondary-text-color: oklch(43% 0.2 302);
-		--accent-text-color: oklch(47% 0.19 350);
+		--accent-text-color: oklch(52% 0.19 350);
 		--error-text-color: oklch(47% 0.19 24);
-		--warning-text-color: oklch(50% 0.15 50);
+		--warning-text-color: oklch(56% 0.135 65);
 		--info-text-color: oklch(45% 0.092 232);
 		--success-text-color: oklch(44% 0.122 152);
 		--soft-wash-strength: 18%;
@@ -916,6 +916,11 @@ dialog.studio-dialog {
 		font-size: var(--theme-sample-ratio-font-size);
 		font-variant-numeric: tabular-nums;
 		opacity: var(--theme-sample-ratio-opacity);
+	}
+
+	.theme-sample__ratio--accepted,
+	.theme-sample__accepted {
+		text-decoration: underline dotted;
 	}
 
 	.theme-sample__ratio--fail {
