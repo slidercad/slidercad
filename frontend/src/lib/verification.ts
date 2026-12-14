@@ -20,22 +20,22 @@ export const VERIFICATION_STATUSES: readonly VerificationStatusMeta[] = [
 		value: 'unusable',
 		label: 'Unusable',
 		hint: 'Failed or inaccurate',
-		iconClass: 'text-error',
-		selectedButtonClass: 'border-error/60 bg-error/10 text-error',
+		iconClass: 'tone-text--error',
+		selectedButtonClass: 'border-error/60 bg-error/10 tone-text--error',
 	},
 	{
 		value: 'usable',
 		label: 'Usable w/ Issues',
 		hint: 'Works with minor caveats',
-		iconClass: 'text-warning',
-		selectedButtonClass: 'border-warning/60 bg-warning/10 text-warning',
+		iconClass: 'tone-text--warning',
+		selectedButtonClass: 'border-warning/60 bg-warning/10 tone-text--warning',
 	},
 	{
 		value: 'verified',
 		label: 'Verified',
 		hint: 'Verified and confirmed',
-		iconClass: 'text-success',
-		selectedButtonClass: 'border-success/60 bg-success/10 text-success',
+		iconClass: 'tone-text--success',
+		selectedButtonClass: 'border-success/60 bg-success/10 tone-text--success',
 	},
 ] as const;
 

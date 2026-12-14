@@ -19,6 +19,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - The viewport notice for an unresolved `slidercad` import now covers both newer libraries and older libraries referencing removed names instead of always telling users to update SliderCAD.
 - Explorer search no longer matches every model with presets when searching generic words such as `base`, `model`, `script`, or `parameters`.
 - **Presets no longer wait for a running build.** Picking, saving, renaming, deleting or starring a preset, and listing a model's presets, now answer from the model's last-known schema instead of queueing behind a build in the worker. The schema is refreshed whenever you open a model, and dropped when a library or model file changes.
+- **Legible coloured text on the Light and Emerald themes.** Warning, info, error and success text (hints, soft alerts and badges, Explorer, Python environment and status bar notes, verification icons) now uses darker amber, blue, red and green on light themes, and hint and path text is a little firmer. Dark themes are unchanged.
 
 ## [0.7.0] - 2026-12-13
 

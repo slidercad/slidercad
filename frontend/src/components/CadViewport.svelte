@@ -74,7 +74,7 @@
 				role="alert"
 			>
 				<div class="card max-w-sm space-y-3 border border-error/40 bg-base-200 p-4 text-center shadow-lg">
-					<div class="text-sm font-semibold text-error">3D Viewport Context Lost</div>
+					<div class="tone-text--error text-sm font-semibold">3D Viewport Context Lost</div>
 					<p class="text-xs opacity-75">
 						The WebGL graphics context was interrupted by the system or GPU driver.
 					</p>
@@ -101,7 +101,7 @@
 				{#if studio.modelFailure && studio.modelFailure.stage !== 'action'}
 					<div class="max-w-sm space-y-1.5 text-center">
 						<div
-							class="inline-flex items-center justify-center gap-1.5 text-lg font-semibold text-error/85"
+							class="tone-text--error inline-flex items-center justify-center gap-1.5 text-lg font-semibold opacity-85"
 						>
 							<LucideCircleAlert class="h-5 w-5 shrink-0" aria-hidden="true" />
 							<span>{studio.modelFailure.title}</span>

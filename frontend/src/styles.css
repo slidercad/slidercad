@@ -414,11 +414,19 @@ dialog.studio-dialog {
 		/* .quiet-action: a secondary action that should not compete with the main one */
 		--quiet-action-opacity: 0.65;
 
+		/* Coloured text on a base background (hints, soft alerts and badges, notes). The theme's own
+		   --color-* are fills and can be too pale to read as text on a light theme, so text reads these. */
+		--error-text-color: var(--color-error);
+		--warning-text-color: var(--color-warning);
+		--info-text-color: var(--color-info);
+		--success-text-color: var(--color-success);
+		--status-bar-alert-opacity: 0.85;
+
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
 		--hint-opacity: 0.7;
-		--hint-error-color: var(--color-error);
-		--hint-warning-color: var(--color-warning);
+		--hint-error-color: var(--error-text-color);
+		--hint-warning-color: var(--warning-text-color);
 		--path-text-font-family: var(--font-mono);
 		--path-text-font-size: var(--text-2xs);
 		--path-text-opacity: 0.65;
@@ -616,8 +624,22 @@ dialog.studio-dialog {
 		/* RowIcon: a bare status icon at the end of a list row (read-only padlock, a problem) */
 		--row-icon-size: calc(var(--spacing) * 3.5);
 		--row-icon-opacity: 0.55;
-		--row-icon-warning-color: var(--color-warning);
-		--row-icon-error-color: var(--color-error);
+		--row-icon-warning-color: var(--warning-text-color);
+		--row-icon-error-color: var(--error-text-color);
+	}
+
+	/* Light themes: darker, still amber / blue / red, so coloured text keeps 4.5:1 on their
+	   backgrounds, and hint text a little firmer. Dark themes keep the defaults above. The
+	   html prefix keeps this off three-cad-viewer's own data-theme container. */
+	html[data-theme='light'],
+	html[data-theme='emerald'] {
+		--error-text-color: oklch(50% 0.19 20);
+		--warning-text-color: oklch(46% 0.11 84);
+		--info-text-color: oklch(46% 0.12 232);
+		--success-text-color: oklch(46% 0.11 160);
+		--status-bar-alert-opacity: 1;
+		--hint-opacity: 0.8;
+		--path-text-opacity: 0.8;
 	}
 }
 
@@ -645,6 +667,23 @@ dialog.studio-dialog {
 	.hint--warning {
 		color: var(--hint-warning-color);
 		opacity: 1;
+	}
+
+	/* Coloured text (or icon) on a base background, legible on every theme. */
+	.tone-text--error {
+		color: var(--error-text-color);
+	}
+
+	.tone-text--warning {
+		color: var(--warning-text-color);
+	}
+
+	.tone-text--info {
+		color: var(--info-text-color);
+	}
+
+	.tone-text--success {
+		color: var(--success-text-color);
 	}
 
 	.path-text {

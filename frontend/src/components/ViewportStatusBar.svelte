@@ -307,7 +307,7 @@
 				</span>
 				<button
 					type="button"
-					class="btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 text-error btn-xs"
+					class="tone-text--error btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 btn-xs"
 					onclick={() => void studio.cancelActiveBuild()}
 				>
 					Cancel
@@ -315,7 +315,7 @@
 			{:else if studio.modelFailure}
 				<button
 					type="button"
-					class="btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium text-error opacity-85 btn-xs hover:border-transparent hover:bg-error/15 hover:opacity-100"
+					class="tone-text--error btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium opacity-(--status-bar-alert-opacity) btn-xs hover:border-transparent hover:bg-error/15 hover:opacity-100"
 					aria-expanded={errorDrawerOpen}
 					aria-label={`Toggle error details: ${studio.modelFailure.title}`}
 					title={`${studio.modelFailure.title}: ${errorSummary}`}
@@ -328,7 +328,7 @@
 				</button>
 			{:else if studio.status.kind === 'message'}
 				<span
-					class="max-w-[min(18rem,32cqi)] truncate text-2xs font-medium text-success select-text"
+					class="tone-text--success max-w-[min(18rem,32cqi)] truncate text-2xs font-medium select-text"
 					title={studio.status.message}
 				>
 					{studio.status.message}
@@ -376,7 +376,7 @@
 				{#if studio.status.previewWarning}
 					<button
 						type="button"
-						class="btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium text-warning opacity-85 btn-xs hover:border-transparent hover:bg-warning/15 hover:opacity-100"
+						class="tone-text--warning btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium opacity-(--status-bar-alert-opacity) btn-xs hover:border-transparent hover:bg-warning/15 hover:opacity-100"
 						aria-expanded={warningDrawerOpen}
 						aria-label="Toggle preview warning details"
 						title={studio.status.previewWarning}

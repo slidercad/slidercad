@@ -83,7 +83,7 @@
           -->
 					{#if isLibrary}
 						<LucideLayers
-							class="h-3.5 w-3.5 shrink-0 opacity-75 {node.error ? 'text-warning' : ''}"
+							class="h-3.5 w-3.5 shrink-0 opacity-75 {node.error ? 'tone-text--warning' : ''}"
 							aria-hidden="true"
 						/>
 					{:else}
@@ -132,7 +132,7 @@
 							</div>
 						{/if}
 						{#if node.error}
-							<div class="nav-tree__message text-2xs break-words text-warning/90">
+							<div class="nav-tree__message tone-text--warning text-2xs break-words opacity-90">
 								{node.error}
 							</div>
 						{:else if node.children.length === 0}
@@ -169,7 +169,7 @@
 			{@const isSpec = node.model.role === 'spec'}
 			{@const roleLabel = isComponent ? 'Component' : isSpec ? 'Spec' : 'Model'}
 			{@const hasError = Boolean(node.model.parse_error)}
-			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'text-error' : isComponent ? 'text-secondary/90' : isSpec ? 'text-accent/85' : 'text-primary'}`}
+			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'tone-text--error' : isComponent ? 'text-secondary/90' : isSpec ? 'text-accent/85' : 'text-primary'}`}
 			{@const hasPresets = Boolean(node.presets && node.presets.length > 0)}
 			{@const defaultCollapsed = !node.presetsExpandedByDefault}
 			{@const presetsCollapsed = hasPresets ? studio.isNodeCollapsed(node.key, defaultCollapsed) : true}
@@ -218,7 +218,7 @@
 										class="min-w-0 flex-1 truncate text-xs {isActive
 											? 'font-semibold'
 											: 'font-medium'}"
-										class:text-error={hasError}
+										class:tone-text--error={hasError}
 									>
 										{node.model.name}
 									</span>
@@ -238,7 +238,7 @@
 									{/if}
 								</span>
 								{#if hasError}
-									<span class="w-full truncate text-2xs font-normal text-error/85">
+									<span class="tone-text--error w-full truncate text-2xs font-normal opacity-85">
 										{node.model.parse_error}
 									</span>
 								{/if}
@@ -305,7 +305,7 @@
 						<span class="flex w-full min-w-0 items-center gap-1.5">
 							<span
 								class="min-w-0 flex-1 truncate text-xs {isActive ? 'font-semibold' : 'font-medium'}"
-								class:text-error={hasError}
+								class:tone-text--error={hasError}
 							>
 								{node.model.name}
 							</span>
@@ -326,7 +326,7 @@
             is exactly what you should not have to hover to find out about.
           -->
 						{#if hasError}
-							<span class="w-full truncate text-2xs font-normal text-error/85">
+							<span class="tone-text--error w-full truncate text-2xs font-normal opacity-85">
 								{node.model.parse_error}
 							</span>
 						{/if}
