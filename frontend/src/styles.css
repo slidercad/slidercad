@@ -507,7 +507,11 @@ dialog.studio-dialog {
  * They sit in @layer base, so any unlayered stylesheet loaded later wins.
  */
 @layer base {
-	:root {
+	/* Declared on every themed container as well as :root: a token that reads another (--hint-warning-color
+	   reads --warning-text-color) resolves where it is declared, so a nested data-theme needs its own copy
+	   to follow its own overrides. A theme, and so a preview of one, can then apply to any subtree. */
+	:root,
+	[data-theme] {
 		/* App-wide */
 		--app-font-family: var(--font-sans);
 		--app-bg: var(--color-base-100);
@@ -740,10 +744,11 @@ dialog.studio-dialog {
 		--row-icon-error-color: var(--error-text-color);
 	}
 
-	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they cannot lose
-	   a specificity tie with :root. The html prefix keeps them off three-cad-viewer's own data-theme
-	   container. Slider needs none: its fills are pale enough to read as text, which is the default. */
-	html[data-theme='slider-light'] {
+	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
+	   the defaults above and win their specificity tie. They apply to any element with the theme's
+	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Slider needs
+	   none: its fills are pale enough to read as text, which is the default. */
+	[data-theme='slider-light'] {
 		--error-text-color: oklch(50% 0.19 24);
 		--warning-text-color: oklch(54% 0.15 55);
 		--info-text-color: oklch(46% 0.12 232);
@@ -753,7 +758,7 @@ dialog.studio-dialog {
 		--path-text-opacity: 0.8;
 	}
 
-	html[data-theme='slider-light-gray'] {
+	[data-theme='slider-light-gray'] {
 		--error-text-color: oklch(36% 0.15 24);
 		--warning-text-color: oklch(35% 0.09 55);
 		--info-text-color: oklch(34% 0.075 235);
@@ -763,7 +768,7 @@ dialog.studio-dialog {
 		--path-text-opacity: 0.85;
 	}
 
-	html[data-theme='slider-dark-gray'] {
+	[data-theme='slider-dark-gray'] {
 		--error-text-color: oklch(88% 0.1 24);
 		--warning-text-color: oklch(90% 0.11 85);
 		--info-text-color: oklch(88% 0.07 210);
