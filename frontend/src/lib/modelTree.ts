@@ -354,11 +354,19 @@ export function buildModelTree(
 			if (isUntagged) {
 				if (!isModelUntagged(model)) continue;
 				if (!isSearching) {
-					matchedEntries.push({ model, matchingPresets: [], presetsExpandedByDefault: false });
+					matchedEntries.push({
+						model,
+						matchingPresets: model.presets ?? [],
+						presetsExpandedByDefault: false,
+					});
 				} else {
 					const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens);
 					if (modelMatches) {
-						matchedEntries.push({ model, matchingPresets, presetsExpandedByDefault: true });
+						matchedEntries.push({
+							model,
+							matchingPresets: matchingPresets.length > 0 ? matchingPresets : (model.presets ?? []),
+							presetsExpandedByDefault: matchingPresets.length > 0,
+						});
 					}
 				}
 				continue;
@@ -399,9 +407,21 @@ export function buildModelTree(
 				continue;
 			}
 
-			const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens);
-			if (modelMatches) {
-				matchedEntries.push({ model, matchingPresets, presetsExpandedByDefault: true });
+			if (!isSearching) {
+				matchedEntries.push({
+					model,
+					matchingPresets: model.presets ?? [],
+					presetsExpandedByDefault: false,
+				});
+			} else {
+				const { modelMatches, matchingPresets } = matchingPresetsForModel(model, tokens);
+				if (modelMatches) {
+					matchedEntries.push({
+						model,
+						matchingPresets: matchingPresets.length > 0 ? matchingPresets : (model.presets ?? []),
+						presetsExpandedByDefault: matchingPresets.length > 0,
+					});
+				}
 			}
 		}
 
@@ -437,7 +457,7 @@ export function buildModelTree(
 				parent = node;
 			}
 
-			const presetNodes = hasFilter ? toPresetNodes(model, matchingPresets, `preset:${model.id}`) : undefined;
+			const presetNodes = toPresetNodes(model, matchingPresets, `preset:${model.id}`);
 			parent.children.push({
 				kind: 'model',
 				key: model.id,
@@ -467,6 +487,22 @@ export function collectFolderKeys(nodes: TreeNode[]): string[] {
 	};
 	walk(nodes);
 	return keys;
+}
+
+/** Return every model node in `nodes` that has collapsible preset children. */
+export function collectPresetModelNodes(nodes: TreeNode[]): TreeModelNode[] {
+	const out: TreeModelNode[] = [];
+	const walk = (list: TreeNode[]) => {
+		for (const node of list) {
+			if (node.kind === 'model' && node.presets && node.presets.length > 0) {
+				out.push(node);
+			} else if (node.kind === 'folder') {
+				walk(node.children);
+			}
+		}
+	};
+	walk(nodes);
+	return out;
 }
 
 /** Return the library and ancestor directory collapse keys for `model` in Folder projection order. */

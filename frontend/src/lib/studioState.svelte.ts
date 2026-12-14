@@ -5,11 +5,13 @@ import {
 	ancestorKeysForModel,
 	buildModelTree,
 	collectFolderKeys,
+	collectPresetModelNodes,
 	filterModelsByQueryAndRole,
 	isModelRenderable,
 	modelRole,
 	treeContainsModel,
 	type ExplorerRole,
+	type TreeModelNode,
 	type TreeNode,
 } from './modelTree';
 import {
@@ -210,7 +212,6 @@ export class StudioState {
 	modelsLoading = $state(false);
 	modelsError = $state('');
 	searchQuery = $state('');
-	searchOpen = $state(false);
 	filterDrawerOpen = $state(false);
 	selectedRoles = $state<ExplorerRole[]>([]);
 	selectedTagSlugs = $state<string[]>([]);
@@ -253,6 +254,16 @@ export class StudioState {
 	});
 
 	expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
+	presetModelNodes = $derived.by<TreeModelNode[]>(() => collectPresetModelNodes(this.modelTree));
+	hasExpandedTreeNodes = $derived.by<boolean>(() => {
+		const hasExpandedFolder =
+			!this.isFiltering && this.expandableFolderKeys.some((key) => !this.isFolderCollapsed(key));
+		if (hasExpandedFolder) return true;
+		return this.presetModelNodes.some((node) => !this.isNodeCollapsed(node.key, !node.presetsExpandedByDefault));
+	});
+	canExpandFolders = $derived(
+		!this.isFiltering && this.expandableFolderKeys.length > 0 && !this.hasExpandedTreeNodes,
+	);
 
 	toggleRoleFilter(role: ExplorerRole): void {
 		if (this.selectedRoles.includes(role)) {
@@ -322,8 +333,14 @@ export class StudioState {
 	}
 
 	toggleNodeCollapsed(key: string, defaultCollapsed = false): void {
-		const current = this.isNodeCollapsed(key, defaultCollapsed);
-		this.nodeCollapseOverrides = { ...this.nodeCollapseOverrides, [key]: !current };
+		const nextCollapsed = !this.isNodeCollapsed(key, defaultCollapsed);
+		const next = { ...this.nodeCollapseOverrides };
+		if (nextCollapsed === defaultCollapsed) {
+			delete next[key];
+		} else {
+			next[key] = nextCollapsed;
+		}
+		this.nodeCollapseOverrides = next;
 	}
 
 	private saveCollapsedFolders(): void {
@@ -361,13 +378,28 @@ export class StudioState {
 		this.saveCollapsedFolders();
 	}
 
-	collapseAllFolders(): void {
-		const next = { ...this.collapsedFolders };
-		for (const key of this.expandableFolderKeys) {
-			next[key] = true;
+	collapseAll(): void {
+		if (!this.isFiltering) {
+			const nextFolders = { ...this.collapsedFolders };
+			for (const key of this.expandableFolderKeys) {
+				nextFolders[key] = true;
+			}
+			this.collapsedFolders = nextFolders;
+			this.saveCollapsedFolders();
 		}
-		this.collapsedFolders = next;
-		this.saveCollapsedFolders();
+
+		if (this.presetModelNodes.length > 0) {
+			const nextNodes = { ...this.nodeCollapseOverrides };
+			for (const node of this.presetModelNodes) {
+				const defaultCollapsed = !node.presetsExpandedByDefault;
+				if (defaultCollapsed) {
+					delete nextNodes[node.key];
+				} else {
+					nextNodes[node.key] = true;
+				}
+			}
+			this.nodeCollapseOverrides = nextNodes;
+		}
 	}
 
 	revealModelInExplorer(modelId: string): void {

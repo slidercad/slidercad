@@ -16,7 +16,6 @@
 	import LucideFilePlus from '~icons/lucide/file-plus';
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideListFilter from '~icons/lucide/list-filter';
-	import LucideSearch from '~icons/lucide/search';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
@@ -80,11 +79,7 @@
 	}>({ open: false, x: 0, y: 0, target: null });
 
 	$effect(() => {
-		if (
-			!studio.hasLibraries
-			&& (studio.searchOpen || studio.searchQuery || studio.filterDrawerOpen || studio.hasActiveFilterDrawer)
-		) {
-			studio.searchOpen = false;
+		if (!studio.hasLibraries && (studio.searchQuery || studio.filterDrawerOpen || studio.hasActiveFilterDrawer)) {
 			studio.searchQuery = '';
 			studio.filterDrawerOpen = false;
 			studio.clearFilterDrawer();
@@ -103,13 +98,6 @@
 				}
 			}
 		});
-	});
-
-	let hasExpandable = $derived(studio.expandableFolderKeys.length > 0);
-	let allCollapsed = $derived.by(() => {
-		const keys = studio.expandableFolderKeys;
-		if (keys.length === 0) return false;
-		return keys.every((k) => studio.isFolderCollapsed(k));
 	});
 
 	function openNewModel(libraryId?: string) {
@@ -145,25 +133,13 @@
 		contextMenu = { ...contextMenu, open: false };
 	}
 
-	function toggleSearch() {
-		if (studio.searchOpen) {
-			studio.searchQuery = '';
-			studio.searchOpen = false;
-			return;
-		}
-		studio.searchOpen = true;
-		void tick().then(() => {
-			searchInputEl?.focus();
-		});
-	}
-
 	function handleSearchKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			if (studio.searchQuery) {
 				studio.searchQuery = '';
 			} else {
-				studio.searchOpen = false;
+				searchInputEl?.blur();
 			}
 		}
 	}
@@ -218,31 +194,7 @@
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
 			<div class="flex shrink-0 items-center gap-0.5">
 				{#if studio.hasLibraries}
-					<IconButton
-						icon={LucideSearch}
-						label={studio.searchOpen ? 'Close search & filters' : 'Search & filter models'}
-						title={studio.searchOpen
-							? 'Close search & filters (Esc)'
-							: 'Search & filter models (Ctrl/Cmd+F)'}
-						pressed={studio.searchOpen || studio.hasActiveFilterDrawer}
-						class={studio.searchOpen || studio.hasActiveFilterDrawer ? 'bg-base-200 text-primary' : ''}
-						onclick={toggleSearch}
-					/>
-
 					<IconButton icon={LucideFilePlus} label="New Model" onclick={() => openNewModel()} />
-				{/if}
-
-				{#if hasExpandable && !studio.isFiltering}
-					<IconButton
-						label={allCollapsed ? 'Expand all folders' : 'Collapse all folders'}
-						onclick={() => (allCollapsed ? studio.expandAllFolders() : studio.collapseAllFolders())}
-					>
-						{#if allCollapsed}
-							<LucideChevronsUpDown aria-hidden="true" />
-						{:else}
-							<LucideChevronsDownUp aria-hidden="true" />
-						{/if}
-					</IconButton>
 				{/if}
 
 				<IconButton
@@ -270,7 +222,7 @@
 				</IconButton>
 			</div>
 		</div>
-		{#if studio.hasLibraries && studio.searchOpen}
+		{#if studio.hasLibraries}
 			<div class="flex items-center gap-1">
 				<input
 					id="model-search-input"
@@ -282,22 +234,38 @@
 					placeholder={studio.config.libraries.length > 1
 						? 'Filter libraries, models, tags...'
 						: 'Filter models, tags, folders...'}
-					title="Supports tag:<name>, is:component, is:spec, is:model, is:preset"
+					title="Search models, presets, and tags (Ctrl/Cmd+F · Supports tag:<name>, is:component, is:spec, is:model, is:preset)"
 					class="input-bordered input min-w-0 flex-1 input-xs"
 				/>
 				<IconButton
 					icon={LucideListFilter}
-					label={studio.filterDrawerOpen ? 'Hide type & tag filters' : 'Show type & tag filters'}
-					title={studio.filterDrawerOpen ? 'Hide type & tag filters' : 'Show type & tag filters'}
+					label={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
+					title={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
 					pressed={studio.filterDrawerOpen || studio.hasActiveFilterDrawer}
 					class={studio.filterDrawerOpen || studio.hasActiveFilterDrawer ? 'bg-base-200 text-primary' : ''}
 					onclick={() => {
 						studio.filterDrawerOpen = !studio.filterDrawerOpen;
 					}}
 				/>
+				{#if studio.canExpandFolders}
+					<IconButton
+						icon={LucideChevronsUpDown}
+						label="Expand all folders"
+						title="Expand all folders"
+						onclick={() => studio.expandAllFolders()}
+					/>
+				{:else}
+					<IconButton
+						icon={LucideChevronsDownUp}
+						label="Collapse all"
+						title={studio.isFiltering ? 'Collapse all presets' : 'Collapse all folders and presets'}
+						disabled={!studio.hasExpandedTreeNodes}
+						onclick={() => studio.collapseAll()}
+					/>
+				{/if}
 			</div>
 		{/if}
-		{#if studio.hasLibraries && !(studio.searchOpen && studio.filterDrawerOpen) && studio.hasActiveFilterDrawer}
+		{#if studio.hasLibraries && !studio.filterDrawerOpen && studio.hasActiveFilterDrawer}
 			<div class="explorer-tag-bar" role="group" aria-label="Active filters">
 				{#each studio.selectedRoles as role (role)}
 					{@const meta = ROLE_META[role]}
@@ -345,7 +313,7 @@
 		{/if}
 	</div>
 
-	{#if studio.hasLibraries && studio.searchOpen && studio.filterDrawerOpen}
+	{#if studio.hasLibraries && studio.filterDrawerOpen}
 		<div
 			class="explorer-filter-drawer shrink-0"
 			class:border-b={!hasTagContent}

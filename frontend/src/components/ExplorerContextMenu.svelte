@@ -10,6 +10,8 @@
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
+	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
+	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideCode from '~icons/lucide/code';
 	import LucideCopy from '~icons/lucide/copy';
 	import LucideDownload from '~icons/lucide/download';
@@ -209,6 +211,15 @@
 		void studio.refreshModels();
 	}
 
+	function handleCollapseOrExpand() {
+		onClose();
+		if (studio.canExpandFolders) {
+			studio.expandAllFolders();
+		} else {
+			studio.collapseAll();
+		}
+	}
+
 	function handleUpdateLibrary(libraryId: string) {
 		onClose();
 		studio.openManageLibraries(libraryId);
@@ -305,6 +316,13 @@
 			{/if}
 
 			<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
+
+			<MenuItem
+				icon={studio.canExpandFolders ? LucideChevronsUpDown : LucideChevronsDownUp}
+				label={studio.canExpandFolders ? 'Expand All Folders' : 'Collapse All'}
+				disabled={!studio.hasExpandedTreeNodes && !studio.canExpandFolders}
+				onclick={handleCollapseOrExpand}
+			/>
 		{/if}
 	</div>
 {/if}

@@ -4,6 +4,7 @@ import {
 	ancestorKeysForModel,
 	buildModelTree,
 	collectFolderKeys,
+	collectPresetModelNodes,
 	externalComponentLibraries,
 	filterModelsByQueryAndRole,
 	treeContainsModel,
@@ -390,5 +391,33 @@ describe('buildModelTree tag filtering', () => {
 		const presetMatched = filterModelsByQueryAndRole(typed, 'gridfinity', ['model']);
 		expect(presetMatched).toHaveLength(1);
 		expect(presetMatched[0].presets?.map((p) => p.key)).toEqual(['grid']);
+	});
+
+	it('attaches presets collapsed by default in unfiltered trees and keeps direct model searches collapsed', () => {
+		const bin = makeModel({
+			id: 'cad/bin',
+			name: 'Gridfinity Bin',
+			presets: [
+				{ key: 'base', label: 'Base', source: 'base' },
+				{ key: '2x2', label: '2x2x6U', source: 'project' },
+			],
+		});
+		const plain = makeModel({ id: 'cad/plain', name: 'Plain Part' });
+
+		const unfiltered = buildModelTree([CAD], [bin, plain], {});
+		const presetModels = collectPresetModelNodes(unfiltered);
+		expect(presetModels.map((m) => m.model.id)).toEqual(['cad/bin']);
+		expect(presetModels[0].presets?.map((p) => p.preset.key)).toEqual(['base', '2x2']);
+		expect(presetModels[0].presetsExpandedByDefault).toBe(false);
+
+		const plainNode = asFolder(unfiltered[0]).children.find(
+			(n): n is TreeModelNode => n.kind === 'model' && n.model.id === 'cad/plain',
+		);
+		expect(plainNode?.presets).toBeUndefined();
+
+		const directSearch = buildModelTree([CAD], [bin, plain], {}, { query: 'Gridfinity' });
+		const searchedBin = asFolder(directSearch[0]).children[0] as TreeModelNode;
+		expect(searchedBin.presets?.map((p) => p.preset.key)).toEqual(['base', '2x2']);
+		expect(searchedBin.presetsExpandedByDefault).toBe(false);
 	});
 });
