@@ -234,8 +234,11 @@ These apply to the `slidercad` helpers.
 
 ### `when` paths
 
-- A bare key is relative to the current nested group.
+- A bare key is relative to the current nested group, falling back to the root
+  `<Model>Params` if not found on the group.
 - A dotted key starts at the root `<Model>Params`.
+- Invalid paths, unknown `Literal`/`Enum` choices, or incompatible value types
+  fail when the model loads instead of hiding the field silently.
 
 ```python
 from dataclasses import dataclass
