@@ -772,13 +772,13 @@ dialog.studio-dialog {
 	}
 
 	[data-theme='slider-gray'] {
-		--primary-text-color: oklch(90% 0.064 245);
-		--secondary-text-color: oklch(92% 0.05 302);
-		--accent-text-color: oklch(93% 0.08 346.812);
-		--error-text-color: oklch(88% 0.1 24);
-		--warning-text-color: oklch(90% 0.11 85);
-		--info-text-color: oklch(88% 0.07 210);
-		--success-text-color: oklch(89% 0.12 150);
+		--primary-text-color: oklch(83% 0.083 245);
+		--secondary-text-color: oklch(84% 0.086 302);
+		--accent-text-color: oklch(84% 0.099 346.812);
+		--error-text-color: oklch(83% 0.086 24);
+		--warning-text-color: oklch(85% 0.151 85);
+		--info-text-color: oklch(83% 0.131 210);
+		--success-text-color: oklch(82% 0.208 150);
 		--status-bar-alert-opacity: 1;
 		--hint-opacity: 0.8;
 		--path-text-opacity: 0.75;
