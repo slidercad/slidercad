@@ -1125,7 +1125,7 @@ describe('StudioState library updates', () => {
 			fn.mockReset();
 		}
 		mockApi.getConfig.mockResolvedValue({
-			config: { libraries: [], python_path: '', theme: 'slider' },
+			config: { libraries: [], python_path: '', theme: 'slider-dark' },
 			resolved_python: '',
 			resolved_export_dir: '',
 			default_export_dir: '',
@@ -1172,7 +1172,7 @@ describe('StudioState library updates', () => {
 			ok: true,
 			library: installed,
 			config: {
-				config: { libraries: [installed], python_path: '', theme: 'slider' },
+				config: { libraries: [installed], python_path: '', theme: 'slider-dark' },
 				resolved_python: '',
 				resolved_export_dir: '',
 				default_export_dir: '',
@@ -1255,7 +1255,11 @@ describe('StudioState library updates', () => {
 		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [tracked] });
 		vi.spyOn(state, 'refreshModels').mockResolvedValue();
 		const resp = {
-			config: { libraries: [{ id: 'models', name: 'Models', path: '/m' }], python_path: '', theme: 'slider' },
+			config: {
+				libraries: [{ id: 'models', name: 'Models', path: '/m' }],
+				python_path: '',
+				theme: 'slider-dark',
+			},
 			resolved_python: '',
 			resolved_export_dir: '',
 			default_export_dir: '',
@@ -1273,7 +1277,11 @@ describe('StudioState library updates', () => {
 		mockApi.getAppUpdateStatus.mockResolvedValue({});
 		vi.spyOn(state, 'refreshModels').mockResolvedValue();
 		const resp = {
-			config: { libraries: [{ id: 'models', name: 'Models', path: '/m' }], python_path: '', theme: 'slider' },
+			config: {
+				libraries: [{ id: 'models', name: 'Models', path: '/m' }],
+				python_path: '',
+				theme: 'slider-dark',
+			},
 			resolved_python: '',
 			resolved_export_dir: '',
 			default_export_dir: '',
@@ -1288,7 +1296,11 @@ describe('StudioState library updates', () => {
 	it('asks for library status only after models have loaded at startup', async () => {
 		const order: string[] = [];
 		mockApi.getConfig.mockResolvedValue({
-			config: { libraries: [{ id: 'models', name: 'Models', path: '/m' }], python_path: '', theme: 'slider' },
+			config: {
+				libraries: [{ id: 'models', name: 'Models', path: '/m' }],
+				python_path: '',
+				theme: 'slider-dark',
+			},
 			resolved_python: '',
 			resolved_export_dir: '',
 			default_export_dir: '',

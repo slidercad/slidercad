@@ -19,7 +19,7 @@ import (
 
 const (
 	AppDirName   = "slidercad"
-	DefaultTheme = "slider"
+	DefaultTheme = "slider-dark"
 )
 
 // Library represents a configured build123d project / model library folder.

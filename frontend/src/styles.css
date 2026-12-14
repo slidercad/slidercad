@@ -27,7 +27,7 @@
 }
 
 @plugin 'daisyui/theme' {
-	name: 'slider';
+	name: 'slider-dark';
 	default: true;
 	prefersdark: true;
 	color-scheme: dark;
@@ -70,7 +70,7 @@
  * later user setting can override them on <html> without touching a theme.
  */
 
-/* Built on daisyUI's Emerald: neutral bases in clear steps, slate text and saturated fills, at Slider's
+/* Built on daisyUI's Emerald: neutral bases in clear steps, slate text and saturated fills, at Dark's
    hues and radii. Base-100 stays a little under white so the page is not glaring. */
 @plugin 'daisyui/theme' {
 	name: 'slider-light';
@@ -751,8 +751,8 @@ dialog.studio-dialog {
 
 	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
 	   the defaults above and win their specificity tie. They apply to any element with the theme's
-	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Slider needs
-	   none: its fills are pale enough to read as text, which is the default. */
+	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Dark needs
+	   only a brighter error: its other fills are pale enough to read as text, which is the default. */
 	[data-theme='slider-light'] {
 		--primary-text-color: oklch(44% 0.114 245);
 		--secondary-text-color: oklch(43% 0.2 302);
@@ -767,7 +767,7 @@ dialog.studio-dialog {
 		--path-text-opacity: 0.85;
 	}
 
-	[data-theme='slider'] {
+	[data-theme='slider-dark'] {
 		--error-text-color: oklch(76% 0.17 24.43);
 	}
 
