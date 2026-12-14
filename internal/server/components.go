@@ -159,7 +159,7 @@ func (s *Server) loadComponentBundles(
 			compID := strings.TrimSpace(f.ComponentID)
 			if compID != "" && !visited[compID] {
 				visited[compID] = true
-				compSchema, err := s.worker.GetSchema(ctx, compID)
+				compSchema, err := s.worker.CachedSchema(ctx, compID)
 				if err == nil && compSchema != nil && compSchema.OK {
 					compShape := buildSchemaShape(compSchema.Defaults, compSchema.Fields)
 					compPresets, pErr := presets.ListStrict(

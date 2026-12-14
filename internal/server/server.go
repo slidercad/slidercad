@@ -485,6 +485,9 @@ func (s *Server) handlePyFileChanged(path string) {
 	if s.shuttingDown.Load() {
 		return
 	}
+	// Preset routes read cached schemas; drop them now rather than when the reload runs,
+	// which may be queued behind a build.
+	s.worker.InvalidateSchemas()
 	// Fast warm reload (~20ms) keeps build123d/OCP loaded in memory. It queues behind any
 	// running build or export, so it has no deadline: a busy worker must not be killed.
 	if err := s.worker.Reload(context.Background()); err != nil {

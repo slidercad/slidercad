@@ -1848,6 +1848,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Opening a model must see its current source, so this fetch bypasses the cache (and refreshes it).
 	schema, err := s.worker.GetSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
@@ -2111,7 +2112,7 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2183,7 +2184,7 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2283,7 +2284,7 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2339,7 +2340,7 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2385,7 +2386,7 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2425,7 +2426,7 @@ func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
