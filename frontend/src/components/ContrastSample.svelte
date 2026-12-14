@@ -28,6 +28,7 @@
 
 	let target: HTMLElement | undefined = $state();
 	let ratio = $state<number | null>(null);
+	let measuredOnce = $state(false);
 
 	const id = $props.id();
 
@@ -46,6 +47,7 @@
 			await Promise.all(settled);
 			if (cancelled) return;
 			ratio = measureElementContrast(element);
+			measuredOnce = true;
 			report?.record(id, { label, ratio, minimum });
 		});
 		return () => {
@@ -55,6 +57,7 @@
 		};
 	});
 
+	const unmeasured = $derived(measuredOnce && ratio === null);
 	const failing = $derived(ratio !== null && ratio < minimum);
 </script>
 
@@ -62,7 +65,14 @@
 	<span bind:this={target} class="{inner ? 'theme-sample__measured--inner' : ''} {className}">
 		{@render children()}
 	</span>
-	{#if ratio !== null}
+	{#if unmeasured}
+		<span
+			class="theme-sample__ratio theme-sample__ratio--fail"
+			title="{label}: colour not readable, so not measured"
+		>
+			unmeasured
+		</span>
+	{:else if ratio !== null}
 		<span class="theme-sample__ratio" class:theme-sample__ratio--fail={failing} title="{label}: needs {minimum}:1">
 			{ratio.toFixed(1)}{failing ? ' low' : ''}
 		</span>

@@ -2,7 +2,8 @@ import { getContext, setContext } from 'svelte';
 
 export interface MeasuredSample {
 	label: string;
-	ratio: number;
+	/** Null when the colours could not be read, so the sample is unmeasured. */
+	ratio: number | null;
 	minimum: number;
 }
 
@@ -26,7 +27,10 @@ export class ThemeSampleReport {
 	private samples = $state<Record<string, MeasuredSample>>({});
 
 	measured = $derived(Object.keys(this.samples).length);
-	failures = $derived(Object.values(this.samples).filter((sample) => sample.ratio < sample.minimum));
+	failures = $derived(
+		Object.values(this.samples).filter((sample) => sample.ratio !== null && sample.ratio < sample.minimum),
+	);
+	unmeasured = $derived(Object.values(this.samples).filter((sample) => sample.ratio === null));
 
 	/** Keeps the latest measurement of one sample, by an id unique to it. */
 	record(id: string, sample: MeasuredSample): void {

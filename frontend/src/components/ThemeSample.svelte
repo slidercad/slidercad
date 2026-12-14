@@ -138,18 +138,25 @@
 <div class="theme-sample bg-base-100 text-base-content" data-theme={theme}>
 	<header class="theme-sample__header">
 		<h2 class="theme-sample__name">{label}</h2>
-		{#if report.failures.length === 0}
+		{#if report.failures.length === 0 && report.unmeasured.length === 0}
 			<div class="hint">{report.measured} measured, all at target</div>
 		{:else}
 			<!-- Collapsed by default so every theme's header is the same height and the sections line up. -->
 			<details>
 				<summary class="hint theme-sample__report-summary">
 					{report.measured} measured,
-					<span class="tone-text--error font-semibold">{report.failures.length} under target</span>
+					<span class="tone-text--error font-semibold">
+						{report.failures.length} under target{report.unmeasured.length > 0
+							? `, ${report.unmeasured.length} unmeasured`
+							: ''}
+					</span>
 				</summary>
 				<ul class="hint theme-sample__failures">
 					{#each report.failures as failure (failure.label)}
-						<li>{failure.label} {failure.ratio.toFixed(2)} &lt; {failure.minimum}</li>
+						<li>{failure.label} {failure.ratio?.toFixed(2)} &lt; {failure.minimum}</li>
+					{/each}
+					{#each report.unmeasured as sample (sample.label)}
+						<li>{sample.label} unmeasured</li>
 					{/each}
 				</ul>
 			</details>

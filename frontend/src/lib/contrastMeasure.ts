@@ -1,36 +1,12 @@
 import { blend, contrastRatio, type Rgb } from './contrast';
+import { parseCssColor, type Rgba } from './cssColor';
 
-interface Rgba {
-	rgb: Rgb;
-	alpha: number;
-}
-
-let probe: CanvasRenderingContext2D | null = null;
-
-/**
- * Any CSS colour a browser can compute (oklch, color-mix, rgb with alpha) as sRGB. Painting it
- * onto a 1x1 canvas makes the browser do the colour conversion.
- */
-export function cssColorToRgba(css: string): Rgba {
-	if (!probe) {
-		const canvas = document.createElement('canvas');
-		canvas.width = 1;
-		canvas.height = 1;
-		probe = canvas.getContext('2d', { willReadFrequently: true });
-	}
-	if (!probe) throw new Error('Canvas 2D is not available to measure colours');
-	probe.clearRect(0, 0, 1, 1);
-	probe.fillStyle = css;
-	probe.fillRect(0, 0, 1, 1);
-	const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
-	return { rgb: [r, g, b], alpha: a / 255 };
-}
-
-/** The opaque colour the element's own and ancestors' backgrounds add up to, up to `root`. */
-function backgroundBehind(element: Element, root: Element): Rgb {
+/** The opaque colour the element's own and ancestors' backgrounds add up to, up to `root`; null if one cannot be read. */
+function backgroundBehind(element: Element, root: Element): Rgb | null {
 	const layers: Rgba[] = [];
 	for (let node: Element | null = element; node; node = node === root ? null : node.parentElement) {
-		const layer = cssColorToRgba(getComputedStyle(node).backgroundColor);
+		const layer = parseCssColor(getComputedStyle(node).backgroundColor);
+		if (!layer) return null;
 		if (layer.alpha > 0) layers.push(layer);
 		if (layer.alpha === 1) break;
 	}
@@ -49,12 +25,15 @@ function opacityUpTo(element: Element, root: Element): number {
 /**
  * WCAG contrast of an element's text (or icon) colour against what is painted behind it, as
  * rendered: its opacity and its ancestors' are applied, and backgrounds are stacked up to the
- * nearest themed container (the one that carries `data-theme`).
+ * nearest themed container (the one that carries `data-theme`). The colours are parsed from the
+ * computed style strings, which browsers serialise differently (oklch, oklab, rgb, color(srgb)).
+ * Returns null when a colour is in a form `parseCssColor` does not read, rather than guessing.
  */
-export function measureElementContrast(element: Element): number {
+export function measureElementContrast(element: Element): number | null {
 	const root = element.closest('[data-theme]') ?? document.documentElement;
 	const background = backgroundBehind(element, root);
-	const text = cssColorToRgba(getComputedStyle(element).color);
+	const text = parseCssColor(getComputedStyle(element).color);
+	if (!background || !text) return null;
 	const shown = blend(text.rgb, background, text.alpha * opacityUpTo(element, root));
 	return contrastRatio(shown, background);
 }
