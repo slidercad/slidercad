@@ -18,6 +18,7 @@ from typing import Any
 
 from slidercad.bindings import validate_bindings
 from slidercad.params import check_spec_presets
+from slidercad.when import validate_when
 
 from . import (
     cad_warmup,
@@ -341,6 +342,7 @@ class WorkerState:
                     if meta.get("role") == "spec":
                         check_spec_presets(params_cls)
                     validate_bindings(params_cls)
+                    validate_when(params_cls)
                 except ValueError as exc:
                     raise errors.HttpError(422, str(exc)) from exc
                 comp_index = self._build_component_path_index(meta["library_id"])
