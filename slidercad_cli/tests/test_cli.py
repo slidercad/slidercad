@@ -473,3 +473,66 @@ def create_empty_part(p: EmptyPartParams) -> Compound:
     assert cli_main(["check", str(bad_lib / "empty_part" / "empty_part.py")]) == 1
     empty_out = capsys.readouterr().out
     assert "0 solid" in empty_out or "zero bounding box" in empty_out
+
+
+def test_shared_worker_helpers_stem_links_evict_discovery_and_tags(tmp_path: Path, cad_warmup_done: None) -> None:
+    import sys
+
+    from slidercad_worker import discovery, export, model_loader, schema
+    from slidercad_worker.state import WorkerState
+
+    # 1. export.validate_filename_stem
+    assert export.validate_filename_stem("bin_2x2x6u_mag6.1mm") is None
+    for bad in ("", "  ", "Bin", "has space", "a/b", "part.stl", "bad..name", "-leading"):
+        assert export.validate_filename_stem(bad) is not None
+
+    # 2. schema.iter_component_links (nested groups + list-item groups)
+    fields = [
+        {"name": "plain", "path": "plain", "type": "float"},
+        {
+            "name": "outer",
+            "path": "outer",
+            "type": "group",
+            "component_id": "lib/outer",
+            "children": [
+                {"name": "inner", "path": "outer.inner", "type": "group", "component_id": "lib/inner", "children": []}
+            ],
+        },
+        {
+            "name": "items",
+            "path": "items",
+            "type": "list",
+            "item": {"name": "item", "path": "", "type": "group", "component_id": "lib/item", "children": []},
+        },
+    ]
+    assert [(p, n["component_id"]) for p, n in schema.iter_component_links(fields)] == [
+        ("outer", "lib/outer"),
+        ("outer.inner", "lib/inner"),
+        ("items", "lib/item"),
+    ]
+
+    # 3. WorkerState.evict_model + discovery.iter_model_files(library_root=...)
+    lib = tmp_path / "lib"
+    (lib / "tests").mkdir(parents=True)
+    (lib / "tests" / "ignored_at_root.py").write_text("x = 1\n", encoding="utf-8")
+    (lib / "sub" / "tests").mkdir(parents=True)
+    nested_helper = lib / "sub" / "tests" / "helper_in_sub.py"
+    nested_helper.write_text('__role__ = "helper"\n', encoding="utf-8")
+    model_py = _write_model(
+        lib,
+        "box",
+        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create_box(p: BoxParams):\n    return p\n",
+    )
+    assert list(discovery.iter_model_files(lib)) == [model_py, nested_helper]
+    assert list(discovery.iter_model_files(lib / "sub", library_root=lib)) == [nested_helper]
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib)}])
+    state.load_model_module("lib/box")
+    assert "lib/box" in state.loaded_modules
+    assert model_loader.module_name("lib/box") in sys.modules
+    state.evict_model("lib/box")
+    assert "lib/box" not in state.loaded_modules
+    assert model_loader.module_name("lib/box") not in sys.modules
+
+    # 4. Tag normalization in info.py
+    assert info._normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]

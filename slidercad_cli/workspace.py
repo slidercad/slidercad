@@ -4,25 +4,18 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from slidercad.libraries import _slidercad_config_path
 
-from slidercad_worker import discovery, library_isolation
-from slidercad_worker import presets as worker_presets
+from slidercad_worker import discovery, library_isolation, schema
 from slidercad_worker.state import WorkerState
 
 
 class SetupError(Exception):
     """Configuration, invocation, or environment error mapped to CLI exit code 2."""
-
-
-def _slugify_library_id(raw: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", str(raw).strip().lower()).strip("-")
-    return slug or "library"
 
 
 def _unique_library_id(base_slug: str, used_ids: set[str]) -> str:
@@ -35,14 +28,6 @@ def _unique_library_id(base_slug: str, used_ids: set[str]) -> str:
     return candidate
 
 
-def _path_is_within(candidate: Path, root: Path) -> bool:
-    try:
-        candidate.relative_to(root)
-        return True
-    except ValueError:
-        return False
-
-
 def _normalize_library_entry(raw: Mapping[str, Any]) -> dict[str, Any] | None:
     raw_path = str(raw.get("path") or "").strip()
     if not raw_path:
@@ -51,7 +36,7 @@ def _normalize_library_entry(raw: Mapping[str, Any]) -> dict[str, Any] | None:
         resolved = Path(raw_path).expanduser().resolve()
     except OSError:
         resolved = Path(raw_path).expanduser()
-    lib_id = str(raw.get("id") or "").strip() or _slugify_library_id(
+    lib_id = str(raw.get("id") or "").strip() or library_isolation.slugify_library_id(
         str(raw.get("name") or "").strip() or resolved.name
     )
     lib_name = str(raw.get("name") or "").strip() or resolved.name or lib_id
@@ -114,7 +99,7 @@ def find_ad_hoc_library_root(target: Path) -> Path:
 
 def _entry_for_dir(root: Path, used_ids: set[str]) -> dict[str, Any]:
     manifest, _ = library_isolation.parse_library_manifest(root)
-    base_slug = _slugify_library_id(manifest.get("id") or root.name)
+    base_slug = library_isolation.slugify_library_id(manifest.get("id") or root.name)
     lib_id = _unique_library_id(base_slug, used_ids)
     return {
         "id": lib_id,
@@ -165,7 +150,7 @@ def build_workspace(
 
     known_roots = [Path(lib["path"]) for lib in libraries]
     for target in resolved_targets:
-        if any(_path_is_within(target, root) for root in known_roots):
+        if library_isolation.path_is_within(target, known_roots):
             continue
         ad_hoc_root = find_ad_hoc_library_root(target)
         if ad_hoc_root not in seen_roots:
@@ -174,28 +159,16 @@ def build_workspace(
             libraries.append(_entry_for_dir(ad_hoc_root, used_ids))
 
     state = WorkerState(libraries)
-    state.discover_models()
     return state, resolved_targets
 
 
 def _iter_helper_files(target_dir: Path, lib_root: Path) -> list[Path]:
     """Find `__role__ = "helper"` Python files under `target_dir`, matching discovery's skip rules."""
-    helpers: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(target_dir):
-        current = Path(dirpath)
-        skip = (
-            discovery.ALWAYS_SKIP_DIRS | discovery.ROOT_ONLY_SKIP_DIRS
-            if current == lib_root
-            else discovery.ALWAYS_SKIP_DIRS
-        )
-        dirnames[:] = sorted(d for d in dirnames if d not in skip and not d.startswith("."))
-        for fname in sorted(filenames):
-            if not fname.endswith(".py") or fname.startswith("_") or fname == "setup.py":
-                continue
-            py_file = current / fname
-            if discovery.read_declared_role(py_file) == discovery.HELPER_ROLE:
-                helpers.append(py_file)
-    return helpers
+    return [
+        p
+        for p in discovery.iter_model_files(target_dir, library_root=lib_root)
+        if discovery.read_declared_role(p) == discovery.HELPER_ROLE
+    ]
 
 
 def _find_owning_library(state: WorkerState, path: Path) -> dict[str, Any] | None:
@@ -203,10 +176,26 @@ def _find_owning_library(state: WorkerState, path: Path) -> dict[str, Any] | Non
     best_depth = -1
     for lib in state.libraries:
         root = Path(lib["root"])
-        if _path_is_within(path, root) and len(root.parts) > best_depth:
+        if library_isolation.path_is_within(path, [root]) and len(root.parts) > best_depth:
             best = lib
             best_depth = len(root.parts)
     return best
+
+
+def _non_model_entry(
+    kind: str,
+    path: Path,
+    lib_root: Path,
+    lib_id: str,
+) -> dict[str, Any]:
+    rel = path.relative_to(lib_root).as_posix() if library_isolation.path_is_within(path, [lib_root]) else path.name
+    return {
+        "kind": kind,
+        "path": path,
+        "rel_path": rel,
+        "library_id": lib_id,
+        "lib_root": lib_root,
+    }
 
 
 def resolve_targets(state: WorkerState, targets: Sequence[Path]) -> list[dict[str, Any]]:
@@ -228,23 +217,14 @@ def resolve_targets(state: WorkerState, targets: Sequence[Path]) -> list[dict[st
             lib_id = str(lib["id"]) if lib is not None else ""
             for meta in ordered_models:
                 p = Path(meta["path"]).resolve()
-                if p not in seen_paths and _path_is_within(p, target):
+                if p not in seen_paths and library_isolation.path_is_within(p, [target]):
                     seen_paths.add(p)
                     entries.append({"kind": "model", "path": p, "meta": meta, "lib_root": lib_root})
             for helper_path in _iter_helper_files(target, lib_root):
                 resolved_helper = helper_path.resolve()
                 if resolved_helper not in seen_paths and resolved_helper not in models_by_path:
                     seen_paths.add(resolved_helper)
-                    rel = resolved_helper.relative_to(lib_root).as_posix()
-                    entries.append(
-                        {
-                            "kind": "helper",
-                            "path": resolved_helper,
-                            "rel_path": rel,
-                            "library_id": lib_id,
-                            "lib_root": lib_root,
-                        }
-                    )
+                    entries.append(_non_model_entry("helper", resolved_helper, lib_root, lib_id))
             continue
 
         if target in seen_paths:
@@ -257,27 +237,9 @@ def resolve_targets(state: WorkerState, targets: Sequence[Path]) -> list[dict[st
         if meta is not None:
             entries.append({"kind": "model", "path": target, "meta": meta, "lib_root": lib_root})
         elif target.suffix == ".py" and discovery.read_declared_role(target) == discovery.HELPER_ROLE:
-            rel = target.relative_to(lib_root).as_posix() if _path_is_within(target, lib_root) else target.name
-            entries.append(
-                {
-                    "kind": "helper",
-                    "path": target,
-                    "rel_path": rel,
-                    "library_id": lib_id,
-                    "lib_root": lib_root,
-                }
-            )
+            entries.append(_non_model_entry("helper", target, lib_root, lib_id))
         else:
-            rel = target.relative_to(lib_root).as_posix() if _path_is_within(target, lib_root) else target.name
-            entries.append(
-                {
-                    "kind": "unknown",
-                    "path": target,
-                    "rel_path": rel,
-                    "library_id": lib_id,
-                    "lib_root": lib_root,
-                }
-            )
+            entries.append(_non_model_entry("unknown", target, lib_root, lib_id))
 
     return entries
 
@@ -295,25 +257,6 @@ def read_presets_file(presets_path: Path) -> tuple[dict[str, Any] | None, str]:
     return raw, ""
 
 
-def _walk_component_ids(fields: Sequence[Mapping[str, Any]]) -> list[str]:
-    ids: list[str] = []
-    for field in fields:
-        ftype = field.get("type")
-        if ftype == "group":
-            comp_id = field.get("component_id")
-            if isinstance(comp_id, str) and comp_id:
-                ids.append(comp_id)
-            ids.extend(_walk_component_ids(field.get("children") or ()))
-        elif ftype == "list":
-            item = field.get("item")
-            if isinstance(item, Mapping) and item.get("type") == "group":
-                comp_id = item.get("component_id")
-                if isinstance(comp_id, str) and comp_id:
-                    ids.append(comp_id)
-                ids.extend(_walk_component_ids(item.get("children") or ()))
-    return ids
-
-
 def collect_component_bundles(
     state: WorkerState,
     fields: Sequence[Mapping[str, Any]],
@@ -321,7 +264,8 @@ def collect_component_bundles(
 ) -> dict[str, dict[str, Any]]:
     """Build the `components` bundle mapping expected by `slidercad.presets` for every linked group."""
     bundles = components if components is not None else {}
-    for comp_id in _walk_component_ids(fields):
+    for _, node in schema.iter_component_links(fields):
+        comp_id = str(node["component_id"])
         if comp_id in bundles:
             continue
         # Reserve slot first to break any recursive self-reference.
@@ -329,14 +273,7 @@ def collect_component_bundles(
         bundles[comp_id] = bundle
         comp_schema = state.get_schema(comp_id)
         comp_meta = comp_schema.get("model") or {}
-        presets_path_raw = comp_meta.get("presets_path")
-        if not presets_path_raw:
-            presets_path = worker_presets.sidecar_path(
-                Path(comp_meta["path"]).parent,
-                Path(comp_meta["path"]).stem,
-            )
-        else:
-            presets_path = Path(presets_path_raw)
+        presets_path = Path(str(comp_meta["presets_path"]))
         presets_doc, err = read_presets_file(presets_path)
         if err or presets_doc is None:
             raise ValueError(f"{comp_id}: {err}")

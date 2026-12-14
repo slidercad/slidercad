@@ -24,6 +24,11 @@ from slidercad import _library_imports
 from . import discovery, errors
 
 
+def slugify_library_id(raw: Any) -> str:
+    """Turn a library name or folder into a canonical lowercase hyphenated library ID."""
+    return re.sub(r"[^a-z0-9]+", "-", str(raw).strip().lower()).strip("-") or "library"
+
+
 def normalize_namespace_id(raw: Any) -> str:
     """Normalize a string into a valid lowercase Python identifier, or empty string."""
     if not isinstance(raw, str):
@@ -261,7 +266,7 @@ class Libraries:
                     raise errors.HttpError(400, f"Invalid library id: {explicit_id}")
                 lib_id = explicit_id
             else:
-                lib_id = re.sub(r"[^a-z0-9]+", "-", root.name.lower()).strip("-") or "library"
+                lib_id = slugify_library_id(root.name)
             lib_name = str(raw.get("name") or "").strip() or root.name or lib_id
             if lib_id in next_by_id:
                 continue

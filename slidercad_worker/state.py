@@ -162,6 +162,14 @@ class WorkerState:
         with self._seq_lock:
             return self._render_seq
 
+    def evict_model(self, model_id: str) -> None:
+        """Drop `model_id`'s imported module and script captures so its next load runs fresh."""
+        with self.lock:
+            self.loaded_modules.pop(model_id, None)
+            self._script_captures.pop(model_id, None)
+            self._script_ref_captures.pop(model_id, None)
+            sys.modules.pop(model_loader.module_name(model_id), None)
+
     def _evict_project_modules(self) -> None:
         """Forget every imported model and library module, for a warm reload."""
         self.libraries.unload_all()
@@ -396,9 +404,7 @@ class WorkerState:
                     "changed": False,
                 }
 
-            self.loaded_modules.pop(model_id, None)
-            self._script_captures.pop(model_id, None)
-            self._script_ref_captures.pop(model_id, None)
+            self.evict_model(model_id)
             self._ast_cache.clear()
             self.models.clear()
             self._render_cache.clear()

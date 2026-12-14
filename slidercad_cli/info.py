@@ -3,13 +3,30 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from slidercad_worker import schema
 from slidercad_worker.state import WorkerState
 
 from . import workspace
+
+
+def _normalize_tags(raw: Any) -> list[str]:
+    """Trim, deduplicate by lowercase slug keeping first-seen label, and sort case-insensitively."""
+    if not isinstance(raw, list):
+        return []
+    by_slug: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        label = item.strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+        if slug and slug not in by_slug:
+            by_slug[slug] = label
+    return sorted(by_slug.values(), key=str.casefold)
 
 
 def _extract_links(
@@ -17,42 +34,20 @@ def _extract_links(
     models_by_id: Mapping[str, Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
     links: list[dict[str, Any]] = []
-    for field in fields:
-        ftype = field.get("type")
-        if ftype == "group":
-            comp_id = field.get("component_id")
-            if isinstance(comp_id, str) and comp_id:
-                target_meta = models_by_id.get(comp_id) or {}
-                links.append(
-                    {
-                        "group": str(field.get("path") or field.get("name") or ""),
-                        "component_id": comp_id,
-                        "component_name": str(field.get("component_name") or target_meta.get("name") or comp_id),
-                        "role": str(field.get("component_role") or target_meta.get("role") or ""),
-                        "local_id": str(target_meta.get("local_id") or ""),
-                        "rel_path": str(target_meta.get("rel_path") or ""),
-                        "preset": str(field.get("component_preset") or ""),
-                    }
-                )
-            links.extend(_extract_links(field.get("children") or (), models_by_id))
-        elif ftype == "list":
-            item = field.get("item")
-            if isinstance(item, Mapping) and item.get("type") == "group":
-                comp_id = item.get("component_id")
-                if isinstance(comp_id, str) and comp_id:
-                    target_meta = models_by_id.get(comp_id) or {}
-                    links.append(
-                        {
-                            "group": str(field.get("path") or field.get("name") or ""),
-                            "component_id": comp_id,
-                            "component_name": str(item.get("component_name") or target_meta.get("name") or comp_id),
-                            "role": str(item.get("component_role") or target_meta.get("role") or ""),
-                            "local_id": str(target_meta.get("local_id") or ""),
-                            "rel_path": str(target_meta.get("rel_path") or ""),
-                            "preset": str(item.get("component_preset") or ""),
-                        }
-                    )
-                links.extend(_extract_links(item.get("children") or (), models_by_id))
+    for group_path, node in schema.iter_component_links(fields):
+        comp_id = str(node["component_id"])
+        target_meta = models_by_id.get(comp_id) or {}
+        links.append(
+            {
+                "group": group_path,
+                "component_id": comp_id,
+                "component_name": str(node.get("component_name") or target_meta.get("name") or comp_id),
+                "role": str(node.get("component_role") or target_meta.get("role") or ""),
+                "local_id": str(target_meta.get("local_id") or ""),
+                "rel_path": str(target_meta.get("rel_path") or ""),
+                "preset": str(node.get("component_preset") or ""),
+            }
+        )
     return links
 
 
@@ -64,19 +59,18 @@ def _model_presets_info(meta: Mapping[str, Any]) -> tuple[list[str], str, list[d
     if err or doc is None:
         return [], "", [], err
 
-    model_tags = [str(t) for t in (doc.get("tags") or []) if isinstance(t, str) and t.strip()]
+    model_tags = _normalize_tags(doc.get("tags"))
     preferred = str(doc.get("preferred") or "").strip()
     entries: list[dict[str, Any]] = []
 
     if role != "spec" and meta.get("parametric") is not False:
         base_block = doc.get("base") if isinstance(doc.get("base"), Mapping) else {}
-        base_tags = [str(t) for t in (base_block.get("tags") or []) if isinstance(t, str) and t.strip()]
         entries.append(
             {
                 "key": "base",
                 "label": str(base_block.get("label") or "Base"),
                 "description": str(base_block.get("description") or ""),
-                "tags": base_tags,
+                "tags": _normalize_tags(base_block.get("tags")),
                 "preferred": preferred == "",
             }
         )
@@ -87,13 +81,12 @@ def _model_presets_info(meta: Mapping[str, Any]) -> tuple[list[str], str, list[d
             if not isinstance(raw_entry, Mapping):
                 continue
             key_str = str(key)
-            p_tags = [str(t) for t in (raw_entry.get("tags") or []) if isinstance(t, str) and t.strip()]
             entries.append(
                 {
                     "key": key_str,
                     "label": str(raw_entry.get("label") or key_str),
                     "description": str(raw_entry.get("description") or ""),
-                    "tags": p_tags,
+                    "tags": _normalize_tags(raw_entry.get("tags")),
                     "preferred": preferred == key_str,
                 }
             )

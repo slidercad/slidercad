@@ -6,9 +6,7 @@ import contextlib
 import io
 import json
 import os
-import re
-import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +16,7 @@ from slidercad_worker import (
     cad_warmup,
     coercion,
     discovery,
+    export,
     model_loader,
     tessellate,
 )
@@ -28,8 +27,7 @@ from slidercad_worker.state import WorkerState
 
 from . import workspace
 
-_EXPORT_EXTENSIONS = (".stl", ".step", ".stp", ".3mf")
-_SNAKE_STEM_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$")
+_AddCheck = Callable[..., None]
 
 
 def _check_item(
@@ -84,7 +82,7 @@ def _shape_bbox(shape: Any) -> tuple[float, float, float, float, float, float] |
     wrapped = getattr(shape, "wrapped", None)
     if wrapped is not None:
         try:
-            return tessellate._compute_bbox_bounds(wrapped)
+            return tessellate.compute_bbox_bounds(wrapped)
         except Exception:
             return None
     return None
@@ -153,22 +151,6 @@ def _inspect_geometry(
     return {"size": (dx, dy, dz), "solids": total_solids}, None
 
 
-def _validate_export_stem(raw: Any) -> str | None:
-    if not isinstance(raw, str) or not raw.strip():
-        return "export_filename() must return a non-empty string"
-    if raw != raw.strip():
-        return f"export_filename() returned leading/trailing whitespace: {raw!r}"
-    if raw != raw.lower():
-        return f"export_filename() must be lowercase: {raw!r}"
-    if any(ch.isspace() for ch in raw) or "/" in raw or "\\" in raw:
-        return f"export_filename() must be a filename stem without spaces or slashes: {raw!r}"
-    if raw.lower().endswith(_EXPORT_EXTENSIONS):
-        return f"export_filename() must not include a file extension: {raw!r}"
-    if ".." in raw or not _SNAKE_STEM_RE.fullmatch(raw):
-        return f"export_filename() must be a lowercase snake_case stem: {raw!r}"
-    return None
-
-
 def _format_build_error(exc: Exception) -> str:
     describe = getattr(worker_errors, "describe_build_error", None)
     if callable(describe):
@@ -181,13 +163,184 @@ def _format_build_error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def _evict_single_model(state: WorkerState, model_id: str) -> None:
-    """Drop `model_id` from loaded_modules/sys.modules so import side effects run fresh."""
-    with state.lock:
-        state.loaded_modules.pop(model_id, None)
-        state._script_captures.pop(model_id, None)
-        state._script_ref_captures.pop(model_id, None)
-        sys.modules.pop(model_loader.module_name(model_id), None)
+def _check_import(
+    state: WorkerState,
+    model_id: str,
+    meta: Mapping[str, Any],
+    py_path: Path,
+    *,
+    is_plain_script: bool,
+    add: _AddCheck,
+) -> Any | None:
+    """Import `model_id` cleanly, verifying no stdout or new files are written."""
+    state.evict_model(model_id)
+    lib_entry = state.libraries.get(meta["library_id"])
+    snapshot_root = Path(lib_entry["root"]) if lib_entry is not None else py_path.parent
+    before_files = _snapshot_library_files(snapshot_root)
+    captured_out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(captured_out):
+            _, module = state.load_model_module(model_id)
+    except Exception as exc:
+        add("import-error", "error", f"{type(exc).__name__}: {exc}")
+        return None
+
+    after_files = _snapshot_library_files(snapshot_root)
+    new_files = sorted(after_files - before_files)
+    side_effect_errors: list[str] = []
+    if not is_plain_script and captured_out.getvalue():
+        side_effect_errors.append("import wrote to stdout")
+    if new_files:
+        rels = ", ".join(workspace.display_path(p, snapshot_root) for p in new_files)
+        side_effect_errors.append(f"import created file(s): {rels}")
+    if side_effect_errors:
+        add("import-side-effect", "error", "; ".join(side_effect_errors))
+        return None
+    add("import", "ok", "import clean")
+    return module
+
+
+def _check_plain_script(
+    state: WorkerState,
+    model_id: str,
+    meta: Mapping[str, Any],
+    add: _AddCheck,
+) -> None:
+    """Validate captured `show()` or top-level geometry for a Tier 1 script."""
+    try:
+        _, result, _, _ = state.build_shape(model_id, {})
+    except RuntimeError as exc:
+        if not cad_warmup.HAS_BUILD123D:
+            raise workspace.SetupError(str(exc)) from exc
+        add("build-error", "error", _format_build_error(exc))
+        return
+    except Exception as exc:
+        add("build-error", "error", _format_build_error(exc))
+        return
+
+    metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
+    if geom_err is not None or metrics is None:
+        add("geometry-error", "error", geom_err or "invalid geometry")
+        return
+    dx, dy, dz = metrics["size"]
+    solids = metrics["solids"]
+    add("script", "ok", f"script (no sliders): {dx:.1f} x {dy:.1f} x {dz:.1f} mm, {solids} solid(s)")
+    if solids > 1:
+        add("multiple-solids", "warning", f"script produced {solids} solids (pieces may be disconnected)")
+
+
+def _check_spec(
+    meta: Mapping[str, Any],
+    module: Any,
+    file_label: str,
+    preset_map: Mapping[str, Any],
+    preset_filter: str | None,
+    add: _AddCheck,
+) -> None:
+    """Verify a spec rejects `base` and coerces each preset into `<Stem>Params`."""
+    if preset_filter == "base":
+        add("spec-no-base", "error", "A spec has no Base preset", key="base")
+        return
+    if preset_filter is not None and preset_filter not in preset_map:
+        add("unknown-preset", "error", f"Unknown preset {preset_filter!r}", key=preset_filter)
+        return
+
+    params_cls, _ = model_loader.resolve_entrypoints(dict(meta), module)
+    if params_cls is None:
+        add("spec-error", "error", f"Spec dataclass not found in {file_label}")
+        return
+
+    keys_to_check = [preset_filter] if preset_filter is not None else list(preset_map.keys())
+    for pkey in keys_to_check:
+        pentry = preset_map[pkey]
+        try:
+            coercion.instantiate_dataclass(params_cls, pentry.get("params") or {})
+        except Exception as exc:
+            add("spec-preset-error", "error", f"Preset {pkey!r}: {exc}", key=pkey)
+            return
+    add("spec", "ok", f"spec valid ({len(keys_to_check)} preset(s))")
+
+
+def _check_builds(
+    state: WorkerState,
+    model_id: str,
+    meta: Mapping[str, Any],
+    resolved_cases: Sequence[tuple[str, dict[str, Any]]],
+    has_preview: bool,
+    add: _AddCheck,
+) -> bool:
+    """Build each resolved preset case (and Base preview when defined). Returns False on error."""
+    for case_key, resolved_params in resolved_cases:
+        try:
+            _, result, _, _ = state.build_shape(model_id, resolved_params)
+        except RuntimeError as exc:
+            if not cad_warmup.HAS_BUILD123D:
+                raise workspace.SetupError(str(exc)) from exc
+            add("build-error", "error", f"[{case_key}] {_format_build_error(exc)}", key=case_key)
+            return False
+        except Exception as exc:
+            add("build-error", "error", f"[{case_key}] {_format_build_error(exc)}", key=case_key)
+            return False
+
+        metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
+        if geom_err is not None or metrics is None:
+            add("geometry-error", "error", f"[{case_key}] {geom_err or 'invalid geometry'}", key=case_key)
+            return False
+        dx, dy, dz = metrics["size"]
+        solids = metrics["solids"]
+        add("build", "ok", f"[{case_key}] {dx:.1f} x {dy:.1f} x {dz:.1f} mm, {solids} solid(s)", key=case_key)
+        if solids > 1:
+            add(
+                "multiple-solids",
+                "warning",
+                f"[{case_key}] {solids} solids (pieces may be disconnected)",
+                key=case_key,
+            )
+
+    base_case = next((rp for k, rp in resolved_cases if k == "base"), None)
+    if has_preview and base_case is not None:
+        try:
+            preview_result = state.build_preview(model_id, base_case)
+        except Exception as exc:
+            add("preview-error", "error", f"[base] preview failed: {_format_build_error(exc)}", key="base")
+            return False
+        if preview_result is not None:
+            p_metrics, p_err = _inspect_geometry(preview_result, meta["name"], require_solids=False)
+            if p_err is not None or p_metrics is None:
+                add("preview-error", "error", f"[base] preview {p_err or 'invalid geometry'}", key="base")
+                return False
+            pdx, pdy, pdz = p_metrics["size"]
+            add("preview", "ok", f"[base] preview {pdx:.1f} x {pdy:.1f} x {pdz:.1f} mm", key="base")
+    return True
+
+
+def _check_export_filename(
+    meta: Mapping[str, Any],
+    module: Any,
+    resolved_cases: Sequence[tuple[str, dict[str, Any]]],
+    add: _AddCheck,
+) -> None:
+    """Validate optional `export_filename(params)` returns a lowercase snake_case stem for every case."""
+    export_hook = getattr(module, "export_filename", None)
+    if not callable(export_hook):
+        return
+    params_cls, _ = model_loader.resolve_entrypoints(dict(meta), module)
+    for case_key, resolved_params in resolved_cases:
+        try:
+            arg = (
+                coercion.instantiate_dataclass(params_cls, resolved_params)
+                if params_cls is not None
+                else resolved_params
+            )
+            stem = export_hook(arg)
+        except Exception as exc:
+            add("export-filename", "error", f"[{case_key}] export_filename() raised: {exc}", key=case_key)
+            return
+        stem_err = export.validate_filename_stem(stem)
+        if stem_err is not None:
+            add("export-filename", "error", f"[{case_key}] {stem_err}", key=case_key)
+            return
+    add("export-filename", "ok", f"export_filename valid ({len(resolved_cases)} case(s))")
 
 
 def _check_single_entry(
@@ -198,8 +351,7 @@ def _check_single_entry(
     no_build: bool,
 ) -> dict[str, Any]:
     py_path: Path = entry["path"]
-    lib_root: Path | None = entry.get("lib_root")
-    file_label = workspace.display_path(py_path, lib_root)
+    file_label = workspace.display_path(py_path, entry.get("lib_root"))
     checks: list[dict[str, Any]] = []
 
     def add(code: str, severity: str, message: str, *, key: str | None = None, path: str | None = None) -> None:
@@ -213,7 +365,6 @@ def _check_single_entry(
         entrypoint: str = "",
         has_preview: bool = False,
     ) -> dict[str, Any]:
-        ok = not any(c["severity"] == "error" for c in checks)
         return {
             "file": file_label,
             "id": model_id,
@@ -221,17 +372,16 @@ def _check_single_entry(
             "tier": tier,
             "entrypoint": entrypoint,
             "has_preview": has_preview,
-            "ok": ok,
+            "ok": not any(c["severity"] == "error" for c in checks),
             "checks": checks,
         }
 
-    entry_kind = entry["kind"]
-    if entry_kind == "helper":
+    if entry["kind"] == "helper":
         add("helper", "ok", "helper module (skipped)")
         return finish(kind="helper", tier="helper")
-    if entry_kind != "model":
+    if entry["kind"] != "model":
         add("not-a-model", "ok", "not a SliderCAD model (skipped)")
-        return finish(kind="unknown", tier="unknown")
+        return finish()
 
     meta: dict[str, Any] = entry["meta"]
     model_id = str(meta["id"])
@@ -239,105 +389,50 @@ def _check_single_entry(
     tier = workspace.model_tier(meta)
     entrypoint = str(meta.get("entrypoint") or "")
     has_preview = bool(meta.get("has_preview"))
-
-    # 1. Parse errors and near-miss diagnostics from discovery.
-    parse_error = str(meta.get("parse_error") or "").strip()
-    if parse_error:
-        add("parse-error", "error", parse_error)
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-
-    near_misses = meta.get("diagnostics") or []
-    if near_misses:
-        for diag in near_misses:
-            add(
-                str(diag.get("code") or "near-miss"),
-                "error",
-                str(diag.get("message") or "Near-miss naming diagnostic"),
-            )
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-
     is_plain_script = meta.get("parametric") is False
+    kind = "script" if is_plain_script else role
+    out_meta = {
+        "model_id": model_id,
+        "kind": kind,
+        "tier": tier,
+        "entrypoint": entrypoint,
+        "has_preview": has_preview,
+    }
+
+    if parse_error := str(meta.get("parse_error") or "").strip():
+        add("parse-error", "error", parse_error)
+        return finish(**out_meta)
+
+    if near_misses := (meta.get("diagnostics") or []):
+        for diag in near_misses:
+            add(str(diag.get("code") or "near-miss"), "error", str(diag.get("message") or "Near-miss diagnostic"))
+        return finish(**out_meta)
+
     if is_plain_script and no_build:
         add("script", "ok", "script (no sliders) — build skipped (--no-build)")
-        return finish(model_id=model_id, kind="script", tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        return finish(**out_meta)
 
-    # 2. Import side-effect check.
-    _evict_single_model(state, model_id)
-    lib_entry = state.libraries.get(meta["library_id"])
-    snapshot_root = Path(lib_entry["root"]) if lib_entry is not None else py_path.parent
-    before_files = _snapshot_library_files(snapshot_root)
-    captured_out = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(captured_out):
-            _, module = state.load_model_module(model_id)
-    except Exception as exc:
-        add("import-error", "error", f"{type(exc).__name__}: {exc}")
-        return finish(
-            model_id=model_id,
-            kind="script" if is_plain_script else role,
-            tier=tier,
-            entrypoint=entrypoint,
-            has_preview=has_preview,
-        )
+    module = _check_import(state, model_id, meta, py_path, is_plain_script=is_plain_script, add=add)
+    if module is None:
+        return finish(**out_meta)
 
-    after_files = _snapshot_library_files(snapshot_root)
-    new_files = sorted(after_files - before_files)
-    side_effect_errors: list[str] = []
-    if not is_plain_script and captured_out.getvalue():
-        side_effect_errors.append("import wrote to stdout")
-    if new_files:
-        rels = ", ".join(workspace.display_path(p, snapshot_root) for p in new_files)
-        side_effect_errors.append(f"import created file(s): {rels}")
-    if side_effect_errors:
-        add("import-side-effect", "error", "; ".join(side_effect_errors))
-        return finish(
-            model_id=model_id,
-            kind="script" if is_plain_script else role,
-            tier=tier,
-            entrypoint=entrypoint,
-            has_preview=has_preview,
-        )
-    add("import", "ok", "import clean")
-
-    # 8. Plain scripts: build captured show() geometry.
     if is_plain_script:
-        try:
-            _, result, _, _ = state.build_shape(model_id, {})
-        except RuntimeError as exc:
-            if not cad_warmup.HAS_BUILD123D:
-                raise workspace.SetupError(str(exc)) from exc
-            add("build-error", "error", _format_build_error(exc))
-            return finish(model_id=model_id, kind="script", tier=tier, has_preview=has_preview)
-        except Exception as exc:
-            add("build-error", "error", _format_build_error(exc))
-            return finish(model_id=model_id, kind="script", tier=tier, has_preview=has_preview)
+        _check_plain_script(state, model_id, meta, add)
+        return finish(**out_meta)
 
-        metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
-        if geom_err is not None or metrics is None:
-            add("geometry-error", "error", geom_err or "invalid geometry")
-            return finish(model_id=model_id, kind="script", tier=tier, has_preview=has_preview)
-        dx, dy, dz = metrics["size"]
-        solids = metrics["solids"]
-        add("script", "ok", f"script (no sliders): {dx:.1f} x {dy:.1f} x {dz:.1f} mm, {solids} solid(s)")
-        if solids > 1:
-            add("multiple-solids", "warning", f"script produced {solids} solids (pieces may be disconnected)")
-        return finish(model_id=model_id, kind="script", tier=tier, has_preview=has_preview)
-
-    # 3. Schema and preset validation.
     try:
         schema_resp = state.get_schema(model_id)
     except worker_errors.HttpError as exc:
         add("schema-error", "error", exc.message)
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        return finish(**out_meta)
     except Exception as exc:
         add("schema-error", "error", f"{type(exc).__name__}: {exc}")
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        return finish(**out_meta)
 
-    presets_path = Path(meta["presets_path"])
-    presets_doc, presets_err = workspace.read_presets_file(presets_path)
+    presets_doc, presets_err = workspace.read_presets_file(Path(meta["presets_path"]))
     if presets_err or presets_doc is None:
         add("invalid-presets-json", "error", presets_err)
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        return finish(**out_meta)
 
     fields = schema_resp.get("fields") or []
     defaults = schema_resp.get("defaults") or {}
@@ -345,10 +440,9 @@ def _check_single_entry(
         components = workspace.collect_component_bundles(state, fields)
     except Exception as exc:
         add("component-error", "error", f"{type(exc).__name__}: {exc}")
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        return finish(**out_meta)
 
-    preset_diags = validate_presets(fields, presets_doc, components, is_spec=(role == "spec"))
-    for diag in preset_diags:
+    for diag in validate_presets(fields, presets_doc, components, is_spec=(role == "spec")):
         add(
             str(diag["code"]),
             str(diag["severity"]),
@@ -357,38 +451,16 @@ def _check_single_entry(
             path=diag.get("path"),
         )
     if any(c["severity"] == "error" for c in checks):
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        return finish(**out_meta)
     add("schema", "ok", "schema and presets valid")
 
     raw_presets = presets_doc.get("presets") or {}
     preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
 
-    # 7. Specs: no geometry, instantiate every preset to verify completeness/coercion.
     if role == "spec":
-        if preset_filter == "base":
-            add("spec-no-base", "error", "A spec has no Base preset", key="base")
-            return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-        if preset_filter is not None and preset_filter not in preset_map:
-            add("unknown-preset", "error", f"Unknown preset {preset_filter!r}", key=preset_filter)
-            return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+        _check_spec(meta, module, file_label, preset_map, preset_filter, add)
+        return finish(**out_meta)
 
-        params_cls, _ = model_loader.resolve_entrypoints(meta, module)
-        if params_cls is None:
-            add("spec-error", "error", f"Spec dataclass not found in {file_label}")
-            return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-
-        keys_to_check = [preset_filter] if preset_filter is not None else list(preset_map.keys())
-        for pkey in keys_to_check:
-            pentry = preset_map[pkey]
-            try:
-                coercion.instantiate_dataclass(params_cls, pentry.get("params") or {})
-            except Exception as exc:
-                add("spec-preset-error", "error", f"Preset {pkey!r}: {exc}", key=pkey)
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-        add("spec", "ok", f"spec valid ({len(keys_to_check)} preset(s))")
-        return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-
-    # 4. Resolve Base + presets (or --preset KEY) and build each case.
     cases: list[tuple[str, Mapping[str, Any] | None]] = []
     if preset_filter is not None:
         if preset_filter == "base":
@@ -398,84 +470,18 @@ def _check_single_entry(
         else:
             known = ", ".join(["base", *preset_map.keys()])
             add("unknown-preset", "error", f"Unknown preset {preset_filter!r} (available: {known})", key=preset_filter)
-            return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+            return finish(**out_meta)
     else:
         cases.append(("base", None))
         for pkey, pentry in preset_map.items():
             cases.append((str(pkey), pentry))
 
-    resolved_cases: list[tuple[str, dict[str, Any]]] = [
-        (case_key, resolve_preset(defaults, fields, pentry, components)) for case_key, pentry in cases
-    ]
+    resolved_cases = [(case_key, resolve_preset(defaults, fields, pentry, components)) for case_key, pentry in cases]
+    if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
+        return finish(**out_meta)
 
-    if not no_build:
-        for case_key, resolved_params in resolved_cases:
-            try:
-                _, result, _, _ = state.build_shape(model_id, resolved_params)
-            except RuntimeError as exc:
-                if not cad_warmup.HAS_BUILD123D:
-                    raise workspace.SetupError(str(exc)) from exc
-                add("build-error", "error", f"[{case_key}] {_format_build_error(exc)}", key=case_key)
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-            except Exception as exc:
-                add("build-error", "error", f"[{case_key}] {_format_build_error(exc)}", key=case_key)
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-
-            metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
-            if geom_err is not None or metrics is None:
-                add("geometry-error", "error", f"[{case_key}] {geom_err or 'invalid geometry'}", key=case_key)
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-            dx, dy, dz = metrics["size"]
-            solids = metrics["solids"]
-            add("build", "ok", f"[{case_key}] {dx:.1f} x {dy:.1f} x {dz:.1f} mm, {solids} solid(s)", key=case_key)
-            if solids > 1:
-                add(
-                    "multiple-solids",
-                    "warning",
-                    f"[{case_key}] {solids} solids (pieces may be disconnected)",
-                    key=case_key,
-                )
-
-        # 5. preview_<stem> builds valid, non-empty geometry for Base when defined.
-        base_case = next((rp for k, rp in resolved_cases if k == "base"), None)
-        if has_preview and base_case is not None:
-            try:
-                preview_result = state.build_preview(model_id, base_case)
-            except Exception as exc:
-                add("preview-error", "error", f"[base] preview failed: {_format_build_error(exc)}", key="base")
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-            if preview_result is not None:
-                p_metrics, p_err = _inspect_geometry(preview_result, meta["name"], require_solids=False)
-                if p_err is not None or p_metrics is None:
-                    add("preview-error", "error", f"[base] preview {p_err or 'invalid geometry'}", key="base")
-                    return finish(
-                        model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview
-                    )
-                pdx, pdy, pdz = p_metrics["size"]
-                add("preview", "ok", f"[base] preview {pdx:.1f} x {pdy:.1f} x {pdz:.1f} mm", key="base")
-
-    # 6. export_filename(params), when defined, gives a lowercase snake_case stem for every preset.
-    export_hook = getattr(module, "export_filename", None)
-    if callable(export_hook):
-        params_cls, _ = model_loader.resolve_entrypoints(meta, module)
-        for case_key, resolved_params in resolved_cases:
-            try:
-                arg = (
-                    coercion.instantiate_dataclass(params_cls, resolved_params)
-                    if params_cls is not None
-                    else resolved_params
-                )
-                stem = export_hook(arg)
-            except Exception as exc:
-                add("export-filename", "error", f"[{case_key}] export_filename() raised: {exc}", key=case_key)
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-            stem_err = _validate_export_stem(stem)
-            if stem_err is not None:
-                add("export-filename", "error", f"[{case_key}] {stem_err}", key=case_key)
-                return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
-        add("export-filename", "ok", f"export_filename valid ({len(resolved_cases)} case(s))")
-
-    return finish(model_id=model_id, kind=role, tier=tier, entrypoint=entrypoint, has_preview=has_preview)
+    _check_export_filename(meta, module, resolved_cases, add)
+    return finish(**out_meta)
 
 
 def run_check(
@@ -493,16 +499,7 @@ def run_check(
     if not entries:
         raise workspace.SetupError("No SliderCAD models found in the given path(s)")
 
-    file_reports: list[dict[str, Any]] = []
-    for entry in entries:
-        file_reports.append(
-            _check_single_entry(
-                state,
-                entry,
-                preset_filter=preset,
-                no_build=no_build,
-            )
-        )
+    file_reports = [_check_single_entry(state, entry, preset_filter=preset, no_build=no_build) for entry in entries]
 
     warnings = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "warning")
     errors = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "error")
