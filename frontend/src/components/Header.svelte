@@ -2,7 +2,7 @@
 	import XIcon from './XIcon.svelte';
 	import { onMount } from 'svelte';
 	import * as api from '../lib/api';
-	import { DAISY_THEMES } from '../lib/themes';
+	import { THEME_OPTIONS } from '../lib/themes';
 	import { studio } from '../lib/studioState.svelte';
 	import type { LayoutMode } from '../lib/types';
 	import BrandLogo from './BrandLogo.svelte';
@@ -117,15 +117,15 @@
 >
 	<div class="flex min-w-0 flex-1 items-center gap-3">
 		<div class="pointer-events-none flex items-center gap-2 font-bold tracking-tight select-none">
-			<BrandLogo class="h-4 w-auto shrink-0 text-primary" />
+			<BrandLogo class="h-4 w-auto shrink-0 text-brand" />
 			<div class="flex flex-col justify-center gap-[3px]">
 				<span class="text-[13px] leading-none font-extrabold tracking-[0.06em]">
-					<span class="text-base-content">SLIDER</span><span class="text-primary">CAD</span>
+					<span class="text-base-content">SLIDER</span><span class="text-brand">CAD</span>
 				</span>
 				<div class="relative h-[3px] w-full rounded-full bg-base-content/20">
-					<div class="absolute inset-y-0 left-0 w-[64%] rounded-full bg-primary"></div>
+					<div class="absolute inset-y-0 left-0 w-[64%] rounded-full bg-brand"></div>
 					<div
-						class="absolute top-1/2 left-[64%] h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-[1.5px] ring-base-200"
+						class="absolute top-1/2 left-[64%] h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-[1.5px] ring-base-200"
 					></div>
 				</div>
 			</div>
@@ -196,7 +196,7 @@
 				<LucidePalette aria-hidden="true" />
 			</div>
 			<ul class="menu-list dropdown-content w-40">
-				{#each DAISY_THEMES as themeOption (themeOption.id)}
+				{#each THEME_OPTIONS as themeOption (themeOption.id)}
 					{@const isSelected = studio.theme === themeOption.id}
 					<li>
 						<MenuItem

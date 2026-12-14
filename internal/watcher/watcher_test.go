@@ -252,3 +252,118 @@ func TestWatcherStopWaitsForInFlightCallback(t *testing.T) {
 		t.Fatalf("expected 0 callbacks after Stop(), got %d -> %d", countAtStop, got)
 	}
 }
+
+func TestIsEditorTempFile(t *testing.T) {
+	for name, want := range map[string]bool{
+		".#clip.py":    true,
+		"#clip.py#":    true,
+		"clip.py~":     true,
+		".clip.py":     true,
+		"clip.py":      false,
+		"presets.json": false,
+	} {
+		if got := isEditorTempFile(name); got != want {
+			t.Errorf("isEditorTempFile(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestWatcherReportsAddedAndModifiedFiles(t *testing.T) {
+	root := t.TempDir()
+	existing := filepath.Join(root, "old.py")
+	if err := os.WriteFile(existing, []byte("x = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	got := map[string]bool{}
+	seen := make(chan struct{}, 32)
+	w := New(nil, nil)
+	w.OnFileChange(func(c FileChange) {
+		mu.Lock()
+		// Added wins over a later write to the same file.
+		got[c.Path] = got[c.Path] || c.Added
+		mu.Unlock()
+		seen <- struct{}{}
+	})
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+
+	added := filepath.Join(root, "sub", "new.py")
+	if err := os.MkdirAll(filepath.Dir(added), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(80 * time.Millisecond)
+	if err := os.WriteFile(added, []byte("y = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(existing, []byte("x = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Scratch files and non-model files are never reported.
+	for _, name := range []string{".#new.py", "#new.py#", "new.py~", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("z"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	deadline := time.After(3 * time.Second)
+	for {
+		mu.Lock()
+		_, haveNew := got[added]
+		_, haveOld := got[existing]
+		mu.Unlock()
+		if haveNew && haveOld {
+			break
+		}
+		select {
+		case <-seen:
+		case <-deadline:
+			t.Fatalf("timed out; saw %v", got)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if !got[added] {
+		t.Errorf("new.py should be reported as added: %v", got)
+	}
+	if got[existing] {
+		t.Errorf("old.py existed before watching, so it was modified, not added: %v", got)
+	}
+	if len(got) != 2 {
+		t.Errorf("only the two model files should be reported, got %v", got)
+	}
+}
+
+func TestWatcherReportsFilesInMovedInFolder(t *testing.T) {
+	root := t.TempDir()
+	staging := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(staging, "clip"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staging, "clip", "clip.py"), []byte("a = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	paths := make(chan FileChange, 8)
+	w := New(nil, nil)
+	w.OnFileChange(func(c FileChange) { paths <- c })
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(staging, "clip"), filepath.Join(root, "clip")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-paths:
+		if c.Path != filepath.Join(root, "clip", "clip.py") || !c.Added {
+			t.Fatalf("unexpected change %+v", c)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no change reported for a folder moved in")
+	}
+}

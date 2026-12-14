@@ -34,12 +34,21 @@ type watchSession struct {
 	inFlight sync.WaitGroup
 }
 
+// FileChange says a model or presets file appeared or changed on disk.
+type FileChange struct {
+	Path string
+	// Added is true for a file that did not exist when watching began or since it was last
+	// removed, and false for an edit to one that did.
+	Added bool
+}
+
 // Watcher monitors one or more library roots recursively for .py, presets.json, and *.presets.json changes.
 type Watcher struct {
 	mu             sync.Mutex
 	session        *watchSession
 	onPyChange     func(path string)
 	onPresetChange func(path string)
+	onFileChange   func(FileChange)
 }
 
 func New(onPyChange, onPresetChange func(path string)) *Watcher {
@@ -47,6 +56,15 @@ func New(onPyChange, onPresetChange func(path string)) *Watcher {
 		onPyChange:     onPyChange,
 		onPresetChange: onPresetChange,
 	}
+}
+
+// OnFileChange registers fn to hear of every model or presets file that is created or written,
+// as it happens (the other callbacks wait out a short quiet period first). Call it before Watch.
+// fn runs on the watcher's event loop, so it must return quickly.
+func (w *Watcher) OnFileChange(fn func(FileChange)) {
+	w.mu.Lock()
+	w.onFileChange = fn
+	w.mu.Unlock()
 }
 
 func isSkippedDir(name string) bool {
@@ -64,7 +82,19 @@ func isManifestFilename(name string) bool {
 	return name == "library.json"
 }
 
-func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDirs map[string]bool) (hasPy bool, hasPreset bool) {
+// isEditorTempFile spots the scratch files editors keep beside the file being saved
+// (Emacs's .#x.py lock and #x.py# autosave, a backup x.py~), which are never the user's work.
+func isEditorTempFile(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "#") || strings.HasSuffix(name, "~")
+}
+
+// isTrackedFile reports whether a file is one whose changes OnFileChange reports.
+func isTrackedFile(name string) bool {
+	return (strings.HasSuffix(name, ".py") || isPresetFilename(name)) && !isEditorTempFile(name)
+}
+
+// addDirRecursive watches targetDir and every folder below it, calling visit with each tracked file found.
+func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDirs map[string]bool, visit func(path string)) (hasPy bool, hasPreset bool) {
 	_ = filepath.WalkDir(targetDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -87,6 +117,9 @@ func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDi
 			hasPy = true
 		} else if isPresetFilename(name) {
 			hasPreset = true
+		}
+		if visit != nil && isTrackedFile(name) {
+			visit(filepath.Clean(path))
 		}
 		return nil
 	})
@@ -127,8 +160,9 @@ func (w *Watcher) Watch(roots []string) error {
 	}
 
 	watchedDirs := make(map[string]bool)
+	known := make(map[string]bool)
 	for _, root := range cleanRoots {
-		addDirRecursive(fsw, root, root, watchedDirs)
+		addDirRecursive(fsw, root, root, watchedDirs, func(p string) { known[p] = true })
 	}
 
 	stopCh := make(chan struct{})
@@ -138,6 +172,7 @@ func (w *Watcher) Watch(roots []string) error {
 	}
 
 	w.mu.Lock()
+	onFile := w.onFileChange
 	prev := w.session
 	if prev != nil {
 		w.stopSessionLocked(prev)
@@ -151,7 +186,7 @@ func (w *Watcher) Watch(roots []string) error {
 		prev.inFlight.Wait()
 	}
 
-	go w.loop(sess, fsw, stopCh, watchedDirs)
+	go w.loop(sess, fsw, stopCh, watchedDirs, known, onFile)
 	log.Printf("Watching %d library root(s) for changes: %s", len(cleanRoots), strings.Join(cleanRoots, ", "))
 	return nil
 }
@@ -183,7 +218,16 @@ func (w *Watcher) Stop() {
 	}
 }
 
-func (w *Watcher) loop(sess *watchSession, fsw *fsnotify.Watcher, stopCh chan struct{}, watchedDirs map[string]bool) {
+// loop turns filesystem events into callbacks until the session ends. known holds the tracked
+// files that exist, so a write to one is an edit and a create of any other is an addition.
+func (w *Watcher) loop(
+	sess *watchSession,
+	fsw *fsnotify.Watcher,
+	stopCh chan struct{},
+	watchedDirs map[string]bool,
+	known map[string]bool,
+	onFile func(FileChange),
+) {
 	var pyTimer *time.Timer
 	var presetTimer *time.Timer
 	defer func() {
@@ -209,6 +253,23 @@ func (w *Watcher) loop(sess *watchSession, fsw *fsnotify.Watcher, stopCh chan st
 		w.mu.Unlock()
 		defer sess.inFlight.Done()
 		fn(p)
+	}
+
+	reportFile := func(p string, added bool) {
+		if onFile == nil {
+			return
+		}
+		w.mu.Lock()
+		live := w.session == sess && !sess.stopped
+		if live {
+			sess.inFlight.Add(1)
+		}
+		w.mu.Unlock()
+		if !live {
+			return
+		}
+		defer sess.inFlight.Done()
+		onFile(FileChange{Path: p, Added: added})
 	}
 
 	schedulePy := func(p string) {
@@ -246,7 +307,13 @@ func (w *Watcher) loop(sess *watchSession, fsw *fsnotify.Watcher, stopCh chan st
 				if info, err := os.Stat(cleanName); err == nil && info.IsDir() {
 					base := filepath.Base(cleanName)
 					if !isSkippedDir(base) {
-						hasPy, hasPreset := addDirRecursive(fsw, "", cleanName, watchedDirs)
+						// Files that arrive with a moved-in folder are additions.
+						hasPy, hasPreset := addDirRecursive(fsw, "", cleanName, watchedDirs, func(p string) {
+							if !known[p] {
+								known[p] = true
+								reportFile(p, true)
+							}
+						})
 						if hasPy {
 							schedulePy(cleanName)
 						}
@@ -267,6 +334,11 @@ func (w *Watcher) loop(sess *watchSession, fsw *fsnotify.Watcher, stopCh chan st
 							delete(watchedDirs, dir)
 						}
 					}
+					for file := range known {
+						if strings.HasPrefix(file, prefix) {
+							delete(known, file)
+						}
+					}
 					schedulePy(cleanName)
 					continue
 				}
@@ -277,6 +349,14 @@ func (w *Watcher) loop(sess *watchSession, fsw *fsnotify.Watcher, stopCh chan st
 			}
 
 			name := filepath.Base(cleanName)
+			if isTrackedFile(name) {
+				if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
+					delete(known, cleanName)
+				} else {
+					reportFile(cleanName, !known[cleanName])
+					known[cleanName] = true
+				}
+			}
 			if strings.HasSuffix(name, ".py") || isManifestFilename(name) {
 				schedulePy(cleanName)
 			} else if isPresetFilename(name) {

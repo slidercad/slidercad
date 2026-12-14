@@ -36,7 +36,7 @@ def config_dir(tmp_path: Path) -> Path:
                 },
                 {"id": "mine", "name": "mine", "path": str(tmp_path / "mine")},
             ],
-            "theme": "slider",
+            "theme": "slider-dark",
             "dismissed_app_version": "0.5.0",
         },
     )

@@ -46,6 +46,11 @@ npm --prefix frontend run build
 go run -tags server .
 ```
 
+While Vite is running (`wails3 dev` or `npm --prefix frontend run dev`), open
+<http://127.0.0.1:9245/theme-preview.html> to compare every theme on the real
+components, with measured contrast ratios. It is a dev-only page and is not
+included in the production build.
+
 ---
 
 ## 2. Repository Architecture

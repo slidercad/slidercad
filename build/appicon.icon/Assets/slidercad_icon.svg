@@ -3,7 +3,6 @@
   <g transform="translate(0, -80)" stroke="#6eb5ff" stroke-linecap="round" stroke-linejoin="round">
     <path d="M216 376L112 472L216 568" stroke-width="49.6"/>
     <path d="M808 376L912 472L808 568" stroke-width="49.6"/>
-    <polygon points="512,264 691.2,368 512,472 332.8,368" fill="#6eb5ff" fill-opacity="0.22" stroke="none"/>
     <polygon points="512,264 691.2,368 691.2,576 512,680 332.8,576 332.8,368" stroke-width="48"/>
     <path d="M332.8 368L512 472L691.2 368M512 472V680" stroke-width="48"/>
   </g>

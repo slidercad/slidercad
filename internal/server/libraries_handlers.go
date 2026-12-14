@@ -428,6 +428,8 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "library_change_failed", err.Error())
 		return
 	}
+	// The swap and the files it puts down are SliderCAD's own doing, not a change to report.
+	defer s.readOnly.hold(root)()
 	workerStopped := false
 	res, err := libraries.Update(ctx, libraries.UpdateOptions{
 		Library: lib, Owner: owner, Repo: repo, Commit: req.Commit,

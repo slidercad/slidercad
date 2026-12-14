@@ -74,7 +74,7 @@
 				role="alert"
 			>
 				<div class="card max-w-sm space-y-3 border border-error/40 bg-base-200 p-4 text-center shadow-lg">
-					<div class="text-sm font-semibold text-error">3D Viewport Context Lost</div>
+					<div class="tone-text--error text-sm font-semibold">3D Viewport Context Lost</div>
 					<p class="text-xs opacity-75">
 						The WebGL graphics context was interrupted by the system or GPU driver.
 					</p>
@@ -92,7 +92,7 @@
 		{:else if viewportLoading}
 			<div class="pointer-events-none absolute inset-0 flex items-center justify-center">
 				<div class="flex items-center gap-2 text-xs opacity-60">
-					<span class="loading loading-xs loading-spinner text-primary"></span>
+					<span class="loading loading-xs loading-spinner text-primary-text"></span>
 					<span>Initializing 3D Viewport…</span>
 				</div>
 			</div>
@@ -101,7 +101,7 @@
 				{#if studio.modelFailure && studio.modelFailure.stage !== 'action'}
 					<div class="max-w-sm space-y-1.5 text-center">
 						<div
-							class="inline-flex items-center justify-center gap-1.5 text-lg font-semibold text-error/85"
+							class="tone-text--error inline-flex items-center justify-center gap-1.5 text-lg font-semibold opacity-85"
 						>
 							<LucideCircleAlert class="h-5 w-5 shrink-0" aria-hidden="true" />
 							<span>{studio.modelFailure.title}</span>
@@ -109,7 +109,7 @@
 						{#if missingSdk}
 							<MissingSdkNameNotice name={missingSdk} />
 						{:else}
-							<div class="text-xs opacity-60">See the error details below</div>
+							<div class="hint">{studio.modelFailure.summary ?? 'See the error details below'}</div>
 						{/if}
 					</div>
 				{:else if !studio.hasLibraries}

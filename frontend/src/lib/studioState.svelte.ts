@@ -31,8 +31,9 @@ import {
 } from './referenceDisplay';
 import { modelFailure } from './modelFailure';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, openingPresetKey } from './presetSelection';
+import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { RequestSequence } from './requestSequence';
-import { DEFAULT_THEME } from './themes';
+import { DEFAULT_THEME, normalizeTheme } from './themes';
 import {
 	applyBindings,
 	changedParams,
@@ -68,6 +69,8 @@ import type {
 	ParamUpdateMode,
 	Preset,
 	PresetSummary,
+	ReadOnlyLibraryChange,
+	TransferFilesResponse,
 	PresetVerification,
 	ScaffoldRequest,
 	ScaffoldResponse,
@@ -155,6 +158,11 @@ export class StudioState {
 
 	/** Libraries that can take new models, in configured order. */
 	writableLibraries = $derived((this.config.libraries ?? []).filter((l) => !l.read_only));
+
+	/** Files that appeared in a read-only library, one notice per library, until dealt with. */
+	readOnlyNotices = $state<ReadOnlyLibraryChange[]>([]);
+	/** Libraries whose notice was dismissed or acted on; they stay quiet for the session. */
+	private handledReadOnlyLibraries = new Set<string>();
 	resolvedPython = $state('');
 	resolvedExportDir = $state('');
 	defaultExportDir = $state('');
@@ -439,6 +447,7 @@ export class StudioState {
 	modelLoading = $state(false);
 	modelLoadError = $state('');
 	modelLoadTraceback = $state('');
+	modelLoadSummary = $state('');
 	fields = $state<ParamField[]>([]);
 	defaults = $state<ParamsRecord>({});
 	#params = $state<ParamsRecord>({});
@@ -528,6 +537,7 @@ export class StudioState {
 			activeModel: this.activeModel,
 			modelLoadError: this.modelLoadError,
 			modelLoadTraceback: this.modelLoadTraceback,
+			modelLoadSummary: this.modelLoadSummary,
 			status: this.status,
 		}),
 	);
@@ -647,6 +657,7 @@ export class StudioState {
 			onPresetsChanged: () => {
 				void this.handlePresetsChanged();
 			},
+			onReadOnlyLibraryChanged: (event) => this.noteReadOnlyChange(event),
 			onWorkerError: (err) => {
 				this.workerError = err;
 				if (this.activeModelId) {
@@ -799,6 +810,49 @@ export class StudioState {
 		await Promise.all([this.loadConfig(), this.refreshLibraryStatus()]);
 	}
 
+	/** Adds files reported in a read-only library to its notice, unless the user already dealt with that library. */
+	noteReadOnlyChange(event: ReadOnlyLibraryChange): void {
+		this.readOnlyNotices = addReadOnlyChange(this.readOnlyNotices, this.handledReadOnlyLibraries, event);
+	}
+
+	/** Closes a read-only library's notice and keeps it from coming back this session. */
+	dismissReadOnlyNotice(libraryId: string): void {
+		this.handledReadOnlyLibraries.add(libraryId);
+		this.readOnlyNotices = removeReadOnlyNotice(this.readOnlyNotices, libraryId);
+	}
+
+	/**
+	 * Moves the new model files a notice lists into the first writable library.
+	 * Throws ApiRequestError when the server refuses; nothing has moved then.
+	 */
+	async moveReadOnlyFiles(notice: ReadOnlyLibraryChange): Promise<TransferFilesResponse> {
+		const target = moveTarget(this.config.libraries ?? []);
+		const paths = movablePaths(notice);
+		if (!target || paths.length === 0) throw new Error('There is nothing to move.');
+		const resp = await api.transferLibraryFiles(notice.library_id, {
+			paths,
+			to_library_id: target.id,
+			delete_source: true,
+		});
+		// Acted on: no further notices for this library, even if the notice stays up to say so.
+		this.handledReadOnlyLibraries.add(notice.library_id);
+		await this.refreshModels();
+		return resp;
+	}
+
+	/** Lets SliderCAD write into a library again (clears its read-only lock) and closes its notice. */
+	async unlockLibrary(libraryId: string): Promise<void> {
+		const libraries = (this.config.libraries ?? []).map((l) => ({
+			id: l.id,
+			name: l.name,
+			path: l.path,
+			read_only: l.id === libraryId ? false : Boolean(l.read_only),
+		}));
+		const resp = await api.saveConfig(libraries, this.config.python_path ?? '', this.config.export_dir ?? '');
+		await this.applySavedConfig(resp);
+		this.dismissReadOnlyNotice(libraryId);
+	}
+
 	/** Opens Manage Libraries, optionally scrolled to one library's row. */
 	openManageLibraries(focusLibraryId: string | null = null): void {
 		this.librariesFocusId = focusLibraryId;
@@ -855,7 +909,7 @@ export class StudioState {
 	}
 
 	private applyThemeDom(themeName: string): void {
-		const t = themeName || DEFAULT_THEME;
+		const t = normalizeTheme(themeName);
 		this.theme = t;
 		document.documentElement.setAttribute('data-theme', t);
 		document.body.removeAttribute('data-theme');
@@ -985,6 +1039,7 @@ export class StudioState {
 		this.lastExportPath = '';
 		this.modelLoadError = '';
 		this.modelLoadTraceback = '';
+		this.modelLoadSummary = '';
 		this.lastRenderedKey = '';
 		this.lastRenderedWithPreview = false;
 		this.hasMesh = false;
@@ -1144,6 +1199,7 @@ export class StudioState {
 		this.modelLoading = true;
 		this.modelLoadError = '';
 		this.modelLoadTraceback = '';
+		this.modelLoadSummary = '';
 		this.lastExportPath = '';
 		this.defaultExportFilename = '';
 		this.exportFilename = '';
@@ -1168,6 +1224,7 @@ export class StudioState {
 				this.viewport?.clear();
 				this.modelLoadError = resp.error || 'Failed to load model schema';
 				this.modelLoadTraceback = resp.traceback || '';
+				this.modelLoadSummary = resp.summary || '';
 				return;
 			}
 
@@ -1185,6 +1242,7 @@ export class StudioState {
 				this.viewport?.clear();
 				this.modelLoadError = resp.error || resp.model.parse_error || 'Failed to parse model script';
 				this.modelLoadTraceback = resp.traceback || '';
+				this.modelLoadSummary = resp.summary || '';
 				return;
 			}
 
@@ -1252,6 +1310,7 @@ export class StudioState {
 			this.viewport?.clear();
 			this.modelLoadError = err instanceof Error ? err.message : String(err);
 			this.modelLoadTraceback = err instanceof ApiRequestError ? (err.traceback ?? '') : '';
+			this.modelLoadSummary = err instanceof ApiRequestError ? (err.summary ?? '') : '';
 		} finally {
 			if (this.activeModelId === modelId) {
 				this.modelLoading = false;
@@ -1470,6 +1529,7 @@ export class StudioState {
 					kind: 'error',
 					error: resp.error || 'Model build failed',
 					traceback: resp.traceback,
+					summary: resp.summary,
 				};
 				return;
 			}
@@ -1526,6 +1586,7 @@ export class StudioState {
 				kind: 'error',
 				error: err instanceof Error ? err.message : String(err),
 				traceback: err instanceof ApiRequestError ? err.traceback : undefined,
+				summary: err instanceof ApiRequestError ? err.summary : undefined,
 			};
 		} finally {
 			if (seq === this.latestRenderSeq) {
@@ -1792,6 +1853,7 @@ export class StudioState {
 		size?: number;
 		error?: string;
 		traceback?: string;
+		summary?: string;
 	}> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
@@ -1814,8 +1876,9 @@ export class StudioState {
 					action: 'Export failed',
 					error,
 					traceback: resp.traceback,
+					summary: resp.summary,
 				};
-				return { ok: false, error, traceback: resp.traceback };
+				return { ok: false, error, traceback: resp.traceback, summary: resp.summary };
 			}
 			if (resp.cancelled) {
 				return { ok: true, cancelled: true };
@@ -1833,13 +1896,15 @@ export class StudioState {
 			this.lastExportPath = '';
 			const error = err instanceof Error ? err.message : String(err);
 			const traceback = err instanceof ApiRequestError ? err.traceback : undefined;
+			const summary = err instanceof ApiRequestError ? err.summary : undefined;
 			this.status = {
 				kind: 'error',
 				action: 'Export failed',
 				error,
 				traceback,
+				summary,
 			};
-			return { ok: false, error, traceback };
+			return { ok: false, error, traceback, summary };
 		} finally {
 			this.exporting = false;
 		}
@@ -2055,6 +2120,7 @@ export class StudioState {
 								kind: 'error',
 								error: resp.error || 'Failed to reload model schema',
 								traceback: resp.traceback,
+								summary: resp.summary,
 							};
 						} else if (resp.model.parse_error) {
 							this.activeModel = resp.model;
@@ -2062,6 +2128,7 @@ export class StudioState {
 								kind: 'error',
 								error: resp.error || resp.model.parse_error || 'Failed to parse model script',
 								traceback: resp.traceback,
+								summary: resp.summary,
 							};
 						} else {
 							// Carry over only what the user changed, so edited source defaults take effect.
@@ -2099,6 +2166,7 @@ export class StudioState {
 							);
 							this.modelLoadError = '';
 							this.modelLoadTraceback = '';
+							this.modelLoadSummary = '';
 							this.lastRenderedKey = '';
 							this.lastRenderedWithPreview = false;
 							this.observedHasPreview = false;
@@ -2112,6 +2180,7 @@ export class StudioState {
 							kind: 'error',
 							error: err instanceof Error ? err.message : String(err),
 							traceback: err instanceof ApiRequestError ? err.traceback : undefined,
+							summary: err instanceof ApiRequestError ? err.summary : undefined,
 						};
 					}
 				}

@@ -119,6 +119,7 @@ func (s *Server) handleInstallSource(w http.ResponseWriter, r *http.Request) {
 		dirName = setup.StarterDirName
 	}
 	target := setup.FreeDir(base, dirName)
+	defer s.readOnly.hold(target)()
 
 	ctx, cleanup, err := s.beginSetupTask(r.Context())
 	if err != nil {

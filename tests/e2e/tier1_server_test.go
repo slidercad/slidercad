@@ -406,6 +406,68 @@ def create_box(params: BoxParams):
 	_ = sse.waitForEvent(t, 4*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
 }
 
+// T1-F10-05: a file dropped into a read-only library is reported once, as a
+// "readonly-library-changed" event naming the library and the file; the same drop into a
+// writable library is not reported.
+func TestT1_F10_05_ReadOnlyLibraryChangeSSE(t *testing.T) {
+	lockedDir := setupTempModelLib(t, map[string]string{"box/box.py": "x = 1\n"})
+	mineDir := setupTempModelLib(t, map[string]string{"cup/cup.py": "x = 1\n"})
+	srv := startServer(t, serverOpts{useMockCAD: true})
+	code, resp := srv.postJSON(t, "/api/config", map[string]any{
+		"libraries": []map[string]any{
+			{"id": "locked", "name": "Locked Models", "path": lockedDir, "read_only": true},
+			{"id": "mine", "name": "My Models", "path": mineDir},
+		},
+		"python_path": resolvePython(t),
+		"export_dir":  srv.exportsDir,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST /api/config returned %d: %v", code, resp)
+	}
+
+	sse := srv.connectSSE(t)
+	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
+
+	_ = os.WriteFile(filepath.Join(mineDir, "extra.py"), []byte("y = 1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(lockedDir, "clip.py"), []byte("y = 1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(lockedDir, "box", "box.py"), []byte("x = 2\n"), 0o644)
+
+	evt := sse.waitForEvent(t, 8*time.Second, func(e sseEvent) bool { return e.Event == "readonly-library-changed" })
+	var payload struct {
+		LibraryID   string `json:"library_id"`
+		LibraryName string `json:"library_name"`
+		Total       int    `json:"total"`
+		Files       []struct {
+			Path   string `json:"path"`
+			Change string `json:"change"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(evt.Data), &payload); err != nil {
+		t.Fatalf("decode %q: %v", evt.Data, err)
+	}
+	got := map[string]string{}
+	for _, f := range payload.Files {
+		got[f.Path] = f.Change
+	}
+	if payload.LibraryID != "locked" || payload.LibraryName != "Locked Models" || payload.Total != 2 ||
+		got["clip.py"] != "added" || got["box/box.py"] != "modified" || len(got) != 2 {
+		t.Fatalf("unexpected readonly-library-changed payload: %s", evt.Data)
+	}
+
+	// One event for the burst, and none for the writable library.
+	deadline := time.After(2500 * time.Millisecond)
+	for {
+		select {
+		case e := <-sse.events:
+			if e.Event == "readonly-library-changed" {
+				t.Fatalf("second readonly-library-changed event: %s", e.Data)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
 // ---------- Area G: Supervision, Setup Hardening, Security Middleware, SSE & -tags server (F12, F13, F14) ----------
 
 func TestT1_F12_01_WorkerKillAutoRecovery(t *testing.T) {

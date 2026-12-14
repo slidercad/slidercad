@@ -50,6 +50,26 @@ describe('modelFailure', () => {
 		expect(failure).toEqual({ stage: 'build', title: 'Model failed to build', message: 'Boom', traceback: 'tb' });
 	});
 
+	it('carries the worker summary for build, action and load failures', () => {
+		const build = modelFailure({
+			...healthy,
+			status: { kind: 'error', error: 'Boom', summary: 'A fillet failed.' },
+		});
+		expect(build?.summary).toBe('A fillet failed.');
+		expect(build?.message).toBe('Boom');
+		const action = modelFailure({
+			...healthy,
+			status: { kind: 'error', error: 'Boom', summary: 'A fillet failed.', action: 'Export failed' },
+		});
+		expect(action?.summary).toBe('A fillet failed.');
+		const load = modelFailure({ ...healthy, modelLoadError: 'Boom', modelLoadSummary: 'A CAD operation failed.' });
+		expect(load?.summary).toBe('A CAD operation failed.');
+	});
+
+	it('has no summary when the worker recognised nothing', () => {
+		expect(modelFailure({ ...healthy, status: { kind: 'error', error: 'Boom' } })?.summary).toBeUndefined();
+	});
+
 	it('titles a failed side action for what it is, not as a build failure', () => {
 		const failure = modelFailure({
 			...healthy,

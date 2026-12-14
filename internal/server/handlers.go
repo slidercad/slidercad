@@ -1824,18 +1824,18 @@ func writeWorkerSchemaError(w http.ResponseWriter, schema *worker.SchemaResponse
 		return
 	}
 	msg := "failed to load model schema"
-	tb := ""
+	var detail worker.ErrorDetail
 	if schema != nil {
 		if schema.Error != "" {
 			msg = schema.Error
 		}
-		tb = schema.Traceback
+		detail = schema.ErrorDetail
 	}
 	if strings.HasPrefix(msg, "Unknown model:") {
-		writeError(w, http.StatusNotFound, "model_not_found", msg, tb)
+		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, detail)
 		return
 	}
-	writeError(w, http.StatusUnprocessableEntity, "model_error", msg, tb)
+	writeWorkerError(w, http.StatusUnprocessableEntity, "model_error", msg, detail)
 }
 
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
@@ -1848,6 +1848,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Opening a model must see its current source, so this fetch bypasses the cache (and refreshes it).
 	schema, err := s.worker.GetSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
@@ -1924,8 +1925,8 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var errPayload struct {
-		Error     string `json:"error"`
-		Traceback string `json:"traceback"`
+		Error string `json:"error"`
+		worker.ErrorDetail
 	}
 	_ = json.Unmarshal(raw, &errPayload)
 	msg := errPayload.Error
@@ -1934,13 +1935,13 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	}
 	switch statusCode {
 	case http.StatusNotFound:
-		writeError(w, http.StatusNotFound, "model_not_found", msg, errPayload.Traceback)
+		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, errPayload.ErrorDetail)
 	case http.StatusBadRequest:
-		writeError(w, http.StatusBadRequest, "bad_request", msg, errPayload.Traceback)
+		writeWorkerError(w, http.StatusBadRequest, "bad_request", msg, errPayload.ErrorDetail)
 	case http.StatusUnprocessableEntity, http.StatusInternalServerError:
-		writeError(w, http.StatusUnprocessableEntity, "model_build_error", msg, errPayload.Traceback)
+		writeWorkerError(w, http.StatusUnprocessableEntity, "model_build_error", msg, errPayload.ErrorDetail)
 	default:
-		writeError(w, http.StatusBadGateway, "worker_error", msg, errPayload.Traceback)
+		writeWorkerError(w, http.StatusBadGateway, "worker_error", msg, errPayload.ErrorDetail)
 	}
 }
 
@@ -2078,10 +2079,10 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	}
 	if !resp.OK {
 		if strings.HasPrefix(resp.Error, "Unknown model:") {
-			writeError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.Traceback)
+			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)
 			return
 		}
-		writeError(w, http.StatusUnprocessableEntity, "export_failed", resp.Error, resp.Traceback)
+		writeWorkerError(w, http.StatusUnprocessableEntity, "export_failed", resp.Error, resp.ErrorDetail)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -2111,7 +2112,7 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2183,7 +2184,7 @@ func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2283,7 +2284,7 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2339,7 +2340,7 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2385,7 +2386,7 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2425,7 +2426,7 @@ func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return
 	}
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	schema, err := s.worker.CachedSchema(r.Context(), modelID)
 	if err != nil || !schema.OK {
 		writeWorkerSchemaError(w, schema, err)
 		return
@@ -2562,7 +2563,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 	}
 	if !resp.OK {
 		if strings.HasPrefix(resp.Error, "Unknown model:") {
-			writeError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.Traceback)
+			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)
 			return
 		}
 		if strings.Contains(resp.Error, "expected_sha256 is required") {
@@ -2570,7 +2571,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if len(resp.Unsupported) == 0 && len(resp.Changes) == 0 && resp.SHA256 == "" {
-			writeError(w, http.StatusUnprocessableEntity, "update_defaults_failed", resp.Error, resp.Traceback)
+			writeWorkerError(w, http.StatusUnprocessableEntity, "update_defaults_failed", resp.Error, resp.ErrorDetail)
 			return
 		}
 	}
@@ -2621,7 +2622,7 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 			code = "forbidden_path"
 		}
-		writeError(w, status, code, resp.Error, resp.Traceback)
+		writeWorkerError(w, status, code, resp.Error, resp.ErrorDetail)
 		return
 	}
 	if resp.ModelID != "" && resp.ModelID != modelID {

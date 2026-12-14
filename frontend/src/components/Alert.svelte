@@ -1,12 +1,16 @@
 <script lang="ts">
+	import { toneTextClass } from '../lib/toneText';
 	import XIcon from './XIcon.svelte';
 	import type { Snippet } from 'svelte';
+	import LucideBookOpen from '~icons/lucide/book-open';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
 	import LucideCircleCheckBig from '~icons/lucide/circle-check-big';
 	import LucideInfo from '~icons/lucide/info';
+	import LucideLightbulb from '~icons/lucide/lightbulb';
+	import LucideSparkles from '~icons/lucide/sparkles';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
 
-	export type AlertVariant = 'info' | 'success' | 'warning' | 'error';
+	export type AlertVariant = 'primary' | 'secondary' | 'accent' | 'info' | 'success' | 'warning' | 'error';
 
 	interface Props {
 		variant: AlertVariant;
@@ -34,7 +38,12 @@
 		children,
 	}: Props = $props();
 
+	// daisyUI has no alert-primary, alert-secondary or alert-accent; these authored classes in
+	// styles.css set the same variables alert-info does.
 	const VARIANT_CLASSES: Record<AlertVariant, string> = {
+		primary: 'alert--primary',
+		secondary: 'alert--secondary',
+		accent: 'alert--accent',
 		info: 'alert-info',
 		success: 'alert-success',
 		warning: 'alert-warning',
@@ -42,6 +51,9 @@
 	};
 
 	const VARIANT_HOVER_CLASSES: Record<AlertVariant, string> = {
+		primary: 'hover:bg-primary/15',
+		secondary: 'hover:bg-secondary/15',
+		accent: 'hover:bg-accent/15',
 		info: 'hover:bg-info/15',
 		success: 'hover:bg-success/15',
 		warning: 'hover:bg-warning/15',
@@ -57,7 +69,13 @@
 </script>
 
 {#snippet alertIcon()}
-	{#if variant === 'info'}
+	{#if variant === 'primary'}
+		<LucideLightbulb class="{iconSizeClass} shrink-0" aria-hidden="true" />
+	{:else if variant === 'secondary'}
+		<LucideBookOpen class="{iconSizeClass} shrink-0" aria-hidden="true" />
+	{:else if variant === 'accent'}
+		<LucideSparkles class="{iconSizeClass} shrink-0" aria-hidden="true" />
+	{:else if variant === 'info'}
 		<LucideInfo class="{iconSizeClass} shrink-0" aria-hidden="true" />
 	{:else if variant === 'success'}
 		<LucideCircleCheckBig class="{iconSizeClass} shrink-0" aria-hidden="true" />
@@ -86,9 +104,10 @@
 	<div
 		{id}
 		role={resolvedRole}
-		class="alert {VARIANT_CLASSES[variant]} {soft
-			? 'alert-soft'
-			: ''} flex! w-full items-start! gap-1.5! {basePaddingClass} {className}"
+		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {toneTextClass(
+			variant,
+			soft,
+		)} flex! w-full items-start! gap-1.5! {basePaddingClass} {className}"
 	>
 		<span class="mt-[1px] shrink-0">{@render alertIcon()}</span>
 		<div class="min-w-0 flex-1 space-y-0.5">
@@ -112,9 +131,10 @@
 	<div
 		{id}
 		role={resolvedRole}
-		class="alert {VARIANT_CLASSES[variant]} {soft
-			? 'alert-soft'
-			: ''} flex! w-full items-start! gap-1.5! {basePaddingClass} {className}"
+		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {toneTextClass(
+			variant,
+			soft,
+		)} flex! w-full items-start! gap-1.5! {basePaddingClass} {className}"
 	>
 		<span class="mt-[1px] shrink-0">{@render alertIcon()}</span>
 		<div class="min-w-0 flex-1 leading-snug">
