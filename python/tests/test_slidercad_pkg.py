@@ -410,10 +410,8 @@ def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.Monke
     out_files = run_model(
         object(),
         "widget_40mm",
-        stl=True,
-        step=True,
-        threemf=True,
-        show_part=False,
+        export=("stl", "step", "3mf"),
+        show=False,
         caller_file=model_file,
     )
     assert out_files == [
@@ -423,6 +421,37 @@ def test_get_exports_dir_and_run_model(tmp_path: Path, monkeypatch: pytest.Monke
     ]
     assert all(p.is_file() for p in out_files)
     assert [kind for kind, _ in exported_calls] == ["stl", "step", "3mf"]
+
+    # Single string, case-insensitive, and deduplicated export formats
+    exported_calls.clear()
+    single_out = run_model(
+        object(),
+        "widget_40mm",
+        export=("STL", "stl", "3mf"),
+        show=False,
+        caller_file=model_file,
+    )
+    assert [kind for kind, _ in exported_calls] == ["stl", "3mf"]
+    assert len(single_out) == 2
+
+    exported_calls.clear()
+    str_out = run_model(object(), "widget_str", export="3mf", show=False, caller_file=model_file)
+    assert str_out == [lib_root.resolve() / "exports" / "widget_str.3mf"]
+
+    with pytest.raises(ValueError, match=r"Unknown export format 'obj'; valid formats: stl, step, 3mf"):
+        run_model(object(), "widget_bad", export="obj", show=False, caller_file=model_file)
+
+    with pytest.raises(TypeError, match="export must be a format string or iterable"):
+        run_model(object(), "widget_bad", export=True, show=False, caller_file=model_file)  # type: ignore[arg-type]
+
+    with pytest.raises(TypeError):
+        run_model(object(), "widget_bad", stl=True, show=False, caller_file=model_file)  # type: ignore[call-arg]
+
+    with pytest.raises(TypeError):
+        run_model(object(), "widget_bad", threemf=True, show=False, caller_file=model_file)  # type: ignore[call-arg]
+
+    with pytest.raises(TypeError):
+        run_model(object(), "widget_bad", show_part=False, caller_file=model_file)  # type: ignore[call-arg]
 
 
 def test_group_show_and_hide_field_scoping() -> None:
@@ -511,7 +540,7 @@ def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
     shown.clear()
-    run_model(part, "m_test", preview=ref, stl=True, show_part=True, caller_file=model_file)
+    run_model(part, "m_test", preview=ref, export="stl", show=True, caller_file=model_file)
     assert exported_objs == [part]
     assert shown == [((part, ref), {"colors": [None, DEFAULT_REFERENCE_COLOR]})]
     # Must not mutate the caller's preview shape in place
@@ -529,7 +558,7 @@ def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytes
     ref_list_2 = _Shape("L2")
     ref_list_2.color = (0.2, 0.5, 0.9, 0.4)
     shown.clear()
-    run_model(part, "m_test", preview=[ref_list_1, ref_list_2], show_part=True, caller_file=model_file)
+    run_model(part, "m_test", preview=[ref_list_1, ref_list_2], show=True, caller_file=model_file)
     assert shown == [
         ((part, ref_list_1, ref_list_2), {"colors": [None, DEFAULT_REFERENCE_COLOR, (0.2, 0.5, 0.9, 0.4)]})
     ]
@@ -537,7 +566,7 @@ def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytes
 
     ref_dict_1 = _Shape()
     shown.clear()
-    run_model(part, "m_test", preview={"Wall": ref_dict_1}, show_part=True, caller_file=model_file)
+    run_model(part, "m_test", preview={"Wall": ref_dict_1}, show=True, caller_file=model_file)
     assert shown == [((part, ref_dict_1), {"names": ["Part", "Wall"], "colors": [None, DEFAULT_REFERENCE_COLOR]})]
     assert ref_dict_1.color is None
 
@@ -546,7 +575,7 @@ def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytes
     captured.clear()
     prev = runner._set_reference_capture(lambda *objs, **kw: captured.append((objs, kw)))
     try:
-        run_model(part, "m_test", preview=ref, show_part=True, caller_file=model_file)
+        run_model(part, "m_test", preview=ref, show=True, caller_file=model_file)
     finally:
         runner._set_reference_capture(prev)
     assert shown == [((part,), {})]

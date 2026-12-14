@@ -170,22 +170,21 @@ def export_filename(params: BlockParams) -> str:
 
 
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    params = BlockParams()
-    run_model(create_block(params), export_filename(params))
+    main()
 ```
 
-To run a saved preset instead of the defaults, use
-`params = load_preset(BlockParams, "<key>")` (import `load_preset` from
-`slidercad`): it builds the values SliderCAD shows when you pick that preset.
+Run a preset or export from the command line without editing the file
+(`python block.py --preset <key> --export 3mf --no-show`, or `--list-presets`).
+Use `load_preset(BlockParams, "<key>")` when loading a preset from another
+script.
 
-`run_model`'s signature is
-`run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`.
-It exports requested formats to `<library_root>/exports/` (exporting `part`
-only) and previews in `ocp_viewer` / `ocp_vscode` when installed. `stl`, `step`,
-and `threemf` all default to `False`; pass `stl=True`, `step=True`, or
-`threemf=True` when running a script directly to write export files.
+For plain scripts or custom `__main__` blocks, `run_model`'s signature is
+`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`.
+It exports requested formats (`"stl"`, `"step"`, `"3mf"`, or an iterable of
+them, default `None`) to `<library_root>/exports/` (exporting `part` only) and
+previews in `ocp_viewer` / `ocp_vscode` when installed.
 
 ## Parameters
 

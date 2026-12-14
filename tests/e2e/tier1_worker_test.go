@@ -727,7 +727,7 @@ func TestT1_F6_03_04_SlidercadPackageStandaloneRuntime(t *testing.T) {
 import sys
 sys.path.insert(0, sys.argv[1])
 from dataclasses import dataclass, fields
-from slidercad import param, param_list, group, register_libraries, run_model
+from slidercad import param, param_list, group, main, register_libraries, run_model
 
 @dataclass
 class Child:
@@ -745,7 +745,7 @@ fmap = {f.name: dict(f.metadata) for f in fields(Root)}
 assert fmap["child"]["label"] == "Child"
 assert fmap["child"]["description"] == "Child group"
 assert fmap["items"]["unit"] == "mm"
-assert callable(register_libraries) and callable(run_model)
+assert callable(main) and callable(register_libraries) and callable(run_model)
 print("OK")
 `
 	cmd := exec.Command(py, "-c", script, sdkRoot)

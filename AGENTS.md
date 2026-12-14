@@ -62,7 +62,7 @@
       introspection (no comment scraping), the `presets.json` shape, safe AST
       `update-defaults`, and export quality presets.
     - `python/` holds the Apache-2.0, zero-dependency, stdlib-only `slidercad`
-      Python package (`param`, `param_list`, `group`, `load_preset`,
+      Python package (`param`, `param_list`, `group`, `load_preset`, `main`,
       `register_libraries`, `run_model`, `show_in_viewer`, `show_reference`,
       `get_exports_dir`). It is embedded in the Go binary (`embed.go`), injected
       into the worker, installed into SliderCAD's managed venv, and published to

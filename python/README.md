@@ -39,11 +39,9 @@ def create_block(params: BlockParams) -> Part:
 
 
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    params = BlockParams()
-    part = create_block(params)
-    run_model(part, "block")  # pass stl=True / step=True / threemf=True to export
+    main()  # run with --export stl / --export stl,3mf / --preset <key>
 ```
 
 ### Public API
@@ -66,10 +64,16 @@ if __name__ == "__main__":
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active
   library root to `sys.path` and binds cross-library namespaces declared in
   `library.json` for standalone CLI runs.
-- **`run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`**
-  — exports `part` in the requested formats to `<library_root>/exports/` and
-  previews `part` (plus optional translucent `preview` context geometry) in
-  `ocp_viewer` / `ocp_vscode` when installed.
+- **`main(argv=None)`** — standard `if __name__ == "__main__":` CLI runner for
+  parametric models. Discovers `create_<stem>`, `<Stem>Params`,
+  `export_filename`, and `preview_<stem>` in the calling module and supports
+  `--preset <key>`, `--list-presets`, `--export stl|step|3mf` (repeatable or
+  comma-separated), `--out <dir>`, `--no-show`, and `--no-preview`.
+- **`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`**
+  — low-level runner used by `main()` and plain scripts. Exports `part` in the
+  requested formats (`"stl"`, `"step"`, `"3mf"`, or an iterable of them) to
+  `<library_root>/exports/` and previews `part` (plus optional translucent
+  `preview` context geometry) in `ocp_viewer` / `ocp_vscode` when installed.
 - **`show_reference(*objs, names=None, colors=None, **kwargs)`** and
   **`DEFAULT_REFERENCE_COLOR`** — display visual-only reference geometry in
   translucent slate gray (captured separately from printable shapes inside

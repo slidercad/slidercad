@@ -113,10 +113,7 @@ def create_gridfinity_stacking_lip(
                 with Locations([(center_x, center_y)]):
                     RectangleRounded(eff_w, eff_l, r_corner)
                     RectangleRounded(
-                        max(1.0, eff_w - 2.0 * t_wall),
-                        max(1.0, eff_l - 2.0 * t_wall),
-                        r_inner,
-                        mode=Mode.SUBTRACT,
+                        max(1.0, eff_w - 2.0 * t_wall), max(1.0, eff_l - 2.0 * t_wall), r_inner, mode=Mode.SUBTRACT
                     )
             extrude(amount=eff_z_top)
         ref_part = ref_builder.part

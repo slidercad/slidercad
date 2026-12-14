@@ -38,14 +38,8 @@ LABEL_ROOF_THICKNESS: float = 0.6
 class GridfinityLabelHolderParams:
     """Pred-compatible printable label holder shelf & recessed socket."""
 
-    shelf_full_width: bool = param(
-        False,
-        description="Span shelf full compartment width instead of sizing to label",
-    )
-    placement: Literal["center", "left", "right", "per_column"] = param(
-        "center",
-        description="Label placement along X",
-    )
+    shelf_full_width: bool = param(False, description="Span shelf full compartment width instead of sizing to label")
+    placement: Literal["center", "left", "right", "per_column"] = param("center", description="Label placement along X")
     units: int = param(
         1,
         description="Label width in grid units (clamped to Grid X)",
@@ -62,10 +56,7 @@ class GridfinityLabelHolderParams:
         step=1,
         when={"placement": ["center", "left", "right"]},
     )
-    wall: Literal["back", "front"] = param(
-        "back",
-        description="Compartment wall for label shelf",
-    )
+    wall: Literal["back", "front"] = param("back", description="Compartment wall for label shelf")
     width_margin: float = param(
         5.2,
         description="Margin subtracted from unit width for pocket X span (1U = 36.8 mm)",
@@ -74,44 +65,18 @@ class GridfinityLabelHolderParams:
         max=8.0,
         step=0.1,
     )
-    height: float = param(
-        11.8,
-        description="Label plate pocket depth (Y)",
-        unit="mm",
-        min=8.0,
-        max=20.0,
-        step=0.1,
-    )
+    height: float = param(11.8, description="Label plate pocket depth (Y)", unit="mm", min=8.0, max=20.0, step=0.1)
     thickness: float = param(
-        1.2,
-        description="Recessed pocket & undercut tab slot height (Z)",
-        unit="mm",
-        min=0.6,
-        max=3.0,
-        step=0.05,
+        1.2, description="Recessed pocket & undercut tab slot height (Z)", unit="mm", min=0.6, max=3.0, step=0.05
     )
     shelf_depth: float = param(
-        14.5,
-        description="Inward depth (Y) of supporting shelf overhang",
-        unit="mm",
-        min=8.0,
-        max=25.0,
-        step=0.1,
+        14.5, description="Inward depth (Y) of supporting shelf overhang", unit="mm", min=8.0, max=25.0, step=0.1
     )
     shelf_thickness: float = param(
-        2.6,
-        description="Vertical thickness of shelf deck",
-        unit="mm",
-        min=1.6,
-        max=6.0,
-        step=0.1,
+        2.6, description="Vertical thickness of shelf deck", unit="mm", min=1.6, max=6.0, step=0.1
     )
     fin_count: int | None = param(
-        None,
-        description="Manual support fin count per compartment (Auto = calculated)",
-        min=0,
-        max=12,
-        step=1,
+        None, description="Manual support fin count per compartment (Auto = calculated)", min=0, max=12, step=1
     )
     fin_max_span: float = param(
         12.0,
@@ -123,45 +88,21 @@ class GridfinityLabelHolderParams:
         when={"fin_count": None},
     )
     fin_thickness: float = param(
-        0.8,
-        description="Thickness of each support fin",
-        unit="mm",
-        min=0.4,
-        max=2.4,
-        step=0.1,
+        0.8, description="Thickness of each support fin", unit="mm", min=0.4, max=2.4, step=0.1
     )
     overhang_angle: float = param(
-        35.0,
-        description="Support fin angle underneath label shelf",
-        unit="°",
-        min=25.0,
-        max=65.0,
-        step=1.0,
+        35.0, description="Support fin angle underneath label shelf", unit="°", min=25.0, max=65.0, step=1.0
     )
     tab_width: float = param(
-        6.8,
-        description="Width (Y) of side snap-in retention tab slots",
-        unit="mm",
-        min=3.0,
-        max=12.0,
-        step=0.1,
+        6.8, description="Width (Y) of side snap-in retention tab slots", unit="mm", min=3.0, max=12.0, step=0.1
     )
     tab_extension: float = param(
-        0.8,
-        description="Extension (X) of side retention tab notches per side",
-        unit="mm",
-        min=0.0,
-        max=2.0,
-        step=0.05,
+        0.8, description="Extension (X) of side retention tab notches per side", unit="mm", min=0.0, max=2.0, step=0.05
     )
 
 
 def compute_label_pocket_specs(
-    params: GridfinityLabelHolderParams,
-    *,
-    grid_x: int,
-    unit_size: float = 42.0,
-    top_cx: float = 0.0,
+    params: GridfinityLabelHolderParams, *, grid_x: int, unit_size: float = 42.0, top_cx: float = 0.0
 ) -> list[tuple[float, float, int]]:
     """Compute ``(center_x, pocket_width, units)`` for each label pocket along X."""
     gx = max(1, grid_x)
@@ -253,12 +194,7 @@ def create_label_slot_cutouts(
     total_recess = roof_t + slot_h
     tab_ext = params.tab_extension
 
-    specs = compute_label_pocket_specs(
-        params,
-        grid_x=grid_x,
-        unit_size=unit_size,
-        top_cx=top_cx,
-    )
+    specs = compute_label_pocket_specs(params, grid_x=grid_x, unit_size=unit_size, top_cx=top_cx)
     pocket_x_specs = [(scx, pw) for scx, pw, _ in specs]
 
     row_pockets: list[tuple[float, float, float]] = []
@@ -352,12 +288,7 @@ def create_gridfinity_label_holder(
     fin_t = max(0.8, params.fin_thickness)
     max_span = max(2.0, params.fin_max_span)
 
-    specs = compute_label_pocket_specs(
-        params,
-        grid_x=eff_gx,
-        unit_size=unit_size,
-        top_cx=top_cx,
-    )
+    specs = compute_label_pocket_specs(params, grid_x=eff_gx, unit_size=unit_size, top_cx=top_cx)
     intervals = compute_label_shelf_intervals(
         params,
         specs,
@@ -434,11 +365,7 @@ def create_gridfinity_label_holder(
             with BuildPart() as comp_deck:
                 with BuildSketch(Plane.YZ.offset(deck_cx)):
                     Polygon(
-                        (y_wall, eff_z_top),
-                        (y_tip, eff_z_top),
-                        (y_tip, z_deck_bot),
-                        (y_wall, z_deck_bot),
-                        align=None,
+                        (y_wall, eff_z_top), (y_tip, eff_z_top), (y_tip, z_deck_bot), (y_wall, z_deck_bot), align=None
                     )
                 extrude(amount=deck_span / 2.0, both=True)
             add_clipped(comp_deck.part)
@@ -457,11 +384,7 @@ def create_gridfinity_label_holder(
                 add_clipped(b_ledge.part)
 
                 y_shelf_mid = (y_wall + y_tip) / 2.0
-                ledge_plane = Plane(
-                    origin=(0.0, y_shelf_mid, 0.0),
-                    x_dir=(1, 0, 0),
-                    z_dir=(0, -1, 0),
-                )
+                ledge_plane = Plane(origin=(0.0, y_shelf_mid, 0.0), x_dir=(1, 0, 0), z_dir=(0, -1, 0))
 
                 if abs(x0 - eff_row_x_min) < 1.0:
                     with BuildPart() as l_ledge:
@@ -531,12 +454,7 @@ def create_gridfinity_label_holder(
     with BuildPart() as label_builder:
         insert(shelf_solids)
         cutouts = create_label_slot_cutouts(
-            params,
-            grid_x=eff_gx,
-            z_top=eff_z_top,
-            compartment_y_spans=eff_y_spans,
-            unit_size=unit_size,
-            top_cx=top_cx,
+            params, grid_x=eff_gx, z_top=eff_z_top, compartment_y_spans=eff_y_spans, unit_size=unit_size, top_cx=top_cx
         )
         if cutouts is not None:
             insert(cutouts, mode=Mode.SUBTRACT)
@@ -558,9 +476,6 @@ def export_filename(params: GridfinityLabelHolderParams) -> str:
 
 
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    params = GridfinityLabelHolderParams()
-    part = create_gridfinity_label_holder(params)
-    if part is not None:
-        run_model(part, export_filename(params))
+    main()

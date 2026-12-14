@@ -23,89 +23,33 @@ from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
 
-from components.gridfinity_base import (
-    GRIDFINITY_FOOT_HEIGHT,
-    GridfinityBaseParams,
-    create_gridfinity_base,
-)
+from components.gridfinity_base import GRIDFINITY_FOOT_HEIGHT, GridfinityBaseParams, create_gridfinity_base
 from components.gridfinity_label_holder import (
     GridfinityLabelHolderParams,
     create_gridfinity_label_holder,
     create_label_slot_cutouts,
 )
-from components.gridfinity_stacking_lip import (
-    GridfinityStackingLipParams,
-    create_gridfinity_stacking_lip,
-)
+from components.gridfinity_stacking_lip import GridfinityStackingLipParams, create_gridfinity_stacking_lip
 
 
 @dataclass
 class CoreParams:
     """Grid units, pitch, walls, floor, and corner radius."""
 
-    grid_x: int = param(
-        2,
-        label="Grid X (Width)",
-        description="Number of grid units along X",
-        min=1,
-        max=8,
-        step=1,
-    )
-    grid_y: int = param(
-        2,
-        label="Grid Y (Depth)",
-        description="Number of grid units along Y",
-        min=1,
-        max=8,
-        step=1,
-    )
+    grid_x: int = param(2, label="Grid X (Width)", description="Number of grid units along X", min=1, max=8, step=1)
+    grid_y: int = param(2, label="Grid Y (Depth)", description="Number of grid units along Y", min=1, max=8, step=1)
     grid_z: int = param(
-        6,
-        label="Grid Z (Height)",
-        description="Number of 7 mm height units along Z",
-        min=2,
-        max=12,
-        step=1,
+        6, label="Grid Z (Height)", description="Number of 7 mm height units along Z", min=2, max=12, step=1
     )
-    unit_size: float = param(
-        42.0,
-        description="Base XY grid pitch (standard Gridfinity = 42)",
-        unit="mm",
-    )
-    unit_z: float = param(
-        7.0,
-        label="Z Unit Pitch",
-        description="Vertical height unit pitch (standard = 7)",
-        unit="mm",
-    )
-    grid_clearance: float = param(
-        0.5,
-        description="Total XY clearance gap between adjacent bins",
-        unit="mm",
-    )
-    wall_thickness: float = param(
-        1.2,
-        description="Exterior wall thickness",
-        unit="mm",
-        min=0.8,
-        max=4.0,
-        step=0.2,
-    )
+    unit_size: float = param(42.0, description="Base XY grid pitch (standard Gridfinity = 42)", unit="mm")
+    unit_z: float = param(7.0, label="Z Unit Pitch", description="Vertical height unit pitch (standard = 7)", unit="mm")
+    grid_clearance: float = param(0.5, description="Total XY clearance gap between adjacent bins", unit="mm")
+    wall_thickness: float = param(1.2, description="Exterior wall thickness", unit="mm", min=0.8, max=4.0, step=0.2)
     floor_thickness: float = param(
-        2.0,
-        description="Solid floor thickness above base feet",
-        unit="mm",
-        min=1.0,
-        max=6.0,
-        step=0.2,
+        2.0, description="Solid floor thickness above base feet", unit="mm", min=1.0, max=6.0, step=0.2
     )
     corner_radius: float = param(
-        3.75,
-        description="Outer vertical corner radius",
-        unit="mm",
-        min=1.0,
-        max=8.0,
-        step=0.25,
+        3.75, description="Outer vertical corner radius", unit="mm", min=1.0, max=8.0, step=0.25
     )
 
 
@@ -113,14 +57,8 @@ class CoreParams:
 class ScoopParams:
     """Ergonomic compartment finger scoops."""
 
-    enabled: bool = param(
-        True,
-        description="Enable interior finger scoops",
-    )
-    style: Literal["directional", "bowl"] = param(
-        "directional",
-        description="Per-wall scoops or 360° dish bottom",
-    )
+    enabled: bool = param(True, description="Enable interior finger scoops")
+    style: Literal["directional", "bowl"] = param("directional", description="Per-wall scoops or 360° dish bottom")
     bowl_radius: float = param(
         8.0,
         description="All-around floor fillet radius",
@@ -172,75 +110,28 @@ class ScoopParams:
 class DividersParams:
     """Interior compartment dividing walls."""
 
-    enabled: bool = param(
-        False,
-        description="Add interior dividing walls",
-    )
-    x: int = param(
-        1,
-        label="X Dividers",
-        description="Divider walls along X (0 = undivided)",
-        min=0,
-        max=6,
-        step=1,
-    )
-    y: int = param(
-        0,
-        label="Y Dividers",
-        description="Divider walls along Y (0 = undivided)",
-        min=0,
-        max=6,
-        step=1,
-    )
-    thickness: float = param(
-        1.2,
-        description="Dividing wall thickness",
-        unit="mm",
-        min=0.8,
-        max=3.0,
-        step=0.2,
-    )
+    enabled: bool = param(False, description="Add interior dividing walls")
+    x: int = param(1, label="X Dividers", description="Divider walls along X (0 = undivided)", min=0, max=6, step=1)
+    y: int = param(0, label="Y Dividers", description="Divider walls along Y (0 = undivided)", min=0, max=6, step=1)
+    thickness: float = param(1.2, description="Dividing wall thickness", unit="mm", min=0.8, max=3.0, step=0.2)
 
 
 @dataclass
 class OverhangParams:
     """Drawer spacer gap overhangs (fills dead space above baseplate padding)."""
 
-    enabled: bool = param(
-        False,
-        description="Extend upper body over drawer spacer gaps",
-    )
+    enabled: bool = param(False, description="Extend upper body over drawer spacer gaps")
     front: float = param(
-        0.0,
-        description="Extension past front (-Y) grid boundary",
-        unit="mm",
-        min=0.0,
-        max=40.0,
-        step=0.5,
+        0.0, description="Extension past front (-Y) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
     )
     back: float = param(
-        0.0,
-        description="Extension past back (+Y) grid boundary",
-        unit="mm",
-        min=0.0,
-        max=40.0,
-        step=0.5,
+        0.0, description="Extension past back (+Y) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
     )
     left: float = param(
-        0.0,
-        description="Extension past left (-X) grid boundary",
-        unit="mm",
-        min=0.0,
-        max=40.0,
-        step=0.5,
+        0.0, description="Extension past left (-X) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
     )
     right: float = param(
-        0.0,
-        description="Extension past right (+X) grid boundary",
-        unit="mm",
-        min=0.0,
-        max=40.0,
-        step=0.5,
+        0.0, description="Extension past right (+X) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
     )
     chamfer_angle: float = param(
         45.0,
@@ -257,18 +148,9 @@ class GridfinityBinParams:
     """Single source of truth parameters for the parametric Gridfinity bin."""
 
     core: CoreParams = group(CoreParams)
-    base: GridfinityBaseParams | None = group(
-        GridfinityBaseParams,
-        label="Base Feet",
-    )
-    stacking_lip: GridfinityStackingLipParams | None = group(
-        GridfinityStackingLipParams,
-        label="Stacking Lip",
-    )
-    label: GridfinityLabelHolderParams | None = group(
-        GridfinityLabelHolderParams,
-        label="Label Holder",
-    )
+    base: GridfinityBaseParams | None = group(GridfinityBaseParams, label="Base Feet")
+    stacking_lip: GridfinityStackingLipParams | None = group(GridfinityStackingLipParams, label="Stacking Lip")
+    label: GridfinityLabelHolderParams | None = group(GridfinityLabelHolderParams, label="Label Holder")
     scoop: ScoopParams = group(ScoopParams)
     dividers: DividersParams = group(DividersParams)
     overhang: OverhangParams = group(OverhangParams)
@@ -936,18 +818,7 @@ def create_compartment_scoops(params: GridfinityBinParams) -> Part | None:
                 continue
 
             part = _build_directional_scoop(
-                env,
-                ccx,
-                ccy,
-                axis,
-                s,
-                corner,
-                slope,
-                span,
-                max_frac,
-                req_radius,
-                cavity_h,
-                inner_env_part,
+                env, ccx, ccy, axis, s, corner, slope, span, max_frac, req_radius, cavity_h, inner_env_part
             )
             if part is None:
                 continue
@@ -1075,9 +946,6 @@ def export_filename(params: GridfinityBinParams) -> str:
 # Model Execution & Export
 # ==============================================================================
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    # Instantiate default parameters directly from dataclass definitions
-    params = GridfinityBinParams()
-    part = create_gridfinity_bin(params)
-    run_model(part, export_filename(params))
+    main()
