@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { openingPresetKey } from './presetSelection';
+import {
+	BASE_DEFAULT_DESCRIPTION,
+	hasCustomBaseMeta,
+	isCustomBaseLabel,
+	openingPresetKey,
+	presetDisplayDescription,
+} from './presetSelection';
 import type { Preset } from './types';
 
 const preset = (key: string): Preset => ({ key, label: key, description: '', source: 'project', params: {} });
@@ -26,5 +32,32 @@ describe('openingPresetKey with a flagged preset', () => {
 	it('skips a preferred preset the server flagged', () => {
 		expect(openingPresetKey([preset('a'), broken], 'mine', true)).toBe('base');
 		expect(openingPresetKey([broken, preset('a')], 'mine', false)).toBe('a');
+	});
+});
+
+describe('Base preset display helpers', () => {
+	it('detects custom Base labels case-insensitively', () => {
+		expect(isCustomBaseLabel('')).toBe(false);
+		expect(isCustomBaseLabel('Base')).toBe(false);
+		expect(isCustomBaseLabel(' base ')).toBe(false);
+		expect(isCustomBaseLabel('Standard')).toBe(true);
+	});
+
+	it('provides the fallback description only for uncustomized Base', () => {
+		expect(presetDisplayDescription({ key: 'base', label: 'Base', description: '' })).toBe(
+			BASE_DEFAULT_DESCRIPTION,
+		);
+		expect(presetDisplayDescription({ key: 'base', label: 'Standard', description: '' })).toBe('');
+		expect(presetDisplayDescription({ key: 'base', label: 'Base', description: 'Custom note' })).toBe(
+			'Custom note',
+		);
+		expect(presetDisplayDescription({ key: 'wide', label: 'Wide', description: '' })).toBe('');
+	});
+
+	it('detects whether Base carries custom metadata', () => {
+		expect(hasCustomBaseMeta({ label: 'Base', description: '' })).toBe(false);
+		expect(hasCustomBaseMeta({ label: 'Standard', description: '' })).toBe(true);
+		expect(hasCustomBaseMeta({ label: 'Base', description: 'Custom' })).toBe(true);
+		expect(hasCustomBaseMeta({ label: 'Base', description: '', tags: ['RC'] })).toBe(true);
 	});
 });

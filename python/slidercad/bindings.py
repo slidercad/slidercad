@@ -11,10 +11,11 @@ new instance with ``replace()`` instead.
 
 from __future__ import annotations
 
-import types
 import weakref
 from dataclasses import Field, fields, is_dataclass, replace
-from typing import Any, Union, get_args, get_origin, get_type_hints
+from typing import Any
+
+from ._typing import field_hint, safe_get_type_hints, unwrap_optional
 
 _checked: weakref.WeakSet[type] = weakref.WeakSet()
 
@@ -93,19 +94,19 @@ def _validate(cls: type, seen: set[type]) -> None:
     if cls in seen:
         return
     seen.add(cls)
-    hints = type_hints(cls)
+    hints = safe_get_type_hints(cls)
     for f in fields(cls):
         child, _ = unwrap_optional(hints.get(f.name, f.type))
         if not (isinstance(child, type) and is_dataclass(child)):
             continue
-        child_hints = type_hints(child)
+        child_hints = safe_get_type_hints(child)
         for target, source in (f.metadata.get("bind") or {}).items():
             where = f"{cls.__name__}.{f.name}: bind {target!r} to {source!r}"
             try:
                 src_type, src_nullable = _source_type(cls, source)
             except ValueError as err:
                 raise ValueError(f"{where}: {err}") from None
-            tgt_type, tgt_nullable = unwrap_optional(child_hints[target])
+            tgt_type, tgt_nullable = unwrap_optional(field_hint(child, target, child_hints))
             if src_nullable and not tgt_nullable:
                 raise ValueError(f"{where}: the source can be None but {child.__name__}.{target} cannot")
             if src_type != tgt_type:
@@ -124,28 +125,10 @@ def _source_type(owner: type, path: str) -> tuple[Any, bool]:
         names = [f.name for f in fields(current) if not f.name.startswith("_")]
         if seg not in names:
             raise ValueError(f"{current.__name__} has no field {seg!r} (fields: {', '.join(names) or 'none'})")
-        current, seg_nullable = unwrap_optional(type_hints(current)[seg])
+        current, seg_nullable = unwrap_optional(field_hint(current, seg))
         nullable = nullable or seg_nullable
         walked.append(seg)
     return current, nullable
-
-
-def type_hints(cls: type) -> dict[str, Any]:
-    """``cls``'s resolved field annotations, or the raw ones when a name cannot be resolved."""
-    try:
-        return get_type_hints(cls)
-    except Exception:
-        return {f.name: f.type for f in fields(cls)}
-
-
-def unwrap_optional(tp: Any) -> tuple[Any, bool]:
-    """``(T, True)`` for ``T | None``, else ``(tp, False)``."""
-    if get_origin(tp) in (Union, types.UnionType):
-        args = get_args(tp)
-        non_none = [a for a in args if a is not type(None)]
-        if len(non_none) == 1 and len(args) == 2:
-            return non_none[0], True
-    return tp, False
 
 
 def _type_name(tp: Any) -> str:

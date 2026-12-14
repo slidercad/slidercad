@@ -3483,8 +3483,11 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 		{"project preset", http.MethodPost, modelPath(model, "/presets"), `{"label":"A","scope":"project","params":{}}`},
 		{"project verification", http.MethodPut, modelPath(model, "/presets/a/verification"), `{"scope":"project","status":"verified"}`},
 		{"base verification", http.MethodPut, modelPath(model, "/presets/base/verification"), `{"status":"verified"}`},
+		{"base preset rename", http.MethodPatch, modelPath(model, "/presets/base"), `{"scope":"base","label":"Custom"}`},
+		{"base preset rename omitted scope", http.MethodPatch, modelPath(model, "/presets/base"), `{"label":"Custom"}`},
 		{"project preset rename", http.MethodPatch, modelPath(model, "/presets/a"), `{"scope":"project","label":"B"}`},
 		{"project preset delete", http.MethodDelete, modelPath(model, "/presets/a?scope=project"), ``},
+		{"project model tags", http.MethodPut, modelPath(model, "/tags"), `{"scope":"project","tags":["demo"]}`},
 		{"source defaults", http.MethodPost, modelPath(model, "/update-defaults"), `{"params":{},"dry_run":true}`},
 		{"model rename", http.MethodPost, modelPath(model, "/rename"), `{"name":"Other"}`},
 	}

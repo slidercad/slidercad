@@ -6,8 +6,8 @@
 
 	/**
 	 * Under a model failure in the viewport, when the model imports a `slidercad`
-	 * name this SliderCAD's SDK does not have: the library was written for a newer
-	 * SliderCAD, so say that and link the release instead of leaving only a traceback.
+	 * name this SliderCAD's SDK does not have: either the library targets a newer
+	 * SliderCAD or an older library references a removed/renamed name.
 	 */
 	interface Props {
 		/** The missing name, from missingSdkName(). */
@@ -19,7 +19,7 @@
 	let error = $state('');
 	let url = $derived(releasePageUrl(studio.appUpdate));
 	let latest = $derived(studio.appUpdate?.update_available ? studio.appUpdate.latest_version : '');
-	let label = $derived(latest ? `Get SliderCAD v${latest}` : 'Get the latest SliderCAD');
+	let label = $derived(latest ? `Get SliderCAD v${latest}` : 'Check SliderCAD releases');
 
 	/** Desktop only: a browser follows the link itself. */
 	async function openRelease(): Promise<void> {
@@ -34,8 +34,8 @@
 
 <div class="pointer-events-auto space-y-2 text-xs">
 	<p class="opacity-75">
-		This library uses <code class="font-mono">{name}</code>, which this version of SliderCAD does not have yet.
-		Update SliderCAD to open it.
+		This model imports <code class="font-mono">{name}</code>, which this version of SliderCAD's SDK does not have.
+		It may require a newer SliderCAD, or an older library may need updating.
 	</p>
 	{#if studio.hasDesktop}
 		<ToolbarButton {label} tone="primary" external onclick={() => void openRelease()} />

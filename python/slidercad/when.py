@@ -8,7 +8,7 @@ import enum
 from dataclasses import fields, is_dataclass
 from typing import Any, Literal, get_args, get_origin
 
-from .bindings import type_hints, unwrap_optional
+from ._typing import field_hint, is_union_type, safe_get_type_hints, unwrap_optional
 
 
 def check_when_shape(when: Any) -> dict[str, Any]:
@@ -58,7 +58,7 @@ def _validate_group(
     group_path: str,
     ancestors: frozenset[type],
 ) -> None:
-    hints = type_hints(group_cls)
+    hints = safe_get_type_hints(group_cls)
     for f in fields(group_cls):
         if f.name.startswith("_"):
             continue
@@ -103,7 +103,7 @@ def _resolve_target(
             names = _public_field_names(current)
             if seg not in names:
                 raise ValueError(f"{current.__name__} has no field {seg!r} (fields: {', '.join(names) or 'none'})")
-            current, last_nullable = unwrap_optional(type_hints(current)[seg])
+            current, last_nullable = unwrap_optional(field_hint(current, seg))
             walked.append(seg)
         if key == field_path:
             raise ValueError("a field cannot depend on itself")
@@ -113,12 +113,12 @@ def _resolve_target(
     if key in group_names:
         if key == declaring_field:
             raise ValueError("a field cannot depend on itself")
-        return unwrap_optional(type_hints(group_cls)[key])
+        return unwrap_optional(field_hint(group_cls, key))
 
     if group_cls is not root_cls:
         root_names = _public_field_names(root_cls)
         if key in root_names:
-            return unwrap_optional(type_hints(root_cls)[key])
+            return unwrap_optional(field_hint(root_cls, key))
         valid = f"{group_cls.__name__} fields: {', '.join(group_names) or 'none'}; {root_cls.__name__} fields: {', '.join(root_names) or 'none'}"
     else:
         valid = f"fields: {', '.join(group_names) or 'none'}"
@@ -127,6 +127,9 @@ def _resolve_target(
 
 
 def _check_expected_value(target_type: Any, target_nullable: bool, val: Any) -> None:
+    if target_type is Any or isinstance(target_type, str):
+        return
+
     origin = get_origin(target_type)
     if origin is Literal:
         choices = get_args(target_type)
@@ -143,9 +146,20 @@ def _check_expected_value(target_type: Any, target_nullable: bool, val: Any) -> 
             return
         raise ValueError("cannot compare against None because the target field is not optional")
 
+    if is_union_type(target_type):
+        for member in get_args(target_type):
+            try:
+                _check_expected_value(member, False, val)
+                return
+            except ValueError:
+                continue
+        raise ValueError(f"value {val!r} does not match {target_type!r}")
+
     if isinstance(target_type, type) and issubclass(target_type, enum.Enum):
+        if isinstance(val, target_type):
+            return
         choices = [m.value for m in target_type]
-        if any(val == c and type(val) is type(c) for c in choices):
+        if not isinstance(val, enum.Enum) and any(val == c and type(val) is type(c) for c in choices):
             return
         raise ValueError(f"invalid choice {val!r} (valid choices: {', '.join(repr(c) for c in choices)})")
 

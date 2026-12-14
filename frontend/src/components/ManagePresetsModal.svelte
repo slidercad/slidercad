@@ -2,6 +2,12 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import { untrack } from 'svelte';
 	import { studio } from '../lib/studioState.svelte';
+	import {
+		BASE_DEFAULT_LABEL,
+		BASE_PRESET_KEY,
+		isCustomBaseLabel,
+		presetDisplayDescription,
+	} from '../lib/presetSelection';
 	import type { Preset, VerificationStatus } from '../lib/types';
 	import {
 		VERIFICATION_STATUSES,
@@ -64,6 +70,7 @@
 	);
 
 	const canonicalBase = $derived(studio.presets.find((p) => p.key === 'base') ?? null);
+	const canonicalBaseDesc = $derived(canonicalBase ? presetDisplayDescription(canonicalBase) : '');
 
 	const READ_ONLY_TITLE = 'Read-only library: its own presets cannot be changed';
 
@@ -206,16 +213,14 @@
 				const batch = queuedPresetTags;
 				queuedPresetTags = null;
 				const effectiveLabel =
-					batch.preset.key === 'base' && batch.preset.label === 'Base' ? '' : batch.preset.label;
-				const effectiveDesc =
-					batch.preset.key === 'base' && batch.preset.description === 'Parameters defined in the model script'
+					batch.preset.key === BASE_PRESET_KEY && !isCustomBaseLabel(batch.preset.label)
 						? ''
-						: batch.preset.description;
+						: batch.preset.label;
 				await studio.renamePreset(
 					batch.preset.key,
 					batch.preset.source,
 					effectiveLabel,
-					effectiveDesc,
+					batch.preset.description,
 					batch.tags,
 				);
 			}
@@ -237,9 +242,9 @@
 		manageError = '';
 		manageSuccess = '';
 		editingKey = preset.key;
-		if (preset.key === 'base') {
-			editLabel = preset.label === 'Base' ? '' : preset.label;
-			editDescription = preset.description === 'Parameters defined in the model script' ? '' : preset.description;
+		if (preset.key === BASE_PRESET_KEY) {
+			editLabel = isCustomBaseLabel(preset.label) ? preset.label : '';
+			editDescription = preset.description;
 		} else {
 			editLabel = preset.label;
 			editDescription = preset.description;
@@ -523,14 +528,14 @@
 									tone={PRESET_SOURCE_BADGES.base.tone}
 									title="Base defaults defined in the model's Python source file"
 								>
-									Base
+									{BASE_DEFAULT_LABEL}
 								</Badge>
 								{#if isPreferredActive}
 									<Badge tone="primary">Preferred</Badge>
 								{/if}
 							</div>
-							{#if canonicalBase.description}
-								<p class="hint truncate">{canonicalBase.description}</p>
+							{#if canonicalBaseDesc}
+								<p class="hint truncate">{canonicalBaseDesc}</p>
 							{/if}
 							{#if baseVer.note}
 								<p class="hint truncate italic" title={baseVer.note}>

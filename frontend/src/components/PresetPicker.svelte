@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { Preset } from '../lib/types';
+	import { presetDisplayDescription } from '../lib/presetSelection';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import VerificationIcon from './VerificationIcon.svelte';
@@ -262,7 +263,7 @@
 		aria-controls={LISTBOX_ID}
 		aria-labelledby="{LABEL_ID} {VALUE_ID}"
 		title={selectedPreset
-			? `${selectedPreset.description || selectedPreset.label}${modified ? ' (modified)' : ''}`
+			? `${presetDisplayDescription(selectedPreset) || selectedPreset.label}${modified ? ' (modified)' : ''}`
 			: label}
 		disabled={presets.length === 0}
 		class="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-field border bg-base-100 px-2 text-left text-xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 {open
@@ -328,13 +329,14 @@
 			{@const verMeta = getVerificationMeta(ver.status)}
 			{@const showOptionBase = !hideBaseBadge && preset.source === 'base'}
 			{@const showOptionUser = preset.source === 'user'}
+			{@const optionDesc = presetDisplayDescription(preset)}
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div
 				id={optionId(preset.key)}
 				role="option"
 				tabindex="-1"
 				aria-selected={isSelected}
-				title={preset.description || undefined}
+				title={optionDesc || undefined}
 				class="flex cursor-pointer items-start gap-2 rounded-field py-1.5 pr-3 pl-2 transition-colors select-none"
 				class:menu-list__option--active={isSelected}
 				class:menu-list__option--highlighted={isHighlighted}
@@ -357,9 +359,9 @@
 					{#if preset.error}
 						<p class="hint hint--error truncate" title={preset.error}>Needs attention: {preset.error}</p>
 					{/if}
-					{#if preset.description}
+					{#if optionDesc}
 						<p class="mt-0.5 truncate text-3xs leading-tight opacity-55">
-							{preset.description}
+							{optionDesc}
 						</p>
 					{/if}
 				</div>

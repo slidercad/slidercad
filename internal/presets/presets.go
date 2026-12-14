@@ -75,7 +75,7 @@ func NormalizeVerification(v *Verification) *Verification {
 	}
 }
 
-const defaultBaseDescription = "Parameters defined in the model script"
+const defaultBaseLabel = "Base"
 
 // BaseSection holds metadata-only overrides for the canonical base preset.
 type BaseSection struct {
@@ -698,10 +698,9 @@ func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
 }
 
 func baseDisplayFields(base *BaseSection) (label, description string, tags []string, verification *Verification, hasCustomMeta bool) {
-	label = "Base"
-	description = defaultBaseDescription
+	label = defaultBaseLabel
 	if base == nil {
-		return label, description, nil, nil, false
+		return label, "", nil, nil, false
 	}
 	l := strings.TrimSpace(base.Label)
 	d := strings.TrimSpace(base.Description)
@@ -710,11 +709,8 @@ func baseDisplayFields(base *BaseSection) (label, description string, tags []str
 	hasCustomMeta = l != "" || d != "" || len(tags) > 0
 	if l != "" {
 		label = l
-		description = d
-	} else if d != "" {
-		description = d
 	}
-	return label, description, tags, verification, hasCustomMeta
+	return label, d, tags, verification, hasCustomMeta
 }
 
 func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
@@ -1292,15 +1288,11 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 			existing.Base = &BaseSection{}
 		}
 		trimmedLabel := strings.TrimSpace(newLabel)
-		if strings.EqualFold(trimmedLabel, "Base") {
+		if strings.EqualFold(trimmedLabel, defaultBaseLabel) {
 			trimmedLabel = ""
 		}
-		trimmedDesc := strings.TrimSpace(newDescription)
-		if trimmedLabel == "" && trimmedDesc == defaultBaseDescription {
-			trimmedDesc = ""
-		}
 		existing.Base.Label = trimmedLabel
-		existing.Base.Description = trimmedDesc
+		existing.Base.Description = strings.TrimSpace(newDescription)
 		if tags != nil {
 			existing.Base.Tags = NormalizeTags(*tags)
 		}

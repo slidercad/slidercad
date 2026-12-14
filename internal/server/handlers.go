@@ -2325,10 +2325,13 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := strings.TrimSpace(req.Scope)
-	if scope != "project" {
+	if oldKey == "base" {
+		scope = "base"
+	} else if scope != "project" {
 		scope = "user"
 	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	// Base preset metadata is stored in the library's presets.json.
+	if scope != "user" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 

@@ -3,6 +3,7 @@
 	import InfoTooltip from './InfoTooltip.svelte';
 	import ParamListField from './ParamListField.svelte';
 	import Self from './ParamField.svelte';
+	import { BASE_DEFAULT_LABEL, presetDisplayDescription } from '../lib/presetSelection';
 	import {
 		componentPresetValues,
 		deepClone,
@@ -418,9 +419,11 @@
 			<div class="flex min-w-0 items-center justify-between gap-2">
 				<span
 					class="truncate text-xs font-medium opacity-85"
-					title={singlePreset?.description || singlePreset?.label || 'Base'}
+					title={singlePreset
+						? presetDisplayDescription(singlePreset) || singlePreset.label
+						: BASE_DEFAULT_LABEL}
 				>
-					{singlePreset?.label ?? 'Base'}
+					{singlePreset?.label ?? BASE_DEFAULT_LABEL}
 				</span>
 				{#if onOpenComponent}
 					<button

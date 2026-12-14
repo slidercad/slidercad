@@ -2,16 +2,29 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, make_dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 from slidercad import group, param, param_list
+from slidercad.bindings import validate_bindings
 from slidercad.when import check_when_shape, validate_when
+
+if TYPE_CHECKING:
+    from nonexistent_cad_mod import GhostType
 
 
 class Finish(enum.Enum):
     MATTE = "matte"
     GLOSS = "gloss"
+
+
+class OtherFinish(enum.Enum):
+    MATTE = "matte"
+
+
+class StrMode(str, enum.Enum):
+    SLOT = "slot"
+    HOLE = "hole"
 
 
 @dataclass
@@ -51,6 +64,14 @@ class ValidModelParams:
     mode_unset: float = param(1.0, when={"mode": None})
     inline_none: float = param(1.0, when={"mode_inline_none": None})
     finish_only: float = param(1.0, when={"hole.finish": "gloss"})
+    finish_member: float = param(1.0, when={"hole.finish": Finish.GLOSS})
+    finish_members: float = param(1.0, when={"hole.finish": [Finish.MATTE, Finish.GLOSS]})
+    str_mode: StrMode = param(StrMode.SLOT)
+    str_mode_member: float = param(1.0, when={"str_mode": StrMode.HOLE})
+    numeric_override: int | float | None = param(None)
+    override_none: float = param(1.0, when={"numeric_override": None})
+    override_int: float = param(1.0, when={"numeric_override": 5})
+    override_float: float = param(1.0, when={"numeric_override": 2.5})
     count_check: float = param(1.0, when={"hole.count": 2})
 
 
@@ -192,6 +213,30 @@ def test_validate_when_rejects_invalid_literal_and_enum_choices() -> None:
     with pytest.raises(ValueError, match=r"invalid choice 'satin'.*'matte'.*'gloss'"):
         validate_when(BadEnum)
 
+    @dataclass
+    class WrongEnumType:
+        finish: Finish = param(Finish.MATTE)
+        extra: float = param(1.0, when={"finish": OtherFinish.MATTE})
+
+    with pytest.raises(ValueError, match=r"invalid choice"):
+        validate_when(WrongEnumType)
+
+    @dataclass
+    class BadMultiUnion:
+        override: int | float | None = param(None)
+        bad_str: float = param(1.0, when={"override": "bad"})
+
+    with pytest.raises(ValueError, match=r"does not match"):
+        validate_when(BadMultiUnion)
+
+    @dataclass
+    class BadMultiUnionBool:
+        override: int | float | None = param(None)
+        bad_bool: float = param(1.0, when={"override": True})
+
+    with pytest.raises(ValueError, match=r"does not match"):
+        validate_when(BadMultiUnionBool)
+
 
 def test_validate_when_rejects_nullability_and_group_mismatches() -> None:
     @dataclass
@@ -251,3 +296,24 @@ def test_validate_when_rejects_scalar_type_mismatches(
     )
     with pytest.raises(ValueError, match=msg):
         validate_when(cls)
+
+
+@dataclass
+class _TypeCheckingInner:
+    shape: Literal["round", "square"] = param("round")
+    bound_flag: bool = param(False)
+
+
+@dataclass
+class _WithTypeCheckingSibling:
+    _ghost: GhostType | None = None
+    ghost_pub: GhostType | None = param(None)
+    flag: bool = param(True)
+    core: _TypeCheckingInner = group(_TypeCheckingInner, bind={"bound_flag": "flag"})
+    corner: float = param(1.0, when={"core.shape": "square"})
+    on_ghost: float = param(1.0, when={"ghost_pub": None})
+
+
+def test_validate_when_and_bindings_tolerate_unresolvable_type_checking_annotations() -> None:
+    validate_bindings(_WithTypeCheckingSibling)
+    validate_when(_WithTypeCheckingSibling)

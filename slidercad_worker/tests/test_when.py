@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -63,3 +64,37 @@ def test_invalid_when_literal_choice_fails_model_with_422(tmp_path: Path) -> Non
         )
     assert exc_info.value.status == 422
     assert "invalid choice 'beveled'" in str(exc_info.value)
+
+
+def test_when_supports_enum_members_multi_unions_and_type_checking_siblings(tmp_path: Path) -> None:
+    schema = _schema(
+        tmp_path,
+        "import enum\n"
+        "from typing import TYPE_CHECKING\n"
+        "from slidercad import group\n\n"
+        "if TYPE_CHECKING:\n"
+        "    from missing_mod import PreviewOnly\n\n"
+        "class Mode(enum.Enum):\n"
+        "    SLOT = 'slot'\n"
+        "    HOLE = 'hole'\n\n"
+        "@dataclass\n"
+        "class CoreParams:\n"
+        "    shape: Literal['round', 'square'] = param('round')\n\n"
+        "@dataclass\n"
+        "class BoxParams:\n"
+        "    _ghost: PreviewOnly | None = None\n"
+        "    mode: Mode = param(Mode.SLOT)\n"
+        "    override: int | float | None = param(None)\n"
+        "    core: CoreParams = group(CoreParams)\n"
+        "    slot_len: float = param(10.0, when={'mode': Mode.SLOT})\n"
+        "    custom_only: float = param(5.0, when={'override': None})\n"
+        "    corner: float = param(2.0, when={'core.shape': 'square'})\n",
+    )
+    payload = json.dumps(schema)
+    assert '"slot"' in payload
+    slot_len = next(f for f in schema["fields"] if f["name"] == "slot_len")
+    assert slot_len["when"] == {"mode": "slot"}
+    custom_only = next(f for f in schema["fields"] if f["name"] == "custom_only")
+    assert custom_only["when"] == {"override": None}
+    corner = next(f for f in schema["fields"] if f["name"] == "corner")
+    assert corner["when"] == {"core.shape": "square"}

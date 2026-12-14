@@ -420,4 +420,36 @@ describe('buildModelTree tag filtering', () => {
 		expect(searchedBin.presets?.map((p) => p.preset.key)).toEqual(['base', '2x2']);
 		expect(searchedBin.presetsExpandedByDefault).toBe(false);
 	});
+
+	it('does not match uncustomized Base preset text in generic searches, while matching custom Base metadata', () => {
+		const plain = makeModel({
+			id: 'cad/widget',
+			name: 'Widget',
+			presets: [
+				{ key: 'base', label: 'Base', source: 'base' },
+				{ key: 'wide', label: 'Wide', source: 'project' },
+			],
+		});
+		const renamedBase = makeModel({
+			id: 'cad/clip',
+			name: 'Clip',
+			presets: [
+				{
+					key: 'base',
+					label: 'Standard Clip',
+					description: '44mm spool mount',
+					source: 'base',
+					tags: ['Prusa'],
+				},
+			],
+		});
+
+		for (const q of ['base', 'model', 'script', 'parameters']) {
+			expect(buildModelTree([CAD], [plain], {}, { query: q })).toEqual([]);
+		}
+		expect(buildModelTree([CAD], [renamedBase], {}, { query: 'base' })).toEqual([]);
+		expect(shape(buildModelTree([CAD], [renamedBase], {}, { query: 'standard' }))).toEqual([['CAD', ['Clip']]]);
+		expect(shape(buildModelTree([CAD], [renamedBase], {}, { query: 'spool' }))).toEqual([['CAD', ['Clip']]]);
+		expect(shape(buildModelTree([CAD], [renamedBase], {}, { query: 'tag:prusa' }))).toEqual([['CAD', ['Clip']]]);
+	});
 });
