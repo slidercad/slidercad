@@ -196,7 +196,7 @@ func TestConfigAndThemeHandlers(t *testing.T) {
 
 	// POST /api/config/theme
 	rec = httptest.NewRecorder()
-	req := newAPIRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"dracula"}`))
+	req := newAPIRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"slider-light"}`))
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("POST /api/config/theme status = %d", rec.Code)
@@ -208,8 +208,8 @@ func TestConfigAndThemeHandlers(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &cfgResp); err != nil {
 		t.Fatalf("decode updated config: %v", err)
 	}
-	if cfgResp.Config.Theme != "dracula" {
-		t.Fatalf("expected persisted theme 'dracula', got %q", cfgResp.Config.Theme)
+	if cfgResp.Config.Theme != "slider-light" {
+		t.Fatalf("expected persisted theme 'slider-light', got %q", cfgResp.Config.Theme)
 	}
 
 	// POST /api/dialogs/project

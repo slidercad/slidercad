@@ -2,7 +2,7 @@
 	import XIcon from './XIcon.svelte';
 	import { onMount } from 'svelte';
 	import * as api from '../lib/api';
-	import { DAISY_THEMES } from '../lib/themes';
+	import { THEME_OPTIONS } from '../lib/themes';
 	import { studio } from '../lib/studioState.svelte';
 	import type { LayoutMode } from '../lib/types';
 	import BrandLogo from './BrandLogo.svelte';
@@ -196,7 +196,7 @@
 				<LucidePalette aria-hidden="true" />
 			</div>
 			<ul class="menu-list dropdown-content w-40">
-				{#each DAISY_THEMES as themeOption (themeOption.id)}
+				{#each THEME_OPTIONS as themeOption (themeOption.id)}
 					{@const isSelected = studio.theme === themeOption.id}
 					<li>
 						<MenuItem

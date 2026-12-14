@@ -33,7 +33,7 @@ import { modelFailure } from './modelFailure';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, openingPresetKey } from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { RequestSequence } from './requestSequence';
-import { DEFAULT_THEME } from './themes';
+import { DEFAULT_THEME, normalizeTheme } from './themes';
 import {
 	applyBindings,
 	changedParams,
@@ -909,7 +909,7 @@ export class StudioState {
 	}
 
 	private applyThemeDom(themeName: string): void {
-		const t = themeName || DEFAULT_THEME;
+		const t = normalizeTheme(themeName);
 		this.theme = t;
 		document.documentElement.setAttribute('data-theme', t);
 		document.body.removeAttribute('data-theme');

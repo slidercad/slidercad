@@ -1,7 +1,8 @@
 (function () {
 	try {
 		var saved = localStorage.getItem('slidercad-theme');
-		if (saved) {
+		// Mirrors normalizeTheme in src/lib/themes.ts, which this script runs before and cannot import.
+		if (['slider', 'slider-light', 'slider-gray'].indexOf(saved) >= 0) {
 			document.documentElement.setAttribute('data-theme', saved);
 		}
 	} catch (_e) {
