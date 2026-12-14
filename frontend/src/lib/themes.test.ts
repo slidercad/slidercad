@@ -9,15 +9,18 @@ describe('normalizeTheme', () => {
 	});
 
 	it('falls back to the default for removed or unknown themes', () => {
-		for (const saved of ['dracula', 'emerald', 'system', '', null, undefined]) {
+		for (const saved of ['dracula', 'emerald', 'slider-gray', 'system', '', null, undefined]) {
 			expect(normalizeTheme(saved)).toBe(DEFAULT_THEME);
 		}
 	});
 });
 
 describe('LIGHT_THEMES', () => {
-	it('lists only the light theme', () => {
-		expect([...LIGHT_THEMES]).toEqual(['slider-light']);
+	it('lists the themes with dark text, in picker order', () => {
+		expect(THEME_OPTIONS.map((o) => o.id).filter((id) => LIGHT_THEMES.has(id))).toEqual([
+			'slider-light-gray',
+			'slider-light',
+		]);
 		expect(THEME_OPTIONS.map((o) => o.id)).toEqual(expect.arrayContaining([...LIGHT_THEMES]));
 	});
 });
