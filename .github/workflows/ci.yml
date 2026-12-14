@@ -225,7 +225,8 @@ jobs:
                   python -m pip install uv
                   uv venv --python 3.14 "$RUNNER_TEMP/cad-venv"
                   uv pip install --python "$RUNNER_TEMP/cad-venv/bin/python" \
-                    --resolution ${{ matrix.resolution }} -r internal/setup/cad-requirements.txt pytest
+                    --resolution ${{ matrix.resolution }} -r internal/setup/cad-requirements.txt
+                  uv pip install --python "$RUNNER_TEMP/cad-venv/bin/python" pytest
                   "$RUNNER_TEMP/cad-venv/bin/python" -c "import importlib.metadata as m; print('build123d', m.version('build123d'), 'ocp_tessellate', m.version('ocp_tessellate'))"
 
             - name: Run CLI tests and demo library check (${{ matrix.resolution }})
