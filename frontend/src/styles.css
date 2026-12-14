@@ -93,8 +93,8 @@
 	--color-success-content: oklch(18% 0.03 150);
 	--color-warning: oklch(82% 0.148 72);
 	--color-warning-content: oklch(18% 0.03 72);
-	--color-error: oklch(64% 0.2 27);
-	--color-error-content: oklch(18% 0.03 27);
+	--color-error: oklch(68.22% 0.206 24.43);
+	--color-error-content: oklch(13.644% 0.041 24.43);
 	--radius-selector: 0.5rem;
 	--radius-field: 0.5rem;
 	--radius-box: 0.5rem;
@@ -775,7 +775,7 @@ dialog.studio-dialog {
 		--primary-text-color: oklch(83% 0.083 245);
 		--secondary-text-color: oklch(84% 0.086 302);
 		--accent-text-color: oklch(84% 0.099 346.812);
-		--error-text-color: oklch(83% 0.086 24);
+		--error-text-color: oklch(82.5% 0.098 28);
 		--warning-text-color: oklch(85% 0.151 85);
 		--info-text-color: oklch(83% 0.131 210);
 		--success-text-color: oklch(82% 0.208 150);
