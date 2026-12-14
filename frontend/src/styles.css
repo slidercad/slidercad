@@ -83,8 +83,8 @@
 	--color-primary-content: oklch(18% 0.03 245);
 	--color-secondary: oklch(56% 0.21 302);
 	--color-secondary-content: oklch(98% 0.01 302);
-	--color-accent: oklch(66% 0.22 350);
-	--color-accent-content: oklch(18% 0.03 350);
+	--color-accent: oklch(72% 0.19 358);
+	--color-accent-content: oklch(18% 0.03 358);
 	--color-neutral: oklch(35.5% 0.032 263);
 	--color-neutral-content: oklch(98% 0.005 263);
 	--color-info: oklch(72% 0.136 225);
@@ -93,8 +93,8 @@
 	--color-success-content: oklch(18% 0.03 150);
 	--color-warning: oklch(82% 0.148 72);
 	--color-warning-content: oklch(18% 0.03 72);
-	--color-error: oklch(64% 0.22 24.43);
-	--color-error-content: oklch(18% 0.03 24.43);
+	--color-error: oklch(57% 0.22 30);
+	--color-error-content: oklch(98% 0.01 30);
 	--radius-selector: 0.5rem;
 	--radius-field: 0.5rem;
 	--radius-box: 0.5rem;
@@ -756,8 +756,8 @@ dialog.studio-dialog {
 	[data-theme='slider-light'] {
 		--primary-text-color: oklch(44% 0.114 245);
 		--secondary-text-color: oklch(43% 0.2 302);
-		--accent-text-color: oklch(52% 0.19 350);
-		--error-text-color: oklch(47% 0.19 24);
+		--accent-text-color: oklch(52% 0.2 358);
+		--error-text-color: oklch(49% 0.2 30);
 		--warning-text-color: oklch(56% 0.135 65);
 		--info-text-color: oklch(45% 0.092 232);
 		--success-text-color: oklch(44% 0.122 152);
