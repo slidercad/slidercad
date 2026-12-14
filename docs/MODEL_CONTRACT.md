@@ -566,8 +566,16 @@ automatically installs it into its managed Python environment:
 
     ```python
     if __name__ == "__main__":
-        params = load_preset(TSlotHookParams, "40_series_8mm_j_hook")
-        run_model(create_tslot_hook(params), export_filename(params))
+        from slidercad import main
+
+        main()
+    ```
+
+    Run a preset or export directly from the command line without editing the
+    file:
+
+    ```bash
+    python tslot_hook.py --preset 40_series_8mm_j_hook --export 3mf --no-show
     ```
 
 - **`preview_<stem>(params)` (optional hook)** and
@@ -581,11 +589,18 @@ automatically installs it into its managed Python environment:
 - **`register_libraries(caller_file=None, *, aliases=None)`**: Appends the
   active library root to `sys.path` and binds cross-library namespaces declared
   in `library.json` for standalone CLI runs.
-- **`run_model(part, stem, *, preview=None, stl=False, step=False, threemf=False, output_dir=None, show_part=True)`**,
+- **`main(argv=None)`**: Standard one-line `if __name__ == "__main__":` CLI
+  runner for parametric models. Finds `create_<stem>`, `<Stem>Params`,
+  `export_filename`, and `preview_<stem>` in the calling module and supports
+  `--preset <key>` (`"base"` or a key from `presets.json`), `--list-presets`,
+  `--export stl|step|3mf` (repeatable or comma-separated), `--out <dir>`,
+  `--no-show`, and `--no-preview`.
+- **`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`**,
   **`show_in_viewer(*args, **kwargs)`**, and
-  **`get_exports_dir(output_dir=None)`**: Standalone `__main__` export and
-  viewer helpers that default to `<library_root>/exports/` (exporting `part`
-  only while showing `preview` in the viewer when provided).
+  **`get_exports_dir(output_dir=None)`**: Low-level standalone export and viewer
+  helpers that default to `<library_root>/exports/` (exporting `part` only while
+  showing `preview` in the viewer when provided). `export` accepts a format
+  string (`"stl"`, `"step"`, `"3mf"`) or an iterable of them.
 
 ### 4.2 Supported Runtime Types
 
@@ -615,9 +630,8 @@ automatically installs it into its managed Python environment:
   viewers).
 - **Side-effect-free imports**: Never import `ocp_viewer` / `ocp_vscode`, call
   `set_defaults()`, or construct geometry at module top-level in parametric
-  models. Keep standalone execution and exports
-  (`slidercad.run_model(..., stl=True)`, etc.) inside
-  `if __name__ == "__main__":`.
+  models. Keep standalone execution and exports (`slidercad.main()` or
+  `slidercad.run_model(..., export="stl")`) inside `if __name__ == "__main__":`.
 - **`export_filename(params)` hook (optional)**: Returns a lowercase
   `snake_case` stem (without extension) reused by standalone runs and SliderCAD
   exports (sanitized via `export.sanitize_filename_stem` in the worker).

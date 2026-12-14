@@ -9,12 +9,21 @@ and STL/STEP/3MF exports into the library's ``exports/`` folder.
 
 from __future__ import annotations
 
+import argparse
 import inspect
-from collections.abc import Callable
+import types
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
+from ._naming import canonical_params_name, entrypoint_name, is_params_name, preview_name
+from .class_presets import load_preset
 from .libraries import _find_current_library_root
+from .params import _read_presets_doc
+
+ExportFormat = Literal["stl", "step", "3mf"]
+EXPORT_FORMATS: tuple[ExportFormat, ...] = ("stl", "step", "3mf")
 
 DEFAULT_REFERENCE_COLOR: tuple[float, float, float, float] = (0.55, 0.58, 0.64, 0.25)
 
@@ -27,6 +36,34 @@ def _set_reference_capture(hook: Callable[..., None] | None) -> Callable[..., No
     prev = _reference_capture_hook
     _reference_capture_hook = hook
     return prev
+
+
+def _normalize_export_formats(export: ExportFormat | Iterable[ExportFormat] | None) -> list[ExportFormat]:
+    """Validate and deduplicate ``export`` into an ordered list of canonical format strings."""
+    if export is None:
+        return []
+    if isinstance(export, str):
+        raw_items: Iterable[Any] = (export,)
+    elif isinstance(export, (bytes, bytearray)) or not isinstance(export, Iterable):
+        raise TypeError(
+            f"export must be a format string or iterable of format strings ({', '.join(EXPORT_FORMATS)}), "
+            f"got {type(export).__name__}"
+        )
+    else:
+        raw_items = export
+
+    formats: list[ExportFormat] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        if not isinstance(item, str):
+            raise TypeError(f"export format must be a string ({', '.join(EXPORT_FORMATS)}), got {type(item).__name__}")
+        fmt = item.strip().lower()
+        if fmt not in EXPORT_FORMATS:
+            raise ValueError(f"Unknown export format {item!r}; valid formats: {', '.join(EXPORT_FORMATS)}")
+        if fmt not in seen:
+            seen.add(fmt)
+            formats.append(cast(ExportFormat, fmt))
+    return formats
 
 
 def get_exports_dir(
@@ -134,14 +171,14 @@ def run_model(
     stem: str,
     *,
     preview: Any = None,
-    stl: bool = False,
-    step: bool = False,
-    threemf: bool = False,
+    export: ExportFormat | Iterable[ExportFormat] | None = None,
     output_dir: str | Path | None = None,
-    show_part: bool = True,
+    show: bool = True,
     caller_file: str | Path | None = None,
 ) -> list[Path]:
     """Export requested formats to ``<library_root>/exports/`` and preview in viewer."""
+    formats = _normalize_export_formats(export)
+
     if caller_file is None:
         frame = inspect.currentframe()
         try:
@@ -152,37 +189,36 @@ def run_model(
 
     exported: list[Path] = []
 
-    if stl or step or threemf:
+    if formats:
         exports_path = get_exports_dir(output_dir, caller_file=caller_file)
         exports_path.mkdir(parents=True, exist_ok=True)
 
-        if stl:
-            from build123d import export_stl  # type: ignore[import-not-found]
+        for fmt in formats:
+            if fmt == "stl":
+                from build123d import export_stl  # type: ignore[import-not-found]
 
-            stl_file = exports_path / f"{stem}.stl"
-            export_stl(part, str(stl_file))
-            exported.append(stl_file)
-            print(f"Exported STL:  {stl_file}")
+                stl_file = exports_path / f"{stem}.stl"
+                export_stl(part, str(stl_file))
+                exported.append(stl_file)
+                print(f"Exported STL:  {stl_file}")
+            elif fmt == "step":
+                from build123d import export_step  # type: ignore[import-not-found]
 
-        if step:
-            from build123d import export_step  # type: ignore[import-not-found]
+                step_file = exports_path / f"{stem}.step"
+                export_step(part, str(step_file))
+                exported.append(step_file)
+                print(f"Exported STEP: {step_file}")
+            elif fmt == "3mf":
+                from build123d import Mesher  # type: ignore[import-not-found]
 
-            step_file = exports_path / f"{stem}.step"
-            export_step(part, str(step_file))
-            exported.append(step_file)
-            print(f"Exported STEP: {step_file}")
+                threemf_file = exports_path / f"{stem}.3mf"
+                mesher = Mesher()
+                mesher.add_shape(part)
+                mesher.write(str(threemf_file))
+                exported.append(threemf_file)
+                print(f"Exported 3MF:  {threemf_file}")
 
-        if threemf:
-            from build123d import Mesher  # type: ignore[import-not-found]
-
-            threemf_file = exports_path / f"{stem}.3mf"
-            mesher = Mesher()
-            mesher.add_shape(part)
-            mesher.write(str(threemf_file))
-            exported.append(threemf_file)
-            print(f"Exported 3MF:  {threemf_file}")
-
-    if show_part:
+    if show:
         if preview is not None:
             if _reference_capture_hook is not None:
                 show_in_viewer(part)
@@ -210,3 +246,162 @@ def run_model(
             show_in_viewer(part)
 
     return exported
+
+
+def _find_params_class(ns: dict[str, Any], stem: str) -> type | None:
+    """Return the module's ``<Stem>Params`` dataclass, preferring exact canonical casing."""
+    canonical = canonical_params_name(stem)
+    if isinstance(ns.get(canonical), type) and is_dataclass(ns[canonical]):
+        return ns[canonical]
+    for name, val in ns.items():
+        if isinstance(val, type) and is_dataclass(val) and is_params_name(name, stem):
+            return val
+    return None
+
+
+def _print_presets(caller_file: Path) -> None:
+    """Print available presets (including ``base``) for ``--list-presets``."""
+    doc = _read_presets_doc(caller_file)
+    preferred = str(doc.get("preferred") or "base")
+    base_entry = doc.get("base")
+    base_label = base_entry.get("label") if isinstance(base_entry, dict) else None
+    base_suffix = f" - {base_label}" if isinstance(base_label, str) and base_label.strip() else ""
+    base_pref = " (preferred)" if preferred == "base" else ""
+    print(f"base{base_suffix}{base_pref}")
+
+    presets = doc.get("presets")
+    if isinstance(presets, dict):
+        for key, entry in presets.items():
+            label = entry.get("label") if isinstance(entry, dict) else None
+            suffix = f" - {label}" if isinstance(label, str) and label.strip() else ""
+            pref = " (preferred)" if preferred == key else ""
+            print(f"{key}{suffix}{pref}")
+
+
+def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None = None) -> list[Path]:
+    """Standard ``if __name__ == "__main__":`` CLI runner for parametric SliderCAD models."""
+    if module is not None:
+        ns = vars(module)
+        caller_file_raw = getattr(module, "__file__", None)
+    else:
+        frame = inspect.currentframe()
+        try:
+            caller = frame.f_back if frame is not None else None
+            ns = caller.f_globals if caller is not None else {}
+            caller_file_raw = ns.get("__file__")
+        finally:
+            del frame
+
+    if not caller_file_raw:
+        raise RuntimeError("slidercad.main() requires a module with __file__")
+
+    caller_file = Path(caller_file_raw)
+    stem = caller_file.stem
+
+    if ns.get("__role__") == "spec":
+        raise ValueError(f"{caller_file.name} is a spec (values only) and has no geometry to build.")
+
+    create_name = entrypoint_name(stem)
+    create_fn = ns.get(create_name)
+    if create_fn is None:
+        raise AttributeError(f"{caller_file.name} defines no {create_name}() entrypoint.")
+    if not callable(create_fn):
+        raise TypeError(f"{caller_file.name}: {create_name} is not callable.")
+
+    params_cls = _find_params_class(ns, stem)
+    export_filename_fn = ns.get("export_filename")
+    preview_fn = ns.get(preview_name(stem))
+
+    parser = argparse.ArgumentParser(prog=caller_file.name)
+    parser.add_argument(
+        "-p",
+        "--preset",
+        default=None,
+        help="Preset key from presets.json, or 'base' for class defaults.",
+    )
+    parser.add_argument(
+        "--list-presets",
+        action="store_true",
+        help="List available presets and exit.",
+    )
+    parser.add_argument(
+        "-e",
+        "--export",
+        action="append",
+        default=[],
+        metavar="FMT",
+        help=f"Export format(s): {', '.join(EXPORT_FORMATS)} (repeat or comma-separate).",
+    )
+    parser.add_argument(
+        "-o",
+        "--out",
+        "--output-dir",
+        dest="output_dir",
+        default=None,
+        help="Export output directory (defaults to <library_root>/exports).",
+    )
+    parser.add_argument(
+        "--no-show",
+        action="store_true",
+        help="Skip displaying geometry in ocp_viewer / ocp_vscode.",
+    )
+    parser.add_argument(
+        "--no-preview",
+        action="store_true",
+        help="Skip preview_<stem> context geometry even when showing.",
+    )
+
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    raw_formats = [piece for raw in args.export for piece in raw.split(",")]
+    try:
+        formats = _normalize_export_formats(raw_formats)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    if args.list_presets:
+        if params_cls is None:
+            print("No presets (model defines no Params dataclass).")
+            return []
+        _print_presets(caller_file)
+        return []
+
+    if params_cls is not None:
+        if args.preset is not None:
+            try:
+                params = load_preset(params_cls, args.preset)
+            except ValueError as exc:
+                parser.error(str(exc))
+        else:
+            params = params_cls()
+        part = create_fn(params)
+    else:
+        if args.preset is not None:
+            parser.error(f"{caller_file.name} has no Params dataclass and does not support --preset")
+        params = None
+        part = create_fn()
+
+    if part is None:
+        print(f"{caller_file.name}: {create_name}() returned None (no geometry).")
+        return []
+
+    if callable(export_filename_fn):
+        out_stem = export_filename_fn(params) if params_cls is not None else export_filename_fn()
+    elif args.preset and args.preset.strip() != "base":
+        out_stem = f"{stem}_{args.preset.strip()}"
+    else:
+        out_stem = stem
+
+    preview = None
+    if not args.no_show and not args.no_preview and callable(preview_fn):
+        preview = preview_fn(params) if params_cls is not None else preview_fn()
+
+    return run_model(
+        part,
+        out_stem,
+        preview=preview,
+        export=formats,
+        output_dir=args.output_dir,
+        show=not args.no_show,
+        caller_file=caller_file,
+    )

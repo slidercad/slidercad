@@ -987,12 +987,10 @@ def create_%s(params: %sParams):
 
 
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    params = %sParams()
-    part = create_%s(params)
-    run_model(part, export_filename(params))
-`, name, declarations, pascal, pascal, fileIdent, fileIdent, pascal, pascal, pascal, fileIdent)
+    main()
+`, name, declarations, pascal, pascal, fileIdent, fileIdent, pascal, pascal)
 }
 
 // starterSpecPresets is the presets.json a new spec starts with: one complete preset,
@@ -1155,7 +1153,7 @@ it. Models are loaded by path and move freely.
 ## Rules
 
 - Declare parameters with helpers from the slidercad Python package (param, param_list, group,
-  register_libraries, run_model) — bundled in SliderCAD and available on PyPI
+  main, register_libraries, run_model) — bundled in SliderCAD and available on PyPI
   (pip install slidercad).
 - Import components from another library via its namespace (e.g. from slidercad_models.components.pull_tab import ...),
   never bare components/ across libraries.

@@ -7,16 +7,28 @@ from __future__ import annotations
 from .class_presets import load_preset
 from .libraries import register_libraries
 from .params import group, param, param_list
-from .runner import DEFAULT_REFERENCE_COLOR, get_exports_dir, run_model, show_in_viewer, show_reference
+from .runner import (
+    DEFAULT_REFERENCE_COLOR,
+    EXPORT_FORMATS,
+    ExportFormat,
+    get_exports_dir,
+    main,
+    run_model,
+    show_in_viewer,
+    show_reference,
+)
 
 __version__ = "0.6.0"
 
 __all__ = [
     "DEFAULT_REFERENCE_COLOR",
+    "EXPORT_FORMATS",
+    "ExportFormat",
     "__version__",
     "get_exports_dir",
     "group",
     "load_preset",
+    "main",
     "param",
     "param_list",
     "register_libraries",

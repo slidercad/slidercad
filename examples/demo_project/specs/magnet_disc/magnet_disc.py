@@ -27,17 +27,5 @@ from slidercad import param
 class MagnetDiscParams:
     """Measured dimensions of a round disc magnet."""
 
-    diameter: float = param(
-        description="Magnet diameter, as measured",
-        unit="mm",
-        min=2.0,
-        max=30.0,
-        step=0.01,
-    )
-    thickness: float = param(
-        description="Magnet thickness, as measured",
-        unit="mm",
-        min=0.5,
-        max=10.0,
-        step=0.01,
-    )
+    diameter: float = param(description="Magnet diameter, as measured", unit="mm", min=2.0, max=30.0, step=0.01)
+    thickness: float = param(description="Magnet thickness, as measured", unit="mm", min=0.5, max=10.0, step=0.01)

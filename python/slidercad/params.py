@@ -105,6 +105,20 @@ def param_list(
     return cast(list[T], field(default_factory=factory, metadata=meta))
 
 
+def _read_presets_doc(src_path: Path) -> dict[str, Any]:
+    """Read the parsed presets.json (or <stem>.presets.json) beside ``src_path``, or {} when missing/invalid."""
+    resolved = src_path.resolve()
+    parent = resolved.parent
+    presets_path = parent / "presets.json" if parent.name == resolved.stem else parent / f"{resolved.stem}.presets.json"
+    if not presets_path.is_file():
+        return {}
+    try:
+        data = json.loads(presets_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
     """The ``presets`` object of the presets.json beside ``factory``'s module, or {} when there is none."""
     try:
@@ -113,17 +127,7 @@ def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
         src = None
     if not src:
         return {}
-    src_path = Path(src).resolve()
-    parent = src_path.parent
-    presets_path = parent / "presets.json" if parent.name == src_path.stem else parent / f"{src_path.stem}.presets.json"
-    if not presets_path.is_file():
-        return {}
-    try:
-        data = json.loads(presets_path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    data = _read_presets_doc(Path(src))
     presets = data.get("presets")
     return presets if isinstance(presets, dict) else {}
 

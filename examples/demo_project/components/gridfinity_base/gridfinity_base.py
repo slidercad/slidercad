@@ -56,9 +56,7 @@ class GridfinityBaseParams:
         step=1,
     )
     magnets: bool = param(
-        False,
-        label="Base Magnet Pockets",
-        description="Cut 4 corner magnet pockets per Gridfinity foot cell",
+        False, label="Base Magnet Pockets", description="Cut 4 corner magnet pockets per Gridfinity foot cell"
     )
     magnet: MagnetDiscParams = group(
         MagnetDiscParams,
@@ -91,13 +89,7 @@ class GridfinityBaseParams:
         description="Cut corner screw holes (combine with Base Magnet Pockets to recess screw heads flush)",
     )
     screw_diameter: float = param(
-        3.0,
-        description="Screw through-hole diameter",
-        unit="mm",
-        min=2.0,
-        max=6.0,
-        step=0.1,
-        when={"screws": True},
+        3.0, description="Screw through-hole diameter", unit="mm", min=2.0, max=6.0, step=0.1, when={"screws": True}
     )
 
 
@@ -209,8 +201,6 @@ def export_filename(params: GridfinityBaseParams) -> str:
 
 
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    params = GridfinityBaseParams()
-    part = create_gridfinity_base(params)
-    run_model(part, export_filename(params))
+    main()

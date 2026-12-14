@@ -31,8 +31,9 @@ move freely.
 ## Rules
 
 - Declare parameters with helpers from the `slidercad` Python package (`param`,
-  `param_list`, `group`, `load_preset`, `register_libraries`, `run_model`) —
-  bundled in SliderCAD and available on PyPI (`pip install slidercad`).
+  `param_list`, `group`, `load_preset`, `main`, `register_libraries`,
+  `run_model`) — bundled in SliderCAD and available on PyPI
+  (`pip install slidercad`).
 - Import components from another library via its namespace (e.g.
   `from slidercad_models.components.pull_tab import ...`), never bare
   `components/` across libraries.
