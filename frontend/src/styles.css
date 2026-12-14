@@ -39,8 +39,8 @@
 	--color-primary-content: oklch(16% 0.03 245);
 	--color-secondary: oklch(74.202% 0.148 301.883);
 	--color-secondary-content: oklch(14.84% 0.029 301.883);
-	--color-accent: oklch(75% 0.17 350);
-	--color-accent-content: oklch(16% 0.03 350);
+	--color-accent: oklch(75.461% 0.183 346.812);
+	--color-accent-content: oklch(16% 0.03 346.812);
 	--color-neutral: oklch(39.445% 0.032 275.524);
 	--color-neutral-content: oklch(87.889% 0.006 275.524);
 	--color-info: oklch(80% 0.085 210);
@@ -76,14 +76,14 @@
 	name: 'slider-light';
 	color-scheme: light;
 	--color-base-100: oklch(97.5% 0 0);
-	--color-base-200: oklch(91% 0 0);
-	--color-base-300: oklch(85% 0 0);
+	--color-base-200: oklch(94% 0 0);
+	--color-base-300: oklch(90.5% 0 0);
 	--color-base-content: oklch(35.5% 0.032 263);
 	--color-primary: oklch(62% 0.156 245);
 	--color-primary-content: oklch(18% 0.03 245);
 	--color-secondary: oklch(56% 0.21 302);
 	--color-secondary-content: oklch(98% 0.01 302);
-	--color-accent: oklch(64% 0.22 350);
+	--color-accent: oklch(66% 0.22 350);
 	--color-accent-content: oklch(18% 0.03 350);
 	--color-neutral: oklch(35.5% 0.032 263);
 	--color-neutral-content: oklch(98% 0.005 263);
@@ -117,8 +117,8 @@
 	--color-primary-content: oklch(16% 0.03 245);
 	--color-secondary: oklch(74.202% 0.148 301.883);
 	--color-secondary-content: oklch(14.84% 0.029 301.883);
-	--color-accent: oklch(75% 0.17 350);
-	--color-accent-content: oklch(16% 0.03 350);
+	--color-accent: oklch(75.461% 0.183 346.812);
+	--color-accent-content: oklch(16% 0.03 346.812);
 	--color-neutral: oklch(50% 0.03 275.5);
 	--color-neutral-content: oklch(97% 0.006 275.5);
 	--color-info: oklch(80% 0.085 210);
@@ -524,6 +524,7 @@ dialog.studio-dialog {
 		--info-text-color: var(--color-info);
 		--success-text-color: var(--color-success);
 		--status-bar-alert-opacity: 0.85;
+		--soft-wash-strength: 8%;
 
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
@@ -755,11 +756,12 @@ dialog.studio-dialog {
 	[data-theme='slider-light'] {
 		--primary-text-color: oklch(44% 0.114 245);
 		--secondary-text-color: oklch(43% 0.2 302);
-		--accent-text-color: oklch(44% 0.18 350);
+		--accent-text-color: oklch(47% 0.19 350);
 		--error-text-color: oklch(47% 0.19 24);
-		--warning-text-color: oklch(46% 0.12 55);
+		--warning-text-color: oklch(50% 0.15 50);
 		--info-text-color: oklch(45% 0.092 232);
 		--success-text-color: oklch(44% 0.122 152);
+		--soft-wash-strength: 18%;
 		--status-bar-alert-opacity: 1;
 		--hint-opacity: 0.85;
 		--path-text-opacity: 0.85;
@@ -772,7 +774,7 @@ dialog.studio-dialog {
 	[data-theme='slider-gray'] {
 		--primary-text-color: oklch(87% 0.08 245);
 		--secondary-text-color: oklch(89% 0.062 302);
-		--accent-text-color: oklch(90% 0.1 350);
+		--accent-text-color: oklch(90% 0.1 346.812);
 		--error-text-color: oklch(88% 0.1 24);
 		--warning-text-color: oklch(90% 0.11 85);
 		--info-text-color: oklch(88% 0.07 210);
@@ -783,8 +785,30 @@ dialog.studio-dialog {
 	}
 }
 
-@layer components {
+@layer daisyui {
+	/* daisyUI mixes a fixed 8% of the tone into the base for soft badges and alerts; this makes that
+	   amount a role token, so a theme can give its washes more tint. It sits in daisyUI's own layer
+	   because that layer comes after components and would win otherwise. */
+	.badge-soft {
+		background-color: color-mix(
+			in oklab,
+			var(--badge-color, var(--color-base-content)) var(--soft-wash-strength),
+			var(--color-base-100)
+		);
+	}
+
+	.alert-soft {
+		background: color-mix(
+			in oklab,
+			var(--alert-color, var(--color-base-content)) var(--soft-wash-strength),
+			var(--color-base-100)
+		);
+	}
+
 	/* Scrolls itself: the app locks html and body to the window, and a Settings preview will sit in a pane. */
+}
+
+@layer components {
 	.theme-gallery {
 		height: 100%;
 		overflow: auto;
