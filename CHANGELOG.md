@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+**Upgrading from 0.6.** Update models that used the old `slidercad` aliases or decorators: replace `desc=` with `description=` in `param()`, `param_list()`, and `group()`, move any `@base_preset` label or description into `presets.json`'s `"base"` block, and update `run_model(..., stl=True, step=True, show_part=...)` to `export=("stl", "step")` and `show=...` (or switch to `from slidercad import main; main()`). Invalid `when=` paths, choices, or types now fail on model load instead of silently hiding fields. Standalone scripts using the new APIs need `slidercad` 0.7.0 or later (`pip install -U slidercad`).
+
 ### Added
 
 - **Validate `when=` rules on load.** `param()`, `param_list()`, and `group()` check `when=` container shape and key syntax at definition time, and loading a model validates that every `when=` path exists, is not a self-reference, and matches the target's `Literal`/`Enum` choices, nullability, and scalar type instead of silently hiding fields.
@@ -240,7 +244,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/slidercad/slidercad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/slidercad/slidercad/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/slidercad/slidercad/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/slidercad/slidercad/compare/v0.3.1...v0.4.0
