@@ -50,7 +50,7 @@
 		{ name: 'base-300', class: 'bg-base-300' },
 	] as const;
 	const TONES = ['error', 'warning', 'info', 'success'] as const;
-	const ALERT_VARIANTS = TONES;
+	const ALERT_VARIANTS = ['primary', 'secondary', 'accent', 'error', 'warning', 'info', 'success'] as const;
 	const BADGE_TONES: BadgeTone[] = [
 		'base',
 		'neutral',

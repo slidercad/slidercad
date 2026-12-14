@@ -809,6 +809,33 @@ dialog.studio-dialog {
 	/* Scrolls itself: the app locks html and body to the window, and a Settings preview will sit in a pane. */
 }
 
+/* daisyUI has alert-info, -success, -warning and -error but no alert-primary, -secondary or -accent.
+   These set the same three properties alert-info does, in the same nested daisyUI layer (daisyUI
+   nests its layers inside utilities), so soft
+   and solid win and lose against the other alert rules exactly as the built-in tones do (the text
+   colour of a soft one comes from toneTextClass). */
+@layer utilities {
+	@layer daisyui.l1.l2 {
+		.alert--primary {
+			color: var(--color-primary-content);
+			--alert-border-color: var(--color-primary);
+			--alert-color: var(--color-primary);
+		}
+
+		.alert--secondary {
+			color: var(--color-secondary-content);
+			--alert-border-color: var(--color-secondary);
+			--alert-color: var(--color-secondary);
+		}
+
+		.alert--accent {
+			color: var(--color-accent-content);
+			--alert-border-color: var(--color-accent);
+			--alert-color: var(--color-accent);
+		}
+	}
+}
+
 @layer components {
 	.theme-gallery {
 		height: 100%;
