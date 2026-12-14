@@ -11,6 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **Plain-words geometry errors.** A failed fillet or chamfer, an empty boolean result, an invalid shape or any other OCCT `StdFail_NotDone` now leads the error panel (and the export dialog) with one readable sentence; the raw message and Python traceback stay below it.
+- **Warning when a read-only library changes.** Read-only libraries are replaced when they update, but an AI assistant can still write files into one. SliderCAD now notices a file added or changed there and shows one notice per library each session: **Move** takes new models (with their presets and with their imports of the library's own modules rewritten to its namespace) to your first writable library, **Leave it** dismisses the notice, and **Unlock library** turns off read-only after asking.
 
 ### Fixed
 

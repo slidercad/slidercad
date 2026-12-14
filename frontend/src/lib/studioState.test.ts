@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelDetailResponse, ModelInfo, RenderResponse } from './types';
+import type { ModelDetailResponse, ModelInfo, ReadOnlyLibraryChange, RenderResponse } from './types';
 
 const mockApi = vi.hoisted(() => ({
 	getConfig: vi.fn(),
@@ -31,6 +31,7 @@ const mockApi = vi.hoisted(() => ({
 	adoptLibrary: vi.fn(),
 	updateLibrary: vi.fn(),
 	installLibrarySource: vi.fn(),
+	transferLibraryFiles: vi.fn(),
 }));
 
 vi.mock('./api', () => ({
@@ -1349,6 +1350,104 @@ describe('StudioState read-only libraries', () => {
 		expect(state.updateSourceModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
 		expect(state.exportModalOpen).toBe(false);
+	});
+});
+
+describe('StudioState read-only library notices', () => {
+	let state: StudioState;
+	const event = (files: ReadOnlyLibraryChange['files']): ReadOnlyLibraryChange => ({
+		library_id: 'official',
+		library_name: 'SliderCAD Models',
+		files,
+		total: files.length,
+	});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		state = new StudioState();
+		state.config = {
+			libraries: [
+				{ id: 'official', name: 'SliderCAD Models', path: '/official', read_only: true },
+				{ id: 'mine', name: 'My Models', path: '/mine' },
+			],
+			python_path: '',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
+		vi.spyOn(state, 'refreshModels').mockResolvedValue();
+	});
+
+	it('keeps one notice per library, growing as more files arrive', () => {
+		state.noteReadOnlyChange(event([{ path: 'a.py', change: 'added' }]));
+		state.noteReadOnlyChange(event([{ path: 'b.py', change: 'added' }]));
+		expect(state.readOnlyNotices).toHaveLength(1);
+		expect(state.readOnlyNotices[0].files.map((f) => f.path)).toEqual(['a.py', 'b.py']);
+	});
+
+	it('does not show a library again this session once it was dismissed', () => {
+		state.noteReadOnlyChange(event([{ path: 'a.py', change: 'added' }]));
+		state.dismissReadOnlyNotice('official');
+		expect(state.readOnlyNotices).toEqual([]);
+		state.noteReadOnlyChange(event([{ path: 'b.py', change: 'added' }]));
+		expect(state.readOnlyNotices).toEqual([]);
+	});
+
+	it('moves only the added Python files into the first writable library, then stays quiet', async () => {
+		mockApi.transferLibraryFiles.mockResolvedValue({ ok: true, files: ['clip.py'] });
+		state.noteReadOnlyChange(
+			event([
+				{ path: 'clip.py', change: 'added' },
+				{ path: 'box/box.py', change: 'modified' },
+			]),
+		);
+		await state.moveReadOnlyFiles(state.readOnlyNotices[0]);
+		expect(mockApi.transferLibraryFiles).toHaveBeenCalledWith('official', {
+			paths: ['clip.py'],
+			to_library_id: 'mine',
+			delete_source: true,
+		});
+		expect(state.refreshModels).toHaveBeenCalled();
+		state.noteReadOnlyChange(event([{ path: 'later.py', change: 'added' }]));
+		expect(state.readOnlyNotices[0].files.map((f) => f.path)).toEqual(['clip.py', 'box/box.py']);
+	});
+
+	it('keeps the notice and the library open to new notices when a move is refused', async () => {
+		mockApi.transferLibraryFiles.mockRejectedValue(new Error('already exists'));
+		state.noteReadOnlyChange(event([{ path: 'clip.py', change: 'added' }]));
+		await expect(state.moveReadOnlyFiles(state.readOnlyNotices[0])).rejects.toThrow('already exists');
+		state.noteReadOnlyChange(event([{ path: 'b.py', change: 'added' }]));
+		expect(state.readOnlyNotices[0].files).toHaveLength(2);
+	});
+
+	it('refuses to move when no library is writable', async () => {
+		state.config = {
+			...state.config,
+			libraries: [{ id: 'official', name: 'Models', path: '/o', read_only: true }],
+		};
+		state.noteReadOnlyChange(event([{ path: 'clip.py', change: 'added' }]));
+		await expect(state.moveReadOnlyFiles(state.readOnlyNotices[0])).rejects.toThrow('nothing to move');
+		expect(mockApi.transferLibraryFiles).not.toHaveBeenCalled();
+	});
+
+	it('unlocks the library by saving the library list without its lock, then closes the notice', async () => {
+		mockApi.saveConfig.mockResolvedValue({
+			config: { libraries: [], python_path: '', theme: 'dark' },
+			resolved_python: '',
+			resolved_export_dir: '',
+			default_export_dir: '',
+			has_desktop: true,
+			worker_running: true,
+			worker_error: '',
+		});
+		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [] });
+		state.noteReadOnlyChange(event([{ path: 'clip.py', change: 'added' }]));
+		await state.unlockLibrary('official');
+		const [libraries] = mockApi.saveConfig.mock.calls[0];
+		expect(libraries).toEqual([
+			{ id: 'official', name: 'SliderCAD Models', path: '/official', read_only: false },
+			{ id: 'mine', name: 'My Models', path: '/mine', read_only: false },
+		]);
+		expect(state.readOnlyNotices).toEqual([]);
 	});
 });
 

@@ -26,7 +26,10 @@ shared reference library).
   yourself starts read-only when its `library.json` declares a `"source"`, the
   address it is published at, since it was most likely downloaded too. Click the
   padlock in Manage Libraries to change either, for example if you maintain that
-  library yourself.
+  library yourself. Read-only stops SliderCAD, not your AI assistant, so when a
+  file appears or changes in a read-only library SliderCAD says so, once per
+  library each session, and offers to move new models to your own library
+  (**Move**), to leave them (**Leave it**), or to unlock the library.
 
 - **No magic folder names:** A file's role never depends on what folder it sits
   in — organize by project, domain (`gridfinity/`), or type (`models/`,

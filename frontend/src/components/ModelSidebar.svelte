@@ -7,6 +7,7 @@
 	import ExplorerContextMenu, { type ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import NewModelModal from './NewModelModal.svelte';
+	import ReadOnlyChangeNotice from './ReadOnlyChangeNotice.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
 	import EditModelTagsModal from './EditModelTagsModal.svelte';
 	import LucideArrowDownAZ from '~icons/lucide/arrow-down-a-z';
@@ -429,6 +430,14 @@
 				ondblclick={resetTagBarHeight}
 			></div>
 		{/if}
+	{/if}
+
+	{#if studio.readOnlyNotices.length > 0}
+		<div class="nav-pane__notice space-y-2">
+			{#each studio.readOnlyNotices as notice (notice.library_id)}
+				<ReadOnlyChangeNotice {notice} />
+			{/each}
+		</div>
 	{/if}
 
 	<div class="flex-1 overflow-y-auto" bind:this={treeScrollEl}>

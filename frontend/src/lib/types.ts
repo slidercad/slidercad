@@ -687,6 +687,43 @@ export interface InstallLibraryResponse {
 	statuses?: LibraryStatus[];
 }
 
+/** One file in a `readonly-library-changed` event. */
+export interface ReadOnlyChangedFile {
+	/** Relative to the library root, with forward slashes. */
+	path: string;
+	change: 'added' | 'modified';
+}
+
+/**
+ * The `readonly-library-changed` SSE event: files appeared or changed inside a
+ * read-only library, which SliderCAD replaces when it updates it.
+ */
+export interface ReadOnlyLibraryChange {
+	library_id: string;
+	library_name: string;
+	/** Up to the first 50 changed files. */
+	files: ReadOnlyChangedFile[];
+	/** Every changed file, which may be more than `files` lists. */
+	total: number;
+}
+
+/** POST /api/libraries/{id}/transfer-files */
+export interface TransferFilesRequest {
+	/** Model files, relative to the library in the URL. */
+	paths: string[];
+	to_library_id: string;
+	/** Move rather than copy: remove the originals once the copies are complete. */
+	delete_source?: boolean;
+}
+
+export interface TransferFilesResponse {
+	ok: boolean;
+	from_library_id: string;
+	to_library_id: string;
+	/** Every file written, presets files included, relative to the destination library. */
+	files: string[];
+}
+
 /** GET /api/updates/status: the running build against the latest SliderCAD release. */
 export interface AppUpdateStatus {
 	current_version: string;

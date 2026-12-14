@@ -25,6 +25,7 @@ import type {
 	RenderResponse,
 	ResolvedLibrarySource,
 	SavePresetResponse,
+	ReadOnlyLibraryChange,
 	ScaffoldRequest,
 	ScaffoldResponse,
 	SetModelTagsResponse,
@@ -44,6 +45,8 @@ import type {
 	SkillRemoveCustomResponse,
 	SkillsStatusResponse,
 	LibraryInitContextResponse,
+	TransferFilesRequest,
+	TransferFilesResponse,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -509,6 +512,7 @@ export interface SSEHandlers {
 	onFileChanged: (path: string) => void;
 	onPresetsChanged: (path: string) => void;
 	onWorkerError: (error: string) => void;
+	onReadOnlyLibraryChanged?: (event: ReadOnlyLibraryChange) => void;
 	onSetupProgress?: (event: SetupProgressEvent) => void;
 	onSetupLog?: (event: SetupLogEvent) => void;
 	onOpen?: () => void;
@@ -556,6 +560,14 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 				handlers.onPresetsChanged(data.path ?? '');
 			} catch {
 				handlers.onPresetsChanged('');
+			}
+		});
+
+		es.addEventListener('readonly-library-changed', (evt) => {
+			try {
+				handlers.onReadOnlyLibraryChanged?.(JSON.parse((evt as MessageEvent).data) as ReadOnlyLibraryChange);
+			} catch {
+				// ignore malformed payload
 			}
 		});
 
@@ -697,6 +709,18 @@ export function updateLibrary(
 	return fetchJSON<LibraryChangeResponse>(`/api/libraries/${encodeURIComponent(id)}/update`, {
 		method: 'POST',
 		body: JSON.stringify(opts),
+	});
+}
+
+/**
+ * Copies model files (with their presets files) from one library into a writable
+ * one, pointing their imports at the library they came from. With `delete_source`
+ * the originals are removed: a move. All or nothing.
+ */
+export function transferLibraryFiles(libraryId: string, req: TransferFilesRequest): Promise<TransferFilesResponse> {
+	return fetchJSON<TransferFilesResponse>(`/api/libraries/${encodeURIComponent(libraryId)}/transfer-files`, {
+		method: 'POST',
+		body: JSON.stringify(req),
 	});
 }
 

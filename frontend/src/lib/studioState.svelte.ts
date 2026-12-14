@@ -31,6 +31,7 @@ import {
 } from './referenceDisplay';
 import { modelFailure } from './modelFailure';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, openingPresetKey } from './presetSelection';
+import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME } from './themes';
 import {
@@ -68,6 +69,8 @@ import type {
 	ParamUpdateMode,
 	Preset,
 	PresetSummary,
+	ReadOnlyLibraryChange,
+	TransferFilesResponse,
 	PresetVerification,
 	ScaffoldRequest,
 	ScaffoldResponse,
@@ -155,6 +158,11 @@ export class StudioState {
 
 	/** Libraries that can take new models, in configured order. */
 	writableLibraries = $derived((this.config.libraries ?? []).filter((l) => !l.read_only));
+
+	/** Files that appeared in a read-only library, one notice per library, until dealt with. */
+	readOnlyNotices = $state<ReadOnlyLibraryChange[]>([]);
+	/** Libraries whose notice was dismissed or acted on; they stay quiet for the session. */
+	private handledReadOnlyLibraries = new Set<string>();
 	resolvedPython = $state('');
 	resolvedExportDir = $state('');
 	defaultExportDir = $state('');
@@ -649,6 +657,7 @@ export class StudioState {
 			onPresetsChanged: () => {
 				void this.handlePresetsChanged();
 			},
+			onReadOnlyLibraryChanged: (event) => this.noteReadOnlyChange(event),
 			onWorkerError: (err) => {
 				this.workerError = err;
 				if (this.activeModelId) {
@@ -799,6 +808,49 @@ export class StudioState {
 		if (!resp.ok) return;
 		// The library's origin lives in config, so re-read it alongside the status.
 		await Promise.all([this.loadConfig(), this.refreshLibraryStatus()]);
+	}
+
+	/** Adds files reported in a read-only library to its notice, unless the user already dealt with that library. */
+	noteReadOnlyChange(event: ReadOnlyLibraryChange): void {
+		this.readOnlyNotices = addReadOnlyChange(this.readOnlyNotices, this.handledReadOnlyLibraries, event);
+	}
+
+	/** Closes a read-only library's notice and keeps it from coming back this session. */
+	dismissReadOnlyNotice(libraryId: string): void {
+		this.handledReadOnlyLibraries.add(libraryId);
+		this.readOnlyNotices = removeReadOnlyNotice(this.readOnlyNotices, libraryId);
+	}
+
+	/**
+	 * Moves the new model files a notice lists into the first writable library.
+	 * Throws ApiRequestError when the server refuses; nothing has moved then.
+	 */
+	async moveReadOnlyFiles(notice: ReadOnlyLibraryChange): Promise<TransferFilesResponse> {
+		const target = moveTarget(this.config.libraries ?? []);
+		const paths = movablePaths(notice);
+		if (!target || paths.length === 0) throw new Error('There is nothing to move.');
+		const resp = await api.transferLibraryFiles(notice.library_id, {
+			paths,
+			to_library_id: target.id,
+			delete_source: true,
+		});
+		// Acted on: no further notices for this library, even if the notice stays up to say so.
+		this.handledReadOnlyLibraries.add(notice.library_id);
+		await this.refreshModels();
+		return resp;
+	}
+
+	/** Lets SliderCAD write into a library again (clears its read-only lock) and closes its notice. */
+	async unlockLibrary(libraryId: string): Promise<void> {
+		const libraries = (this.config.libraries ?? []).map((l) => ({
+			id: l.id,
+			name: l.name,
+			path: l.path,
+			read_only: l.id === libraryId ? false : Boolean(l.read_only),
+		}));
+		const resp = await api.saveConfig(libraries, this.config.python_path ?? '', this.config.export_dir ?? '');
+		await this.applySavedConfig(resp);
+		this.dismissReadOnlyNotice(libraryId);
 	}
 
 	/** Opens Manage Libraries, optionally scrolled to one library's row. */
