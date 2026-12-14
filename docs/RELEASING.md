@@ -163,9 +163,9 @@ Python is set up.
 
 3. Wait for `release.yml` to finish. It creates a **draft** GitHub Release with
    the matching `CHANGELOG.md` section pre-filled as the release notes.
-4. Edit the draft: title it like `SliderCAD vX.Y.Z (Alpha)`, review the
-   pre-filled notes, keep the unsigned-app instructions while builds are
-   unsigned, and check the assets and `SHA256SUMS.txt`. Then publish.
+4. Edit the draft: title it like `vX.Y.Z (Alpha)`, review the pre-filled notes,
+   keep the unsigned-app instructions while builds are unsigned, and check the
+   assets and `SHA256SUMS.txt`. Then publish.
 5. Push any `slidercad/models` change that needs this release's SDK. Such a
    change waits on a branch until now: the library is downloaded from its
    `main`, so pushing it earlier hands people on the current release models that
