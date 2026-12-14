@@ -483,8 +483,11 @@ automatically installs it into its managed Python environment:
     - `item_label` (`str`): Label for items inside a list field.
     - `when` (`dict[str, Any]`): Conditional visibility rules
       (`{"mode": "beaded"}`, `{"core.shape": ["round", "oval"]}`). Bare keys
-      resolve relative to the current nested dataclass group; dotted keys
-      resolve from root `<Model>Params`.
+      resolve relative to the current nested dataclass group then fall back to
+      root `<Model>Params`; dotted keys resolve from root `<Model>Params`. Shape
+      and key syntax are checked when the field is declared, and target paths,
+      `Literal`/`Enum` choices, nullability, and scalar types are validated when
+      the model loads.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with
   the same UI metadata.
 - **`group(factory, *, enabled=True, preset=None, params=None, label=None, description=None, when=None, show=None, hide=None, bind=None)`**:

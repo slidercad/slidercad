@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar, Union, cast, get_args, get_origin, get_type_hints, overload
 
 from .bindings import binding_field
+from .when import check_when_shape
 
 T = TypeVar("T")
 
@@ -67,7 +68,7 @@ def param(
     if step is not None:
         meta["step"] = step
     if when is not None:
-        meta["when"] = when
+        meta["when"] = check_when_shape(when)
     return field(default=default, metadata=meta)
 
 
@@ -100,7 +101,7 @@ def param_list(
     if step is not None:
         meta["step"] = step
     if when is not None:
-        meta["when"] = when
+        meta["when"] = check_when_shape(when)
     return cast(list[T], field(default_factory=factory, metadata=meta))
 
 
@@ -342,7 +343,7 @@ def group(
     if description is not None:
         meta["description"] = description
     if when is not None:
-        meta["when"] = when
+        meta["when"] = check_when_shape(when)
 
     if show is not None or hide is not None:
         if not is_dataclass(factory):
