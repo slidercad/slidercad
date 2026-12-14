@@ -18,6 +18,7 @@ from slidercad.presets import (
     resolve_preset,
     save_baseline,
     strip_bound,
+    validate_presets,
 )
 
 
@@ -205,3 +206,115 @@ def test_hidden_links_are_skipped_and_shared_specs_resolve_independently() -> No
     assert chosen == {"rail_a": "s10", "rail_b": "s15"}
     baseline = save_baseline(defaults, fields, chosen, components)
     assert (baseline["rail_a"]["profile_width"], baseline["rail_b"]["profile_width"]) == (25.4, 38.1)
+
+
+def test_validate_presets_reports_stale_fields_dangling_components_and_labels() -> None:
+    doc = {
+        "preferred": "heavy",
+        "presets": {
+            "heavy": {
+                "label": "Heavy",
+                "component_presets": {"pull_tab": "heavy_duty", "gridfinity": "base"},
+                "params": {"core": {"rim_diameter": 80.0}, "pull_tab": {"hanging_hole": True}},
+            },
+            "bad": {
+                "label": "   ",
+                "component_presets": {
+                    "pull_tab": "missing_key",
+                    "core": "heavy_duty",
+                    "ghost": "x",
+                },
+                "params": {
+                    "stale_root": 1,
+                    "core": {"old_field": 2},
+                    "pull_tab": None,
+                },
+            },
+            "non_nullable_core": {
+                "label": "Bad Core",
+                "params": {"core": None},
+            },
+        },
+    }
+    fields = [
+        _group("core", [_field("core.rim_diameter")]),
+        _group(
+            "pull_tab",
+            [_field("pull_tab.length"), _field("pull_tab.width"), _field("pull_tab.hanging_hole")],
+            component_id="lib/pull_tab",
+            nullable=True,
+        ),
+        _group("gridfinity", [_field("gridfinity.magnets")], component_id="lib/gridfinity_base", nullable=True),
+    ]
+    diags = validate_presets(fields, doc, BIN_COMPONENTS)
+    by_code = {(d["code"], d.get("key"), d.get("path")): d for d in diags}
+
+    assert ("missing-label", "bad", None) in by_code
+    assert ("unknown-component-preset", "bad", "pull_tab") in by_code
+    assert ("unknown-component-group", "bad", "core") in by_code
+    assert ("unknown-component-group", "bad", "ghost") in by_code
+    assert ("unknown-param", "bad", "stale_root") in by_code
+    assert ("unknown-param", "bad", "core.old_field") in by_code
+    assert ("invalid-group-value", "non_nullable_core", "core") in by_code
+    # Valid preset "heavy" including nullable pull_tab: None on "bad" produces no errors for "heavy".
+    assert not any(d.get("key") == "heavy" for d in diags)
+    assert ("invalid-group-value", "bad", "pull_tab") not in by_code
+
+
+def test_validate_presets_warns_on_bound_fields_and_checks_specs_and_preferred() -> None:
+    spec_fields = [_field("diameter"), _field("thickness")]
+    spec_components = {
+        "lib/magnet": {
+            "defaults": {},
+            "fields": spec_fields,
+            "presets": [{"key": "d6x2", "params": {"diameter": 6, "thickness": 2}}],
+            "role": "spec",
+        }
+    }
+    model_fields = [
+        _group(
+            "magnet",
+            [_field("magnet.diameter"), _field("magnet.thickness")],
+            component_id="lib/magnet",
+            component_role="spec",
+        ),
+        _group(
+            "holder",
+            [
+                _group(
+                    "holder.magnet",
+                    [_field("holder.magnet.diameter")],
+                    component_id="lib/magnet",
+                    component_role="spec",
+                )
+            ],
+            component_id="lib/holder",
+            bind={"magnet": "magnet"},
+        ),
+    ]
+    model_doc = {
+        "preferred": "base",
+        "presets": {
+            "base": {"label": "Shadow Base"},
+            "p1": {
+                "label": "P1",
+                "component_presets": {"magnet": "base", "holder.magnet": "d6x2"},
+                "params": {"holder": {"magnet": {"diameter": 8}}},
+            },
+        },
+    }
+    diags = validate_presets(model_fields, model_doc, spec_components)
+    codes = [(d["code"], d["severity"], d.get("key"), d.get("path")) for d in diags]
+    assert ("invalid-preferred", "error", "base", None) in codes
+    assert ("reserved-preset-key", "error", "base", None) in codes
+    assert ("spec-base-preset", "error", "p1", "magnet") in codes
+    assert ("bound-param", "warning", "p1", "holder.magnet") in codes
+
+    # Spec rules: no base block, must have presets, preferred must name an existing preset.
+    bad_spec_doc = {"base": {"label": "Nope"}, "preferred": "missing", "presets": {}}
+    spec_diags = validate_presets(spec_fields, bad_spec_doc, {}, is_spec=True)
+    spec_codes = {d["code"] for d in spec_diags}
+    assert {"spec-base-block", "spec-no-presets", "unknown-preferred"} <= spec_codes
+
+    missing_pref_diags = validate_presets(spec_fields, {"presets": {"a": {"label": "A"}}}, {}, is_spec=True)
+    assert [d["code"] for d in missing_pref_diags] == ["missing-preferred"]

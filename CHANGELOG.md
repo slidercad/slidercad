@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Headless CLI (`slidercad_cli`).** Added `python -m slidercad_cli` with `check`, `info`, and `--version` commands to validate model discovery, side-effect-free imports, schemas, presets, and geometry, and to inspect libraries, presets, component links, and catalog Markdown using SliderCAD's own pipeline.
+
 ### Fixed
 
 - Renaming the canonical Base preset in a read-only library is now refused on the server just like project preset writes.

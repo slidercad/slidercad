@@ -5,6 +5,8 @@ runs them with build123d, and sends meshes and exports back to the Go app. Go
 starts it with `python -m slidercad_worker --port 0` from a private folder
 holding this package and the bundled `slidercad` SDK, waits for `READY <port>`
 on stdout, then talks to it over loopback HTTP with a per-launch bearer token.
+The headless CLI (`slidercad_cli`) also drives `WorkerState` in-process through
+its public methods so CLI checks and the app share one pipeline.
 
 The package uses the standard library only; build123d and ocp_tessellate are
 imported in the background once it is up (`cad_warmup`). Its name is
@@ -27,6 +29,7 @@ runs in this one interpreter; it hands the actual work to the modules below.
 | Module               | What it owns                                                                                                                                                    |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `__main__`           | Command line, startup, the `READY` handshake.                                                                                                                   |
+| `bootstrap`          | Put the bundled `slidercad` SDK first on `sys.path` before importing worker/CLI modules.                                                                        |
 | `http_api`           | Loopback HTTP server: host and token checks, body limits, routing.                                                                                              |
 | `state`              | `WorkerState` (one method per route, the lock, render supersession) and `RenderCache`.                                                                          |
 | `errors`             | `HttpError`, an exception carrying an HTTP status back to Go.                                                                                                   |

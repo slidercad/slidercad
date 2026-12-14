@@ -1,8 +1,8 @@
 Required Notice: Copyright 2026 Luke Covalt (https://slidercad.com)
 
 This license covers the SliderCAD application: the Go server, the Svelte
-frontend, and the Python worker. Three things are licensed separately and are
-NOT governed by the terms below:
+frontend, the Python worker, and the command-line tools. Three things are
+licensed separately and are NOT governed by the terms below:
 
   * docs/      - Apache License 2.0; see docs/LICENSE
   * examples/  - Apache License 2.0; see examples/LICENSE

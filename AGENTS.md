@@ -69,6 +69,13 @@
       PyPI via `.github/workflows/pypi-publish.yml`. `__version__` in
       `python/slidercad/__init__.py` is the package's only version:
       `pyproject.toml` and the app both read it.
+    - `slidercad_cli/` holds the headless CLI (`python -m slidercad_cli`) for
+      validating and inspecting model libraries (`docs/CLI.md`). It is part of
+      the SliderCAD application (PolyForm Noncommercial, embedded in `embed.go`)
+      and drives `WorkerState` in-process rather than duplicating discovery,
+      preset resolution, or build logic; both `slidercad_worker` and
+      `slidercad_cli` share `slidercad_worker/bootstrap.py` so the bundled
+      `slidercad` SDK always wins over any copy installed in the environment.
     - **The demo library is a mirror, not a fork.** `examples/demo_project`
       ships the same Gridfinity bin and components as `slidercad-models`, byte
       for byte, so a user who adds the reference library next finds what the
@@ -347,8 +354,8 @@ npm --prefix frontend run format:check && ruff format --check . && ruff check . 
 # Frontend (check + unit tests + production bundle)
 npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
 
-# Python worker & slidercad package (unit tests + demo library mirror)
-pytest -v python/tests slidercad_worker/tests tools
+# Python worker, CLI & slidercad package (unit tests + demo library mirror)
+pytest -v python/tests slidercad_worker/tests slidercad_cli/tests tools
 python tools/sync_demo_library.py --check
 
 # Go (vet both build tags + race-enabled unit tests)

@@ -292,3 +292,293 @@ def _set_path(values: Values, path: str, value: Any) -> None:
             child = values[seg] = {}
         values = child
     values[last] = value
+
+
+def _diag(
+    code: str,
+    severity: str,
+    message: str,
+    *,
+    key: str | None = None,
+    path: str | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {"code": code, "severity": severity, "message": message}
+    if key is not None:
+        out["key"] = key
+    if path is not None:
+        out["path"] = path
+    return out
+
+
+def _collect_field_maps(
+    fields: Fields,
+    groups_by_path: dict[str, Mapping[str, Any]],
+    bound_paths: set[str],
+    prefix: str = "",
+) -> None:
+    for field in fields:
+        name = str(field["name"])
+        path = str(field.get("path") or (f"{prefix}.{name}" if prefix else name))
+        if field.get("type") == "group":
+            groups_by_path[path] = field
+            for target in field.get("bind") or {}:
+                bound_paths.add(f"{path}.{target}")
+            _collect_field_maps(field.get("children") or (), groups_by_path, bound_paths, path)
+
+
+def _validate_params_map(
+    params_map: Mapping[str, Any],
+    level_fields: Fields,
+    preset_key: str,
+    diagnostics: list[dict[str, Any]],
+    *,
+    prefix: str = "",
+    bound_names: frozenset[str] = frozenset(),
+) -> None:
+    by_name = {str(f["name"]): f for f in level_fields}
+    for name, value in params_map.items():
+        name_str = str(name)
+        param_path = f"{prefix}.{name_str}" if prefix else name_str
+        field = by_name.get(name_str)
+        if field is None:
+            diagnostics.append(
+                _diag(
+                    "unknown-param",
+                    "error",
+                    f"Preset {preset_key!r} sets unknown parameter {param_path!r}",
+                    key=preset_key,
+                    path=param_path,
+                )
+            )
+            continue
+        if name_str in bound_names:
+            diagnostics.append(
+                _diag(
+                    "bound-param",
+                    "warning",
+                    f"Preset {preset_key!r} sets bound parameter {param_path!r}, which bind= overwrites",
+                    key=preset_key,
+                    path=param_path,
+                )
+            )
+        if field.get("type") == "group":
+            if value is None:
+                if not field.get("nullable"):
+                    diagnostics.append(
+                        _diag(
+                            "invalid-group-value",
+                            "error",
+                            f"Preset {preset_key!r} sets non-nullable group {param_path!r} to null",
+                            key=preset_key,
+                            path=param_path,
+                        )
+                    )
+            elif isinstance(value, Mapping):
+                _validate_params_map(
+                    value,
+                    field.get("children") or (),
+                    preset_key,
+                    diagnostics,
+                    prefix=param_path,
+                    bound_names=frozenset(str(k) for k in (field.get("bind") or {})),
+                )
+            else:
+                diagnostics.append(
+                    _diag(
+                        "invalid-group-value",
+                        "error",
+                        f"Preset {preset_key!r} sets group {param_path!r} to {type(value).__name__}, expected an object",
+                        key=preset_key,
+                        path=param_path,
+                    )
+                )
+
+
+def validate_presets(
+    fields: Fields,
+    presets_doc: Mapping[str, Any],
+    components: Components,
+    *,
+    is_spec: bool = False,
+) -> list[dict[str, Any]]:
+    """Validate a `presets.json` document against a model's schema fields and component bundles.
+
+    Pure data-in, data-out diagnostics (`{code, severity, message, key?, path?}`):
+    - Top-level: invalid `presets` type, invalid/missing/unknown `preferred`, or `base` / empty presets on a spec.
+    - Per preset: reserved key `"base"`, non-object entry, missing/blank `label`.
+    - `params`: unknown field paths, invalid values for groups, and warnings for `bind=`-managed fields.
+    - `component_presets`: unknown or unlinked group paths, `"base"` on a spec group, and missing component preset keys.
+    """
+    diagnostics: list[dict[str, Any]] = []
+    raw_presets = presets_doc.get("presets")
+    presets_is_valid_map = raw_presets is None or isinstance(raw_presets, Mapping)
+    if not presets_is_valid_map:
+        diagnostics.append(_diag("invalid-presets", "error", "'presets' in presets.json must be an object"))
+    presets: Mapping[str, Any] = raw_presets if isinstance(raw_presets, Mapping) else {}
+
+    if is_spec:
+        if "base" in presets_doc and presets_doc.get("base") is not None:
+            diagnostics.append(
+                _diag(
+                    "spec-base-block",
+                    "error",
+                    "A spec has no Base, so its presets.json must not define a 'base' block",
+                )
+            )
+        if presets_is_valid_map and not presets:
+            diagnostics.append(_diag("spec-no-presets", "error", "A spec requires at least one preset in presets.json"))
+        preferred = presets_doc.get("preferred")
+        if preferred is None or (isinstance(preferred, str) and not preferred.strip()):
+            diagnostics.append(
+                _diag("missing-preferred", "error", "A spec's presets.json must name a 'preferred' preset")
+            )
+        elif not isinstance(preferred, str):
+            diagnostics.append(_diag("invalid-preferred", "error", "'preferred' in presets.json must be a string"))
+        elif presets_is_valid_map and preferred not in presets:
+            known = ", ".join(presets) or "none"
+            diagnostics.append(
+                _diag(
+                    "unknown-preferred",
+                    "error",
+                    f"'preferred' preset {preferred!r} does not exist (defines: {known})",
+                    key=preferred,
+                )
+            )
+    elif "preferred" in presets_doc and presets_doc.get("preferred") is not None:
+        preferred = presets_doc.get("preferred")
+        if not isinstance(preferred, str):
+            diagnostics.append(_diag("invalid-preferred", "error", "'preferred' in presets.json must be a string"))
+        elif preferred.strip():
+            if preferred == "base":
+                diagnostics.append(
+                    _diag(
+                        "invalid-preferred",
+                        "error",
+                        "'preferred' cannot be 'base' in presets.json (omit 'preferred' to open on Base)",
+                        key="base",
+                    )
+                )
+            elif presets_is_valid_map and preferred not in presets:
+                known = ", ".join(presets) or "none"
+                diagnostics.append(
+                    _diag(
+                        "unknown-preferred",
+                        "error",
+                        f"'preferred' preset {preferred!r} does not exist (defines: {known})",
+                        key=preferred,
+                    )
+                )
+
+    groups_by_path: dict[str, Mapping[str, Any]] = {}
+    bound_paths: set[str] = set()
+    _collect_field_maps(fields, groups_by_path, bound_paths)
+
+    for raw_key, entry in presets.items():
+        key = str(raw_key)
+        if key == "base":
+            diagnostics.append(
+                _diag(
+                    "reserved-preset-key",
+                    "error",
+                    "Preset key 'base' is reserved for the model's defaults (use top-level 'base' for metadata)",
+                    key=key,
+                )
+            )
+            continue
+        if not isinstance(entry, Mapping):
+            diagnostics.append(_diag("invalid-preset", "error", f"Preset {key!r} must be an object", key=key))
+            continue
+
+        label = entry.get("label")
+        if not isinstance(label, str) or not label.strip():
+            diagnostics.append(_diag("missing-label", "error", f"Preset {key!r} has no label for the UI", key=key))
+
+        if "params" in entry and entry["params"] is not None:
+            params_map = entry["params"]
+            if not isinstance(params_map, Mapping):
+                diagnostics.append(
+                    _diag("invalid-params", "error", f"Preset {key!r} 'params' must be an object", key=key)
+                )
+            else:
+                _validate_params_map(params_map, fields, key, diagnostics)
+
+        if "component_presets" in entry and entry["component_presets"] is not None:
+            cp_map = entry["component_presets"]
+            if not isinstance(cp_map, Mapping):
+                diagnostics.append(
+                    _diag(
+                        "invalid-component-presets",
+                        "error",
+                        f"Preset {key!r} 'component_presets' must be an object",
+                        key=key,
+                    )
+                )
+                continue
+            for raw_path, cp_val in cp_map.items():
+                cp_path = str(raw_path)
+                if cp_path in bound_paths:
+                    diagnostics.append(
+                        _diag(
+                            "bound-param",
+                            "warning",
+                            f"Preset {key!r} sets component_presets for bound group {cp_path!r}, which bind= overwrites",
+                            key=key,
+                            path=cp_path,
+                        )
+                    )
+                group_field = groups_by_path.get(cp_path)
+                if group_field is None or not group_field.get("component_id"):
+                    diagnostics.append(
+                        _diag(
+                            "unknown-component-group",
+                            "error",
+                            f"Preset {key!r} references unknown or unlinked component group {cp_path!r}",
+                            key=key,
+                            path=cp_path,
+                        )
+                    )
+                    continue
+                comp_id = str(group_field["component_id"])
+                bundle = components.get(comp_id)
+                comp_role = str(group_field.get("component_role") or (bundle or {}).get("role") or "")
+                wanted = cp_val.strip() if isinstance(cp_val, str) else ""
+                if wanted == "base":
+                    if comp_role == "spec":
+                        diagnostics.append(
+                            _diag(
+                                "spec-base-preset",
+                                "error",
+                                f"Preset {key!r} sets spec group {cp_path!r} to 'base', but a spec has no Base",
+                                key=key,
+                                path=cp_path,
+                            )
+                        )
+                    continue
+                if not wanted:
+                    diagnostics.append(
+                        _diag(
+                            "unknown-component-preset",
+                            "error",
+                            f"Preset {key!r} has an empty component preset key for {cp_path!r}",
+                            key=key,
+                            path=cp_path,
+                        )
+                    )
+                    continue
+                if bundle is not None:
+                    known_keys = [
+                        str(p["key"]) for p in (bundle.get("presets") or ()) if isinstance(p, Mapping) and "key" in p
+                    ]
+                    if wanted not in known_keys:
+                        have = ", ".join(known_keys) or "none"
+                        diagnostics.append(
+                            _diag(
+                                "unknown-component-preset",
+                                "error",
+                                f"Preset {key!r}: component {comp_id!r} for {cp_path!r} has no preset {wanted!r} (defines: {have})",
+                                key=key,
+                                path=cp_path,
+                            )
+                        )
+
+    return diagnostics

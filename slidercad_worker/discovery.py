@@ -160,6 +160,21 @@ HELPER_ROLE = "helper"
 SPEC_ROLE = "spec"
 
 
+def read_declared_role(py_file: Path) -> str:
+    """Return the module-level `__role__` string literal from `py_file`, or "" if absent/unreadable."""
+    try:
+        source = py_file.read_text(encoding="utf-8-sig")
+        tree = ast.parse(source, filename=str(py_file))
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return ""
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            name, value = _module_string_declaration(node)
+            if name == "__role__" and value is not None:
+                return value
+    return ""
+
+
 def _has_dataclass_decorator(node: ast.ClassDef) -> bool:
     """Return True if ClassDef carries a @dataclass / @dataclasses.dataclass decorator."""
     for dec in node.decorator_list:

@@ -175,13 +175,13 @@ def test_tier1_script_show_capture_and_toplevel_fallback(
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     state.discover_models()
 
-    _, res_show, _, _ = state._build_shape("lib/models/via_show", {})
+    _, res_show, _, _ = state.build_shape("lib/models/via_show", {})
     parts_show = tessellate.collect_named_parts(res_show, "via_show")
     assert len(parts_show) == 1
     assert parts_show[0][0] == "CapturedBox"
     assert parts_show[0][2] == "#abcdef"
 
-    _, res_var, _, _ = state._build_shape("lib/models/via_var", {})
+    _, res_var, _, _ = state.build_shape("lib/models/via_var", {})
     parts_var = tessellate.collect_named_parts(res_var, "via_var")
     assert len(parts_var) == 1
     assert parts_var[0][0] == "Box"
@@ -351,7 +351,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(
     assert "lib/models/plot_helper" not in by_id
     assert set(by_id.keys()) == {"lib/models/show_list", "lib/models/with_pos"}
 
-    _, res_list, _, _ = state._build_shape("lib/models/show_list", {})
+    _, res_list, _, _ = state.build_shape("lib/models/show_list", {})
     parts = tessellate.collect_named_parts(res_list, "show_list")
     assert len(parts) == 3
     assert all(isinstance(shp, _FakeShape) for _, shp, _, _, _ in parts)
@@ -361,7 +361,7 @@ def test_tier1_show_list_flattening_and_pos_exclusion(
     assert [p[0] for p in nested_parts] == ["A", "B", "C"]
     assert all(isinstance(p[1], _FakeShape) for p in nested_parts)
 
-    _, res_pos, _, _ = state._build_shape("lib/models/with_pos", {})
+    _, res_pos, _, _ = state.build_shape("lib/models/with_pos", {})
     assert isinstance(res_pos, _FakeShape)
 
 
@@ -860,7 +860,7 @@ def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
     try:
         state.discover_models()
         with pytest.raises(ModuleNotFoundError) as excinfo:
-            state._load_model_module("lib/bin")
+            state.load_model_module("lib/bin")
         message = str(excinfo.value)
         assert "components.clip" in message
         assert "'gridfinity.clip'" in message, message
@@ -1010,7 +1010,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(tmp_path: Path,
     try:
         state.discover_models()
         with pytest.raises(ImportError) as excinfo:
-            state._load_model_module("user/bin")
+            state.load_model_module("user/bin")
         message = str(excinfo.value)
         assert str(stale_dir.resolve()) in message, message
         assert "__pycache__" in message, message
@@ -1022,7 +1022,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(tmp_path: Path,
         assert "components.clip" not in sys.modules
 
         shutil.rmtree(user_dir / "components")
-        _meta, mod = state._load_model_module("user/bin")
+        _meta, mod = state.load_model_module("user/bin")
         assert hasattr(mod, "BinParams")
     finally:
         state._evict_project_modules()
@@ -1052,7 +1052,7 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(tmp_path: Pat
     try:
         state.discover_models()
         with pytest.raises(ImportError) as excinfo:
-            state._load_model_module("lib/bin")
+            state.load_model_module("lib/bin")
         message = str(excinfo.value)
         assert str(stale_dir.resolve()) in message, message
         assert "empty namespace package" in message, message
@@ -1084,7 +1084,7 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(tmp_path: Pa
     try:
         state.discover_models()
         with pytest.raises(ImportError) as excinfo:
-            state._load_model_module("lib/bin")
+            state.load_model_module("lib/bin")
         message = str(excinfo.value)
         assert "MissingSymbol" in message
         assert "empty namespace package" not in message
@@ -1250,12 +1250,12 @@ def test_consumer_scoped_requires_alias_is_isolated(tmp_path: Path, cad_warmup_d
     try:
         state.discover_models()
         # user_a declared "as": "official" so it succeeds
-        _meta, mod_a = state._load_model_module("user-a/lid_a")
+        _meta, mod_a = state.load_model_module("user-a/lid_a")
         assert hasattr(mod_a, "LidAParams")
 
         # user_b did NOT declare "official", so consumer alias must not leak
         with pytest.raises(ModuleNotFoundError):
-            state._load_model_module("user-b/lid_b")
+            state.load_model_module("user-b/lid_b")
     finally:
         state._evict_project_modules()
         sys.path[:] = orig_sys_path
@@ -1293,7 +1293,7 @@ def test_missing_required_library_reports_actionable_error(tmp_path: Path, cad_w
     try:
         state.discover_models()
         with pytest.raises(ModuleNotFoundError) as excinfo:
-            state._load_model_module("user/bin")
+            state.load_model_module("user/bin")
         msg = str(excinfo.value)
         assert "slidercad_models" in msg
         assert "github.com/slidercad/models" in msg
@@ -1334,7 +1334,7 @@ def test_ambiguous_default_namespace_reports_both_libraries(tmp_path: Path, cad_
     try:
         state.discover_models()
         with pytest.raises(ModuleNotFoundError) as excinfo:
-            state._load_model_module("user/bin")
+            state.load_model_module("user/bin")
         msg = str(excinfo.value)
         assert "shared_parts" in msg
         assert "Parts One" in msg and "Parts Two" in msg
@@ -1493,7 +1493,7 @@ def test_library_imported_by_namespace_resolves_its_own_imports(
     )
     try:
         state.discover_models()
-        _meta, mod = state._load_model_module("garage/box")
+        _meta, mod = state.load_model_module("garage/box")
         # The lazy import inside create_lid runs here, after loading has finished.
         assert mod.create_box(mod.BoxParams()) == (3.0, 2, "workshop.standards.hinge.hinge", True)
         assert type(mod.BoxParams().lid.hinge).__module__ == "workshop.standards.hinge.hinge"
@@ -1558,7 +1558,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(tmp_path:
     try:
         state.discover_models()
         # First load: user's utils/ and components/ must win over the registered libraries.
-        _meta, mod = state._load_model_module("user/box")
+        _meta, mod = state.load_model_module("user/box")
         assert mod.create_box(mod.BoxParams()) == 49
 
         # Re-activating the same library must not pop user's already-loaded utils/components.
@@ -1631,7 +1631,7 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(tmp_path: Pat
         assert "off" not in missing
         assert "off" not in ambiguous
 
-        _meta, mod = state._load_model_module("consumer/model")
+        _meta, mod = state.load_model_module("consumer/model")
         assert mod.ORIGIN == "official"
     finally:
         state._evict_project_modules()
@@ -1671,7 +1671,7 @@ def test_build_shape_enriches_lazy_cross_library_import_failure(tmp_path: Path, 
     try:
         state.discover_models()
         with pytest.raises(ModuleNotFoundError) as excinfo:
-            state._build_shape("user/lazy_box", {})
+            state.build_shape("user/lazy_box", {})
         msg = str(excinfo.value)
         assert "shared.components" in msg, msg
         assert str(shared_dir.resolve()) not in sys.path
@@ -1776,7 +1776,7 @@ def test_worker_suppresses_top_level_register_libraries(tmp_path: Path, cad_warm
     state = WorkerState([{"id": "user", "name": "User", "path": str(user_dir)}])
     try:
         state.discover_models()
-        _meta, mod = state._load_model_module("user/box")
+        _meta, mod = state.load_model_module("user/box")
         assert mod.RESOLVED == {}
         assert mod.create_box(mod.BoxParams()) == 99
         assert "unregistered_sib" not in sys.modules
