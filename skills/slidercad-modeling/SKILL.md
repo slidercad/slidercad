@@ -61,6 +61,10 @@ packages into the managed environment unless the user asks.
   warns. `insert` has existed since 0.12.
 - Apply fillets and chamfers last.
 - Default to `0.2` mm clearance between mating FDM parts.
+- Leave single-part models uncolored so SliderCAD applies its default palette.
+  When coloring multi-part assemblies to distinguish parts, stick to readable
+  mid-tones and avoid dark or near-black colors that hide edges and detail
+  across themes.
 
 ## Reference examples
 
