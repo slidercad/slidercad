@@ -97,6 +97,10 @@ Confirm all of these before handing back a model:
    defined, also builds valid, non-empty context geometry.
 5. `part.bounding_box().size` is non-zero.
 6. `export_filename(params)`, if defined, returns a lowercase `snake_case` stem.
+7. When writing a `presets.json` for a non-spec model or component (especially
+   with multiple presets), give `"base"` a clear, descriptive `label` and
+   `description` rather than leaving it as bare `"Base"` (single-preset scratch
+   models may omit it).
 
 [`references/checking.md`](references/checking.md) has a script that runs these
 on a model file.

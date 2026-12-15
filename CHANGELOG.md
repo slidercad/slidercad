@@ -15,6 +15,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **More specific geometry error summaries.** Plain-words error summaries now identify loft, sweep, offset/shell, revolve, extrude, draft, and boolean failures from the traceback alongside fillets and chamfers.
+- **Descriptive `base` preset metadata.** Updated the `slidercad-modeling` skill and docs to recommend setting `base.label` and `base.description` in `presets.json`, and `validate_presets` / `slidercad_cli check` now warn when a non-spec model with presets omits a descriptive `base.label`.
 
 ## [0.8.0] - 2026-12-14
 

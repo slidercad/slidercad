@@ -298,8 +298,16 @@ __all__ = ["FingerTabParams", "create_finger_tab"]
 
 ```json
 {
+	"base": {
+		"label": "Standard (16 mm)",
+		"description": "8 x 16 mm finger pull tab"
+	},
 	"presets": {
-		"wide": { "label": "Wide", "params": { "width": 24.0 } }
+		"wide": {
+			"label": "Wide",
+			"description": "8 x 24 mm finger pull tab",
+			"params": { "width": 24.0 }
+		}
 	}
 }
 ```
@@ -347,9 +355,14 @@ def export_filename(params: TrayLidParams) -> str:
 
 ```json
 {
+	"base": {
+		"label": "Standard (60 x 45 mm)",
+		"description": "60 x 45 mm tray lid with 10 mm pull tab"
+	},
 	"presets": {
 		"large": {
 			"label": "Large",
+			"description": "90 x 70 mm tray lid with wide pull tab",
 			"component_presets": { "tab": "wide" },
 			"params": { "length": 90.0, "width": 70.0 }
 		}

@@ -109,6 +109,11 @@ if create is not None:
         check("preview builds valid, non-empty context geometry", lambda: check_geom(preview(defaults), "preview "))
 else:
     check("data-only spec defaults instantiate", lambda: dataclasses.is_dataclass(defaults))
+if presets.exists() and data.get("presets"):
+    base = data.get("base") if isinstance(data.get("base"), dict) else {}
+    base_label = base.get("label")
+    if not isinstance(base_label, str) or not base_label.strip() or base_label.strip().lower() == "base":
+        print("NOTE base preset has no descriptive label in presets.json (set 'base.label')")
 if hasattr(module, "export_filename"):
     stem = lambda: module.export_filename(defaults)
     check(

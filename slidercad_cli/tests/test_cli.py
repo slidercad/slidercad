@@ -258,7 +258,10 @@ def preview_hook(p: HookParams):
 def export_filename(p: HookParams) -> str:
     return f"hook_{int(p.size)}mm"
 """,
-        presets={"presets": {"big": {"label": "Big", "params": {"size": 20.0, "inner": {"size": 1.0}}}}},
+        presets={
+            "base": {"label": "Standard Hook", "description": "10 mm hook"},
+            "presets": {"big": {"label": "Big", "params": {"size": 20.0, "inner": {"size": 1.0}}}},
+        },
     )
 
     code_normal, report_normal = check.run_check([lib])
@@ -375,6 +378,55 @@ def create_fillet_fail(p: FilletFailParams):
     # --strict turns multi-solid warning into failure on a single clean model
     code_strict, _ = check.run_check([lib / "multi" / "multi.py"], strict=True)
     assert code_strict == 1
+
+
+def test_check_warns_on_missing_base_label(tmp_path: Path, cad_available: None) -> None:
+    lib = tmp_path / "lib"
+    _write_model(
+        lib,
+        "peg",
+        """
+from dataclasses import dataclass
+
+@dataclass
+class PegParams:
+    d: float = 5.0
+
+def create_peg(p: PegParams):
+    return p
+""",
+        presets={"tags": ["Peg"]},
+    )
+
+    # Single-preset model with only tags/no named presets has no base-label warning
+    code_tags_only, report_tags_only = check.run_check([lib], no_build=True, strict=True)
+    assert code_tags_only == 0
+    assert report_tags_only["summary"]["warnings"] == 0
+
+    (lib / "peg" / "presets.json").write_text(
+        json.dumps({"presets": {"wide": {"label": "Wide", "params": {"d": 8.0}}}}),
+        encoding="utf-8",
+    )
+    code_normal, report_normal = check.run_check([lib], no_build=True)
+    assert code_normal == 0
+    warn_codes = [c["code"] for c in report_normal["files"][0]["checks"] if c["severity"] == "warning"]
+    assert warn_codes == ["missing-base-label"]
+
+    code_strict, _ = check.run_check([lib], no_build=True, strict=True)
+    assert code_strict == 1
+
+    (lib / "peg" / "presets.json").write_text(
+        json.dumps(
+            {
+                "base": {"label": "Standard Peg"},
+                "presets": {"wide": {"label": "Wide", "params": {"d": 8.0}}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    code_clean, report_clean = check.run_check([lib], no_build=True, strict=True)
+    assert code_clean == 0
+    assert report_clean["summary"]["warnings"] == 0
 
 
 def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: None) -> None:

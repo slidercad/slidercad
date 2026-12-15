@@ -318,3 +318,31 @@ def test_validate_presets_warns_on_bound_fields_and_checks_specs_and_preferred()
 
     missing_pref_diags = validate_presets(spec_fields, {"presets": {"a": {"label": "A"}}}, {}, is_spec=True)
     assert [d["code"] for d in missing_pref_diags] == ["missing-preferred"]
+
+
+def test_validate_presets_checks_base_label() -> None:
+    fields = [_field("width")]
+    assert validate_presets(fields, {}, {}) == []
+    assert validate_presets(fields, {"tags": ["Bracket"], "presets": {}}, {}) == []
+
+    missing_base = validate_presets(fields, {"presets": {"wide": {"label": "Wide"}}}, {})
+    assert [(d["code"], d["severity"], d.get("key")) for d in missing_base] == [
+        ("missing-base-label", "warning", "base"),
+    ]
+
+    generic_base = validate_presets(
+        fields,
+        {"base": {"label": "Base"}, "presets": {"wide": {"label": "Wide"}}},
+        {},
+    )
+    assert [d["code"] for d in generic_base] == ["missing-base-label"]
+
+    invalid_base = validate_presets(fields, {"base": "oops", "presets": {}}, {})
+    assert [(d["code"], d["severity"], d.get("key")) for d in invalid_base] == [("invalid-base", "error", "base")]
+
+    complete_base = validate_presets(
+        fields,
+        {"base": {"label": "Standard Bin"}, "presets": {"wide": {"label": "Wide"}}},
+        {},
+    )
+    assert complete_base == []

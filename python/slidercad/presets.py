@@ -404,7 +404,7 @@ def validate_presets(
     """Validate a `presets.json` document against a model's schema fields and component bundles.
 
     Pure data-in, data-out diagnostics (`{code, severity, message, key?, path?}`):
-    - Top-level: invalid `presets` type, invalid/missing/unknown `preferred`, or `base` / empty presets on a spec.
+    - Top-level: invalid `presets` type, invalid/missing/unknown `preferred`, non-object `"base"` (or `base` / empty presets on a spec), and a warning for missing/generic `base.label` when a non-spec `presets.json` defines entries in `presets`.
     - Per preset: reserved key `"base"`, non-object entry, missing/blank `label`.
     - `params`: unknown field paths, invalid values for groups, and warnings for `bind=`-managed fields.
     - `component_presets`: unknown or unlinked group paths, `"base"` on a spec group, and missing component preset keys.
@@ -444,30 +444,47 @@ def validate_presets(
                     key=preferred,
                 )
             )
-    elif "preferred" in presets_doc and presets_doc.get("preferred") is not None:
-        preferred = presets_doc.get("preferred")
-        if not isinstance(preferred, str):
-            diagnostics.append(_diag("invalid-preferred", "error", "'preferred' in presets.json must be a string"))
-        elif preferred.strip():
-            if preferred == "base":
+    else:
+        raw_base = presets_doc.get("base")
+        if raw_base is not None and not isinstance(raw_base, Mapping):
+            diagnostics.append(_diag("invalid-base", "error", "'base' in presets.json must be an object", key="base"))
+        elif presets:
+            base_map = raw_base if isinstance(raw_base, Mapping) else {}
+            base_label = base_map.get("label")
+            if not isinstance(base_label, str) or not base_label.strip() or base_label.strip().lower() == "base":
                 diagnostics.append(
                     _diag(
-                        "invalid-preferred",
-                        "error",
-                        "'preferred' cannot be 'base' in presets.json (omit 'preferred' to open on Base)",
+                        "missing-base-label",
+                        "warning",
+                        "Base preset has no descriptive label in presets.json (set 'base.label' instead of leaving it as 'Base')",
                         key="base",
                     )
                 )
-            elif presets_is_valid_map and preferred not in presets:
-                known = ", ".join(presets) or "none"
-                diagnostics.append(
-                    _diag(
-                        "unknown-preferred",
-                        "error",
-                        f"'preferred' preset {preferred!r} does not exist (defines: {known})",
-                        key=preferred,
+
+        if "preferred" in presets_doc and presets_doc.get("preferred") is not None:
+            preferred = presets_doc.get("preferred")
+            if not isinstance(preferred, str):
+                diagnostics.append(_diag("invalid-preferred", "error", "'preferred' in presets.json must be a string"))
+            elif preferred.strip():
+                if preferred == "base":
+                    diagnostics.append(
+                        _diag(
+                            "invalid-preferred",
+                            "error",
+                            "'preferred' cannot be 'base' in presets.json (omit 'preferred' to open on Base)",
+                            key="base",
+                        )
                     )
-                )
+                elif presets_is_valid_map and preferred not in presets:
+                    known = ", ".join(presets) or "none"
+                    diagnostics.append(
+                        _diag(
+                            "unknown-preferred",
+                            "error",
+                            f"'preferred' preset {preferred!r} does not exist (defines: {known})",
+                            key=preferred,
+                        )
+                    )
 
     groups_by_path: dict[str, Mapping[str, Any]] = {}
     bound_paths: set[str] = set()

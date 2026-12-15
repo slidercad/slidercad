@@ -44,6 +44,9 @@ move freely.
   it with `group(Spec, preset="<key>")` and keep their own fit clearances.
 - A support module that would otherwise look like a model declares
   `__role__ = "helper"`.
+- Every non-spec model or component should give its `"base"` preset a clear
+  `label` and `description` in `presets.json` (the same as any other preset)
+  rather than leaving it as bare `"Base"`.
 - Put geometry into a builder with `insert(...)`. `add(...)` is the same
   function under a name `build123d` deprecated in 0.13.
 - Never commit or keep generated `.stl`, `.step` or `.3mf` files in this tree.

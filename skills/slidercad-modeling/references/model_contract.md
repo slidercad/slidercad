@@ -103,9 +103,9 @@ Models and presets can declare tags in `presets.json` for _Browse by: Tag_ and
   in `presets.json`, inherited by every preset of that model. Users can also add
   personal model tags in SliderCAD (stored in user-scope preset settings, even
   for read-only libraries).
-- **Preset tags**: optional `"tags": ["..."]` array on a preset entry in
-  `presets.json`. A preset's effective tags are its model's tags plus its own
-  `tags`.
+- **Preset tags**: optional `"tags": ["..."]` array on a preset entry (or on
+  `"base"`) in `presets.json`. A preset's effective tags are its model's tags
+  plus its own `tags`.
 - **Normalization**: tags are deduplicated by slug (trimmed, lowercased,
   non-alphanumeric runs replaced with `-`), keeping the first-seen display
   label.
@@ -325,10 +325,14 @@ if __name__ == "__main__":
 
 ```json
 {
+	"base": {
+		"label": "Standard (5 mm)",
+		"description": "20 mm diameter, 5 mm tall spacer with 4.2 mm hole"
+	},
 	"presets": {
 		"tall": {
-			"label": "Tall",
-			"description": "10 mm standoff",
+			"label": "Tall (10 mm)",
+			"description": "20 mm diameter, 10 mm tall spacer with 4.2 mm hole",
 			"params": { "height": 10.0 }
 		}
 	}
@@ -336,21 +340,27 @@ if __name__ == "__main__":
 ```
 
 The **base** preset is the one made of the code's field values; it is always
-present and keyed `base`, except on a spec, which has none. The **preferred**
-preset is the one the model opens with (a spec's first preset when none is
-named). A **default** is only a dataclass field's default value. The app lists
-presets in the order `presets.json` gives them, so write them in the order a
-user should meet them.
+present and keyed `base`, except on a spec, which has none. The base preset and
+named presets are presented and used the same way in SliderCAD, so giving
+`"base"` a clear, descriptive `label` and `description` in `presets.json`
+(describing what the code's defaults produce, in the same style as the other
+presets) is the standard convention for models and components — especially
+whenever other presets are defined. Single-preset scratch models may omit it and
+fall back to `"Base"`, and specs omit `"base"` since they have none. The
+**preferred** preset is the one the model opens with (a spec's first preset when
+none is named). A **default** is only a dataclass field's default value. The app
+lists presets in the order `presets.json` gives them, so write them in the order
+a user should meet them.
 
 Optional keys:
 
-| Key                 | Where                        | Value                                                                                                                                                                             |
-| :------------------ | :--------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base.verification` | Top level, beside `presets`  | `{ "status": "...", "note": "..." }` for the base preset (the code's field values)                                                                                                |
-| `verification`      | Inside a preset              | Same shape, for that preset                                                                                                                                                       |
-| `tags`              | Top level or inside a preset | Optional list of tag strings (`["rc", "tlr"]`). Top-level tags apply to the model and all its presets; per-preset tags add to them.                                               |
-| `component_presets` | Inside a preset              | Group path to component preset key. See [`components.md`](components.md).                                                                                                         |
-| `preferred`         | Top level, beside `presets`  | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. A spec should set it. |
+| Key                 | Where                        | Value                                                                                                                                                                                                                                             |
+| :------------------ | :--------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `base`              | Top level, beside `presets`  | `{ "label": "...", "description": "...", "tags": [...], "verification": { ... } }` for the base preset (the code's field values). Always set `label` and `description` on non-spec models and components; `tags` and `verification` are optional. |
+| `verification`      | Inside a preset              | `{ "status": "...", "note": "..." }` for that preset                                                                                                                                                                                              |
+| `tags`              | Top level or inside a preset | Optional list of tag strings (`["rc", "tlr"]`). Top-level tags apply to the model and all its presets; per-preset tags add to them.                                                                                                               |
+| `component_presets` | Inside a preset              | Group path to component preset key. See [`components.md`](components.md).                                                                                                                                                                         |
+| `preferred`         | Top level, beside `presets`  | Preset key to open the model with instead of the base preset. Omit it to use the base preset; `"base"` is not a valid value. A user's own pin overrides it. A spec should set it.                                                                 |
 
 `status` is `unverified`, `unusable`, `usable` or `verified`. It records a
 real-world verification result (such as a test print or datasheet/caliper

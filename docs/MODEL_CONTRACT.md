@@ -643,10 +643,13 @@ automatically installs it into its managed Python environment:
 Three terms keep the preset vocabulary unambiguous:
 
 - **Base** is the preset made of the code's field values. It is always present
-  on a model or component, keyed `"base"`, and its optional `label`,
-  `description`, `tags`, and `verification` live in `presets.json`'s `"base"`
-  block (defaulting to `"Base"`). A spec has no field values in code, so it has
-  no Base.
+  on a model or component, keyed `"base"`, and its `label`, `description`,
+  `tags`, and `verification` live in `presets.json`'s `"base"` block (falling
+  back to `"Base"` when omitted so bare or single-preset models still load).
+  Because Base is treated like any other preset in the UI, models and components
+  with presets should give `"base"` a clear `label` and `description` in
+  `presets.json` in the same style as their other presets. A spec has no field
+  values in code, so it has no Base.
 - **Preferred** is the preset a model opens with: the library's `preferred`
   recommendation, overridden by the user's pin. Without either, a model opens on
   base, and a spec, which has none, on the first in its `presets.json`.
