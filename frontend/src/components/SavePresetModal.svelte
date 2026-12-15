@@ -32,7 +32,7 @@
 	let scope = $state<'user' | 'project'>('user');
 	let sparseOnly = $state(true);
 	let setAsPreferred = $state(false);
-	let moreOptionsOpen = $state(false);
+	let advancedOpen = $state(false);
 
 	let saving = $state(false);
 	let formError = $state('');
@@ -56,6 +56,20 @@
 			&& studio.paramsModified,
 		),
 	);
+
+	const activeScopeLabel = $derived(activeSavedPreset?.source === 'project' ? 'Project' : 'User');
+
+	const canUpdateSource = $derived(
+		Boolean(studio.activeModel?.parametric && !studio.activeModelIsSpec && !studio.activeLibraryReadOnly),
+	);
+
+	const activePresetVerification = $derived(activeSavedPreset ? getPresetVerification(activeSavedPreset) : null);
+
+	const willResetVerification = $derived(
+		Boolean(activePresetVerification && activePresetVerification.status !== 'unverified'),
+	);
+
+	const showUpdateAdvanced = $derived(!studio.activeModelIsSpec || canUpdateSource);
 
 	const effectiveScope = $derived<'user' | 'project'>(
 		saveMode === 'update' && activeSavedPreset
@@ -125,7 +139,7 @@
 			if (matched && matched.source === 'user') {
 				const kind = f.component_role === 'spec' ? 'spec' : 'component';
 				warnings.push(
-					`${f.label} references a user-only ${kind} preset ("${matched.label}") that won't be shared in presets.json.`,
+					`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't saved in the project folder.`,
 				);
 			}
 		}
@@ -157,7 +171,7 @@
 				title: 'Existing project preset will be overridden',
 				detail: matchedByKeyOnly
 					? `Maps to the same preset key as "${targetName}" on this device. Change the name to save as a new preset.`
-					: 'Saves a local override on this device without modifying presets.json. Change the name to save as a new preset.',
+					: 'Saves a local override on this device without modifying the project preset. Change the name to save as a new preset.',
 			};
 		}
 		return {
@@ -170,10 +184,10 @@
 	});
 
 	const submitLabel = $derived.by(() => {
-		if (canUpdateActive && saveMode === 'update') return 'Update Preset';
-		if (matchKind === 'override-local') return 'Save Local Override';
-		if (matchKind === 'overwrite' || matchKind === 'replace-project') return 'Overwrite Preset';
-		return 'Save New Preset';
+		if (canUpdateActive && saveMode === 'update') return 'Update';
+		if (matchKind === 'override-local') return 'Save Override';
+		if (matchKind === 'overwrite' || matchKind === 'replace-project') return 'Overwrite';
+		return 'Save';
 	});
 
 	const nameDescribedBy = $derived(
@@ -186,10 +200,10 @@
 		formError = '';
 		sparseOnly = true;
 		setAsPreferred = false;
-		moreOptionsOpen = false;
+		advancedOpen = false;
 
 		const cur = studio.presets.find((p) => p.key === studio.selectedPresetKey);
-		saveMode = canUpdateActive ? 'update' : 'new';
+		saveMode = 'new';
 		label = suggestNewPresetName({
 			exportFilename: studio.defaultExportFilename,
 			modelName: studio.activeModel?.name,
@@ -316,6 +330,47 @@
 	}
 </script>
 
+{#snippet sparseOnlyOption()}
+	{#if !studio.activeModelIsSpec}
+		<label class="flex cursor-pointer items-start gap-2 text-xs">
+			<input
+				type="checkbox"
+				name="sparse-only"
+				bind:checked={sparseOnly}
+				class="checkbox mt-0.5 checkbox-xs checkbox-primary"
+			/>
+			<span class="leading-tight">
+				<span class="block font-medium">Save only changed parameters</span>
+				<span class="hint">
+					Uncheck to save every setting, preventing future model updates from affecting this preset.
+				</span>
+			</span>
+		</label>
+	{/if}
+{/snippet}
+
+{#snippet updateSourceOption(withDivider: boolean)}
+	{#if canUpdateSource && studio.activeModel}
+		<div class="flex items-center justify-between gap-3 {withDivider ? 'border-t border-base-300/70 pt-2.5' : ''}">
+			<div class="min-w-0 leading-tight">
+				<span class="block text-xs font-medium">Update source file</span>
+				<span class="hint">
+					Write current values back to
+					<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code> defaults.
+				</span>
+			</div>
+			<button
+				type="button"
+				class="btn shrink-0 btn-outline btn-xs"
+				disabled={saving}
+				onclick={() => studio.openUpdateSourceModal()}
+			>
+				Update…
+			</button>
+		</div>
+	{/if}
+{/snippet}
+
 <DialogShell
 	open={isOpen}
 	title="Save Preset"
@@ -335,24 +390,24 @@
 					<button
 						type="button"
 						role="tab"
-						aria-selected={saveMode === 'update'}
-						class="btn h-7 min-h-0 truncate text-xs btn-xs {saveMode === 'update'
-							? 'btn-primary'
-							: 'btn-ghost'}"
-						onclick={() => selectMode('update')}
-					>
-						Update {activeSavedPreset.label}
-					</button>
-					<button
-						type="button"
-						role="tab"
 						aria-selected={saveMode === 'new'}
 						class="btn h-7 min-h-0 truncate text-xs btn-xs {saveMode === 'new'
 							? 'btn-primary'
 							: 'btn-ghost'}"
 						onclick={() => selectMode('new')}
 					>
-						Save as New Preset
+						New Preset
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={saveMode === 'update'}
+						class="btn h-7 min-h-0 truncate text-xs btn-xs {saveMode === 'update'
+							? 'btn-primary'
+							: 'btn-ghost'}"
+						onclick={() => selectMode('update')}
+					>
+						Update {activeScopeLabel} Preset
 					</button>
 				</div>
 			{/if}
@@ -366,13 +421,31 @@
 								? PRESET_SOURCE_BADGES.project.tone
 								: PRESET_SOURCE_BADGES.user.tone}
 						>
-							{activeSavedPreset.source === 'project' ? 'Project' : 'User'}
+							{activeScopeLabel}
 						</Badge>
 					</div>
 					<p class="hint">
 						Updates parameter values for this preset while preserving its name, description, and tags.
 					</p>
 				</div>
+
+				{#if activeSavedPreset.source === 'project'}
+					<Alert variant="warning" title="Overwrites project preset">
+						<p>
+							Updates the preset saved in the project folder.
+							{#if willResetVerification}
+								Its verification status will reset to <strong>Unverified</strong> (any note is preserved).
+							{/if}
+						</p>
+					</Alert>
+				{:else if willResetVerification}
+					<Alert variant="info" title="Resets verification status">
+						<p>
+							Updating parameter values will reset this preset's verification status to
+							<strong>Unverified</strong> (any note is preserved).
+						</p>
+					</Alert>
+				{/if}
 
 				{#if userScopedComponentWarnings.length > 0}
 					<Alert variant="warning" title="Local preset referenced">
@@ -382,69 +455,80 @@
 					</Alert>
 				{/if}
 
-				{#if !studio.activeModelIsSpec}
-					<details bind:open={moreOptionsOpen}>
+				{#if showUpdateAdvanced}
+					<details bind:open={advancedOpen}>
 						<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
-							More options
+							Advanced
 						</summary>
-						<div class="mt-2 rounded-box border border-base-300 bg-base-200/60 p-2.5">
-							<label class="flex cursor-pointer items-start gap-2 text-xs">
-								<input
-									type="checkbox"
-									name="sparse-only"
-									bind:checked={sparseOnly}
-									class="checkbox mt-0.5 checkbox-xs checkbox-primary"
-								/>
-								<span class="leading-tight">
-									<span class="block font-medium">Save only changed parameters</span>
-									<span class="hint">
-										Uncheck to save every setting, preventing future model updates from affecting
-										this preset.
-									</span>
-								</span>
-							</label>
+						<div class="mt-2 space-y-2.5 rounded-box border border-base-300 bg-base-200/60 p-2.5">
+							{@render sparseOnlyOption()}
+							{@render updateSourceOption(!studio.activeModelIsSpec)}
 						</div>
 					</details>
 				{/if}
 			{:else}
-				<FormField label="Preset Name" for="preset-name-input">
-					<!-- svelte-ignore a11y_autofocus -->
-					<input
-						bind:this={nameInputEl}
-						id="preset-name-input"
-						name="preset-name"
-						type="text"
-						required
-						autofocus
-						bind:value={label}
-						oninput={() => {
-							if (formError) formError = '';
-						}}
-						aria-invalid={formError ? 'true' : undefined}
-						aria-describedby={nameDescribedBy || undefined}
-						placeholder="e.g. Gridfinity Bin - 2x2x6U"
-						class="input-bordered input w-full input-sm"
-						class:input-error={Boolean(formError)}
-					/>
-					{#if overwriteNotice}
-						<Alert
-							id="preset-name-match-notice"
-							variant={overwriteNotice.variant}
-							role="status"
-							title={overwriteNotice.title}
-							class="mt-2"
-						>
-							<p>{overwriteNotice.detail}</p>
-						</Alert>
-					{:else if studio.activeModelIsSpec}
-						<p class="hint mt-1.5">Saves every value as a new preset, leaving the others as they are.</p>
-					{:else if isSavingFromBase}
-						<p class="hint mt-1.5">
-							Saves as a new preset without modifying
-							<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
-						</p>
-					{/if}
-				</FormField>
+				<div class="space-y-2.5">
+					<FormField label="Name" for="preset-name-input" inline>
+						<!-- svelte-ignore a11y_autofocus -->
+						<input
+							bind:this={nameInputEl}
+							id="preset-name-input"
+							name="preset-name"
+							type="text"
+							required
+							autofocus
+							bind:value={label}
+							oninput={() => {
+								if (formError) formError = '';
+							}}
+							aria-invalid={formError ? 'true' : undefined}
+							aria-describedby={nameDescribedBy || undefined}
+							placeholder="e.g. Gridfinity Bin - 2x2x6U"
+							class="input-bordered input w-full input-sm"
+							class:input-error={Boolean(formError)}
+						/>
+						{#if overwriteNotice}
+							<Alert
+								id="preset-name-match-notice"
+								variant={overwriteNotice.variant}
+								role="status"
+								title={overwriteNotice.title}
+								class="mt-1"
+							>
+								<p>{overwriteNotice.detail}</p>
+							</Alert>
+						{:else if studio.activeModelIsSpec}
+							<p class="hint">Saves every value as a new preset, leaving the others as they are.</p>
+						{:else if isSavingFromBase}
+							<p class="hint">
+								Saves as a new preset without modifying
+								<code class="font-mono">{pathBasename(studio.activeModel.rel_path)}</code>.
+							</p>
+						{/if}
+					</FormField>
+
+					<FormField label="Description" for="preset-desc-input" inline>
+						<input
+							id="preset-desc-input"
+							name="preset-description"
+							type="text"
+							bind:value={description}
+							placeholder="Optional short note shown on hover"
+							class="input-bordered input w-full input-sm"
+						/>
+					</FormField>
+
+					<FormField label="Tags" for="preset-tags-input" inline>
+						<TagInput
+							id="preset-tags-input"
+							bind:tags
+							bind:draft={tagDraft}
+							subtle
+							disabled={saving}
+							placeholder="Add tags…"
+						/>
+					</FormField>
+				</div>
 
 				{#if studio.activeLibraryReadOnly}
 					<p class="hint">Saved locally on this device.</p>
@@ -468,7 +552,7 @@
 								/>
 								<span class="leading-tight">
 									<span class="block font-medium">User</span>
-									<span class="hint">Saved only for you on this device.</span>
+									<span class="hint">Saved in your user settings on this device.</span>
 								</span>
 							</label>
 
@@ -488,7 +572,7 @@
 								/>
 								<span class="leading-tight">
 									<span class="block font-medium">Project</span>
-									<span class="hint">Saved with the project so it can be shared.</span>
+									<span class="hint">Saved in the project folder alongside the model.</span>
 								</span>
 							</label>
 						</div>
@@ -503,72 +587,37 @@
 					</Alert>
 				{/if}
 
-				<details bind:open={moreOptionsOpen}>
+				<details bind:open={advancedOpen}>
 					<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
-						More options
+						Advanced
 					</summary>
-					<div class="mt-2 space-y-3">
-						<FormField label="Description" for="preset-desc-input">
-							<input
-								id="preset-desc-input"
-								name="preset-description"
-								type="text"
-								bind:value={description}
-								placeholder="Optional short note shown on hover"
-								class="input-bordered input w-full input-sm"
-							/>
-						</FormField>
+					<div class="mt-2 space-y-2.5 rounded-box border border-base-300 bg-base-200/60 p-2.5">
+						{@render sparseOnlyOption()}
 
-						<FormField
-							label="Tags"
-							for="preset-tags-input"
-							help="Press Enter or comma to add tags for filtering and Tag browse mode."
+						<label
+							class="flex items-center gap-2 text-xs {isAlreadyPreferred
+								? 'cursor-default opacity-70'
+								: 'cursor-pointer'}"
 						>
-							<TagInput id="preset-tags-input" bind:tags bind:draft={tagDraft} disabled={saving} />
-						</FormField>
+							<input
+								type="checkbox"
+								name="set-as-preferred"
+								checked={isAlreadyPreferred || setAsPreferred}
+								disabled={saving || isAlreadyPreferred}
+								onchange={(e) => {
+									setAsPreferred = e.currentTarget.checked;
+								}}
+								class="checkbox checkbox-xs checkbox-primary"
+							/>
+							<span class="font-medium">
+								Set as preferred
+								{#if isAlreadyPreferred}
+									<span class="font-normal opacity-65">(currently preferred)</span>
+								{/if}
+							</span>
+						</label>
 
-						<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 p-2.5">
-							{#if !studio.activeModelIsSpec}
-								<label class="flex cursor-pointer items-start gap-2 text-xs">
-									<input
-										type="checkbox"
-										name="sparse-only"
-										bind:checked={sparseOnly}
-										class="checkbox mt-0.5 checkbox-xs checkbox-primary"
-									/>
-									<span class="leading-tight">
-										<span class="block font-medium">Save only changed parameters</span>
-										<span class="hint">
-											Uncheck to save every setting, preventing future model updates from
-											affecting this preset.
-										</span>
-									</span>
-								</label>
-							{/if}
-
-							<label
-								class="flex items-center gap-2 text-xs {isAlreadyPreferred
-									? 'cursor-default opacity-70'
-									: 'cursor-pointer'}"
-							>
-								<input
-									type="checkbox"
-									name="set-as-preferred"
-									checked={isAlreadyPreferred || setAsPreferred}
-									disabled={saving || isAlreadyPreferred}
-									onchange={(e) => {
-										setAsPreferred = e.currentTarget.checked;
-									}}
-									class="checkbox checkbox-xs checkbox-primary"
-								/>
-								<span class="font-medium">
-									Set as preferred
-									{#if isAlreadyPreferred}
-										<span class="font-normal opacity-65">(currently preferred)</span>
-									{/if}
-								</span>
-							</label>
-						</div>
+						{@render updateSourceOption(true)}
 					</div>
 				</details>
 			{/if}
@@ -582,31 +631,15 @@
 	{/if}
 
 	{#snippet footer()}
-		<div class="flex items-center justify-between gap-2">
-			<div>
-				{#if studio.activeModel?.parametric && !studio.activeModelIsSpec && !studio.activeLibraryReadOnly}
-					<button
-						type="button"
-						class="btn h-6 min-h-0 btn-ghost px-2 text-2xs font-normal opacity-70 btn-xs hover:opacity-100"
-						disabled={saving}
-						onclick={() => studio.openUpdateSourceModal()}
-					>
-						Update source file…
-					</button>
+		<div class="flex items-center justify-end gap-2">
+			<button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={closeModal}>Cancel</button>
+			<button type="submit" form={formId} class="btn btn-primary btn-sm" disabled={saving}>
+				{#if saving}
+					<span class="loading loading-xs loading-spinner"></span>
+				{:else}
+					{submitLabel}
 				{/if}
-			</div>
-			<div class="flex items-center gap-2">
-				<button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={closeModal}>
-					Cancel
-				</button>
-				<button type="submit" form={formId} class="btn btn-primary btn-sm" disabled={saving}>
-					{#if saving}
-						<span class="loading loading-xs loading-spinner"></span>
-					{:else}
-						{submitLabel}
-					{/if}
-				</button>
-			</div>
+			</button>
 		</div>
 	{/snippet}
 </DialogShell>

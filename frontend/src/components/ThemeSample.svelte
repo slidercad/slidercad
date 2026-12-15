@@ -316,7 +316,7 @@
 
 	<ThemeSampleSection title="Form controls">
 		<div class="theme-sample__stack">
-			<FormField label="Text input" for="theme-sample-{theme}-input" help="Help text under the label.">
+			<FormField label="Text input" for="theme-sample-{theme}-input" help="Help text under the control.">
 				<input id="theme-sample-{theme}-input" class="input w-full input-sm" value="Value" />
 			</FormField>
 			<FormField label="Select" for="theme-sample-{theme}-select">
