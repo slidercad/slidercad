@@ -168,7 +168,9 @@ def main():
     if create is not None:
         check("defaults build a valid, non-empty part", lambda: _check_geom(create(defaults)))
         if callable(preview):
-            check("preview builds valid, non-empty context geometry", lambda: _check_geom(preview(defaults), "preview "))
+            check(
+                "preview builds valid, non-empty context geometry", lambda: _check_geom(preview(defaults), "preview ")
+            )
     else:
         check("data-only spec defaults instantiate", lambda: dataclasses.is_dataclass(defaults))
 
@@ -183,7 +185,9 @@ def main():
         check(
             "export_filename is a lowercase stem",
             lambda: (
-                stem() == stem().lower() and " " not in stem() and not stem().endswith((".stl", ".step", ".stp", ".3mf"))
+                stem() == stem().lower()
+                and " " not in stem()
+                and not stem().endswith((".stl", ".step", ".stp", ".3mf"))
             ),
         )
 
