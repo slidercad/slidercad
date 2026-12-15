@@ -13,11 +13,55 @@ class StdFail_NotDone(Exception):
     pass
 
 
+class Standard_ConstructionError(Exception):
+    pass
+
+
+class DraftAngleError(Exception):
+    pass
+
+
 def fillet(radius: float) -> None:
     raise StdFail_NotDone("BRep_API: command not done")
 
 
 def make_hole() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def _make_loft() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def build_loft_part() -> None:
+    fillet(5)
+
+
+def sweep_multi() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def offset_3d() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def thicken() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def revolve() -> None:
+    raise Standard_ConstructionError("gp_Dir() - input vector has zero norm")
+
+
+def extrude_taper() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def draft() -> None:
+    raise StdFail_NotDone("BRep_API: command not done")
+
+
+def cut() -> None:
     raise StdFail_NotDone("BRep_API: command not done")
 
 
@@ -56,6 +100,29 @@ def test_null_or_invalid_shape() -> None:
 def test_generic_occt_failure_is_not_blamed_on_fillets() -> None:
     assert describe_build_error(_raised(make_hole)) == "A CAD operation could not be completed with these parameters."
     assert describe_build_error(RuntimeError("BRep_API: command not done")) is not None
+
+
+def test_loft_failure_from_frame_and_recovery_error() -> None:
+    frame_summary = describe_build_error(_raised(_make_loft))
+    assert frame_summary is not None and "loft" in frame_summary.lower()
+    recovery_summary = describe_build_error(RuntimeError("Failed to create valid loft"))
+    assert recovery_summary == frame_summary
+
+
+def test_other_occt_operations_from_frames_and_types() -> None:
+    assert "sweep" in (describe_build_error(_raised(sweep_multi)) or "").lower()
+    assert "offset" in (describe_build_error(_raised(offset_3d)) or "").lower()
+    assert "offset" in (describe_build_error(_raised(thicken)) or "").lower()
+    assert "revolve" in (describe_build_error(_raised(revolve)) or "").lower()
+    assert "extrude" in (describe_build_error(_raised(extrude_taper)) or "").lower()
+    assert "draft" in (describe_build_error(_raised(draft)) or "").lower()
+    assert "draft" in (describe_build_error(DraftAngleError("Draft operation failed.")) or "").lower()
+    assert "boolean" in (describe_build_error(_raised(cut)) or "").lower()
+
+
+def test_innermost_frame_wins_over_outer_helper() -> None:
+    summary = describe_build_error(_raised(build_loft_part))
+    assert summary is not None and "fillet or chamfer" in summary.lower()
 
 
 def test_unrecognised_error_has_no_summary() -> None:

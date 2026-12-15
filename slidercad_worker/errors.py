@@ -14,7 +14,7 @@ class HttpError(Exception):
         self.extra = extra or {}
 
 
-_OCCT_NOT_DONE = ("StdFail_NotDone", "Standard_Failure")
+_OCCT_NOT_DONE = ("StdFail_NotDone", "Standard_Failure", "Standard_ConstructionError")
 _EMPTY_RESULT = re.compile(
     r"\bempty (shape|solid|compound|result|part|boolean)\b|\bnothing (left|remains)\b", re.IGNORECASE
 )
@@ -23,6 +23,39 @@ _NULL_OR_INVALID = re.compile(
     re.IGNORECASE,
 )
 _FILLET_OR_CHAMFER = re.compile(r"fillet|chamfer", re.IGNORECASE)
+_FAILED_LOFT = re.compile(r"failed to create (?:a )?valid loft", re.IGNORECASE)
+
+_DRAFT_SUMMARY = "A draft operation failed, often because the draft angle is too steep for the adjacent faces."
+_FILLET_SUMMARY = "A fillet or chamfer failed, often because its radius is too large for the edge."
+_LOFT_SUMMARY = (
+    "A loft failed, often because the section wires have mismatched edge counts, self-intersect, or are coplanar."
+)
+
+_OCCT_FRAME_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|_)(?:fillet|chamfer)(?:_|$)", re.IGNORECASE), _FILLET_SUMMARY),
+    (re.compile(r"(?:^|_)loft(?:_|$)", re.IGNORECASE), _LOFT_SUMMARY),
+    (
+        re.compile(r"(?:^|_)sweep(?:_|$)", re.IGNORECASE),
+        "A sweep failed, often because the profile self-intersects along tight bends or cannot follow the path.",
+    ),
+    (
+        re.compile(r"(?:^|_)(?:offset|thicken)(?:_|$)", re.IGNORECASE),
+        "An offset or shell operation failed, often because the thickness is too large for the geometry.",
+    ),
+    (
+        re.compile(r"(?:^|_)revolve(?:_|$)", re.IGNORECASE),
+        "A revolve operation failed, often because the profile crosses the revolution axis.",
+    ),
+    (
+        re.compile(r"(?:^|_)extrude(?:_|$)", re.IGNORECASE),
+        "An extrude operation failed, often because the sketch is invalid or the taper collapses the face.",
+    ),
+    (re.compile(r"(?:^|_)draft(?:_|$)", re.IGNORECASE), _DRAFT_SUMMARY),
+    (
+        re.compile(r"^(?:fuse|cut|intersect|split)$", re.IGNORECASE),
+        "A boolean operation (cut, intersect or union) failed, often due to coplanar faces or tangent edges.",
+    ),
+)
 
 
 def _frame_names(exc: BaseException) -> list[str]:
@@ -45,10 +78,12 @@ def describe_build_error(exc: BaseException) -> str | None:
     message = str(exc)
     not_done = type_name in _OCCT_NOT_DONE or "command not done" in message
     # build123d turns most fillet/chamfer failures into a ValueError that names the operation.
-    if _FILLET_OR_CHAMFER.search(message) or (
-        not_done and any(_FILLET_OR_CHAMFER.search(n) for n in _frame_names(exc))
-    ):
-        return "A fillet or chamfer failed, often because its radius is too large for the edge."
+    if _FILLET_OR_CHAMFER.search(message):
+        return _FILLET_SUMMARY
+    if type_name == "DraftAngleError":
+        return _DRAFT_SUMMARY
+    if _FAILED_LOFT.search(message):
+        return _LOFT_SUMMARY
     if _EMPTY_RESULT.search(message):
         return (
             "A boolean operation (cut, intersect or union) left no geometry, so the shapes may not overlap as expected."
@@ -56,5 +91,9 @@ def describe_build_error(exc: BaseException) -> str | None:
     if _NULL_OR_INVALID.search(message):
         return "An operation produced an invalid or empty shape, often from a zero or negative dimension."
     if not_done:
+        for name in reversed(_frame_names(exc)):
+            for pattern, summary in _OCCT_FRAME_HINTS:
+                if pattern.search(name):
+                    return summary
         return "A CAD operation could not be completed with these parameters."
     return None
