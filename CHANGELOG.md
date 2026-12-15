@@ -16,6 +16,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Streamlined Save Preset dialog.** Saving from an existing preset now defaults to **New Preset** alongside an **Update Project Preset** / **Update User Preset** tab, restores the overwrite warning when updating a project preset (and notes when verification resets), promotes Description and subtle inline Tags onto the main form, moves **Update source file…** into **Advanced**, uses concise **Save** / **Update** / **Overwrite** button labels, and places `FormField` help text beneath controls across dialogs and settings.
 - **More specific geometry error summaries.** Plain-words error summaries now identify loft, sweep, offset/shell, revolve, extrude, draft, and boolean failures from the traceback alongside fillets and chamfers.
+- **Faster `slidercad-modeling` validation loop.** Updated `check_model.py` in `references/checking.md` with parallel preset checks (`--jobs`) and `--defaults-only` / `--preset` filtering, and updated `SKILL.md` to start with 2–4 presets and keep clearance checks targeted on representative joints.
 - **Descriptive `base` preset metadata.** Updated the `slidercad-modeling` skill and docs to recommend setting `base.label` and `base.description` in `presets.json`, and `validate_presets` / `slidercad_cli check` now warn when a non-spec model with presets omits a descriptive `base.label`.
 
 ## [0.8.0] - 2026-12-14

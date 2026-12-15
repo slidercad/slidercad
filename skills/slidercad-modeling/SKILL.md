@@ -29,6 +29,9 @@ working in has its own `AGENTS.md`, its rules take priority.
    change that library itself. Otherwise use the library the user names, or
    their own library (setup names it "My Models"). If there is none, ask where
    the model should go.
+3. **Start with a small preset set.** Only write 2–4 named presets initially
+   (covering the model's core variations) and ask before adding more. Every
+   preset multiplies validation time, especially on multi-part or lofted models.
 
 ## Which Python to use
 
@@ -108,6 +111,15 @@ Confirm all of these before handing back a model:
 
 [`references/checking.md`](references/checking.md) has a script that runs these
 on a model file.
+
+- **Iterate fast on slow or multi-part models:** pass `--defaults-only` or
+  `--preset <key>` while tuning geometry (or test a minimal segment count /
+  single-joint fixture), then run the full parallel check once before handing
+  back.
+- **Keep clearance checks targeted:** when verifying print-in-place gaps, check
+  a minimal 2-part fixture or 2–3 representative joints (widest, narrowest,
+  tightest curve) instead of running OCCT `distance_to` or boolean intersections
+  across every pair of every full preset.
 
 ## API
 
