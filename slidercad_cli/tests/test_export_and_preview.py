@@ -7,8 +7,12 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
+
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    np = None  # type: ignore[assignment]
 
 from slidercad_cli import preview as cli_preview
 from slidercad_cli.__main__ import main as cli_main
@@ -129,6 +133,7 @@ def _write_basic_library(tmp_path: Path, *, with_presets: bool = True) -> tuple[
     return lib, model_py
 
 
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_png_round_trip(tmp_path: Path) -> None:
     arr = np.zeros((12, 16, 3), dtype=np.uint8)
     arr[0:6, :, 0] = 200
@@ -141,6 +146,7 @@ def test_png_round_trip(tmp_path: Path) -> None:
     assert np.array_equal(decoded, arr)
 
 
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_render_contact_sheet_cube_and_depth_order() -> None:
     cube = _make_cube_part(center=(0.0, 0.0, 0.0), size=20.0, rgb=(200, 60, 60))
     sheet, info = cli_preview.render_contact_sheet([cube], size=128)
@@ -174,6 +180,7 @@ def test_render_contact_sheet_cube_and_depth_order() -> None:
     assert int(center_px[2]) > int(center_px[0]) + 50
 
 
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_render_contact_sheet_reference_blending() -> None:
     solid_cube = _make_cube_part(center=(0.0, 0.0, 0.0), size=10.0, rgb=(200, 80, 40), is_reference=False)
     ref_cube = _make_cube_part(center=(0.0, -15.0, 0.0), size=10.0, rgb=(140, 148, 163), is_reference=True)
@@ -290,6 +297,7 @@ def test_cli_export_errors(
     assert cli_main(["export", str(model_py)]) == 2
 
 
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_cli_preview_mocked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -359,7 +367,7 @@ def test_cli_preview_mocked(
     assert cli_main(["preview", str(model_py), "--size", "16"]) == 2
 
 
-@pytest.mark.skipif(not _HAS_BUILD123D, reason="build123d is not installed")
+@pytest.mark.skipif(np is None or not _HAS_BUILD123D, reason="numpy/build123d is not installed")
 def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
     demo_lib = _REPO_ROOT / "examples" / "demo_project"
     demo_bin = demo_lib / "gridfinity_bin" / "gridfinity_bin.py"

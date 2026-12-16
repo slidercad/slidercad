@@ -1,4 +1,5 @@
 # Python development tools: python -m pip install -r requirements-dev.txt
 # Ruff is pinned because its formatting can change between releases.
+numpy
 pytest
 ruff==0.17.6

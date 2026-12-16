@@ -11,15 +11,25 @@ import tempfile
 import zlib
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
-from slidercad_worker import cad_warmup, tessellate
+from slidercad_worker import cad_warmup
 from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
 
 from . import workspace
+
+if TYPE_CHECKING:
+    import numpy as np
+
+
+def _require_numpy() -> Any:
+    try:
+        import numpy as np_mod
+    except ModuleNotFoundError as exc:
+        raise workspace.SetupError("numpy is required for slidercad-cli preview") from exc
+    return np_mod
+
 
 _BG_RGB = (244, 245, 247)
 _DIVIDER_RGB = (205, 210, 218)
@@ -49,15 +59,15 @@ def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     return (85, 160, 227)
 
 
-def _normalize(vec: np.ndarray) -> np.ndarray:
+def _normalize(np: Any, vec: np.ndarray) -> np.ndarray:
     norm = float(np.linalg.norm(vec))
     return vec / norm if norm > 1e-12 else vec
 
 
-def _view_bases() -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
-    iso_fwd = _normalize(np.array([1.0, -1.0, 0.85], dtype=np.float64))
-    iso_right = _normalize(np.cross(np.array([0.0, 0.0, 1.0], dtype=np.float64), iso_fwd))
-    iso_up = _normalize(np.cross(iso_fwd, iso_right))
+def _view_bases(np: Any) -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
+    iso_fwd = _normalize(np, np.array([1.0, -1.0, 0.85], dtype=np.float64))
+    iso_right = _normalize(np, np.cross(np.array([0.0, 0.0, 1.0], dtype=np.float64), iso_fwd))
+    iso_up = _normalize(np, np.cross(iso_fwd, iso_right))
     return [
         ("iso", iso_right, iso_up, iso_fwd),
         (
@@ -81,8 +91,8 @@ def _view_bases() -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
     ]
 
 
-_VIEW_BASES = _view_bases()
-_LIGHT_DIR = _normalize(np.array([-0.35, 0.45, 0.82], dtype=np.float64))
+def _light_dir(np: Any) -> np.ndarray:
+    return _normalize(np, np.array([-0.35, 0.45, 0.82], dtype=np.float64))
 
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
@@ -92,6 +102,7 @@ def _png_chunk(tag: bytes, data: bytes) -> bytes:
 
 def encode_png(rgb: np.ndarray) -> bytes:
     """Encode an (H, W, 3) uint8 RGB array as a PNG byte string using stdlib zlib."""
+    np = _require_numpy()
     arr = np.ascontiguousarray(rgb, dtype=np.uint8)
     if arr.ndim != 3 or arr.shape[2] != 3:
         raise ValueError(f"Expected (H, W, 3) RGB array, got {arr.shape}")
@@ -118,6 +129,7 @@ def write_png(path: Path, rgb: np.ndarray) -> None:
 
 
 def _rasterize_part(
+    np: Any,
     color_buf: np.ndarray,
     z_buf: np.ndarray,
     part: MeshPart,
@@ -127,6 +139,7 @@ def _rasterize_part(
     fwd: np.ndarray,
     scale: float,
     tile: int,
+    light_dir: np.ndarray,
 ) -> None:
     if part.vertices.size == 0 or part.triangles.size == 0:
         return
@@ -150,7 +163,7 @@ def _rasterize_part(
     n_len = np.linalg.norm(normals, axis=1)
     valid_n = n_len > 1e-12
     ndotl = np.zeros(len(tris), dtype=np.float64)
-    ndotl[valid_n] = np.abs((normals[valid_n] / n_len[valid_n, None]) @ _LIGHT_DIR)
+    ndotl[valid_n] = np.abs((normals[valid_n] / n_len[valid_n, None]) @ light_dir)
     intensities = 0.32 + 0.68 * ndotl
 
     base_rgb = np.array(part.rgb, dtype=np.float64)
@@ -189,6 +202,7 @@ def _rasterize_part(
 
 
 def _draw_edges(
+    np: Any,
     color_buf: np.ndarray,
     z_buf: np.ndarray,
     part: MeshPart,
@@ -231,6 +245,7 @@ def _draw_edges(
 
 
 def _render_tile(
+    np: Any,
     parts: Sequence[MeshPart],
     center: np.ndarray,
     right: np.ndarray,
@@ -239,6 +254,7 @@ def _render_tile(
     scale: float,
     tile: int,
     diag: float,
+    light_dir: np.ndarray,
 ) -> np.ndarray:
     color_buf = np.full((tile, tile, 3), _BG_RGB, dtype=np.uint8)
     z_buf = np.full((tile, tile), -np.inf, dtype=np.float64)
@@ -248,17 +264,17 @@ def _render_tile(
     reference = [p for p in parts if p.is_reference]
 
     for part in printable:
-        _rasterize_part(color_buf, z_buf, part, center, right, up, fwd, scale, tile)
+        _rasterize_part(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, light_dir)
     for part in printable:
-        _draw_edges(color_buf, z_buf, part, center, right, up, fwd, scale, tile, z_eps, _EDGE_RGB)
+        _draw_edges(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, z_eps, _EDGE_RGB)
 
     if reference:
         ref_color = np.full((tile, tile, 3), _BG_RGB, dtype=np.uint8)
         ref_z = np.full((tile, tile), -np.inf, dtype=np.float64)
         for part in reference:
-            _rasterize_part(ref_color, ref_z, part, center, right, up, fwd, scale, tile)
+            _rasterize_part(np, ref_color, ref_z, part, center, right, up, fwd, scale, tile, light_dir)
         for part in reference:
-            _draw_edges(ref_color, ref_z, part, center, right, up, fwd, scale, tile, z_eps, _REF_EDGE_RGB)
+            _draw_edges(np, ref_color, ref_z, part, center, right, up, fwd, scale, tile, z_eps, _REF_EDGE_RGB)
         ref_mask = np.isfinite(ref_z) & (ref_z > z_buf)
         if np.any(ref_mask):
             blended = (
@@ -272,6 +288,9 @@ def _render_tile(
 
 def render_contact_sheet(parts: Sequence[MeshPart], size: int = 1024) -> tuple[np.ndarray, dict[str, Any]]:
     """Render a 2x2 orthographic contact sheet (iso, front, top, right) as an `(H, W, 3)` uint8 array."""
+    np = _require_numpy()
+    view_bases = _view_bases(np)
+    light_dir = _light_dir(np)
     tile = max(32, int(size) // 2)
     out_size = tile * 2
     sheet = np.full((out_size, out_size, 3), _BG_RGB, dtype=np.uint8)
@@ -290,15 +309,15 @@ def render_contact_sheet(parts: Sequence[MeshPart], size: int = 1024) -> tuple[n
 
     rel_all = all_verts - center
     max_span = 1e-6
-    for _, right, up, _ in _VIEW_BASES:
+    for _, right, up, _ in view_bases:
         px = rel_all @ right
         py = rel_all @ up
         max_span = max(max_span, float(px.max() - px.min()), float(py.max() - py.min()))
 
     scale = (tile * 0.88) / max_span
     positions = [(0, 0), (0, tile), (tile, 0), (tile, tile)]
-    for (row, col), (_, right, up, fwd) in zip(positions, _VIEW_BASES, strict=True):
-        tile_img = _render_tile(parts, center, right, up, fwd, scale, tile, diag)
+    for (row, col), (_, right, up, fwd) in zip(positions, view_bases, strict=True):
+        tile_img = _render_tile(np, parts, center, right, up, fwd, scale, tile, diag, light_dir)
         sheet[row : row + tile, col : col + tile] = tile_img
 
     sheet[tile, :, :] = _DIVIDER_RGB
@@ -307,6 +326,7 @@ def render_contact_sheet(parts: Sequence[MeshPart], size: int = 1024) -> tuple[n
 
 
 def _sample_shape_edges(shp: Any) -> list[np.ndarray]:
+    np = _require_numpy()
     edges_fn = getattr(shp, "edges", None)
     if not callable(edges_fn):
         return []
@@ -351,6 +371,9 @@ def _tessellate_part_list(
     *,
     is_reference: bool,
 ) -> list[MeshPart]:
+    from slidercad_worker import tessellate
+
+    np = _require_numpy()
     mesh_parts: list[MeshPart] = []
     for idx, (_name, shp, color, _parent, _loc) in enumerate(named_parts):
         fallback = (
@@ -414,6 +437,8 @@ def tessellate_shapes(
     preview_result: Any = None,
 ) -> tuple[list[MeshPart], tuple[float, float, float]]:
     """Tessellate printable and optional reference geometry into MeshPart items and `(dx, dy, dz)` bbox."""
+    from slidercad_worker import tessellate
+
     printable_raw = tessellate.collect_named_parts(result, root_name)
     if not printable_raw:
         raise ValueError("No printable geometry to preview.")
@@ -444,6 +469,7 @@ def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli preview` and return an exit code."""
     if args.size < 64 or args.size > 4096:
         raise workspace.SetupError("--size must be between 64 and 4096 pixels")
+    _require_numpy()
 
     state, resolved_targets = workspace.build_workspace([args.file], args.library)
     meta, _lib_root = workspace.resolve_single_model(state, resolved_targets[0])
