@@ -413,10 +413,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/skills/download", s.handleSkillsDownload)
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
 
-	// Release update notice
+	// slidercad-cli launcher
 	s.mux.HandleFunc("GET /api/cli", s.handleCLIStatus)
 	s.mux.HandleFunc("POST /api/cli/install", s.handleCLIInstall)
 
+	// Release update notice
 	s.mux.HandleFunc("GET /api/updates/status", s.handleUpdatesStatus)
 	s.mux.HandleFunc("POST /api/updates/dismiss", s.handleUpdatesDismiss)
 
