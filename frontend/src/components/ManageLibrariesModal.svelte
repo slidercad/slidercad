@@ -180,11 +180,7 @@
 		formError = '';
 		try {
 			const payloadLibs = buildPayloadLibraries();
-			const resp = await api.saveConfig(
-				payloadLibs,
-				studio.config.python_path ?? '',
-				studio.config.export_dir ?? '',
-			);
+			const resp = await api.saveConfig(payloadLibs, studio.config.python_path ?? '', studio.config.export_dir);
 			if (addLibraryContext && librariesNeedingContext.length > 0) {
 				// Newly added drafts have no ID yet, so resolve IDs from the saved
 				// config by path instead of trusting the drafts.

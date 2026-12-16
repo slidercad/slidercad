@@ -432,7 +432,7 @@ def create_demo_box(params: DemoBoxParams):
 	if err := json.Unmarshal(rec.Body.Bytes(), &customCfgResp); err != nil {
 		t.Fatalf("decode config response: %v", err)
 	}
-	if customCfgResp.Config.ExportDir != customExportDir || customCfgResp.ResolvedExportDir != customExportDir {
+	if customCfgResp.Config.ExportDir != customExportDir {
 		t.Fatalf("unexpected export_dir config response: %+v", customCfgResp)
 	}
 
@@ -993,8 +993,8 @@ func TestSetupOnboardingHandlers(t *testing.T) {
 	if len(cfgResp.Config.Libraries) != 1 || cfgResp.Config.Libraries[0].Path != projDir {
 		t.Fatalf("expected persisted library %q, got %+v", projDir, cfgResp.Config.Libraries)
 	}
-	if cfgResp.Config.ExportDir != "" || cfgResp.ResolvedExportDir != config.DefaultExportDir() {
-		t.Fatalf("unexpected export dir config=%q resolved=%q", cfgResp.Config.ExportDir, cfgResp.ResolvedExportDir)
+	if cfgResp.Config.ExportDir != config.DefaultExportDir() {
+		t.Fatalf("blank export dir saved as %q, want the default", cfgResp.Config.ExportDir)
 	}
 }
 

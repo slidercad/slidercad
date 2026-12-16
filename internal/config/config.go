@@ -51,7 +51,7 @@ type LibraryOrigin struct {
 type Config struct {
 	Libraries           []Library `json:"libraries"`
 	PythonPath          string    `json:"python_path"`
-	ExportDir           string    `json:"export_dir,omitempty"`
+	ExportDir           string    `json:"export_dir"`
 	Theme               string    `json:"theme"`
 	PresetSaveScope     string    `json:"preset_save_scope,omitempty"` // "user" or "project"
 	OnboardingCompleted bool      `json:"onboarding_completed,omitempty"`
@@ -92,6 +92,7 @@ var nonLibrarySlug = regexp.MustCompile(`[^a-z0-9]+`)
 func defaultConfig() Config {
 	return Config{
 		Libraries:     []Library{},
+		ExportDir:     DefaultExportDir(),
 		Theme:         DefaultTheme,
 		ExportQuality: "standard",
 	}
@@ -100,6 +101,13 @@ func defaultConfig() Config {
 func normalizeConfig(c *Config) {
 	c.Libraries = NormalizeLibraries(c.Libraries)
 	c.CustomSkillDirs = NormalizeCustomSkillDirs(c.CustomSkillDirs)
+	// A blank export folder, from an older config or a cleared field, becomes
+	// the default folder, so every reader sees a real path.
+	if dir := ExpandPath(c.ExportDir); dir != "" {
+		c.ExportDir = dir
+	} else {
+		c.ExportDir = DefaultExportDir()
+	}
 	if strings.TrimSpace(c.Theme) == "" {
 		c.Theme = DefaultTheme
 	}
@@ -676,7 +684,7 @@ func DefaultWorkspaceDir() string {
 	return filepath.Join(baseDir, AppDirName)
 }
 
-// DefaultExportDir is where exports go unless the user configures a folder. It is
+// DefaultExportDir is the export folder a new config starts with. It is
 // deliberately outside every model library.
 func DefaultExportDir() string {
 	base := DefaultWorkspaceDir()
@@ -684,12 +692,4 @@ func DefaultExportDir() string {
 		return ""
 	}
 	return filepath.Join(base, "exports")
-}
-
-// ResolveExportDir returns the configured export folder, or DefaultExportDir.
-func (c Config) ResolveExportDir() string {
-	if dir := strings.TrimSpace(c.ExportDir); dir != "" {
-		return ExpandPath(dir)
-	}
-	return DefaultExportDir()
 }

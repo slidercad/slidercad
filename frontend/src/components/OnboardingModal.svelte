@@ -243,7 +243,7 @@
 			starterDir = def.default_download_dir;
 			myModelsDir = def.default_my_models_dir;
 			demoDir = defaultDemoDir;
-			exportDir = studio.config.export_dir ?? '';
+			exportDir = studio.config.export_dir;
 			selectedPythonPath = studio.config.python_path || '';
 
 			if ((studio.config.libraries?.length ?? 0) > 0) {

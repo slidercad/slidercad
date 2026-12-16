@@ -25,7 +25,8 @@ export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
 export interface Config {
 	libraries: Library[];
 	python_path: string;
-	export_dir?: string;
+	/** Where exports are saved. Never blank: the server fills in the default folder. */
+	export_dir: string;
 	theme: string;
 	preset_save_scope?: 'user' | 'project' | string;
 	onboarding_completed?: boolean;
@@ -53,8 +54,6 @@ export interface HealthResponse {
 export interface ConfigResponse {
 	config: Config;
 	resolved_python: string;
-	resolved_export_dir: string;
-	default_export_dir: string;
 	needs_onboarding?: boolean;
 	has_desktop: boolean;
 	/** Whether SliderCAD checks for updates on its own, with the mode's default applied. */

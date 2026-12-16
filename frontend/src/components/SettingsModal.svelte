@@ -77,7 +77,7 @@
 		editorCommand = studio.config.editor_command ?? '';
 		slicerCommand = studio.config.slicer_command ?? '';
 		exportQuality = studio.config.export_quality ?? 'standard';
-		exportDir = studio.config.export_dir ?? '';
+		exportDir = studio.config.export_dir;
 		checkForUpdates = studio.updatesCheckEnabled;
 		formError = '';
 		justSaved = false;
@@ -142,7 +142,7 @@
 		editorCommand = resp.config.editor_command ?? '';
 		slicerCommand = resp.config.slicer_command ?? '';
 		exportQuality = resp.config.export_quality ?? 'standard';
-		exportDir = resp.config.export_dir ?? '';
+		exportDir = resp.config.export_dir;
 		checkForUpdates = Boolean(resp.updates_check_enabled);
 		await studio.applySavedConfig(resp);
 	}
@@ -153,7 +153,7 @@
 			|| editorCommand.trim() !== (studio.config.editor_command ?? '')
 			|| slicerCommand.trim() !== (studio.config.slicer_command ?? '')
 			|| exportQuality !== (studio.config.export_quality ?? 'standard')
-			|| exportDir.trim() !== (studio.config.export_dir ?? '')
+			|| exportDir.trim() !== studio.config.export_dir
 			|| checkForUpdates !== studio.updatesCheckEnabled
 		);
 	}
@@ -263,8 +263,9 @@
 			/>
 
 			{#if studio.hasDesktop}
-				<FormField label="Editor Command (optional)" for="settings-editor-command">
-					{#snippet help()}Program launched by <strong>Open in Editor</strong>. Leave blank to auto-detect.{/snippet}
+				<FormField label="Editor Command" for="settings-editor-command">
+					{#snippet help()}Program launched by <strong>Open in Editor</strong>, such as <code>code</code> or
+						<code>zed</code>.{/snippet}
 					<input
 						id="settings-editor-command"
 						type="text"
@@ -272,12 +273,13 @@
 						onblur={() => void commit()}
 						onkeydown={commitOnEnter}
 						class="input-bordered input w-full font-mono text-xs input-sm"
-						placeholder="Auto-detect (e.g. code, zed)"
+						placeholder="Auto-detect"
 					/>
 				</FormField>
 
-				<FormField label="Slicer Command (optional)" for="settings-slicer-command">
-					{#snippet help()}Program launched by <strong>Open in Slicer</strong>. Leave blank to auto-detect.{/snippet}
+				<FormField label="Slicer Command" for="settings-slicer-command">
+					{#snippet help()}Program launched by <strong>Open in Slicer</strong>, such as
+						<code>orca-slicer</code>.{/snippet}
 					<input
 						id="settings-slicer-command"
 						type="text"
@@ -285,7 +287,7 @@
 						onblur={() => void commit()}
 						onkeydown={commitOnEnter}
 						class="input-bordered input w-full font-mono text-xs input-sm"
-						placeholder="Auto-detect (e.g. orca-slicer)"
+						placeholder="Auto-detect"
 					/>
 				</FormField>
 			{/if}

@@ -60,7 +60,7 @@ func TestNormalizeLibrariesDisambiguatesSameNamedFolders(t *testing.T) {
 	}
 }
 
-func TestResolvePythonAndExportDirPriority(t *testing.T) {
+func TestResolvePythonPriority(t *testing.T) {
 	setTestConfigEnv(t)
 
 	libA := filepath.Join(t.TempDir(), "lib_a")
@@ -77,19 +77,6 @@ func TestResolvePythonAndExportDirPriority(t *testing.T) {
 			{ID: "lib-a", Name: "Lib A", Path: libA},
 			{ID: "lib-b", Name: "Lib B", Path: libB},
 		}),
-	}
-
-	// The default is outside every library
-	want := filepath.Join(os.Getenv("HOME"), AppDirName, "exports")
-	if got := cfg.ResolveExportDir(); got != want {
-		t.Fatalf("ResolveExportDir() = %q, want %q", got, want)
-	}
-
-	// A configured export_dir overrides the default
-	globalExports := filepath.Join(t.TempDir(), "global-exports")
-	cfg.ExportDir = globalExports
-	if got := cfg.ResolveExportDir(); got != globalExports {
-		t.Fatalf("ResolveExportDir with override = %q, want %q", got, globalExports)
 	}
 
 	// Library .venv picked up when Studio venv and PythonPath are absent
@@ -125,6 +112,39 @@ func TestResolvePythonAndExportDirPriority(t *testing.T) {
 	cfg.PythonPath = customPy
 	if got := cfg.ResolvePython(); got != customPy {
 		t.Fatalf("ResolvePython (explicit) = %q, want %q", got, customPy)
+	}
+}
+
+func TestExportDirAlwaysHoldsAFolder(t *testing.T) {
+	setTestConfigEnv(t)
+	// The default is outside every library.
+	want := filepath.Join(os.Getenv("HOME"), AppDirName, "exports")
+
+	store, err := NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Get().ExportDir; got != want {
+		t.Fatalf("fresh ExportDir = %q, want %q", got, want)
+	}
+
+	// A config from before export_dir was always set reads as the default.
+	parsed, err := parseConfigBytes([]byte(`{"export_dir": ""}`))
+	if err != nil || parsed.ExportDir != want {
+		t.Fatalf("blank export_dir parsed as %q (%v), want %q", parsed.ExportDir, err, want)
+	}
+	parsed, err = parseConfigBytes([]byte(`{"export_dir": "~/prints"}`))
+	if err != nil || parsed.ExportDir != filepath.Join(os.Getenv("HOME"), "prints") {
+		t.Fatalf("~ export_dir parsed as %q (%v)", parsed.ExportDir, err)
+	}
+
+	custom := filepath.Join(t.TempDir(), "prints")
+	if cfg, err := store.Update(func(c *Config) { c.ExportDir = custom }); err != nil || cfg.ExportDir != custom {
+		t.Fatalf("custom ExportDir = %q (%v)", cfg.ExportDir, err)
+	}
+	// Clearing the folder restores the default.
+	if cfg, err := store.Update(func(c *Config) { c.ExportDir = "  " }); err != nil || cfg.ExportDir != want {
+		t.Fatalf("cleared ExportDir = %q (%v), want %q", cfg.ExportDir, err, want)
 	}
 }
 

@@ -165,8 +165,6 @@ export class StudioState {
 	/** Libraries whose notice was dismissed or acted on; they stay quiet for the session. */
 	private handledReadOnlyLibraries = new Set<string>();
 	resolvedPython = $state('');
-	resolvedExportDir = $state('');
-	defaultExportDir = $state('');
 	hasDesktop = $state(false);
 	os = $state('');
 	appVersion = $state('dev');
@@ -849,7 +847,7 @@ export class StudioState {
 			path: l.path,
 			read_only: l.id === libraryId ? false : Boolean(l.read_only),
 		}));
-		const resp = await api.saveConfig(libraries, this.config.python_path ?? '', this.config.export_dir ?? '');
+		const resp = await api.saveConfig(libraries, this.config.python_path ?? '', this.config.export_dir);
 		await this.applySavedConfig(resp);
 		this.dismissReadOnlyNotice(libraryId);
 	}
@@ -951,8 +949,6 @@ export class StudioState {
 				libraries: resp.config.libraries ?? [],
 			};
 			this.resolvedPython = resp.resolved_python;
-			this.resolvedExportDir = resp.resolved_export_dir;
-			this.defaultExportDir = resp.default_export_dir;
 			this.needsOnboarding = Boolean(resp.needs_onboarding);
 			this.hasDesktop = resp.has_desktop;
 			this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
@@ -991,7 +987,7 @@ export class StudioState {
 			const resp = await api.saveConfig(
 				this.config.libraries ?? [],
 				this.config.python_path ?? '',
-				this.config.export_dir ?? '',
+				this.config.export_dir,
 				{ onboarding_skipped: true },
 			);
 			await this.applySavedConfig(resp);
@@ -1056,8 +1052,6 @@ export class StudioState {
 		const nextLibs = resp.config.libraries ?? [];
 		this.config = { ...resp.config, libraries: nextLibs };
 		this.resolvedPython = resp.resolved_python;
-		this.resolvedExportDir = resp.resolved_export_dir;
-		this.defaultExportDir = resp.default_export_dir;
 		if (typeof resp.needs_onboarding === 'boolean') {
 			this.needsOnboarding = resp.needs_onboarding;
 		}

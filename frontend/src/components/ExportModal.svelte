@@ -311,9 +311,9 @@
 				{#if studio.hasDesktop}
 					<span class="shrink-0">Destination:</span>
 					<span class="min-w-0">
-						{#if studio.resolvedExportDir}
-							<span class="font-mono break-all" title={studio.resolvedExportDir}>
-								{studio.resolvedExportDir}
+						{#if studio.config.export_dir}
+							<span class="font-mono break-all" title={studio.config.export_dir}>
+								{studio.config.export_dir}
 							</span>
 							<span class="opacity-80"> (a Save dialog will open)</span>
 						{:else}

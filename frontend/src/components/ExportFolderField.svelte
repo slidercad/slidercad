@@ -6,7 +6,7 @@
 
 	/**
 	 * The export folder setting, shared by Settings → General and the setup wizard.
-	 * Empty means SliderCAD's default folder, shown as the placeholder.
+	 * It always holds a folder: saving it blank restores the default one.
 	 */
 	interface Props {
 		value: string;
@@ -28,7 +28,7 @@
 
 	async function browse(): Promise<void> {
 		try {
-			const resp = await api.browseExportDir(value || studio.resolvedExportDir);
+			const resp = await api.browseExportDir(value);
 			if (!resp.cancelled && resp.path) {
 				value = resp.path;
 				oncommit?.();
@@ -39,12 +39,11 @@
 	}
 </script>
 
-<FormField label="Export Folder (optional)" for={id} {help}>
+<FormField label="Export Folder" for={id} {help}>
 	<PathInput
 		bind:value
 		{id}
 		{disabled}
-		placeholder={studio.defaultExportDir}
 		onaction={studio.hasDesktop ? () => void browse() : undefined}
 		onblur={oncommit}
 		onkeydown={(e) => {

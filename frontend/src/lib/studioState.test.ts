@@ -138,6 +138,7 @@ describe('StudioState', () => {
 		state.config = {
 			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
 			python_path: '/usr/bin/python3',
+			export_dir: '/exports',
 			theme: 'dark',
 		};
 		fakeViewport = {
@@ -501,8 +502,6 @@ describe('StudioState', () => {
 		mockApi.saveConfig.mockResolvedValueOnce({
 			config: { ...state.config, onboarding_skipped: true },
 			resolved_python: '/usr/bin/python3',
-			resolved_export_dir: '/exports',
-			default_export_dir: '/exports',
 			needs_onboarding: false,
 			has_desktop: true,
 			worker_running: true,
@@ -517,7 +516,7 @@ describe('StudioState', () => {
 		await state.skipOnboarding();
 		expect(state.onboardingOpen).toBe(false);
 		expect(state.needsOnboarding).toBe(false);
-		expect(mockApi.saveConfig).toHaveBeenCalledWith(state.config.libraries, '/usr/bin/python3', '', {
+		expect(mockApi.saveConfig).toHaveBeenCalledWith(state.config.libraries, '/usr/bin/python3', '/exports', {
 			onboarding_skipped: true,
 		});
 	});
@@ -1127,8 +1126,6 @@ describe('StudioState library updates', () => {
 		mockApi.getConfig.mockResolvedValue({
 			config: { libraries: [], python_path: '', theme: 'slider-dark' },
 			resolved_python: '',
-			resolved_export_dir: '',
-			default_export_dir: '',
 			has_desktop: true,
 			worker_running: false,
 			worker_error: '',
@@ -1174,8 +1171,6 @@ describe('StudioState library updates', () => {
 			config: {
 				config: { libraries: [installed], python_path: '', theme: 'slider-dark' },
 				resolved_python: '',
-				resolved_export_dir: '',
-				default_export_dir: '',
 				has_desktop: true,
 				worker_running: false,
 				worker_error: '',
@@ -1261,8 +1256,6 @@ describe('StudioState library updates', () => {
 				theme: 'slider-dark',
 			},
 			resolved_python: '',
-			resolved_export_dir: '',
-			default_export_dir: '',
 			has_desktop: true,
 			worker_running: true,
 			worker_error: '',
@@ -1283,8 +1276,6 @@ describe('StudioState library updates', () => {
 				theme: 'slider-dark',
 			},
 			resolved_python: '',
-			resolved_export_dir: '',
-			default_export_dir: '',
 			has_desktop: true,
 			worker_running: true,
 			worker_error: '',
@@ -1302,8 +1293,6 @@ describe('StudioState library updates', () => {
 				theme: 'slider-dark',
 			},
 			resolved_python: '',
-			resolved_export_dir: '',
-			default_export_dir: '',
 			has_desktop: false,
 			worker_running: true,
 			worker_error: '',
@@ -1336,6 +1325,7 @@ describe('StudioState read-only libraries', () => {
 				{ id: 'official', name: 'SliderCAD Models', path: '/official', read_only: true },
 			],
 			python_path: '',
+			export_dir: '/exports',
 			theme: 'dark',
 		};
 		expect(state.writableLibraries.map((l) => l.id)).toEqual(['mine']);
@@ -1445,8 +1435,6 @@ describe('StudioState read-only library notices', () => {
 		mockApi.saveConfig.mockResolvedValue({
 			config: { libraries: [], python_path: '', theme: 'dark' },
 			resolved_python: '',
-			resolved_export_dir: '',
-			default_export_dir: '',
 			has_desktop: true,
 			worker_running: true,
 			worker_error: '',
@@ -1484,7 +1472,12 @@ describe('StudioState tags & browse mode', () => {
 			presets: [{ key: 'small', label: 'Small', source: 'user', tags: ['Compact'] }],
 		};
 		const knob = makeModel('lib/knob', '/lib/knob.py');
-		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
 		state.models = [caddy, knob];
 
 		expect(state.knownTags.map((t) => t.label)).toEqual(['Compact', 'Gridfinity', 'Storage']);
@@ -1528,7 +1521,12 @@ describe('StudioState tags & browse mode', () => {
 			role: 'spec' as const,
 			tags: ['Fastener'],
 		};
-		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
 		state.models = [box, lug, screw];
 
 		expect(state.availableRoles).toEqual(['model', 'component', 'spec']);
@@ -1700,7 +1698,12 @@ describe('StudioState tags & browse mode', () => {
 				{ key: '13pack', label: '13-Pack', source: 'project', tags: ['RC'] },
 			],
 		};
-		state.config = { libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }], python_path: '', theme: 'dark' };
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
 		state.models = [caddy];
 
 		expect(state.hasExpandedTreeNodes).toBe(true);

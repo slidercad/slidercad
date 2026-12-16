@@ -44,12 +44,10 @@ const (
 )
 
 type configResponse struct {
-	Config            config.Config `json:"config"`
-	ResolvedPython    string        `json:"resolved_python"`
-	ResolvedExportDir string        `json:"resolved_export_dir"`
-	DefaultExportDir  string        `json:"default_export_dir"`
-	NeedsOnboarding   bool          `json:"needs_onboarding"`
-	HasDesktop        bool          `json:"has_desktop"`
+	Config          config.Config `json:"config"`
+	ResolvedPython  string        `json:"resolved_python"`
+	NeedsOnboarding bool          `json:"needs_onboarding"`
+	HasDesktop      bool          `json:"has_desktop"`
 	// UpdatesCheckEnabled is check_for_updates with the mode's default applied.
 	UpdatesCheckEnabled bool                   `json:"updates_check_enabled"`
 	OS                  string                 `json:"os"`
@@ -82,8 +80,6 @@ func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthRes
 	return configResponse{
 		Config:              cfg,
 		ResolvedPython:      cfg.ResolvePython(),
-		ResolvedExportDir:   cfg.ResolveExportDir(),
-		DefaultExportDir:    config.DefaultExportDir(),
 		NeedsOnboarding:     cfg.NeedsOnboarding(),
 		HasDesktop:          s.hasDesktop(),
 		UpdatesCheckEnabled: cfg.UpdatesCheckEnabled(s.hasDesktop()),
@@ -556,7 +552,7 @@ func (s *Server) handleDialogExportDir(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
 	startDir := strings.TrimSpace(req.Current)
 	if startDir == "" {
-		startDir = cfg.ResolveExportDir()
+		startDir = cfg.ExportDir
 	}
 	startDir = nearestExistingDir(startDir)
 	dir, err := s.dialogs.ChooseDirectory("Select Default Export Folder", startDir)
@@ -1562,7 +1558,7 @@ func resolveContainmentRoots(cfg config.Config, includeExports bool) []string {
 	var rawRoots []string
 	rawRoots = append(rawRoots, cfg.LibraryRoots()...)
 	if includeExports {
-		if exp := cfg.ResolveExportDir(); exp != "" {
+		if exp := cfg.ExportDir; exp != "" {
 			rawRoots = append(rawRoots, exp)
 		}
 	}
@@ -2052,7 +2048,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	filterName := strings.ToUpper(fmtName) + " Files"
 	filterPattern := "*." + fmtName
 
-	exportDir := cfg.ResolveExportDir()
+	exportDir := cfg.ExportDir
 	if exportDir != "" {
 		_ = os.MkdirAll(exportDir, 0o755)
 	}
