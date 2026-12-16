@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -91,6 +90,27 @@ def load_configured_libraries(config_path: Path | None = None) -> list[dict[str,
     return out
 
 
+# Library roots this run took to be a file's own folder because nothing better was known. A
+# CLI run builds one workspace, so build_workspace resets this and import_error_message reads it.
+_guessed_roots: set[Path] = set()
+
+
+def import_error_message(exc: BaseException, lib_root: Path) -> str:
+    """One line for a model that failed to import, naming --library when its root was a guess.
+
+    A guessed root is the file's own folder, so `from components...` style imports of folders
+    beside it fail; the worker's own hint cannot know the root was guessed.
+    """
+    message = f"{type(exc).__name__}: {exc}"
+    if isinstance(exc, ModuleNotFoundError) and lib_root in _guessed_roots:
+        message += (
+            f" (no library SliderCAD knows holds this file and no library.json was found above it, so"
+            f" {lib_root.name or lib_root} was taken as the library root; pass --library DIR to name the"
+            f" library folder)"
+        )
+    return message
+
+
 def find_ad_hoc_library_root(target: Path) -> Path:
     """Root for a target outside every configured library: nearest ancestor with library.json, else target/parent."""
     start = target if target.is_dir() else target.parent
@@ -119,6 +139,7 @@ def build_workspace(
     config_path: Path | None = None,
 ) -> tuple[WorkerState, list[Path]]:
     """Build a configured `WorkerState` and resolved target paths for CLI commands."""
+    _guessed_roots.clear()
     resolved_extras: list[Path] = []
     for raw_lib in extra_libraries:
         p = Path(raw_lib).expanduser()
@@ -157,12 +178,7 @@ def build_workspace(
             continue
         ad_hoc_root = find_ad_hoc_library_root(target)
         if target.is_file() and not (ad_hoc_root / "library.json").is_file():
-            # A guessed root breaks imports of sibling folders (`components.*`), so say so up front.
-            print(
-                f"note: {target.name} is in no library SliderCAD knows and no library.json was found above it, "
-                f"so its folder is taken as the library root; pass --library DIR to name the library folder.",
-                file=sys.stderr,
-            )
+            _guessed_roots.add(ad_hoc_root)
         if ad_hoc_root not in seen_roots:
             seen_roots.add(ad_hoc_root)
             known_roots.append(ad_hoc_root)

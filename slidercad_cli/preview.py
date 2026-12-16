@@ -472,7 +472,7 @@ def run(args: argparse.Namespace) -> int:
     _require_numpy()
 
     state, resolved_targets = workspace.build_workspace([args.file], args.library)
-    meta, _lib_root = workspace.resolve_single_model(state, resolved_targets[0])
+    meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 
@@ -482,7 +482,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:  # the model failed to import (a missing module, an error at top level)
-        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
         return 1
 
     case_key, params_dict = cases[0]

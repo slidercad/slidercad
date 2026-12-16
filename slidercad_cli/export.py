@@ -66,7 +66,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:  # the model failed to import (a missing module, an error at top level)
-        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
         return 1
 
     used_stems: set[str] = set()

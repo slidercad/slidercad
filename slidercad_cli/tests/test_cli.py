@@ -122,10 +122,15 @@ def test_workspace_reads_config_env_and_ad_hoc_library_roots(
     plain_dir = tmp_path / "plain"
     plain_file = _write_model(plain_dir, "tab", "x = 1\n")
     assert workspace.find_ad_hoc_library_root(plain_file) == plain_file.parent
-    # ...and a file checked there says the root is a guess.
+    # A file checked there records its root as a guess, which only an import error mentions.
     workspace.build_workspace([plain_file], config_path=cfg_file)
-    assert "--library DIR" in capsys.readouterr().err
+    missing = ModuleNotFoundError("No module named 'components'")
+    assert "--library DIR" in workspace.import_error_message(missing, plain_file.parent)
+    assert "--library DIR" not in workspace.import_error_message(
+        ImportError("cannot import name 'x'"), plain_file.parent
+    )
     workspace.build_workspace([model_file], config_path=cfg_file)
+    assert "--library DIR" not in workspace.import_error_message(missing, ad_hoc)
     assert capsys.readouterr().err == ""
 
     # SLIDERCAD_LIBRARIES_JSON overrides config.json when present.
