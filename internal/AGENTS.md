@@ -1,7 +1,8 @@
-# Go Instructions (`internal/`, `main.go`, `embed.go`)
+# Go Instructions (`internal/`, `cmd/`, `main.go`, `embed.go`)
 
-> **Scope:** Applies to Go packages under `internal/`, root `main.go`, and
-> `embed.go`. Read alongside the root [`AGENTS.md`](../AGENTS.md).
+> **Scope:** Applies to Go packages under `internal/` and `cmd/`, root
+> `main.go`, and `embed.go`. Read alongside the root
+> [`AGENTS.md`](../AGENTS.md).
 
 ## Web-Portable Core & Build Tags
 

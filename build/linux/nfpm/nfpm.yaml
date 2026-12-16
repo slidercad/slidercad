@@ -14,6 +14,8 @@ release: "1"
 contents:
   - src: "./bin/slidercad"
     dst: "/usr/local/bin/slidercad"
+  - src: "./bin/slidercad-cli"
+    dst: "/usr/local/bin/slidercad-cli"
   - src: "./build/appicon.png"
     dst: "/usr/share/icons/hicolor/1024x1024/apps/slidercad.png"
   - src: "./build/linux/slidercad.desktop"
