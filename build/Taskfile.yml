@@ -204,9 +204,12 @@ tasks:
 
       Usage: task common:build:cli [VERSION=v1.2.3] [GOOS=windows] [ARCH=arm64] [OUTPUT=path]
     cmds:
-      - go build -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion={{if .VERSION}}{{.VERSION}}{{else}}dev-{{.DEV_VERSION}}{{end}}" -o "{{.OUTPUT}}" ./cmd/slidercad-cli
+      - go build -trimpath -buildvcs=false -ldflags="{{.STRIP}}-X main.appVersion={{if .VERSION}}{{.VERSION}}{{else}}dev-{{.DEV_VERSION}}{{end}}" -o "{{.OUTPUT}}" ./cmd/slidercad-cli
     vars:
-      DEFAULT_OUTPUT: '{{.BIN_DIR}}/slidercad-cli{{if eq .GOOS "windows"}}.exe{{end}}'
+      TARGET_OS: '{{.GOOS | default OS}}'
+      # Unstripped on Windows, like the app: stripped unsigned Go binaries trip Defender's heuristics.
+      STRIP: '{{if ne .TARGET_OS "windows"}}-w -s {{end}}'
+      DEFAULT_OUTPUT: '{{.BIN_DIR}}/slidercad-cli{{if eq .TARGET_OS "windows"}}.exe{{end}}'
       OUTPUT: '{{.OUTPUT | default .DEFAULT_OUTPUT}}'
     env:
       GOOS: '{{.GOOS}}'
