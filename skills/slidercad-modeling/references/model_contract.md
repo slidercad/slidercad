@@ -88,11 +88,10 @@ __role__ = "component"  # or "spec"; omit for "model", the default
 | **Spec**      | `"spec"`                 | Values    | Fields without defaults; complete presets, no Base | Neither                       |
 | **Helper**    | `"helper"`               | Functions | Shared code; never discovered                      | Any                           |
 
-- Both affect the sidebar's row icon, sort order (models → components → specs),
-  and `is:component` / `is:spec` searches, not importability.
-
-It does not change the model's ID, so adding or removing it is safe at any time.
-Moving the file does change its ID.
+`__role__` sets the sidebar's row icon, sort order (models → components → specs)
+and `is:component` / `is:spec` searches. It does not change whether the file can
+be imported or its ID, so adding or removing it is safe at any time. Moving the
+file does change its ID.
 
 ## Tags
 
@@ -175,10 +174,12 @@ if __name__ == "__main__":
     main()
 ```
 
-Run a preset or export from the command line without editing the file
-(`python block.py --preset <key> --export 3mf --no-show`, or `--list-presets`).
-Use `load_preset(BlockParams, "<key>")` when loading a preset from another
-script.
+`main()` runs the model as a script: `python block.py` builds the defaults and
+shows them in `ocp_viewer` / `ocp_vscode` when installed, `--preset <key>`
+builds a preset, `--export stl,3mf` writes files, `--no-show` skips the viewer
+and `--list-presets` lists the presets. From another script,
+`load_preset(BlockParams, "<key>")` returns the parameters of a preset, layered
+exactly as SliderCAD layers them.
 
 For plain scripts or custom `__main__` blocks, `run_model`'s signature is
 `run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`.
@@ -198,10 +199,6 @@ Use the helpers from `slidercad`:
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
   `preset="<key>"` is required for a spec. `bind={"child_field": "path"}` keeps
   a child field equal to a value of the class declaring the group, and hides it.
-- Optional `preview_<stem>(params)` (and `show_reference(...)` in plain scripts)
-  returns translucent context geometry in the same coordinate frame; SliderCAD
-  excludes it from exports and printable bounding boxes. Share placement math
-  via a small `_layout(params)` helper.
 
 If you need zero third-party imports (not even `slidercad`), plain
 `dataclasses.field(metadata=...)` works identically. See
@@ -216,6 +213,19 @@ SliderCAD reads types and field metadata, never `#` comments.
   (`SubParams | None = group(SubParams, enabled=False)`).
 - `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See
   [`when` paths](#when-paths).
+
+## Context geometry (`preview_<stem>`)
+
+`create_<stem>(params)` returns only what gets printed, so a model that embeds
+it with `insert(...)` never picks up reference shapes. To show what the part
+fits against (an extrusion, a wall, the object it holds), define an optional
+`preview_<stem>(params)` beside it:
+
+- It returns only the context shapes, in the same coordinate frame. Share
+  placement math through a small `_layout(params)` helper.
+- SliderCAD draws them translucent gray, adds a Reference display menu to the
+  viewport, and leaves them out of exports and the printable bounding box.
+- A plain script passes the same kind of geometry to `show_reference(...)`.
 
 ## Parameter conventions
 

@@ -35,14 +35,11 @@ working in has its own `AGENTS.md`, its rules take priority.
 
 ## Which Python to use
 
-Run model checks and library inspection with the interpreter SliderCAD uses.
-Take the first that applies:
-
-1. `python_path` in SliderCAD's `config.json`, if it is not empty.
-2. SliderCAD's managed environment, if it exists.
-3. A `.venv` or `venv` in a library folder (the libraries are listed in
-   `config.json`).
-4. `python3`, or `python` on Windows.
+`slidercad-cli` (see [Check your work](#check-your-work)) finds its own Python.
+You need one yourself only to inspect the installed `build123d` (see
+[API](#api)) or to check a model when SliderCAD is not installed. Use the one
+SliderCAD uses: `python_path` in its `config.json` if that is not empty,
+otherwise its managed Python.
 
 | System  | `config.json`                                         | Managed Python                                               |
 | :------ | :---------------------------------------------------- | :----------------------------------------------------------- |
@@ -50,8 +47,9 @@ Take the first that applies:
 | macOS   | `~/Library/Application Support/slidercad/config.json` | `~/Library/Caches/slidercad/venv/bin/python`                 |
 | Linux   | `${XDG_CONFIG_HOME:-~/.config}/slidercad/config.json` | `${XDG_DATA_HOME:-~/.local/share}/slidercad/venv/bin/python` |
 
-If SliderCAD is not installed, use the project's own Python. Do not install
-packages into the managed environment unless the user asks.
+If SliderCAD is not installed, use the project's own Python (a `.venv` or `venv`
+in the library), else `python3` (`python` on Windows). Do not install packages
+into the managed environment unless the user asks.
 
 ## Idioms
 
@@ -80,7 +78,16 @@ Its `library.json` has `"id": "slidercad_models"`. Take the first that applies:
 
 If you find it, read the "Model Catalog" table in its `README.md`, open the one
 or two closest models, and follow their structure, parameter style and
-components. Import its components only through the library namespace (e.g.
+components. For the shape of each kind of file, read one example of it:
+
+- **Model:** `gridfinity_bin/gridfinity_bin.py`, a model built from components
+  in stages.
+- **Component:** `components/gridfinity_base/gridfinity_base.py`, which links a
+  spec.
+- **Spec:** `specs/magnet_disc/magnet_disc.py` with its `presets.json`.
+
+SliderCAD's demo library, if the user added it, holds the same three files.
+Import its components only through the library namespace (e.g.
 `from slidercad_models.components.pull_tab import ...`). Never import bare
 `components/` across libraries, and never modify it unless asked.
 
@@ -93,33 +100,63 @@ carry on without it and do not ask again.
 
 ## Check your work
 
-Confirm all of these before handing back a model:
+SliderCAD installs a command, `slidercad-cli`, that runs the app's own pipeline
+without opening the app. Check every model, component and spec you write or
+change with it before handing it back:
 
-1. Importing the file has no side effects: no output, files or viewer.
-2. The defaults build (a spec has none: its `*Params` dataclass has fields
-   without defaults and no `build123d` import).
-3. Every preset in `presets.json` builds (for a spec, each preset is complete:
-   `*Params(**preset["params"])` constructs, and `preferred` names a preset).
-4. `part.is_valid` (a property) is true, and `preview_<stem>(params)`, if
-   defined, also builds valid, non-empty context geometry.
-5. `part.bounding_box().size` is non-zero.
-6. `export_filename(params)`, if defined, returns a lowercase `snake_case` stem.
-7. When writing a `presets.json` for a non-spec model or component (especially
-   with multiple presets), give `"base"` a clear, descriptive `label` and
-   `description` rather than leaving it as bare `"Base"` (single-preset scratch
-   models may omit it).
+1. **`slidercad-cli check <file>`**, until it reports no `FAIL`. It confirms
+   that importing the file has no side effects, that the parameters and
+   `presets.json` are valid, that the defaults, every preset and
+   `preview_<stem>` build valid, non-empty geometry, and that `export_filename`
+   returns a lowercase `snake_case` stem. Read the warnings too: more than one
+   solid usually means pieces that do not touch, unless the model deliberately
+   returns several printable parts (context geometry belongs in
+   `preview_<stem>`). Pass a folder to check everything in it.
+2. **`slidercad-cli preview <file>`**, adding `--preset <key>` for a preset. It
+   draws iso, front, top and right views into one PNG and prints the image's
+   path and the printable bounding box. Open the image and compare it, and the
+   box, with what the user asked for. `check` proves the model builds; only the
+   picture shows it is the right part.
 
-[`references/checking.md`](references/checking.md) has a script that runs these
-on a model file.
-
-- **Iterate fast on slow or multi-part models:** pass `--defaults-only` or
-  `--preset <key>` while tuning geometry (or test a minimal segment count /
-  single-joint fixture), then run the full parallel check once before handing
-  back.
+- **Iterate fast on slow or multi-part models:** `--preset <key>` checks one
+  preset (`base` is the defaults), and `--no-build` checks everything but the
+  geometry. Run the full `check` once before handing back.
 - **Keep clearance checks targeted:** when verifying print-in-place gaps, check
   a minimal 2-part fixture or 2–3 representative joints (widest, narrowest,
   tightest curve) instead of running OCCT `distance_to` or boolean intersections
   across every pair of every full preset.
+- `check --json` prints the results as one JSON document.
+- A preset's `verification` status records a real test the user reported. A
+  passing check is not one, so never set it yourself.
+
+If the shell cannot find `slidercad-cli` (agent shells often start with a
+shorter `PATH` than the user's terminal), run it by its full path:
+
+| System  | `slidercad-cli`                                            |
+| :------ | :--------------------------------------------------------- |
+| Windows | `C:\Program Files\SliderCAD\SliderCAD\slidercad-cli.exe`   |
+| macOS   | `/Applications/SliderCAD.app/Contents/MacOS/slidercad-cli` |
+| Linux   | `/usr/local/bin/slidercad-cli`                             |
+
+If it is not there either, ask the user to copy the path from SliderCAD's
+Settings → Python. If it prints _Open SliderCAD once to finish setup._, ask the
+user to do that. If it notes that the file's own folder was taken as the library
+root, run it again with `--library <library folder>`.
+
+**Without SliderCAD**, run the model itself, which works when it ends with
+`main()` from `slidercad` (see
+[`model_contract.md`](references/model_contract.md#file-skeleton)) and the
+`slidercad` package is installed (`pip install slidercad`):
+
+```bash
+<python> <file> --no-show
+<python> <file> --no-show --preset <key>
+```
+
+Run it for the defaults and for each preset. It only proves that each builds,
+not that the geometry is valid, the presets file is right or importing is free
+of side effects, so check those by reading the code, and tell the user the model
+was checked without SliderCAD.
 
 ## API
 

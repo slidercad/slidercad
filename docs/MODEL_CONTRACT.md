@@ -805,3 +805,13 @@ the request is refused for one
     - `"fine"`: `linear_deflection = 0.0005`, `angular_deflection = 0.05`
     - `"custom"`: explicit `linear_deflection` (`1e-5 <= x <= 10.0`) and
       `angular_deflection` (`1e-3 <= x <= 3.15`).
+
+---
+
+## 9. Checking a Model
+
+`slidercad-cli check <path>` runs this contract's checks without the app: the
+role and naming rules (§2), side-effect-free imports (§5), the schema (§4), and
+`presets.json` (§6), then builds the defaults, every preset and
+`preview_<stem>`. `slidercad-cli preview <file>` renders a model to a PNG.
+Commands, options, exit codes and the `--json` shape are in [`CLI.md`](CLI.md).
