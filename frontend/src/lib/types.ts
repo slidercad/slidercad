@@ -735,6 +735,14 @@ export interface CliStatus {
 	can_install: boolean;
 }
 
+/**
+ * How far an update status request may go. `auto` is the check made when the
+ * app starts: GitHub is asked only when automatic checks are on and the cached
+ * answer has expired. `now` is the user's Check for Updates and always asks.
+ * Without one the answer comes from the cache alone.
+ */
+export type UpdateCheck = 'auto' | 'now';
+
 /** GET /api/updates/status: the running build against the latest SliderCAD release. */
 export interface AppUpdateStatus {
 	current_version: string;

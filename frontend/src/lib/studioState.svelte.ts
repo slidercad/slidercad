@@ -53,6 +53,7 @@ import {
 } from './params';
 import type {
 	AppUpdateStatus,
+	UpdateCheck,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
 	LibraryChangeResponse,
@@ -688,7 +689,7 @@ export class StudioState {
 		void this.refreshAppUpdate();
 		await this.refreshModels();
 		// Library info comes from the worker's model discovery, so ask only after it ran.
-		void this.refreshLibraryStatus();
+		void this.refreshLibraryStatus('auto');
 	}
 
 	/** Refreshes agent skill status. Failures are non-fatal and leave the badge off. */
@@ -720,14 +721,14 @@ export class StudioState {
 	}
 
 	/**
-	 * Refreshes the release notice in the background. The server decides whether
-	 * that reaches GitHub (automatic checks on and the cached answer expired), so
-	 * calling this often is cheap. Offline and other failures leave it as it was.
+	 * The automatic release check made when the app starts. The server decides
+	 * whether it reaches GitHub (automatic checks on and the cached answer
+	 * expired). Offline and other failures leave the notice as it was.
 	 */
 	async refreshAppUpdate(): Promise<void> {
 		const ticket = this.appUpdateSeq.begin();
 		try {
-			const status = await api.getAppUpdateStatus();
+			const status = await api.getAppUpdateStatus('auto');
 			if (this.appUpdateSeq.isLatest(ticket)) this.appUpdate = status;
 		} catch {
 			// An update check must never get in the way.
@@ -735,21 +736,21 @@ export class StudioState {
 	}
 
 	/**
-	 * Refreshes library update state. Like refreshAppUpdate the server decides
-	 * whether to reach GitHub; with `checkRemote` it always does, and failures are
-	 * thrown for the caller to show.
+	 * Refreshes library update state, from the cache unless `check` lets it ask
+	 * GitHub. Failures of the user's own check (`now`) are thrown for the caller
+	 * to show; others leave the state as it was.
 	 */
-	async refreshLibraryStatus(checkRemote = false): Promise<void> {
+	async refreshLibraryStatus(check?: UpdateCheck): Promise<void> {
 		const ticket = this.libraryStatusSeq.begin();
 		try {
-			const resp = await api.getLibrariesStatus(checkRemote);
+			const resp = await api.getLibrariesStatus(check);
 			if (!this.libraryStatusSeq.isLatest(ticket)) return;
 			const byId: Record<string, LibraryStatus> = {};
 			for (const st of resp.libraries) byId[st.id] = st;
 			this.libraryStatuses = byId;
 			this.libraryCheckError = resp.check_error ?? '';
 		} catch (err) {
-			if (checkRemote) throw err;
+			if (check === 'now') throw err;
 		}
 	}
 
@@ -760,7 +761,7 @@ export class StudioState {
 	 * its row, which offers Update with the usual warning.
 	 */
 	async checkLibraryUpdates(): Promise<void> {
-		await this.refreshLibraryStatus(true);
+		await this.refreshLibraryStatus('now');
 		for (const st of Object.values(this.libraryStatuses)) {
 			if (!st.adoptable || !st.latest_commit) continue;
 			try {
@@ -862,7 +863,7 @@ export class StudioState {
 	/** The user's Check for Updates: always asks GitHub, and reports failures. */
 	async checkForAppUpdate(): Promise<AppUpdateStatus> {
 		const ticket = this.appUpdateSeq.begin();
-		const status = await api.getAppUpdateStatus(true);
+		const status = await api.getAppUpdateStatus('now');
 		if (this.appUpdateSeq.isLatest(ticket)) this.appUpdate = status;
 		return status;
 	}

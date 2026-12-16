@@ -2,7 +2,6 @@
 	import * as api from '../lib/api';
 	import { describeAppUpdate } from '../lib/appUpdate';
 	import { studio } from '../lib/studioState.svelte';
-	import Alert from './Alert.svelte';
 	import FormField from './FormField.svelte';
 	import LucideExternalLink from '~icons/lucide/external-link';
 
@@ -19,7 +18,8 @@
 	let error = $state('');
 
 	let summary = $derived(describeAppUpdate(studio.appUpdate));
-	let releaseUrl = $derived(summary.available ? (studio.appUpdate?.release_url ?? '') : '');
+	let releaseUrl = $derived(studio.appUpdate?.update_available ? (studio.appUpdate.release_url ?? '') : '');
+	const toneClass = { success: 'hint--success', warning: 'hint--warning', neutral: '' } as const;
 	let checkedTitle = $derived(
 		studio.appUpdate?.checked_at
 			? `Last checked ${new Date(studio.appUpdate.checked_at).toLocaleString()}`
@@ -57,10 +57,7 @@
 	}
 </script>
 
-<FormField
-	label="Updates"
-	help="When on, SliderCAD asks GitHub at most every six hours. Nothing is downloaded or installed without you."
->
+<FormField label="Updates">
 	<label class="flex cursor-pointer items-center gap-2">
 		<input
 			type="checkbox"
@@ -69,15 +66,12 @@
 			onchange={onToggle}
 			{disabled}
 		/>
-		<span>Automatically check for SliderCAD and library updates</span>
+		<span>Check for updates on startup</span>
 	</label>
 	<div class="flex flex-wrap items-center gap-2">
 		<button type="button" class="btn btn-sm" disabled={disabled || checking} onclick={() => void check()}>
 			{checking ? 'Checking…' : 'Check for Updates'}
 		</button>
-		<span class={summary.available ? 'text-2xs font-semibold' : 'hint'} title={checkedTitle} aria-live="polite">
-			{summary.text}
-		</span>
 		{#if releaseUrl}
 			{#if studio.hasDesktop}
 				<button type="button" class="btn btn-primary btn-sm" onclick={() => void openRelease()}>
@@ -92,7 +86,12 @@
 			{/if}
 		{/if}
 	</div>
-	{#if error}
-		<Alert variant="error" compact>{error}</Alert>
-	{/if}
+	<!-- Always present, so a screen reader announces each new result. -->
+	<p aria-live="polite">
+		{#if error}
+			<span class="hint hint--error">{error}</span>
+		{:else if summary}
+			<span class="hint {toneClass[summary.tone]}" title={checkedTitle}>{summary.text}</span>
+		{/if}
+	</p>
 </FormField>

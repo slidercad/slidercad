@@ -536,6 +536,7 @@ dialog.studio-dialog {
 		--hint-opacity: 0.7;
 		--hint-error-color: var(--error-text-color);
 		--hint-warning-color: var(--warning-text-color);
+		--hint-success-color: var(--success-text-color);
 		--path-text-font-family: var(--font-mono);
 		--path-text-font-size: var(--text-2xs);
 		--path-text-opacity: 0.65;
@@ -987,6 +988,11 @@ dialog.studio-dialog {
 
 	.hint--warning {
 		color: var(--hint-warning-color);
+		opacity: 1;
+	}
+
+	.hint--success {
+		color: var(--hint-success-color);
 		opacity: 1;
 	}
 

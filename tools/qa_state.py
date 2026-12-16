@@ -148,7 +148,7 @@ def set_library_modified(config_dir: Path, library_id: str, modified: bool) -> s
 def set_app_update(config_dir: Path, available: bool) -> str:
     """Caches a release newer than any build, or forgets the cached release.
 
-    The cached answer is trusted for six hours, so the notice shows without a network check;
+    The cached answer is trusted for an hour, so the notice shows without a network check;
     a manual Check for Updates replaces it with the real answer. Only a build stamped with a
     version can see an update: a plain ``go build`` reports itself as ``dev``.
     """

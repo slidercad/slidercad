@@ -77,8 +77,8 @@ workstation:
 - **Outbound Update Checks:** Besides downloads the user starts (the starter
   library, `uv`, Python packages), the desktop app asks `api.github.com` for the
   latest SliderCAD release, and for the latest commit of each library downloaded
-  from GitHub, when it starts and when Settings or Manage Libraries opens, at
-  most once every six hours. Answers are cached in `update-cache.json` in
+  from GitHub, when it starts, at most once an hour, and when the user presses
+  **Check for Updates**. Answers are cached in `update-cache.json` in
   SliderCAD's config folder and revalidated with `ETag`s. The request carries no
   identifier beyond a `User-Agent: SliderCAD/<version>` header, uses a 5-second
   timeout and a capped response size, and refuses redirects off

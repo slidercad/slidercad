@@ -40,7 +40,7 @@ func TestUpdatesStatusSeesDismissalMadeDuringTheGitHubCall(t *testing.T) {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/updates/status?force=1", nil))
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/updates/status?check=now", nil))
 		done <- rec
 	}()
 	<-src.entered
@@ -64,7 +64,7 @@ func TestLibraryStatusCompareURLNeedsFullCommitIDs(t *testing.T) {
 	srv, gh, _ := newLibraryTestServer(t, &stubDialogs{}, true)
 	gh.setHead(libV2)
 
-	if got := libraryStatusOf(t, srv, "?check_remote=1"); !got.UpdateAvailable ||
+	if got := libraryStatusOf(t, srv, "?check=now"); !got.UpdateAvailable ||
 		got.CompareURL != "https://github.com/slidercad/models/compare/"+libV1+"..."+libV2 {
 		t.Fatalf("valid commits: update=%v compare=%q", got.UpdateAvailable, got.CompareURL)
 	}
@@ -88,7 +88,7 @@ func TestLibraryStatusOffersNoUpdateWhenNotUpdatable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := libraryStatusOf(t, srv, "?check_remote=1")
+	got := libraryStatusOf(t, srv, "?check=now")
 	if got.Updatable || got.UpdateAvailable {
 		t.Fatalf("updatable=%v update_available=%v for a git checkout", got.Updatable, got.UpdateAvailable)
 	}

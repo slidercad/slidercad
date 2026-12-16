@@ -1044,14 +1044,14 @@ describe('StudioState app update badge', () => {
 		state.appUpdate = available;
 		mockApi.getAppUpdateStatus.mockRejectedValue(new Error('offline'));
 		await state.refreshAppUpdate();
-		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith();
+		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith('auto');
 		expect(state.appUpdate).toEqual(available);
 	});
 
 	it('forces a manual check and reports its failure', async () => {
 		mockApi.getAppUpdateStatus.mockResolvedValueOnce(available);
 		await expect(state.checkForAppUpdate()).resolves.toEqual(available);
-		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith(true);
+		expect(mockApi.getAppUpdateStatus).toHaveBeenCalledWith('now');
 		expect(state.hasPendingAppUpdate).toBe(true);
 
 		mockApi.getAppUpdateStatus.mockRejectedValueOnce(new Error('rate limited'));
@@ -1138,7 +1138,7 @@ describe('StudioState library updates', () => {
 	it('indexes statuses and raises the update dot', async () => {
 		mockApi.getLibrariesStatus.mockResolvedValue({ libraries: [tracked], check_error: 'me/lib: offline' });
 		await state.refreshLibraryStatus();
-		expect(mockApi.getLibrariesStatus).toHaveBeenCalledWith(false);
+		expect(mockApi.getLibrariesStatus).toHaveBeenCalledWith(undefined);
 		expect(state.libraryStatuses.models.latest_commit).toBe(sha2);
 		expect(state.hasLibraryUpdates).toBe(true);
 		expect(state.hasMissingRequires).toBe(false);
@@ -1148,7 +1148,7 @@ describe('StudioState library updates', () => {
 	it('swallows background failures but reports a manual check', async () => {
 		mockApi.getLibrariesStatus.mockRejectedValue(new Error('offline'));
 		await expect(state.refreshLibraryStatus()).resolves.toBeUndefined();
-		await expect(state.refreshLibraryStatus(true)).rejects.toThrow('offline');
+		await expect(state.refreshLibraryStatus('now')).rejects.toThrow('offline');
 	});
 
 	it('re-reads config and status after an update', async () => {
@@ -1212,7 +1212,7 @@ describe('StudioState library updates', () => {
 			return { ok: true };
 		});
 		await state.checkLibraryUpdates();
-		expect(mockApi.getLibrariesStatus).toHaveBeenCalledWith(true);
+		expect(mockApi.getLibrariesStatus).toHaveBeenCalledWith('now');
 		expect(mockApi.adoptLibrary.mock.calls.map((c) => c[0])).toEqual(['same', 'edited']);
 	});
 

@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **Simpler update checks.** SliderCAD now checks GitHub for SliderCAD and library updates when it starts (at most once an hour) and when you press **Check for Updates**, and no longer when Settings or Manage Libraries opens. The option in **Settings → General → Updates** is now **Check for updates on startup**, and the result shows under the button in colour: green when up to date, amber when a newer release is out, red when the check fails.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added

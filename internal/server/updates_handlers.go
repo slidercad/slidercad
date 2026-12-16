@@ -29,11 +29,10 @@ func (s *Server) updateChecker() *updates.Checker {
 	return s.updates
 }
 
-// handleUpdatesStatus reports the latest SliderCAD release. ?force=1 is the
-// user pressing Check for Updates; otherwise GitHub is only asked when automatic
-// checks are on and the cached answer has expired.
+// handleUpdatesStatus reports the latest SliderCAD release; ?check is read by
+// updatesMode.
 func (s *Server) handleUpdatesStatus(w http.ResponseWriter, r *http.Request) {
-	mode := s.updatesMode(r, "force")
+	mode := s.updatesMode(r)
 	st, err := s.updateChecker().LatestRelease(r.Context(), s.Version(), mode)
 	if err != nil {
 		// A background check that fails (offline, rate limited) still shows what

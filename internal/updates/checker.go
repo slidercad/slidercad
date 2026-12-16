@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	// CacheTTL is how long a release answer is reused before asking GitHub again.
-	CacheTTL = 6 * time.Hour
+	// CacheTTL is how long an automatic check reuses an answer before asking
+	// GitHub again. Checks run at startup, so this only spares GitHub's rate
+	// limit (60 requests an hour per address) when the app restarts often.
+	CacheTTL = time.Hour
 
 	releaseOwner = "slidercad"
 	releaseRepo  = "slidercad"

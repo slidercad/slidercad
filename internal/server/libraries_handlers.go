@@ -162,15 +162,18 @@ func findExistingLibrary(req worker.MissingRequirement, configured []config.Libr
 	return ""
 }
 
-// updatesMode decides how far an update check may go: forceParam=1 is the
-// user's own check (always ask GitHub); otherwise GitHub is asked only when
-// automatic checks are on and the cached answer has expired.
-func (s *Server) updatesMode(r *http.Request, forceParam string) updates.Mode {
-	switch {
-	case r.URL.Query().Get(forceParam) == "1":
+// updatesMode reads ?check on an update status request. "now" is the user's
+// Check for Updates and always asks GitHub. "auto" is the check the app makes
+// when it starts, which asks GitHub only when automatic checks are on and the
+// cached answer has expired. Without it the answer comes from the cache alone.
+func (s *Server) updatesMode(r *http.Request) updates.Mode {
+	switch r.URL.Query().Get("check") {
+	case "now":
 		return updates.Force
-	case s.cfgStore.Get().UpdatesCheckEnabled(s.hasDesktop()):
-		return updates.Auto
+	case "auto":
+		if s.cfgStore.Get().UpdatesCheckEnabled(s.hasDesktop()) {
+			return updates.Auto
+		}
 	}
 	return updates.CachedOnly
 }
@@ -265,11 +268,10 @@ func compareURL(source, from, to string) string {
 	return clean
 }
 
-// handleLibrariesStatus serves GET /api/libraries/status. ?check_remote=1 is
-// the user's Check for updates; otherwise GitHub is asked only when automatic
-// checks are on and the cached answer has expired.
+// handleLibrariesStatus serves GET /api/libraries/status; ?check is read by
+// updatesMode.
 func (s *Server) handleLibrariesStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.librariesStatus(r.Context(), s.updatesMode(r, "check_remote")))
+	writeJSON(w, http.StatusOK, s.librariesStatus(r.Context(), s.updatesMode(r)))
 }
 
 func (s *Server) statusFor(ctx context.Context, id string) *libraryStatus {

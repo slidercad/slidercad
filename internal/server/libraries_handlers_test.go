@@ -133,13 +133,13 @@ func postLibraryChange(t *testing.T, srv *Server, path string, body map[string]a
 func TestLibraryStatusAndUpdate(t *testing.T) {
 	srv, gh, root := newLibraryTestServer(t, &stubDialogs{}, true)
 
-	st := libraryStatusOf(t, srv, "?check_remote=1")
+	st := libraryStatusOf(t, srv, "?check=now")
 	if !st.Updatable || st.UpdateAvailable || st.LocallyModified || st.Source != "github.com/slidercad/models" || st.RepoURL != "https://github.com/slidercad/models" {
 		t.Fatalf("installed status = %+v", st)
 	}
 
 	gh.setHead(libV2)
-	st = libraryStatusOf(t, srv, "?check_remote=1")
+	st = libraryStatusOf(t, srv, "?check=now")
 	wantCompare := "https://github.com/slidercad/models/compare/" + libV1 + "..." + libV2
 	if !st.UpdateAvailable || st.LatestCommit != libV2 || st.CompareURL != wantCompare {
 		t.Fatalf("status with update = %+v", st)
@@ -177,7 +177,7 @@ func TestLibraryStatusAndUpdate(t *testing.T) {
 func TestLibraryAdopt(t *testing.T) {
 	srv, _, root := newLibraryTestServer(t, &stubDialogs{}, false)
 
-	st := libraryStatusOf(t, srv, "?check_remote=1")
+	st := libraryStatusOf(t, srv, "?check=now")
 	if !st.Adoptable || st.Updatable || st.Origin != nil || st.LatestCommit != libV1 {
 		t.Fatalf("untracked status = %+v", st)
 	}

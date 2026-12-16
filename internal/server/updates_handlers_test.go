@@ -90,7 +90,13 @@ func TestUpdatesStatusAndDismissOnDesktop(t *testing.T) {
 		t.Fatalf("desktop should check by default: %v", cfg["updates_check_enabled"])
 	}
 
+	// Without ?check nothing reaches GitHub, even with automatic checks on.
 	st := doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status", "", http.StatusOK)
+	if src.callCount() != 0 || st["latest_version"] != "" {
+		t.Fatalf("plain status reached GitHub: calls=%d status=%v", src.callCount(), st)
+	}
+
+	st = doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=auto", "", http.StatusOK)
 	if st["update_available"] != true || st["latest_version"] != "0.4.0" || st["current_version"] != "v0.3.1" || st["dismissed"] != false {
 		t.Fatalf("status = %v", st)
 	}
@@ -103,15 +109,15 @@ func TestUpdatesStatusAndDismissOnDesktop(t *testing.T) {
 		t.Fatalf("persisted dismissed version = %q", got)
 	}
 
-	// Within the cache TTL the status comes from the cache, still dismissed.
-	st = doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status", "", http.StatusOK)
+	// Within the cache TTL an automatic check reuses the answer, still dismissed.
+	st = doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=auto", "", http.StatusOK)
 	if st["dismissed"] != true || src.callCount() != 1 {
 		t.Fatalf("status=%v calls=%d", st, src.callCount())
 	}
 
 	// A newer release is not covered by the old dismissal.
 	src.tag = "v0.5.0"
-	st = doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?force=1", "", http.StatusOK)
+	st = doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=now", "", http.StatusOK)
 	if st["dismissed"] != false || st["latest_version"] != "0.5.0" || src.callCount() != 2 {
 		t.Fatalf("status=%v calls=%d", st, src.callCount())
 	}
@@ -127,11 +133,11 @@ func TestUpdatesServerModeChecksOnlyWhenAsked(t *testing.T) {
 	if cfg["updates_check_enabled"] != false {
 		t.Fatalf("server mode should not check by default: %v", cfg["updates_check_enabled"])
 	}
-	st := doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status", "", http.StatusOK)
+	st := doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=auto", "", http.StatusOK)
 	if src.callCount() != 0 || st["latest_version"] != "" {
 		t.Fatalf("server mode reached GitHub unasked: calls=%d status=%v", src.callCount(), st)
 	}
-	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?force=1", "", http.StatusOK)
+	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=now", "", http.StatusOK)
 	if src.callCount() != 1 {
 		t.Fatalf("manual check calls = %d", src.callCount())
 	}
@@ -148,7 +154,7 @@ func TestUpdatesServerModeChecksOnlyWhenAsked(t *testing.T) {
 func TestUpdatesStatusReportsFailure(t *testing.T) {
 	src := &stubReleaseSource{err: errors.New("offline")}
 	srv := newUpdatesTestServer(t, &stubDialogs{}, src)
-	out := doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?force=1", "", http.StatusBadGateway)
+	out := doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=now", "", http.StatusBadGateway)
 	if out["code"] != "update_check_failed" {
 		t.Fatalf("response = %v", out)
 	}
@@ -205,10 +211,10 @@ func TestUpdatesStatusFallsBackToCacheWhenOffline(t *testing.T) {
 	srv.updates = updates.NewChecker(cachePath, src)
 
 	// Nothing cached yet: a failing background check is an error.
-	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status", "", http.StatusBadGateway)
+	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=auto", "", http.StatusBadGateway)
 
 	src.err = nil
-	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?force=1", "", http.StatusOK)
+	doUpdatesRequest(t, srv, http.MethodGet, "/api/updates/status?check=now", "", http.StatusOK)
 
 	// Age the cached answer past the TTL, as after a restart days later, then go offline.
 	raw, err := os.ReadFile(cachePath)
@@ -229,12 +235,12 @@ func TestUpdatesStatusFallsBackToCacheWhenOffline(t *testing.T) {
 	srv2.updates = updates.NewChecker(cachePath, src)
 	src.err = errors.New("offline")
 
-	st := doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status", "", http.StatusOK)
+	st := doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status?check=auto", "", http.StatusOK)
 	if st["latest_version"] != "0.4.0" || st["update_available"] != true {
 		t.Fatalf("cached release lost offline: %v", st)
 	}
 	// The user's own check still reports the failure.
-	doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status?force=1", "", http.StatusBadGateway)
+	doUpdatesRequest(t, srv2, http.MethodGet, "/api/updates/status?check=now", "", http.StatusBadGateway)
 }
 
 // offlineGitHub answers every GitHub call as if the network were down.

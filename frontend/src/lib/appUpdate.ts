@@ -2,26 +2,23 @@ import type { AppUpdateStatus } from './types';
 
 export interface AppUpdateSummary {
 	text: string;
-	/** True when a newer release is available, so the UI can offer the release page. */
-	available: boolean;
+	/** success: up to date. warning: a newer release is out. neutral: anything else. */
+	tone: 'success' | 'warning' | 'neutral';
 }
 
-/** One-line wording for Settings → General → Updates. */
-export function describeAppUpdate(status: AppUpdateStatus | null): AppUpdateSummary {
-	if (!status) return { text: 'Not checked yet', available: false };
+/** The status line under Check for Updates, or null until a check has answered. */
+export function describeAppUpdate(status: AppUpdateStatus | null): AppUpdateSummary | null {
+	if (!status?.checked_at) return null;
 	const latest = status.latest_version;
 	if (status.is_dev) {
 		return {
 			text: latest ? `Development build · latest release is v${latest}` : 'Development build',
-			available: false,
+			tone: 'neutral',
 		};
 	}
-	if (status.update_available && latest) {
-		return { text: `SliderCAD v${latest} is available`, available: true };
-	}
-	if (latest) return { text: 'Up to date', available: false };
-	if (status.checked_at) return { text: 'No published release found', available: false };
-	return { text: 'Not checked yet', available: false };
+	if (status.update_available && latest) return { text: `SliderCAD v${latest} is available`, tone: 'warning' };
+	if (latest) return { text: 'Up to date', tone: 'success' };
+	return { text: 'No published release found', tone: 'neutral' };
 }
 
 /** SliderCAD's newest release page, for when no check has named one. */

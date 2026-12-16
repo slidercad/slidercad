@@ -48,6 +48,7 @@ import type {
 	LibraryInitContextResponse,
 	TransferFilesRequest,
 	TransferFilesResponse,
+	UpdateCheck,
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
@@ -666,15 +667,9 @@ export function dismissSkillUpdate(): Promise<SkillDismissUpdateResponse> {
 // Library updates
 // ---------------------------------------------------------------------------
 
-/**
- * Each configured library's upstream and update state. With `checkRemote`
- * GitHub is always asked; otherwise only when automatic checks are on and the
- * cached answer has expired.
- */
-export function getLibrariesStatus(checkRemote = false): Promise<LibrariesStatusResponse> {
-	return fetchJSON<LibrariesStatusResponse>(
-		checkRemote ? '/api/libraries/status?check_remote=1' : '/api/libraries/status',
-	);
+/** Each configured library's upstream and update state; `check` says whether GitHub may be asked. */
+export function getLibrariesStatus(check?: UpdateCheck): Promise<LibrariesStatusResponse> {
+	return fetchJSON<LibrariesStatusResponse>(check ? `/api/libraries/status?check=${check}` : '/api/libraries/status');
 }
 
 /** The latest commit of a GitHub repository, for the install confirmation. Desktop mode only. */
@@ -742,12 +737,9 @@ export function installCli(): Promise<CliStatus> {
 // Release update notice
 // ---------------------------------------------------------------------------
 
-/**
- * Latest SliderCAD release. With `force` GitHub is always asked; otherwise only
- * when automatic checks are on and the cached answer has expired.
- */
-export function getAppUpdateStatus(force = false): Promise<AppUpdateStatus> {
-	return fetchJSON<AppUpdateStatus>(force ? '/api/updates/status?force=1' : '/api/updates/status');
+/** Latest SliderCAD release; `check` says whether GitHub may be asked. */
+export function getAppUpdateStatus(check?: UpdateCheck): Promise<AppUpdateStatus> {
+	return fetchJSON<AppUpdateStatus>(check ? `/api/updates/status?check=${check}` : '/api/updates/status');
 }
 
 /** Clears the update badge for `version` until a newer release appears. */
