@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,13 @@ def build_workspace(
         if library_isolation.path_is_within(target, known_roots):
             continue
         ad_hoc_root = find_ad_hoc_library_root(target)
+        if target.is_file() and not (ad_hoc_root / "library.json").is_file():
+            # A guessed root breaks imports of sibling folders (`components.*`), so say so up front.
+            print(
+                f"note: {target.name} is in no library SliderCAD knows and no library.json was found above it, "
+                f"so its folder is taken as the library root; pass --library DIR to name the library folder.",
+                file=sys.stderr,
+            )
         if ad_hoc_root not in seen_roots:
             seen_roots.add(ad_hoc_root)
             known_roots.append(ad_hoc_root)

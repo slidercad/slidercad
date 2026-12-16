@@ -290,6 +290,19 @@ def test_cli_export_errors(
     assert cli_main(["export", str(spec_py)]) == 1
     assert "no 3D geometry" in capsys.readouterr().err
 
+    # A model that fails to import -> exit 1 with one line, not a traceback
+    broken_dir = lib / "broken"
+    broken_dir.mkdir()
+    broken_py = broken_dir / "broken.py"
+    broken_py.write_text(
+        "from dataclasses import dataclass\nfrom no_such_module import thing\n\n"
+        "@dataclass\nclass BrokenParams:\n    w: float = 1.0\n\n"
+        "def create_broken(params: BrokenParams):\n    return None\n",
+        encoding="utf-8",
+    )
+    assert cli_main(["export", str(broken_py)]) == 1
+    assert "error: ModuleNotFoundError: No module named 'no_such_module'" in capsys.readouterr().err
+
     # Missing build123d -> exit 2
     from slidercad_worker import cad_warmup
 
