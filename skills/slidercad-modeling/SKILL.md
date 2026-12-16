@@ -134,14 +134,16 @@ shorter `PATH` than the user's terminal), run it by its full path:
 
 | System  | `slidercad-cli`                                            |
 | :------ | :--------------------------------------------------------- |
-| Windows | `C:\Program Files\SliderCAD\SliderCAD\slidercad-cli.exe`   |
+| Windows | `%LOCALAPPDATA%\Programs\SliderCAD\slidercad-cli.exe`      |
 | macOS   | `/Applications/SliderCAD.app/Contents/MacOS/slidercad-cli` |
 | Linux   | `/usr/local/bin/slidercad-cli`                             |
 
-If it is not there either, ask the user to copy the path from SliderCAD's
-Settings → Python. If it prints _Open SliderCAD once to finish setup._, ask the
-user to do that. If it notes that the file's own folder was taken as the library
-root, run it again with `--library <library folder>`.
+A machine-wide Windows install puts it in
+`C:\Program Files\SliderCAD\SliderCAD\` instead. If it is not there either, ask
+the user to copy the path from SliderCAD's Settings → Python. If it prints _Open
+SliderCAD once to finish setup._, ask the user to do that. If it notes that the
+file's own folder was taken as the library root, run it again with
+`--library <library folder>`.
 
 **Without SliderCAD**, run the model itself, which works when it ends with
 `main()` from `slidercad` (see
