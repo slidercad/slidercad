@@ -56,13 +56,14 @@ ManifestDPIAware true
 ## command. PowerShell edits the registry value because NSIS strings stop at 1024 characters and
 ## would truncate a longer PATH. It reads the value unexpanded and writes it back as REG_EXPAND_SZ,
 ## so entries such as %USERPROFILE%\bin survive, and it gets the folder through an environment
-## variable, so no character in the path can break the command.
+## variable, so no character in the path can break the command. Entries are compared without a
+## trailing backslash, so a hand-edited "...\SliderCAD\" counts as the install folder.
 !if "${WAILS_INSTALL_SCOPE}" == "user"
     !define SLIDERCAD_ENV_KEY "HKCU:\Environment"
 !else
     !define SLIDERCAD_ENV_KEY "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 !endif
-!define SLIDERCAD_READ_PATH "$$k='${SLIDERCAD_ENV_KEY}'; $$d=$$env:SLIDERCAD_INSTDIR; $$p=(Get-Item $$k).GetValue('Path','','DoNotExpandEnvironmentNames')"
+!define SLIDERCAD_READ_PATH "$$k='${SLIDERCAD_ENV_KEY}'; $$d=$$env:SLIDERCAD_INSTDIR.TrimEnd('\'); $$p=(Get-Item $$k).GetValue('Path','','DoNotExpandEnvironmentNames')"
 
 !macro slidercad.editPath SCRIPT
     System::Call 'Kernel32::SetEnvironmentVariable(t "SLIDERCAD_INSTDIR", t "$INSTDIR")'
@@ -75,11 +76,11 @@ ManifestDPIAware true
 !macroend
 
 !macro slidercad.addCliToPath
-    !insertmacro slidercad.editPath "if (($$p -split ';') -notcontains $$d) { Set-ItemProperty -Path $$k -Name Path -Type ExpandString -Value (($$p.TrimEnd(';'), $$d | Where-Object { $$_ }) -join ';') }"
+    !insertmacro slidercad.editPath "if ((($$p -split ';') | ForEach-Object { $$_.TrimEnd('\') }) -notcontains $$d) { Set-ItemProperty -Path $$k -Name Path -Type ExpandString -Value (($$p.TrimEnd(';'), $$d | Where-Object { $$_ }) -join ';') }"
 !macroend
 
 !macro slidercad.removeCliFromPath
-    !insertmacro slidercad.editPath "$$n=(($$p -split ';') | Where-Object { $$_ -ne $$d }) -join ';'; if ($$n -ne $$p) { Set-ItemProperty -Path $$k -Name Path -Type ExpandString -Value $$n }"
+    !insertmacro slidercad.editPath "$$n=(($$p -split ';') | Where-Object { $$_.TrimEnd('\') -ne $$d }) -join ';'; if ($$n -ne $$p) { Set-ItemProperty -Path $$k -Name Path -Type ExpandString -Value $$n }"
 !macroend
 
 !define MUI_ICON "..\icon.ico"

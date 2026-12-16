@@ -724,7 +724,6 @@ export interface TransferFilesResponse {
 	files: string[];
 }
 
-/** GET /api/updates/status: the running build against the latest SliderCAD release. */
 /** How a terminal reaches the `slidercad-cli` launcher (`GET /api/cli`). */
 export interface CliStatus {
 	command: string;
@@ -736,6 +735,7 @@ export interface CliStatus {
 	can_install: boolean;
 }
 
+/** GET /api/updates/status: the running build against the latest SliderCAD release. */
 export interface AppUpdateStatus {
 	current_version: string;
 	/** Without a leading "v"; empty until a release is known. */

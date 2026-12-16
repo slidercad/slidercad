@@ -76,6 +76,10 @@ func (l launcher) run(args []string) int {
 	if err != nil {
 		return l.fail(fmt.Sprintf("cannot read %s: %v", l.configPath, err))
 	}
+	// Until setup is done, ResolvePython would fall back to whatever python is on PATH.
+	if cfg.NeedsOnboarding() {
+		return l.fail(setupMessage)
+	}
 	if _, err := os.Stat(filepath.Join(l.cliDir, "slidercad_cli", "__main__.py")); err != nil {
 		return l.fail(setupMessage)
 	}

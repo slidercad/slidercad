@@ -85,7 +85,9 @@ def test_cli_version_and_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixt
     assert exc_info.value.code == 2
 
 
-def test_workspace_reads_config_env_and_ad_hoc_library_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_workspace_reads_config_env_and_ad_hoc_library_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     lib_a = tmp_path / "lib_a"
     lib_a.mkdir()
     (lib_a / "library.json").write_text(json.dumps({"id": "alpha_lib"}), encoding="utf-8")
@@ -120,6 +122,16 @@ def test_workspace_reads_config_env_and_ad_hoc_library_roots(tmp_path: Path, mon
     plain_dir = tmp_path / "plain"
     plain_file = _write_model(plain_dir, "tab", "x = 1\n")
     assert workspace.find_ad_hoc_library_root(plain_file) == plain_file.parent
+    # A file checked there records its root as a guess, which only an import error mentions.
+    workspace.build_workspace([plain_file], config_path=cfg_file)
+    missing = ModuleNotFoundError("No module named 'components'")
+    assert "--library DIR" in workspace.import_error_message(missing, plain_file.parent)
+    assert "--library DIR" not in workspace.import_error_message(
+        ImportError("cannot import name 'x'"), plain_file.parent
+    )
+    workspace.build_workspace([model_file], config_path=cfg_file)
+    assert "--library DIR" not in workspace.import_error_message(missing, ad_hoc)
+    assert capsys.readouterr().err == ""
 
     # SLIDERCAD_LIBRARIES_JSON overrides config.json when present.
     monkeypatch.setenv("SLIDERCAD_LIBRARIES_JSON", json.dumps([{"id": "envlib", "name": "Env", "path": str(ad_hoc)}]))

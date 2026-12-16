@@ -168,7 +168,7 @@ def _check_import(
         with contextlib.redirect_stdout(captured_out):
             _, module = state.load_model_module(model_id)
     except Exception as exc:
-        add("import-error", "error", f"{type(exc).__name__}: {exc}")
+        add("import-error", "error", workspace.import_error_message(exc, snapshot_root))
         return None
 
     after_files = _snapshot_library_files(snapshot_root)

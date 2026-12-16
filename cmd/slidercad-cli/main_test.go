@@ -63,7 +63,7 @@ func newFixture(t *testing.T, python string, withCLI bool) fixture {
 	cfgPath := filepath.Join(root, "config", "config.json")
 	cliDir := filepath.Join(root, "data", "cli")
 	if python != "" {
-		writeFile(t, cfgPath, fmt.Sprintf(`{"python_path": %q}`, python))
+		writeFile(t, cfgPath, fmt.Sprintf(`{"python_path": %q, "onboarding_completed": true}`, python))
 	}
 	if withCLI {
 		writeFile(t, filepath.Join(cliDir, "slidercad_cli", "__main__.py"), "")
@@ -144,6 +144,7 @@ func TestRunAsksForSetupWhenSomethingIsMissing(t *testing.T) {
 		"no CLI folder":     newFixture(t, testBinary(t), false),
 		"no interpreter":    newFixture(t, filepath.Join(t.TempDir(), "missing-python"), true),
 		"everything absent": newFixture(t, "", false),
+		"setup unfinished":  unfinishedSetup(t),
 	}
 	for name, f := range cases {
 		if code := f.l.run([]string{"check", "."}); code != exitSetup {
@@ -156,6 +157,15 @@ func TestRunAsksForSetupWhenSomethingIsMissing(t *testing.T) {
 			t.Errorf("%s: wrote to stdout: %q", name, f.stdout)
 		}
 	}
+}
+
+// unfinishedSetup is SliderCAD opened once and closed before setup: a config with no
+// libraries and onboarding neither completed nor skipped.
+func unfinishedSetup(t *testing.T) fixture {
+	t.Helper()
+	f := newFixture(t, testBinary(t), true)
+	writeFile(t, f.l.configPath, `{}`)
+	return f
 }
 
 func TestRunReportsAnUnreadableConfig(t *testing.T) {

@@ -55,21 +55,12 @@ Values are layered, later wins:
 
 Store only values that differ.
 
-## Context geometry (`preview_<stem>`)
+## Context geometry
 
-`create_<stem>(params, ...)` always returns **only** the printable component
-`Part` or `Solid` — never context geometry, so embedding it with `insert(...)`
-never leaks reference shapes.
-
-To show mating context (e.g., an extrusion or wall) when previewing the
-component standalone in SliderCAD, define an optional `preview_<stem>(params)`
-sibling:
-
-- Return only the context shapes in the same coordinate frame (share placement
-  math via a small `_layout(params)` helper if needed).
-- SliderCAD renders `preview_<stem>` in translucent slate gray
-  (`(0.55, 0.58, 0.64, 0.25)` by default), adds a viewport Reference display
-  menu, and never calls `preview_<stem>` during STL/STEP/3MF export.
+`create_<stem>` returns only the printable part; mating context for a standalone
+preview goes in `preview_<stem>`, as
+[`model_contract.md`](model_contract.md#context-geometry-preview_stem)
+describes.
 
 ## Spec, helper, or plain parameters?
 
@@ -97,22 +88,28 @@ How a model uses it (fit clearance, recess, polarity) stays on the model,
 because the same magnet press-fits into one part and is glued into another.
 
 A spec holds **values**, a helper holds **functions**, and a component or model
-holds **geometry**:
+holds **geometry**; the rules for each are in
+[`model_contract.md`](model_contract.md#declaring-role). Beyond those:
 
-- A spec's fields have no default (`param(unit="mm")`), and its `presets.json`
-  holds every preset complete, with `preferred` naming the one to open on. It
-  has no Base preset.
-- It never imports `build123d` and never defines `create_<stem>` or
-  `preview_<stem>`; it never renders or exports. `@property` values stay fine.
-- A model links it with `group(SpecParams, preset="<key>")`, naming the preset
-  it was designed around (required). A preset's `component_presets` and the
-  user's pick override it, in that order. A key the spec lacks is an error, so a
-  spec's preset keys are its public API.
+- The preset a model names in `group(SpecParams, preset="<key>")` is where it
+  starts. A model preset's `component_presets` overrides it, and the user's pick
+  overrides both.
 - Geometry for the object goes in a component named for the object (`magnet`,
   not `magnet_disc`), so the `<Stem>Params` classes never collide.
+- A spec shares definitions, not selections: each model that links it picks its
+  own preset.
 
-A spec shares definitions, not selections: each model that links it picks its
-own preset.
+### Give every value one home
+
+Each value lives in exactly one place, and everything else reads it from there:
+
+- A real object's dimensions live in a spec's presets, not copied into the
+  models that fit it.
+- A value both a model and its component need is declared once, on the model,
+  and passed down with `bind=` (see below), not repeated as two sliders the user
+  must keep equal.
+- A published constant (Gridfinity's 42 mm pitch) is a module constant in the
+  component that draws it, imported by whatever else needs it.
 
 A component or spec may import other files from its own library by plain name,
 whatever the library calls its folders. Those imports keep resolving inside that
