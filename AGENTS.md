@@ -108,6 +108,22 @@
     - Use atomic file writes (`tmp` + `rename` via `internal/fsutil`) and
       preserve corrupt-file backups rather than silently overwriting user
       configs or presets.
+- **Privacy Invariants** (the promises in
+  [`docs/SECURITY.md`](docs/SECURITY.md#privacy); keep the two in step):
+    - Never capture the screen or another window, monitor input outside the
+      app's own window, or read the clipboard except in a paste the user makes
+      into one of SliderCAD's fields.
+    - Send nothing anywhere but the endpoints listed under _Outbound Update
+      Checks_: no telemetry, crash reporting, or analytics. A new destination
+      changes that list and needs Luke's approval.
+    - Diagnostics are local: logs and crash details go to SliderCAD's own
+      folders as plain text, size-capped and rotated, and leave the computer
+      only when the user shares them. They hold SliderCAD's own state (versions,
+      OS, settings, errors, tracebacks, worker output), never model source or
+      another program's data, and anything built for sharing shows the home
+      folder as `~`.
+    - When checking the UI, capture only SliderCAD's own window (by its window
+      handle, or a test browser's page), never a region of the screen.
 
 ---
 

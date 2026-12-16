@@ -125,6 +125,30 @@ workstation:
     - When serving from a non-loopback hostname via a reverse proxy, set
       `SLIDERCAD_ALLOWED_HOSTS` explicitly rather than disabling host checks.
 
+## Privacy
+
+SliderCAD sees only what you give it: your model libraries, your settings, and
+the Python environment it runs them in. These hold for the app itself. Your
+model files are ordinary Python, and the trust rule above applies to what they
+do.
+
+- **No screen or window capture.** SliderCAD never reads the screen, another
+  window, or another program. `slidercad-cli preview` draws the model itself
+  into an image; it does not take a screenshot.
+- **No keyboard or mouse monitoring.** SliderCAD sees keys and clicks only while
+  its own window is in front, like any app.
+- **Clipboard only when you ask.** SliderCAD writes to the clipboard when you
+  press a Copy button, and reads it only when you paste into one of its fields.
+- **No telemetry.** SliderCAD has no server. It sends no usage data, crash
+  reports, or diagnostics anywhere. Its only network traffic is listed under
+  _Outbound Update Checks_ above: GitHub, and the Python and packages that `uv`
+  downloads when you set up an environment.
+- **Logs and errors stay on your computer.** Errors and tracebacks appear in the
+  app, and its Copy buttons put them on your clipboard so you can paste them
+  into a bug report; they contain file paths, so check them first. Any
+  diagnostics SliderCAD writes to disk stay in its own folders, in plain text,
+  and are never sent: sharing them is always your choice.
+
 ## Reporting a Vulnerability
 
 Please report suspected security vulnerabilities privately rather than opening a
