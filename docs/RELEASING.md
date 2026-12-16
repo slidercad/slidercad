@@ -112,8 +112,9 @@ Commit as `chore: release vX.Y.Z`.
 3. Run the local-only checks CI does not cover:
     - `python tools/sync_demo_library.py --check` (when `slidercad-models` is
       checked out beside `slidercad`)
-    - `python tests/validate_library.py` in a
-      [`slidercad/models`](https://github.com/slidercad/models) checkout
+    - `python -m slidercad_cli check ../slidercad-models` against a
+      [`slidercad/models`](https://github.com/slidercad/models) checkout beside
+      `slidercad`: that library's CI runs it only when the library changes
     - Verify `git status` shows no scratch files or `bin/` output.
 
 ### 4. Dry-run the packaging
