@@ -1,0 +1,47 @@
+# Python Worker & CLI Instructions (`slidercad_worker/`, `slidercad_cli/`)
+
+> **Scope:** Applies to `slidercad_worker/` and `slidercad_cli/`. Read alongside
+> the root [`AGENTS.md`](../AGENTS.md).
+
+## Language & Tooling
+
+- Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y`
+  types), Ruff formatting and lint (`ruff.toml`, version pinned in
+  `requirements-dev.txt`), and explicit type annotations.
+- Keep `slidercad_worker` stdlib-only outside optional
+  `build123d`/`ocp_tessellate` imports and the bundled `slidercad` SDK, which it
+  shares logic with (`slidercad._library_imports`) so the app and standalone
+  runs follow one rule.
+
+## Entry Points & Bundled SDK Isolation
+
+- Both `slidercad_worker/__main__.py` and `slidercad_cli/__main__.py` call
+  `slidercad_worker/bootstrap.py` before importing other modules so the bundled
+  `slidercad` SDK (`python/slidercad`) always wins over any copy installed in
+  the environment.
+- `slidercad_worker` runs as `python -m slidercad_worker` from a directory
+  holding only the package and the bundled SDK, because `-m` puts the working
+  directory on `sys.path`; package names (`slidercad_worker`, `slidercad_cli`)
+  are unique because user model libraries share that `sys.path`.
+
+## `slidercad_cli` Invariants
+
+- `slidercad_cli/` (`python -m slidercad_cli`) is part of the SliderCAD
+  application (PolyForm Noncommercial, embedded in `embed.go`, documented in
+  `docs/CLI.md`).
+- Drive `WorkerState` in-process rather than duplicating discovery, preset
+  resolution, build, or export logic.
+- Keep `slidercad_cli` stdlib-safe to import without `build123d` or `numpy`
+  installed (lazy-import `numpy` inside `preview` functions rather than at
+  module import time).
+
+## Testing
+
+- Keep `slidercad_worker/tests/` and `slidercad_cli/tests/` runnable via
+  `pytest` without `build123d` installed (skip CAD-backed tests cleanly when
+  `build123d` is absent).
+
+```bash
+ruff format . && ruff check .
+pytest -v python/tests slidercad_worker/tests slidercad_cli/tests tools
+```
