@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import { copyText } from '../lib/clipboard';
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
@@ -44,30 +45,6 @@
 	let posY = $state(0);
 
 	let revealLabel = $derived(revealActionLabel(studio.os));
-
-	async function copyText(text: string): Promise<void> {
-		if (navigator.clipboard?.writeText) {
-			try {
-				await navigator.clipboard.writeText(text);
-				return;
-			} catch {
-				// Fall through to textarea fallback when Clipboard API is unavailable or blocked
-			}
-		}
-		const textarea = document.createElement('textarea');
-		textarea.value = text;
-		textarea.setAttribute('readonly', '');
-		textarea.style.position = 'fixed';
-		textarea.style.opacity = '0';
-		textarea.style.pointerEvents = 'none';
-		document.body.appendChild(textarea);
-		textarea.select();
-		try {
-			document.execCommand('copy');
-		} finally {
-			document.body.removeChild(textarea);
-		}
-	}
 
 	// Clamp menu position inside viewport bounds whenever opened, moved, or target changes
 	$effect(() => {

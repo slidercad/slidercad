@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -306,5 +307,64 @@ func TestT1_F18_06_LicensingLayout(t *testing.T) {
 	}
 	if b, err := os.ReadFile(repoPath("THIRD_PARTY_NOTICES.txt")); err != nil || len(strings.TrimSpace(string(b))) == 0 {
 		t.Errorf("missing or empty THIRD_PARTY_NOTICES.txt: %v", err)
+	}
+}
+
+// The slidercad-cli launcher finds what the app set up: the cli folder it writes on startup and
+// the interpreter in config.json. The test runs the built launcher the way a user or an agent
+// would, from another folder with a relative path, against a server sharing its home folders.
+func TestT1_F18_07_CLILauncherChecksDemoLibrary(t *testing.T) {
+	py := requireRealCAD(t)
+
+	launcher := filepath.Join(t.TempDir(), exeName("slidercad-cli"))
+	build := exec.Command("go", "build", "-ldflags", "-X main.appVersion=v0.0.0-e2e", "-o", launcher, "./cmd/slidercad-cli")
+	build.Dir = suiteRepoRoot
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build ./cmd/slidercad-cli: %v\n%s", err, out)
+	}
+
+	workDir := t.TempDir()
+	demoDir := filepath.Join(workDir, "demo_project")
+	copyDir(t, repoPath("examples", "demo_project"), demoDir)
+
+	srv := startServer(t, serverOpts{})
+	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": demoDir}}, py)
+
+	run := func(args ...string) (int, string) {
+		cmd := exec.Command(launcher, args...)
+		cmd.Dir = workDir
+		cmd.Env = append(cleanPythonEnv(os.Environ(), ""),
+			"HOME="+srv.homeDir,
+			"XDG_CONFIG_HOME="+srv.xdgConfigHome,
+			"XDG_DATA_HOME="+srv.xdgDataHome,
+			"XDG_CACHE_HOME="+srv.xdgCacheHome,
+			"APPDATA="+srv.appDataDir,
+			"LOCALAPPDATA="+srv.localAppData,
+		)
+		out, err := cmd.CombinedOutput()
+		var exitErr *exec.ExitError
+		if err != nil && !errors.As(err, &exitErr) {
+			t.Fatalf("run slidercad-cli %v: %v", args, err)
+		}
+		return cmd.ProcessState.ExitCode(), string(out)
+	}
+
+	if code, out := run("--version"); code != 0 || strings.TrimSpace(out) != "slidercad-cli v0.0.0-e2e" {
+		t.Fatalf("--version = %d %q", code, out)
+	}
+
+	// The app writes the cli folder as it starts; give it a moment rather than racing it.
+	var code int
+	var out string
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		code, out = run("check", "demo_project")
+		if code != 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if code != 0 || !strings.Contains(out, "PASS:") {
+		t.Fatalf("slidercad-cli check demo_project = %d, want 0:\n%s", code, out)
 	}
 }

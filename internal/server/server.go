@@ -86,6 +86,7 @@ type Server struct {
 	skillFS fs.FS
 	// cliTrees are the Python packages slidercad-cli runs, written to config.CLIDir() on startup.
 	cliTrees []fs.FS
+	cli      cliEnv
 
 	desktopRunner func(name string, args ...string) error
 
@@ -219,6 +220,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		desktopRunner:       defaultDesktopRunner,
+		cli:                 defaultCLIEnv(),
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",
@@ -412,6 +414,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
 
 	// Release update notice
+	s.mux.HandleFunc("GET /api/cli", s.handleCLIStatus)
+	s.mux.HandleFunc("POST /api/cli/install", s.handleCLIInstall)
+
 	s.mux.HandleFunc("GET /api/updates/status", s.handleUpdatesStatus)
 	s.mux.HandleFunc("POST /api/updates/dismiss", s.handleUpdatesDismiss)
 

@@ -725,6 +725,17 @@ export interface TransferFilesResponse {
 }
 
 /** GET /api/updates/status: the running build against the latest SliderCAD release. */
+/** How a terminal reaches the `slidercad-cli` launcher (`GET /api/cli`). */
+export interface CliStatus {
+	command: string;
+	/** The launcher beside the app; empty when this build has none. */
+	path: string;
+	/** A terminal finds this launcher by name (on macOS: the /usr/local/bin link exists). */
+	on_path: boolean;
+	/** macOS only: the Install Command action can make that link. */
+	can_install: boolean;
+}
+
 export interface AppUpdateStatus {
 	current_version: string;
 	/** Without a leading "v"; empty until a release is known. */

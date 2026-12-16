@@ -3,6 +3,7 @@ import type {
 	LibrariesStatusResponse,
 	LibraryChangeResponse,
 	CancelRenderResponse,
+	CliStatus,
 	ConfigResponse,
 	DeletePresetResponse,
 	DesktopActionResponse,
@@ -722,6 +723,19 @@ export function transferLibraryFiles(libraryId: string, req: TransferFilesReques
 		method: 'POST',
 		body: JSON.stringify(req),
 	});
+}
+
+// ---------------------------------------------------------------------------
+// slidercad-cli command
+// ---------------------------------------------------------------------------
+
+export function getCliStatus(): Promise<CliStatus> {
+	return fetchJSON<CliStatus>('/api/cli');
+}
+
+/** Links slidercad-cli into /usr/local/bin; macOS asks for an administrator password. */
+export function installCli(): Promise<CliStatus> {
+	return fetchJSON<CliStatus>('/api/cli/install', { method: 'POST' });
 }
 
 // ---------------------------------------------------------------------------
