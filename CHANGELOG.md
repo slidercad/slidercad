@@ -10,7 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Headless CLI (`slidercad_cli`).** Added `python -m slidercad_cli` with `check`, `info`, and `--version` commands to validate model discovery, side-effect-free imports, schemas, presets, and geometry, and to inspect libraries, presets, component links, and catalog Markdown using SliderCAD's own pipeline.
+- **Headless CLI (`slidercad_cli`).** Added `python -m slidercad_cli` with `check`, `info`, `export`, `preview`, and `--version` commands to validate model discovery, side-effect-free imports, schemas, presets, and geometry, export STL/STEP/3MF files, render 2×2 orthographic PNG contact sheets, and inspect libraries, presets, component links, and catalog Markdown using SliderCAD's own pipeline.
 
 ### Changed
 

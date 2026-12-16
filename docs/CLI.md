@@ -13,6 +13,8 @@ From a `slidercad` repository checkout (or CI with the checkout on
 ```bash
 python -m slidercad_cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
 python -m slidercad_cli info [<path>] [--json | --markdown] [--library DIR]...
+python -m slidercad_cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+python -m slidercad_cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 python -m slidercad_cli --version
 ```
 
@@ -193,3 +195,43 @@ libraries:
 	]
 }
 ```
+
+---
+
+### `export <file>`
+
+Exports a parametric model, component, or plain script to STL, STEP, or 3MF
+using the worker's export pipeline and `export_filename(params)` naming when
+defined:
+
+- **`--preset KEY`**: export the named project-scope preset instead of Base.
+- **`--all-presets`**: export Base and every project-scope preset in
+  `presets.json` (colliding stems are disambiguated with `_<preset_key>`).
+- **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
+  model is built once per preset and reused across formats.
+- **`--quality draft|standard|fine`** (default `standard`): tessellation quality
+  for STL and 3MF exports.
+- **`--out DIR`** (default `<library_root>/exports/`): destination directory.
+
+Prints each written file path to `stdout`. Exit codes: `0` on success, `1` on
+preset/build/export error (specs and unknown presets fail), `2` on invalid
+arguments or missing `build123d`.
+
+---
+
+### `preview <file>`
+
+Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
+one shared scale with flat Lambert shading and B-Rep edges:
+
+- **`--preset KEY`**: preview the named project-scope preset instead of Base.
+- **`--out FILE.png`**: destination PNG path (default:
+  `<temp>/slidercad-preview/<stem>.png`, outside every library).
+- **`--size PX`** (default `1024`, range `64`–`4096`): output square image size
+  in pixels.
+- **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
+  geometry.
+
+Prints the PNG path, view layout, scale (`px/mm`), and printable bounding box
+(`dx x dy x dz mm`) to `stdout`. Exit codes: `0` on success, `1` on preset/build
+error, `2` on invalid arguments or missing `build123d`.

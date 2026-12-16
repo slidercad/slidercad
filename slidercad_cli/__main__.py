@@ -79,6 +79,81 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Additional library directory for cross-library imports (repeatable)",
     )
 
+    export_parser = subparsers.add_parser(
+        "export",
+        help="Export a model to STL, STEP, or 3MF",
+        epilog=(
+            "Note: uses project-scope presets beside the model only; user-scope presets stored "
+            "in SliderCAD's config folder are not used."
+        ),
+    )
+    export_parser.add_argument("file", help="Model file to export")
+    export_preset = export_parser.add_mutually_exclusive_group()
+    export_preset.add_argument("--preset", default=None, help="Preset key to export (default: base)")
+    export_preset.add_argument("--all-presets", action="store_true", help="Export Base and all project presets")
+    export_parser.add_argument(
+        "--format",
+        dest="formats",
+        action="append",
+        choices=["stl", "step", "stp", "3mf"],
+        default=None,
+        help="Export format (repeatable; default: stl)",
+    )
+    export_parser.add_argument(
+        "--quality",
+        choices=["draft", "standard", "fine"],
+        default="standard",
+        help="Mesh tessellation quality for STL/3MF (default: standard)",
+    )
+    export_parser.add_argument(
+        "--out",
+        default=None,
+        metavar="DIR",
+        help="Output directory (default: <library_root>/exports/)",
+    )
+    export_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional library directory for cross-library imports (repeatable)",
+    )
+
+    preview_parser = subparsers.add_parser(
+        "preview",
+        help="Render a 2x2 orthographic PNG contact sheet of a model",
+        epilog=(
+            "Note: uses project-scope presets beside the model only; user-scope presets stored "
+            "in SliderCAD's config folder are not used."
+        ),
+    )
+    preview_parser.add_argument("file", help="Model file to preview")
+    preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")
+    preview_parser.add_argument(
+        "--out",
+        default=None,
+        metavar="FILE.png",
+        help="Output PNG path (default: <temp>/slidercad-preview/<stem>.png)",
+    )
+    preview_parser.add_argument(
+        "--size",
+        type=int,
+        default=1024,
+        help="Contact sheet width/height in pixels (default: 1024)",
+    )
+    preview_parser.add_argument(
+        "--no-reference",
+        action="store_true",
+        help="Exclude preview_<stem> / show_reference() context geometry",
+    )
+    preview_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional library directory for cross-library imports (repeatable)",
+    )
+
     return parser
 
 
@@ -90,7 +165,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import check, info, workspace
+    from . import check, export, info, preview, workspace
 
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -109,6 +184,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return check.run(args)
         if args.command == "info":
             return info.run(args)
+        if args.command == "export":
+            return export.run(args)
+        if args.command == "preview":
+            return preview.run(args)
     except workspace.SetupError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

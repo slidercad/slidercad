@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from slidercad.libraries import _slidercad_config_path
+from slidercad.presets import resolve_preset
 
 from slidercad_worker import discovery, library_isolation, schema
+from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
 
@@ -303,6 +305,85 @@ def display_path(py_path: Path, lib_root: Path | None = None) -> str:
         except ValueError:
             pass
     return resolved.as_posix()
+
+
+def format_build_error(exc: Exception) -> str:
+    """Format a build or export exception, leading with any plain-words OCCT summary."""
+    try:
+        sentence = worker_errors.describe_build_error(exc)
+        if isinstance(sentence, str) and sentence.strip():
+            return f"{sentence.strip()} ({type(exc).__name__}: {exc})"
+    except Exception:
+        pass
+    return f"{type(exc).__name__}: {exc}"
+
+
+def resolve_single_model(state: WorkerState, target: Path) -> tuple[dict[str, Any], Path]:
+    """Resolve a single model file target into `(meta, lib_root)`, raising SetupError otherwise."""
+    if target.is_dir():
+        raise SetupError(f"Expected a model file, got a directory: {target}")
+    entries = resolve_targets(state, [target])
+    if not entries:
+        raise SetupError(f"Model file not found: {target}")
+    entry = entries[0]
+    if entry.get("kind") != "model" or "meta" not in entry:
+        if entry.get("kind") == "helper":
+            raise SetupError(f"Helper modules cannot be built or exported: {target}")
+        raise SetupError(f"Not a SliderCAD model file: {target}")
+    return entry["meta"], entry["lib_root"]
+
+
+def resolve_model_cases(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    *,
+    preset_key: str | None = None,
+    all_presets: bool = False,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Resolve `(preset_key, params_dict)` pairs for a model, matching SliderCAD's preset engine."""
+    if meta.get("parse_error"):
+        raise ValueError(str(meta["parse_error"]))
+    if meta.get("role") == "spec":
+        raise ValueError("A spec holds values only and has no 3D geometry.")
+    if meta.get("parametric") is False:
+        if preset_key is not None and preset_key != "base":
+            raise ValueError("Plain scripts do not have presets.")
+        return [("base", {})]
+
+    model_id = str(meta["id"])
+    schema_payload = state.get_schema(model_id)
+    defaults = schema_payload.get("defaults") or {}
+    fields = schema_payload.get("fields") or []
+
+    presets_path = Path(str(meta["presets_path"]))
+    presets_doc, err = read_presets_file(presets_path)
+    if err or presets_doc is None:
+        raise ValueError(err or f"Failed to read {presets_path.name}")
+    raw_presets = presets_doc.get("presets") or {}
+    if not isinstance(raw_presets, Mapping):
+        raise TypeError(f"'presets' in {presets_path.name} must be a JSON object")
+
+    components = collect_component_bundles(state, fields)
+
+    if all_presets:
+        cases: list[tuple[str, dict[str, Any]]] = [
+            ("base", resolve_preset(defaults, fields, None, components)),
+        ]
+        for key, entry in raw_presets.items():
+            if isinstance(entry, Mapping):
+                cases.append((str(key), resolve_preset(defaults, fields, entry, components)))
+        return cases
+
+    if preset_key is None or preset_key == "base":
+        return [("base", resolve_preset(defaults, fields, None, components))]
+
+    if preset_key not in raw_presets:
+        available = ", ".join(["base", *(str(k) for k in raw_presets)])
+        raise ValueError(f"Unknown preset {preset_key!r} (available: {available})")
+    entry = raw_presets[preset_key]
+    if not isinstance(entry, Mapping):
+        raise TypeError(f"Preset {preset_key!r} in {presets_path.name} must be a JSON object")
+    return [(preset_key, resolve_preset(defaults, fields, entry, components))]
 
 
 def model_tier(meta: Mapping[str, Any]) -> str:

@@ -20,9 +20,7 @@ from slidercad_worker import (
     model_loader,
     tessellate,
 )
-from slidercad_worker import (
-    errors as worker_errors,
-)
+from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
 from . import workspace
@@ -151,16 +149,6 @@ def _inspect_geometry(
     return {"size": (dx, dy, dz), "solids": total_solids}, None
 
 
-def _format_build_error(exc: Exception) -> str:
-    try:
-        sentence = worker_errors.describe_build_error(exc)
-        if isinstance(sentence, str) and sentence.strip():
-            return f"{sentence.strip()} ({type(exc).__name__}: {exc})"
-    except Exception:
-        pass
-    return f"{type(exc).__name__}: {exc}"
-
-
 def _check_import(
     state: WorkerState,
     model_id: str,
@@ -210,10 +198,10 @@ def _check_plain_script(
     except RuntimeError as exc:
         if not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc
-        add("build-error", "error", _format_build_error(exc))
+        add("build-error", "error", workspace.format_build_error(exc))
         return
     except Exception as exc:
-        add("build-error", "error", _format_build_error(exc))
+        add("build-error", "error", workspace.format_build_error(exc))
         return
 
     metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
@@ -274,10 +262,10 @@ def _check_builds(
         except RuntimeError as exc:
             if not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
-            add("build-error", "error", f"[{case_key}] {_format_build_error(exc)}", key=case_key)
+            add("build-error", "error", f"[{case_key}] {workspace.format_build_error(exc)}", key=case_key)
             return False
         except Exception as exc:
-            add("build-error", "error", f"[{case_key}] {_format_build_error(exc)}", key=case_key)
+            add("build-error", "error", f"[{case_key}] {workspace.format_build_error(exc)}", key=case_key)
             return False
 
         metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
@@ -300,7 +288,7 @@ def _check_builds(
         try:
             preview_result = state.build_preview(model_id, base_case)
         except Exception as exc:
-            add("preview-error", "error", f"[base] preview failed: {_format_build_error(exc)}", key="base")
+            add("preview-error", "error", f"[base] preview failed: {workspace.format_build_error(exc)}", key="base")
             return False
         if preview_result is not None:
             p_metrics, p_err = _inspect_geometry(preview_result, meta["name"], require_solids=False)
