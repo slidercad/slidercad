@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-16
+
 ### Added
 
 - **Command line: `slidercad-cli`.** A new command, installed with the app, runs SliderCAD's own pipeline from a terminal, so you and your coding agents can check work without opening the app: `check` validates model discovery, side-effect-free imports, schemas, presets and geometry; `export` writes STL, STEP and 3MF files; `preview` renders a 2×2 PNG contact sheet; and `info` lists libraries, presets, component links and a catalog in Markdown. It uses the Python SliderCAD already set up, so nothing else needs installing. The Windows installer adds it to your `PATH`, the Linux `.deb` and `.rpm` install it to `/usr/local/bin`, and on macOS **Settings → Python → Install `slidercad-cli` Command** links it there. **Settings → Python** also shows its full path with a copy button. From a source checkout, `python -m slidercad_cli` runs the same commands.
@@ -16,8 +18,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Streamlined Save Preset dialog.** Saving from an existing preset now defaults to **New Preset** alongside an **Update Project Preset** / **Update User Preset** tab, restores the overwrite warning when updating a project preset (and notes when verification resets), promotes Description and subtle inline Tags onto the main form, moves **Update source file…** into **Advanced**, uses concise **Save** / **Update** / **Overwrite** button labels, and places `FormField` help text beneath controls across dialogs and settings.
 - **More specific geometry error summaries.** Plain-words error summaries now identify loft, sweep, offset/shell, revolve, extrude, draft, and boolean failures from the traceback alongside fillets and chamfers.
-- **The `slidercad-modeling` skill checks models with `slidercad-cli`.** Agents now run `slidercad-cli check` until a model is clean and compare `slidercad-cli preview`'s image with what you asked for, in place of the checker script the skill used to carry. Update the skill from SliderCAD's banner so your agents learn the command. The skill also starts with 2–4 presets, keeps clearance checks to a few representative joints, and names one example file for each kind of file.
-- **Descriptive `base` preset metadata.** Updated the `slidercad-modeling` skill and docs to recommend setting `base.label` and `base.description` in `presets.json`, and `validate_presets` / `slidercad_cli check` now warn when a non-spec model with presets omits a descriptive `base.label`.
+- **The `slidercad-modeling` skill checks models with `slidercad-cli`.** Agents now run `slidercad-cli check` until a model is clean and compare `slidercad-cli preview`'s image with what you asked for, in place of the checker script the skill used to carry. Update the skill from SliderCAD's banner so your agents learn the command. The skill also starts with 2–4 presets, keeps clearance checks to a few representative joints, names one example file for each kind of file, and suggests readable mid-tone part colours.
+- **Descriptive `base` preset metadata.** The `slidercad-modeling` skill and docs now recommend setting `base.label` and `base.description` in `presets.json`, and `slidercad-cli check` warns when a model (other than a spec) has presets but no descriptive `base.label`.
 
 ## [0.8.0] - 2026-12-14
 
@@ -274,7 +276,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/slidercad/slidercad/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/slidercad/slidercad/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/slidercad/slidercad/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/slidercad/slidercad/compare/v0.5.0...v0.6.0
