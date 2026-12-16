@@ -103,6 +103,28 @@ tasks:
     cmds:
       - task: '{{if eq OS "darwin"}}build:universal:lipo:native{{else}}build:universal:lipo:go{{end}}'
 
+  # The launcher always ships universal: it has no cgo, so both slices build on any host.
+  build:cli:universal:
+    summary: Builds a universal slidercad-cli launcher (arm64 + amd64)
+    cmds:
+      - task: common:build:cli
+        vars:
+          GOOS: darwin
+          ARCH: amd64
+          OUTPUT: '{{.BIN_DIR}}/slidercad-cli-amd64'
+          VERSION: '{{.VERSION}}'
+      - task: common:build:cli
+        vars:
+          GOOS: darwin
+          ARCH: arm64
+          OUTPUT: '{{.BIN_DIR}}/slidercad-cli-arm64'
+          VERSION: '{{.VERSION}}'
+      - cmd: lipo -create -output "{{.BIN_DIR}}/slidercad-cli" "{{.BIN_DIR}}/slidercad-cli-amd64" "{{.BIN_DIR}}/slidercad-cli-arm64"
+        platforms: [darwin]
+      - cmd: wails3 tool lipo -output "{{.BIN_DIR}}/slidercad-cli" -input "{{.BIN_DIR}}/slidercad-cli-amd64" -input "{{.BIN_DIR}}/slidercad-cli-arm64"
+        platforms: [linux, windows]
+      - rm -f "{{.BIN_DIR}}/slidercad-cli-amd64" "{{.BIN_DIR}}/slidercad-cli-arm64"
+
   build:universal:lipo:native:
     summary: Creates universal binary using native lipo (macOS)
     internal: true
@@ -121,6 +143,7 @@ tasks:
     summary: Packages the application into a `.app` bundle
     deps:
       - task: build
+      - task: build:cli:universal
     cmds:
       - task: create:app:bundle
 
@@ -128,6 +151,7 @@ tasks:
     summary: Packages darwin universal binary (arm64 + amd64)
     deps:
       - task: build:universal
+      - task: build:cli:universal
     cmds:
       - task: create:app:bundle
 
@@ -145,6 +169,8 @@ tasks:
           cp build/darwin/Assets.car "{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app/Contents/Resources"
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app/Contents/MacOS"
+      # Inside the bundle so the ad-hoc signature below covers it.
+      - cp "{{.BIN_DIR}}/slidercad-cli" "{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app/Contents"
       - cp LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt "{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app/Contents/Resources"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'

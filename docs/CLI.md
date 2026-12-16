@@ -7,19 +7,38 @@ build pipeline headlessly without launching the desktop app or a display server.
 
 ## Invocation
 
-From a `slidercad` repository checkout (or CI with the checkout on
-`PYTHONPATH`):
+SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-python -m slidercad_cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
-python -m slidercad_cli info [<path>] [--json | --markdown] [--library DIR]...
-python -m slidercad_cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-python -m slidercad_cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
-python -m slidercad_cli --version
+slidercad-cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
+slidercad-cli info [<path>] [--json | --markdown] [--library DIR]...
+slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli --version
 ```
 
-The CLI sets `sys.dont_write_bytecode = True` and puts the bundled
-`python/slidercad` package first on `sys.path` via
+| Platform | Where the command is                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows  | `slidercad-cli.exe` beside `slidercad.exe`; the installer adds that folder to your `PATH` (open a new terminal after installing).     |
+| macOS    | `SliderCAD.app/Contents/MacOS/slidercad-cli`; **Settings → Python → Install `slidercad-cli` Command** links it into `/usr/local/bin`. |
+| Linux    | `/usr/local/bin/slidercad-cli` from the `.deb` or `.rpm`; beside `slidercad` in the `.tar.gz`.                                        |
+
+**Settings → Python** shows the full path, with a copy button, and whether a
+terminal finds the command by name.
+
+The command is a small launcher. It runs `python -m slidercad_cli` with the
+interpreter SliderCAD uses (the configured `python_path`, else the managed
+venv), importing the CLI, the worker, and the bundled `slidercad` package from a
+`cli` folder beside the managed venv, which the app rewrites every time it
+starts. Paths stay relative to the folder you run the command in. Until
+SliderCAD has been opened once and set up, it exits `2` with _Open SliderCAD
+once to finish setup._ Only `--version` works before that.
+
+From a `slidercad` repository checkout (development, or CI with the checkout on
+`PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
+
+Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
+`slidercad` package first on `sys.path` via
 `slidercad_worker.bootstrap.ensure_bundled_sdk`, matching the app worker.
 
 ---

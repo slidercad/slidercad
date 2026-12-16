@@ -10,7 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Headless CLI (`slidercad_cli`).** Added `python -m slidercad_cli` with `check`, `info`, `export`, `preview`, and `--version` commands to validate model discovery, side-effect-free imports, schemas, presets, and geometry, export STL/STEP/3MF files, render 2×2 orthographic PNG contact sheets, and inspect libraries, presets, component links, and catalog Markdown using SliderCAD's own pipeline.
+- **Command line: `slidercad-cli`.** A new command, installed with the app, runs SliderCAD's own pipeline from a terminal, so you and your coding agents can check work without opening the app: `check` validates model discovery, side-effect-free imports, schemas, presets and geometry; `export` writes STL, STEP and 3MF files; `preview` renders a 2×2 PNG contact sheet; and `info` lists libraries, presets, component links and a catalog in Markdown. It uses the Python SliderCAD already set up, so nothing else needs installing. The Windows installer adds it to your `PATH`, the Linux `.deb` and `.rpm` install it to `/usr/local/bin`, and on macOS **Settings → Python → Install `slidercad-cli` Command** links it there. **Settings → Python** also shows its full path with a copy button. From a source checkout, `python -m slidercad_cli` runs the same commands.
 
 ### Changed
 

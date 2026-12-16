@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { copyText } from '../lib/clipboard';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
@@ -130,16 +131,7 @@
 		const text = studio.status.previewTraceback
 			? `${studio.status.previewWarning}\n\n${studio.status.previewTraceback}`
 			: studio.status.previewWarning;
-		try {
-			await navigator.clipboard.writeText(text);
-		} catch {
-			const ta = document.createElement('textarea');
-			ta.value = text;
-			document.body.appendChild(ta);
-			ta.select();
-			document.execCommand('copy');
-			ta.remove();
-		}
+		await copyText(text);
 		copiedWarning = true;
 		setTimeout(() => {
 			copiedWarning = false;
@@ -150,16 +142,7 @@
 		const failure = studio.modelFailure;
 		if (!failure) return;
 		const text = failure.traceback ? `${failure.message}\n\n${failure.traceback}` : failure.message;
-		try {
-			await navigator.clipboard.writeText(text);
-		} catch {
-			const ta = document.createElement('textarea');
-			ta.value = text;
-			document.body.appendChild(ta);
-			ta.select();
-			document.execCommand('copy');
-			ta.remove();
-		}
+		await copyText(text);
 		copied = true;
 		setTimeout(() => {
 			copied = false;

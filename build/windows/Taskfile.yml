@@ -123,6 +123,11 @@ tasks:
         vars:
           ARCH: '{{.ARCH}}'
           VERSION: '{{.VERSION}}'
+      - task: common:build:cli
+        vars:
+          GOOS: windows
+          ARCH: '{{.ARCH}}'
+          VERSION: '{{.VERSION}}'
     preconditions:
       - sh: '[ "{{.INSTALL_SCOPE}}" = "user" ] || [ "{{.INSTALL_SCOPE}}" = "machine" ]'
         msg: "INSTALL_SCOPE must be 'user' or 'machine', got '{{.INSTALL_SCOPE}}'"

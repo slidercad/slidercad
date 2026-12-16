@@ -84,6 +84,9 @@ type Server struct {
 	demoFS  fs.FS
 	sdkFS   fs.FS
 	skillFS fs.FS
+	// cliTrees are the Python packages slidercad-cli runs, written to config.CLIDir() on startup.
+	cliTrees []fs.FS
+	cli      cliEnv
 
 	desktopRunner func(name string, args ...string) error
 
@@ -192,6 +195,12 @@ func (s *Server) SetSDKAssets(sdkFS fs.FS) {
 	s.sdkFS = sdkFS
 }
 
+// SetCLIAssets configures the Python packages slidercad-cli runs, each tree holding packages
+// at its top level: the CLI, the worker it drives and the bundled slidercad package.
+func (s *Server) SetCLIAssets(trees ...fs.FS) {
+	s.cliTrees = trees
+}
+
 func defaultDesktopRunner(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	if err := cmd.Start(); err != nil {
@@ -211,6 +220,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		desktopRunner:       defaultDesktopRunner,
+		cli:                 defaultCLIEnv(),
 		sseClients:          make(map[*sseClient]struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",
@@ -248,6 +258,7 @@ func librarySpecs(cfg config.Config) []worker.LibrarySpec {
 
 // StartServices boots the Python worker and library watcher using persisted config.
 func (s *Server) StartServices() {
+	s.syncCLIFiles()
 	cfg := s.cfgStore.Get()
 	if cfg.NeedsOnboarding() {
 		return
@@ -270,6 +281,21 @@ func (s *Server) StartServices() {
 		if err := s.watcher.Watch(roots); err != nil {
 			log.Printf("Watcher startup warning: %v", err)
 		}
+	}
+}
+
+// syncCLIFiles refreshes slidercad-cli's Python folder so the command matches this app. It runs
+// before setup finishes too: the launcher reports a missing interpreter itself.
+func (s *Server) syncCLIFiles() {
+	if len(s.cliTrees) == 0 {
+		return
+	}
+	dir, err := config.CLIDir()
+	if err == nil {
+		err = setup.SyncCLIFiles(dir, s.cliTrees...)
+	}
+	if err != nil {
+		log.Printf("slidercad-cli files warning: %v", err)
 	}
 }
 
@@ -388,6 +414,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
 
 	// Release update notice
+	s.mux.HandleFunc("GET /api/cli", s.handleCLIStatus)
+	s.mux.HandleFunc("POST /api/cli/install", s.handleCLIInstall)
+
 	s.mux.HandleFunc("GET /api/updates/status", s.handleUpdatesStatus)
 	s.mux.HandleFunc("POST /api/updates/dismiss", s.handleUpdatesDismiss)
 

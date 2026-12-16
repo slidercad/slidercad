@@ -40,7 +40,8 @@ COPY . .
 COPY --from=frontend-builder /src/frontend/dist ./frontend/dist
 
 RUN sed -i '/^replace/d' go.mod || true
-RUN CGO_ENABLED=${CGO_ENABLED} go build -tags server,production -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${APP_VERSION}" -o /out/slidercad-server .
+RUN CGO_ENABLED=${CGO_ENABLED} go build -tags server,production -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${APP_VERSION}" -o /out/slidercad-server . \
+    && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${APP_VERSION}" -o /out/slidercad-cli ./cmd/slidercad-cli
 
 # Stage 3: Runtime image with OCCT system libraries + uv + Python 3.12 + build123d
 FROM ${RUNTIME_IMAGE} AS runtime
@@ -70,7 +71,7 @@ RUN uv python install 3.12 \
         "build123d>=0.12,<1.0" \
         "ocp_tessellate>=3.0,<4.0"
 
-COPY --from=go-builder /out/slidercad-server /usr/local/bin/slidercad-server
+COPY --from=go-builder /out/slidercad-server /out/slidercad-cli /usr/local/bin/
 
 RUN groupadd --system slidercad \
     && useradd --system --gid slidercad --create-home --home-dir /home/slidercad --shell /usr/sbin/nologin slidercad \

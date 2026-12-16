@@ -50,6 +50,37 @@ VIAddVersionKey "ProductName"     "${INFO_PRODUCTNAME}"
 ManifestDPIAware true
 
 !include "MUI.nsh"
+!include "WinMessages.nsh"
+
+## slidercad-cli: the install folder goes on PATH so a terminal, or a coding agent, can run the
+## command. PowerShell edits the registry value because NSIS strings stop at 1024 characters and
+## would truncate a longer PATH. It reads the value unexpanded and writes it back as REG_EXPAND_SZ,
+## so entries such as %USERPROFILE%\bin survive, and it gets the folder through an environment
+## variable, so no character in the path can break the command.
+!if "${WAILS_INSTALL_SCOPE}" == "user"
+    !define SLIDERCAD_ENV_KEY "HKCU:\Environment"
+!else
+    !define SLIDERCAD_ENV_KEY "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+!endif
+!define SLIDERCAD_READ_PATH "$$k='${SLIDERCAD_ENV_KEY}'; $$d=$$env:SLIDERCAD_INSTDIR; $$p=(Get-Item $$k).GetValue('Path','','DoNotExpandEnvironmentNames')"
+
+!macro slidercad.editPath SCRIPT
+    System::Call 'Kernel32::SetEnvironmentVariable(t "SLIDERCAD_INSTDIR", t "$INSTDIR")'
+    nsExec::ExecToLog `powershell.exe -NoProfile -NonInteractive -Command "${SLIDERCAD_READ_PATH}; ${SCRIPT}"`
+    Pop $0
+    ${If} $0 != 0
+        DetailPrint "Could not update PATH for slidercad-cli (exit $0). Settings > Python shows its full path."
+    ${EndIf}
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+!macroend
+
+!macro slidercad.addCliToPath
+    !insertmacro slidercad.editPath "if (($$p -split ';') -notcontains $$d) { Set-ItemProperty -Path $$k -Name Path -Type ExpandString -Value (($$p.TrimEnd(';'), $$d | Where-Object { $$_ }) -join ';') }"
+!macroend
+
+!macro slidercad.removeCliFromPath
+    !insertmacro slidercad.editPath "$$n=(($$p -split ';') | Where-Object { $$_ -ne $$d }) -join ';'; if ($$n -ne $$p) { Set-ItemProperty -Path $$k -Name Path -Type ExpandString -Value $$n }"
+!macroend
 
 !define MUI_ICON "..\icon.ico"
 !define MUI_UNICON "..\icon.ico"
@@ -92,6 +123,7 @@ Section
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
+    File "..\..\..\bin\slidercad-cli.exe"
     File "..\..\..\LICENSE"
     File "..\..\..\LICENSE-EXCEPTIONS.md"
     File "..\..\..\THIRD_PARTY_NOTICES.txt"
@@ -101,7 +133,9 @@ Section
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
-    
+
+    !insertmacro slidercad.addCliToPath
+
     !insertmacro wails.writeUninstaller
 SectionEnd
 
@@ -109,6 +143,8 @@ Section "uninstall"
     !insertmacro wails.setShellContext
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
+
+    !insertmacro slidercad.removeCliFromPath
 
     RMDir /r $INSTDIR
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -539,5 +540,61 @@ func TestLibraryOriginRoundTripsAndOmitsWhenUnset(t *testing.T) {
 	var back []Library
 	if err := json.Unmarshal(data, &back); err != nil || back[0].Origin != origin {
 		t.Fatalf("round trip = %+v, %v", back, err)
+	}
+}
+
+func TestCLIDirSitsBesideManagedVenv(t *testing.T) {
+	home := filepath.Join(string(os.PathSeparator), "Users", "maker")
+	homeFn := func() (string, error) { return home, nil }
+	noEnv := func(string) string { return "" }
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		venv, err := studioVenvDirForOS(goos, noEnv, homeFn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli, err := cliDirForOS(goos, noEnv, homeFn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Dir(cli) != filepath.Dir(venv) || filepath.Base(cli) != "cli" {
+			t.Fatalf("%s: CLI dir %q is not a 'cli' folder beside the venv %q", goos, cli, venv)
+		}
+	}
+}
+
+func TestLoadReadsWithoutWriting(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "absent", "config.json")
+	if _, err := Load(missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Load(missing) error = %v, want fs.ErrNotExist", err)
+	}
+	if _, err := os.Stat(filepath.Dir(missing)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("Load created the config folder")
+	}
+
+	corrupt := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(corrupt, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(corrupt); err == nil {
+		t.Fatal("Load accepted a corrupt config")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("Load left %d files in the config folder, want only config.json", len(entries))
+	}
+
+	if err := os.WriteFile(corrupt, []byte(`{"python_path": "/opt/py/bin/python"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(corrupt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PythonPath != "/opt/py/bin/python" || cfg.Theme != DefaultTheme {
+		t.Fatalf("Load = %+v, want python_path set and defaults applied", cfg)
 	}
 }

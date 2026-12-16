@@ -21,7 +21,7 @@
 ## Area Instructions
 
 - Before editing `frontend/`, read [`frontend/AGENTS.md`](frontend/AGENTS.md).
-- Before editing `internal/`, `main.go`, or `embed.go`, read
+- Before editing `internal/`, `cmd/`, `main.go`, or `embed.go`, read
   [`internal/AGENTS.md`](internal/AGENTS.md).
 - Before editing `slidercad_worker/` or `slidercad_cli/`, read
   [`slidercad_worker/AGENTS.md`](slidercad_worker/AGENTS.md).

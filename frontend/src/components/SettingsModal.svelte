@@ -8,6 +8,7 @@
 	import Alert from './Alert.svelte';
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
 	import AppUpdatePanel from './AppUpdatePanel.svelte';
+	import CliCommandPanel from './CliCommandPanel.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import ExportFolderField from './ExportFolderField.svelte';
@@ -22,6 +23,7 @@
 	let pythonPanel: PythonEnvPanel | undefined = $state();
 	let skillPanel: AgentSkillPanel | undefined = $state();
 	let updatePanel: AppUpdatePanel | undefined = $state();
+	let cliPanel: CliCommandPanel | undefined = $state();
 	let tabEls: Array<HTMLButtonElement | undefined> = $state([]);
 
 	let activeTab = $state<SettingsTab>('general');
@@ -83,6 +85,7 @@
 		userPickedTab = false;
 		skillPanel?.reset();
 		updatePanel?.reset();
+		void cliPanel?.refresh();
 		// Until this open's probe lands, assume a previously unknown env is fine.
 		const picked = pickInitialTab({
 			envReady: envKnown ? envReady : true,
@@ -317,6 +320,10 @@
 				disabled={saving}
 				onSelectionChange={() => void commit()}
 			/>
+			<!-- The command runs on this computer, so a browser on another one has no use for it. -->
+			{#if studio.hasDesktop}
+				<CliCommandPanel bind:this={cliPanel} disabled={busy} />
+			{/if}
 		</div>
 
 		<div

@@ -213,13 +213,23 @@ jobs:
                   go build -tags production -trimpath -buildvcs=false -ldflags="-H windowsgui -X main.appVersion=$env:APP_VERSION" -o bin/slidercad.exe .
                   Remove-Item -Force -ErrorAction SilentlyContinue *.syso
 
+            - name: Build the slidercad-cli launcher
+              shell: pwsh
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  $PSNativeCommandUseErrorActionPreference = $true
+                  wails3 task common:build:cli GOOS=windows ARCH=amd64 "VERSION=$env:APP_VERSION"
+                  $reported = & bin/slidercad-cli.exe --version
+                  if ($reported -ne "slidercad-cli $env:APP_VERSION") { throw "launcher reports '$reported'" }
+
             - name: Package Windows portable zip
               shell: pwsh
               env:
                   APP_VERSION: ${{ needs.prepare.outputs.version }}
               run: |
                   New-Item -ItemType Directory -Force -Path dist | Out-Null
-                  Compress-Archive -Path bin/slidercad.exe, LICENSE, LICENSE-EXCEPTIONS.md, THIRD_PARTY_NOTICES.txt -DestinationPath "dist/SliderCAD-$env:APP_VERSION-windows-amd64-portable.zip" -Force
+                  Compress-Archive -Path bin/slidercad.exe, bin/slidercad-cli.exe, LICENSE, LICENSE-EXCEPTIONS.md, THIRD_PARTY_NOTICES.txt -DestinationPath "dist/SliderCAD-$env:APP_VERSION-windows-amd64-portable.zip" -Force
 
             - name: Generate WebView2 bootstrapper
               shell: pwsh
@@ -317,6 +327,7 @@ jobs:
               env:
                   APP_VERSION: ${{ needs.prepare.outputs.version }}
               run: |
+                  wails3 task darwin:build:cli:universal "VERSION=${APP_VERSION}"
                   wails3 task common:generate:icons
                   wails3 task darwin:create:app:bundle
                   wails3 task darwin:create:dmg
@@ -324,14 +335,18 @@ jobs:
                   cp bin/SliderCAD.dmg "dist/SliderCAD-${APP_VERSION}-macos-universal.dmg"
 
             - name: Verify .app bundle & .dmg
+              env:
+                  APP_VERSION: ${{ needs.prepare.outputs.version }}
               run: |
                   set -euo pipefail
-                  BIN="bin/SliderCAD.app/Contents/MacOS/slidercad"
-                  test -x "$BIN"
-                  ARCHS="$(lipo -info "$BIN")"
-                  echo "$ARCHS"
-                  echo "$ARCHS" | grep -q "x86_64"
-                  echo "$ARCHS" | grep -q "arm64"
+                  for BIN in bin/SliderCAD.app/Contents/MacOS/slidercad bin/SliderCAD.app/Contents/MacOS/slidercad-cli; do
+                    test -x "$BIN"
+                    ARCHS="$(lipo -info "$BIN")"
+                    echo "$ARCHS"
+                    echo "$ARCHS" | grep -q "x86_64"
+                    echo "$ARCHS" | grep -q "arm64"
+                  done
+                  test "$(bin/SliderCAD.app/Contents/MacOS/slidercad-cli --version)" = "slidercad-cli ${APP_VERSION}"
                   codesign --verify --deep --strict --verbose=2 bin/SliderCAD.app
                   for f in LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt; do
                     test -f "bin/SliderCAD.app/Contents/Resources/$f"
@@ -345,6 +360,7 @@ jobs:
                   trap cleanup EXIT
                   hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" bin/SliderCAD.dmg
                   test -x "$MOUNT_DIR/SliderCAD.app/Contents/MacOS/slidercad"
+                  test -x "$MOUNT_DIR/SliderCAD.app/Contents/MacOS/slidercad-cli"
                   codesign --verify --deep --strict "$MOUNT_DIR/SliderCAD.app"
 
             - name: Upload macOS release artifacts
@@ -419,10 +435,13 @@ jobs:
               run: |
                   mkdir -p bin dist
                   go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion=${APP_VERSION}" -o bin/slidercad .
+                  wails3 task common:build:cli GOOS=linux ARCH=amd64 "VERSION=${APP_VERSION}"
+                  test "$(bin/slidercad-cli --version)" = "slidercad-cli ${APP_VERSION}"
                   wails3 task linux:generate:dotdesktop
                   wails3 task linux:generate:deb
                   wails3 task linux:generate:rpm
-                  tar -czf "dist/SliderCAD-${APP_VERSION}-linux-amd64.tar.gz" -C bin slidercad -C .. LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt
+                  tar -czf "dist/SliderCAD-${APP_VERSION}-linux-amd64.tar.gz" -C bin slidercad slidercad-cli -C .. LICENSE LICENSE-EXCEPTIONS.md THIRD_PARTY_NOTICES.txt
+                  dpkg-deb --contents bin/*.deb | grep -q '/usr/local/bin/slidercad-cli$'
                   cp bin/*.deb "dist/SliderCAD-${APP_VERSION}-linux-amd64.deb"
                   cp bin/*.rpm "dist/SliderCAD-${APP_VERSION}-linux-amd64.rpm"
 

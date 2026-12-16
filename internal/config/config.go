@@ -301,8 +301,19 @@ func NormalizeCustomSkillDirs(dirs []string) []string {
 	return out
 }
 
-// ConfigDir returns ~/.config/slidercad (or OS equivalent).
+// ConfigDir returns ~/.config/slidercad (or OS equivalent), creating it if needed.
 func ConfigDir() (string, error) {
+	dir, err := configDirPath()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func configDirPath() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		home, herr := os.UserHomeDir()
@@ -311,11 +322,27 @@ func ConfigDir() (string, error) {
 		}
 		base = filepath.Join(home, ".config")
 	}
-	dir := filepath.Join(base, AppDirName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	return filepath.Join(base, AppDirName), nil
+}
+
+// FilePath returns the path of config.json without creating anything.
+func FilePath() (string, error) {
+	dir, err := configDirPath()
+	if err != nil {
 		return "", err
 	}
-	return dir, nil
+	return filepath.Join(dir, "config.json"), nil
+}
+
+// Load reads config.json at path for a process that must not write anything, such as
+// slidercad-cli. Unlike NewStore it neither creates folders nor backs up a corrupt file.
+// A missing file returns an error satisfying errors.Is(err, fs.ErrNotExist).
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return parseConfigBytes(data)
 }
 
 func studioDataDirForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
@@ -361,6 +388,21 @@ func studioVenvDirForOS(goos string, getenv func(string) string, userHome func()
 		return "", err
 	}
 	return filepath.Join(base, "venv"), nil
+}
+
+// CLIDir returns the folder slidercad-cli runs its Python from. The app writes the CLI, the
+// worker it drives and the bundled slidercad package there on startup, beside the managed venv,
+// so the launcher finds a stable copy rather than the worker's per-launch temp folder.
+func CLIDir() (string, error) {
+	return cliDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
+}
+
+func cliDirForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
+	base, err := studioDataDirForOS(goos, getenv, userHome)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "cli"), nil
 }
 
 // StudioToolsDir returns the OS-native path to SliderCAD's managed helper binaries directory (e.g. uv).
@@ -483,11 +525,13 @@ func backupCorruptConfig(origPath string, data []byte) string {
 // config.json.corrupt.<timestamp>, preserves the original file on disk,
 // records LoadError(), and initializes clean defaults in memory.
 func NewStore() (*Store, error) {
-	dir, err := ConfigDir()
+	if _, err := ConfigDir(); err != nil {
+		return nil, err
+	}
+	p, err := FilePath()
 	if err != nil {
 		return nil, err
 	}
-	p := filepath.Join(dir, "config.json")
 	s := &Store{
 		path: p,
 		cfg:  defaultConfig(),

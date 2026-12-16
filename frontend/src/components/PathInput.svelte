@@ -14,6 +14,8 @@
 		/** `xs` for compact lists such as the setup wizard; `sm` for forms. */
 		size?: 'xs' | 'sm';
 		disabled?: boolean;
+		/** Shows a path the user copies rather than edits. */
+		readonly?: boolean;
 		/** Fixed text after the box, such as ".py". */
 		suffix?: string;
 		actionLabel?: string;
@@ -31,6 +33,7 @@
 		placeholder,
 		size = 'sm',
 		disabled = false,
+		readonly = false,
 		suffix,
 		actionLabel = 'Browse…',
 		actionDisabled = false,
@@ -56,6 +59,7 @@
 		type="text"
 		bind:value
 		{disabled}
+		{readonly}
 		{placeholder}
 		aria-label={label}
 		class="input-bordered input join-item min-w-0 flex-1 font-mono {inputClass}"

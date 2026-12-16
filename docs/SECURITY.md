@@ -34,6 +34,12 @@ workstation:
       when it is still a directory link; a path _through_ a junction already
       fails to resolve. A junction planted inside a configured root therefore
       cannot redirect these actions outside it.
+    - `POST /api/cli/install` (macOS, desktop-only) links `slidercad-cli` into
+      `/usr/local/bin` with administrator rights that macOS asks for itself. It
+      takes nothing from the request: the server derives the target from the
+      app's own location and refuses a translocated (quarantined, read-only)
+      copy. `osascript` runs directly, and the paths reach the privileged shell
+      only as script arguments passed through `quoted form of`.
     - `POST /api/libraries/{id}/transfer-files` copies model files and their
       presets files between libraries. Every path is validated as a relative
       `.py` path, resolved through symlinks and checked against the real library
@@ -115,6 +121,13 @@ workstation:
   read-only. Adding a library already downloaded there accepts only a folder
   inside SliderCAD's library folder whose `library.json` names the requested
   library, so the endpoint cannot be used to register or probe other paths.
+- **Command Line (`slidercad-cli`):** The launcher runs model files exactly as
+  the app does, so the same trust rule applies to what you point it at. It reads
+  `config.json` without writing to it and runs the configured interpreter
+  directly, with no shell, on a copy of the CLI and worker that the app writes
+  to a `cli` folder beside its managed venv on every start. The Windows
+  installer adds its install folder to `PATH` (the user's, for a per-user
+  install) and removes it on uninstall.
 - **Server / Docker Mode Caveats (`-tags server`):**
     - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
       does **not** implement multi-user authentication or authorization and
