@@ -55,10 +55,32 @@ so the OS will warn you on first launch. This is expected.
 - **macOS:** open the app once (Gatekeeper will block it), then go to **System
   Settings → Privacy & Security → Open Anyway** (on macOS 14 and earlier,
   right-click the app → **Open** also works). If Gatekeeper still blocks it, run
-  `xattr -cr /Applications/SliderCAD.app`. To update, quit SliderCAD first, then
-  drag the new version into Applications to replace the old one; you may need to
-  repeat these steps.
+  `xattr -cr /Applications/SliderCAD.app`.
 - **Linux:** nothing to bypass. For the `.tar.gz`, `chmod +x` the binary first.
+
+### Updating on macOS
+
+1. Quit SliderCAD (**SliderCAD → Quit**, or ⌘Q), not just its window.
+2. Open the new `.dmg` and drag SliderCAD onto the Applications folder,
+   replacing the old copy. Always install from the `.dmg`: an app run straight
+   from Downloads or from the disk image is run from a temporary location, and
+   macOS may refuse to open it.
+3. Open it. Gatekeeper treats each new version as a new app, so you may need
+   **Open Anyway** again.
+
+If it bounces in the Dock and never opens, an old copy is probably still
+running: quit SliderCAD in Activity Monitor (or run `pkill -x slidercad` in
+Terminal), then run `xattr -cr /Applications/SliderCAD.app` and open it again.
+
+### The `slidercad-cli` command
+
+SliderCAD comes with `slidercad-cli`, a terminal command that checks, exports
+and previews models, which coding agents use to check their work (see
+[`docs/CLI.md`](docs/CLI.md)). The Windows installer and the Linux `.deb` and
+`.rpm` put it on your `PATH`. On macOS, open **Settings → Python** and click
+**Install `slidercad-cli` Command**, which links it into `/usr/local/bin` (macOS
+asks for your password). Updating the app updates the command; there is no need
+to install it again.
 
 Prefer to build it yourself? See [Quick Start](#quick-start) below.
 
