@@ -125,6 +125,14 @@ so the installers carry it; left empty, a dry run is stamped `0.0.0`. Download
 the `release-bundle` artifact and check that every expected installer is there
 and that `SHA256SUMS.txt` lists them all.
 
+GitHub sometimes has no macOS runner free, and a job that waits too long is
+cancelled with _"The job was not acquired by Runner"_.
+[`retry-starved-runners.yml`](../.github/workflows/retry-starved-runners.yml)
+re-runs the failed jobs of such a CI or Release run once, by itself. If the job
+starves again, re-run the failed jobs from the run page (or
+`gh run rerun <run-id> --failed`); there is no need to start the whole release
+again.
+
 ### 5. Smoke-test the installers
 
 Ideally on a machine with no Python or `uv` already installed. On each platform,
