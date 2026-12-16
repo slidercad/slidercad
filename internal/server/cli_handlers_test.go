@@ -14,7 +14,12 @@ import (
 // fakeCLIEnv places an app binary, and with withLauncher a launcher beside it, in a temp folder.
 func fakeCLIEnv(t *testing.T, goos string, withLauncher bool) (cliEnv, string) {
 	t.Helper()
-	dir := t.TempDir()
+	// status resolves symlinks, so the fixture must too: macOS's temp folder sits behind
+	// /var -> /private/var, and Windows runners hand out 8.3 short names (RUNNER~1).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	app := filepath.Join(dir, "slidercad")
 	launcher := filepath.Join(dir, cliCommand)
 	if goos == "windows" {
