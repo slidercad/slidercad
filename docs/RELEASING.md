@@ -98,34 +98,23 @@ ships `slidercad` `0.7.0`.
 
 Commit as `chore: release vX.Y.Z`.
 
-### 3. Run every check
+### 3. Verify CI and local-only checks
 
-From the repository root:
-
-```bash
-npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
-pytest -v python/tests slidercad_worker/tests tools && python tools/sync_demo_library.py --check
-go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
-go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
-E2E_REQUIRE_CAD=1 go test -tags e2e -v -count=1 ./tests/e2e/...
-```
-
-The full E2E suite is this release gate; CI runs it against the CAD packages
-only (the `cad-e2e` job, see [`TEST_INFRA.md`](TEST_INFRA.md)). It runs on
-Windows, Linux and macOS, but on Windows the few assertions that walk the
-process table skip, so a Linux or macOS run gives full coverage. On Windows, the
-`-race` step also needs MinGW `gcc` on `PATH`.
-
-To support a newer build123d or ocp_tessellate, raise the upper bound in
-[`internal/setup/cad-requirements.txt`](../internal/setup/cad-requirements.txt)
-in the release whose `cad-e2e` job and local strict run pass on the new version
-(install it into a scratch venv and set `E2E_PYTHON_PATH`). Never raise it
-without that run: fresh installs and upgrades follow the file, and the panel
-warns about any version above it.
-
-Also run `python tests/validate_library.py` in a
-[`slidercad/models`](https://github.com/slidercad/models) checkout, and make
-sure `git status` shows no scratch files or `bin/` output.
+1. Confirm **CI is green on `main`** (`.github/workflows/ci.yml` runs
+   formatting, frontend check/test/build, Python tests, Go `vet`/`-race`/builds
+   across Linux, macOS, and Windows, and `cad-e2e` at both `highest` and
+   `lowest-direct` with SSE keepalive enabled on `highest`).
+2. To support a newer `build123d` or `ocp_tessellate`, raise the upper bound in
+   [`internal/setup/cad-requirements.txt`](../internal/setup/cad-requirements.txt)
+   in a PR and verify its `cad-e2e` (`highest`) job passes on the new version.
+   Never raise it without that run: fresh installs and upgrades follow the file,
+   and the panel warns about any version above it.
+3. Run the local-only checks CI does not cover:
+    - `python tools/sync_demo_library.py --check` (when `slidercad-models` is
+      checked out beside `slidercad`)
+    - `python tests/validate_library.py` in a
+      [`slidercad/models`](https://github.com/slidercad/models) checkout
+    - Verify `git status` shows no scratch files or `bin/` output.
 
 ### 4. Dry-run the packaging
 

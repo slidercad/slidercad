@@ -2,14 +2,12 @@
 
 ## 0. When to run it
 
-**Before pushing a release.** This suite is a release gate, not a per-change
-gate — it builds both binaries, drives a real server process and shells out to
-`npm` and `go`, so running it on every change costs far more than it catches.
-
-Routine work does not run it, but it is still **everyone's job to keep it
-current**: a change that alters behaviour the suite asserts updates the affected
-tests in the same commit. The failure mode this avoids is a release gate that
-nobody can tell apart from accumulated drift.
+**CI runs the full suite on every change, and green CI on `main` is the release
+gate.** Contributors do **not** run the full `./tests/e2e/...` suite locally;
+locally, run only affected tests by name (`-run`) or compile-check (`-c`), while
+still **keeping `tests/e2e/` current**: a change that alters behaviour the suite
+asserts updates the affected tests in the same commit. The failure mode this
+avoids is a release gate that nobody can tell apart from accumulated drift.
 
 > **Platform note:** the suite compiles and runs on Windows, Linux and macOS.
 > Process-group teardown lives behind `tests/e2e/procgroup_unix_test.go` and
@@ -17,14 +15,16 @@ nobody can tell apart from accumulated drift.
 > table (worker reaping, SIGKILL recovery) skip on Windows, where the server
 > scopes children with a Job Object instead.
 
-**CI runs the CAD half of it on every change.** The `cad-e2e` job in
-`.github/workflows/ci.yml` installs `internal/setup/cad-requirements.txt` into a
-fresh uv venv and runs the whole suite on Ubuntu with `E2E_REQUIRE_CAD=1`, once
-per end of the range (`uv pip install --resolution highest` and
-`--resolution lowest-direct`). That file is the one place the supported
-build123d and ocp_tessellate range is written: the installer and the "newer than
-tested" warning read it too, so a version the range allows has passed this job.
-Other platforms and the release gate below are unchanged.
+The `cad-e2e` job in `.github/workflows/ci.yml` installs
+`internal/setup/cad-requirements.txt` into a fresh uv venv and runs the whole
+suite on Ubuntu with `E2E_REQUIRE_CAD=1` and `E2E_REQUIRE_LIBRARY=1`, once per
+end of the range (`uv pip install --resolution highest` and
+`--resolution lowest-direct`). It enables the 15s SSE keepalive check on
+`highest` (skipping it on `lowest-direct`) and sets `E2E_SKIP_FRONTEND_BUILD=1`
+to reuse the real `frontend-dist` artifact from the `frontend` job.
+`cad-requirements.txt` is the one place the supported build123d and
+ocp_tessellate range is written: the installer and the "newer than tested"
+warning read it too, so a version the range allows has passed this job.
 
 ## 1. Purpose & Design Principles
 
@@ -147,13 +147,13 @@ ever passed on one machine and broke the moment those models graduated to
     ```bash
     go test -tags e2e -c ./tests/e2e/... && rm -f e2e.test
     ```
-- **Standard E2E (control-plane + repo/frontend/packaging; skips real-CAD
-  geometry if `build123d` absent)**:
+- **Targeted E2E (local)**:
+    ```bash
+    go test -tags e2e -v -count=1 -run TestName ./tests/e2e/...
+    ```
+- **Full / strict E2E (CI or manual debugging, not routine local runs)**:
     ```bash
     go test -tags e2e -v -count=1 ./tests/e2e/...
-    ```
-- **Strict Full-CAD E2E (Release Gate — zero skips allowed)**:
-    ```bash
     E2E_REQUIRE_CAD=1 E2E_PYTHON_PATH=/path/to/cad-venv/bin/python go test -tags e2e -v -count=1 ./tests/e2e/...
     ```
 - **Verify unit/race isolation**:

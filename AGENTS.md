@@ -365,17 +365,16 @@ go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
 - When modifying `main.go`, `embed.go`, `internal/desktop/`, or packaging:
   verify both binaries build
   (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
-- **The opaque-box E2E suite is a release gate, not a per-change gate.** Run it
-  **before pushing a release** (`go test -tags e2e -v -count=1 ./tests/e2e/...`;
-  set `E2E_REQUIRE_CAD=1` for strict release gating—see `docs/TEST_INFRA.md`).
-  Routine changes to worker IPC, the HTTP/SSE server, storage schemas, the
-  watcher or security middleware do **not** have to run it, but they must still
-  **keep it up to date**: when a change alters behaviour the suite asserts,
-  update the affected tests in the same commit rather than leaving them to fail
-  at release time. It compiles and runs on Windows, Linux and macOS; the few
-  assertions that walk the process table skip on Windows. Keep it free of checks
-  that only restate what a file says, and free of re-runs of `npm run check`,
-  `npm test` or `pytest`, which are CI's jobs.
+- **CI owns the full opaque-box E2E suite.** Do **not** run the full
+  `./tests/e2e/...` suite locally; CI's `cad-e2e` job runs it on every PR and
+  push with `E2E_REQUIRE_CAD=1` (including SSE keepalive on `highest`). Locally,
+  run only affected E2E tests by name
+  (`go test -tags e2e -run TestName ./tests/e2e/...`) or compile-check with
+  `go test -tags e2e -c ./tests/e2e/...`. Still keep `tests/e2e/` up to date in
+  the same commit whenever a change alters behaviour the suite asserts, and keep
+  it free of checks that only restate what a file says or re-run
+  `npm run check`, `npm test`, or `pytest`.
+- **Do not watch CI after pushing** unless explicitly asked.
 
 ---
 
