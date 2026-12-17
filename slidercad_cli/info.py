@@ -52,7 +52,7 @@ def _extract_links(
 
 
 def _model_presets_info(meta: Mapping[str, Any]) -> tuple[list[str], str, list[dict[str, Any]], str]:
-    """Read tags, preferred, and presets list from a model's presets.json (project-scope only)."""
+    """Read tags, preferred, and presets list from a model's presets.json (library presets only)."""
     role = str(meta.get("role") or "model")
     presets_path = Path(str(meta.get("presets_path") or ""))
     doc, err = workspace.read_presets_file(presets_path)

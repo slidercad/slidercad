@@ -114,7 +114,7 @@ func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 		t.Fatalf("first preset must be synthesized Base, got %#v", list[0])
 	}
 	if list[1].Key != "prusa" || list[1].Params["shaft_diameter"] != 12.7 {
-		t.Fatalf("unexpected project preset: %#v", list[1])
+		t.Fatalf("unexpected library preset: %#v", list[1])
 	}
 	if _, hasStale := list[1].Params["stale"]; hasStale {
 		t.Fatalf("stale key should have been stripped on load")
@@ -207,18 +207,18 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	}
 
 	// A name in use in either scope is refused: changing a preset is Update's job.
-	if _, err := Create("lib/clip", dir, CreateOptions{Label: "thin clip", Scope: "project"}); !errors.Is(err, ErrPresetExists) {
+	if _, err := Create("lib/clip", dir, CreateOptions{Label: "thin clip", Scope: "library"}); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("Create with a taken name: err=%v, want ErrPresetExists", err)
 	}
 	if err := Delete("lib/clip", dir, "thin_clip", "user"); err != nil {
 		t.Fatal(err)
 	}
 
-	// Full snapshot project save stores all fields
+	// Full snapshot library save stores all fields
 	key2, err := Create("lib/clip", dir, CreateOptions{
 		Label:       "Thin Clip",
 		Description: "Shared full",
-		Scope:       "project",
+		Scope:       "library",
 		Values: Values{
 			FullSnapshot:  true,
 			CurrentParams: current,
@@ -226,20 +226,20 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		},
 	})
 	if err != nil || key2 != "thin_clip" {
-		t.Fatalf("Save full project failed: key=%q err=%v", key2, err)
+		t.Fatalf("Save full library failed: key=%q err=%v", key2, err)
 	}
-	if err := SetVerification("lib/clip", dir, "thin_clip", "project", &Verification{
+	if err := SetVerification("lib/clip", dir, "thin_clip", "library", &Verification{
 		Status: StatusVerified,
 		Note:   "Printed in PETG, snug fit",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	list = List("lib/clip", dir, defaults, nil)
-	if len(list) != 2 || list[1].Source != "project" {
-		t.Fatalf("expected the project preset, got %#v", list)
+	if len(list) != 2 || list[1].Source != "library" {
+		t.Fatalf("expected the library preset, got %#v", list)
 	}
 	if list[1].Verification == nil || list[1].Verification.Status != StatusVerified || list[1].Verification.Note != "Printed in PETG, snug fit" {
-		t.Fatalf("expected verification preserved on project preset, got %#v", list[1].Verification)
+		t.Fatalf("expected verification preserved on library preset, got %#v", list[1].Verification)
 	}
 	coreMap = list[1].Params["core"].(map[string]any)
 	if coreMap["diameter"] != 44.0 || coreMap["thickness"] != 6.0 {
@@ -259,8 +259,8 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		t.Fatalf("unexpected presets file on disk: %#v", env)
 	}
 
-	// Rename project preset and verify params and verification are preserved under the new key
-	renamedKey, err := Rename("lib/clip", dir, "thin_clip", "project", "Slim Clip", "Updated note", nil)
+	// Rename library preset and verify params and verification are preserved under the new key
+	renamedKey, err := Rename("lib/clip", dir, "thin_clip", "library", "Slim Clip", "Updated note", nil)
 	if err != nil || renamedKey != "slim_clip" {
 		t.Fatalf("Rename failed: key=%q err=%v", renamedKey, err)
 	}
@@ -272,11 +272,11 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		t.Fatalf("expected verification preserved after rename, got %#v", list[1].Verification)
 	}
 
-	// Delete project preset and verify canonical base cannot be deleted
-	if err := Delete("lib/clip", dir, "base", "project"); err == nil {
+	// Delete library preset and verify canonical base cannot be deleted
+	if err := Delete("lib/clip", dir, "base", "library"); err == nil {
 		t.Fatalf("expected deleting base preset to fail")
 	}
-	if err := Delete("lib/clip", dir, "slim_clip", "project"); err != nil {
+	if err := Delete("lib/clip", dir, "slim_clip", "library"); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 	list = List("lib/clip", dir, defaults, nil)
@@ -443,16 +443,16 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 
 	// Updating a hand-keyed library preset keeps its key and name; its verification goes back
 	// to unverified, keeping the note.
-	if err := Update("lib/lid", dir, "anchor_round_6_cup", "project", Values{
+	if err := Update("lib/lid", dir, "anchor_round_6_cup", "library", Values{
 		CurrentParams: map[string]any{"diameter": 186.5, "height": 10.0},
 		Baseline:      defaults,
 	}); err != nil {
-		t.Fatalf("Update project: %v", err)
+		t.Fatalf("Update library: %v", err)
 	}
 	list := List("lib/lid", dir, defaults, nil)
 	if len(list) != 2 || list[1].Key != "anchor_round_6_cup" || list[1].Description != "Original note" ||
 		list[1].Params["diameter"] != 186.5 {
-		t.Fatalf("unexpected updated project preset: %#v", list)
+		t.Fatalf("unexpected updated library preset: %#v", list)
 	}
 	if v := list[1].Verification; v == nil || v.Status != StatusUnverified || v.Note != "Snug fit" {
 		t.Fatalf("expected verification reset with its note kept, got %#v", v)
@@ -468,7 +468,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	}
 	list = List("lib/lid", dir, defaults, nil)
 	got := list[1]
-	if len(list) != 2 || got.Source != "project" || got.Label != "Anchor Hocking Round 6-Cup (1.5 qt)" ||
+	if len(list) != 2 || got.Source != "library" || got.Label != "Anchor Hocking Round 6-Cup (1.5 qt)" ||
 		got.Params["diameter"] != 186.5 || got.Verification != nil {
 		t.Fatalf("expected the library preset with a user layer, got %#v", list)
 	}
@@ -480,7 +480,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	}
 
 	// Renaming the library preset carries the layer with it.
-	newKey, err := Rename("lib/lid", dir, "anchor_round_6_cup", "project", "Anchor 6-Cup", "", nil)
+	newKey, err := Rename("lib/lid", dir, "anchor_round_6_cup", "library", "Anchor 6-Cup", "", nil)
 	if err != nil || newKey != "anchor_6_cup" {
 		t.Fatalf("Rename: key=%q err=%v", newKey, err)
 	}
@@ -500,7 +500,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	}
 
 	// Updating the library preset takes in the user's layer, and deleting it drops one.
-	for _, scope := range []string{"user", "project"} {
+	for _, scope := range []string{"user", "library"} {
 		if err := Update("lib/lid", dir, "anchor_6_cup", scope, Values{
 			CurrentParams: map[string]any{"diameter": 185.0, "height": 10.0},
 			Baseline:      defaults,
@@ -509,7 +509,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 		}
 	}
 	if list = List("lib/lid", dir, defaults, nil); list[1].UserLayer != nil || list[1].Params["diameter"] != 185.0 {
-		t.Fatalf("expected the project update to take in the layer, got %#v", list)
+		t.Fatalf("expected the library update to take in the layer, got %#v", list)
 	}
 	if err := Update("lib/lid", dir, "anchor_6_cup", "user", Values{
 		CurrentParams: map[string]any{"diameter": 184.0},
@@ -517,7 +517,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Delete("lib/lid", dir, "anchor_6_cup", "project"); err != nil {
+	if err := Delete("lib/lid", dir, "anchor_6_cup", "library"); err != nil {
 		t.Fatal(err)
 	}
 	if list = List("lib/lid", dir, defaults, nil); len(list) != 1 {
@@ -527,8 +527,8 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if err := Update("lib/lid", dir, "missing", "user", Values{}); !errors.Is(err, ErrPresetNotFound) {
 		t.Fatalf("Update of a missing preset: err=%v, want ErrPresetNotFound", err)
 	}
-	if err := Update("lib/lid", dir, "base", "project", Values{}); err == nil {
-		t.Fatal("expected a project update of the base preset to be refused")
+	if err := Update("lib/lid", dir, "base", "library", Values{}); err == nil {
+		t.Fatal("expected a library update of the base preset to be refused")
 	}
 }
 
@@ -583,28 +583,28 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 	betaID := "code-cad/shared_scripts/beta"
 	defaults := map[string]any{"size": 10.0}
 
-	if got := ProjectPresetPath(alphaID, sharedDir); got != filepath.Join(sharedDir, "alpha.presets.json") {
-		t.Fatalf("ProjectPresetPath(alpha) = %q", got)
+	if got := LibraryPresetPath(alphaID, sharedDir); got != filepath.Join(sharedDir, "alpha.presets.json") {
+		t.Fatalf("LibraryPresetPath(alpha) = %q", got)
 	}
-	if got := ProjectPresetPath(betaID, sharedDir); got != filepath.Join(sharedDir, "beta.presets.json") {
-		t.Fatalf("ProjectPresetPath(beta) = %q", got)
+	if got := LibraryPresetPath(betaID, sharedDir); got != filepath.Join(sharedDir, "beta.presets.json") {
+		t.Fatalf("LibraryPresetPath(beta) = %q", got)
 	}
 	canonicalDir := filepath.Join(sharedDir, "gamma")
-	if got := ProjectPresetPath("code-cad/shared_scripts/gamma", canonicalDir); got != filepath.Join(canonicalDir, "presets.json") {
-		t.Fatalf("ProjectPresetPath(canonical gamma) = %q", got)
+	if got := LibraryPresetPath("code-cad/shared_scripts/gamma", canonicalDir); got != filepath.Join(canonicalDir, "presets.json") {
+		t.Fatalf("LibraryPresetPath(canonical gamma) = %q", got)
 	}
-	if got := ProjectPresetPathForScript(filepath.Join(sharedDir, "alpha.py")); got != filepath.Join(sharedDir, "alpha.presets.json") {
-		t.Fatalf("ProjectPresetPathForScript(alpha.py) = %q", got)
+	if got := LibraryPresetPathForScript(filepath.Join(sharedDir, "alpha.py")); got != filepath.Join(sharedDir, "alpha.presets.json") {
+		t.Fatalf("LibraryPresetPathForScript(alpha.py) = %q", got)
 	}
-	if got := ProjectPresetPathForScript(filepath.Join(canonicalDir, "gamma.py")); got != filepath.Join(canonicalDir, "presets.json") {
-		t.Fatalf("ProjectPresetPathForScript(gamma.py) = %q", got)
+	if got := LibraryPresetPathForScript(filepath.Join(canonicalDir, "gamma.py")); got != filepath.Join(canonicalDir, "presets.json") {
+		t.Fatalf("LibraryPresetPathForScript(gamma.py) = %q", got)
 	}
 
 	// Save presets for alpha and beta in the same directory; verify complete isolation
-	if _, err := Create(alphaID, sharedDir, CreateOptions{Label: "Alpha Large", Scope: "project", Values: Values{CurrentParams: map[string]any{"size": 40.0}, Baseline: defaults}}); err != nil {
+	if _, err := Create(alphaID, sharedDir, CreateOptions{Label: "Alpha Large", Scope: "library", Values: Values{CurrentParams: map[string]any{"size": 40.0}, Baseline: defaults}}); err != nil {
 		t.Fatalf("Save alpha failed: %v", err)
 	}
-	if _, err := Create(betaID, sharedDir, CreateOptions{Label: "Beta Small", Scope: "project", Values: Values{CurrentParams: map[string]any{"size": 5.0}, Baseline: defaults}}); err != nil {
+	if _, err := Create(betaID, sharedDir, CreateOptions{Label: "Beta Small", Scope: "library", Values: Values{CurrentParams: map[string]any{"size": 5.0}, Baseline: defaults}}); err != nil {
 		t.Fatalf("Save beta failed: %v", err)
 	}
 
@@ -658,16 +658,16 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	if _, err := ListStrict("lib/corrupt_model", dir, defaults, nil); err == nil {
 		t.Fatalf("expected ListStrict to error on malformed JSON")
 	}
-	if _, err := Create("lib/corrupt_model", dir, CreateOptions{Label: "New", Scope: "project", Values: Values{CurrentParams: map[string]any{"width": 20.0}, Baseline: defaults}}); err == nil {
-		t.Fatalf("expected Save to error on malformed project presets.json")
+	if _, err := Create("lib/corrupt_model", dir, CreateOptions{Label: "New", Scope: "library", Values: Values{CurrentParams: map[string]any{"width": 20.0}, Baseline: defaults}}); err == nil {
+		t.Fatalf("expected Save to error on malformed library presets.json")
 	}
 	if err := SetVerification("lib/corrupt_model", dir, "base", "base", &Verification{Status: StatusVerified}); err == nil {
 		t.Fatalf("expected SetVerification to error on malformed presets.json")
 	}
-	if err := Delete("lib/corrupt_model", dir, "x", "project"); err == nil {
+	if err := Delete("lib/corrupt_model", dir, "x", "library"); err == nil {
 		t.Fatalf("expected Delete to error on malformed presets.json")
 	}
-	if _, err := Rename("lib/corrupt_model", dir, "x", "project", "Y", "", nil); err == nil {
+	if _, err := Rename("lib/corrupt_model", dir, "x", "library", "Y", "", nil); err == nil {
 		t.Fatalf("expected Rename to error on malformed presets.json")
 	}
 	if err := DowngradeBaseVerification(dir); err == nil {
@@ -786,12 +786,12 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			label := fmt.Sprintf("Variant %d", idx)
-			key, err := Create(modelID, dir, CreateOptions{Label: label, Description: "concurrent save", Scope: "project", Values: Values{CurrentParams: map[string]any{"val": float64(idx + 2)}, Baseline: defaults}})
+			key, err := Create(modelID, dir, CreateOptions{Label: label, Description: "concurrent save", Scope: "library", Values: Values{CurrentParams: map[string]any{"val": float64(idx + 2)}, Baseline: defaults}})
 			if err != nil {
 				errCh <- fmt.Errorf("Save(%d): %w", idx, err)
 				return
 			}
-			if err := SetVerification(modelID, dir, key, "project", &Verification{Status: StatusVerified, Note: label}); err != nil {
+			if err := SetVerification(modelID, dir, key, "library", &Verification{Status: StatusVerified, Note: label}); err != nil {
 				errCh <- fmt.Errorf("SetVerification(%d): %w", idx, err)
 				return
 			}
@@ -842,7 +842,7 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 	// 1. Unmodified component preset -> pull_tab omitted from params, only component_presets saved
 	key, err := Create("lib/can_lid", dir, CreateOptions{
 		Label: "Food 28oz",
-		Scope: "project",
+		Scope: "library",
 		Values: Values{
 			CurrentParams: map[string]any{
 				"core": map[string]any{"rim_diameter": 101.5},
@@ -864,7 +864,7 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 	// 2. Modified component preset -> only the single overridden field saved under pull_tab
 	if _, err := Create("lib/can_lid", dir, CreateOptions{
 		Label: "Food 28oz Hanging",
-		Scope: "project",
+		Scope: "library",
 		Values: Values{
 			CurrentParams: map[string]any{
 				"core": map[string]any{"rim_diameter": 101.5},
@@ -885,7 +885,7 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 	// 3. Disabled nullable group -> saved as null without component_presets
 	if _, err := Create("lib/can_lid", dir, CreateOptions{
 		Label: "No Tab",
-		Scope: "project",
+		Scope: "library",
 		Values: Values{
 			CurrentParams: map[string]any{
 				"core":     map[string]any{"rim_diameter": 54.0},
@@ -933,7 +933,7 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 	}
 
 	// Rename preserves component_presets
-	renamedKey, err := Rename("lib/can_lid", dir, "food_28oz", "project", "Large Food 28oz", "", nil)
+	renamedKey, err := Rename("lib/can_lid", dir, "food_28oz", "library", "Large Food 28oz", "", nil)
 	if err != nil || renamedKey != "large_food_28oz" {
 		t.Fatalf("Rename failed: key=%q err=%v", renamedKey, err)
 	}
@@ -987,16 +987,16 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "clip")
 
-	// A library ships a preferred preset in its project preset file.
-	projPath := ProjectPresetPath("lib/clip", dir)
-	if err := os.WriteFile(projPath, []byte(`{"preferred":"shipped","presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
+	// A library ships a preferred preset in its library preset file.
+	libPath := LibraryPresetPath("lib/clip", dir)
+	if err := os.WriteFile(libPath, []byte(`{"preferred":"shipped","presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := PreferredKey("lib/clip", dir); got != "shipped" {
-		t.Fatalf("project pin: PreferredKey = %q, want %q", got, "shipped")
+		t.Fatalf("library pin: PreferredKey = %q, want %q", got, "shipped")
 	}
 	if got := LoadModelSummary("lib/clip", dir, false).Preferred; got != "shipped" {
-		t.Fatalf("project pin: summary Preferred = %q, want %q", got, "shipped")
+		t.Fatalf("library pin: summary Preferred = %q, want %q", got, "shipped")
 	}
 
 	// A user pin overrides it, and is kept even though the user file holds no presets of its own.
@@ -1011,7 +1011,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 		t.Fatalf("expected provenance 'lib/clip', got %q", userFile.Model)
 	}
 
-	// Resetting to Base while the library ships a project pin records "base" in user scope
+	// Resetting to Base while the library ships a library pin records "base" in user scope
 	// so PreferredKey returns "" (Base) rather than falling back to the library pin.
 	if err := SetUserPreferred("lib/clip", dir, "base"); err != nil {
 		t.Fatal(err)
@@ -1036,8 +1036,8 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 		t.Fatalf("after deleting unrelated preset: PreferredKey = %q, want empty", got)
 	}
 
-	// Without a project pin, resetting to Base clears the user pin and leaves no empty file behind.
-	if err := os.WriteFile(projPath, []byte(`{"presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
+	// Without a library pin, resetting to Base clears the user pin and leaves no empty file behind.
+	if err := os.WriteFile(libPath, []byte(`{"presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetUserPreferred("lib/clip", dir, ""); err != nil {
@@ -1051,7 +1051,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 		t.Fatalf("expected empty user preset file to be removed, stat err = %v", serr)
 	}
 	if got := PreferredKey("lib/clip", dir); got != "" {
-		t.Fatalf("without project pin: PreferredKey = %q, want empty", got)
+		t.Fatalf("without library pin: PreferredKey = %q, want empty", got)
 	}
 }
 
@@ -1077,30 +1077,30 @@ func TestDeleteClearsPinAndRenameCarriesItAcrossScopes(t *testing.T) {
 		t.Fatalf("after rename: PreferredKey = %q, want slim_clip", got)
 	}
 
-	// A pin in the user file naming a project preset follows a rename there.
+	// A pin in the user file naming a library preset follows a rename there.
 	if _, err := Create("lib/clip", dir, CreateOptions{
 		Label: "Wide Clip",
-		Scope: "project",
+		Scope: "library",
 		Values: Values{
 			FullSnapshot:  true,
 			CurrentParams: map[string]any{"core": map[string]any{"thickness": 4.0}},
 			Baseline:      defaults,
 		},
 	}); err != nil {
-		t.Fatalf("Create project: %v", err)
+		t.Fatalf("Create library: %v", err)
 	}
 	if err := SetUserPreferred("lib/clip", dir, "wide_clip"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Rename("lib/clip", dir, "wide_clip", "project", "Trim Clip", "", nil); err != nil {
-		t.Fatalf("Rename project: %v", err)
+	if _, err := Rename("lib/clip", dir, "wide_clip", "library", "Trim Clip", "", nil); err != nil {
+		t.Fatalf("Rename library: %v", err)
 	}
 	if got := PreferredKey("lib/clip", dir); got != "trim_clip" {
 		t.Fatalf("cross-scope rename: PreferredKey = %q, want trim_clip", got)
 	}
 
 	// Deleting the pinned preset leaves no dangling pin behind.
-	if err := Delete("lib/clip", dir, "trim_clip", "project"); err != nil {
+	if err := Delete("lib/clip", dir, "trim_clip", "library"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if got := PreferredKey("lib/clip", dir); got != "" {
@@ -1232,14 +1232,14 @@ func TestReconcileSkipsFilesWithoutProvenance(t *testing.T) {
 func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "bin")
-	projPath := ProjectPresetPath("lib/bin", dir)
+	libPath := LibraryPresetPath("lib/bin", dir)
 	shipped := []byte(`{"preferred":"2x2x6u","presets":{"2x2x6u":{"label":"2x2x6u"}}}`)
-	if err := os.WriteFile(projPath, shipped, 0o644); err != nil {
+	if err := os.WriteFile(libPath, shipped, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	unchanged := func(step string) {
 		t.Helper()
-		got, err := os.ReadFile(projPath)
+		got, err := os.ReadFile(libPath)
 		if err != nil || string(got) != string(shipped) {
 			t.Fatalf("%s rewrote the library's presets.json: %s (err %v)", step, got, err)
 		}
@@ -1267,7 +1267,7 @@ func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
 
 	// A stale library pin is left for its author, not cleared by the user's delete.
 	shipped = []byte(`{"preferred":"gone","presets":{"2x2x6u":{"label":"2x2x6u"}}}`)
-	if err := os.WriteFile(projPath, shipped, 0o644); err != nil {
+	if err := os.WriteFile(libPath, shipped, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	saveUserPresetForTest(t, "lib/bin", dir, "Tall")
@@ -1281,8 +1281,8 @@ func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
 func TestProjectRenameCarriesTheUsersPinAndLayer(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "clip")
-	projPath := ProjectPresetPath("lib/clip", dir)
-	if err := os.WriteFile(projPath, []byte(`{"presets":{"thin":{"label":"Thin"},"slim_old":{"label":"Old"}}}`), 0o644); err != nil {
+	libPath := LibraryPresetPath("lib/clip", dir)
+	if err := os.WriteFile(libPath, []byte(`{"presets":{"thin":{"label":"Thin"},"slim_old":{"label":"Old"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	defaults := map[string]any{"size": 2.0}
@@ -1296,10 +1296,10 @@ func TestProjectRenameCarriesTheUsersPinAndLayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	saveUserPresetForTest(t, "lib/clip", dir, "Slim")
-	if _, err := Rename("lib/clip", dir, "thin", "project", "Slim", "", nil); !errors.Is(err, ErrPresetExists) {
+	if _, err := Rename("lib/clip", dir, "thin", "library", "Slim", "", nil); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("rename onto a user preset's key: err=%v, want ErrPresetExists", err)
 	}
-	if _, err := Rename("lib/clip", dir, "thin", "project", "Narrow", "", nil); err != nil {
+	if _, err := Rename("lib/clip", dir, "thin", "library", "Narrow", "", nil); err != nil {
 		t.Fatalf("Rename: %v", err)
 	}
 	if got := PreferredKey("lib/clip", dir); got != "narrow" {
@@ -1313,8 +1313,8 @@ func TestProjectRenameCarriesTheUsersPinAndLayer(t *testing.T) {
 func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "clip")
-	projPath := ProjectPresetPath("lib/clip", dir)
-	if err := os.WriteFile(projPath, []byte(`{"presets":{"thin":{"label":"Thin"}}}`), 0o644); err != nil {
+	libPath := LibraryPresetPath("lib/clip", dir)
+	if err := os.WriteFile(libPath, []byte(`{"presets":{"thin":{"label":"Thin"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
@@ -1323,13 +1323,13 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := MoveToProject("lib/clip", dir, "slim"); err != nil {
-		t.Fatalf("MoveToProject: %v", err)
+	if err := MoveToLibrary("lib/clip", dir, "slim"); err != nil {
+		t.Fatalf("MoveToLibrary: %v", err)
 	}
 	list := List("lib/clip", dir, defaults, nil)
 	moved := list[len(list)-1]
-	if moved.Key != "slim" || moved.Source != "project" || moved.UserLayer != nil {
-		t.Fatalf("expected slim as a project preset with no user layer, got %#v", moved)
+	if moved.Key != "slim" || moved.Source != "library" || moved.UserLayer != nil {
+		t.Fatalf("expected slim as a library preset with no user layer, got %#v", moved)
 	}
 	if got := moved.Params["core"].(map[string]any)["thickness"]; got != 4.0 {
 		t.Fatalf("moved values: thickness = %v, want 4", got)
@@ -1345,10 +1345,10 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveToProject("lib/clip", dir, "thin"); !errors.Is(err, ErrPresetExists) {
+	if err := MoveToLibrary("lib/clip", dir, "thin"); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("moving a user layer: err=%v, want ErrPresetExists", err)
 	}
-	if err := MoveToProject("lib/clip", dir, "missing"); !errors.Is(err, ErrPresetNotFound) {
+	if err := MoveToLibrary("lib/clip", dir, "missing"); !errors.Is(err, ErrPresetNotFound) {
 		t.Fatalf("moving a missing preset: err=%v, want ErrPresetNotFound", err)
 	}
 }
@@ -1406,14 +1406,14 @@ func TestPresetsKeepTheirFileOrder(t *testing.T) {
 
 	// Saving into the library's file adds at the end and leaves the rest where they were,
 	// and renaming keeps the preset's place.
-	save("M4", "project", 4.5)
-	if err := Update(modelID, dir, "m5", "project", Values{
+	save("M4", "library", 4.5)
+	if err := Update(modelID, dir, "m5", "library", Values{
 		CurrentParams: map[string]any{"size": 5.5},
 		Baseline:      defaults,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Rename(modelID, dir, "m10", "project", "M12", "", nil); err != nil {
+	if _, err := Rename(modelID, dir, "m10", "library", "M12", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	disk, err := os.ReadFile(presetsPath)
@@ -1461,22 +1461,22 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 		t.Fatalf("initial ListSummaries = %v, want nil", got)
 	}
 
-	// Save project presets with tags.
+	// Save library presets with tags.
 	if _, err := Create(modelID, dir, CreateOptions{
 		Label:       "Heavy",
 		Description: "Thick wall",
-		Scope:       "project",
+		Scope:       "library",
 		Tags:        []string{"  Structural ", "structural", "Heavy Duty"},
 		Values: Values{
 			CurrentParams: map[string]any{"width": 30.0},
 			Baseline:      defaults,
 		},
 	}); err != nil {
-		t.Fatalf("Save project: %v", err)
+		t.Fatalf("Save library: %v", err)
 	}
 	if _, err := Create(modelID, dir, CreateOptions{
 		Label: "Light",
-		Scope: "project",
+		Scope: "library",
 		Values: Values{
 			CurrentParams: map[string]any{"width": 15.0},
 			Baseline:      defaults,
@@ -1486,7 +1486,7 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	}
 
 	// Updating Heavy's values keeps its tags.
-	if err := Update(modelID, dir, "heavy", "project", Values{
+	if err := Update(modelID, dir, "heavy", "library", Values{
 		CurrentParams: map[string]any{"width": 32.0},
 		Baseline:      defaults,
 	}); err != nil {
@@ -1498,7 +1498,7 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	}
 
 	// SetVerification preserves tags.
-	if err := SetVerification(modelID, dir, "heavy", "project", &Verification{Status: StatusVerified}); err != nil {
+	if err := SetVerification(modelID, dir, "heavy", "library", &Verification{Status: StatusVerified}); err != nil {
 		t.Fatalf("SetVerification: %v", err)
 	}
 	listed = List(modelID, dir, defaults, nil)
@@ -1532,11 +1532,11 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	if summaries[0].Key != "base" || summaries[0].Source != "base" {
 		t.Fatalf("summaries[0] = %+v, want base", summaries[0])
 	}
-	if summaries[1].Key != "heavy" || summaries[1].Source != "project" || !summaries[1].UserLayer ||
+	if summaries[1].Key != "heavy" || summaries[1].Source != "library" || !summaries[1].UserLayer ||
 		!slices.Equal(summaries[1].Tags, []string{"Heavy Duty", "Structural"}) {
 		t.Fatalf("summaries[1] = %+v", summaries[1])
 	}
-	if summaries[2].Key != "light" || summaries[2].Source != "project" || summaries[2].Tags != nil {
+	if summaries[2].Key != "light" || summaries[2].Source != "library" || summaries[2].Tags != nil {
 		t.Fatalf("summaries[2] = %+v", summaries[2])
 	}
 	if summaries[3].Key != "mini" || summaries[3].Source != "user" || !slices.Equal(summaries[3].Tags, []string{"Small"}) {
@@ -1566,13 +1566,13 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 		t.Fatalf("tags after clearing = %v, want nil", got)
 	}
 
-	// Malformed project presets.json is ignored silently by ListSummaries.
+	// Malformed library presets.json is ignored silently by ListSummaries.
 	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte("{bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	malformedSummaries := ListSummaries(modelID, dir)
 	if len(malformedSummaries) != 3 || malformedSummaries[0].Key != "base" || malformedSummaries[1].Key != "heavy" || malformedSummaries[2].Key != "micro" {
-		t.Fatalf("ListSummaries with malformed project file = %+v", malformedSummaries)
+		t.Fatalf("ListSummaries with malformed library file = %+v", malformedSummaries)
 	}
 
 	// Spec summary suppresses Base even when presets exist; 0-preset model with Base metadata includes Base.
@@ -1597,17 +1597,17 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 
 	// Empty initially.
 	summary := LoadModelSummary(modelID, dir, false)
-	if summary.Tags != nil || summary.ProjectTags != nil || summary.UserTags != nil || summary.Presets != nil {
+	if summary.Tags != nil || summary.LibraryTags != nil || summary.UserTags != nil || summary.Presets != nil {
 		t.Fatalf("initial LoadModelSummary = %+v, want all nil", summary)
 	}
 
-	// Set project-scope tags on a model with no presets yet.
-	summary, err := SetModelTags(modelID, dir, "project", []string{"  Functional  ", "functional", "Workshop", "---"})
+	// Set library-scope tags on a model with no presets yet.
+	summary, err := SetModelTags(modelID, dir, "library", []string{"  Functional  ", "functional", "Workshop", "---"})
 	if err != nil {
-		t.Fatalf("SetModelTags project: %v", err)
+		t.Fatalf("SetModelTags library: %v", err)
 	}
-	if !slices.Equal(summary.ProjectTags, []string{"Functional", "Workshop"}) {
-		t.Fatalf("ProjectTags = %v", summary.ProjectTags)
+	if !slices.Equal(summary.LibraryTags, []string{"Functional", "Workshop"}) {
+		t.Fatalf("LibraryTags = %v", summary.LibraryTags)
 	}
 	if summary.UserTags != nil {
 		t.Fatalf("UserTags = %v, want nil", summary.UserTags)
@@ -1616,14 +1616,14 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 		t.Fatalf("Tags = %v", summary.Tags)
 	}
 
-	// Set user-scope tags: overlapping slug ("workshop") keeps project's first-seen label,
-	// while new user tags append after project tags.
+	// Set user-scope tags: overlapping slug ("workshop") keeps library's first-seen label,
+	// while new user tags append after library tags.
 	summary, err = SetModelTags(modelID, dir, "user", []string{"workshop", "  My Favorites  ", "my-favorites"})
 	if err != nil {
 		t.Fatalf("SetModelTags user: %v", err)
 	}
-	if !slices.Equal(summary.ProjectTags, []string{"Functional", "Workshop"}) {
-		t.Fatalf("ProjectTags = %v", summary.ProjectTags)
+	if !slices.Equal(summary.LibraryTags, []string{"Functional", "Workshop"}) {
+		t.Fatalf("LibraryTags = %v", summary.LibraryTags)
 	}
 	if !slices.Equal(summary.UserTags, []string{"My Favorites", "workshop"}) {
 		t.Fatalf("UserTags = %v", summary.UserTags)
@@ -1636,27 +1636,27 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 		t.Fatalf("user file Model = %q, want %q", userFile.Model, modelID)
 	}
 
-	// Save, Rename, and SetVerification in project scope preserve model-level tags.
+	// Save, Rename, and SetVerification in library scope preserve model-level tags.
 	if _, err := Create(modelID, dir, CreateOptions{
 		Label: "Heavy",
-		Scope: "project",
+		Scope: "library",
 		Values: Values{
 			CurrentParams: map[string]any{"width": 30.0},
 			Baseline:      defaults,
 		},
 	}); err != nil {
-		t.Fatalf("Save project: %v", err)
+		t.Fatalf("Save library: %v", err)
 	}
-	if _, err := Rename(modelID, dir, "heavy", "project", "Sturdy", "Updated", nil); err != nil {
-		t.Fatalf("Rename project: %v", err)
+	if _, err := Rename(modelID, dir, "heavy", "library", "Sturdy", "Updated", nil); err != nil {
+		t.Fatalf("Rename library: %v", err)
 	}
-	if err := SetVerification(modelID, dir, "sturdy", "project", &Verification{Status: StatusVerified}); err != nil {
-		t.Fatalf("SetVerification project: %v", err)
+	if err := SetVerification(modelID, dir, "sturdy", "library", &Verification{Status: StatusVerified}); err != nil {
+		t.Fatalf("SetVerification library: %v", err)
 	}
 
 	summary = LoadModelSummary(modelID, dir, false)
-	if !slices.Equal(summary.ProjectTags, []string{"Functional", "Workshop"}) {
-		t.Fatalf("ProjectTags after Save/Rename/SetVerification = %v", summary.ProjectTags)
+	if !slices.Equal(summary.LibraryTags, []string{"Functional", "Workshop"}) {
+		t.Fatalf("LibraryTags after Save/Rename/SetVerification = %v", summary.LibraryTags)
 	}
 	if !slices.Equal(summary.UserTags, []string{"My Favorites", "workshop"}) {
 		t.Fatalf("UserTags after Save/Rename/SetVerification = %v", summary.UserTags)
@@ -1665,7 +1665,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 		t.Fatalf("Presets after round-trip = %+v", summary.Presets)
 	}
 
-	// Clearing user tags removes the user file (since it had no presets/pin/base), leaving project tags intact.
+	// Clearing user tags removes the user file (since it had no presets/pin/base), leaving library tags intact.
 	summary, err = SetModelTags(modelID, dir, "user", []string{})
 	if err != nil {
 		t.Fatalf("SetModelTags clear user: %v", err)
@@ -1684,16 +1684,16 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 		t.Fatalf("expected empty user preset file to be removed, stat err = %v", err)
 	}
 
-	// Clearing project tags keeps presets.json because it still has the "sturdy" preset.
-	summary, err = SetModelTags(modelID, dir, "project", nil)
+	// Clearing library tags keeps presets.json because it still has the "sturdy" preset.
+	summary, err = SetModelTags(modelID, dir, "library", nil)
 	if err != nil {
-		t.Fatalf("SetModelTags clear project: %v", err)
+		t.Fatalf("SetModelTags clear library: %v", err)
 	}
-	if summary.ProjectTags != nil || summary.Tags != nil {
-		t.Fatalf("expected nil project/merged tags, got %+v", summary)
+	if summary.LibraryTags != nil || summary.Tags != nil {
+		t.Fatalf("expected nil library/merged tags, got %+v", summary)
 	}
 	if len(summary.Presets) != 2 || summary.Presets[0].Key != "base" || summary.Presets[1].Key != "sturdy" {
-		t.Fatalf("expected preset to remain after clearing project tags, got %+v", summary.Presets)
+		t.Fatalf("expected preset to remain after clearing library tags, got %+v", summary.Presets)
 	}
 
 	// Invalid scope returns an error, and malformed target file fails closed.
@@ -1703,8 +1703,8 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte("{bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetModelTags(modelID, dir, "project", []string{"x"}); err == nil {
-		t.Fatal("expected error for malformed project presets.json")
+	if _, err := SetModelTags(modelID, dir, "library", []string{"x"}); err == nil {
+		t.Fatal("expected error for malformed library presets.json")
 	}
 }
 

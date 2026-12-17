@@ -179,8 +179,8 @@ def test_save_keeps_only_component_presets_that_say_something() -> None:
 
 
 def test_a_user_layer_sits_on_its_preset_so_library_fixes_still_reach_it() -> None:
-    project = {"component_presets": {"pull_tab": "heavy_duty"}, "params": {"core": {"rim_diameter": 75.0}}}
-    layered = {**project, "user_layer": {"params": {"pull_tab": {"hanging_hole": True}}}}
+    library = {"component_presets": {"pull_tab": "heavy_duty"}, "params": {"core": {"rim_diameter": 75.0}}}
+    layered = {**library, "user_layer": {"params": {"pull_tab": {"hanging_hole": True}}}}
     assert resolve_preset(BIN_DEFAULTS, BIN_FIELDS, layered, BIN_COMPONENTS)["pull_tab"] == {
         "length": 8.0,
         "width": 20.0,

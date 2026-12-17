@@ -42,7 +42,7 @@ export function openingPresetKey(presets: Preset[], preferredKey: string, hasBas
 }
 
 /**
- * How many values a user preset changes in the project or base preset below it: each changed
+ * How many values a user preset changes in the library or base preset below it: each changed
  * field, and each component group whose preset it picks differently.
  */
 export function userLayerChangeCount(layer: Preset['user_layer']): number {

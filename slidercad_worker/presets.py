@@ -52,7 +52,7 @@ def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
 
     Returns the ``component_presets`` worth keeping, the ``baseline`` they imply (what the
     preset's sparse ``params`` are measured against), and the values without the ``bind=``
-    fields, which a preset never stores. With ``below``, the project preset a user's changes
+    fields, which a preset never stores. With ``below``, the library preset a user's changes
     sit on, both are measured against that preset instead of the model's defaults.
     """
     defaults, fields, components = _model(body)

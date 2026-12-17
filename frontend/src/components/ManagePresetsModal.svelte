@@ -65,7 +65,7 @@
 	const currentEditableModelTags = $derived(editableModelTags.tags);
 
 	const savedPresets = $derived(
-		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
+		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'library')),
 	);
 
 	const canonicalBase = $derived(studio.presets.find((p) => p.key === 'base') ?? null);
@@ -389,31 +389,32 @@
 		{#snippet userLayerNote(target: Preset)}
 			{#if target.user_layer}
 				<p class="hint">
-					Your user preset changes {describeUserLayerChanges(target.user_layer)} of this
-					{target.key === BASE_PRESET_KEY ? 'base' : 'project'} preset.
+					Your customizations to this {target.key === BASE_PRESET_KEY ? 'base' : 'library'} preset ({describeUserLayerChanges(
+						target.user_layer,
+					)}).
 				</p>
 			{/if}
 		{/snippet}
 
-		<!-- Revert for the user's changes to a project preset, Move for a preset of their own. -->
+		<!-- Revert for the user's changes to a library preset, Move for a preset of their own. -->
 		{#snippet scopeButton(target: Preset)}
 			{@const model = studio.activeModel}
 			{#if model && target.user_layer}
 				<IconButton
 					icon={LucideHistory}
-					label={`Revert ${target.label} to project preset`}
-					title="Revert to Project Preset"
+					label={`Revert ${target.label} to library preset`}
+					title="Revert to Library Preset"
 					disabled={actionBusy}
 					quiet
 					onclick={() => {
 						studio.presetActionTarget = { modelId: model.id, key: target.key, action: 'revert' };
 					}}
 				/>
-			{:else if model && studio.canMoveToProject(model, target)}
+			{:else if model && studio.canMoveToLibrary(model, target)}
 				<IconButton
 					icon={LucideFolderInput}
-					label={`Move ${target.label} to project preset`}
-					title="Move to Project Preset"
+					label={`Move ${target.label} to library preset`}
+					title="Move to Library Preset"
 					disabled={actionBusy}
 					quiet
 					onclick={() => {

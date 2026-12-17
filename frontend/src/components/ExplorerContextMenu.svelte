@@ -232,7 +232,7 @@
 			{@const locked = studio.readOnlyLibraryIds.has(model.library_id) && preset.source !== 'user'}
 			{@const lockedTitle = locked ? LOCKED_PRESET_TITLE : undefined}
 			{@const preferred = studio.preferredPresetOf(model) === preset.key}
-			{@const presetsFile = preset.source === 'project' ? model.presets_path : undefined}
+			{@const presetsFile = preset.source === 'library' ? model.presets_path : undefined}
 
 			<MenuItem
 				icon={LucidePenLine}
@@ -262,16 +262,16 @@
 			{#if preset.user_layer}
 				<MenuItem
 					icon={LucideHistory}
-					label="Revert to Project Preset…"
-					title="Remove your user preset's changes to this preset"
+					label="Revert to Library Preset…"
+					title="Remove your customizations to this preset"
 					onclick={() => handlePresetAction(model, preset, 'revert')}
 				/>
 			{/if}
 
-			{#if studio.canMoveToProject(model, preset)}
+			{#if studio.canMoveToLibrary(model, preset)}
 				<MenuItem
 					icon={LucideFolderInput}
-					label="Move to Project Preset…"
+					label="Move to Library Preset…"
 					title="Move this preset into the library's presets file"
 					onclick={() => handlePresetAction(model, preset, 'move')}
 				/>

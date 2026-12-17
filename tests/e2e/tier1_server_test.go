@@ -148,12 +148,12 @@ def create_box(params: BoxParams):
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
 
-	// T1-F9-01: save project-scoped preset
+	// T1-F9-01: save library-scoped preset
 	saveRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets")
 	code, saved := srv.postJSON(t, saveRoute, map[string]any{
 		"label":       "Wide Box",
 		"description": "25mm wide",
-		"scope":       "project",
+		"scope":       "library",
 		"params":      map[string]any{"width": 25.0},
 	})
 	if code != http.StatusOK || !saved["ok"].(bool) {
@@ -198,7 +198,7 @@ def create_box(params: BoxParams):
 	}
 
 	// T1-F9-05: delete saved preset & verify v1 envelope remains intact
-	delRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/"+selectedKey+"?scope=project")
+	delRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/"+selectedKey+"?scope=library")
 	dCode, dResp := srv.requestJSON(t, http.MethodDelete, delRoute, nil)
 	if dCode != http.StatusOK || !dResp["ok"].(bool) {
 		t.Fatalf("delete preset failed (%d): %v", dCode, dResp)
@@ -218,7 +218,7 @@ def create_box(params: BoxParams):
 	pinKey := "tall_box"
 	if code, resp := srv.postJSON(t, saveRoute, map[string]any{
 		"label":  "Tall Box",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"width": 40.0},
 	}); code != http.StatusOK || !resp["ok"].(bool) {
 		t.Fatalf("save Tall Box preset failed (%d): %v", code, resp)
@@ -253,7 +253,7 @@ func TestT1_F9_03_SharedFolderStemPresetsScoping(t *testing.T) {
 
 	cA, rA := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/shared/alpha", "/presets"), map[string]any{
 		"label":  "Preset A",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"width": 42.0},
 	})
 	if cA != http.StatusOK || !rA["ok"].(bool) {
@@ -261,7 +261,7 @@ func TestT1_F9_03_SharedFolderStemPresetsScoping(t *testing.T) {
 	}
 	cB, rB := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/shared/beta", "/presets"), map[string]any{
 		"label":  "Preset B",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"radius": 15.0},
 	})
 	if cB != http.StatusOK || !rB["ok"].(bool) {

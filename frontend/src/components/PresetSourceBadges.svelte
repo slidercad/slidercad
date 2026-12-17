@@ -5,9 +5,9 @@
 	import Badge from './Badge.svelte';
 
 	/**
-	 * Where a preset comes from: Base, Project or User. A user preset over a project or base preset
+	 * Where a preset comes from: Base, Library or User. A user preset over a library or base preset
 	 * shows both, the one below first. `compact` is the preset picker's form, which leaves out
-	 * Project when nothing sits over it: there it is the usual case.
+	 * Library when nothing sits over it: there it is the usual case.
 	 */
 	interface Props {
 		preset: Pick<Preset | PresetSummary, 'key' | 'source' | 'user_layer'>;
@@ -21,16 +21,16 @@
 	const isBase = $derived(preset.key === BASE_PRESET_KEY);
 	const layered = $derived(Boolean(preset.user_layer));
 	const showBase = $derived(isBase && !hideBase);
-	const showProject = $derived(preset.source === 'project' && (!compact || layered));
+	const showLibrary = $derived(preset.source === 'library' && (!compact || layered));
 	const showUser = $derived(preset.source === 'user' || layered);
 	const userTitle = $derived.by(() => {
-		if (!layered) return 'Your own preset, saved on this device';
-		const below = isBase ? 'base' : 'project';
+		if (!layered) return 'Your personal preset';
+		const below = isBase ? 'base' : 'library';
 		// A preset's summary only says there are changes; the full preset says how many.
 		const changes = typeof preset.user_layer === 'object' ? describeUserLayerChanges(preset.user_layer) : '';
 		return changes
-			? `Your user preset changes ${changes} of this ${below} preset, on this device`
-			: `Your user preset changes this ${below} preset, on this device`;
+			? `Your customizations to this ${below} preset (${changes})`
+			: `Your customizations to this ${below} preset`;
 	});
 	const size = $derived(compact ? 'compact' : 'xs');
 </script>
@@ -40,9 +40,9 @@
 		{PRESET_SOURCE_BADGES.base.label}
 	</Badge>
 {/if}
-{#if showProject}
-	<Badge tone={PRESET_SOURCE_BADGES.project.tone} {size} title="Saved in the project folder">
-		{PRESET_SOURCE_BADGES.project.label}
+{#if showLibrary}
+	<Badge tone={PRESET_SOURCE_BADGES.library.tone} {size} title="One of the library's presets">
+		{PRESET_SOURCE_BADGES.library.label}
 	</Badge>
 {/if}
 {#if showUser}

@@ -85,8 +85,8 @@ func (s *Server) writePresetSaved(w http.ResponseWriter, r *http.Request, modelI
 }
 
 func presetScope(raw string) string {
-	if strings.TrimSpace(raw) == "project" {
-		return "project"
+	if strings.TrimSpace(raw) == "library" {
+		return "library"
 	}
 	return "user"
 }
@@ -114,7 +114,7 @@ func (s *Server) handleCreatePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := presetScope(req.Scope)
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 	schema, ok := s.presetSchema(w, r, modelID)
@@ -153,7 +153,7 @@ func (s *Server) handleCreatePreset(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleUpdatePreset saves the UI's current values into an existing preset: a library preset
-// ("project"), or the user's own preset or their changes to a library or base preset ("user").
+// ("library"), or the user's own preset or their changes to a library or base preset ("user").
 func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -168,7 +168,7 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := presetScope(req.Scope)
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 	schema, ok := s.presetSchema(w, r, modelID)
@@ -226,9 +226,9 @@ func (s *Server) handleRevertPreset(w http.ResponseWriter, r *http.Request) {
 	s.writePresetSaved(w, r, modelID, key, schema)
 }
 
-// handleMovePresetToProject moves a preset of the user's own into the project's presets file, so
-// it travels with the library. A read-only library takes no project presets.
-func (s *Server) handleMovePresetToProject(w http.ResponseWriter, r *http.Request) {
+// handleMovePresetToLibrary moves a preset of the user's own into the library's presets file, so
+// it travels with the library. A read-only library takes no library presets.
+func (s *Server) handleMovePresetToLibrary(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok || s.refuseReadOnly(w, modelID) {
 		return
@@ -238,13 +238,13 @@ func (s *Server) handleMovePresetToProject(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	err := presets.MoveToProject(modelID, schema.Model.Dir, key)
+	err := presets.MoveToLibrary(modelID, schema.Model.Dir, key)
 	switch {
 	case errors.Is(err, presets.ErrPresetNotFound):
 		writeError(w, http.StatusNotFound, "preset_not_found", "No preset of your own has that key")
 		return
 	case errors.Is(err, presets.ErrPresetExists):
-		writeError(w, http.StatusConflict, "preset_exists", "The project already has a preset with that key")
+		writeError(w, http.StatusConflict, "preset_exists", "The library already has a preset with that key")
 		return
 	case err != nil:
 		writeError(w, http.StatusUnprocessableEntity, "preset_move_error", err.Error())

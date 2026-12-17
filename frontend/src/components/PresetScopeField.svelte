@@ -2,22 +2,22 @@
 	import type { PresetScope } from '../lib/studioState.svelte';
 
 	/**
-	 * Where a preset is saved: the project folder, or this device. Each dialog says what that means
-	 * for it. When the project cannot take it, Project stays in view, unavailable, saying why.
+	 * Whose a preset is: the library's, or the user's own. Each dialog says what that means
+	 * for it. When the library cannot take it, Library stays in view, unavailable, saying why.
 	 */
 	interface Props {
 		scope: PresetScope;
-		projectHint: string;
+		libraryHint: string;
 		userHint: string;
-		/** Why the project cannot take this save; empty when it can. */
-		projectBlocked?: string;
+		/** Why the library cannot take this save; empty when it can. */
+		libraryBlocked?: string;
 	}
 
-	let { scope = $bindable(), projectHint, userHint, projectBlocked = '' }: Props = $props();
+	let { scope = $bindable(), libraryHint, userHint, libraryBlocked = '' }: Props = $props();
 
 	const options = $derived([
 		{ value: 'user' as const, label: 'User', hint: userHint, blocked: '' },
-		{ value: 'project' as const, label: 'Project', hint: projectBlocked || projectHint, blocked: projectBlocked },
+		{ value: 'library' as const, label: 'Library', hint: libraryBlocked || libraryHint, blocked: libraryBlocked },
 	]);
 </script>
 

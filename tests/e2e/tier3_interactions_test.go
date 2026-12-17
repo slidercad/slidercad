@@ -45,7 +45,7 @@ def create_box(params: BoxParams):
 			defer wg.Done()
 			payload, _ := json.Marshal(map[string]any{
 				"label":  fmt.Sprintf("p%d", idx),
-				"scope":  "project",
+				"scope":  "library",
 				"params": map[string]any{"width": float64(20 + idx)},
 			})
 			resp, raw, err := srv.doRaw(http.MethodPost, route, payload, nil, "")
@@ -95,7 +95,7 @@ def create_box(params: BoxParams):
 	// Trigger one more presets edit to assert strictly increasing sequence ID
 	_, _ = srv.postJSON(t, route, map[string]any{
 		"label":  "p_seq_check",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"width": 99.0},
 	})
 	evt2 := sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
@@ -218,7 +218,7 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 
 	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", "/presets"), map[string]any{
 		"label":        "Verified Fine",
-		"scope":        "project",
+		"scope":        "library",
 		"params":       jsonMap(t, detail["defaults"], "defaults"),
 		"verification": map[string]any{"status": "verified", "note": "E2E verified"},
 	})
@@ -337,7 +337,7 @@ func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
 	pRoute := encodeModelRoute("", "/api/models/", "mylib/typing_bom", "/presets")
 	sCode, sResp := srv.postJSON(t, pRoute, map[string]any{
 		"label":  "BOM Combo",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"opt_float": 12.5, "opt_bool": nil, "tags": []string{"m3"}},
 	})
 	if sCode != http.StatusOK || !sResp["ok"].(bool) {

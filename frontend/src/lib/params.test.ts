@@ -281,7 +281,7 @@ describe('params helpers', () => {
 			key: 'food_28oz',
 			label: 'Food 28oz',
 			description: '',
-			source: 'project',
+			source: 'library',
 			component_presets: { pull_tab: 'heavy_duty', gridfinity: 'no_magnets' },
 			params: { core: { rim_diameter: 101.5 }, pull_tab: { hanging_hole: true } },
 		};
@@ -483,7 +483,7 @@ describe('params helpers', () => {
 						key: 'heavy',
 						label: 'Heavy',
 						description: '',
-						source: 'project',
+						source: 'library',
 						params: { head_style: 'countersunk', elongation: 6 },
 						resolved_params: { head_style: 'countersunk', elongation: 6 },
 					},
@@ -555,7 +555,7 @@ describe('a spec has no defaults', () => {
 			key: 'disc_6x2',
 			label: '6 x 2',
 			description: '',
-			source: 'project',
+			source: 'library',
 			params: { diameter: 6, thickness: 2 },
 			resolved_params: { diameter: 6, thickness: 2 },
 		};

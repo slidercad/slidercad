@@ -177,10 +177,10 @@
 				{#if node.preset.user_layer}
 					<RowIcon
 						icon={LucideUserPen}
-						title="Your user preset changes this preset on this device. Right-click to revert."
+						title="Your customizations to this library preset. Right-click to revert."
 					/>
 				{:else if node.preset.source === 'user'}
-					<RowIcon icon={LucideUser} title="Your own preset, saved on this device" />
+					<RowIcon icon={LucideUser} title="Your personal preset" />
 				{/if}
 				{#if studio.preferredPresetOf(node.model) === node.preset.key}
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />

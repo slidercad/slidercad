@@ -36,9 +36,9 @@
 		return studio.presets.find((p) => normalizePresetLabel(p.label) === norm || p.key === slug) ?? null;
 	});
 
-	const userScopedComponentWarnings = $derived(scope === 'project' ? studio.userComponentPresetWarnings : []);
+	const userScopedComponentWarnings = $derived(scope === 'library' ? studio.userComponentPresetWarnings : []);
 
-	const submitLabel = $derived(scope === 'project' ? 'Create Project Preset' : 'Create User Preset');
+	const submitLabel = $derived(scope === 'library' ? 'Create Library Preset' : 'Create User Preset');
 	const scriptFile = $derived(pathBasename(studio.activeModel?.rel_path ?? ''));
 
 	function initializeForm() {
@@ -56,8 +56,8 @@
 		description = '';
 		tags = [];
 		tagDraft = '';
-		// A read-only library takes no project presets; the user's own settings always can.
-		scope = studio.config.preset_save_scope === 'project' && !studio.activeLibraryReadOnly ? 'project' : 'user';
+		// A read-only library takes no library presets; the user's own settings always can.
+		scope = studio.config.preset_save_scope === 'library' && !studio.activeLibraryReadOnly ? 'library' : 'user';
 	}
 
 	let isOpen = $derived(studio.createPresetModalOpen && Boolean(studio.activeModel));
@@ -181,9 +181,9 @@
 
 			<PresetScopeField
 				bind:scope
-				projectBlocked={studio.activeLibraryReadOnly ? READ_ONLY_LIBRARY_HINT : ''}
-				userHint="Saved in your user settings on this device."
-				projectHint="Saved in the project folder alongside the model."
+				libraryBlocked={studio.activeLibraryReadOnly ? READ_ONLY_LIBRARY_HINT : ''}
+				userHint="Your personal preset."
+				libraryHint="Adds a preset to the library."
 			/>
 
 			{#if userScopedComponentWarnings.length > 0}

@@ -89,7 +89,7 @@ const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
 
-/** Why a read-only library takes no project presets, where a save offers Project. */
+/** Why a read-only library takes no library presets, where a save offers Library. */
 export const READ_ONLY_LIBRARY_HINT = 'This library is read-only, so its presets cannot be changed.';
 
 function loadTagSort(): TagSortMode {
@@ -158,7 +158,7 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert' | 'move';
 
 /** Where an update to a preset can go: its library's presets file (or code), or this device. */
-export type PresetScope = 'project' | 'user';
+export type PresetScope = 'library' | 'user';
 
 export class StudioState {
 	// Config & environment
@@ -524,8 +524,8 @@ export class StudioState {
 	selectedPreset = $derived(this.presets.find((p) => p.key === this.selectedPresetKey) ?? null);
 
 	/**
-	 * Groups whose picked component preset is a user preset, which a project preset cannot carry
-	 * to anyone else: one warning each, for a save into the project folder.
+	 * Groups whose picked component preset is a user preset, which a library preset cannot carry
+	 * with it: one warning each, for a save into the library.
 	 */
 	userComponentPresetWarnings = $derived.by<string[]>(() => {
 		const warnings: string[] = [];
@@ -537,7 +537,7 @@ export class StudioState {
 			if (matched?.source === 'user') {
 				const kind = f.component_role === 'spec' ? 'spec' : 'component';
 				warnings.push(
-					`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't saved in the project folder.`,
+					`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't part of the library.`,
 				);
 			}
 		}
@@ -1260,7 +1260,7 @@ export class StudioState {
 						this.activeModel = {
 							...this.activeModel,
 							tags: refreshed.tags,
-							project_tags: refreshed.project_tags,
+							library_tags: refreshed.library_tags,
 							user_tags: refreshed.user_tags,
 							presets: refreshed.presets,
 							has_readme: refreshed.has_readme,
@@ -1871,20 +1871,20 @@ export class StudioState {
 	}
 
 	/**
-	 * Why an update to this preset cannot go to the project, or '' when it can. The base preset's
+	 * Why an update to this preset cannot go to the library, or '' when it can. The base preset's
 	 * values are the model's code, which Update Source File changes, not a preset save.
 	 */
-	projectUpdateBlocked(preset: Preset | null = this.selectedPreset): string {
-		if (!preset || preset.source === 'user') return 'This is your own preset, saved on this device.';
-		if (preset.key === BASE_PRESET_KEY) return "Base values come from the model's code, not the project's presets.";
+	libraryUpdateBlocked(preset: Preset | null = this.selectedPreset): string {
+		if (!preset || preset.source === 'user') return 'This is your personal preset.';
+		if (preset.key === BASE_PRESET_KEY) return "Base values come from the model's code, not the library's presets.";
 		if (this.activeLibraryReadOnly) return READ_ONLY_LIBRARY_HINT;
 		return '';
 	}
 
-	/** Where the selected preset's update can go: any preset takes the user's changes on this device. */
+	/** Where the selected preset's update can go: any preset takes the user's customizations. */
 	presetUpdateScopes(preset: Preset | null = this.selectedPreset): PresetScope[] {
 		if (!preset) return [];
-		return this.projectUpdateBlocked(preset) ? ['user'] : ['project', 'user'];
+		return this.libraryUpdateBlocked(preset) ? ['user'] : ['library', 'user'];
 	}
 
 	/** Saves the current values into an existing preset of the open model. */
@@ -1926,18 +1926,18 @@ export class StudioState {
 	}
 
 	/**
-	 * Whether a preset can move into the project: one of the user's own, of a model in a library
+	 * Whether a preset can move into the library: one of the user's own, of a model in a library
 	 * they can edit. The base preset and the user's changes to a library preset never are.
 	 */
-	canMoveToProject(model: Pick<ModelInfo, 'library_id'>, preset: Pick<PresetSummary, 'source'>): boolean {
+	canMoveToLibrary(model: Pick<ModelInfo, 'library_id'>, preset: Pick<PresetSummary, 'source'>): boolean {
 		return preset.source === 'user' && !this.readOnlyLibraryIds.has(model.library_id);
 	}
 
-	/** Moves a preset of the user's own into the open model's project presets, keeping its key. */
-	async movePresetToProject(key: string): Promise<void> {
+	/** Moves a preset of the user's own into the open model's library presets, keeping its key. */
+	async movePresetToLibrary(key: string): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
-		const resp = await api.movePresetToProject(modelId, key);
+		const resp = await api.movePresetToLibrary(modelId, key);
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to move preset');
 		}
@@ -2061,16 +2061,16 @@ export class StudioState {
 	 * library's own tags are locked, and the user's go in their own file.
 	 */
 	editableModelTags(model: ModelInfo): { tags: string[]; locked: string[] } {
-		const project = model.project_tags ?? [];
+		const library = model.library_tags ?? [];
 		const user = model.user_tags ?? [];
 		return this.readOnlyLibraryIds.has(model.library_id)
-			? { tags: normalizeTags(user), locked: project }
-			: { tags: normalizeTags([...project, ...user]), locked: [] };
+			? { tags: normalizeTags(user), locked: library }
+			: { tags: normalizeTags([...library, ...user]), locked: [] };
 	}
 
 	/**
 	 * Saves the tags `editableModelTags` offered. In a writable library they all
-	 * go in its presets file, taking over any the user kept on this computer.
+	 * go in its presets file, taking over any the user kept as their own.
 	 */
 	async saveModelTags(modelId: string, tags: string[]): Promise<void> {
 		const model = this.models.find((m) => m.id === modelId) ?? this.activeModel;
@@ -2079,7 +2079,7 @@ export class StudioState {
 			await this.setModelTags(modelId, tags, 'user');
 			return;
 		}
-		await this.setModelTags(modelId, tags, 'project');
+		await this.setModelTags(modelId, tags, 'library');
 		if ((model.user_tags?.length ?? 0) > 0) {
 			await this.setModelTags(modelId, [], 'user');
 		}
@@ -2092,14 +2092,14 @@ export class StudioState {
 		await this.renamePreset(preset.key, preset.source, label, preset.description, tags);
 	}
 
-	async setModelTags(modelId: string, tags: string[], scope?: 'project' | 'user'): Promise<void> {
+	async setModelTags(modelId: string, tags: string[], scope?: 'library' | 'user'): Promise<void> {
 		const resp = await api.setModelTags(modelId, tags, scope);
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to update model tags');
 		}
 		const patch = {
 			tags: resp.tags ?? [],
-			project_tags: resp.project_tags ?? [],
+			library_tags: resp.library_tags ?? [],
 			user_tags: resp.user_tags ?? [],
 		};
 		this.models = this.models.map((m) => (m.id === modelId ? { ...m, ...patch } : m));

@@ -20,7 +20,7 @@ describe('verification helpers', () => {
 			key: 'p1',
 			label: 'P1',
 			description: '',
-			source: 'project',
+			source: 'library',
 			verification: { status: 'usable', note: '  Tight fit on PETG  ' },
 			params: {},
 		};

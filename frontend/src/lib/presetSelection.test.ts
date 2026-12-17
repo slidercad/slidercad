@@ -9,7 +9,7 @@ import {
 } from './presetSelection';
 import type { Preset } from './types';
 
-const preset = (key: string): Preset => ({ key, label: key, description: '', source: 'project', params: {} });
+const preset = (key: string): Preset => ({ key, label: key, description: '', source: 'library', params: {} });
 
 describe('openingPresetKey', () => {
 	const presets = [preset('disc_6x2'), preset('disc_8x3')];

@@ -18,9 +18,9 @@
 	{#snippet children(preset)}
 		Delete <span class="font-semibold">{preset.label}</span>? It is removed from
 		{#if preset.source === 'user'}
-			the presets saved on this computer.
+			your presets.
 		{:else}
-			the library's <code>{presetsFile}</code>{#if preset.user_layer}, along with your user preset's changes to it{/if}.
+			the library's <code>{presetsFile}</code>{#if preset.user_layer}, along with your customizations to it{/if}.
 		{/if}
 		This cannot be undone.
 	{/snippet}

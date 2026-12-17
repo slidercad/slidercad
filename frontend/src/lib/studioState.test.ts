@@ -14,7 +14,7 @@ const mockApi = vi.hoisted(() => ({
 	createPreset: vi.fn(),
 	updatePreset: vi.fn(),
 	revertPreset: vi.fn(),
-	movePresetToProject: vi.fn(),
+	movePresetToLibrary: vi.fn(),
 	setPresetVerification: vi.fn(),
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
@@ -339,7 +339,7 @@ describe('StudioState', () => {
 						key: 'disc_6x2',
 						label: '6 x 2',
 						description: '',
-						source: 'project',
+						source: 'library',
 						params: { diameter: 6, thickness: 2 },
 						resolved_params: { diameter: 6, thickness: 2 },
 					},
@@ -347,7 +347,7 @@ describe('StudioState', () => {
 						key: 'disc_8x3',
 						label: '8 x 3',
 						description: '',
-						source: 'project',
+						source: 'library',
 						params: { diameter: 8, thickness: 3 },
 						resolved_params: { diameter: 8, thickness: 3 },
 					},
@@ -1590,7 +1590,7 @@ describe('StudioState tags & browse mode', () => {
 		const box = {
 			...makeModel('lib/box', '/lib/box.py'),
 			tags: ['Storage'],
-			presets: [{ key: 'grid', label: 'Grid', source: 'project', tags: ['Gridfinity'] }],
+			presets: [{ key: 'grid', label: 'Grid', source: 'library', tags: ['Gridfinity'] }],
 		};
 		const lug = {
 			...makeModel('lib/lug', '/lib/lug.py'),
@@ -1737,11 +1737,11 @@ describe('StudioState tags & browse mode', () => {
 	});
 
 	describe('Save on the selected preset', () => {
-		const project: Preset = {
+		const library: Preset = {
 			key: 'wide',
 			label: 'Wide',
 			description: '',
-			source: 'project',
+			source: 'library',
 			params: { width: 20 },
 			resolved_params: { width: 20 },
 		};
@@ -1759,21 +1759,21 @@ describe('StudioState tags & browse mode', () => {
 			state.params = { ...state.params, width: 25 };
 		}
 
-		it('asks where a project preset in an editable library goes', async () => {
-			await openWith(false, project);
+		it('asks where a library preset in an editable library goes', async () => {
+			await openWith(false, library);
 			await state.saveSelectedPreset();
 			expect(state.updatePresetModalOpen).toBe(true);
 			expect(mockApi.updatePreset).not.toHaveBeenCalled();
 		});
 
 		it('asks before a first change to a read-only library preset', async () => {
-			await openWith(true, project);
+			await openWith(true, library);
 			await state.saveSelectedPreset();
 			expect(state.updatePresetModalOpen).toBe(true);
 		});
 
 		it('updates the user preset over a read-only library preset at once', async () => {
-			await openWith(true, { ...project, user_layer: { params: { width: 22 } } });
+			await openWith(true, { ...library, user_layer: { params: { width: 22 } } });
 			mockApi.updatePreset.mockResolvedValueOnce({ ok: true, selected_key: 'wide', presets: state.presets });
 			await state.saveSelectedPreset();
 			expect(state.updatePresetModalOpen).toBe(false);
@@ -1784,42 +1784,42 @@ describe('StudioState tags & browse mode', () => {
 			);
 		});
 
-		it('keeps the base preset out of the project and says why', async () => {
-			await openWith(false, project);
+		it('keeps the base preset out of the library and says why', async () => {
+			await openWith(false, library);
 			await state.selectPreset('base');
 			state.params = { ...state.params, width: 25 };
 			const base = state.selectedPreset;
 			expect(state.presetUpdateScopes(base)).toEqual(['user']);
-			expect(state.projectUpdateBlocked(base)).toMatch(/model's code/);
+			expect(state.libraryUpdateBlocked(base)).toMatch(/model's code/);
 			await state.saveSelectedPreset();
 			expect(state.updatePresetModalOpen).toBe(true);
 		});
 
-		it('moves a preset of the user own into the project, only where the library can take it', async () => {
-			const mine: Preset = { ...project, key: 'mine', label: 'Mine', source: 'user' };
+		it('moves a preset of the user own into the library, only where the library can take it', async () => {
+			const mine: Preset = { ...library, key: 'mine', label: 'Mine', source: 'user' };
 			await openWith(false, mine);
-			expect(state.canMoveToProject(state.activeModel!, mine)).toBe(true);
-			expect(state.canMoveToProject(state.activeModel!, project)).toBe(false);
-			mockApi.movePresetToProject.mockResolvedValueOnce({
+			expect(state.canMoveToLibrary(state.activeModel!, mine)).toBe(true);
+			expect(state.canMoveToLibrary(state.activeModel!, library)).toBe(false);
+			mockApi.movePresetToLibrary.mockResolvedValueOnce({
 				ok: true,
 				selected_key: 'mine',
-				presets: [...state.presets.filter((p) => p.key !== 'mine'), { ...mine, source: 'project' }],
+				presets: [...state.presets.filter((p) => p.key !== 'mine'), { ...mine, source: 'library' }],
 			});
-			await state.movePresetToProject('mine');
-			expect(mockApi.movePresetToProject).toHaveBeenCalledWith('lib/box', 'mine');
-			expect(state.models[0].presets?.find((p) => p.key === 'mine')?.source).toBe('project');
+			await state.movePresetToLibrary('mine');
+			expect(mockApi.movePresetToLibrary).toHaveBeenCalledWith('lib/box', 'mine');
+			expect(state.models[0].presets?.find((p) => p.key === 'mine')?.source).toBe('library');
 
 			state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: true }] };
-			expect(state.canMoveToProject(state.activeModel!, mine)).toBe(false);
+			expect(state.canMoveToLibrary(state.activeModel!, mine)).toBe(false);
 		});
 
-		it('revert brings back the project values of the selected preset', async () => {
-			await openWith(true, { ...project, user_layer: { params: { width: 22 } } });
+		it('revert brings back the library values of the selected preset', async () => {
+			await openWith(true, { ...library, user_layer: { params: { width: 22 } } });
 			mockApi.revertPreset.mockResolvedValueOnce({
 				ok: true,
 				presets: [
 					{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
-					project,
+					library,
 				],
 			});
 			await state.revertPreset('wide');
@@ -1869,7 +1869,7 @@ describe('StudioState tags & browse mode', () => {
 			...makeModel('lib/caddy', '/lib/caddy.py'),
 			presets: [
 				{ key: 'base', label: 'Base', source: 'base' },
-				{ key: '13pack', label: '13-Pack', source: 'project', tags: ['RC'] },
+				{ key: '13pack', label: '13-Pack', source: 'library', tags: ['RC'] },
 			],
 		};
 		state.config = {
@@ -1914,15 +1914,15 @@ describe('StudioState tags & browse mode', () => {
 
 	it("saveModelTags moves the user's own tags into a writable library and keeps them local in a read-only one", async () => {
 		const box = makeModel('lib/box', '/lib/box/box.py');
-		box.project_tags = ['Gridfinity'];
+		box.library_tags = ['Gridfinity'];
 		box.user_tags = ['Mine'];
 		state.models = [box];
 		expect(state.editableModelTags(box)).toEqual({ tags: ['Gridfinity', 'Mine'], locked: [] });
 
-		mockApi.setModelTags.mockResolvedValue({ ok: true, tags: [], project_tags: [], user_tags: [] });
+		mockApi.setModelTags.mockResolvedValue({ ok: true, tags: [], library_tags: [], user_tags: [] });
 		await state.saveModelTags('lib/box', ['Gridfinity', 'Mine']);
 		expect(mockApi.setModelTags.mock.calls).toEqual([
-			['lib/box', ['Gridfinity', 'Mine'], 'project'],
+			['lib/box', ['Gridfinity', 'Mine'], 'library'],
 			['lib/box', [], 'user'],
 		]);
 
@@ -1946,7 +1946,7 @@ describe('StudioState tags & browse mode', () => {
 		mockApi.setModelTags.mockResolvedValueOnce({
 			ok: true,
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
 		});
 
@@ -1955,12 +1955,12 @@ describe('StudioState tags & browse mode', () => {
 		expect(mockApi.setModelTags).toHaveBeenCalledWith('lib/box', ['Storage'], 'user');
 		expect(state.models[0]).toMatchObject({
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
 		});
 		expect(state.activeModel).toMatchObject({
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
 		});
 		expect(state.knownTags.map((t) => t.label)).toEqual(['Desk', 'Gridfinity', 'Storage']);
@@ -1985,9 +1985,9 @@ describe('StudioState tags & browse mode', () => {
 		const updatedBox: ModelInfo = {
 			...box,
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
-			presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+			presets: [{ key: '2x2', label: '2x2', source: 'library', tags: ['Compact'] }],
 		};
 		mockApi.listModels.mockResolvedValueOnce({
 			ok: true,
@@ -1999,9 +1999,9 @@ describe('StudioState tags & browse mode', () => {
 
 		expect(state.activeModel).toMatchObject({
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
-			presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+			presets: [{ key: '2x2', label: '2x2', source: 'library', tags: ['Compact'] }],
 		});
 	});
 });

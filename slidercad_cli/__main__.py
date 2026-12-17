@@ -29,7 +29,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="slidercad-cli",
         description="Validate and inspect SliderCAD model libraries without launching the desktop app.",
         epilog=(
-            "Note: only project-scope presets (presets.json / <stem>.presets.json) are checked; "
+            "Note: only library presets (presets.json / <stem>.presets.json) are checked; "
             "user-scope presets stored in SliderCAD's config folder are ignored."
         ),
     )
@@ -41,7 +41,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "check",
         help="Validate discovery, side-effect-free imports, schemas, presets, and geometry",
         epilog=(
-            "Note: checks project-scope presets beside each model only; user-scope presets stored "
+            "Note: checks library presets beside each model only; user-scope presets stored "
             "in SliderCAD's config folder are not checked."
         ),
     )
@@ -65,7 +65,7 @@ def _build_parser() -> argparse.ArgumentParser:
     info_parser = subparsers.add_parser(
         "info",
         help="Show configured libraries, discovered models, presets, and component links",
-        epilog="Note: reports project-scope presets only; user-scope presets are not included.",
+        epilog="Note: reports library presets only; user-scope presets are not included.",
     )
     info_parser.add_argument("path", nargs="?", default=None, help="Optional model file or library folder")
     info_fmt = info_parser.add_mutually_exclusive_group()
@@ -83,14 +83,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "export",
         help="Export a model to STL, STEP, or 3MF",
         epilog=(
-            "Note: uses project-scope presets beside the model only; user-scope presets stored "
+            "Note: uses library presets beside the model only; user-scope presets stored "
             "in SliderCAD's config folder are not used."
         ),
     )
     export_parser.add_argument("file", help="Model file to export")
     export_preset = export_parser.add_mutually_exclusive_group()
     export_preset.add_argument("--preset", default=None, help="Preset key to export (default: base)")
-    export_preset.add_argument("--all-presets", action="store_true", help="Export Base and all project presets")
+    export_preset.add_argument("--all-presets", action="store_true", help="Export Base and all library presets")
     export_parser.add_argument(
         "--format",
         dest="formats",
@@ -123,7 +123,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "preview",
         help="Render a 2x2 orthographic PNG contact sheet of a model",
         epilog=(
-            "Note: uses project-scope presets beside the model only; user-scope presets stored "
+            "Note: uses library presets beside the model only; user-scope presets stored "
             "in SliderCAD's config folder are not used."
         ),
     )

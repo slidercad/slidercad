@@ -79,7 +79,7 @@ const defaultBaseLabel = "Base"
 
 // BaseSection holds the base preset's name, description, tags and verification. In a user-scope
 // file it can also hold the user's changes to the base preset's values (see Layer); a library's
-// base values live in its code, so a project file's are ignored.
+// base values live in its code, so a library file's are ignored.
 type BaseSection struct {
 	Label            string            `json:"label,omitempty"`
 	Description      string            `json:"description,omitempty"`
@@ -122,10 +122,10 @@ type PresetEntry struct {
 type PresetFile struct {
 	// Model records the canonical model ID this file belongs to. It is written only in
 	// user-scope files, whose filename encodes a path that stops resolving once the model
-	// moves; a project-scope file sits beside its model, so its owner is already implied.
+	// moves; a library-scope file sits beside its model, so its owner is already implied.
 	Model string `json:"model,omitempty"`
 	// Preferred names the preset this model opens with. A user-scope pin wins over
-	// a project-scope one, so a library can ship a recommendation that a user may override.
+	// a library-scope one, so a library can ship a recommendation that a user may override.
 	Preferred string        `json:"preferred,omitempty"`
 	Tags      []string      `json:"tags,omitempty"`
 	Base      *BaseSection  `json:"base,omitempty"`
@@ -143,7 +143,7 @@ type Preset struct {
 	Key              string            `json:"key"`
 	Label            string            `json:"label"`
 	Description      string            `json:"description"`
-	Source           string            `json:"source"` // "base", "project", "user"
+	Source           string            `json:"source"` // "base", "library", "user"
 	Tags             []string          `json:"tags,omitempty"`
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
@@ -170,10 +170,10 @@ type PresetSummary struct {
 }
 
 // ModelSummary holds the lightweight model-level tags and preset summaries read
-// from a model's project and user preset files.
+// from a model's library and user preset files.
 type ModelSummary struct {
 	Tags        []string
-	ProjectTags []string
+	LibraryTags []string
 	UserTags    []string
 	Presets     []PresetSummary
 	// Preferred is the key of the preset the model opens with, as PreferredKey gives it.
@@ -291,10 +291,10 @@ func extractModelStem(modelID string) string {
 	return s
 }
 
-// ProjectPresetPath resolves the project-scope preset file path for a model:
+// LibraryPresetPath resolves the library-scope preset file path for a model:
 // - Canonical directory (<parent>/<stem>.py where dir base == stem): <modelDir>/presets.json
 // - Shared-directory standalone script (dir base != stem): <modelDir>/<stem>.presets.json
-func ProjectPresetPath(modelID, modelDir string) string {
+func LibraryPresetPath(modelID, modelDir string) string {
 	if strings.TrimSpace(modelDir) == "" {
 		return ""
 	}
@@ -306,8 +306,8 @@ func ProjectPresetPath(modelID, modelDir string) string {
 	return filepath.Join(cleanDir, "presets.json")
 }
 
-// ProjectPresetPathForScript resolves the project-scope preset file path directly from a .py file path.
-func ProjectPresetPathForScript(pyPath string) string {
+// LibraryPresetPathForScript resolves the library-scope preset file path directly from a .py file path.
+func LibraryPresetPathForScript(pyPath string) string {
 	trimmed := strings.TrimSpace(pyPath)
 	if trimmed == "" {
 		return ""
@@ -668,13 +668,13 @@ type mergedEntry struct {
 	key    string
 	source string
 	entry  PresetEntry
-	// layer is the user's entry under a project preset's key: their changes to it.
+	// layer is the user's entry under a library preset's key: their changes to it.
 	layer *PresetEntry
 }
 
 // display gives the name, description, tags and verification a merged preset shows. A user
-// layer may rename or retag its project preset; its verification is its own, because the
-// project's describes values the layer has changed.
+// layer may rename or retag its library preset; its verification is its own, because the
+// library's describes values the layer has changed.
 func (m mergedEntry) display() (label, description string, tags []string, verification *Verification) {
 	label, description, tags = m.entry.Label, m.entry.Description, m.entry.Tags
 	verification = m.entry.Verification
@@ -696,16 +696,16 @@ func (m mergedEntry) display() (label, description string, tags []string, verifi
 	return label, description, NormalizeTags(tags), NormalizeVerification(verification)
 }
 
-// mergePresetEntries merges project and user preset entries in file order: project presets
-// first in their file order, then user-only presets in theirs. A user entry under a project
+// mergePresetEntries merges library and user preset entries in file order: library presets
+// first in their file order, then user-only presets in theirs. A user entry under a library
 // preset's key is that preset's user layer.
-func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
+func mergePresetEntries(libFile, userFile PresetFile) []mergedEntry {
 	byKey := make(map[string]mergedEntry)
-	for key, entry := range projFile.Presets.All() {
+	for key, entry := range libFile.Presets.All() {
 		if key == "base" {
 			continue
 		}
-		byKey[key] = mergedEntry{key: key, source: "project", entry: entry}
+		byKey[key] = mergedEntry{key: key, source: "library", entry: entry}
 	}
 	for key, entry := range userFile.Presets.All() {
 		if key == "base" {
@@ -721,7 +721,7 @@ func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
 
 	out := make([]mergedEntry, 0, len(byKey))
 	seen := make(map[string]struct{}, len(byKey))
-	for _, file := range []PresetFile{projFile, userFile} {
+	for _, file := range []PresetFile{libFile, userFile} {
 		for key := range file.Presets.All() {
 			m, ok := byKey[key]
 			if !ok {
@@ -753,10 +753,10 @@ func baseDisplayFields(base *BaseSection) (label, description string, tags []str
 	return label, d, tags, verification, hasCustomMeta
 }
 
-func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
-	baseLabel, baseDesc, baseTags, baseVerification, _ := baseDisplayFields(projFile.Base)
+func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, baseMeta *BaseMeta) []Preset {
+	baseLabel, baseDesc, baseTags, baseVerification, _ := baseDisplayFields(libFile.Base)
 
-	merged := mergePresetEntries(projFile, userFile)
+	merged := mergePresetEntries(libFile, userFile)
 
 	result := make([]Preset, 0, len(merged)+1)
 	if baseMeta == nil || !baseMeta.NoBase {
@@ -802,18 +802,18 @@ func userLayer(componentPresets map[string]string, params, defaults map[string]a
 	}
 }
 
-func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
-	projTags := NormalizeTags(projFile.Tags)
+func summarizeFiles(libFile, userFile PresetFile, noBase bool) ModelSummary {
+	libTags := NormalizeTags(libFile.Tags)
 	userTags := NormalizeTags(userFile.Tags)
 	var combined []string
-	if len(projTags) > 0 || len(userTags) > 0 {
-		raw := make([]string, 0, len(projTags)+len(userTags))
-		raw = append(raw, projTags...)
+	if len(libTags) > 0 || len(userTags) > 0 {
+		raw := make([]string, 0, len(libTags)+len(userTags))
+		raw = append(raw, libTags...)
 		raw = append(raw, userTags...)
 		combined = NormalizeTags(raw)
 	}
-	merged := mergePresetEntries(projFile, userFile)
-	baseLabel, baseDesc, baseTags, _, hasBaseMeta := baseDisplayFields(projFile.Base)
+	merged := mergePresetEntries(libFile, userFile)
+	baseLabel, baseDesc, baseTags, _, hasBaseMeta := baseDisplayFields(libFile.Base)
 	includeBase := !noBase && (len(merged) > 0 || hasBaseMeta || userFile.Base.hasLayer())
 
 	var summaries []PresetSummary
@@ -847,24 +847,24 @@ func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
 	}
 	return ModelSummary{
 		Tags:        combined,
-		ProjectTags: projTags,
+		LibraryTags: libTags,
 		UserTags:    userTags,
 		Presets:     summaries,
-		Preferred:   preferredOf(projFile, userFile),
+		Preferred:   preferredOf(libFile, userFile),
 	}
 }
 
-// LoadModelSummary reads a model's project and user preset files and returns its
+// LoadModelSummary reads a model's library and user preset files and returns its
 // normalized tags and lightweight preset summaries. Missing or malformed preset files
 // are ignored without logging.
 func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var projFile PresetFile
-	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-		if f, err := readPresetFile(projPath); err == nil {
-			projFile = f
+	var libFile PresetFile
+	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+		if f, err := readPresetFile(libPath); err == nil {
+			libFile = f
 		}
 	}
 
@@ -875,7 +875,7 @@ func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
 		}
 	}
 
-	return summarizeFiles(projFile, userFile, noBase)
+	return summarizeFiles(libFile, userFile, noBase)
 }
 
 // ListSummaries returns lightweight preset summaries in exact presets.List order.
@@ -884,22 +884,22 @@ func ListSummaries(modelID, modelDir string) []PresetSummary {
 	return LoadModelSummary(modelID, modelDir, false).Presets
 }
 
-// SetModelTags replaces the model-level tags in the target scope ("project" or "user")
+// SetModelTags replaces the model-level tags in the target scope ("library" or "user")
 // and returns the refreshed merged ModelSummary.
 func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
 	scope = strings.TrimSpace(scope)
-	if scope != "project" && scope != "user" {
-		return ModelSummary{}, fmt.Errorf("invalid tag scope %q (expected project or user)", scope)
+	if scope != "library" && scope != "user" {
+		return ModelSummary{}, fmt.Errorf("invalid tag scope %q (expected library or user)", scope)
 	}
 
 	var targetPath string
-	if scope == "project" {
-		targetPath = ProjectPresetPath(modelID, modelDir)
+	if scope == "library" {
+		targetPath = LibraryPresetPath(modelID, modelDir)
 		if targetPath == "" {
-			return ModelSummary{}, errors.New("project model directory is unavailable")
+			return ModelSummary{}, errors.New("the model's folder is unavailable")
 		}
 	} else {
 		p, err := userPresetPath(modelID)
@@ -921,9 +921,9 @@ func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary,
 		return ModelSummary{}, err
 	}
 
-	var projFile, userFile PresetFile
-	if scope == "project" {
-		projFile = existing
+	var libFile, userFile PresetFile
+	if scope == "library" {
+		libFile = existing
 		if upath, uerr := userPresetPath(modelID); uerr == nil {
 			if f, rerr := readPresetFile(upath); rerr == nil {
 				userFile = f
@@ -931,28 +931,28 @@ func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary,
 		}
 	} else {
 		userFile = existing
-		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-			if f, rerr := readPresetFile(projPath); rerr == nil {
-				projFile = f
+		if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+			if f, rerr := readPresetFile(libPath); rerr == nil {
+				libFile = f
 			}
 		}
 	}
-	return summarizeFiles(projFile, userFile, false), nil
+	return summarizeFiles(libFile, userFile, false), nil
 }
 
-// ListStrict returns the synthesized base preset followed by project and user presets,
+// ListStrict returns the synthesized base preset followed by library and user presets,
 // returning an explicit error if either preset file is malformed or has an unsupported schema version.
 func ListStrict(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta) ([]Preset, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var projFile PresetFile
-	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-		f, err := readPresetFile(projPath)
+	var libFile PresetFile
+	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+		f, err := readPresetFile(libPath)
 		if err != nil {
 			return nil, err
 		}
-		projFile = f
+		libFile = f
 	}
 
 	var userFile PresetFile
@@ -964,23 +964,23 @@ func ListStrict(modelID, modelDir string, defaults map[string]any, baseMeta *Bas
 		userFile = f
 	}
 
-	return buildPresetList(projFile, userFile, defaults, baseMeta), nil
+	return buildPresetList(libFile, userFile, defaults, baseMeta), nil
 }
 
-// List returns the synthesized base preset followed by project and user presets.
+// List returns the synthesized base preset followed by library and user presets.
 // If a preset file is malformed, List logs the error and falls back to any valid scope
 // without touching files on disk.
 func List(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta) []Preset {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var projFile PresetFile
-	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-		f, err := readPresetFile(projPath)
+	var libFile PresetFile
+	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+		f, err := readPresetFile(libPath)
 		if err != nil {
 			log.Printf("presets.List(%q): %v", modelID, err)
 		} else {
-			projFile = f
+			libFile = f
 		}
 	}
 
@@ -994,7 +994,7 @@ func List(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta)
 		}
 	}
 
-	return buildPresetList(projFile, userFile, defaults, baseMeta)
+	return buildPresetList(libFile, userFile, defaults, baseMeta)
 }
 
 // findMatchingKey locates an existing non-base preset key matching the given label
@@ -1020,7 +1020,7 @@ func findMatchingKey(entries PresetEntries, label string) (string, bool) {
 
 // SetVerification updates verification metadata for a preset in its owning scope.
 // For the canonical "base" preset, verification is stored in the top-level "base"
-// section of the project preset file and removed when cleared; in "user" scope it is
+// section of the library preset file and removed when cleared; in "user" scope it is
 // the verification of the user's changes to the base preset.
 func SetVerification(modelID, modelDir, key, scope string, v *Verification) error {
 	storeMu.Lock()
@@ -1051,9 +1051,9 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 		return writePresetFile(userPath, existing)
 	}
 	if key == "base" {
-		targetPath := ProjectPresetPath(modelID, modelDir)
+		targetPath := LibraryPresetPath(modelID, modelDir)
 		if targetPath == "" {
-			return errors.New("project model directory is unavailable")
+			return errors.New("the model's folder is unavailable")
 		}
 		existing, err := readPresetFile(targetPath)
 		if err != nil {
@@ -1070,10 +1070,10 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	}
 
 	var targetPath string
-	if scope == "project" {
-		targetPath = ProjectPresetPath(modelID, modelDir)
+	if scope == "library" {
+		targetPath = LibraryPresetPath(modelID, modelDir)
 		if targetPath == "" {
-			return errors.New("project model directory is unavailable")
+			return errors.New("the model's folder is unavailable")
 		}
 	} else {
 		p, err := userPresetPath(modelID)
@@ -1093,7 +1093,7 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	}
 	entry.Verification = norm
 	existing.Presets.Set(key, entry)
-	if scope != "project" {
+	if scope != "library" {
 		existing.Model = strings.TrimSpace(modelID)
 	}
 	return writePresetFile(targetPath, existing)
@@ -1140,14 +1140,14 @@ func DowngradeBaseVerification(modelDir string) error {
 }
 
 // DowngradeBaseVerificationForFile resets the canonical "base" preset's verification status
-// in the project preset file corresponding to pyPath (presets.json or <stem>.presets.json).
+// in the library preset file corresponding to pyPath (presets.json or <stem>.presets.json).
 func DowngradeBaseVerificationForFile(pyPath string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	return downgradeBaseVerificationAtPathLocked(ProjectPresetPathForScript(pyPath))
+	return downgradeBaseVerificationAtPathLocked(LibraryPresetPathForScript(pyPath))
 }
 
-// Delete removes a preset key from either "project" or "user" storage.
+// Delete removes a preset key from either "library" or "user" storage.
 func Delete(modelID, modelDir, key, scope string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -1158,10 +1158,10 @@ func Delete(modelID, modelDir, key, scope string) error {
 	}
 
 	var targetPath string
-	if scope == "project" {
-		targetPath = ProjectPresetPath(modelID, modelDir)
+	if scope == "library" {
+		targetPath = LibraryPresetPath(modelID, modelDir)
 		if targetPath == "" {
-			return errors.New("project model directory is unavailable")
+			return errors.New("the model's folder is unavailable")
 		}
 	} else {
 		p, err := userPresetPath(modelID)
@@ -1179,13 +1179,13 @@ func Delete(modelID, modelDir, key, scope string) error {
 		return errors.New("preset not found in target scope")
 	}
 	existing.Presets.Delete(key)
-	if scope != "project" {
+	if scope != "library" {
 		existing.Model = strings.TrimSpace(modelID)
 	}
 	if err := writePresetFile(targetPath, existing); err != nil {
 		return err
 	}
-	if scope == "project" {
+	if scope == "library" {
 		// The user's layer on the deleted preset has nothing left to sit on.
 		if err := dropUserLayerLocked(modelID, key); err != nil {
 			return err
@@ -1206,9 +1206,9 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 		return "", errors.New("preset key is required")
 	}
 	if oldKey == "base" {
-		targetPath := ProjectPresetPath(modelID, modelDir)
+		targetPath := LibraryPresetPath(modelID, modelDir)
 		if targetPath == "" {
-			return "", errors.New("project model directory is unavailable")
+			return "", errors.New("the model's folder is unavailable")
 		}
 		existing, err := readPresetFile(targetPath)
 		if err != nil {
@@ -1240,10 +1240,10 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 	}
 
 	var targetPath string
-	if scope == "project" {
-		targetPath = ProjectPresetPath(modelID, modelDir)
+	if scope == "library" {
+		targetPath = LibraryPresetPath(modelID, modelDir)
 		if targetPath == "" {
-			return "", errors.New("project model directory is unavailable")
+			return "", errors.New("the model's folder is unavailable")
 		}
 	} else {
 		p, err := userPresetPath(modelID)
@@ -1278,7 +1278,7 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 	var userFile PresetFile
 	userPath, userPathErr := userPresetPath(modelID)
 	movesLayer := false
-	if scope == "project" && userPathErr == nil {
+	if scope == "library" && userPathErr == nil {
 		if f, rerr := readPresetFile(userPath); rerr == nil {
 			userFile = f
 			if newKey != oldKey && userFile.Presets.Has(newKey) {
@@ -1288,9 +1288,9 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 		}
 	}
 	// A user preset under a library preset's key would become a layer on it.
-	if scope != "project" {
-		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-			if f, rerr := readPresetFile(projPath); rerr == nil && (f.Presets.Has(newKey) || f.Presets.Has(oldKey)) {
+	if scope != "library" {
+		if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+			if f, rerr := readPresetFile(libPath); rerr == nil && (f.Presets.Has(newKey) || f.Presets.Has(oldKey)) {
 				return "", ErrPresetExists
 			}
 		}
@@ -1302,7 +1302,7 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 	}
 	existing.Presets.Rename(oldKey, newKey)
 	existing.Presets.Set(newKey, entry)
-	if scope != "project" {
+	if scope != "library" {
 		existing.Model = strings.TrimSpace(modelID)
 	}
 
@@ -1322,8 +1322,8 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 }
 
 // repointPinsLocked moves Preferred pins naming oldKey to newKey after a rename in scope. A pin
-// may name a preset in the other scope, so the user's pin follows a project-scope rename. The
-// project file's pin is the library author's: only a project-scope rename moves it, so a
+// may name a preset in the other scope, so the user's pin follows a library-scope rename. The
+// library file's pin is the library author's: only a library-scope rename moves it, so a
 // user-scope operation never writes into the library.
 func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 	oldKey = strings.TrimSpace(oldKey)
@@ -1332,12 +1332,12 @@ func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 		return
 	}
 
-	if scope == "project" {
-		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-			if file, err := readPresetFile(projPath); err == nil && strings.TrimSpace(file.Preferred) == oldKey {
+	if scope == "library" {
+		if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+			if file, err := readPresetFile(libPath); err == nil && strings.TrimSpace(file.Preferred) == oldKey {
 				file.Preferred = newKey
-				if werr := writePresetFile(projPath, file); werr != nil {
-					log.Printf("presets: repointing pin in %s: %v", projPath, werr)
+				if werr := writePresetFile(libPath, file); werr != nil {
+					log.Printf("presets: repointing pin in %s: %v", libPath, werr)
 				}
 			}
 		}
@@ -1361,16 +1361,16 @@ func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 // prunePinsLocked clears any Preferred pin that no longer names an existing preset in either
 // scope, so deleting or renaming a preset cannot leave a model pinned to something gone.
 // A pin is kept when the key still exists in the opposite scope, since pins cross scopes.
-// The project file's pin is only cleared by a project-scope change (see repointPinsLocked).
+// The library file's pin is only cleared by a library-scope change (see repointPinsLocked).
 func prunePinsLocked(modelID, modelDir, scope string) {
-	projPath := ProjectPresetPath(modelID, modelDir)
+	libPath := LibraryPresetPath(modelID, modelDir)
 	userPath, userPathErr := userPresetPath(modelID)
 
-	var projFile, userFile PresetFile
-	projOK, userOK := false, false
-	if projPath != "" {
-		if f, err := readPresetFile(projPath); err == nil {
-			projFile, projOK = f, true
+	var libFile, userFile PresetFile
+	libOK, userOK := false, false
+	if libPath != "" {
+		if f, err := readPresetFile(libPath); err == nil {
+			libFile, libOK = f, true
 		}
 	}
 	if userPathErr == nil {
@@ -1383,8 +1383,8 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 		if key == "" || key == "base" {
 			return true
 		}
-		if projOK {
-			if projFile.Presets.Has(key) {
+		if libOK {
+			if libFile.Presets.Has(key) {
 				return true
 			}
 		}
@@ -1396,10 +1396,10 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 		return false
 	}
 
-	if scope == "project" && projOK && !keyExists(strings.TrimSpace(projFile.Preferred)) {
-		projFile.Preferred = ""
-		if err := writePresetFile(projPath, projFile); err != nil {
-			log.Printf("presets: clearing stale pin in %s: %v", projPath, err)
+	if scope == "library" && libOK && !keyExists(strings.TrimSpace(libFile.Preferred)) {
+		libFile.Preferred = ""
+		if err := writePresetFile(libPath, libFile); err != nil {
+			log.Printf("presets: clearing stale pin in %s: %v", libPath, err)
 		}
 	}
 	if userOK && !keyExists(strings.TrimSpace(userFile.Preferred)) {
@@ -1412,35 +1412,35 @@ func prunePinsLocked(modelID, modelDir, scope string) {
 }
 
 // PreferredKey returns the key of the preset this model opens with. A user-scope pin wins
-// over a project-scope one (including an explicit "base" pin overriding a library preference
+// over a library-scope one (including an explicit "base" pin overriding a library preference
 // back to base); an empty result means the model's canonical code defaults.
 func PreferredKey(modelID, modelDir string) string {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var projFile, userFile PresetFile
+	var libFile, userFile PresetFile
 	if userPath, err := userPresetPath(modelID); err == nil {
 		if f, rerr := readPresetFile(userPath); rerr == nil {
 			userFile = f
 		}
 	}
-	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-		if f, rerr := readPresetFile(projPath); rerr == nil {
-			projFile = f
+	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+		if f, rerr := readPresetFile(libPath); rerr == nil {
+			libFile = f
 		}
 	}
-	return preferredOf(projFile, userFile)
+	return preferredOf(libFile, userFile)
 }
 
 // preferredOf applies PreferredKey's rule to preset files already read.
-func preferredOf(projFile, userFile PresetFile) string {
+func preferredOf(libFile, userFile PresetFile) string {
 	if k := strings.TrimSpace(userFile.Preferred); k != "" {
 		if k == "base" {
 			return ""
 		}
 		return k
 	}
-	if k := strings.TrimSpace(projFile.Preferred); k != "" && k != "base" {
+	if k := strings.TrimSpace(libFile.Preferred); k != "" && k != "base" {
 		return k
 	}
 	return ""
@@ -1449,7 +1449,7 @@ func preferredOf(projFile, userFile PresetFile) string {
 // SetUserPreferred pins the preferred preset in user scope, or resets it to the base
 // defaults when key is empty or "base". When the library's own preset file pins a different
 // preferred preset, resetting to base records "base" in user scope so the library pin stays overridden;
-// otherwise the user pin is cleared. Project-scope pins are authored by a library and are only
+// otherwise the user pin is cleared. Library-scope pins are authored by a library and are only
 // ever read, never written here.
 func SetUserPreferred(modelID, modelDir, key string) error {
 	storeMu.Lock()
@@ -1466,9 +1466,9 @@ func SetUserPreferred(modelID, modelDir, key string) error {
 	k := strings.TrimSpace(key)
 	if k == "" || k == "base" {
 		k = ""
-		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
-			if projFile, rerr := readPresetFile(projPath); rerr == nil {
-				if pk := strings.TrimSpace(projFile.Preferred); pk != "" && pk != "base" {
+		if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
+			if libFile, rerr := readPresetFile(libPath); rerr == nil {
+				if pk := strings.TrimSpace(libFile.Preferred); pk != "" && pk != "base" {
 					k = "base"
 				}
 			}

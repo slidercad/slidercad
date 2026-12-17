@@ -295,7 +295,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.PresetSaveScope != nil {
 			scope := strings.TrimSpace(*req.PresetSaveScope)
-			if scope == "project" || scope == "user" {
+			if scope == "library" || scope == "user" {
 				c.PresetSaveScope = scope
 			}
 		}
@@ -1771,7 +1771,7 @@ func attachModelSummary(modelID string, m *worker.ModelInfo) {
 	}
 	summary := presets.LoadModelSummary(modelID, m.Dir, m.Role == "spec")
 	m.Tags = summary.Tags
-	m.ProjectTags = summary.ProjectTags
+	m.LibraryTags = summary.LibraryTags
 	m.UserTags = summary.UserTags
 	m.Presets = summary.Presets
 	m.PreferredPreset = summary.Preferred
@@ -2164,7 +2164,7 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		if scope != "user" {
 			scope = "base"
 		}
-	} else if scope != "project" {
+	} else if scope != "library" {
 		scope = "user"
 	}
 	// The base preset's verification is stored in the library's presets.json, unless it is
@@ -2221,7 +2221,7 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 	scope := strings.TrimSpace(req.Scope)
 	if oldKey == "base" {
 		scope = "base"
-	} else if scope != "project" {
+	} else if scope != "library" {
 		scope = "user"
 	}
 	// Base preset metadata is stored in the library's presets.json.
@@ -2268,10 +2268,10 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.TrimSpace(r.PathValue("key"))
 	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
-	if scope != "project" {
+	if scope != "library" {
 		scope = "user"
 	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 
@@ -2361,14 +2361,14 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 		if _, ro := s.cfgStore.Get().LibraryReadOnly(modelID); ro {
 			scope = "user"
 		} else {
-			scope = "project"
+			scope = "library"
 		}
 	}
-	if scope != "project" && scope != "user" {
+	if scope != "library" && scope != "user" {
 		writeError(w, http.StatusBadRequest, "invalid_scope", fmt.Sprintf("invalid tag scope %q", scope))
 		return
 	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 
@@ -2409,7 +2409,7 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"tags":         nonNilStrings(summary.Tags),
-		"project_tags": nonNilStrings(summary.ProjectTags),
+		"library_tags": nonNilStrings(summary.LibraryTags),
 		"user_tags":    nonNilStrings(summary.UserTags),
 	})
 }

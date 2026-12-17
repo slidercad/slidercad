@@ -435,7 +435,7 @@ export function createPreset(
 
 /**
  * Saves the current values into an existing preset. In `user` scope on a library or base preset
- * this saves the user's changes to it, kept on this device.
+ * this saves the user's customizations over it.
  */
 export function updatePreset(
 	modelId: string,
@@ -451,10 +451,10 @@ export function updatePreset(
 	);
 }
 
-/** Moves a preset of the user's own into the project's presets file. */
-export function movePresetToProject(modelId: string, key: string): Promise<SavePresetResponse> {
+/** Moves a preset of the user's own into the library's presets file. */
+export function movePresetToLibrary(modelId: string, key: string): Promise<SavePresetResponse> {
 	return fetchJSON<SavePresetResponse>(
-		`/api/models/${encodeURIComponent(modelId)}/presets/${encodeURIComponent(key)}/move-to-project`,
+		`/api/models/${encodeURIComponent(modelId)}/presets/${encodeURIComponent(key)}/move-to-library`,
 		{ method: 'POST' },
 	);
 }
@@ -539,7 +539,7 @@ export function renameModel(modelId: string, payload: RenameModelRequest): Promi
 export function setModelTags(
 	modelId: string,
 	tags: string[],
-	scope?: 'project' | 'user',
+	scope?: 'library' | 'user',
 ): Promise<SetModelTagsResponse> {
 	return fetchJSON<SetModelTagsResponse>(`/api/models/${encodeURIComponent(modelId)}/tags`, {
 		method: 'PUT',

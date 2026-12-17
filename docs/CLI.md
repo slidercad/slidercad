@@ -54,8 +54,8 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 - **Ad-hoc paths**: any target path outside every configured and `--library`
   root is treated as its own library, rooted at the nearest ancestor containing
   `library.json` (or the target folder / parent directory if none exists).
-- **Project-scope presets only**: only `presets.json` (and `<stem>.presets.json`
-  for standalone scripts) beside each model are validated or listed. Personal
+- **Library presets only**: only `presets.json` (and `<stem>.presets.json` for
+  standalone scripts) beside each model are validated or listed. Personal
   user-scope presets stored in SliderCAD's config directory are ignored.
 
 ---
@@ -223,9 +223,9 @@ Exports a parametric model, component, or plain script to STL, STEP, or 3MF
 using the worker's export pipeline and `export_filename(params)` naming when
 defined:
 
-- **`--preset KEY`**: export the named project-scope preset instead of Base.
-- **`--all-presets`**: export Base and every project-scope preset in
-  `presets.json` (colliding stems are disambiguated with `_<preset_key>`).
+- **`--preset KEY`**: export the named library preset instead of Base.
+- **`--all-presets`**: export Base and every library preset in `presets.json`
+  (colliding stems are disambiguated with `_<preset_key>`).
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
@@ -243,7 +243,7 @@ arguments or missing `build123d`.
 Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
 one shared scale with flat Lambert shading and B-Rep edges:
 
-- **`--preset KEY`**: preview the named project-scope preset instead of Base.
+- **`--preset KEY`**: preview the named library preset instead of Base.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library).
 - **`--size PX`** (default `1024`, range `64`–`4096`): output square image size

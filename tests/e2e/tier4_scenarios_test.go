@@ -123,7 +123,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 		t.Fatalf("gridfinity_bin missing 1x1x4u_scoop_label_1u preset: %v", presets)
 	}
 
-	// Widen the bin to 4 units, save it as a new project preset, and mark it verified
+	// Widen the bin to 4 units, save it as a new library preset, and mark it verified
 	defaults := jsonMap(t, detail["defaults"], "defaults")
 	core := jsonMap(t, defaults["core"], "defaults.core")
 	core["grid_x"] = 4
@@ -131,7 +131,7 @@ func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
 	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "demo/gridfinity_bin", "/presets"), map[string]any{
 		"label":        "Wide Bin",
 		"description":  "Four units across",
-		"scope":        "project",
+		"scope":        "library",
 		"params":       defaults,
 		"verification": map[string]any{"status": "verified", "note": "Printed cleanly"},
 	})
@@ -258,12 +258,12 @@ func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
 			targets = targets[:4]
 		}
 		for _, modelID := range targets {
-			// Render at the model's own defaults, then at its first project preset if it has one.
+			// Render at the model's own defaults, then at its first library preset if it has one.
 			paramSets := []map[string]any{{}}
 			_, detail := realSrv.getJSON(t, encodeModelRoute("", "/api/models/", modelID, ""))
 			for _, p := range jsonSlice(t, detail["presets"], "presets") {
 				pm := jsonMap(t, p, "preset")
-				if jsonStr(pm, "source") != "project" {
+				if jsonStr(pm, "source") != "library" {
 					continue
 				}
 				if params, ok := pm["params"].(map[string]any); ok && len(params) > 0 {

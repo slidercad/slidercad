@@ -9,8 +9,8 @@
 	import PresetSourceBadges from './PresetSourceBadges.svelte';
 
 	/**
-	 * Save (Ctrl+S) on a project or base preset: says where the update goes, the project or a
-	 * user preset on this device, and offers to create a new preset instead.
+	 * Save (Ctrl+S) on a library or base preset: says where the update goes, the library or the
+	 * user's customizations over it, and offers to create a new preset instead.
 	 */
 	const formId = $props.id();
 
@@ -21,11 +21,11 @@
 	let formError = $state('');
 
 	const preset = $derived(studio.selectedPreset);
-	const projectBlocked = $derived(studio.projectUpdateBlocked(preset));
+	const libraryBlocked = $derived(studio.libraryUpdateBlocked(preset));
 	const scriptFile = $derived(pathBasename(studio.activeModel?.rel_path ?? ''));
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
 
-	const submitLabel = $derived(scope === 'project' ? 'Update Project Preset' : 'Update User Preset');
+	const submitLabel = $derived(scope === 'library' ? 'Update Library Preset' : 'Update User Preset');
 
 	let isOpen = $derived(studio.updatePresetModalOpen && Boolean(studio.activeModel && preset));
 
@@ -37,9 +37,9 @@
 				formError = '';
 				sparseOnly = true;
 				advancedOpen = false;
-				// Changes already kept on this device stay there unless the user picks otherwise.
-				const preferProject = studio.config.preset_save_scope === 'project' && !preset?.user_layer;
-				scope = !projectBlocked && preferProject ? 'project' : 'user';
+				// Customizations the user already keeps stay theirs unless they pick otherwise.
+				const preferLibrary = studio.config.preset_save_scope === 'library' && !preset?.user_layer;
+				scope = !libraryBlocked && preferLibrary ? 'library' : 'user';
 			});
 		} else if (!isOpen && wasOpen) {
 			wasOpen = false;
@@ -65,7 +65,7 @@
 			await studio.updatePreset(preset.key, scope, !sparseOnly);
 			studio.status = {
 				kind: 'message',
-				message: `Updated ${scope === 'project' ? 'project' : 'user'} preset "${preset.label}"`,
+				message: `Updated ${scope === 'library' ? 'library' : 'user'} preset "${preset.label}"`,
 			};
 			saving = false;
 			closeModal();
@@ -98,16 +98,15 @@
 
 			<PresetScopeField
 				bind:scope
-				{projectBlocked}
-				userHint="Saves your changes on this device."
-				projectHint="Updates the project preset."
+				{libraryBlocked}
+				userHint="Saves your personal customizations."
+				libraryHint="Updates the library's preset."
 			/>
 
-			{#if scope === 'project'}
-				<Alert variant="warning" title="Overwrites project preset">
+			{#if scope === 'library'}
+				<Alert variant="warning" title="Overwrites library preset">
 					<p>
-						Updates the preset saved in the project folder{#if preset.user_layer}, taking in your user
-							preset's changes to it{/if}.
+						Updates the library's own preset{#if preset.user_layer}, taking in your customizations to it{/if}.
 						{#if resetsVerification}
 							Its verification status will reset to <strong>Unverified</strong> (any note is preserved).
 						{/if}
