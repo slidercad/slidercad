@@ -5,7 +5,6 @@
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import MissingRequires from './MissingRequires.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
-	import LucideCheck from '~icons/lucide/check';
 	import LucideBox from '~icons/lucide/box';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronRight from '~icons/lucide/chevron-right';
@@ -185,9 +184,6 @@
 				{#if studio.preferredPresetOf(node.model) === node.preset.key}
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />
 				{/if}
-				{#if isPresetActive}
-					<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden="true" />
-				{/if}
 			</button>
 		{:else}
 			{@const isActive = studio.activeModelId === node.model.id}
@@ -261,12 +257,6 @@
 										<RowBadge title="Standalone build123d script (no @dataclass parameters)">
 											Script
 										</RowBadge>
-									{/if}
-									{#if isActive && !hasVisibleActivePreset}
-										<LucideCheck
-											class="h-3.5 w-3.5 shrink-0 text-primary-text"
-											aria-hidden="true"
-										/>
 									{/if}
 								</span>
 								{#if hasError}
@@ -344,9 +334,6 @@
 								<RowBadge title="Standalone build123d script (no @dataclass parameters)">
 									Script
 								</RowBadge>
-							{/if}
-							{#if isActive}
-								<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden="true" />
 							{/if}
 						</span>
 						<!--
