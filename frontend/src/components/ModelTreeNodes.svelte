@@ -207,7 +207,13 @@
 							title={[node.model.rel_path, node.model.parse_error || node.subtitle]
 								.filter(Boolean)
 								.join('\n')}
-							onclick={() => studio.selectModel(node.model.id)}
+							aria-expanded={isActive ? !presetsCollapsed : undefined}
+							onclick={() =>
+								// The open model behaves like a folder: clicking it again shows or hides its
+								// presets. One still loading, or that failed to, loads again instead.
+								studio.activeModel?.id === node.model.id && !studio.modelLoading
+									? studio.toggleNodeCollapsed(node.key, defaultCollapsed)
+									: studio.selectModel(node.model.id)}
 							oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 						>
 							<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
