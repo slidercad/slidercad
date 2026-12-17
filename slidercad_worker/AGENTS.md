@@ -41,7 +41,6 @@
   `pytest` without `build123d` installed (skip CAD-backed tests cleanly when
   `build123d` is absent).
 
-```bash
-ruff format . && ruff check .
-pytest -v python/tests slidercad_worker/tests slidercad_cli/tests tools
-```
+- Before committing, run `python tools/check.py --fix` from the repository root:
+  it formats and lints the changed files and runs the pytest suites they can
+  affect, in parallel. See the root [`AGENTS.md`](../AGENTS.md#validation-gate).

@@ -174,18 +174,15 @@ go build -tags server -o bin/slidercad-server .
 ### Validation & Testing
 
 ```bash
-# Frontend typecheck, unit tests, and production bundle
-npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
-
-# Python worker & slidercad package unit tests
-pytest -v python/tests slidercad_worker/tests tools
-
-# Go vet (both build tags) and race-checked unit tests
-go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
+# The checks your change needs, in parallel (--full for all of them)
+python tools/check.py
 
 # Opaque-box E2E suite (optional; set E2E_REQUIRE_CAD=1 for strict CAD geometry gates)
 go test -tags e2e -v -count=1 ./tests/e2e/...
 ```
+
+See [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#6-validation-checklist) for
+what it runs.
 
 ### First Launch
 

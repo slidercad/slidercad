@@ -2,4 +2,6 @@
 # Ruff is pinned because its formatting can change between releases.
 numpy
 pytest
+# Runs pytest suites in parallel for tools/check.py (pytest -n auto).
+pytest-xdist
 ruff==0.17.6

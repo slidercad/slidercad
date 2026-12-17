@@ -98,7 +98,7 @@ a style plays a role in more than one place it becomes a component, a role class
 
 ## Verification
 
-```bash
-npm --prefix frontend run format
-npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
-```
+Run `python tools/check.py --fix` from the repository root before committing; it
+runs `svelte-check` and Vitest for frontend changes, and the production build
+when the bundle's inputs change. See the root
+[`AGENTS.md`](../AGENTS.md#validation-gate).

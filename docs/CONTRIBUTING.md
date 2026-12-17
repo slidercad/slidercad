@@ -261,24 +261,34 @@ decides where work goes.
 
 ## 6. Validation Checklist
 
-Run the full local suite matching
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) before pushing or
-opening a PR:
+Before committing, run one command from the repository root:
 
 ```bash
-# Formatting
-npm --prefix frontend run format:check && ruff format --check . && ruff check . && test -z "$(gofmt -l .)"
+python tools/check.py          # checks for what changed since origin/main
+python tools/check.py --fix    # run the formatters first
+python tools/check.py --full   # every check, whatever changed
+```
 
-# Frontend
-npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
+It compares your branch and working tree (untracked files included) with
+`origin/main`, picks the checks those paths need and runs them in parallel,
+printing one line per passing group and the full output of anything that failed.
+It needs the tools in `requirements-dev.txt` (including `pytest-xdist`), Node
+with `npm --prefix frontend ci` done, and Go.
 
-# Python worker & slidercad package (plus the demo library mirror check)
-pytest -v python/tests slidercad_worker/tests tools && python tools/sync_demo_library.py --check
+| Group          | Runs when these change                                        | Commands                                                                                                      |
+| -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| format         | any file                                                      | Prettier on changed files, `ruff format --check` and `ruff check` on changed Python, `gofmt -l` on changed Go |
+| frontend       | `frontend/`                                                   | `npm --prefix frontend run check`, `npm --prefix frontend test`                                               |
+| frontend build | bundle inputs (`package.json`, `vite.config.*`, `index.html`) | `npm --prefix frontend run build`, first and alone; also when Go is checked and `frontend/dist` is missing    |
+| python         | `python/`, `slidercad_worker/`, `slidercad_cli/`, `tools/`    | `pytest -q -n auto` over the suites the change can affect                                                     |
+| go             | Go files, `go.mod`, and files the Go build embeds             | `go vet ./...`, `go vet -tags server ./...`, `go test ./...`; plus `go vet -tags e2e ./tests/e2e/...` for e2e |
+| demo mirror    | `examples/demo_project/`                                      | `python tools/sync_demo_library.py --check`                                                                   |
 
-# Go (both build tags + race detector)
-go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
+`go test` runs without `-race` and `-count=1`, so packages you did not touch
+come from Go's cache. CI runs the full set on Linux, macOS and Windows, with the
+race detector, plus the binary builds:
 
-# Binary build verification
+```bash
 go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 ```
 

@@ -142,9 +142,9 @@ These three principles apply to every language in the repo:
   and role tokens (`--<block>-<property>`), never raw values; see
   [`frontend/AGENTS.md`](frontend/AGENTS.md).
 - **Formatting** — tools own it (`prettier.config.mjs`, `ruff.toml` with Ruff
-  pinned in `requirements-dev.txt`, `gofmt`). Run
-  `npm --prefix frontend run format` and `ruff format . && ruff check --fix .`
-  after editing. Format mirrored demo files in `slidercad-models` and sync.
+  pinned in `requirements-dev.txt`, `gofmt`). `python tools/check.py --fix`
+  formats what you changed. Format mirrored demo files in `slidercad-models` and
+  sync.
 
 ---
 
@@ -186,24 +186,15 @@ These three principles apply to every language in the repo:
 
 ## Validation Gate
 
-Run relevant checks from the `slidercad` root before finishing changes (matching
-`.github/workflows/ci.yml`):
-
-```bash
-# Formatting (Prettier across the repository, Ruff for Python, gofmt for Go)
-npm --prefix frontend run format:check && ruff format --check . && ruff check . && test -z "$(gofmt -l .)"
-
-# Frontend (check + unit tests + production bundle)
-npm --prefix frontend run check && npm --prefix frontend run test && npm --prefix frontend run build
-
-# Python worker, CLI & slidercad package (unit tests + demo library mirror)
-pytest -v python/tests slidercad_worker/tests slidercad_cli/tests tools
-python tools/sync_demo_library.py --check
-
-# Go (vet both build tags + race-enabled unit tests)
-go vet ./... && go vet -tags server ./... && go test -race -count=1 ./...
-```
-
+- **While working**, run only the tests for what you are changing (one Go
+  package, one Vitest file, one pytest file).
+- **Once before committing**, run `python tools/check.py` from the `slidercad`
+  root (`--fix` runs the formatters first). It checks what differs from
+  `origin/main`, runs the relevant checks in parallel and prints output only for
+  failures. Run nothing else unless it fails. `--full` runs every check, for a
+  change to shared tooling or before a release; CI runs everything on every
+  platform regardless. The commands it runs are listed in
+  [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#6-validation-checklist).
 - When modifying `main.go`, `embed.go`, `internal/desktop/`, or packaging:
   verify both binaries build
   (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
