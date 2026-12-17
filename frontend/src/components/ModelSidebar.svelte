@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import type { ExplorerRole, TreeFolderNode } from '../lib/modelTree';
+	import type { ExplorerRole } from '../lib/modelTree';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -113,22 +113,8 @@
 		newModelLibraryId = undefined;
 	}
 
-	function handleModelContextMenu(event: MouseEvent, model: ModelInfo) {
-		contextMenu = {
-			open: true,
-			x: event.clientX,
-			y: event.clientY,
-			target: { kind: 'model', model },
-		};
-	}
-
-	function handleLibraryContextMenu(event: MouseEvent, node: TreeFolderNode) {
-		contextMenu = {
-			open: true,
-			x: event.clientX,
-			y: event.clientY,
-			target: { kind: 'library', node },
-		};
+	function handleContextMenu(event: MouseEvent, target: ExplorerContextTarget) {
+		contextMenu = { open: true, x: event.clientX, y: event.clientY, target };
 	}
 
 	function closeContextMenu() {
@@ -471,11 +457,7 @@
 				{/if}
 			</div>
 		{:else}
-			<ModelTreeNodes
-				nodes={studio.modelTree}
-				onModelContextMenu={handleModelContextMenu}
-				onLibraryContextMenu={handleLibraryContextMenu}
-			/>
+			<ModelTreeNodes nodes={studio.modelTree} onContextMenu={handleContextMenu} />
 		{/if}
 	</div>
 </section>

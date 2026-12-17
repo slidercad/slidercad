@@ -1,7 +1,7 @@
 <script lang="ts">
 	import RowActionButton from './RowActionButton.svelte';
-	import { untrack } from 'svelte';
-	import { studio } from '../lib/studioState.svelte';
+	import { tick, untrack } from 'svelte';
+	import { studio, type PresetManageAction } from '../lib/studioState.svelte';
 	import {
 		BASE_DEFAULT_LABEL,
 		BASE_PRESET_KEY,
@@ -98,7 +98,13 @@
 	$effect(() => {
 		if (isOpen && !wasOpen) {
 			wasOpen = true;
-			untrack(() => initializeState());
+			untrack(() => {
+				initializeState();
+				if (studio.managePresetsFocus) {
+					beginAction(studio.managePresetsFocus.key, studio.managePresetsFocus.action);
+					studio.managePresetsFocus = null;
+				}
+			});
 		} else if (!isOpen && wasOpen) {
 			wasOpen = false;
 		}
@@ -233,6 +239,26 @@
 		} finally {
 			savingPresetTags = false;
 		}
+	}
+
+	function startDelete(preset: Preset) {
+		editingKey = null;
+		taggingKey = null;
+		verifyingKey = null;
+		deletingKey = preset.key;
+	}
+
+	/** Begins a step on one preset, as asked from the Explorer's preset menu, and scrolls to it. */
+	function beginAction(key: string, action: PresetManageAction) {
+		const preset = studio.presets.find((p) => p.key === key);
+		if (!preset) return;
+		const start = { edit: startEdit, tags: startTagging, verify: startVerify, delete: startDelete }[action];
+		start(preset);
+		void tick().then(() => {
+			document
+				.querySelector(`[data-manage-preset-key="${CSS.escape(key)}"]`)
+				?.scrollIntoView({ block: 'nearest' });
+		});
 	}
 
 	function startEdit(preset: Preset) {
@@ -422,7 +448,10 @@
 			{@const isPreferredActive = studio.preferredKey === ''}
 			{@const baseVer = getPresetVerification(canonicalBase)}
 			{@const baseVerLabel = getVerificationMeta(baseVer.status).label}
-			<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 px-3 py-2">
+			<div
+				class="space-y-2 rounded-box border border-base-300 bg-base-200/60 px-3 py-2"
+				data-manage-preset-key={canonicalBase.key}
+			>
 				{#if editingKey === canonicalBase.key}
 					<form
 						class="space-y-2"
@@ -638,7 +667,10 @@
 					{@const isPinned = studio.preferredKey === preset.key}
 					{@const ver = getPresetVerification(preset)}
 					{@const verLabel = getVerificationMeta(ver.status).label}
-					<div class="space-y-2 rounded-box border border-base-300 bg-base-200/40 px-3 py-2">
+					<div
+						class="space-y-2 rounded-box border border-base-300 bg-base-200/40 px-3 py-2"
+						data-manage-preset-key={preset.key}
+					>
 						{#if editingKey === preset.key}
 							<form
 								class="space-y-2"
@@ -863,12 +895,7 @@
 											label={`Delete ${preset.label}`}
 											title={locked(preset) ? READ_ONLY_TITLE : 'Delete preset'}
 											disabled={actionBusy || locked(preset)}
-											onclick={() => {
-												editingKey = null;
-												taggingKey = null;
-												verifyingKey = null;
-												deletingKey = preset.key;
-											}}
+											onclick={() => startDelete(preset)}
 										/>
 									{/if}
 								</div>

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { TreeFolderNode, TreeNode } from '../lib/modelTree';
+	import type { TreeNode } from '../lib/modelTree';
 	import { studio } from '../lib/studioState.svelte';
-	import type { ModelInfo } from '../lib/types';
+	import type { ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import MissingRequires from './MissingRequires.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
@@ -23,11 +23,15 @@
 
 	interface Props {
 		nodes: TreeNode[];
-		onModelContextMenu?: (event: MouseEvent, model: ModelInfo) => void;
-		onLibraryContextMenu?: (event: MouseEvent, node: TreeFolderNode) => void;
+		onContextMenu?: (event: MouseEvent, target: ExplorerContextTarget) => void;
 	}
 
-	let { nodes, onModelContextMenu, onLibraryContextMenu }: Props = $props();
+	let { nodes, onContextMenu }: Props = $props();
+
+	function openContextMenu(event: MouseEvent, target: ExplorerContextTarget): void {
+		event.preventDefault();
+		onContextMenu?.(event, target);
+	}
 </script>
 
 <div>
@@ -66,12 +70,7 @@
 					aria-expanded={!collapsed}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}
 					onclick={() => studio.toggleFolder(node.key)}
-					oncontextmenu={isLibrary
-						? (e) => {
-								e.preventDefault();
-								onLibraryContextMenu?.(e, node);
-							}
-						: undefined}
+					oncontextmenu={isLibrary ? (e) => openContextMenu(e, { kind: 'library', node }) : undefined}
 				>
 					<!--
             Node icon: library stack, or a directory folder. It is the row's only leading
@@ -150,7 +149,7 @@
 						{:else if node.children.length === 0}
 							<div class="nav-tree__message text-2xs italic opacity-50">No models found</div>
 						{:else}
-							<ModelTreeNodes nodes={node.children} {onModelContextMenu} {onLibraryContextMenu} />
+							<ModelTreeNodes nodes={node.children} {onContextMenu} />
 						{/if}
 					</div>
 				{/if}
@@ -166,6 +165,7 @@
 				aria-current={isPresetActive ? 'true' : undefined}
 				title={node.preset.description ? `${node.preset.label}\n${node.preset.description}` : node.preset.label}
 				onclick={() => studio.selectModel(node.model.id, node.preset.key)}
+				oncontextmenu={(e) => openContextMenu(e, { kind: 'preset', model: node.model, preset: node.preset })}
 			>
 				<LucideSlidersHorizontal class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
 				<span class="min-w-0 flex-1 truncate text-xs {isPresetActive ? 'font-semibold' : 'font-normal'}">
@@ -208,10 +208,7 @@
 								.filter(Boolean)
 								.join('\n')}
 							onclick={() => studio.selectModel(node.model.id)}
-							oncontextmenu={(e) => {
-								e.preventDefault();
-								onModelContextMenu?.(e, node.model);
-							}}
+							oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 						>
 							<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
 								{#if isComponent}
@@ -284,7 +281,7 @@
 					</div>
 					{#if !presetsCollapsed && node.presets}
 						<div class="nav-tree__subtree">
-							<ModelTreeNodes nodes={node.presets} {onModelContextMenu} {onLibraryContextMenu} />
+							<ModelTreeNodes nodes={node.presets} {onContextMenu} />
 						</div>
 					{/if}
 				</div>
@@ -299,10 +296,7 @@
 					aria-current={isActive ? 'true' : undefined}
 					title={[node.model.rel_path, node.model.parse_error || node.subtitle].filter(Boolean).join('\n')}
 					onclick={() => studio.selectModel(node.model.id)}
-					oncontextmenu={(e) => {
-						e.preventDefault();
-						onModelContextMenu?.(e, node.model);
-					}}
+					oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 				>
 					<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
 					<span class="flex h-4 shrink-0 items-center" title={roleLabel}>

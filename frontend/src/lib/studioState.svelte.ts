@@ -150,6 +150,9 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 	return changedModel.role === 'component' || changedModel.role === 'spec';
 }
 
+/** A step Manage Presets can open already begun on one preset: rename, tag, verify or delete. */
+export type PresetManageAction = 'edit' | 'tags' | 'verify' | 'delete';
+
 export class StudioState {
 	// Config & environment
 	config = $state<Config>({ libraries: [], python_path: '', export_dir: '', theme: DEFAULT_THEME });
@@ -215,6 +218,8 @@ export class StudioState {
 	savePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
+	/** The preset and step Manage Presets opens on; it clears this once applied. */
+	managePresetsFocus = $state<{ key: string; action: PresetManageAction } | null>(null);
 	exportModalOpen = $state(false);
 	reloadedVisible = $state(false);
 
@@ -882,6 +887,16 @@ export class StudioState {
 			this.revealModelInExplorer(modelId);
 			await this.selectModel(modelId);
 		}
+	}
+
+	/** Opens Manage Presets on one of a model's presets with `action` begun, opening the model first. */
+	async managePreset(modelId: string, presetKey: string, action: PresetManageAction): Promise<void> {
+		if (this.activeModelId !== modelId) {
+			await this.selectModel(modelId, presetKey);
+		}
+		if (this.activeModel?.id !== modelId) return;
+		this.managePresetsFocus = { key: presetKey, action };
+		this.managePresetsModalOpen = true;
 	}
 
 	viewLibraryReadme(libraryId: string): void {

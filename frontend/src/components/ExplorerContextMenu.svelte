@@ -1,15 +1,20 @@
 <script module lang="ts">
 	import type { TreeFolderNode } from '../lib/modelTree';
-	import type { ModelInfo } from '../lib/types';
+	import type { ModelInfo, PresetSummary } from '../lib/types';
 
-	export type ExplorerContextTarget = { kind: 'model'; model: ModelInfo } | { kind: 'library'; node: TreeFolderNode };
+	export type ExplorerContextTarget =
+		| { kind: 'model'; model: ModelInfo }
+		| { kind: 'preset'; model: ModelInfo; preset: PresetSummary }
+		| { kind: 'library'; node: TreeFolderNode };
 </script>
 
 <script lang="ts">
 	import { copyText } from '../lib/clipboard';
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
-	import { studio } from '../lib/studioState.svelte';
+	import { BASE_PRESET_KEY } from '../lib/presetSelection';
+	import { studio, type PresetManageAction } from '../lib/studioState.svelte';
+	import LucideBadgeCheck from '~icons/lucide/badge-check';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import LucideBookOpen from '~icons/lucide/book-open';
 	import LucideBot from '~icons/lucide/bot';
@@ -19,13 +24,17 @@
 	import LucideCopy from '~icons/lucide/copy';
 	import LucideDownload from '~icons/lucide/download';
 	import LucideFilePlus from '~icons/lucide/file-plus';
+	import LucideFileJson from '~icons/lucide/file-json';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucidePenLine from '~icons/lucide/pen-line';
+	import LucidePin from '~icons/lucide/pin';
+	import LucidePinOff from '~icons/lucide/pin-off';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTag from '~icons/lucide/tag';
 	import ContextMenu from './ContextMenu.svelte';
 	import MenuItem from './MenuItem.svelte';
 	import NoticeDot from './NoticeDot.svelte';
+	import TrashIcon from './TrashIcon.svelte';
 
 	interface Props {
 		open: boolean;
@@ -41,6 +50,7 @@
 	let { open, x, y, target, onClose, onNewModel, onRenameModel, onEditTags }: Props = $props();
 
 	const READ_ONLY_TITLE = 'This library is read-only. Turn that off in Manage Libraries to change it.';
+	const LOCKED_PRESET_TITLE = `This preset is part of the library. ${READ_ONLY_TITLE}`;
 
 	let revealLabel = $derived(revealActionLabel(studio.os));
 
@@ -54,9 +64,9 @@
 		void studio.revealPath(path);
 	}
 
-	function handleCopyRelativePath(relPath: string) {
+	function handleCopy(text: string) {
 		onClose();
-		void copyText(relPath);
+		void copyText(text);
 	}
 
 	function handleRenameModel(model: ModelInfo) {
@@ -69,15 +79,32 @@
 		onEditTags?.(model);
 	}
 
-	async function handleExportModel(model: ModelInfo) {
+	/** Opens the export dialog for a model, first applying `presetKey` when given. */
+	async function handleExportModel(model: ModelInfo, presetKey?: string) {
 		onClose();
 		if (model.parse_error || !isModelRenderable(model)) return;
-		if (studio.activeModelId !== model.id) {
-			await studio.selectModel(model.id);
+		if (studio.activeModelId !== model.id || presetKey !== undefined) {
+			await studio.selectModel(model.id, presetKey);
 		}
 		if (studio.activeModelId === model.id && !studio.activeModelBroken && studio.activeModelRenderable) {
 			studio.exportModalOpen = true;
 		}
+	}
+
+	function handleManagePreset(model: ModelInfo, preset: PresetSummary, action: PresetManageAction) {
+		onClose();
+		void studio.managePreset(model.id, preset.key, action);
+	}
+
+	function handleTogglePreferred(preset: PresetSummary, preferred: boolean) {
+		onClose();
+		void studio.setPreferredPreset(preferred ? '' : preset.key).catch((err: unknown) => {
+			studio.status = {
+				kind: 'error',
+				action: "Couldn't change the preferred preset",
+				error: err instanceof Error ? err.message : String(err),
+			};
+		});
 	}
 
 	function handleRebuild() {
@@ -132,7 +159,9 @@
 		{y}
 		label={target.kind === 'model'
 			? `Actions for ${target.model.name}`
-			: `Actions for library ${target.node.label}`}
+			: target.kind === 'preset'
+				? `Actions for preset ${target.preset.label}`
+				: `Actions for library ${target.node.label}`}
 		{onClose}
 	>
 		{#if target.kind === 'model'}
@@ -150,11 +179,7 @@
 				<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(filePath)} />
 			{/if}
 
-			<MenuItem
-				icon={LucideCopy}
-				label="Copy Relative Path"
-				onclick={() => handleCopyRelativePath(model.rel_path)}
-			/>
+			<MenuItem icon={LucideCopy} label="Copy Relative Path" onclick={() => handleCopy(model.rel_path)} />
 
 			<MenuItem
 				icon={LucidePenLine}
@@ -179,6 +204,91 @@
 				{#if isActive && !isError}
 					<MenuItem icon={LucideRotateCw} label="Rebuild" onclick={handleRebuild} />
 				{/if}
+			{/if}
+		{:else if target.kind === 'preset'}
+			{@const { model, preset } = target}
+			{@const isBase = preset.key === BASE_PRESET_KEY}
+			<!-- A read-only library's own presets live in its files; the user's own still change. -->
+			{@const locked = studio.readOnlyLibraryIds.has(model.library_id) && preset.source !== 'user'}
+			{@const lockedTitle = locked ? LOCKED_PRESET_TITLE : undefined}
+			<!-- Which preset is preferred is known only for the open model. -->
+			{@const isActive = studio.activeModel?.id === model.id}
+			{@const preferred = isBase ? studio.preferredKey === '' : studio.preferredKey === preset.key}
+			{@const presetsFile = preset.source === 'project' ? model.presets_path : undefined}
+
+			<MenuItem
+				icon={LucidePenLine}
+				label="Rename…"
+				disabled={locked}
+				title={lockedTitle}
+				onclick={() => handleManagePreset(model, preset, 'edit')}
+			/>
+
+			<MenuItem
+				icon={LucideTag}
+				label="Edit Tags…"
+				disabled={locked}
+				title={lockedTitle}
+				onclick={() => handleManagePreset(model, preset, 'tags')}
+			/>
+
+			<MenuItem
+				icon={LucideBadgeCheck}
+				label="Set Verification…"
+				disabled={locked}
+				title={lockedTitle}
+				onclick={() => handleManagePreset(model, preset, 'verify')}
+			/>
+
+			{#if isActive && !(isBase && preferred)}
+				<MenuItem
+					icon={preferred ? LucidePinOff : LucidePin}
+					label={preferred ? 'Unset Preferred' : 'Set as Preferred'}
+					title={preferred
+						? 'Open this model with its base preset again'
+						: 'Open this model with this preset'}
+					onclick={() => handleTogglePreferred(preset, preferred)}
+				/>
+			{/if}
+
+			{#if !isBase}
+				<MenuItem
+					icon={LucideCopy}
+					label="Copy Preset Key"
+					title={`Copy "${preset.key}", the name code uses for this preset`}
+					onclick={() => handleCopy(preset.key)}
+				/>
+			{/if}
+
+			{#if studio.hasDesktop && presetsFile}
+				<MenuItem
+					icon={LucideFileJson}
+					label="Open Presets File"
+					title="Open the file this preset is saved in"
+					onclick={() => handleOpenInEditor(presetsFile)}
+				/>
+				<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(presetsFile)} />
+			{/if}
+
+			{#if isModelRenderable(model)}
+				<div class="my-1 border-t border-base-300" role="separator"></div>
+				<MenuItem
+					icon={LucideDownload}
+					label="Export…"
+					disabled={Boolean(model.parse_error)}
+					onclick={() => void handleExportModel(model, preset.key)}
+				/>
+			{/if}
+
+			{#if !isBase}
+				<div class="my-1 border-t border-base-300" role="separator"></div>
+				<MenuItem
+					icon={TrashIcon}
+					label="Delete…"
+					disabled={locked}
+					title={lockedTitle}
+					onclick={() => handleManagePreset(model, preset, 'delete')}
+				/>
 			{/if}
 		{:else}
 			{@const node = target.node}
