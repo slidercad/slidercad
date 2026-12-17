@@ -158,8 +158,8 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
     assert step_out.stat().st_size > 0
     assert threemf_out.stat().st_size > 0
 
-    # Real demo_project gridfinity_bin render + Tier 1 script render
-    demo_dir = REPO_ROOT / "examples" / "demo_project"
+    # Real demo_library gridfinity_bin render + Tier 1 script render
+    demo_dir = REPO_ROOT / "examples" / "demo_library"
     tier1_dir = tmp_path / "tier1"
     (tier1_dir / "models").mkdir(parents=True)
     (tier1_dir / "models" / "quick_box.py").write_text(

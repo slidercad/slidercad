@@ -125,7 +125,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
 - **Maker Workflow & Exports**: Export `.stl`, `.step`, and `.3mf` with
   `draft`/`standard`/`fine`/`custom` tessellation quality presets and optional
   `export_filename(params)` naming; quick desktop actions (**Open in Editor**,
-  **Reveal in Folder**, **Open in Slicer**); built-in offline demo project;
+  **Reveal in Folder**, **Open in Slicer**); built-in offline demo library;
   **New Model** scaffolding; first-launch Python/`uv` onboarding wizard; and 6
   curated daisyUI themes.
 - **Desktop & Web-Portable Server Modes**: Run as a native Wails v3 desktop app
@@ -188,7 +188,7 @@ what it runs.
 
 1. Launch **SliderCAD**—the onboarding wizard helps you create **My Models**,
    download the official **SliderCAD Models** library (marked read-only), or
-   open your own `build123d` repository / the built-in offline **Demo Project**,
+   open your own `build123d` repository / the built-in offline **Demo Library**,
    and configure a Python interpreter (or provision one via `uv`).
 2. Browse libraries and models from the left Explorer sidebar, or create a new
    parametric model with **New Model**.

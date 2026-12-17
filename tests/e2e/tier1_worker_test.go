@@ -464,7 +464,7 @@ func TestT1_F4_03_RealCADEdgeDeduplication(t *testing.T) {
 func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 	py := requireRealCAD(t)
 	demoCopy := filepath.Join(t.TempDir(), "demo")
-	copyDir(t, repoPath("examples", "demo_project"), demoCopy)
+	copyDir(t, repoPath("examples", "demo_library"), demoCopy)
 
 	w := startWorker(t, py, workerOpts{
 		libraries: []map[string]string{{"id": "demo", "name": "Demo", "path": demoCopy}},

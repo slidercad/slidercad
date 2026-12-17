@@ -46,14 +46,14 @@ GO_PREFIXES = (
     "slidercad_worker/",
     "slidercad_cli/",
     "python/slidercad/",
-    "examples/demo_project/",
+    "examples/demo_library/",
     "skills/slidercad-modeling/",
     "build/appicon.png",
 )
 GO_FILES = ("go.mod", "go.sum")
 
 # Markdown the app embeds and ships; any other .md only needs formatting.
-SHIPPED_DOCS = ("skills/slidercad-modeling/", "examples/demo_project/")
+SHIPPED_DOCS = ("skills/slidercad-modeling/", "examples/demo_library/")
 
 # Frontend files that change what the production bundle is, so the build runs.
 BUILD_INPUTS = ("frontend/package.json", "frontend/package-lock.json", "frontend/index.html", "frontend/vite.config.")
@@ -173,7 +173,7 @@ def plan(changed: list[str], existing: list[str], *, full: bool, dist_exists: bo
     suites = ALL_SUITES if full else pytest_suites(code)
     go = any_path(lambda p: p.endswith(".go") or p in GO_FILES or p.startswith(GO_PREFIXES))
     e2e = any_path(lambda p: p.startswith("tests/e2e/"))
-    mirror = any_path(lambda p: p.startswith("examples/demo_project/"))
+    mirror = any_path(lambda p: p.startswith("examples/demo_library/"))
     needs_build = any_path(lambda p: p.startswith(BUILD_INPUTS)) or (go and not dist_exists)
 
     groups: list[Group] = []

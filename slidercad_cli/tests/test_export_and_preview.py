@@ -382,7 +382,7 @@ def test_cli_preview_mocked(
 
 @pytest.mark.skipif(np is None or not _HAS_BUILD123D, reason="numpy/build123d is not installed")
 def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
-    demo_lib = _REPO_ROOT / "examples" / "demo_project"
+    demo_lib = _REPO_ROOT / "examples" / "demo_library"
     demo_bin = demo_lib / "gridfinity_bin" / "gridfinity_bin.py"
     out_dir = tmp_path / "exports"
     assert cli_main(["export", str(demo_bin), "--library", str(demo_lib), "--out", str(out_dir)]) == 0

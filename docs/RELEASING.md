@@ -145,7 +145,7 @@ library download) → move some sliders → save a preset → export a `.3mf`.
   the README describes.
 - **Linux:** install the `.deb` and the `.rpm`.
 
-Then check that the **Demo Project** works with the network turned off, once
+Then check that the **Demo Library** works with the network turned off, once
 Python is set up.
 
 ### 6. Tag and publish

@@ -252,7 +252,7 @@ jobs:
             - name: Run CLI tests and demo library check (${{ matrix.resolution }})
               run: |
                   "$RUNNER_TEMP/cad-venv/bin/python" -m pytest -v slidercad_cli/tests
-                  "$RUNNER_TEMP/cad-venv/bin/python" -m slidercad_cli check examples/demo_project
+                  "$RUNNER_TEMP/cad-venv/bin/python" -m slidercad_cli check examples/demo_library
 
             - name: Run the CAD e2e suite
               env:

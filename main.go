@@ -29,9 +29,9 @@ func main() {
 
 	srv := server.New(cfgStore, workerMgr, dialogs)
 	srv.SetVersion(appVersion)
-	subDemo, err := fs.Sub(demoProjectFS, "examples/demo_project")
+	subDemo, err := fs.Sub(demoLibraryFS, "examples/demo_library")
 	if err != nil {
-		log.Fatalf("Failed to mount embedded demo project: %v", err)
+		log.Fatalf("Failed to mount embedded demo library: %v", err)
 	}
 	srv.SetScaffoldAssets(subDemo)
 	srv.SetSDKAssets(subSDK)

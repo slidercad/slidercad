@@ -8,8 +8,8 @@ bin/
 build/
 
 # Mirrored byte for byte from slidercad-models: format it there, then sync
-examples/demo_project/**
-!examples/demo_project/AGENTS.md
+examples/demo_library/**
+!examples/demo_library/AGENTS.md
 
 # Legal text stays exactly as written
 LICENSE*

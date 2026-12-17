@@ -624,7 +624,7 @@ func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
 func defaultDemoTargetDir() (string, error) {
 	baseDir := config.DefaultWorkspaceDir()
 	if strings.TrimSpace(baseDir) == "" {
-		return "", fmt.Errorf("cannot determine home directory for demo project")
+		return "", fmt.Errorf("cannot determine home directory for demo library")
 	}
 	if st, err := os.Stat(baseDir); err == nil {
 		if !st.IsDir() {
@@ -1255,7 +1255,7 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 }
 
 // demoEntryModelRel is the model the demo library opens on, relative to the library root and
-// slash-separated. It is the only place in Go that has to track examples/demo_project's layout;
+// slash-separated. It is the only place in Go that has to track examples/demo_library's layout;
 // TestDemoEntryModelExistsInExamples keeps the two in step.
 const demoEntryModelRel = "gridfinity_bin/gridfinity_bin.py"
 
@@ -1276,7 +1276,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 	switch mode {
 	case "demo":
 		if s.demoFS == nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded demo project assets are not configured")
+			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded demo library assets are not configured")
 			return
 		}
 		targetDir := setup.ExpandPath(req.TargetDir)

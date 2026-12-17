@@ -324,8 +324,8 @@ func TestT1_F18_07_CLILauncherChecksDemoLibrary(t *testing.T) {
 	}
 
 	workDir := t.TempDir()
-	demoDir := filepath.Join(workDir, "demo_project")
-	copyDir(t, repoPath("examples", "demo_project"), demoDir)
+	demoDir := filepath.Join(workDir, "demo_library")
+	copyDir(t, repoPath("examples", "demo_library"), demoDir)
 
 	srv := startServer(t, serverOpts{})
 	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": demoDir}}, py)
@@ -358,13 +358,13 @@ func TestT1_F18_07_CLILauncherChecksDemoLibrary(t *testing.T) {
 	var out string
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		code, out = run("check", "demo_project")
+		code, out = run("check", "demo_library")
 		if code != 2 || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
 	if code != 0 || !strings.Contains(out, "PASS:") {
-		t.Fatalf("slidercad-cli check demo_project = %d, want 0:\n%s", code, out)
+		t.Fatalf("slidercad-cli check demo_library = %d, want 0:\n%s", code, out)
 	}
 }

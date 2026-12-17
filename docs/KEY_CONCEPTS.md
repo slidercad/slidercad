@@ -246,5 +246,5 @@ lets you see that mating hardware in the 3D viewport:
   discovery, schemas, `presets.json`, AST `update-defaults`, and exports.
 - [**AI Agent Skill**](../skills/slidercad-modeling/) — Authoring rules and
   `build123d` reference shipped for coding agents.
-- [**Demo Project**](../examples/demo_project/) — Worked parametric examples you
+- [**Demo Library**](../examples/demo_library/) — Worked parametric examples you
   can open directly in SliderCAD.

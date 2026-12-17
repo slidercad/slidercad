@@ -2245,7 +2245,7 @@ export class StudioState {
 			...(targetDir ? { target_dir: targetDir } : {}),
 		});
 		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to scaffold demo project');
+			throw new Error(resp.error || 'Failed to scaffold demo library');
 		}
 		if (resp.config) {
 			await this.applySavedConfig(resp.config);

@@ -84,7 +84,7 @@ tests/e2e/
 ├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library discovery, frontend build/CSS/chunks/CSP, SPA asset serving, UX config/SSE/export quality, packaging version sync, licensing layout & the `slidercad-cli` launcher)
 ├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, Host/Origin/415/413, proto guards)
 ├── tier3_interactions_test.go # T3-01 .. T3-06 (pairwise cross-feature workflows)
-├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_project, reference-library workflow, both binaries build & server serves)
+├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_library, reference-library workflow, both binaries build & server serves)
 └── fixtures/
     ├── mock_cad/              # Pure-Python build123d / ocp_tessellate / OCP stubs (control-plane IPC only)
     │   ├── OCP/

@@ -163,7 +163,7 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	srv := New(cfgStore, mgr, dialogs)
 	// Unit tests never reach GitHub; tests that need answers replace this.
 	srv.github = offlineGitHub{}
-	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")))
+	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_library")))
 	srv.SetSDKAssets(sdkFS)
 	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", "skills", "slidercad-modeling")))
 	t.Cleanup(func() { srv.Shutdown() })
@@ -3481,9 +3481,9 @@ func TestRevealFileRejectsJunctionOutsideRoots(t *testing.T) {
 }
 
 // The demo scaffold derives its opening model ID from demoEntryModelRel, so a rename inside
-// examples/demo_project would otherwise hand the frontend an ID that discovery never reports.
+// examples/demo_library would otherwise hand the frontend an ID that discovery never reports.
 func TestDemoEntryModelExistsInExamples(t *testing.T) {
-	demoRoot := filepath.Join("..", "..", "examples", "demo_project")
+	demoRoot := filepath.Join("..", "..", "examples", "demo_library")
 	entry := filepath.Join(demoRoot, filepath.FromSlash(demoEntryModelRel))
 	if _, err := os.Stat(entry); err != nil {
 		t.Fatalf("demoEntryModelRel %q does not exist under %s: %v", demoEntryModelRel, demoRoot, err)

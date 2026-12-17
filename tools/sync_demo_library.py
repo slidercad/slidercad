@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mirror the demo library from a slidercad-models checkout, or check that it matches.
 
-The demo library in ``examples/demo_project`` is not a separate, simplified model: it is the
+The demo library in ``examples/demo_library`` is not a separate, simplified model: it is the
 same Gridfinity bin the reference library ships, so that a user who downloads
 ``slidercad-models`` next finds what the demo already taught them. That only holds if the files
 stay byte-identical, and they live in two repositories, so this script is how they are kept so.
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEMO = REPO_ROOT / "examples" / "demo_project"
+DEMO = REPO_ROOT / "examples" / "demo_library"
 
 # Mirrored file -> path in the slidercad-models checkout. The demo carries the bin, the three
 # components it imports and the magnet spec its base links; the library's other models stay upstream.

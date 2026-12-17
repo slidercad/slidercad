@@ -185,7 +185,7 @@ func (s *Server) getWindow() DesktopWindow {
 	return win
 }
 
-// SetScaffoldAssets configures the embedded offline demo project filesystem.
+// SetScaffoldAssets configures the embedded offline demo library filesystem.
 func (s *Server) SetScaffoldAssets(demoFS fs.FS) {
 	s.demoFS = demoFS
 }

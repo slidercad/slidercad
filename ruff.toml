@@ -6,7 +6,7 @@ line-length = 120
 
 extend-exclude = [
     # Mirrored byte for byte from slidercad-models: format it there, then sync.
-    "examples/demo_project",
+    "examples/demo_library",
     # Test inputs whose exact bytes are the test (syntax errors, a BOM, source edits).
     "tests/e2e/fixtures",
 ]

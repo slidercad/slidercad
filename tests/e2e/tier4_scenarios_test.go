@@ -74,10 +74,10 @@ func assertValid3MFBytes(t *testing.T, data []byte) {
 	t.Fatalf("3MF missing 3D/3dmodel.model")
 }
 
-// T4-01: Real-World examples/demo_project End-to-End Maker Workflow
-func TestT4_01_DemoProjectMakerWorkflow(t *testing.T) {
-	demoDir := filepath.Join(t.TempDir(), "demo_project")
-	copyDir(t, repoPath("examples", "demo_project"), demoDir)
+// T4-01: Real-World examples/demo_library End-to-End Maker Workflow
+func TestT4_01_DemoLibraryMakerWorkflow(t *testing.T) {
+	demoDir := filepath.Join(t.TempDir(), "demo_library")
+	copyDir(t, repoPath("examples", "demo_library"), demoDir)
 
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": demoDir}}, "")

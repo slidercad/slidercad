@@ -13,7 +13,7 @@ from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker import errors as worker_errors
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEMO_DIR = REPO_ROOT / "examples" / "demo_project"
+DEMO_DIR = REPO_ROOT / "examples" / "demo_library"
 HAS_REAL_BUILD123D = importlib.util.find_spec("build123d") is not None
 
 
@@ -485,7 +485,7 @@ def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: N
 
 
 @pytest.mark.skipif(not HAS_REAL_BUILD123D, reason="build123d not installed")
-def test_real_cad_check_demo_project_and_failures(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_real_cad_check_demo_library_and_failures(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["check", str(DEMO_DIR)]) == 0
     out = capsys.readouterr().out
     assert "PASS:" in out

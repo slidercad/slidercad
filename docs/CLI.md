@@ -113,7 +113,7 @@ file stops at its first error check:
 	"files": [
 		{
 			"file": "gridfinity_bin/gridfinity_bin.py",
-			"id": "demo-project/gridfinity_bin",
+			"id": "demo/gridfinity_bin",
 			"kind": "model",
 			"tier": "tier3",
 			"entrypoint": "create_gridfinity_bin",
@@ -162,9 +162,9 @@ libraries:
 	"version": 1,
 	"libraries": [
 		{
-			"id": "demo-project",
-			"name": "demo_project",
-			"path": "/path/to/demo_project",
+			"id": "demo",
+			"name": "demo",
+			"path": "/path/to/demo",
 			"manifest_id": "",
 			"source": "",
 			"requires": [],
@@ -175,12 +175,12 @@ libraries:
 	],
 	"models": [
 		{
-			"id": "demo-project/gridfinity_bin",
+			"id": "demo/gridfinity_bin",
 			"local_id": "gridfinity_bin",
 			"name": "Gridfinity Bin",
 			"file": "gridfinity_bin/gridfinity_bin.py",
-			"path": "/path/to/demo_project/gridfinity_bin/gridfinity_bin.py",
-			"library_id": "demo-project",
+			"path": "/path/to/demo/gridfinity_bin/gridfinity_bin.py",
+			"library_id": "demo",
 			"kind": "model",
 			"tier": "tier3",
 			"entrypoint": "create_gridfinity_bin",
@@ -202,7 +202,7 @@ libraries:
 			"links": [
 				{
 					"group": "base",
-					"component_id": "demo-project/components/gridfinity_base",
+					"component_id": "demo/components/gridfinity_base",
 					"component_name": "Gridfinity Base",
 					"role": "component",
 					"local_id": "components/gridfinity_base",
