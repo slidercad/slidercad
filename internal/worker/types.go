@@ -129,12 +129,11 @@ type ErrorDetail struct {
 }
 
 type SchemaResponse struct {
-	OK          bool           `json:"ok"`
-	Model       ModelInfo      `json:"model"`
-	Description string         `json:"description"`
-	Fields      []ParamField   `json:"fields"`
-	Defaults    map[string]any `json:"defaults"`
-	Error       string         `json:"error,omitempty"`
+	OK       bool           `json:"ok"`
+	Model    ModelInfo      `json:"model"`
+	Fields   []ParamField   `json:"fields"`
+	Defaults map[string]any `json:"defaults"`
+	Error    string         `json:"error,omitempty"`
 	ErrorDetail
 }
 

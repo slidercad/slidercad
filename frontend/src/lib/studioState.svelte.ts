@@ -462,7 +462,6 @@ export class StudioState {
 	// Active model workspace
 	activeModelId = $state<string | null>(null);
 	activeModel = $state<ModelInfo | null>(null);
-	modelDescription = $state('');
 	/** The right pane's choice of tab, kept as the user moves between models. */
 	workspaceTab = $state<'parameters' | 'readme'>('parameters');
 	modelLoading = $state(false);
@@ -1106,7 +1105,6 @@ export class StudioState {
 		this.buildStartedAt = null;
 		this.activeModelId = null;
 		this.activeModel = null;
-		this.modelDescription = '';
 		this.fields = [];
 		this.defaults = {};
 		this.params = {};
@@ -1338,7 +1336,6 @@ export class StudioState {
 			}
 
 			this.activeModel = resp.model;
-			this.modelDescription = resp.description ?? '';
 			this.fields = resp.fields ?? [];
 			this.defaults = deepClone(resp.defaults ?? {});
 			this.presets = resp.presets ?? [];
@@ -2016,7 +2013,6 @@ export class StudioState {
 		const schemaResp = await api.getModel(modelId);
 		if (this.activeModelId === modelId && schemaResp.ok && schemaResp.model) {
 			this.activeModel = schemaResp.model;
-			this.modelDescription = schemaResp.description ?? '';
 			if (JSON.stringify(this.fields) !== JSON.stringify(schemaResp.fields ?? [])) this.clearHistory();
 			this.fields = schemaResp.fields ?? [];
 			this.defaults = deepClone(schemaResp.defaults ?? {});
@@ -2341,7 +2337,6 @@ export class StudioState {
 								}
 							}
 							this.activeModel = resp.model;
-							this.modelDescription = resp.description ?? '';
 							// Older steps would restore values for parameters that no longer exist.
 							if (JSON.stringify(this.fields) !== JSON.stringify(resp.fields ?? [])) this.clearHistory();
 							this.fields = resp.fields ?? [];

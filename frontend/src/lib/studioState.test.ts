@@ -78,7 +78,6 @@ function makeDetail(model: ModelInfo, widthDefault: number, preferredKey = ''): 
 	return {
 		ok: true,
 		model,
-		description: 'Test model',
 		fields: [
 			{
 				name: 'width',
@@ -330,7 +329,6 @@ describe('StudioState', () => {
 			return {
 				ok: true,
 				model: spec,
-				description: '',
 				fields: [field('diameter'), field('thickness')],
 				defaults: {},
 				presets: [

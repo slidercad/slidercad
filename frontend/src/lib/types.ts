@@ -337,7 +337,6 @@ export interface ComponentPresetBundle {
 export interface ModelDetailResponse {
 	ok: boolean;
 	model?: ModelInfo;
-	description?: string;
 	fields?: ParamField[];
 	defaults?: ParamsRecord;
 	presets?: Preset[];

@@ -1873,7 +1873,6 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"model":         schema.Model,
-		"description":   schema.Description,
 		"fields":        fields,
 		"defaults":      defaults,
 		"presets":       presetList,
