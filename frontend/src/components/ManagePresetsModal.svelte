@@ -59,11 +59,8 @@
 
 	const activeModel = $derived(studio.activeModel);
 	const isReadOnlyLibrary = $derived(studio.activeLibraryReadOnly);
-	const projectModelTags = $derived(activeModel?.project_tags ?? []);
-	const userModelTags = $derived(activeModel?.user_tags ?? []);
-	const currentEditableModelTags = $derived(
-		normalizeTags(isReadOnlyLibrary ? userModelTags : [...projectModelTags, ...userModelTags]),
-	);
+	const editableModelTags = $derived(activeModel ? studio.editableModelTags(activeModel) : { tags: [], locked: [] });
+	const currentEditableModelTags = $derived(editableModelTags.tags);
 
 	const savedPresets = $derived(
 		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
@@ -164,19 +161,13 @@
 		if (savingModelTags) return;
 
 		const modelId = activeModel.id;
-		const scope = isReadOnlyLibrary ? 'user' : 'project';
-		let clearUserScope = scope === 'project' && (activeModel.user_tags?.length ?? 0) > 0;
 		savingModelTags = true;
 		manageError = '';
 		try {
 			while (queuedModelTags !== null) {
 				const batch = queuedModelTags;
 				queuedModelTags = null;
-				await studio.setModelTags(modelId, batch, scope);
-				if (clearUserScope) {
-					await studio.setModelTags(modelId, [], 'user');
-					clearUserScope = false;
-				}
+				await studio.saveModelTags(modelId, batch);
 			}
 		} catch (err) {
 			manageError = err instanceof Error ? err.message : String(err);
@@ -212,17 +203,7 @@
 			while (queuedPresetTags !== null) {
 				const batch = queuedPresetTags;
 				queuedPresetTags = null;
-				const effectiveLabel =
-					batch.preset.key === BASE_PRESET_KEY && !isCustomBaseLabel(batch.preset.label)
-						? ''
-						: batch.preset.label;
-				await studio.renamePreset(
-					batch.preset.key,
-					batch.preset.source,
-					effectiveLabel,
-					batch.preset.description,
-					batch.tags,
-				);
+				await studio.setPresetTags(batch.preset, batch.tags);
 			}
 		} catch (err) {
 			manageError = err instanceof Error ? err.message : String(err);
@@ -376,7 +357,7 @@
 							id="manage-model-tags"
 							bind:tags={modelTags}
 							bind:draft={modelTagDraft}
-							lockedTags={isReadOnlyLibrary ? projectModelTags : []}
+							lockedTags={editableModelTags.locked}
 							disabled={actionBusy}
 							subtle
 							placeholder={isReadOnlyLibrary

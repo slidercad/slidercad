@@ -11,7 +11,10 @@
 	import NewModelModal from './NewModelModal.svelte';
 	import ReadOnlyChangeNotice from './ReadOnlyChangeNotice.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
-	import EditModelTagsModal from './EditModelTagsModal.svelte';
+	import DeletePresetModal from './DeletePresetModal.svelte';
+	import EditTagsModal from './EditTagsModal.svelte';
+	import RenamePresetModal from './RenamePresetModal.svelte';
+	import { normalizeTags } from '../lib/tags';
 	import LucideArrowDownAZ from '~icons/lucide/arrow-down-a-z';
 	import LucideArrowDownWideNarrow from '~icons/lucide/arrow-down-wide-narrow';
 	import LucideBox from '~icons/lucide/box';
@@ -68,6 +71,12 @@
 	let newModelLibraryId = $state<string | undefined>(undefined);
 	let renameModelTarget = $state<ModelInfo | null>(null);
 	let editTagsTarget = $state<ModelInfo | null>(null);
+	let editTagsReadOnly = $derived(
+		Boolean(editTagsTarget && studio.readOnlyLibraryIds.has(editTagsTarget.library_id)),
+	);
+	let editTagsValue = $derived(editTagsTarget ? studio.editableModelTags(editTagsTarget) : { tags: [], locked: [] });
+	// A preset's tags are edited from the Explorer's preset menu, through the same dialog.
+	let tagsPreset = $derived(studio.presetForAction('tags'));
 	let sidebarEl: HTMLElement | undefined = $state();
 	let searchInputEl: HTMLInputElement | undefined = $state();
 	let tagBarEl: HTMLDivElement | undefined = $state();
@@ -484,4 +493,31 @@
 	onClose={() => (renameModelTarget = null)}
 />
 
-<EditModelTagsModal open={editTagsTarget !== null} model={editTagsTarget} onClose={() => (editTagsTarget = null)} />
+<EditTagsModal
+	open={editTagsTarget !== null}
+	title="Edit Model Tags"
+	subtitle={editTagsTarget?.name ?? ''}
+	subtitleMono={editTagsTarget
+		? [editTagsTarget.library_name, editTagsTarget.rel_path].filter(Boolean).join('/')
+		: ''}
+	label={editTagsReadOnly ? 'Tags' : 'Model Tags'}
+	help={editTagsReadOnly
+		? 'Library tags are read-only; tags you add are saved locally on this device.'
+		: 'Inherited by all presets for this model.'}
+	tags={editTagsValue.tags}
+	lockedTags={editTagsValue.locked}
+	onSave={(tags) => studio.saveModelTags(editTagsTarget?.id ?? '', tags)}
+	onClose={() => (editTagsTarget = null)}
+/>
+<EditTagsModal
+	open={tagsPreset !== null}
+	title="Edit Preset Tags"
+	subtitle={tagsPreset?.label ?? ''}
+	label="Preset Tags"
+	help="Added to the model's own tags when you search or filter."
+	tags={normalizeTags(tagsPreset?.tags)}
+	onSave={(tags) => (tagsPreset ? studio.setPresetTags(tagsPreset, tags) : Promise.resolve())}
+	onClose={() => (studio.presetActionTarget = null)}
+/>
+<RenamePresetModal />
+<DeletePresetModal />

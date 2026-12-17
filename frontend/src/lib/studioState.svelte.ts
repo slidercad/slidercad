@@ -17,6 +17,7 @@ import {
 import {
 	collectKnownTags,
 	computeExplorerTags,
+	normalizeTags,
 	tagSlug,
 	type ExplorerTagSummary,
 	type KnownTag,
@@ -31,7 +32,7 @@ import {
 } from './referenceDisplay';
 import { modelFailure } from './modelFailure';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
-import { BASE_PRESET_KEY, hasCustomBaseMeta, openingPresetKey } from './presetSelection';
+import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey } from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME, normalizeTheme } from './themes';
@@ -1909,6 +1910,42 @@ export class StudioState {
 			throw new Error(resp.error || 'Failed to set preferred preset');
 		}
 		this.preferredKey = resp.preferred_key ?? '';
+	}
+
+	/**
+	 * The model tags the user can edit, and those they cannot: a read-only
+	 * library's own tags are locked, and the user's go in their own file.
+	 */
+	editableModelTags(model: ModelInfo): { tags: string[]; locked: string[] } {
+		const project = model.project_tags ?? [];
+		const user = model.user_tags ?? [];
+		return this.readOnlyLibraryIds.has(model.library_id)
+			? { tags: normalizeTags(user), locked: project }
+			: { tags: normalizeTags([...project, ...user]), locked: [] };
+	}
+
+	/**
+	 * Saves the tags `editableModelTags` offered. In a writable library they all
+	 * go in its presets file, taking over any the user kept on this computer.
+	 */
+	async saveModelTags(modelId: string, tags: string[]): Promise<void> {
+		const model = this.models.find((m) => m.id === modelId) ?? this.activeModel;
+		if (!model || model.id !== modelId) return;
+		if (this.readOnlyLibraryIds.has(model.library_id)) {
+			await this.setModelTags(modelId, tags, 'user');
+			return;
+		}
+		await this.setModelTags(modelId, tags, 'project');
+		if ((model.user_tags?.length ?? 0) > 0) {
+			await this.setModelTags(modelId, [], 'user');
+		}
+	}
+
+	/** Replaces the open model's preset's tags, keeping its name and description. */
+	async setPresetTags(preset: Preset, tags: string[]): Promise<void> {
+		// An unnamed base preset stays unnamed rather than saving its default name.
+		const label = preset.key === BASE_PRESET_KEY && !isCustomBaseLabel(preset.label) ? '' : preset.label;
+		await this.renamePreset(preset.key, preset.source, label, preset.description, tags);
 	}
 
 	async setModelTags(modelId: string, tags: string[], scope?: 'project' | 'user'): Promise<void> {

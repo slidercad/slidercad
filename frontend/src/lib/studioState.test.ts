@@ -1791,6 +1791,29 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.canExpandFolders).toBe(false);
 	});
 
+	it("saveModelTags moves the user's own tags into a writable library and keeps them local in a read-only one", async () => {
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		box.project_tags = ['Gridfinity'];
+		box.user_tags = ['Mine'];
+		state.models = [box];
+		expect(state.editableModelTags(box)).toEqual({ tags: ['Gridfinity', 'Mine'], locked: [] });
+
+		mockApi.setModelTags.mockResolvedValue({ ok: true, tags: [], project_tags: [], user_tags: [] });
+		await state.saveModelTags('lib/box', ['Gridfinity', 'Mine']);
+		expect(mockApi.setModelTags.mock.calls).toEqual([
+			['lib/box', ['Gridfinity', 'Mine'], 'project'],
+			['lib/box', [], 'user'],
+		]);
+
+		mockApi.setModelTags.mockClear();
+		state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: true }] };
+		const locked = { ...box, user_tags: ['Mine'] };
+		state.models = [locked];
+		expect(state.editableModelTags(locked)).toEqual({ tags: ['Mine'], locked: ['Gridfinity'] });
+		await state.saveModelTags('lib/box', ['Mine', 'Desk']);
+		expect(mockApi.setModelTags.mock.calls).toEqual([['lib/box', ['Mine', 'Desk'], 'user']]);
+	});
+
 	it('updates models, activeModel, and knownTags when setModelTags succeeds', async () => {
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const other = makeModel('lib/tray', '/lib/tray/tray.py');
