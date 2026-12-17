@@ -568,6 +568,8 @@ dialog.studio-dialog {
 		--nav-pane-gutter: 0.75rem;
 		--nav-pane-pad-y: 0.75rem;
 		--nav-pane-header-pad-y: 0.5rem;
+		--nav-pane-tabs-gap: calc(var(--spacing) * 4);
+		--nav-pane-tab-height: calc(var(--spacing) * 6);
 		--nav-tree-row-pad-y: 0.25rem;
 		--nav-tree-row-gap: 0.375rem;
 		--nav-tree-row-inset: 0.25rem;
@@ -1326,6 +1328,19 @@ dialog.studio-dialog {
 	.nav-pane__header {
 		padding-inline: var(--nav-pane-gutter);
 		padding-block: var(--nav-pane-header-pad-y);
+	}
+
+	/*
+	 * A pane header's tabs (Parameters / README): Settings' underlined tabs,
+	 * with no side padding so the first label sits on the gutter like a title.
+	 */
+	.nav-pane__tabs {
+		gap: var(--nav-pane-tabs-gap);
+	}
+
+	.nav-pane__tabs > .tab {
+		--tab-p: 0;
+		height: var(--nav-pane-tab-height);
 	}
 
 	.nav-pane__body {

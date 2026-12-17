@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { libraryFilePath, readmeLinkTitle, resolveReadmeLink } from './readmeLinks';
+import { libraryFilePath, modelOwnFolderPath, readmeLinkTitle, resolveReadmeLink } from './readmeLinks';
 import type { Library, ModelInfo } from './types';
 
 const library: Library = { id: 'demo', name: 'Demo', path: '/home/me/demo' };
@@ -61,5 +61,17 @@ describe('readmeLinkTitle', () => {
 		expect(readmeLinkTitle({ kind: 'web', url: 'https://x.test' })).toBe('https://x.test');
 		expect(readmeLinkTitle({ kind: 'file', path: '/r', libraryPath: '' })).toBe('/');
 		expect(readmeLinkTitle({ kind: 'heading', id: 'x' })).toBe('');
+	});
+});
+
+describe('modelOwnFolderPath', () => {
+	it('is null for a model already in its own folder', () => {
+		expect(modelOwnFolderPath(model('gridfinity_bin/gridfinity_bin.py'))).toBeNull();
+		expect(modelOwnFolderPath(model('specs/magnet_disc/magnet_disc.py'))).toBeNull();
+	});
+
+	it('names the own folder for a loose model file', () => {
+		expect(modelOwnFolderPath(model('box.py'))).toBe('box/box.py');
+		expect(modelOwnFolderPath(model('parts/clip.py'))).toBe('parts/clip/clip.py');
 	});
 });

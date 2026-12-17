@@ -2,11 +2,15 @@
 	import { libraryFilePath } from '../lib/readmeLinks';
 	import { studio } from '../lib/studioState.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import ReadmeMissing from './ReadmeMissing.svelte';
 	import ReadmeView from './ReadmeView.svelte';
 
-	/** A library's own README.md, opened from the Explorer. */
+	/** A library's own README.md, opened from the Explorer, or how to add one. */
 	let library = $derived(studio.config.libraries.find((l) => l.id === studio.readmeLibraryId));
-	let canEdit = $derived(Boolean(library && studio.hasDesktop && !studio.readOnlyLibraryIds.has(library.id)));
+	let hasReadme = $derived(Boolean(library && studio.librariesWithReadme.has(library.id)));
+	let canEdit = $derived(
+		Boolean(library && hasReadme && studio.hasDesktop && !studio.readOnlyLibraryIds.has(library.id)),
+	);
 
 	function close(): void {
 		studio.readmeLibraryId = null;
@@ -23,8 +27,10 @@
 	storageKey="library-readme"
 	onclose={close}
 >
-	{#if library}
+	{#if library && hasReadme}
 		<ReadmeView libraryId={library.id} dir="" onOpenModel={close} />
+	{:else if library}
+		<ReadmeMissing subject="this library" folder={library.path} revealPath={library.path} />
 	{/if}
 
 	{#snippet footer()}

@@ -451,7 +451,7 @@ export class StudioState {
 	activeModelId = $state<string | null>(null);
 	activeModel = $state<ModelInfo | null>(null);
 	modelDescription = $state('');
-	/** The right pane's choice of tab; README falls back to Parameters for a model without one. */
+	/** The right pane's choice of tab, kept as the user moves between models. */
 	workspaceTab = $state<'parameters' | 'readme'>('parameters');
 	modelLoading = $state(false);
 	modelLoadError = $state('');
@@ -495,8 +495,8 @@ export class StudioState {
 	/** The active model is a spec: values only, so no Base preset, no source defaults and no geometry. */
 	activeModelIsSpec = $derived(this.activeModel?.role === 'spec');
 
-	/** The right pane shows the active model's README rather than its parameters. */
-	showingReadme = $derived(this.workspaceTab === 'readme' && Boolean(this.activeModel?.has_readme));
+	/** The right pane shows the active model's README, or how to add one, rather than its parameters. */
+	showingReadme = $derived(this.workspaceTab === 'readme' && Boolean(this.activeModel));
 
 	/** The active model sits in a read-only library: only user-scope presets can change. */
 	activeLibraryReadOnly = $derived(

@@ -2,13 +2,14 @@
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
-	import { libraryFilePath, modelReadmeDir } from '../lib/readmeLinks';
+	import { libraryFilePath, modelOwnFolderPath, modelReadmeDir } from '../lib/readmeLinks';
 	import { studio } from '../lib/studioState.svelte';
 	import LucidePencil from '~icons/lucide/pencil';
 	import Alert from './Alert.svelte';
 	import IconButton from './IconButton.svelte';
 	import ParamField from './ParamField.svelte';
 	import PresetBar from './PresetBar.svelte';
+	import ReadmeMissing from './ReadmeMissing.svelte';
 	import ReadmeView from './ReadmeView.svelte';
 
 	const PANES = [
@@ -31,24 +32,22 @@
 	<!-- Parameters Header & Presets -->
 	<div class="nav-pane__header shrink-0 space-y-2 border-b border-base-300/70">
 		<div class="flex min-h-6 items-center justify-between gap-1">
-			{#if studio.activeModel?.has_readme}
-				<div role="tablist" aria-label="Model panes" class="flex items-center gap-3">
+			{#if studio.activeModel}
+				<div role="tablist" aria-label="Model panes" class="nav-pane__tabs tabs-border tabs tabs-xs">
 					{#each PANES as pane (pane.tab)}
 						{@const selected = (pane.tab === 'readme') === studio.showingReadme}
 						<button
 							type="button"
 							role="tab"
 							aria-selected={selected}
-							class="text-xs font-semibold tracking-wider uppercase {selected
-								? 'opacity-70'
-								: 'opacity-40 hover:opacity-70'}"
+							class="tab text-xs font-semibold tracking-wider uppercase {selected ? 'tab-active' : ''}"
 							onclick={() => (studio.workspaceTab = pane.tab)}
 						>
 							{pane.label}
 						</button>
 					{/each}
 				</div>
-				{#if studio.showingReadme && studio.hasDesktop && !studio.activeLibraryReadOnly}
+				{#if studio.showingReadme && studio.activeModel.has_readme && studio.hasDesktop && !studio.activeLibraryReadOnly}
 					<IconButton
 						label="Edit README"
 						title="Edit README.md in your editor"
@@ -69,9 +68,19 @@
 
 	{#if studio.showingReadme && studio.activeModel}
 		<div class="nav-pane__body min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-			{#key studio.activeModel.id}
-				<ReadmeView libraryId={studio.activeModel.library_id} dir={modelReadmeDir(studio.activeModel)} />
-			{/key}
+			{#if studio.activeModel.has_readme}
+				{#key studio.activeModel.id}
+					<ReadmeView libraryId={studio.activeModel.library_id} dir={modelReadmeDir(studio.activeModel)} />
+				{/key}
+			{:else}
+				{@const ownFolder = modelOwnFolderPath(studio.activeModel)}
+				<ReadmeMissing
+					subject="this model"
+					folder={`${modelReadmeDir(studio.activeModel)}/`}
+					revealPath={studio.activeModel.path}
+					moveTo={ownFolder ? { from: studio.activeModel.rel_path, to: ownFolder } : undefined}
+				/>
+			{/if}
 		</div>
 	{:else if studio.modelLoading && !studio.activeModel}
 		<div class="nav-pane__notice flex items-center gap-2 text-xs opacity-60">

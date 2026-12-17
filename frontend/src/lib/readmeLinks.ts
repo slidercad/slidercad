@@ -21,6 +21,18 @@ export function modelReadmeDir(model: ModelInfo): string {
 	return slashDir(model.rel_path);
 }
 
+/**
+ * Where a model would live with a folder of its own (`<name>/<name>.py`), the
+ * only layout whose README the app shows; null when it already lives there.
+ */
+export function modelOwnFolderPath(model: ModelInfo): string | null {
+	const dir = slashDir(model.rel_path);
+	const file = dir ? model.rel_path.slice(dir.length + 1) : model.rel_path;
+	const stem = file.replace(/\.py$/, '');
+	if (dir.split('/').pop() === stem) return null;
+	return `${dir ? `${dir}/` : ''}${stem}/${file}`;
+}
+
 /** Joins a slash path from a library's root onto the root, in the root's own separator. */
 export function libraryFilePath(root: string, relPath: string): string {
 	if (!relPath) return root;

@@ -142,9 +142,7 @@
 			{@const isError = Boolean(model.parse_error)}
 			{@const isRenderable = isModelRenderable(model)}
 
-			{#if model.has_readme}
-				<MenuItem icon={LucideBookOpen} label="View README" onclick={() => handleViewModelReadme(model.id)} />
-			{/if}
+			<MenuItem icon={LucideBookOpen} label="View README" onclick={() => handleViewModelReadme(model.id)} />
 
 			{#if studio.hasDesktop && filePath}
 				<MenuItem icon={LucideCode} label="Open in Editor" onclick={() => handleOpenInEditor(filePath)} />
@@ -185,7 +183,7 @@
 		{:else}
 			{@const node = target.node}
 
-			{#if node.nodeType === 'library' && studio.librariesWithReadme.has(node.libraryId)}
+			{#if node.nodeType === 'library'}
 				<MenuItem
 					icon={LucideBookOpen}
 					label="View README"
