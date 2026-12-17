@@ -12,6 +12,7 @@
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import Badge from './Badge.svelte';
+	import AgentNextSteps from './AgentNextSteps.svelte';
 	import ExportFolderField from './ExportFolderField.svelte';
 	import PathInput from './PathInput.svelte';
 
@@ -59,6 +60,13 @@
 
 	// Libraries whose folders are missing AGENTS.md. An undefined flag means
 	// the folder was never inspected, so it is left alone.
+	// Where the agent should work: My Models when the wizard is creating it, else the first library the user owns.
+	let agentFolder = $derived(
+		includeMyModels && myModelsDir.trim()
+			? myModelsDir.trim()
+			: (libraries.find((l) => !l.readOnly && l.path.trim())?.path.trim() ?? ''),
+	);
+
 	let librariesNeedingContext = $derived(libraries.filter((l) => l.hasAgentsMD === false && !l.readOnly));
 
 	// Step 2: Python environment
@@ -914,8 +922,7 @@
 			<div class="space-y-1">
 				<p class="text-xs opacity-80">
 					SliderCAD ships a skill that teaches a local coding agent how to write its models. Install it for
-					the agent you use, then open your library folder in that agent. Or skip and do it later from
-					Settings.
+					the agent you use, or skip and do it later from Settings.
 				</p>
 			</div>
 
@@ -926,6 +933,12 @@
 				bind:backupModified={backupModifiedSkills}
 				bind:installing={installingSkills}
 			/>
+
+			{#if studio.hasDesktop}
+				<div class="border-t border-base-300 pt-3">
+					<AgentNextSteps id="onboarding-agent-folder" folder={agentFolder} />
+				</div>
+			{/if}
 
 			{#if librariesNeedingContext.length > 0}
 				<label class="flex cursor-pointer items-start gap-2 border-t border-base-300/70 pt-1">

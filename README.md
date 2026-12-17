@@ -225,6 +225,22 @@ Running the headless server build (`-tags server`)? Installing into your home
 folder is disabled there — use **Download `.zip`** and copy the folder in
 yourself.
 
+### Connecting Your Agent
+
+Once the skill is installed, the same few things matter in every agent:
+
+1. **Open the folder your new models go in** (usually **My Models**), so the
+   agent can read and write it and finds the `AGENTS.md` SliderCAD put there.
+2. **Use its agent or coding mode**, the one that can read and edit files on
+   your computer. A plain chat can't see your folder or the skill.
+3. **Choose a capable model**, not a fast or budget one, when creating a new
+   model.
+4. **Check it worked:** ask _"Which SliderCAD skill do you have?"_ It should
+   name `slidercad-modeling`.
+
+**Settings → AI Agents** shows the folder and has a **Copy Starter Prompt**
+button for a first request.
+
 ### Manual Install Locations
 
 Copy the whole `slidercad-modeling` folder into your agent's global skills
@@ -257,9 +273,6 @@ without SliderCAD's guidance.
    `my-models`) under **Source folders**.
 3. Switch to **Codex** from the top-left menu, then start a chat with **+ → Work
    in a project** and pick that project.
-
-To check, ask _"Which SliderCAD skill do you have?"_ It should name
-`slidercad-modeling`.
 
 ### Recommended AI Workspace
 

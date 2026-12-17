@@ -6,6 +6,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportQuality } from '../lib/types';
 	import Alert from './Alert.svelte';
+	import AgentNextSteps from './AgentNextSteps.svelte';
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
 	import AppUpdatePanel from './AppUpdatePanel.svelte';
 	import CliCommandPanel from './CliCommandPanel.svelte';
@@ -337,6 +338,12 @@
 				Teaches a local coding agent to write SliderCAD models in your own library folders.
 			</p>
 			<AgentSkillPanel bind:this={skillPanel} variant="settings" bind:installing={installingSkills} />
+			<!-- The agent runs on the computer that holds the folder, which a browser on another one may not be. -->
+			{#if studio.hasDesktop}
+				<div class="border-t border-base-300 pt-3">
+					<AgentNextSteps id="settings-agent-folder" folder={studio.writableLibraries[0]?.path ?? ''} />
+				</div>
+			{/if}
 		</div>
 	</div>
 

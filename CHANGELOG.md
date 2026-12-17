@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Help connecting your AI agent.** The setup wizard's AI Agent step and **Settings → AI Agents** now say what to do in your agent once the skill is installed: open the folder your new models go in (shown, with a copy button), use the agent's coding mode rather than a plain chat, pick a capable model, and ask which SliderCAD skill it has to check. **Copy Starter Prompt** copies a first request that names that folder and asks the agent to agree the adjustable dimensions with you before modelling. The README has the same steps.
+
 ### Changed
 
 - **Simpler update checks.** SliderCAD now checks GitHub for SliderCAD and library updates when it starts (at most once an hour) and when you press **Check for Updates**, and no longer when Settings or Manage Libraries opens. The option in **Settings → General → Updates** is now **Check for updates on startup**, and the result shows under the button in colour, with the time of the last check: green when up to date, amber when a newer release is out, red when the check fails.
