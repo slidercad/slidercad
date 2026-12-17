@@ -2203,6 +2203,20 @@ func TestStarterModelSourceDeclarations(t *testing.T) {
 	}
 }
 
+func TestStarterModelSourceUsesReadableName(t *testing.T) {
+	src := buildStarterModelSource("cable_clip", "parametric", "model")
+	for _, want := range []string{
+		`"""Cable Clip — parametric build123d model."""`,
+		"class CableClipParams:",
+		"def create_cable_clip(",
+		`part.label = "Cable Clip"`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("starter source missing %q:\n%s", want, src)
+		}
+	}
+}
+
 func TestScaffoldRoleValidation(t *testing.T) {
 	srv := newTestServer(t, nil)
 	libDir := filepath.Join(t.TempDir(), "spec_lib")

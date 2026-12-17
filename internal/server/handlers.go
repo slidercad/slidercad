@@ -848,22 +848,30 @@ func toFileIdentifier(name string) string {
 	}, name)
 }
 
-func toPascalCase(name string) string {
-	words := splitIdentifierWords(name)
+// titleWords splits a model name into capitalised words: "cable_clip" and "CableClip" both
+// give ["Cable", "Clip"].
+func titleWords(name string) []string {
+	var out []string
+	for _, w := range splitIdentifierWords(name) {
+		if w != "" {
+			out = append(out, strings.ToUpper(w[:1])+strings.ToLower(w[1:]))
+		}
+	}
+	return out
+}
+
+// toDisplayName gives a model name as people read it ("Cable Clip"), for the text a new model
+// shows in the app: its description and its part's label.
+func toDisplayName(name string) string {
+	words := titleWords(name)
 	if len(words) == 0 {
 		return "Model"
 	}
-	var b strings.Builder
-	for _, w := range words {
-		if w == "" {
-			continue
-		}
-		b.WriteString(strings.ToUpper(w[:1]))
-		if len(w) > 1 {
-			b.WriteString(strings.ToLower(w[1:]))
-		}
-	}
-	out := b.String()
+	return strings.Join(words, " ")
+}
+
+func toPascalCase(name string) string {
+	out := strings.Join(titleWords(name), "")
 	if out == "" {
 		return "Model"
 	}
@@ -894,6 +902,7 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 
 func buildStarterModelSource(name, template, role string) string {
 	pascal := toPascalCase(name)
+	display := toDisplayName(name)
 	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
 	fileIdent := toFileIdentifier(name)
 	declarations := starterDeclarations(role)
@@ -919,7 +928,7 @@ class %sParams:
         description="Nominal thickness",
         unit="mm", min=1.0, max=50.0, step=0.5,
     )
-`, name, declarations, pascal)
+`, display, declarations, pascal)
 	}
 
 	if template == "script" {
@@ -932,7 +941,7 @@ with b3d.BuildPart() as bp:
 
 part = bp.part
 part.label = "%s"
-`, name, declarations, pascal)
+`, display, declarations, display)
 	}
 
 	return fmt.Sprintf(`"""%s — parametric build123d model."""
@@ -986,7 +995,7 @@ if __name__ == "__main__":
     from slidercad import main
 
     main()
-`, name, declarations, pascal, pascal, fileIdent, fileIdent, pascal, pascal)
+`, display, declarations, pascal, pascal, fileIdent, fileIdent, pascal, display)
 }
 
 // starterSpecPresets is the presets.json a new spec starts with: one complete preset,
