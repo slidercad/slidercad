@@ -10,6 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Undo and redo for parameters.** **Ctrl+Z** undoes a slider change, a typed value, a preset or component preset switch, or a reset, and **Ctrl+Shift+Z** (or **Ctrl+Y**) redoes it; on a Mac, use **⌘**. Dragging a slider or nudging one value several times in quick succession is one step. The preset bar has matching buttons. While you are typing in a box, those keys undo the typing instead. History lasts until you open another model or its source changes which parameters it has.
 - **Ask AI Agent.** Right-click one of your libraries, or open an empty one, to get a first request for your AI agent: it names the library, leaves room to describe the part, and asks the agent to agree the adjustable dimensions with you before modelling. You can edit it in place before copying it.
 - **A guide to using SliderCAD with an AI agent** ([`docs/AI_AGENTS.md`](docs/AI_AGENTS.md)): which folder to open, choosing a mode and model, checking the skill loaded, and how to ask for a part, with examples. **Settings → AI Agents** and the setup wizard link to it.
 

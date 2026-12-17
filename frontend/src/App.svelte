@@ -15,6 +15,7 @@
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { studio } from './lib/studioState.svelte';
+	import { isTextEntry } from './lib/textEntry';
 	import type { LayoutMode, LayoutState } from './lib/types';
 	import { shouldShowWindowResizeHandles } from './lib/windowResize';
 
@@ -306,6 +307,15 @@
 			) {
 				studio.exportModalOpen = true;
 			}
+			return;
+		}
+
+		// Undo/redo parameters (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y), except while typing, where the box keeps its own.
+		if (mod && !e.altKey && (key === 'z' || key === 'y') && !isTextEntry(target)) {
+			if (!studio.activeModel) return;
+			e.preventDefault();
+			if (key === 'y' || e.shiftKey) studio.redoParams();
+			else studio.undoParams();
 			return;
 		}
 

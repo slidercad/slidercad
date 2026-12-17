@@ -453,6 +453,34 @@ describe('StudioState', () => {
 		expect(state.activeModel?.presets).toEqual(state.models[0]?.presets);
 	});
 
+	it('undoes and redoes parameter changes, and forgets them when another model opens', async () => {
+		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50)).mockResolvedValueOnce(makeDetail(cap, 20));
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/shape' } });
+
+		await state.selectModel('lib/box');
+		expect(state.canUndo).toBe(false);
+		state.updateParam('width', 60, 'immediate');
+		state.resetParams();
+		expect(state.params.width).toBe(50);
+
+		expect(state.undoParams()).toBe(true);
+		expect(state.params.width).toBe(60);
+		expect(state.undoParams()).toBe(true);
+		expect(state.params.width).toBe(50);
+		expect(state.canUndo).toBe(false);
+		expect(state.redoParams()).toBe(true);
+		expect(state.params.width).toBe(60);
+		expect(state.canRedo).toBe(true);
+
+		await state.selectModel('lib/cap');
+		expect(state.canUndo).toBe(false);
+		expect(state.canRedo).toBe(false);
+		expect(state.undoParams()).toBe(false);
+	});
+
 	it('preserves unsaved param edits in paramMemory across model switches and supports cancelActiveBuild & skipOnboarding', async () => {
 		state.attachViewport(fakeViewport as unknown as CadViewportController);
 		const box = makeModel('lib/box', '/lib/box/box.py');

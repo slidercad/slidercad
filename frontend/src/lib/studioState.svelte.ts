@@ -30,6 +30,7 @@ import {
 	isReferenceDisplayCustomized,
 } from './referenceDisplay';
 import { modelFailure } from './modelFailure';
+import { ParamHistory, type ParamSnapshot } from './paramHistory';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, openingPresetKey } from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { RequestSequence } from './requestSequence';
@@ -559,6 +560,10 @@ export class StudioState {
 		}
 	>();
 	private nullableGroupMemory = new Map<string, ParamsRecord>();
+	/** Undo and redo for the active model's parameters; cleared when another model opens. */
+	private history = new ParamHistory();
+	canUndo = $state(false);
+	canRedo = $state(false);
 	private latestRenderSeq = 0;
 	private renderAbort: AbortController | null = null;
 	private lastRenderedKey = '';
@@ -1017,6 +1022,7 @@ export class StudioState {
 
 	clearActiveModel(): void {
 		this.cancelPendingRender();
+		this.clearHistory();
 		this.latestRenderSeq++;
 		this.rendering = false;
 		this.buildStartedAt = null;
@@ -1192,6 +1198,7 @@ export class StudioState {
 
 		const isDifferentModel = this.activeModelId !== modelId;
 		if (isDifferentModel) {
+			this.clearHistory();
 			this.nullableGroupMemory.clear();
 			this.referencePartIds = [];
 			this.observedHasPreview = false;
@@ -1332,6 +1339,7 @@ export class StudioState {
 	}
 
 	selectPreset(presetKey: string): void {
+		this.recordUndo();
 		const found = this.presets.find((p) => p.key === presetKey) ?? this.presetAfterLoss();
 		this.selectedPresetKey = found ? found.key : BASE_PRESET_KEY;
 		this.exportFilenameEdited = false;
@@ -1349,6 +1357,7 @@ export class StudioState {
 		const groupField = collectComponentFields(this.fields).find((f) => f.path === groupPath);
 		if (!groupField) return;
 		const resolved = componentPresetValues(groupField, normalizedKey, this.components);
+		this.recordUndo();
 		this.selectedComponentPresets = {
 			...this.selectedComponentPresets,
 			[groupPath]: normalizedKey,
@@ -1367,6 +1376,7 @@ export class StudioState {
 	}
 
 	toggleNullableGroup(groupPath: string, field: ParamField, enabled: boolean): void {
+		this.recordUndo();
 		const current = getParamByPath(this.params, groupPath);
 		if (!enabled) {
 			if (isPlainObject(current)) {
@@ -1400,11 +1410,65 @@ export class StudioState {
 		this.selectPreset(this.selectedPresetKey);
 	}
 
+	private paramSnapshot(): ParamSnapshot {
+		return {
+			params: this.params,
+			selectedPresetKey: this.selectedPresetKey,
+			selectedComponentPresets: this.selectedComponentPresets,
+		};
+	}
+
+	/** Records the state a user change is about to replace; `key` joins quick changes to one parameter. */
+	private recordUndo(key = ''): void {
+		this.history.record(this.paramSnapshot(), key);
+		this.syncHistoryFlags();
+	}
+
+	private syncHistoryFlags(): void {
+		this.canUndo = this.history.canUndo;
+		this.canRedo = this.history.canRedo;
+	}
+
+	private clearHistory(): void {
+		this.history.clear();
+		this.syncHistoryFlags();
+	}
+
+	/** Puts back the parameters before the last change. Returns false when there was nothing to undo. */
+	undoParams(): boolean {
+		return this.restoreSnapshot(this.history.undo(this.paramSnapshot()));
+	}
+
+	redoParams(): boolean {
+		return this.restoreSnapshot(this.history.redo(this.paramSnapshot()));
+	}
+
+	private restoreSnapshot(snapshot: ParamSnapshot | null): boolean {
+		this.syncHistoryFlags();
+		if (!snapshot) return false;
+		// A preset deleted since lands on the same fallback as any other lost preset.
+		const presetGone =
+			snapshot.selectedPresetKey !== BASE_PRESET_KEY
+			&& !this.presets.some((p) => p.key === snapshot.selectedPresetKey);
+		this.selectedPresetKey = presetGone
+			? (this.presetAfterLoss()?.key ?? BASE_PRESET_KEY)
+			: snapshot.selectedPresetKey;
+		this.selectedComponentPresets = snapshot.selectedComponentPresets;
+		this.params = snapshot.params;
+		if (this.debounceTimer) {
+			clearTimeout(this.debounceTimer);
+			this.debounceTimer = null;
+		}
+		void this.triggerRender(false);
+		return true;
+	}
+
 	private makeRenderKey(modelId: string, params: ParamsRecord): string {
 		return `${modelId}:${JSON.stringify(params)}`;
 	}
 
 	updateParam(path: string, value: unknown, mode: ParamUpdateMode = 'debounced'): void {
+		this.recordUndo(path);
 		this.params = setParamByPath(this.params, path, value);
 		if (this.debounceTimer) {
 			clearTimeout(this.debounceTimer);
@@ -1821,6 +1885,7 @@ export class StudioState {
 		if (this.activeModelId === modelId && schemaResp.ok && schemaResp.model) {
 			this.activeModel = schemaResp.model;
 			this.modelDescription = schemaResp.description ?? '';
+			if (JSON.stringify(this.fields) !== JSON.stringify(schemaResp.fields ?? [])) this.clearHistory();
 			this.fields = schemaResp.fields ?? [];
 			this.defaults = deepClone(schemaResp.defaults ?? {});
 			this.components = schemaResp.components ?? {};
@@ -2145,6 +2210,8 @@ export class StudioState {
 							}
 							this.activeModel = resp.model;
 							this.modelDescription = resp.description ?? '';
+							// Older steps would restore values for parameters that no longer exist.
+							if (JSON.stringify(this.fields) !== JSON.stringify(resp.fields ?? [])) this.clearHistory();
 							this.fields = resp.fields ?? [];
 							this.defaults = deepClone(resp.defaults ?? {});
 							this.components = resp.components ?? {};

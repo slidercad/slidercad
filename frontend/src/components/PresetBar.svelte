@@ -4,8 +4,10 @@
 	import PresetPicker from './PresetPicker.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideEllipsis from '~icons/lucide/ellipsis';
+	import LucideRedo2 from '~icons/lucide/redo-2';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 	import LucideSave from '~icons/lucide/save';
+	import LucideUndo2 from '~icons/lucide/undo-2';
 	import NoticeDot from './NoticeDot.svelte';
 
 	const selectedPreset = $derived(studio.selectedPreset);
@@ -51,6 +53,28 @@
 					<!-- Sits on the icon, so it is inset and ringed to stay legible. -->
 					<NoticeDot tone="info" class="top-0.5 right-0.5 ring-1 ring-base-100" />
 				{/if}
+			</button>
+
+			<button
+				type="button"
+				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
+				aria-label="Undo parameter change"
+				title="Undo (Ctrl+Z)"
+				disabled={!studio.canUndo}
+				onclick={() => studio.undoParams()}
+			>
+				<LucideUndo2 class="h-3.5 w-3.5" aria-hidden="true" />
+			</button>
+
+			<button
+				type="button"
+				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
+				aria-label="Redo parameter change"
+				title="Redo (Ctrl+Shift+Z)"
+				disabled={!studio.canRedo}
+				onclick={() => studio.redoParams()}
+			>
+				<LucideRedo2 class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
 			<button
