@@ -649,10 +649,10 @@ export function getSkillsStatus(): Promise<SkillsStatusResponse> {
 }
 
 export interface SkillInstallOptions {
-	/** Consent to overwrite a copy with local changes; without it such a copy fails the request. */
-	replaceModified?: boolean;
-	/** Copy a modified copy into SliderCAD's config folder before replacing it. */
-	backupModified?: boolean;
+	/** Targets whose copy with local changes may be replaced; any other such copy fails the request. */
+	replaceIds?: string[];
+	/** Of those, the ones to copy into SliderCAD's config folder first. */
+	backupIds?: string[];
 }
 
 /**
@@ -662,14 +662,14 @@ export interface SkillInstallOptions {
  */
 export function installSkills(
 	targetIds: string[],
-	{ replaceModified = false, backupModified = false }: SkillInstallOptions = {},
+	{ replaceIds = [], backupIds = [] }: SkillInstallOptions = {},
 ): Promise<SkillInstallResponse> {
 	return fetchJSON<SkillInstallResponse>('/api/skills/install', {
 		method: 'POST',
 		body: JSON.stringify({
 			target_ids: targetIds,
-			replace_modified: replaceModified,
-			backup_modified: backupModified,
+			replace_ids: replaceIds,
+			backup_ids: backupIds,
 		}),
 	});
 }

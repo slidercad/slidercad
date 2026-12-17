@@ -46,7 +46,6 @@
 	// Step 3: AI agent skill
 	let skillPanel: AgentSkillPanel | undefined = $state();
 	let selectedSkillIds = $state<string[]>([]);
-	let backupModifiedSkills = $state(false);
 	let installingSkills = $state(false);
 	let addLibraryContext = $state(true);
 
@@ -229,7 +228,6 @@
 		justInstalledVenv = false;
 		starterDirInfo = null;
 		addLibraryContext = true;
-		backupModifiedSkills = false;
 		skillPanel?.reset();
 		void studio.refreshSkillsStatus();
 		studio.clearSetupStream();
@@ -921,7 +919,6 @@
 				bind:this={skillPanel}
 				variant="wizard"
 				bind:selectedIds={selectedSkillIds}
-				bind:backupModified={backupModifiedSkills}
 				bind:installing={installingSkills}
 			/>
 

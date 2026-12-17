@@ -106,12 +106,13 @@ func DisplayPath(homeDir, dest string) string {
 // InstallOptions configures an install.
 type InstallOptions struct {
 	AppVersion string
-	// ReplaceModified permits replacing a copy with local changes, which are
-	// lost unless BackupModified first copies it into BackupDir. BackupDir
-	// must lie outside every agent's skills folder.
-	ReplaceModified bool
-	BackupModified  bool
-	BackupDir       string
+	// ReplaceIDs names the targets whose copy may be replaced although it has
+	// local changes. Those changes are lost unless the target is also in
+	// BackupIDs, which copies it into BackupDir first. BackupDir must lie
+	// outside every agent's skills folder.
+	ReplaceIDs []string
+	BackupIDs  []string
+	BackupDir  string
 }
 
 // InstallResult reports where a skill copy landed. TargetID is empty for a
@@ -589,7 +590,7 @@ func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, target
 				continue
 			}
 		}
-		statuses[i], err = checkDestination(s.base, s.dest, embeddedHash, opts.ReplaceModified)
+		statuses[i], err = checkDestination(s.base, s.dest, embeddedHash, slices.Contains(opts.ReplaceIDs, s.id))
 		if err != nil {
 			// Named, because several targets can be blocked at once and a bare
 			// path does not say which agent the user has to deal with.
@@ -602,7 +603,8 @@ func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, target
 
 	results := make([]InstallResult, 0, len(selected))
 	for i, s := range selected {
-		backup, err := writeDestination(skillFS, s.dest, s.backupLabel, statuses[i], opts)
+		backUpFirst := statuses[i] == StatusModified && slices.Contains(opts.BackupIDs, s.id)
+		backup, err := writeDestination(skillFS, s.dest, s.backupLabel, statuses[i], backUpFirst, opts)
 		if err != nil {
 			return nil, fmt.Errorf("install for %s: %w", s.label, err)
 		}
@@ -613,7 +615,8 @@ func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, target
 
 // InstallToDir installs the skill into a user-chosen folder. A folder already
 // named after the skill is the destination itself; otherwise the skill is placed
-// in a subfolder of it.
+// in a subfolder of it. A copy with local changes there is never replaced: once
+// the folder is tracked, InstallToTargets replaces it when asked to.
 func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (InstallResult, error) {
 	chosen := filepath.Clean(chosenDir)
 	dest := ResolveCustomDest(chosen)
@@ -624,15 +627,14 @@ func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (Install
 	if err != nil {
 		return InstallResult{}, err
 	}
-	status, err := checkDestination(chosen, dest, embeddedHash, opts.ReplaceModified)
+	status, err := checkDestination(chosen, dest, embeddedHash, false)
 	if err != nil {
 		return InstallResult{}, err
 	}
-	backup, err := writeDestination(skillFS, dest, "custom", status, opts)
-	if err != nil {
+	if _, err := writeDestination(skillFS, dest, "custom", status, false, opts); err != nil {
 		return InstallResult{}, err
 	}
-	return InstallResult{Path: dest, BackupPath: backup}, nil
+	return InstallResult{Path: dest}, nil
 }
 
 // checkDestination reports whether destDir may be written, without changing it.
@@ -652,8 +654,8 @@ func checkDestination(base, destDir, embeddedHash string, replaceModified bool) 
 }
 
 // writeDestination stages a fresh copy beside destDir and swaps it into place,
-// backing up a modified copy first when asked to. It returns the backup path, if any.
-func writeDestination(skillFS fs.FS, destDir, label string, status Status, opts InstallOptions) (string, error) {
+// backing up the copy there first when backUpFirst is set. It returns the backup path, if any.
+func writeDestination(skillFS fs.FS, destDir, label string, status Status, backUpFirst bool, opts InstallOptions) (string, error) {
 	parent := filepath.Dir(destDir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return "", fmt.Errorf("create skills folder: %w", err)
@@ -669,7 +671,7 @@ func writeDestination(skillFS fs.FS, destDir, label string, status Status, opts 
 		return "", err
 	}
 	var backup string
-	if status == StatusModified && opts.BackupModified {
+	if backUpFirst {
 		if backup, err = backUp(destDir, opts.BackupDir, label, time.Now()); err != nil {
 			return "", fmt.Errorf("back up %s: %w", destDir, err)
 		}

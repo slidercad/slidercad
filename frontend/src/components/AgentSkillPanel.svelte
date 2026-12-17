@@ -21,6 +21,7 @@
 	import Badge from './Badge.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
 	import RowActionButton from './RowActionButton.svelte';
+	import RowNotice from './RowNotice.svelte';
 	import LucideInfo from '~icons/lucide/info';
 	import LucideLink2 from '~icons/lucide/link-2';
 
@@ -28,20 +29,20 @@
 		/** 'wizard' hides the action button so the wizard footer drives it. */
 		variant?: 'wizard' | 'settings';
 		selectedIds?: string[];
-		backupModified?: boolean;
 		installing?: boolean;
 	}
 
 	let {
 		variant = 'settings',
 		selectedIds = $bindable<string[]>([]),
-		backupModified = $bindable(false),
 		installing = $bindable(false),
 	}: Props = $props();
 
 	let error = $state('');
 	let notice = $state('');
 	let showOthers = $state(false);
+	/** Ticked folders with local changes whose copy is kept before replacing. */
+	let backupIds = $state<string[]>([]);
 	let removing = $state(false);
 	let busy = $derived(installing || removing);
 
@@ -76,7 +77,7 @@
 	export function reset(): void {
 		pristine = true;
 		selectedIds = updatableSkillTargetIds(targets);
-		backupModified = false;
+		backupIds = [];
 		error = '';
 		notice = '';
 	}
@@ -89,7 +90,7 @@
 	let coverage = $derived(skillCoverage(targets, sharedSelected));
 	let coveredLabels = $derived(agentTargets.filter((t) => isSkillTargetCovered(t, coverage)).map((t) => t.label));
 	// Ticking a modified copy is the consent to replace it; backing it up first is optional.
-	let modifiedSelected = $derived(selectedTargets.filter((t) => t.status === 'modified'));
+	let replaceIds = $derived(selectedTargets.filter((t) => t.status === 'modified').map((t) => t.id));
 	let action = $derived(skillAction(selectedTargets));
 	let summary = $derived(skillSummary(targets, coverage));
 	let canInstall = $derived(!!action && !installing);
@@ -116,6 +117,10 @@
 		notice = '';
 	}
 
+	function toggleBackup(id: string, checked: boolean): void {
+		backupIds = checked ? [...backupIds, id] : backupIds.filter((x) => x !== id);
+	}
+
 	function describeError(err: unknown): string {
 		return err instanceof Error ? err.message : String(err);
 	}
@@ -134,12 +139,12 @@
 		installing = true;
 		try {
 			const resp = await api.installSkills(selectedIds, {
-				replaceModified: modifiedSelected.length > 0,
-				backupModified,
+				replaceIds,
+				backupIds: backupIds.filter((id) => replaceIds.includes(id)),
 			});
 			pristine = true;
 			studio.skillsStatus = resp.status;
-			backupModified = false;
+			backupIds = [];
 			const count = resp.results.length;
 			const noun = hasCustom ? (count === 1 ? 'location' : 'locations') : count === 1 ? 'agent' : 'agents';
 			notice = `${done} the modeling skill for ${count} ${noun}.`;
@@ -298,6 +303,28 @@
 			</InfoTooltip>
 		{/if}
 	</div>
+	{#if replaceIds.includes(target.id)}
+		<div class="ps-6">
+			<RowNotice tone="warning">
+				Its local changes will be replaced.
+				{#snippet actions()}
+					<label
+						class="flex cursor-pointer items-center gap-1.5 text-2xs"
+						title="Keep a copy in SliderCAD's config folder, outside the agent's skills folder"
+					>
+						<input
+							type="checkbox"
+							class="checkbox checkbox-xs"
+							disabled={busy}
+							checked={backupIds.includes(target.id)}
+							onchange={(e) => toggleBackup(target.id, e.currentTarget.checked)}
+						/>
+						Back up first
+					</label>
+				{/snippet}
+			</RowNotice>
+		</div>
+	{/if}
 {/snippet}
 
 <!-- Sections breathe; rows inside a section stay tight. -->
@@ -369,26 +396,6 @@
 					{@render targetRow(target)}
 				{/each}
 			</div>
-
-			{#if modifiedSelected.length > 0}
-				<div class="space-y-1.5">
-					<p class="hint hint--warning">
-						The local changes in
-						{listAnd(modifiedSelected.map((t) => (t.custom ? t.display_path || t.path : t.label)))} will be replaced.
-					</p>
-					<label class="flex cursor-pointer items-start gap-2">
-						<input
-							type="checkbox"
-							class="checkbox mt-0.5 shrink-0 checkbox-xs"
-							disabled={busy}
-							bind:checked={backupModified}
-						/>
-						<span class="text-2xs">
-							Keep a copy of the changed files first, in SliderCAD's config folder (optional).
-						</span>
-					</label>
-				</div>
-			{/if}
 
 			{#if variant === 'settings'}
 				<div class="flex justify-end">

@@ -240,13 +240,13 @@ describe('agent skill & library context api', () => {
 
 	it('sends target_ids with the replace and backup choices when installing', async () => {
 		const mock = jsonMock({ ok: true, results: [], status: {} });
-		await installSkills(['claude', 'cursor'], { replaceModified: true });
+		await installSkills(['claude', 'cursor'], { replaceIds: ['cursor'] });
 		const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/api/skills/install');
 		expect(JSON.parse(init.body as string)).toEqual({
 			target_ids: ['claude', 'cursor'],
-			replace_modified: true,
-			backup_modified: false,
+			replace_ids: ['cursor'],
+			backup_ids: [],
 		});
 	});
 

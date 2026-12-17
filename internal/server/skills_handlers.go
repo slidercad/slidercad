@@ -72,17 +72,17 @@ func requireHomeDir(w http.ResponseWriter) (string, bool) {
 
 // skillInstallOptions keeps backups in SliderCAD's own config folder, where no
 // agent will mistake them for installed skills.
-func (s *Server) skillInstallOptions(w http.ResponseWriter, replaceModified, backupModified bool) (skills.InstallOptions, bool) {
+func (s *Server) skillInstallOptions(w http.ResponseWriter, replaceIDs, backupIDs []string) (skills.InstallOptions, bool) {
 	configDir, err := config.ConfigDir()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "skill_install_failed", err.Error())
 		return skills.InstallOptions{}, false
 	}
 	return skills.InstallOptions{
-		AppVersion:      s.Version(),
-		ReplaceModified: replaceModified,
-		BackupModified:  backupModified,
-		BackupDir:       filepath.Join(configDir, skillBackupDirName),
+		AppVersion: s.Version(),
+		ReplaceIDs: replaceIDs,
+		BackupIDs:  backupIDs,
+		BackupDir:  filepath.Join(configDir, skillBackupDirName),
 	}, true
 }
 
@@ -172,13 +172,13 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// replace_modified is the user's consent to overwrite a copy with local
-	// changes; it stays separate from the optional backup so a copy that became
-	// modified after the user last looked is never replaced unasked.
+	// replace_ids names the targets the user saw with local changes and chose
+	// to replace, so a copy that changed after they last looked is never
+	// replaced unasked; backup_ids are those to copy aside first.
 	var req struct {
-		TargetIDs       []string `json:"target_ids"`
-		ReplaceModified bool     `json:"replace_modified"`
-		BackupModified  bool     `json:"backup_modified"`
+		TargetIDs  []string `json:"target_ids"`
+		ReplaceIDs []string `json:"replace_ids"`
+		BackupIDs  []string `json:"backup_ids"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -191,7 +191,7 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	opts, ok := s.skillInstallOptions(w, req.ReplaceModified, req.BackupModified)
+	opts, ok := s.skillInstallOptions(w, req.ReplaceIDs, req.BackupIDs)
 	if !ok {
 		return
 	}
@@ -292,7 +292,7 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 			"status":    s.desktopSkillsStatus(home, hash),
 		})
 	default:
-		opts, ok := s.skillInstallOptions(w, false, false)
+		opts, ok := s.skillInstallOptions(w, nil, nil)
 		if !ok {
 			return
 		}
