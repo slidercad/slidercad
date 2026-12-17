@@ -1,10 +1,12 @@
 <script lang="ts">
 	interface Props {
 		variant?: 'cube' | 'wordmark';
+		/** Wordmark size: large for the welcome screen, compact for the title bar. */
+		size?: 'large' | 'compact';
 		class?: string;
 	}
 
-	let { variant = 'cube', class: className = '' }: Props = $props();
+	let { variant = 'cube', size = 'large', class: className = '' }: Props = $props();
 </script>
 
 {#snippet cubeSvg(svgClass: string)}
@@ -28,21 +30,23 @@
 {#if variant === 'cube'}
 	{@render cubeSvg(className || 'h-4 w-auto text-brand shrink-0')}
 {:else}
-	<div class="inline-flex items-center gap-3.5 select-none {className}" role="img" aria-label="SliderCAD">
-		<div
-			class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-base-300 bg-base-200 shadow-sm"
-		>
-			{@render cubeSvg('w-10 h-auto text-brand')}
-		</div>
-		<div class="flex flex-col justify-center gap-1.5">
-			<span class="text-[28px] leading-none font-extrabold tracking-[0.06em]">
+	<div class="wordmark {size === 'compact' ? 'wordmark--compact' : ''} {className}" role="img" aria-label="SliderCAD">
+		{#if size === 'compact'}
+			{@render cubeSvg('h-4 w-auto shrink-0 text-brand')}
+		{:else}
+			<div
+				class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-base-300 bg-base-200 shadow-sm"
+			>
+				{@render cubeSvg('w-10 h-auto text-brand')}
+			</div>
+		{/if}
+		<div class="wordmark__text">
+			<span class="wordmark__name">
 				<span class="text-base-content">SLIDER</span><span class="text-brand">CAD</span>
 			</span>
-			<div class="relative h-[5px] w-full rounded-full bg-base-content/20">
-				<div class="absolute inset-y-0 left-0 w-[64%] rounded-full bg-brand"></div>
-				<div
-					class="absolute top-1/2 left-[64%] h-[11px] w-[11px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-2 ring-base-100"
-				></div>
+			<div class="wordmark__track">
+				<div class="wordmark__fill"></div>
+				<div class="wordmark__knob"></div>
 			</div>
 		</div>
 	</div>
