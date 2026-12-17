@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { pathBasename } from '../lib/paths';
-	import { BASE_PRESET_KEY } from '../lib/presetSelection';
 	import { studio, type PresetScope } from '../lib/studioState.svelte';
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
@@ -22,7 +21,6 @@
 	let formError = $state('');
 
 	const preset = $derived(studio.selectedPreset);
-	const isBase = $derived(preset?.key === BASE_PRESET_KEY);
 	const projectBlocked = $derived(studio.projectUpdateBlocked(preset));
 	const scriptFile = $derived(pathBasename(studio.activeModel?.rel_path ?? ''));
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
@@ -101,8 +99,8 @@
 			<PresetScopeField
 				bind:scope
 				{projectBlocked}
-				userHint={`Saved on this device, over the ${isBase ? 'base' : 'project'} preset, which stays as it is.`}
-				projectHint="Updates the preset in the project folder."
+				userHint="Saves your changes on this device."
+				projectHint="Updates the project preset."
 			/>
 
 			{#if scope === 'project'}
