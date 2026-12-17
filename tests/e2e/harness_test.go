@@ -999,6 +999,7 @@ type sseClient struct {
 	errs   chan error
 	cancel context.CancelFunc
 	resp   *http.Response
+	server *serverHandle
 }
 
 func (h *serverHandle) connectSSE(t *testing.T) *sseClient {
@@ -1026,6 +1027,7 @@ func (h *serverHandle) connectSSE(t *testing.T) *sseClient {
 		errs:   make(chan error, 1),
 		cancel: cancel,
 		resp:   resp,
+		server: h,
 	}
 
 	go func() {
@@ -1086,21 +1088,30 @@ func (sc *sseClient) close() {
 	}
 }
 
+// waitForEvent returns the first event matching pred. On failure it reports the events it
+// skipped and the server's output, so a missed event in CI can be diagnosed from the log.
 func (sc *sseClient) waitForEvent(t *testing.T, timeout time.Duration, pred func(sseEvent) bool) sseEvent {
 	t.Helper()
 	deadline := time.After(timeout)
+	var skipped []sseEvent
 	for {
 		select {
 		case evt := <-sc.events:
 			if pred(evt) {
 				return evt
 			}
+			skipped = append(skipped, evt)
 		case err := <-sc.errs:
-			t.Fatalf("SSE stream ended while waiting for event: %v", err)
+			t.Fatalf("SSE stream ended while waiting for event: %v\n%s", err, sc.failureContext(skipped))
 		case <-deadline:
-			t.Fatalf("timed out after %v waiting for SSE event", timeout)
+			t.Fatalf("timed out after %v waiting for SSE event\n%s", timeout, sc.failureContext(skipped))
 		}
 	}
+}
+
+func (sc *sseClient) failureContext(skipped []sseEvent) string {
+	return fmt.Sprintf("skipped events: %+v\nserver stdout:\n%s\nserver stderr:\n%s",
+		skipped, sc.server.stdout.String(), sc.server.stderr.String())
 }
 
 // JSON helpers
