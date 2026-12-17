@@ -723,6 +723,20 @@ negotiated through a version number.
   `model defaults → referenced component preset → sparse params overrides`.
   Saving a parent preset stores only the component preset key plus any per-field
   overrides beyond that component preset (omitting unchanged component fields).
+- **User presets and user changes**: the user-scope file has the same shape. A
+  key there that the library does not define is a user preset of its own. A key
+  the library also defines is the user's changes to that library preset: its
+  `params` and `component_presets` are applied over the library preset, as a
+  sparse diff against it, so a later fix to the library preset still reaches the
+  user except in the fields the user changed. Its `label`, `description`, and
+  `tags` come from the library preset unless the user's entry sets them; its
+  `verification` is the user's own. The user-scope `"base"` block may likewise
+  carry `params` and `component_presets`, the user's changes to the code's
+  values; a library's `"base"` block never does, because Base's values live in
+  the code (`update-defaults` changes them). Removing the user's entry reverts
+  to the library preset (Revert to Project Preset), and deleting or renaming the
+  library preset deletes or moves the user's changes with it. Creating a preset
+  never takes a name or key that either scope already uses.
 - **Spec presets**: a spec's catalog lives entirely in its presets, and every
   one is complete: it sets every field, because there is no Base to fill in the
   rest (stored in full, never as a sparse diff). A preset that leaves a field
@@ -745,14 +759,15 @@ negotiated through a version number.
   adopted, and a file holding presets is never deleted — an unmatched file stays
   on disk until its model reappears.
 - **Read-only libraries**: a library with `"read_only": true` in SliderCAD's
-  `config.json` takes user-scope presets only. SliderCAD refuses to write its
-  project-scope preset files (including the base preset's verification) or its
-  source. SliderCAD does watch a read-only library: a file that appears or
-  changes there (an AI assistant writing directly to disk) is reported once, and
-  the app offers to move new models into the first writable library. A move
-  copies the model and its project presets file to the same relative path,
-  rewrites the model's plain imports of the read-only library's own modules to
-  that library's namespace (`from components.x import y` becomes
+  `config.json` takes user-scope presets only, including the user's changes to
+  its presets. SliderCAD refuses to write its project-scope preset files
+  (including the base preset's verification) or its source. SliderCAD does watch
+  a read-only library: a file that appears or changes there (an AI assistant
+  writing directly to disk) is reported once, and the app offers to move new
+  models into the first writable library. A move copies the model and its
+  project presets file to the same relative path, rewrites the model's plain
+  imports of the read-only library's own modules to that library's namespace
+  (`from components.x import y` becomes
   `from <namespace>.components.x import y`; relative imports, imports of
   anything the library does not provide, and files moving with it stay as
   written), then removes the originals.

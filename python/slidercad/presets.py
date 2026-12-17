@@ -17,7 +17,9 @@ A preset resolves in layers:
    component's defaults and preset, resolved the same way, then the values the model pins on
    the group's hidden fields (``group(params=...)``);
 3. the preset's own sparse ``params``;
-4. ``bind=`` values, outer groups first.
+4. the user's changes to it (``user_layer``), when the app has them: its own
+   ``component_presets`` and sparse ``params``, measured against the preset below;
+5. ``bind=`` values, outer groups first.
 """
 
 from __future__ import annotations
@@ -64,13 +66,14 @@ def save_baseline(
     fields: Fields,
     component_presets: Mapping[str, str],
     components: Components,
+    below: Mapping[str, Any] | None = None,
 ) -> Values:
     """What a preset saved with ``component_presets`` starts from, so it stores only what differs.
 
-    Each group named in ``component_presets`` takes that component preset's values in place of
-    the model's defaults.
+    That is the model's defaults, or for a user's changes to a preset, the preset ``below`` them.
+    Each group named in ``component_presets`` then takes that component preset's values.
     """
-    baseline = copy.deepcopy(dict(defaults))
+    baseline = _resolve(defaults, fields, below, components, frozenset())
     links = component_links(fields)
     for path, key in component_presets.items():
         field = links.get(path)
@@ -114,6 +117,26 @@ def normalize_component_presets(
                 out[path] = "base"
         elif key != own or off_by_default:
             out[path] = key
+    return out
+
+
+def layer_component_presets(
+    kept: Mapping[str, str],
+    below: Mapping[str, Any],
+    fields: Fields,
+) -> dict[str, str]:
+    """The component presets of a user's changes to the preset ``below``: those it picks differently.
+
+    ``kept`` is what :func:`normalize_component_presets` keeps from the UI's picks. A group left
+    out of either falls back to its own preset (the one ``group(preset=...)`` declares, or Base).
+    """
+    below_picks = below.get("component_presets") or {}
+    out: dict[str, str] = {}
+    for path, field in component_links(fields).items():
+        own = (field.get("component_preset") or "").strip() or "base"
+        picked = (kept.get(path) or "").strip() or own
+        if picked != ((below_picks.get(path) or "").strip() or own):
+            out[path] = picked
     return out
 
 
@@ -172,16 +195,29 @@ def _resolve(
 ) -> Values:
     resolved = copy.deepcopy(dict(defaults))
     if preset:
-        params = preset.get("params")
-        _layer(
-            resolved,
-            fields,
-            preset.get("component_presets") or {},
-            params if isinstance(params, Mapping) else {},
-            components,
-            visited,
-        )
+        _apply_layer(resolved, fields, preset, components, visited)
+        user_layer = preset.get("user_layer")
+        if isinstance(user_layer, Mapping):
+            _apply_layer(resolved, fields, user_layer, components, visited)
     return resolved
+
+
+def _apply_layer(
+    target: Values,
+    fields: Fields,
+    layer: Mapping[str, Any],
+    components: Components,
+    visited: frozenset[str],
+) -> None:
+    params = layer.get("params")
+    _layer(
+        target,
+        fields,
+        layer.get("component_presets") or {},
+        params if isinstance(params, Mapping) else {},
+        components,
+        visited,
+    )
 
 
 def _component_values(

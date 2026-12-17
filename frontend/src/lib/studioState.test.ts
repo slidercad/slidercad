@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelDetailResponse, ModelInfo, ReadOnlyLibraryChange, RenderResponse } from './types';
+import type { ModelDetailResponse, ModelInfo, Preset, ReadOnlyLibraryChange, RenderResponse } from './types';
 
 const mockApi = vi.hoisted(() => ({
 	getConfig: vi.fn(),
@@ -11,7 +11,9 @@ const mockApi = vi.hoisted(() => ({
 	cancelRender: vi.fn(),
 	exportModel: vi.fn(),
 	getPresets: vi.fn(),
-	savePreset: vi.fn(),
+	createPreset: vi.fn(),
+	updatePreset: vi.fn(),
+	revertPreset: vi.fn(),
 	setPresetVerification: vi.fn(),
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
@@ -448,11 +450,13 @@ describe('StudioState', () => {
 	});
 
 	it('openUpdateSourceModal closes preset modals', () => {
-		state.savePresetModalOpen = true;
+		state.createPresetModalOpen = true;
+		state.updatePresetModalOpen = true;
 		state.presetDetailsModalOpen = true;
 		state.managePresetsModalOpen = true;
 		state.openUpdateSourceModal();
-		expect(state.savePresetModalOpen).toBe(false);
+		expect(state.createPresetModalOpen).toBe(false);
+		expect(state.updatePresetModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);
 		expect(state.updateSourceModalOpen).toBe(true);
@@ -1408,7 +1412,8 @@ describe('StudioState read-only libraries', () => {
 
 	it('clearActiveModel closes all model-scoped modals', () => {
 		const state = new StudioState();
-		state.savePresetModalOpen = true;
+		state.createPresetModalOpen = true;
+		state.updatePresetModalOpen = true;
 		state.managePresetsModalOpen = true;
 		state.updateSourceModalOpen = true;
 		state.presetDetailsModalOpen = true;
@@ -1419,7 +1424,8 @@ describe('StudioState read-only libraries', () => {
 
 		expect(state.presetActionTarget).toBeNull();
 
-		expect(state.savePresetModalOpen).toBe(false);
+		expect(state.createPresetModalOpen).toBe(false);
+		expect(state.updatePresetModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);
 		expect(state.updateSourceModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
@@ -1531,7 +1537,9 @@ describe('StudioState tags & browse mode', () => {
 		state = new StudioState();
 		mockApi.getModel.mockReset();
 		mockApi.renderModel.mockReset();
-		mockApi.savePreset.mockReset();
+		mockApi.createPreset.mockReset();
+		mockApi.updatePreset.mockReset();
+		mockApi.revertPreset.mockReset();
 		mockApi.renamePreset.mockReset();
 		mockApi.deletePreset.mockReset();
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
@@ -1663,13 +1671,13 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.params.width).toBe(10);
 	});
 
-	it('syncs model.presets summaries after savePreset, renamePreset, and deletePreset', async () => {
+	it('syncs model.presets summaries after createPreset, renamePreset, and deletePreset', async () => {
 		const model = makeModel('lib/box', '/lib/box.py');
 		state.models = [model];
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 10));
 		await state.selectModel('lib/box');
 
-		mockApi.savePreset.mockResolvedValueOnce({
+		mockApi.createPreset.mockResolvedValueOnce({
 			ok: true,
 			selected_key: 'compact',
 			presets: [
@@ -1684,8 +1692,8 @@ describe('StudioState tags & browse mode', () => {
 				},
 			],
 		});
-		await state.savePreset('Compact', 'Small', 'user', false, null, ['Desk']);
-		expect(mockApi.savePreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
+		await state.createPreset('Compact', 'Small', 'user', false, ['Desk']);
+		expect(mockApi.createPreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
 		expect(state.models[0].presets).toEqual([
 			{ key: 'base', label: 'Base', source: 'base' },
 			{ key: 'compact', label: 'Compact', description: 'Small', source: 'user', tags: ['Desk'] },
@@ -1725,6 +1733,70 @@ describe('StudioState tags & browse mode', () => {
 		});
 		await state.deletePreset('mini', 'user');
 		expect(state.models[0].presets).toEqual([]);
+	});
+
+	describe('Save on the selected preset', () => {
+		const project: Preset = {
+			key: 'wide',
+			label: 'Wide',
+			description: '',
+			source: 'project',
+			params: { width: 20 },
+			resolved_params: { width: 20 },
+		};
+
+		async function openWith(libraryReadOnly: boolean, preset: Preset) {
+			state.config = {
+				...state.config,
+				libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: libraryReadOnly }],
+			};
+			const model = makeModel('lib/box', '/lib/box.py');
+			state.models = [model];
+			const detail = makeDetail(model, 10);
+			mockApi.getModel.mockResolvedValueOnce({ ...detail, presets: [...detail.presets!, preset] });
+			await state.selectModel('lib/box', preset.key);
+			state.params = { ...state.params, width: 25 };
+		}
+
+		it('asks where a project preset in an editable library goes', async () => {
+			await openWith(false, project);
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(true);
+			expect(mockApi.updatePreset).not.toHaveBeenCalled();
+		});
+
+		it('asks before a first change to a read-only library preset', async () => {
+			await openWith(true, project);
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(true);
+		});
+
+		it('updates the user preset over a read-only library preset at once', async () => {
+			await openWith(true, { ...project, user_layer: { params: { width: 22 } } });
+			mockApi.updatePreset.mockResolvedValueOnce({ ok: true, selected_key: 'wide', presets: state.presets });
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(false);
+			expect(mockApi.updatePreset).toHaveBeenCalledWith(
+				'lib/box',
+				'wide',
+				expect.objectContaining({ scope: 'user', full_snapshot: false, params: { width: 25 } }),
+			);
+		});
+
+		it('revert brings back the project values of the selected preset', async () => {
+			await openWith(true, { ...project, user_layer: { params: { width: 22 } } });
+			mockApi.revertPreset.mockResolvedValueOnce({
+				ok: true,
+				presets: [
+					{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
+					project,
+				],
+			});
+			await state.revertPreset('wide');
+			expect(state.selectedPresetKey).toBe('wide');
+			expect(state.params.width).toBe(20);
+			expect(state.models[0].presets?.find((p) => p.key === 'wide')?.user_layer).toBeFalsy();
+		});
 	});
 
 	it('auto-expands folders while filtering and clears filters when revealing a hidden model', () => {

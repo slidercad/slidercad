@@ -2138,123 +2138,6 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
-	modelID, ok := extractModelID(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		Label            string                `json:"label"`
-		Description      string                `json:"description"`
-		Scope            string                `json:"scope"`
-		FullSnapshot     bool                  `json:"full_snapshot"`
-		Params           map[string]any        `json:"params"`
-		ComponentPresets map[string]string     `json:"component_presets,omitempty"`
-		Verification     *presets.Verification `json:"verification,omitempty"`
-		Tags             *[]string             `json:"tags,omitempty"`
-	}
-	if !decodeJSON(w, r, &req, false) {
-		return
-	}
-	label := strings.TrimSpace(req.Label)
-	if label == "" {
-		writeError(w, http.StatusBadRequest, "invalid_preset_label", "Preset name is required")
-		return
-	}
-	if req.Params == nil {
-		req.Params = map[string]any{}
-	}
-
-	var verification *presets.Verification
-	if req.Verification != nil {
-		status, err := presets.ParseVerificationStatus(string(req.Verification.Status))
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_verification_status", err.Error())
-			return
-		}
-		verification = presets.NormalizeVerification(&presets.Verification{
-			Status: status,
-			Note:   req.Verification.Note,
-		})
-	}
-
-	scope := strings.TrimSpace(req.Scope)
-	if scope != "project" {
-		scope = "user"
-	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
-		return
-	}
-
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
-		return
-	}
-
-	prepared, err := s.worker.PrepareSave(r.Context(), map[string]any{
-		"defaults":          schema.Defaults,
-		"fields":            schema.Fields,
-		"components":        s.loadComponentBundles(r.Context(), modelID, schema.Fields),
-		"params":            req.Params,
-		"component_presets": req.ComponentPresets,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return
-	}
-
-	var saveTags []string
-	var tagsSet bool
-	if req.Tags != nil {
-		saveTags = *req.Tags
-		tagsSet = true
-	}
-
-	key, err := presets.Save(modelID, schema.Model.Dir, presets.SaveOptions{
-		Label:       label,
-		Description: strings.TrimSpace(req.Description),
-		Scope:       scope,
-		// A spec has no defaults to diff against, and every one of its presets is complete.
-		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
-		CurrentParams:    prepared.Params,
-		Defaults:         prepared.Baseline,
-		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),
-		ComponentPresets: prepared.ComponentPresets,
-		Verification:     verification,
-		Tags:             saveTags,
-		TagsSet:          tagsSet,
-	})
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
-		return
-	}
-
-	// A read-only library only takes user-scope saves, which says nothing about the user's choice.
-	if _, readOnly := s.cfgStore.Get().LibraryReadOnly(modelID); !readOnly {
-		_, _ = s.cfgStore.Update(func(c *config.Config) {
-			c.PresetSaveScope = scope
-		})
-	}
-
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
-	if !ok {
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                true,
-		"selected_key":      key,
-		"presets":           presetList,
-		"components":        componentBundles,
-		"preset_save_scope": s.cfgStore.Get().PresetSaveScope,
-	})
-}
-
 func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -2278,11 +2161,14 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 
 	scope := strings.TrimSpace(req.Scope)
 	if key == "base" {
-		scope = "base"
+		if scope != "user" {
+			scope = "base"
+		}
 	} else if scope != "project" {
 		scope = "user"
 	}
-	// The base preset's verification is stored in the library's presets.json.
+	// The base preset's verification is stored in the library's presets.json, unless it is
+	// the verification of the user's changes to it.
 	if scope != "user" && s.refuseReadOnly(w, modelID) {
 		return
 	}

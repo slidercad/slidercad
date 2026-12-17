@@ -10,7 +10,8 @@
 	import ModelWorkspace from './components/ModelWorkspace.svelte';
 	import OnboardingModal from './components/OnboardingModal.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
-	import SavePresetModal from './components/SavePresetModal.svelte';
+	import CreatePresetModal from './components/CreatePresetModal.svelte';
+	import UpdatePresetModal from './components/UpdatePresetModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
@@ -255,7 +256,8 @@
 			|| studio.settingsOpen
 			|| studio.librariesOpen
 			|| studio.presetDetailsModalOpen
-			|| studio.savePresetModalOpen
+			|| studio.createPresetModalOpen
+			|| studio.updatePresetModalOpen
 			|| studio.updateSourceModalOpen
 			|| studio.managePresetsModalOpen
 			|| studio.exportModalOpen
@@ -286,10 +288,12 @@
 			return;
 		}
 
+		// Save updates the selected preset (Ctrl+S); with Shift it creates a new one.
 		if (mod && !e.altKey && key === 's') {
 			e.preventDefault();
 			if (studio.activeModel && !studio.activeModelBroken && !studio.activeModelIsScript) {
-				studio.savePresetModalOpen = true;
+				if (e.shiftKey) studio.createPresetModalOpen = true;
+				else void studio.saveSelectedPreset();
 			}
 			return;
 		}
@@ -421,7 +425,8 @@
 <SettingsModal />
 <ManageLibrariesModal />
 <PresetDetailsModal />
-<SavePresetModal />
+<CreatePresetModal />
+<UpdatePresetModal />
 <UpdateSourceModal />
 <ManagePresetsModal />
 <ExportModal />

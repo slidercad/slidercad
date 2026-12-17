@@ -77,16 +77,34 @@ func NormalizeVerification(v *Verification) *Verification {
 
 const defaultBaseLabel = "Base"
 
-// BaseSection holds metadata-only overrides for the canonical base preset.
+// BaseSection holds the base preset's name, description, tags and verification. In a user-scope
+// file it can also hold the user's changes to the base preset's values (see Layer); a library's
+// base values live in its code, so a project file's are ignored.
 type BaseSection struct {
-	Label        string        `json:"label,omitempty"`
-	Description  string        `json:"description,omitempty"`
-	Tags         []string      `json:"tags,omitempty"`
-	Verification *Verification `json:"verification,omitempty"`
+	Label            string            `json:"label,omitempty"`
+	Description      string            `json:"description,omitempty"`
+	Tags             []string          `json:"tags,omitempty"`
+	Verification     *Verification     `json:"verification,omitempty"`
+	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+	Params           map[string]any    `json:"params,omitempty"`
 }
 
 func (b *BaseSection) isEmpty() bool {
-	return b == nil || (b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil)
+	return b == nil || (b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil &&
+		!b.hasLayer())
+}
+
+// hasLayer reports whether a user-scope base section holds changes to the base preset's values.
+func (b *BaseSection) hasLayer() bool {
+	return b != nil && (len(b.Params) > 0 || len(b.ComponentPresets) > 0)
+}
+
+// Layer is a user's changes to a library preset or to the base preset, kept in the user-scope
+// file under that preset's key (or in its base section). Its values are a sparse diff against
+// the preset below, so the library's later changes to anything else still reach the user.
+type Layer struct {
+	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+	Params           map[string]any    `json:"params,omitempty"`
 }
 
 // PresetEntry is the JSON schema stored for each named preset inside presets.json.
@@ -133,6 +151,9 @@ type Preset struct {
 	// Error is set by the server, never stored: it says why this one preset cannot be applied
 	// as saved, so the rest of the model still opens.
 	Error string `json:"error,omitempty"`
+	// UserLayer holds the user's changes to this library or base preset, when they have saved
+	// some; the preset engine lays them over Params.
+	UserLayer *Layer `json:"user_layer,omitempty"`
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
 	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
@@ -145,6 +166,7 @@ type PresetSummary struct {
 	Description string   `json:"description,omitempty"`
 	Source      string   `json:"source"`
 	Tags        []string `json:"tags,omitempty"`
+	UserLayer   bool     `json:"user_layer,omitempty"`
 }
 
 // ModelSummary holds the lightweight model-level tags and preset summaries read
@@ -156,21 +178,6 @@ type ModelSummary struct {
 	Presets     []PresetSummary
 	// Preferred is the key of the preset the model opens with, as PreferredKey gives it.
 	Preferred string
-}
-
-// SaveOptions configures saving a preset entry.
-type SaveOptions struct {
-	Label            string
-	Description      string
-	Scope            string
-	FullSnapshot     bool
-	CurrentParams    map[string]any
-	Defaults         map[string]any
-	SchemaShape      map[string]any
-	ComponentPresets map[string]string
-	Verification     *Verification
-	Tags             []string
-	TagsSet          bool
 }
 
 func normalizeComponentPresets(raw map[string]string) map[string]string {
@@ -661,11 +668,37 @@ type mergedEntry struct {
 	key    string
 	source string
 	entry  PresetEntry
+	// layer is the user's entry under a project preset's key: their changes to it.
+	layer *PresetEntry
+}
+
+// display gives the name, description, tags and verification a merged preset shows. A user
+// layer may rename or retag its project preset; its verification is its own, because the
+// project's describes values the layer has changed.
+func (m mergedEntry) display() (label, description string, tags []string, verification *Verification) {
+	label, description, tags = m.entry.Label, m.entry.Description, m.entry.Tags
+	verification = m.entry.Verification
+	if m.layer != nil {
+		if m.layer.Label != "" {
+			label = m.layer.Label
+		}
+		if m.layer.Description != "" {
+			description = m.layer.Description
+		}
+		if len(m.layer.Tags) > 0 {
+			tags = m.layer.Tags
+		}
+		verification = m.layer.Verification
+	}
+	if label == "" {
+		label = m.key
+	}
+	return label, description, NormalizeTags(tags), NormalizeVerification(verification)
 }
 
 // mergePresetEntries merges project and user preset entries in file order: project presets
-// first in their file order, then user-only presets in theirs. A user preset overriding a
-// project preset keeps the project preset's position.
+// first in their file order, then user-only presets in theirs. A user entry under a project
+// preset's key is that preset's user layer.
 func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
 	byKey := make(map[string]mergedEntry)
 	for key, entry := range projFile.Presets.All() {
@@ -676,6 +709,11 @@ func mergePresetEntries(projFile, userFile PresetFile) []mergedEntry {
 	}
 	for key, entry := range userFile.Presets.All() {
 		if key == "base" {
+			continue
+		}
+		if m, ok := byKey[key]; ok {
+			m.layer = &entry
+			byKey[key] = m
 			continue
 		}
 		byKey[key] = mergedEntry{key: key, source: "user", entry: entry}
@@ -722,7 +760,7 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 
 	result := make([]Preset, 0, len(merged)+1)
 	if baseMeta == nil || !baseMeta.NoBase {
-		result = append(result, Preset{
+		base := Preset{
 			Key:          "base",
 			Label:        baseLabel,
 			Description:  baseDesc,
@@ -730,25 +768,38 @@ func buildPresetList(projFile, userFile PresetFile, defaults map[string]any, bas
 			Tags:         baseTags,
 			Verification: baseVerification,
 			Params:       map[string]any{},
-		})
+		}
+		if ub := userFile.Base; ub.hasLayer() {
+			base.UserLayer = userLayer(ub.ComponentPresets, ub.Params, defaults)
+			base.Verification = NormalizeVerification(ub.Verification)
+		}
+		result = append(result, base)
 	}
 	for _, m := range merged {
-		label := m.entry.Label
-		if label == "" {
-			label = m.key
-		}
-		result = append(result, Preset{
+		label, description, tags, verification := m.display()
+		preset := Preset{
 			Key:              m.key,
 			Label:            label,
-			Description:      m.entry.Description,
+			Description:      description,
 			Source:           m.source,
-			Tags:             NormalizeTags(m.entry.Tags),
-			Verification:     NormalizeVerification(m.entry.Verification),
+			Tags:             tags,
+			Verification:     verification,
 			ComponentPresets: normalizeComponentPresets(m.entry.ComponentPresets),
 			Params:           FilterParams(m.entry.Params, defaults),
-		})
+		}
+		if m.layer != nil {
+			preset.UserLayer = userLayer(m.layer.ComponentPresets, m.layer.Params, defaults)
+		}
+		result = append(result, preset)
 	}
 	return result
+}
+
+func userLayer(componentPresets map[string]string, params, defaults map[string]any) *Layer {
+	return &Layer{
+		ComponentPresets: normalizeComponentPresets(componentPresets),
+		Params:           FilterParams(params, defaults),
+	}
 }
 
 func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
@@ -763,7 +814,7 @@ func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
 	}
 	merged := mergePresetEntries(projFile, userFile)
 	baseLabel, baseDesc, baseTags, _, hasBaseMeta := baseDisplayFields(projFile.Base)
-	includeBase := !noBase && (len(merged) > 0 || hasBaseMeta)
+	includeBase := !noBase && (len(merged) > 0 || hasBaseMeta || userFile.Base.hasLayer())
 
 	var summaries []PresetSummary
 	if includeBase || len(merged) > 0 {
@@ -779,19 +830,18 @@ func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
 				Description: baseDesc,
 				Source:      "base",
 				Tags:        baseTags,
+				UserLayer:   userFile.Base.hasLayer(),
 			})
 		}
 		for _, m := range merged {
-			label := m.entry.Label
-			if label == "" {
-				label = m.key
-			}
+			label, description, tags, _ := m.display()
 			summaries = append(summaries, PresetSummary{
 				Key:         m.key,
 				Label:       label,
-				Description: m.entry.Description,
+				Description: description,
 				Source:      m.source,
-				Tags:        NormalizeTags(m.entry.Tags),
+				Tags:        tags,
+				UserLayer:   m.layer != nil,
 			})
 		}
 	}
@@ -968,156 +1018,10 @@ func findMatchingKey(entries PresetEntries, label string) (string, bool) {
 	return "", false
 }
 
-// Save writes a preset (sparse diff or full snapshot) to either "project" (presets.json / <stem>.presets.json)
-// or "user" (<ConfigDir>/presets/...). If a preset with the same name (or slugified key) already exists, its
-// existing key is preserved and updated in-place rather than creating a duplicate entry. Saving to
-// "project" also removes any identically keyed or identically named user preset so a stale local
-// copy cannot silently shadow or duplicate the shared project preset.
-func Save(modelID, modelDir string, opts SaveOptions) (string, error) {
-	storeMu.Lock()
-	defer storeMu.Unlock()
-
-	trimmedLabel := strings.TrimSpace(opts.Label)
-	projPath := ProjectPresetPath(modelID, modelDir)
-	isProject := opts.Scope == "project" && projPath != ""
-
-	var projFile PresetFile
-	var projErr error
-	if projPath != "" {
-		projFile, projErr = readPresetFile(projPath)
-		if isProject && projErr != nil {
-			return "", projErr
-		}
-	}
-
-	userPath, userPathErr := userPresetPath(modelID)
-	if !isProject && userPathErr != nil {
-		return "", userPathErr
-	}
-	var userFile PresetFile
-	var userReadErr error
-	if userPathErr == nil {
-		userFile, userReadErr = readPresetFile(userPath)
-		if !isProject && userReadErr != nil {
-			return "", userReadErr
-		}
-	}
-
-	var key string
-	if isProject {
-		if k, ok := findMatchingKey(projFile.Presets, trimmedLabel); ok {
-			key = k
-		} else if userReadErr == nil {
-			if k, ok := findMatchingKey(userFile.Presets, trimmedLabel); ok {
-				key = k
-			} else {
-				key = Slugify(trimmedLabel)
-			}
-		} else {
-			key = Slugify(trimmedLabel)
-		}
-	} else {
-		if k, ok := findMatchingKey(userFile.Presets, trimmedLabel); ok {
-			key = k
-		} else if projErr == nil {
-			if k, ok := findMatchingKey(projFile.Presets, trimmedLabel); ok {
-				key = k
-			} else {
-				key = Slugify(trimmedLabel)
-			}
-		} else {
-			key = Slugify(trimmedLabel)
-		}
-	}
-
-	shape := opts.SchemaShape
-	if shape == nil {
-		shape = opts.Defaults
-	}
-	compPresets := normalizeComponentPresets(opts.ComponentPresets)
-
-	var storedParams map[string]any
-	if opts.FullSnapshot {
-		storedParams = FilterParams(opts.CurrentParams, shape)
-		// Preserve sparse inheritance for groups explicitly referencing a component preset.
-		for compPath := range compPresets {
-			curSub, curOk := getMapAtPath(opts.CurrentParams, compPath)
-			defSub, defOk := getMapAtPath(opts.Defaults, compPath)
-			shapeSub, _ := getMapAtPath(shape, compPath)
-			curMap, curIsMap := curSub.(map[string]any)
-			defMap, defIsMap := defSub.(map[string]any)
-			shapeMap, _ := shapeSub.(map[string]any)
-			if curOk && defOk && curIsMap && defIsMap {
-				subDiff := sparseDiffWithShape(curMap, defMap, shapeMap)
-				if len(subDiff) == 0 {
-					setOrDeleteAtPath(storedParams, compPath, nil, true)
-				} else {
-					setOrDeleteAtPath(storedParams, compPath, subDiff, false)
-				}
-			}
-		}
-	} else {
-		storedParams = sparseDiffWithShape(opts.CurrentParams, opts.Defaults, shape)
-	}
-
-	var tags []string
-	if opts.TagsSet {
-		tags = NormalizeTags(opts.Tags)
-	} else {
-		targetFile := userFile
-		if isProject {
-			targetFile = projFile
-		}
-		if prevEntry, ok := targetFile.Presets.Get(key); ok {
-			tags = NormalizeTags(prevEntry.Tags)
-		}
-	}
-
-	entry := PresetEntry{
-		Label:            trimmedLabel,
-		Description:      strings.TrimSpace(opts.Description),
-		Tags:             tags,
-		Verification:     NormalizeVerification(opts.Verification),
-		ComponentPresets: compPresets,
-		Params:           storedParams,
-	}
-
-	if isProject {
-		projFile.Presets.Set(key, entry)
-		if err := writePresetFile(projPath, projFile); err != nil {
-			return "", err
-		}
-
-		if userPathErr == nil && userReadErr == nil && userFile.Presets.Len() > 0 {
-			var shadowed []string
-			for uk, ue := range userFile.Presets.All() {
-				if uk != "base" && (uk == key || strings.EqualFold(strings.TrimSpace(ue.Label), trimmedLabel)) {
-					shadowed = append(shadowed, uk)
-				}
-			}
-			for _, uk := range shadowed {
-				userFile.Presets.Delete(uk)
-			}
-			changed := len(shadowed) > 0
-			if changed {
-				userFile.Model = strings.TrimSpace(modelID)
-				_ = writePresetFile(userPath, userFile)
-			}
-		}
-	} else {
-		userFile.Presets.Set(key, entry)
-		userFile.Model = strings.TrimSpace(modelID)
-		if err := writePresetFile(userPath, userFile); err != nil {
-			return "", err
-		}
-	}
-
-	return key, nil
-}
-
 // SetVerification updates verification metadata for a preset in its owning scope.
 // For the canonical "base" preset, verification is stored in the top-level "base"
-// section of the project preset file and removed when cleared.
+// section of the project preset file and removed when cleared; in "user" scope it is
+// the verification of the user's changes to the base preset.
 func SetVerification(modelID, modelDir, key, scope string, v *Verification) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -1129,6 +1033,23 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 
 	norm := NormalizeVerification(v)
 
+	if key == "base" && scope == "user" {
+		// The user's changes to the base preset carry their own verification.
+		userPath, err := userPresetPath(modelID)
+		if err != nil {
+			return err
+		}
+		existing, err := readPresetFile(userPath)
+		if err != nil {
+			return err
+		}
+		if !existing.Base.hasLayer() {
+			return ErrPresetNotFound
+		}
+		existing.Base.Verification = norm
+		existing.Model = strings.TrimSpace(modelID)
+		return writePresetFile(userPath, existing)
+	}
 	if key == "base" {
 		targetPath := ProjectPresetPath(modelID, modelDir)
 		if targetPath == "" {
@@ -1264,6 +1185,12 @@ func Delete(modelID, modelDir, key, scope string) error {
 	if err := writePresetFile(targetPath, existing); err != nil {
 		return err
 	}
+	if scope == "project" {
+		// The user's layer on the deleted preset has nothing left to sit on.
+		if err := dropUserLayerLocked(modelID, key); err != nil {
+			return err
+		}
+	}
 	prunePinsLocked(modelID, modelDir, scope)
 	return nil
 }
@@ -1344,7 +1271,28 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 			continue
 		}
 		if k == newKey || strings.EqualFold(strings.TrimSpace(e.Label), trimmedLabel) {
-			return "", errors.New("a preset with that name already exists")
+			return "", ErrPresetExists
+		}
+	}
+	// A library preset's user layer moves with it, so the new key must be free there too.
+	var userFile PresetFile
+	userPath, userPathErr := userPresetPath(modelID)
+	movesLayer := false
+	if scope == "project" && userPathErr == nil {
+		if f, rerr := readPresetFile(userPath); rerr == nil {
+			userFile = f
+			if newKey != oldKey && userFile.Presets.Has(newKey) {
+				return "", ErrPresetExists
+			}
+			movesLayer = newKey != oldKey && userFile.Presets.Has(oldKey)
+		}
+	}
+	// A user preset under a library preset's key would become a layer on it.
+	if scope != "project" {
+		if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
+			if f, rerr := readPresetFile(projPath); rerr == nil && (f.Presets.Has(newKey) || f.Presets.Has(oldKey)) {
+				return "", ErrPresetExists
+			}
 		}
 	}
 	entry.Label = trimmedLabel
@@ -1361,16 +1309,22 @@ func Rename(modelID, modelDir, oldKey, scope, newLabel, newDescription string, t
 	if err := writePresetFile(targetPath, existing); err != nil {
 		return "", err
 	}
+	if movesLayer {
+		userFile.Presets.Rename(oldKey, newKey)
+		userFile.Model = strings.TrimSpace(modelID)
+		if err := writePresetFile(userPath, userFile); err != nil {
+			return "", err
+		}
+	}
 	repointPinsLocked(modelID, modelDir, scope, oldKey, newKey)
 	prunePinsLocked(modelID, modelDir, scope)
 	return newKey, nil
 }
 
 // repointPinsLocked moves Preferred pins naming oldKey to newKey after a rename in scope. A pin
-// may name a preset in the other scope, so the user's pin follows a project-scope rename, except
-// when the user has their own preset under oldKey, which the pin then names and which still
-// exists. The project file's pin is the library author's: only a project-scope rename moves it,
-// so a user-scope operation never writes into the library.
+// may name a preset in the other scope, so the user's pin follows a project-scope rename. The
+// project file's pin is the library author's: only a project-scope rename moves it, so a
+// user-scope operation never writes into the library.
 func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 	oldKey = strings.TrimSpace(oldKey)
 	newKey = strings.TrimSpace(newKey)
@@ -1395,9 +1349,6 @@ func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
 	}
 	file, err := readPresetFile(userPath)
 	if err != nil || strings.TrimSpace(file.Preferred) != oldKey {
-		return
-	}
-	if scope == "project" && file.Presets.Has(oldKey) {
 		return
 	}
 	file.Preferred = newKey

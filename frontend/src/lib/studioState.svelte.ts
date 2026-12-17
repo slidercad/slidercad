@@ -74,8 +74,8 @@ import type {
 	PresetSummary,
 	ReadOnlyLibraryChange,
 	TransferFilesResponse,
-	PresetVerification,
 	ScaffoldRequest,
+	SavePresetResponse,
 	ScaffoldResponse,
 	SetupLogEvent,
 	SetupProgressEvent,
@@ -152,7 +152,10 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 }
 
 /** What the Explorer's preset menu can do to one preset, each in its own dialog. */
-export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete';
+export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert';
+
+/** Where an update to a preset can go: its library's presets file (or code), or this device. */
+export type PresetScope = 'project' | 'user';
 
 export class StudioState {
 	// Config & environment
@@ -218,13 +221,14 @@ export class StudioState {
 	presetDetailsModalOpen = $state(false);
 	/** The preset the verification dialog shows; null for the selected one. */
 	presetDetailsKey = $state<string | null>(null);
-	/** The active model's preset a rename, tags or delete dialog is open for. */
+	/** The active model's preset a rename, tags, delete or revert dialog is open for. */
 	presetActionTarget = $state<{
 		modelId: string;
 		key: string;
 		action: Exclude<PresetAction, 'verify'>;
 	} | null>(null);
-	savePresetModalOpen = $state(false);
+	createPresetModalOpen = $state(false);
+	updatePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
@@ -515,6 +519,32 @@ export class StudioState {
 	);
 
 	selectedPreset = $derived(this.presets.find((p) => p.key === this.selectedPresetKey) ?? null);
+
+	/**
+	 * Groups whose picked component preset is a user preset, which a project preset cannot carry
+	 * to anyone else: one warning each, for a save into the project folder.
+	 */
+	userComponentPresetWarnings = $derived.by<string[]>(() => {
+		const warnings: string[] = [];
+		const activeRefs = this.effectiveComponentPresets;
+		for (const f of collectComponentFields(this.fields)) {
+			const refKey = activeRefs[f.path];
+			if (!refKey || refKey === BASE_PRESET_KEY || !f.component_id) continue;
+			const matched = this.components[f.component_id]?.presets.find((p) => p.key === refKey);
+			if (matched?.source === 'user') {
+				const kind = f.component_role === 'spec' ? 'spec' : 'component';
+				warnings.push(
+					`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't saved in the project folder.`,
+				);
+			}
+		}
+		return warnings;
+	});
+
+	/** The open model's defaults can be rewritten in its source file (update-defaults). */
+	canUpdateSource = $derived(
+		Boolean(this.activeModel?.parametric && !this.activeModelIsSpec && !this.activeLibraryReadOnly),
+	);
 
 	presetDefaults = $derived.by<ParamsRecord>(() => presetValues(this.selectedPreset, this.defaults));
 
@@ -1120,7 +1150,8 @@ export class StudioState {
 		this.presetDetailsModalOpen = false;
 		this.presetActionTarget = null;
 		this.exportModalOpen = false;
-		this.savePresetModalOpen = false;
+		this.createPresetModalOpen = false;
+		this.updatePresetModalOpen = false;
 		this.managePresetsModalOpen = false;
 		this.updateSourceModalOpen = false;
 		this.lastExportPath = '';
@@ -1767,9 +1798,10 @@ export class StudioState {
 			...(p.description ? { description: p.description } : {}),
 			source: p.source,
 			...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
+			...(p.user_layer ? { user_layer: true } : {}),
 		});
 		const summaries: PresetSummary[] = [];
-		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta)) {
+		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta || basePreset.user_layer)) {
 			summaries.push(toSummary(basePreset));
 		}
 		for (const p of named) {
@@ -1781,31 +1813,18 @@ export class StudioState {
 		}
 	}
 
-	async savePreset(
-		label: string,
-		description: string,
-		scope: string,
-		fullSnapshot = false,
-		verification?: PresetVerification | null,
-		tags?: string[],
-	): Promise<{ key: string; message: string } | null> {
-		const modelId = this.activeModelId;
-		if (!modelId) return null;
-
+	/** The current values and component preset picks, as a preset save sends them. */
+	private presetValuesPayload(fullSnapshot: boolean): api.PresetValuesPayload {
 		const componentPresets = this.effectiveComponentPresets;
-		const resp = await api.savePreset(modelId, {
-			label,
-			description,
-			scope,
+		return {
 			full_snapshot: fullSnapshot,
 			params: this.params,
 			...(Object.keys(componentPresets).length > 0 ? { component_presets: componentPresets } : {}),
-			...(verification ? { verification } : {}),
-			...(tags !== undefined ? { tags } : {}),
-		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to save preset');
-		}
+		};
+	}
+
+	/** Takes in a save's answer: every preset as it now stands, with the saved one selected. */
+	private applySavedPresets(modelId: string, resp: SavePresetResponse, select = true): void {
 		if (resp.components) {
 			this.components = resp.components;
 		}
@@ -1813,7 +1832,7 @@ export class StudioState {
 			this.presets = resp.presets;
 			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
-		if (resp.selected_key) {
+		if (select && resp.selected_key) {
 			this.selectedPresetKey = resp.selected_key;
 			const savedPreset = this.presets.find((p) => p.key === resp.selected_key) ?? null;
 			this.selectedComponentPresets = extractComponentPresetSelections(savedPreset, this.fields);
@@ -1822,10 +1841,97 @@ export class StudioState {
 			this.config = { ...this.config, preset_save_scope: resp.preset_save_scope };
 		}
 		this.paramMemory.delete(modelId);
-		return {
-			key: resp.selected_key ?? '',
-			message: `Saved preset "${label.trim()}"`,
-		};
+	}
+
+	/** Saves the current values as a new preset and selects it; returns its key. */
+	async createPreset(
+		label: string,
+		description: string,
+		scope: PresetScope,
+		fullSnapshot: boolean,
+		tags: string[],
+	): Promise<string> {
+		const modelId = this.activeModelId;
+		if (!modelId) return '';
+		const resp = await api.createPreset(modelId, {
+			label,
+			description,
+			scope,
+			tags,
+			...this.presetValuesPayload(fullSnapshot),
+		});
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to create preset');
+		}
+		this.applySavedPresets(modelId, resp);
+		return resp.selected_key ?? '';
+	}
+
+	/**
+	 * Where the selected preset's update can go. A library preset goes to its presets file and the
+	 * base preset to the model's code, both only in a library the user can edit; any preset can
+	 * take the user's changes on this device.
+	 */
+	presetUpdateScopes(preset: Preset | null = this.selectedPreset): PresetScope[] {
+		if (!preset) return [];
+		if (preset.source === 'user') return ['user'];
+		const projectOK = preset.key === BASE_PRESET_KEY ? this.canUpdateSource : !this.activeLibraryReadOnly;
+		return projectOK ? ['project', 'user'] : ['user'];
+	}
+
+	/** Saves the current values into an existing preset of the open model. */
+	async updatePreset(key: string, scope: PresetScope, fullSnapshot = false): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload(fullSnapshot) });
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to update preset');
+		}
+		this.applySavedPresets(modelId, resp);
+	}
+
+	/**
+	 * Save (Ctrl+S): updates the selected preset. One that is already the user's own, or carries
+	 * their changes in a library they cannot edit, is updated at once; otherwise the Update
+	 * dialog asks where the update goes.
+	 */
+	async saveSelectedPreset(): Promise<void> {
+		const preset = this.selectedPreset;
+		if (!preset || !this.paramsModified) return;
+		const scopes = this.presetUpdateScopes(preset);
+		if (scopes.length > 1 || !(preset.source === 'user' || preset.user_layer)) {
+			this.updatePresetModalOpen = true;
+			return;
+		}
+		try {
+			await this.updatePreset(preset.key, 'user');
+			this.status = { kind: 'message', message: `Updated user preset "${preset.label}"` };
+		} catch (err) {
+			const error = err instanceof Error ? err.message : String(err);
+			this.status = { kind: 'error', action: 'Update failed', error };
+		}
+	}
+
+	/** Where a preset's verification is kept: with the user's changes to it, when it has some. */
+	presetVerificationScope(preset: Pick<Preset, 'source' | 'user_layer'>): string {
+		return preset.user_layer ? 'user' : preset.source;
+	}
+
+	/** Drops the user's changes to a library or base preset of the open model. */
+	async revertPreset(key: string): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		const resp = await api.revertPreset(modelId, key);
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to revert preset');
+		}
+		this.applySavedPresets(modelId, resp, false);
+		if (this.selectedPresetKey === key) {
+			const reverted = this.selectedPreset;
+			this.selectedComponentPresets = extractComponentPresetSelections(reverted, this.fields);
+			this.params = presetValues(reverted, this.defaults);
+			void this.triggerRender(false);
+		}
 	}
 
 	async updatePresetVerification(
@@ -1976,7 +2082,8 @@ export class StudioState {
 	}
 
 	openUpdateSourceModal(): void {
-		this.savePresetModalOpen = false;
+		this.createPresetModalOpen = false;
+		this.updatePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
 		this.presetActionTarget = null;
 		this.managePresetsModalOpen = false;

@@ -13,6 +13,7 @@ if str(PKG_ROOT) not in sys.path:
 from slidercad.presets import (
     bind_values,
     component_links,
+    layer_component_presets,
     normalize_component_presets,
     resolve_component_preset,
     resolve_preset,
@@ -175,6 +176,39 @@ def test_save_keeps_only_component_presets_that_say_something() -> None:
 
     baseline = save_baseline(BIN_DEFAULTS, BIN_FIELDS, {"pull_tab": "heavy_duty"}, BIN_COMPONENTS)
     assert baseline["pull_tab"] == {"length": 8.0, "width": 20.0, "hanging_hole": False}
+
+
+def test_a_user_layer_sits_on_its_preset_so_library_fixes_still_reach_it() -> None:
+    project = {"component_presets": {"pull_tab": "heavy_duty"}, "params": {"core": {"rim_diameter": 75.0}}}
+    layered = {**project, "user_layer": {"params": {"pull_tab": {"hanging_hole": True}}}}
+    assert resolve_preset(BIN_DEFAULTS, BIN_FIELDS, layered, BIN_COMPONENTS)["pull_tab"] == {
+        "length": 8.0,
+        "width": 20.0,
+        "hanging_hole": True,
+    }
+    # The library changes a value the user never touched: the user's preset follows it.
+    fixed = {**layered, "params": {"core": {"rim_diameter": 80.0}}}
+    assert resolve_preset(BIN_DEFAULTS, BIN_FIELDS, fixed, BIN_COMPONENTS)["core"] == {"rim_diameter": 80.0}
+
+
+def test_a_user_layer_keeps_only_what_differs_from_the_preset_below() -> None:
+    below = {"component_presets": {"pull_tab": "heavy_duty"}, "params": {"core": {"rim_diameter": 75.0}}}
+    # The same pick as the preset below says nothing; going back to the group's own preset does.
+    assert layer_component_presets({"pull_tab": "heavy_duty"}, below, BIN_FIELDS) == {}
+    picks = layer_component_presets({}, below, BIN_FIELDS)
+    assert picks == {"pull_tab": "base"}
+
+    current = {
+        "core": {"rim_diameter": 75.0},
+        "pull_tab": {"length": 7.0, "width": 16.0, "hanging_hole": False},
+        "gridfinity": None,
+    }
+    baseline = save_baseline(BIN_DEFAULTS, BIN_FIELDS, picks, BIN_COMPONENTS, below)
+    assert baseline["core"] == {"rim_diameter": 75.0}
+    assert baseline["pull_tab"] == {"length": 6.0, "width": 16.0, "hanging_hole": False}
+    # Stored as that difference, the layer gives back exactly what the user saved.
+    layer = {"component_presets": picks, "params": {"pull_tab": {"length": 7.0}}}
+    assert resolve_preset(BIN_DEFAULTS, BIN_FIELDS, {**below, "user_layer": layer}, BIN_COMPONENTS) == current
 
 
 def test_hidden_links_are_skipped_and_shared_specs_resolve_independently() -> None:

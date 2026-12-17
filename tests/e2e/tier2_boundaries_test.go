@@ -544,14 +544,9 @@ def create_box(params: BoxParams):
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
 
-	// Invalid verification status on POST save
-	b1, _ := json.Marshal(map[string]any{
-		"label":        "Bad Ver",
-		"scope":        "project",
-		"params":       map[string]any{"width": 15.0},
-		"verification": map[string]any{"status": "bogus", "note": ""},
-	})
-	r1, raw1, _ := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/box", "/presets"), b1, nil, "")
+	// Invalid verification status on PUT verification
+	b1, _ := json.Marshal(map[string]any{"scope": "base", "status": "bogus", "note": ""})
+	r1, raw1, _ := srv.doRaw(http.MethodPut, encodeModelRoute("", "/api/models/", "mylib/box", "/presets/base/verification"), b1, nil, "")
 	if r1.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid verification status returned %d, want 400 (%s)", r1.StatusCode, string(raw1))
 	}

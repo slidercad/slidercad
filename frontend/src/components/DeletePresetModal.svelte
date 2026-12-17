@@ -52,7 +52,8 @@
 				{#if preset.source === 'user'}
 					the presets saved on this computer.
 				{:else}
-					the library's <code>{presetsFile}</code>.
+					the library's <code>{presetsFile}</code>{#if preset.user_layer}, along with your user preset's
+						changes to it{/if}.
 				{/if}
 				This cannot be undone.
 			</p>

@@ -3,11 +3,11 @@
 	import type { Preset } from '../lib/types';
 	import { presetDisplayDescription } from '../lib/presetSelection';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
-	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import Badge from './Badge.svelte';
+	import PresetSourceBadges from './PresetSourceBadges.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 
 	interface Props {
@@ -55,8 +55,11 @@
 	let menuMaxHeight = $state(256);
 
 	const selectedPreset = $derived(presets.find((p) => p.key === selectedKey) ?? null);
-	const showTriggerBase = $derived(!hideBaseBadge && selectedPreset?.source === 'base');
-	const showTriggerUser = $derived(selectedPreset?.source === 'user');
+	/** Base or User sets a preset apart in the picker; a library's own presets need no badge. */
+	function hasSourceBadge(preset: Preset | null): boolean {
+		if (!preset) return false;
+		return preset.source === 'user' || Boolean(preset.user_layer) || (!hideBaseBadge && preset.source === 'base');
+	}
 	const showTriggerPreferred = $derived(
 		!compactTrigger && selectedPreset !== null && isPreferredPreset(selectedPreset),
 	);
@@ -279,18 +282,10 @@
 			{/if}
 		</span>
 
-		{#if showTriggerBase || showTriggerUser || showTriggerPreferred}
+		{#if hasSourceBadge(selectedPreset) || showTriggerPreferred}
 			<span class="hidden shrink-0 items-center gap-1 @[150px]:inline-flex">
-				{#if showTriggerBase}
-					<Badge
-						tone={PRESET_SOURCE_BADGES.base.tone}
-						size="compact"
-						title="Base defaults defined in the Python source file"
-					>
-						Base
-					</Badge>
-				{:else if showTriggerUser}
-					<Badge tone={PRESET_SOURCE_BADGES.user.tone} size="compact">User</Badge>
+				{#if selectedPreset}
+					<PresetSourceBadges preset={selectedPreset} compact hideBase={hideBaseBadge} />
 				{/if}
 				{#if showTriggerPreferred}
 					<Badge tone="primary" size="compact">Preferred</Badge>
@@ -327,8 +322,7 @@
 			{@const isHighlighted = index === highlightedIndex}
 			{@const ver = getPresetVerification(preset)}
 			{@const verMeta = getVerificationMeta(ver.status)}
-			{@const showOptionBase = !hideBaseBadge && preset.source === 'base'}
-			{@const showOptionUser = preset.source === 'user'}
+			{@const showSource = hasSourceBadge(preset)}
 			{@const optionDesc = presetDisplayDescription(preset)}
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div
@@ -366,18 +360,10 @@
 					{/if}
 				</div>
 
-				{#if showOptionBase || showOptionUser || isPreferred || hasAnyVerificationStatus}
+				{#if showSource || isPreferred || hasAnyVerificationStatus}
 					<div class="flex h-4 shrink-0 items-center gap-1.5">
-						{#if showOptionBase}
-							<Badge
-								tone={PRESET_SOURCE_BADGES.base.tone}
-								size="compact"
-								title="Base defaults defined in the Python source file"
-							>
-								Base
-							</Badge>
-						{:else if showOptionUser}
-							<Badge tone={PRESET_SOURCE_BADGES.user.tone} size="compact">User</Badge>
+						{#if showSource}
+							<PresetSourceBadges {preset} compact hideBase={hideBaseBadge} />
 						{/if}
 						{#if isPreferred}
 							<Badge tone="primary" size="compact">Preferred</Badge>

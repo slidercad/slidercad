@@ -19,7 +19,6 @@ import type {
 	ModelsResponse,
 	ReadmeResponse,
 	ParamsRecord,
-	PresetVerification,
 	PresetsResponse,
 	RenameModelRequest,
 	RenameModelResponse,
@@ -416,23 +415,48 @@ export function getPresets(modelId: string): Promise<PresetsResponse> {
 	return fetchJSON<PresetsResponse>(`/api/models/${encodeURIComponent(modelId)}/presets`);
 }
 
-export function savePreset(
+/** The values a preset save stores: the current values, as a sparse diff unless `full_snapshot`. */
+export interface PresetValuesPayload {
+	full_snapshot?: boolean;
+	params: ParamsRecord;
+	component_presets?: Record<string, string>;
+}
+
+/** Adds a new preset; a name already in use is refused with 409 `preset_exists`. */
+export function createPreset(
 	modelId: string,
-	payload: {
-		label: string;
-		description: string;
-		scope: string;
-		full_snapshot?: boolean;
-		params: ParamsRecord;
-		component_presets?: Record<string, string>;
-		verification?: PresetVerification | null;
-		tags?: string[];
-	},
+	payload: PresetValuesPayload & { label: string; description: string; scope: string; tags?: string[] },
 ): Promise<SavePresetResponse> {
 	return fetchJSON<SavePresetResponse>(`/api/models/${encodeURIComponent(modelId)}/presets`, {
 		method: 'POST',
 		body: JSON.stringify(payload),
 	});
+}
+
+/**
+ * Saves the current values into an existing preset. In `user` scope on a library or base preset
+ * this saves the user's changes to it, kept on this device.
+ */
+export function updatePreset(
+	modelId: string,
+	key: string,
+	payload: PresetValuesPayload & { scope: string },
+): Promise<SavePresetResponse> {
+	return fetchJSON<SavePresetResponse>(
+		`/api/models/${encodeURIComponent(modelId)}/presets/${encodeURIComponent(key)}`,
+		{
+			method: 'PUT',
+			body: JSON.stringify(payload),
+		},
+	);
+}
+
+/** Drops the user's changes to a library or base preset. */
+export function revertPreset(modelId: string, key: string): Promise<SavePresetResponse> {
+	return fetchJSON<SavePresetResponse>(
+		`/api/models/${encodeURIComponent(modelId)}/presets/${encodeURIComponent(key)}/user-layer`,
+		{ method: 'DELETE' },
+	);
 }
 
 export function setPresetVerification(

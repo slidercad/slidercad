@@ -26,6 +26,7 @@
 	import LucideFilePlus from '~icons/lucide/file-plus';
 	import LucideFileJson from '~icons/lucide/file-json';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
+	import LucideHistory from '~icons/lucide/history';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
 	import LucidePinOff from '~icons/lucide/pin-off';
@@ -248,13 +249,23 @@
 				onclick={() => handlePresetAction(model, preset, 'tags')}
 			/>
 
+			<!-- A user preset's changes to a library preset carry the user's own verification. -->
 			<MenuItem
 				icon={LucideBadgeCheck}
 				label="Set Verification…"
-				disabled={locked}
-				title={lockedTitle}
+				disabled={locked && !preset.user_layer}
+				title={preset.user_layer ? undefined : lockedTitle}
 				onclick={() => handlePresetAction(model, preset, 'verify')}
 			/>
+
+			{#if preset.user_layer}
+				<MenuItem
+					icon={LucideHistory}
+					label="Revert to Project Preset…"
+					title="Remove your user preset's changes to this preset"
+					onclick={() => handlePresetAction(model, preset, 'revert')}
+				/>
+			{/if}
 
 			<!-- The base preset is what a model falls back to, so it is never unset. -->
 			{#if !(isBase && preferred)}

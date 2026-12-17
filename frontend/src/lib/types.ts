@@ -200,6 +200,8 @@ export interface PresetSummary {
 	description?: string;
 	source: 'base' | 'project' | 'user' | string;
 	tags?: string[];
+	/** The user has saved changes to this library or base preset (see `Preset.user_layer`). */
+	user_layer?: boolean;
 }
 
 /** A hint from discovery that a name in a model file is one letter or word from being recognised. */
@@ -316,6 +318,11 @@ export interface Preset {
 	verification?: PresetVerification | null;
 	component_presets?: Record<string, string>;
 	params: ParamsRecord;
+	/**
+	 * The user's changes to this library or base preset, kept on this device and laid over it.
+	 * The preset keeps its source; `resolved_params` already includes the changes.
+	 */
+	user_layer?: { component_presets?: Record<string, string>; params?: ParamsRecord };
 	/** Why this preset cannot be applied as saved (e.g. it names a spec preset that no longer exists). */
 	error?: string;
 	/**
