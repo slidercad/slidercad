@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as api from '../lib/api';
-	import { describeAppUpdate } from '../lib/appUpdate';
+	import { describeAppUpdate, describeCheckTime } from '../lib/appUpdate';
 	import { studio } from '../lib/studioState.svelte';
 	import FormField from './FormField.svelte';
 	import LucideExternalLink from '~icons/lucide/external-link';
@@ -20,11 +20,7 @@
 	let summary = $derived(describeAppUpdate(studio.appUpdate));
 	let releaseUrl = $derived(studio.appUpdate?.update_available ? (studio.appUpdate.release_url ?? '') : '');
 	const toneClass = { success: 'hint--success', warning: 'hint--warning', neutral: '' } as const;
-	let checkedTitle = $derived(
-		studio.appUpdate?.checked_at
-			? `Last checked ${new Date(studio.appUpdate.checked_at).toLocaleString()}`
-			: undefined,
-	);
+	let checkedAt = $derived(studio.appUpdate?.checked_at ? describeCheckTime(studio.appUpdate.checked_at) : '');
 
 	/** Clears a stale error when Settings reopens. */
 	export function reset(): void {
@@ -91,7 +87,8 @@
 		{#if error}
 			<span class="hint hint--error">{error}</span>
 		{:else if summary}
-			<span class="hint {toneClass[summary.tone]}" title={checkedTitle}>{summary.text}</span>
+			<span class="hint {toneClass[summary.tone]}">{summary.text}</span>
+			<span class="hint">· {checkedAt}</span>
 		{/if}
 	</p>
 </FormField>

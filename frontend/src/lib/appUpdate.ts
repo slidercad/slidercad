@@ -21,6 +21,18 @@ export function describeAppUpdate(status: AppUpdateStatus | null): AppUpdateSumm
 	return { text: 'No published release found', tone: 'neutral' };
 }
 
+/**
+ * When the last check ran, for the end of the status line: the time today,
+ * else the date and time. A manual check that finds nothing new still changes it,
+ * so pressing Check for Updates always shows that something happened.
+ */
+export function describeCheckTime(checkedAt: string, now = new Date(), locale?: string): string {
+	const at = new Date(checkedAt);
+	const time = at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+	if (at.toDateString() === now.toDateString()) return `checked ${time}`;
+	return `checked ${at.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 /** SliderCAD's newest release page, for when no check has named one. */
 export const LATEST_RELEASE_URL = 'https://github.com/slidercad/slidercad/releases/latest';
 

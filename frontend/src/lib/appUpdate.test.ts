@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeAppUpdate, LATEST_RELEASE_URL, releasePageUrl } from './appUpdate';
+import { describeAppUpdate, describeCheckTime, LATEST_RELEASE_URL, releasePageUrl } from './appUpdate';
 import type { AppUpdateStatus } from './types';
 
 function status(overrides: Partial<AppUpdateStatus>): AppUpdateStatus {
@@ -52,6 +52,20 @@ describe('describeAppUpdate', () => {
 		).toEqual({ text: 'Development build · latest release is v0.4.0', tone: 'neutral' });
 		expect(describeAppUpdate(status({ checked_at, current_version: 'dev', is_dev: true }))?.text).toBe(
 			'Development build',
+		);
+	});
+});
+
+describe('describeCheckTime', () => {
+	const now = new Date(2026, 11, 16, 19, 30);
+
+	it('gives the time for a check made today', () => {
+		expect(describeCheckTime(new Date(2026, 11, 16, 19, 1).toISOString(), now, 'en-US')).toBe('checked 7:01 PM');
+	});
+
+	it('adds the date for an older check', () => {
+		expect(describeCheckTime(new Date(2026, 11, 12, 9, 5).toISOString(), now, 'en-US')).toBe(
+			'checked Dec 12, 9:05 AM',
 		);
 	});
 });
