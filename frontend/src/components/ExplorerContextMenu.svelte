@@ -25,6 +25,7 @@
 	import LucideDownload from '~icons/lucide/download';
 	import LucideFilePlus from '~icons/lucide/file-plus';
 	import LucideFileJson from '~icons/lucide/file-json';
+	import LucideFolderInput from '~icons/lucide/folder-input';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucideHistory from '~icons/lucide/history';
 	import LucidePenLine from '~icons/lucide/pen-line';
@@ -264,6 +265,15 @@
 					label="Revert to Project Preset…"
 					title="Remove your user preset's changes to this preset"
 					onclick={() => handlePresetAction(model, preset, 'revert')}
+				/>
+			{/if}
+
+			{#if studio.canMoveToProject(model, preset)}
+				<MenuItem
+					icon={LucideFolderInput}
+					label="Move to Project Preset…"
+					title="Move this preset into the library's presets file"
+					onclick={() => handlePresetAction(model, preset, 'move')}
 				/>
 			{/if}
 

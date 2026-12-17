@@ -156,8 +156,8 @@
 			{#if locked}
 				<Alert variant="info" title="This library is read-only">
 					<p>
-						Its presets and verification notes cannot be changed here. Save your own copy as a preset, or
-						turn off read-only in Manage Libraries.
+						Its presets and verification notes cannot be changed here. Update this preset to keep your
+						changes and your own verification as a user preset, or turn off read-only in Manage Libraries.
 					</p>
 				</Alert>
 			{/if}
@@ -211,21 +211,6 @@
 
 	{#snippet footer()}
 		<div class="flex items-center justify-end gap-2">
-			{#if preset?.user_layer && model}
-				{@const target = { modelId: model.id, key: preset.key, action: 'revert' as const }}
-				<button
-					type="button"
-					class="btn mr-auto btn-ghost btn-sm"
-					disabled={saving}
-					title="Remove your user preset's changes to this preset"
-					onclick={() => {
-						studio.presetDetailsModalOpen = false;
-						studio.presetActionTarget = target;
-					}}
-				>
-					Revert to Project Preset…
-				</button>
-			{/if}
 			<button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={closeModal}>
 				{isDirty ? 'Cancel' : 'Close'}
 			</button>

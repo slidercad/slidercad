@@ -23,15 +23,11 @@
 
 	const preset = $derived(studio.selectedPreset);
 	const isBase = $derived(preset?.key === BASE_PRESET_KEY);
-	const scopes = $derived(studio.presetUpdateScopes(preset));
+	const projectBlocked = $derived(studio.projectUpdateBlocked(preset));
 	const scriptFile = $derived(pathBasename(studio.activeModel?.rel_path ?? ''));
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
-	/** The base preset's project values are its code's defaults, rewritten in Update Source File. */
-	const writesSource = $derived(scope === 'project' && isBase);
 
-	const submitLabel = $derived(
-		writesSource ? 'Update Project Preset…' : scope === 'project' ? 'Update Project Preset' : 'Update User Preset',
-	);
+	const submitLabel = $derived(scope === 'project' ? 'Update Project Preset' : 'Update User Preset');
 
 	let isOpen = $derived(studio.updatePresetModalOpen && Boolean(studio.activeModel && preset));
 
@@ -45,7 +41,7 @@
 				advancedOpen = false;
 				// Changes already kept on this device stay there unless the user picks otherwise.
 				const preferProject = studio.config.preset_save_scope === 'project' && !preset?.user_layer;
-				scope = scopes.includes('project') && preferProject ? 'project' : 'user';
+				scope = !projectBlocked && preferProject ? 'project' : 'user';
 			});
 		} else if (!isOpen && wasOpen) {
 			wasOpen = false;
@@ -65,10 +61,6 @@
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		if (!preset) return;
-		if (writesSource) {
-			studio.openUpdateSourceModal();
-			return;
-		}
 		saving = true;
 		formError = '';
 		try {
@@ -106,28 +98,14 @@
 				<p class="hint">Saves the current values into this preset, keeping its name, description, and tags.</p>
 			</div>
 
-			{#if scopes.length > 1}
-				<PresetScopeField
-					bind:scope
-					userHint={`Saved on this device, over the ${isBase ? 'base' : 'project'} preset.`}
-					projectHint={isBase
-						? `Writes these values into ${scriptFile} as its defaults.`
-						: 'Updates the preset in the project folder.'}
-				/>
-			{:else}
-				<Alert variant="info" title="Saved as a user preset">
-					<p>
-						Your changes are kept on this device, over the library's "{preset.label}", which stays as it is.
-						Revert to Project Preset brings its values back.
-					</p>
-				</Alert>
-			{/if}
+			<PresetScopeField
+				bind:scope
+				{projectBlocked}
+				userHint={`Saved on this device, over the ${isBase ? 'base' : 'project'} preset, which stays as it is.`}
+				projectHint="Updates the preset in the project folder."
+			/>
 
-			{#if writesSource}
-				<p class="hint">
-					Next, review the change to <code class="font-mono">{scriptFile}</code> before it is written.
-				</p>
-			{:else if scope === 'project'}
+			{#if scope === 'project'}
 				<Alert variant="warning" title="Overwrites project preset">
 					<p>
 						Updates the preset saved in the project folder{#if preset.user_layer}, taking in your user
@@ -148,7 +126,7 @@
 				<p class="hint">Its verification status will reset to Unverified (any note is preserved).</p>
 			{/if}
 
-			{#if !writesSource && (!studio.activeModelIsSpec || (studio.canUpdateSource && !isBase))}
+			{#if !studio.activeModelIsSpec || studio.canUpdateSource}
 				<details bind:open={advancedOpen}>
 					<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
 						Advanced
@@ -172,7 +150,7 @@
 								</span>
 							</label>
 						{/if}
-						{#if studio.canUpdateSource && !isBase}
+						{#if studio.canUpdateSource}
 							<div class="flex items-center justify-between gap-3 border-t border-base-300/70 pt-2.5">
 								<div class="min-w-0 leading-tight">
 									<span class="block text-xs font-medium">Update source file</span>

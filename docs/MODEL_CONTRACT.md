@@ -736,7 +736,9 @@ negotiated through a version number.
   the code (`update-defaults` changes them). Removing the user's entry reverts
   to the library preset (Revert to Project Preset), and deleting or renaming the
   library preset deletes or moves the user's changes with it. Creating a preset
-  never takes a name or key that either scope already uses.
+  never takes a name or key that either scope already uses. A user preset of the
+  user's own can move into the library's file under the same key (Move to
+  Project Preset), keeping its metadata, values, and any pin naming it.
 - **Spec presets**: a spec's catalog lives entirely in its presets, and every
   one is complete: it sets every field, because there is no Base to fill in the
   rest (stored in full, never as a sparse diff). A preset that leaves a field

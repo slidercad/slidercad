@@ -451,6 +451,14 @@ export function updatePreset(
 	);
 }
 
+/** Moves a preset of the user's own into the project's presets file. */
+export function movePresetToProject(modelId: string, key: string): Promise<SavePresetResponse> {
+	return fetchJSON<SavePresetResponse>(
+		`/api/models/${encodeURIComponent(modelId)}/presets/${encodeURIComponent(key)}/move-to-project`,
+		{ method: 'POST' },
+	);
+}
+
 /** Drops the user's changes to a library or base preset. */
 export function revertPreset(modelId: string, key: string): Promise<SavePresetResponse> {
 	return fetchJSON<SavePresetResponse>(

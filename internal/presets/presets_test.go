@@ -1310,6 +1310,49 @@ func TestProjectRenameCarriesTheUsersPinAndLayer(t *testing.T) {
 	}
 }
 
+func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "clip")
+	projPath := ProjectPresetPath("lib/clip", dir)
+	if err := os.WriteFile(projPath, []byte(`{"presets":{"thin":{"label":"Thin"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
+	saveUserPresetForTest(t, "lib/clip", dir, "Slim")
+	if err := SetUserPreferred("lib/clip", dir, "slim"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := MoveToProject("lib/clip", dir, "slim"); err != nil {
+		t.Fatalf("MoveToProject: %v", err)
+	}
+	list := List("lib/clip", dir, defaults, nil)
+	moved := list[len(list)-1]
+	if moved.Key != "slim" || moved.Source != "project" || moved.UserLayer != nil {
+		t.Fatalf("expected slim as a project preset with no user layer, got %#v", moved)
+	}
+	if got := moved.Params["core"].(map[string]any)["thickness"]; got != 4.0 {
+		t.Fatalf("moved values: thickness = %v, want 4", got)
+	}
+	if got := PreferredKey("lib/clip", dir); got != "slim" {
+		t.Fatalf("PreferredKey = %q, want slim", got)
+	}
+
+	// The user's changes to a library preset are not a preset of their own to move.
+	if err := Update("lib/clip", dir, "thin", "user", Values{
+		CurrentParams: map[string]any{"core": map[string]any{"thickness": 3.0}},
+		Baseline:      defaults,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := MoveToProject("lib/clip", dir, "thin"); !errors.Is(err, ErrPresetExists) {
+		t.Fatalf("moving a user layer: err=%v, want ErrPresetExists", err)
+	}
+	if err := MoveToProject("lib/clip", dir, "missing"); !errors.Is(err, ErrPresetNotFound) {
+		t.Fatalf("moving a missing preset: err=%v, want ErrPresetNotFound", err)
+	}
+}
+
 func TestPresetsKeepTheirFileOrder(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "bolt")

@@ -2,7 +2,12 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import { untrack } from 'svelte';
 	import { studio } from '../lib/studioState.svelte';
-	import { BASE_PRESET_KEY, isCustomBaseLabel, presetDisplayDescription } from '../lib/presetSelection';
+	import {
+		BASE_PRESET_KEY,
+		describeUserLayerChanges,
+		isCustomBaseLabel,
+		presetDisplayDescription,
+	} from '../lib/presetSelection';
 	import type { Preset, VerificationStatus } from '../lib/types';
 	import {
 		VERIFICATION_STATUSES,
@@ -14,6 +19,7 @@
 	import DialogShell from './DialogShell.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
+	import LucideFolderInput from '~icons/lucide/folder-input';
 	import LucideHistory from '~icons/lucide/history';
 	import LucidePin from '~icons/lucide/pin';
 	import LucideTag from '~icons/lucide/tag';
@@ -380,9 +386,19 @@
 	{/snippet}
 
 	<div class="space-y-2.5">
-		{#snippet revertButton(target: Preset)}
-			{#if target.user_layer && studio.activeModelId}
-				{@const modelId = studio.activeModelId}
+		{#snippet userLayerNote(target: Preset)}
+			{#if target.user_layer}
+				<p class="hint">
+					Your user preset changes {describeUserLayerChanges(target.user_layer)} of this
+					{target.key === BASE_PRESET_KEY ? 'base' : 'project'} preset.
+				</p>
+			{/if}
+		{/snippet}
+
+		<!-- Revert for the user's changes to a project preset, Move for a preset of their own. -->
+		{#snippet scopeButton(target: Preset)}
+			{@const model = studio.activeModel}
+			{#if model && target.user_layer}
 				<IconButton
 					icon={LucideHistory}
 					label={`Revert ${target.label} to project preset`}
@@ -390,7 +406,18 @@
 					disabled={actionBusy}
 					quiet
 					onclick={() => {
-						studio.presetActionTarget = { modelId, key: target.key, action: 'revert' };
+						studio.presetActionTarget = { modelId: model.id, key: target.key, action: 'revert' };
+					}}
+				/>
+			{:else if model && studio.canMoveToProject(model, target)}
+				<IconButton
+					icon={LucideFolderInput}
+					label={`Move ${target.label} to project preset`}
+					title="Move to Project Preset"
+					disabled={actionBusy}
+					quiet
+					onclick={() => {
+						studio.presetActionTarget = { modelId: model.id, key: target.key, action: 'move' };
 					}}
 				/>
 			{/if}
@@ -530,6 +557,7 @@
 							{#if canonicalBaseDesc}
 								<p class="hint truncate">{canonicalBaseDesc}</p>
 							{/if}
+							{@render userLayerNote(canonicalBase)}
 							{#if baseVer.note}
 								<p class="hint truncate italic" title={baseVer.note}>
 									{baseVer.note}
@@ -569,7 +597,7 @@
 									aria-hidden="true"
 								/>
 							</button>
-							{@render revertButton(canonicalBase)}
+							{@render scopeButton(canonicalBase)}
 							<button
 								type="button"
 								aria-pressed={taggingKey === canonicalBase.key}
@@ -744,6 +772,7 @@
 									{#if preset.description}
 										<p class="hint truncate">{preset.description}</p>
 									{/if}
+									{@render userLayerNote(preset)}
 									{#if ver.note}
 										<p class="hint truncate italic" title={ver.note}>
 											{ver.note}
@@ -810,7 +839,7 @@
 												aria-hidden="true"
 											/>
 										</button>
-										{@render revertButton(preset)}
+										{@render scopeButton(preset)}
 
 										<button
 											type="button"

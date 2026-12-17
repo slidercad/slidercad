@@ -249,6 +249,52 @@ func Revert(modelID, modelDir, key string) error {
 	return writePresetFile(userPath, userFile)
 }
 
+// MoveToProject moves a preset of the user's own into the project's presets file under the same
+// key, with its name, description, tags, verification and values, and removes the user's copy.
+// Pins keep naming it, since a pin may name a preset in either scope. The project file is written
+// first: should removing the user's copy then fail, that copy is read as a layer whose values
+// match the preset below it, which changes nothing the user sees.
+func MoveToProject(modelID, modelDir, key string) error {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	key = strings.TrimSpace(key)
+	if key == "base" {
+		return errors.New("the base preset's values live in the model's code")
+	}
+	projPath := ProjectPresetPath(modelID, modelDir)
+	if projPath == "" {
+		return errors.New("project model directory is unavailable")
+	}
+	userPath, err := userPresetPath(modelID)
+	if err != nil {
+		return err
+	}
+	userFile, err := readPresetFile(userPath)
+	if err != nil {
+		return err
+	}
+	entry, ok := userFile.Presets.Get(key)
+	if !ok {
+		return ErrPresetNotFound
+	}
+	projFile, err := readPresetFile(projPath)
+	if err != nil {
+		return err
+	}
+	if projFile.Presets.Has(key) {
+		// The user's entry is their changes to this library preset, not a preset of their own.
+		return ErrPresetExists
+	}
+	projFile.Presets.Set(key, entry)
+	if err := writePresetFile(projPath, projFile); err != nil {
+		return err
+	}
+	userFile.Presets.Delete(key)
+	userFile.Model = strings.TrimSpace(modelID)
+	return writePresetFile(userPath, userFile)
+}
+
 // dropUserLayerLocked removes the user's layer under key, once the library preset it sat on
 // has taken its values or gone.
 func dropUserLayerLocked(modelID, key string) error {

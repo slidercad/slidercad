@@ -225,3 +225,30 @@ func (s *Server) handleRevertPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	s.writePresetSaved(w, r, modelID, key, schema)
 }
+
+// handleMovePresetToProject moves a preset of the user's own into the project's presets file, so
+// it travels with the library. A read-only library takes no project presets.
+func (s *Server) handleMovePresetToProject(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok || s.refuseReadOnly(w, modelID) {
+		return
+	}
+	key := strings.TrimSpace(r.PathValue("key"))
+	schema, ok := s.presetSchema(w, r, modelID)
+	if !ok {
+		return
+	}
+	err := presets.MoveToProject(modelID, schema.Model.Dir, key)
+	switch {
+	case errors.Is(err, presets.ErrPresetNotFound):
+		writeError(w, http.StatusNotFound, "preset_not_found", "No preset of your own has that key")
+		return
+	case errors.Is(err, presets.ErrPresetExists):
+		writeError(w, http.StatusConflict, "preset_exists", "The project already has a preset with that key")
+		return
+	case err != nil:
+		writeError(w, http.StatusUnprocessableEntity, "preset_move_error", err.Error())
+		return
+	}
+	s.writePresetSaved(w, r, modelID, key, schema)
+}

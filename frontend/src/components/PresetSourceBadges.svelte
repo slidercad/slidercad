@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { BASE_PRESET_KEY } from '../lib/presetSelection';
+	import { BASE_PRESET_KEY, describeUserLayerChanges } from '../lib/presetSelection';
 	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
-	import type { Preset } from '../lib/types';
+	import type { Preset, PresetSummary } from '../lib/types';
 	import Badge from './Badge.svelte';
 
 	/**
-	 * Where a preset comes from: Base, Project or User, and User as well when a user preset
-	 * changes a project or base preset on this device. `compact` is the preset picker's form:
-	 * one small badge for what sets a preset apart, User before Base, and never Project.
+	 * Where a preset comes from: Base, Project or User. A user preset over a project or base preset
+	 * shows both, the one below first. `compact` is the preset picker's form, which leaves out
+	 * Project when nothing sits over it: there it is the usual case.
 	 */
 	interface Props {
-		preset: Pick<Preset, 'key' | 'source' | 'user_layer'>;
+		preset: Pick<Preset | PresetSummary, 'key' | 'source' | 'user_layer'>;
 		compact?: boolean;
 		/** Leaves out the Base badge, where the base preset is marked some other way. */
 		hideBase?: boolean;
@@ -19,14 +19,19 @@
 	let { preset, compact = false, hideBase = false }: Props = $props();
 
 	const isBase = $derived(preset.key === BASE_PRESET_KEY);
-	const showBase = $derived(isBase && !hideBase && !(compact && preset.user_layer));
-	const showProject = $derived(!compact && preset.source === 'project');
-	const showUser = $derived(preset.source === 'user' || Boolean(preset.user_layer));
-	const userTitle = $derived(
-		preset.user_layer
-			? `A user preset changes this ${isBase ? 'base' : 'project'} preset on this device`
-			: 'Saved in your user settings on this device',
-	);
+	const layered = $derived(Boolean(preset.user_layer));
+	const showBase = $derived(isBase && !hideBase);
+	const showProject = $derived(preset.source === 'project' && (!compact || layered));
+	const showUser = $derived(preset.source === 'user' || layered);
+	const userTitle = $derived.by(() => {
+		if (!layered) return 'Your own preset, saved on this device';
+		const below = isBase ? 'base' : 'project';
+		// A preset's summary only says there are changes; the full preset says how many.
+		const changes = typeof preset.user_layer === 'object' ? describeUserLayerChanges(preset.user_layer) : '';
+		return changes
+			? `Your user preset changes ${changes} of this ${below} preset, on this device`
+			: `Your user preset changes this ${below} preset, on this device`;
+	});
 	const size = $derived(compact ? 'compact' : 'xs');
 </script>
 
@@ -36,7 +41,9 @@
 	</Badge>
 {/if}
 {#if showProject}
-	<Badge tone={PRESET_SOURCE_BADGES.project.tone} {size}>{PRESET_SOURCE_BADGES.project.label}</Badge>
+	<Badge tone={PRESET_SOURCE_BADGES.project.tone} {size} title="Saved in the project folder">
+		{PRESET_SOURCE_BADGES.project.label}
+	</Badge>
 {/if}
 {#if showUser}
 	<Badge tone={PRESET_SOURCE_BADGES.user.tone} {size} title={userTitle}>{PRESET_SOURCE_BADGES.user.label}</Badge>

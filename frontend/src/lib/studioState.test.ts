@@ -14,6 +14,7 @@ const mockApi = vi.hoisted(() => ({
 	createPreset: vi.fn(),
 	updatePreset: vi.fn(),
 	revertPreset: vi.fn(),
+	movePresetToProject: vi.fn(),
 	setPresetVerification: vi.fn(),
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
@@ -1781,6 +1782,35 @@ describe('StudioState tags & browse mode', () => {
 				'wide',
 				expect.objectContaining({ scope: 'user', full_snapshot: false, params: { width: 25 } }),
 			);
+		});
+
+		it('keeps the base preset out of the project and says why', async () => {
+			await openWith(false, project);
+			await state.selectPreset('base');
+			state.params = { ...state.params, width: 25 };
+			const base = state.selectedPreset;
+			expect(state.presetUpdateScopes(base)).toEqual(['user']);
+			expect(state.projectUpdateBlocked(base)).toMatch(/model's code/);
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(true);
+		});
+
+		it('moves a preset of the user own into the project, only where the library can take it', async () => {
+			const mine: Preset = { ...project, key: 'mine', label: 'Mine', source: 'user' };
+			await openWith(false, mine);
+			expect(state.canMoveToProject(state.activeModel!, mine)).toBe(true);
+			expect(state.canMoveToProject(state.activeModel!, project)).toBe(false);
+			mockApi.movePresetToProject.mockResolvedValueOnce({
+				ok: true,
+				selected_key: 'mine',
+				presets: [...state.presets.filter((p) => p.key !== 'mine'), { ...mine, source: 'project' }],
+			});
+			await state.movePresetToProject('mine');
+			expect(mockApi.movePresetToProject).toHaveBeenCalledWith('lib/box', 'mine');
+			expect(state.models[0].presets?.find((p) => p.key === 'mine')?.source).toBe('project');
+
+			state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: true }] };
+			expect(state.canMoveToProject(state.activeModel!, mine)).toBe(false);
 		});
 
 		it('revert brings back the project values of the selected preset', async () => {

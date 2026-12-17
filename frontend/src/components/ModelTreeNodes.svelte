@@ -16,6 +16,7 @@
 	import LucideLock from '~icons/lucide/lock';
 	import LucidePin from '~icons/lucide/pin';
 	import LucideUser from '~icons/lucide/user';
+	import LucideUserPen from '~icons/lucide/user-pen';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import RowBadge from './RowBadge.svelte';
@@ -173,13 +174,13 @@
 				<span class="min-w-0 flex-1 truncate text-xs {isPresetActive ? 'font-semibold' : 'font-normal'}">
 					{node.preset.label}
 				</span>
-				{#if node.preset.source === 'user' || node.preset.user_layer}
+				{#if node.preset.user_layer}
 					<RowIcon
-						icon={LucideUser}
-						title={node.preset.user_layer
-							? 'A user preset changes this preset on this device'
-							: 'User preset: saved on this device'}
+						icon={LucideUserPen}
+						title="Your user preset changes this preset on this device. Right-click to revert."
 					/>
+				{:else if node.preset.source === 'user'}
+					<RowIcon icon={LucideUser} title="Your own preset, saved on this device" />
 				{/if}
 				{#if studio.preferredPresetOf(node.model) === node.preset.key}
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />

@@ -89,6 +89,9 @@ const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
 
+/** Why a read-only library takes no project presets, where a save offers Project. */
+export const READ_ONLY_LIBRARY_HINT = 'This library is read-only, so its presets cannot be changed.';
+
 function loadTagSort(): TagSortMode {
 	try {
 		const raw = localStorage.getItem(EXPLORER_TAG_SORT_STORAGE_KEY);
@@ -152,7 +155,7 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 }
 
 /** What the Explorer's preset menu can do to one preset, each in its own dialog. */
-export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert';
+export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert' | 'move';
 
 /** Where an update to a preset can go: its library's presets file (or code), or this device. */
 export type PresetScope = 'project' | 'user';
@@ -1868,15 +1871,20 @@ export class StudioState {
 	}
 
 	/**
-	 * Where the selected preset's update can go. A library preset goes to its presets file and the
-	 * base preset to the model's code, both only in a library the user can edit; any preset can
-	 * take the user's changes on this device.
+	 * Why an update to this preset cannot go to the project, or '' when it can. The base preset's
+	 * values are the model's code, which Update Source File changes, not a preset save.
 	 */
+	projectUpdateBlocked(preset: Preset | null = this.selectedPreset): string {
+		if (!preset || preset.source === 'user') return 'This is your own preset, saved on this device.';
+		if (preset.key === BASE_PRESET_KEY) return "Base values come from the model's code, not the project's presets.";
+		if (this.activeLibraryReadOnly) return READ_ONLY_LIBRARY_HINT;
+		return '';
+	}
+
+	/** Where the selected preset's update can go: any preset takes the user's changes on this device. */
 	presetUpdateScopes(preset: Preset | null = this.selectedPreset): PresetScope[] {
 		if (!preset) return [];
-		if (preset.source === 'user') return ['user'];
-		const projectOK = preset.key === BASE_PRESET_KEY ? this.canUpdateSource : !this.activeLibraryReadOnly;
-		return projectOK ? ['project', 'user'] : ['user'];
+		return this.projectUpdateBlocked(preset) ? ['user'] : ['project', 'user'];
 	}
 
 	/** Saves the current values into an existing preset of the open model. */
@@ -1915,6 +1923,25 @@ export class StudioState {
 	/** Where a preset's verification is kept: with the user's changes to it, when it has some. */
 	presetVerificationScope(preset: Pick<Preset, 'source' | 'user_layer'>): string {
 		return preset.user_layer ? 'user' : preset.source;
+	}
+
+	/**
+	 * Whether a preset can move into the project: one of the user's own, of a model in a library
+	 * they can edit. The base preset and the user's changes to a library preset never are.
+	 */
+	canMoveToProject(model: Pick<ModelInfo, 'library_id'>, preset: Pick<PresetSummary, 'source'>): boolean {
+		return preset.source === 'user' && !this.readOnlyLibraryIds.has(model.library_id);
+	}
+
+	/** Moves a preset of the user's own into the open model's project presets, keeping its key. */
+	async movePresetToProject(key: string): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		const resp = await api.movePresetToProject(modelId, key);
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to move preset');
+		}
+		this.applySavedPresets(modelId, resp, false);
 	}
 
 	/** Drops the user's changes to a library or base preset of the open model. */

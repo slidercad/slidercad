@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { normalizePresetLabel, slugifyPresetLabel, suggestNewPresetName } from '../lib/presetNaming';
 	import { pathBasename } from '../lib/paths';
-	import { studio, type PresetScope } from '../lib/studioState.svelte';
+	import { READ_ONLY_LIBRARY_HINT, studio, type PresetScope } from '../lib/studioState.svelte';
 	import { appendTags } from '../lib/tags';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -179,15 +179,12 @@
 				</FormField>
 			</div>
 
-			{#if studio.activeLibraryReadOnly}
-				<p class="hint">Saved locally on this device as a user preset.</p>
-			{:else}
-				<PresetScopeField
-					bind:scope
-					userHint="Saved in your user settings on this device."
-					projectHint="Saved in the project folder alongside the model."
-				/>
-			{/if}
+			<PresetScopeField
+				bind:scope
+				projectBlocked={studio.activeLibraryReadOnly ? READ_ONLY_LIBRARY_HINT : ''}
+				userHint="Saved in your user settings on this device."
+				projectHint="Saved in the project folder alongside the model."
+			/>
 
 			{#if userScopedComponentWarnings.length > 0}
 				<Alert variant="warning" title="Local preset referenced">

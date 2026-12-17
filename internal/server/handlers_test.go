@@ -1341,6 +1341,15 @@ def create_lid_demo(params: LidDemoParams):
 	if !saveResp.OK || saveResp.SelectedKey != "anchor_hocking_round_6_cup_loose" || len(saveResp.Presets) != 3 {
 		t.Fatalf("expected 3 presets with new key, got %+v", saveResp)
 	}
+
+	// A preset of the user's own moves into the project under its key; the move happens once.
+	send(http.MethodPost, "/presets", `{"label":"Wide Bowl","scope":"user","params":{"core":{"diameter":200.0}}}`, http.StatusOK)
+	resp = send(http.MethodPost, "/presets/wide_bowl/move-to-project", "", http.StatusOK)
+	moved := resp.Presets[len(resp.Presets)-1]
+	if resp.SelectedKey != "wide_bowl" || moved.Key != "wide_bowl" || moved.Source != "project" || diameter(moved.ResolvedParams) != 200.0 {
+		t.Fatalf("expected wide_bowl as a project preset, got %+v", resp)
+	}
+	send(http.MethodPost, "/presets/wide_bowl/move-to-project", "", http.StatusNotFound)
 }
 
 func TestMultiLibraryNestedFoldersIsolationAndExports(t *testing.T) {
@@ -3549,6 +3558,7 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 		{"base preset rename omitted scope", http.MethodPatch, modelPath(model, "/presets/base"), `{"label":"Custom"}`},
 		{"project preset rename", http.MethodPatch, modelPath(model, "/presets/a"), `{"scope":"project","label":"B"}`},
 		{"project preset delete", http.MethodDelete, modelPath(model, "/presets/a?scope=project"), ``},
+		{"move to project", http.MethodPost, modelPath(model, "/presets/a/move-to-project"), ``},
 		{"project model tags", http.MethodPut, modelPath(model, "/tags"), `{"scope":"project","tags":["demo"]}`},
 		{"source defaults", http.MethodPost, modelPath(model, "/update-defaults"), `{"params":{},"dry_run":true}`},
 		{"model rename", http.MethodPost, modelPath(model, "/rename"), `{"name":"Other"}`},

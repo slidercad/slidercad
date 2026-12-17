@@ -14,6 +14,7 @@
 	import DeletePresetModal from './DeletePresetModal.svelte';
 	import EditTagsModal from './EditTagsModal.svelte';
 	import RenamePresetModal from './RenamePresetModal.svelte';
+	import MovePresetModal from './MovePresetModal.svelte';
 	import RevertPresetModal from './RevertPresetModal.svelte';
 	import { normalizeTags } from '../lib/tags';
 	import LucideArrowDownAZ from '~icons/lucide/arrow-down-a-z';
@@ -523,3 +524,4 @@
 <RenamePresetModal />
 <DeletePresetModal />
 <RevertPresetModal />
+<MovePresetModal />
