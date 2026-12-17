@@ -2,6 +2,8 @@
 	import { onMount, tick } from 'svelte';
 	import Alert from './components/Alert.svelte';
 	import CadViewport from './components/CadViewport.svelte';
+	import DeletePresetModal from './components/DeletePresetModal.svelte';
+	import EditPresetTagsModal from './components/EditPresetTagsModal.svelte';
 	import ExportModal from './components/ExportModal.svelte';
 	import Header from './components/Header.svelte';
 	import ManageLibrariesModal from './components/ManageLibrariesModal.svelte';
@@ -10,6 +12,7 @@
 	import ModelWorkspace from './components/ModelWorkspace.svelte';
 	import OnboardingModal from './components/OnboardingModal.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
+	import RenamePresetModal from './components/RenamePresetModal.svelte';
 	import SavePresetModal from './components/SavePresetModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
@@ -424,6 +427,9 @@
 <SavePresetModal />
 <UpdateSourceModal />
 <ManagePresetsModal />
+<RenamePresetModal />
+<EditPresetTagsModal />
+<DeletePresetModal />
 <ExportModal />
 <WindowResizeHandles />
 

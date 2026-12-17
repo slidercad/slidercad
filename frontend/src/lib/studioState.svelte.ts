@@ -150,8 +150,8 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 	return changedModel.role === 'component' || changedModel.role === 'spec';
 }
 
-/** A step Manage Presets can open already begun on one preset: rename, tag, verify or delete. */
-export type PresetManageAction = 'edit' | 'tags' | 'verify' | 'delete';
+/** What the Explorer's preset menu can do to one preset, each in its own dialog. */
+export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete';
 
 export class StudioState {
 	// Config & environment
@@ -215,11 +215,17 @@ export class StudioState {
 	settingsOpen = $state(false);
 	librariesOpen = $state(false);
 	presetDetailsModalOpen = $state(false);
+	/** The preset the verification dialog shows; null for the selected one. */
+	presetDetailsKey = $state<string | null>(null);
+	/** The active model's preset a rename, tags or delete dialog is open for. */
+	presetActionTarget = $state<{
+		modelId: string;
+		key: string;
+		action: Exclude<PresetAction, 'verify'>;
+	} | null>(null);
 	savePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
-	/** The preset and step Manage Presets opens on; it clears this once applied. */
-	managePresetsFocus = $state<{ key: string; action: PresetManageAction } | null>(null);
 	exportModalOpen = $state(false);
 	reloadedVisible = $state(false);
 
@@ -889,14 +895,40 @@ export class StudioState {
 		}
 	}
 
-	/** Opens Manage Presets on one of a model's presets with `action` begun, opening the model first. */
-	async managePreset(modelId: string, presetKey: string, action: PresetManageAction): Promise<void> {
+	/**
+	 * Opens the dialog for `action` on one of a model's presets. Presets are
+	 * loaded only for the open model, so another model opens first, with that
+	 * preset applied; the open model's selection is left as it is.
+	 */
+	async openPresetAction(modelId: string, presetKey: string, action: PresetAction): Promise<void> {
+		if (!(await this.openModelForPresets(modelId, presetKey))) return;
+		if (action === 'verify') {
+			this.presetDetailsKey = presetKey;
+			this.presetDetailsModalOpen = true;
+		} else {
+			this.presetActionTarget = { modelId, key: presetKey, action };
+		}
+	}
+
+	/** The preset an open `action` dialog is for, while its model is still the open one. */
+	presetForAction(action: Exclude<PresetAction, 'verify'>): Preset | null {
+		const target = this.presetActionTarget;
+		if (!target || target.action !== action || this.activeModel?.id !== target.modelId) return null;
+		return this.presets.find((p) => p.key === target.key) ?? null;
+	}
+
+	/** Opens Manage Presets for a model, opening the model first if needed. */
+	async openManagePresets(modelId: string): Promise<void> {
+		if (await this.openModelForPresets(modelId)) {
+			this.managePresetsModalOpen = true;
+		}
+	}
+
+	private async openModelForPresets(modelId: string, presetKey?: string): Promise<boolean> {
 		if (this.activeModelId !== modelId) {
 			await this.selectModel(modelId, presetKey);
 		}
-		if (this.activeModel?.id !== modelId) return;
-		this.managePresetsFocus = { key: presetKey, action };
-		this.managePresetsModalOpen = true;
+		return this.activeModel?.id === modelId;
 	}
 
 	viewLibraryReadme(libraryId: string): void {
@@ -1087,6 +1119,7 @@ export class StudioState {
 		this.exportFilename = '';
 		this.exportFilenameEdited = false;
 		this.presetDetailsModalOpen = false;
+		this.presetActionTarget = null;
 		this.exportModalOpen = false;
 		this.savePresetModalOpen = false;
 		this.managePresetsModalOpen = false;
@@ -1897,6 +1930,7 @@ export class StudioState {
 	openUpdateSourceModal(): void {
 		this.savePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
+		this.presetActionTarget = null;
 		this.managePresetsModalOpen = false;
 		this.updateSourceModalOpen = true;
 	}

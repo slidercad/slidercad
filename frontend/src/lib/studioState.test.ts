@@ -406,6 +406,28 @@ describe('StudioState', () => {
 		expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
 	});
 
+	it('opens a preset dialog on another model after opening that model', async () => {
+		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		const bin = makeModel('lib/bin', '/lib/bin/bin.py');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50)).mockResolvedValueOnce(makeDetail(bin, 20));
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/x' } });
+
+		await state.selectModel('lib/box');
+		await state.openPresetAction('lib/bin', 'base', 'rename');
+		expect(state.activeModelId).toBe('lib/bin');
+		expect(state.presetForAction('rename')?.key).toBe('base');
+		expect(state.presetForAction('delete')).toBeNull();
+
+		await state.openPresetAction('lib/bin', 'base', 'verify');
+		expect(state.presetDetailsModalOpen).toBe(true);
+		expect(state.presetDetailsKey).toBe('base');
+
+		// A dialog left open for a model that is no longer open shows nothing.
+		state.activeModel = box;
+		expect(state.presetForAction('rename')).toBeNull();
+	});
+
 	it('openUpdateSourceModal closes preset modals', () => {
 		state.savePresetModalOpen = true;
 		state.presetDetailsModalOpen = true;
@@ -1371,9 +1393,12 @@ describe('StudioState read-only libraries', () => {
 		state.managePresetsModalOpen = true;
 		state.updateSourceModalOpen = true;
 		state.presetDetailsModalOpen = true;
+		state.presetActionTarget = { modelId: 'lib/box', key: 'base', action: 'delete' };
 		state.exportModalOpen = true;
 
 		state.clearActiveModel();
+
+		expect(state.presetActionTarget).toBeNull();
 
 		expect(state.savePresetModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);

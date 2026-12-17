@@ -13,7 +13,7 @@
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { BASE_PRESET_KEY } from '../lib/presetSelection';
-	import { studio, type PresetManageAction } from '../lib/studioState.svelte';
+	import { studio, type PresetAction } from '../lib/studioState.svelte';
 	import LucideBadgeCheck from '~icons/lucide/badge-check';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import LucideBookOpen from '~icons/lucide/book-open';
@@ -30,6 +30,7 @@
 	import LucidePin from '~icons/lucide/pin';
 	import LucidePinOff from '~icons/lucide/pin-off';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import LucideTag from '~icons/lucide/tag';
 	import ContextMenu from './ContextMenu.svelte';
 	import MenuItem from './MenuItem.svelte';
@@ -64,9 +65,9 @@
 		void studio.revealPath(path);
 	}
 
-	function handleCopy(text: string) {
+	function handleCopyRelativePath(relPath: string) {
 		onClose();
-		void copyText(text);
+		void copyText(relPath);
 	}
 
 	function handleRenameModel(model: ModelInfo) {
@@ -91,9 +92,14 @@
 		}
 	}
 
-	function handleManagePreset(model: ModelInfo, preset: PresetSummary, action: PresetManageAction) {
+	function handlePresetAction(model: ModelInfo, preset: PresetSummary, action: PresetAction) {
 		onClose();
-		void studio.managePreset(model.id, preset.key, action);
+		void studio.openPresetAction(model.id, preset.key, action);
+	}
+
+	function handleManagePresets(model: ModelInfo) {
+		onClose();
+		void studio.openManagePresets(model.id);
 	}
 
 	function handleTogglePreferred(preset: PresetSummary, preferred: boolean) {
@@ -179,7 +185,11 @@
 				<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(filePath)} />
 			{/if}
 
-			<MenuItem icon={LucideCopy} label="Copy Relative Path" onclick={() => handleCopy(model.rel_path)} />
+			<MenuItem
+				icon={LucideCopy}
+				label="Copy Relative Path"
+				onclick={() => handleCopyRelativePath(model.rel_path)}
+			/>
 
 			<MenuItem
 				icon={LucidePenLine}
@@ -190,6 +200,14 @@
 			/>
 
 			<MenuItem icon={LucideTag} label="Edit Tags…" onclick={() => handleEditTags(model)} />
+
+			{#if model.parametric !== false && !isError}
+				<MenuItem
+					icon={LucideSlidersHorizontal}
+					label="Manage Presets…"
+					onclick={() => handleManagePresets(model)}
+				/>
+			{/if}
 
 			{#if isRenderable}
 				<div class="my-1 border-t border-base-300" role="separator"></div>
@@ -221,7 +239,7 @@
 				label="Rename…"
 				disabled={locked}
 				title={lockedTitle}
-				onclick={() => handleManagePreset(model, preset, 'edit')}
+				onclick={() => handlePresetAction(model, preset, 'rename')}
 			/>
 
 			<MenuItem
@@ -229,7 +247,7 @@
 				label="Edit Tags…"
 				disabled={locked}
 				title={lockedTitle}
-				onclick={() => handleManagePreset(model, preset, 'tags')}
+				onclick={() => handlePresetAction(model, preset, 'tags')}
 			/>
 
 			<MenuItem
@@ -237,7 +255,7 @@
 				label="Set Verification…"
 				disabled={locked}
 				title={lockedTitle}
-				onclick={() => handleManagePreset(model, preset, 'verify')}
+				onclick={() => handlePresetAction(model, preset, 'verify')}
 			/>
 
 			{#if isActive && !(isBase && preferred)}
@@ -251,14 +269,11 @@
 				/>
 			{/if}
 
-			{#if !isBase}
-				<MenuItem
-					icon={LucideCopy}
-					label="Copy Preset Key"
-					title={`Copy "${preset.key}", the name code uses for this preset`}
-					onclick={() => handleCopy(preset.key)}
-				/>
-			{/if}
+			<MenuItem
+				icon={LucideSlidersHorizontal}
+				label="Manage Presets…"
+				onclick={() => handleManagePresets(model)}
+			/>
 
 			{#if studio.hasDesktop && presetsFile}
 				<MenuItem
@@ -287,7 +302,7 @@
 					label="Delete…"
 					disabled={locked}
 					title={lockedTitle}
-					onclick={() => handleManagePreset(model, preset, 'delete')}
+					onclick={() => handlePresetAction(model, preset, 'delete')}
 				/>
 			{/if}
 		{:else}

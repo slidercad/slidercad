@@ -19,10 +19,16 @@
 	let formError = $state('');
 
 	const model = $derived(studio.activeModel);
-	const preset = $derived(studio.selectedPreset);
+	// The Explorer's preset menu opens this on any preset; the preset bar on the selected one.
+	const preset = $derived(
+		studio.presetDetailsKey === null
+			? studio.selectedPreset
+			: (studio.presets.find((p) => p.key === studio.presetDetailsKey) ?? null),
+	);
 	const presetDesc = $derived(preset ? presetDisplayDescription(preset) : '');
 	const current = $derived(getPresetVerification(preset));
-	const modified = $derived(studio.paramsModified);
+	// Changed parameters only bear on the preset they were changed from.
+	const modified = $derived(studio.paramsModified && preset?.key === studio.selectedPresetKey);
 
 	/** Library presets and the base preset's note are stored in a read-only library's files. */
 	const locked = $derived(Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user'));
@@ -73,6 +79,11 @@
 		if (saving) return;
 		studio.presetDetailsModalOpen = false;
 	}
+
+	// Whichever way it opened, it opens next time on the selected preset.
+	$effect(() => {
+		if (!studio.presetDetailsModalOpen) studio.presetDetailsKey = null;
+	});
 
 	async function handleSave(e: SubmitEvent) {
 		e.preventDefault();
