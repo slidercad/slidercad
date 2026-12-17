@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
-	import { skillAction } from '../lib/agentSkills';
+	import { AGENT_GUIDE_URL, skillAction } from '../lib/agentSkills';
 	import { findFolderClash, normalizePathKey, pathBasename, pathsEqual, suggestLibraryName } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { DetectedProject, Library, ProjectDirInfo, SetupDefaultsResponse } from '../lib/types';
@@ -12,7 +12,7 @@
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import LucideCheck from '~icons/lucide/check';
 	import Badge from './Badge.svelte';
-	import AgentNextSteps from './AgentNextSteps.svelte';
+	import DocLink from './DocLink.svelte';
 	import ExportFolderField from './ExportFolderField.svelte';
 	import PathInput from './PathInput.svelte';
 
@@ -60,13 +60,6 @@
 
 	// Libraries whose folders are missing AGENTS.md. An undefined flag means
 	// the folder was never inspected, so it is left alone.
-	// Where the agent should work: My Models when the wizard is creating it, else the first library the user owns.
-	let agentFolder = $derived(
-		includeMyModels && myModelsDir.trim()
-			? myModelsDir.trim()
-			: (libraries.find((l) => !l.readOnly && l.path.trim())?.path.trim() ?? ''),
-	);
-
 	let librariesNeedingContext = $derived(libraries.filter((l) => l.hasAgentsMD === false && !l.readOnly));
 
 	// Step 2: Python environment
@@ -921,8 +914,9 @@
 		<div class="space-y-4" class:hidden={step !== 3}>
 			<div class="space-y-1">
 				<p class="text-xs opacity-80">
-					SliderCAD ships a skill that teaches a local coding agent how to write its models. Install it for
-					the agent you use, or skip and do it later from Settings.
+					Set up your AI agent to create SliderCAD models: install the skill below, and open your SliderCAD
+					folder in the agent. You can also do this later from Settings. See the
+					<DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> for details.
 				</p>
 			</div>
 
@@ -933,12 +927,6 @@
 				bind:backupModified={backupModifiedSkills}
 				bind:installing={installingSkills}
 			/>
-
-			{#if studio.hasDesktop}
-				<div class="border-t border-base-300 pt-3">
-					<AgentNextSteps id="onboarding-agent-folder" folder={agentFolder} />
-				</div>
-			{/if}
 
 			{#if librariesNeedingContext.length > 0}
 				<label class="flex cursor-pointer items-start gap-2 border-t border-base-300/70 pt-1">

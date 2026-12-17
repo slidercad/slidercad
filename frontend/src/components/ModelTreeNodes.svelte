@@ -135,6 +135,18 @@
 							<div class="nav-tree__message tone-text--warning text-2xs break-words opacity-90">
 								{node.error}
 							</div>
+						{:else if node.children.length === 0 && isLibrary && !studio.readOnlyLibraryIds.has(node.libraryId)}
+							<!-- The user's own empty library: the moment to show how models get made. -->
+							<div class="nav-tree__message text-2xs">
+								<span class="italic opacity-50">No models yet.</span>
+								<button
+									type="button"
+									class="quiet-action link"
+									onclick={() => studio.openAgentPrompt(node.libraryId)}
+								>
+									Ask your AI agent for one…
+								</button>
+							</div>
 						{:else if node.children.length === 0}
 							<div class="nav-tree__message text-2xs italic opacity-50">No models found</div>
 						{:else}

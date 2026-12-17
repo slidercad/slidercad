@@ -185,6 +185,7 @@ func TestAllowedExternalURL(t *testing.T) {
 	for _, ok := range []string{
 		"https://github.com/slidercad/slidercad/releases/tag/v0.4.0",
 		" https://github.com/slidercad/slidercad/releases/latest ",
+		"https://github.com/slidercad/slidercad/blob/main/docs/AI_AGENTS.md",
 	} {
 		if _, err := allowedExternalURL(ok, nil); err != nil {
 			t.Errorf("rejected %q: %v", ok, err)
@@ -196,6 +197,10 @@ func TestAllowedExternalURL(t *testing.T) {
 		"https://github.com/slidercad/slidercadx/releases/",
 		"https://github.com/slidercad/slidercad/releases/../../../evil",
 		"https://example.com/slidercad/slidercad/releases/",
+		"https://github.com/slidercad/slidercad/blob/main/docs/",
+		"https://github.com/slidercad/slidercad/blob/main/docs/../../evil.md",
+		"https://github.com/slidercad/slidercad/blob/main/docs/AI_AGENTS.md#install",
+		"https://github.com/slidercad/slidercad/blob/feature/docs/AI_AGENTS.md",
 	} {
 		if got, err := allowedExternalURL(bad, nil); err == nil {
 			t.Errorf("accepted %q as %q", bad, got)

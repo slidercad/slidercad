@@ -1,0 +1,112 @@
+# Using SliderCAD with an AI Agent
+
+SliderCAD does not write models itself: an AI coding agent such as Claude Code,
+Codex, Cursor or GitHub Copilot writes them, and SliderCAD turns them into
+sliders and a live preview. This page covers setting your agent up and asking it
+for a part. It names what to look for rather than where to click, because agents
+rename their modes and menus often.
+
+## 1. Install the skill
+
+The `slidercad-modeling` skill teaches an agent the model contract, components,
+`presets.json` and the `build123d` API. It ships inside the app: the setup
+wizard's **AI Agent** step installs it for the agents it finds, and **Settings →
+AI Agents** can install or update it at any time. SliderCAD tells you when an
+update ships a newer skill.
+
+## 2. Open SliderCAD's folder in your agent
+
+Open the folder that holds your libraries, `slidercad` in your Documents folder
+(or in your home folder if there is no Documents folder). It contains:
+
+- `my-models/`, your own library, where new models go;
+- `slidercad-models/` and `demo/`, which the agent reads as worked examples;
+- an `AGENTS.md` telling the agent to write only in your own library and to
+  treat the downloaded ones as read-only.
+
+If your libraries live somewhere else, open the library you want new models in.
+Right-click a library in SliderCAD's explorer and choose **Reveal in Finder**
+(**Explorer** on Windows, **File Manager** on Linux) to see where it is.
+
+## 3. Use the agent's coding mode and a capable model
+
+Use the mode that can read and edit files on your computer, usually called
+_agent_, _code_ or _workspace_ mode. A plain chat can't see your folder or the
+skill. When creating a new model, choose a capable model rather than a fast or
+budget one: getting geometry right takes reasoning.
+
+## 4. Check the skill loaded
+
+Ask your agent _"Which SliderCAD skill do you have?"_ It should name
+`slidercad-modeling`. If it doesn't, check that the skill is installed for that
+agent in **Settings → AI Agents**, then start a new session.
+
+## 5. Ask for a part
+
+Right-click a library in SliderCAD's explorer and choose **Ask AI Agent…** (an
+empty library offers it too). It shows a first request you can edit and copy:
+
+```text
+Use the slidercad-modeling skill to make a new SliderCAD model in <your library>, following the AGENTS.md there.
+The part: [what it is, what it holds or attaches to, and its rough size].
+Before writing code, suggest which dimensions should be adjustable and ask me to confirm.
+```
+
+A good request says three things: **what the object is**, **what it has to fit**
+(a screw, a shelf, a phone, your printer's tolerance), and **what you'll want to
+change later**. You don't need to know CAD terms, and you don't need to know
+which values should be sliders: the agent will propose a list and ask.
+
+| Weak                  | Better                                                                                                                                                               |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| _"Make a cable clip"_ | _"A clip that holds a 6 mm cable against the underside of a desk, screwed on with one M4 screw. I want to change the cable size and how far it sits from the edge."_ |
+| _"A bottle holder"_   | _"A caddy for 3 bottles in a row, about 70 mm across each. Make the number of bottles, their diameter and the wall height adjustable."_                              |
+| _"Spacer"_            | _"A round spacer for an M5 bolt. Outer diameter, height and hole clearance should all be sliders, with a preset for each of 5, 10 and 20 mm heights."_               |
+
+Then try the sliders in SliderCAD, print, and ask the agent for changes in the
+same session: _"the clip is too tight on the cable, add 0.3 mm clearance"_.
+
+## Using the ChatGPT app
+
+Only the ChatGPT desktop app's **Codex** view loads the skill. Chat and Work can
+open your folder, but they don't load skills from it, so they write models
+without SliderCAD's guidance.
+
+1. In SliderCAD's **Settings → AI Agents**, install the skill for **Codex /
+   ChatGPT**.
+2. In ChatGPT, create a project and add SliderCAD's folder under **Source
+   folders**.
+3. Switch to **Codex** from the top-left menu, then start a chat with **+ → Work
+   in a project** and pick that project.
+
+## Installing the skill by hand
+
+Copy the whole `slidercad-modeling` folder (from
+[`skills/`](../skills/slidercad-modeling/), or **Download `.zip`** in a
+SliderCAD server's **Settings → AI Agents**) into your agent's global skills
+folder:
+
+| Agent           | Folder                                           |
+| :-------------- | :----------------------------------------------- |
+| Claude Code     | `~/.claude/skills/slidercad-modeling/`           |
+| Antigravity     | `~/.gemini/config/skills/slidercad-modeling/`    |
+| Codex / ChatGPT | `~/.codex/skills/slidercad-modeling/`            |
+| Cursor          | `~/.cursor/skills/slidercad-modeling/`           |
+| GitHub Copilot  | `~/.copilot/skills/slidercad-modeling/`          |
+| Windsurf        | `~/.codeium/windsurf/skills/slidercad-modeling/` |
+| Shared          | `~/.agents/skills/slidercad-modeling/`           |
+
+Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read
+`~/.agents/skills/`, so installing both there and into one of those agents
+leaves two copies. Claude Code and Antigravity use their own folders. On
+Windows, `~` is `%USERPROFILE%`.
+
+**Keeping a skills folder as a symlink?** SliderCAD never writes through a
+directory link, so if `~/.claude/skills` (or any other target folder) is a
+symlink or Windows junction, **Settings → AI Agents** flags and skips it, and
+installs refuse with `refusing to write through symlink: <path>`. Following the
+link would put the files somewhere other than the path the panel showed you. Use
+**Add folder…** under **Custom folders** and pick the real folder the link
+points at; every agent linked to it then sees the skill, and SliderCAD tracks
+that folder for updates. Removing a custom folder from the list never deletes
+files on disk.

@@ -11,6 +11,7 @@
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
+	import LucideBot from '~icons/lucide/bot';
 	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideCode from '~icons/lucide/code';
@@ -178,6 +179,11 @@
 		void studio.triggerRender(false, true);
 	}
 
+	function handleAskAgent(libraryId: string) {
+		onClose();
+		studio.openAgentPrompt(libraryId);
+	}
+
 	function handleNewModel(libraryId: string) {
 		onClose();
 		onNewModel?.(libraryId);
@@ -267,6 +273,14 @@
 				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
 				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
 				onclick={() => handleNewModel(node.libraryId)}
+			/>
+
+			<MenuItem
+				icon={LucideBot}
+				label="Ask AI Agent…"
+				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
+				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
+				onclick={() => handleAskAgent(node.libraryId)}
 			/>
 
 			{#if studio.hasDesktop && node.path}

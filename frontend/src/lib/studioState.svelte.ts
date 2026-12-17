@@ -204,6 +204,8 @@ export class StudioState {
 	hasMissingRequires = $derived(Object.values(this.libraryStatuses).some((s) => s.missing_requires.length > 0));
 	/** A library row Manage Libraries should scroll to when it opens. */
 	librariesFocusId = $state<string | null>(null);
+	/** The library the Ask AI Agent dialog writes a prompt for; null when it is closed. */
+	agentPromptLibraryId = $state<string | null>(null);
 	settingsOpen = $state(false);
 	librariesOpen = $state(false);
 	presetDetailsModalOpen = $state(false);
@@ -850,6 +852,11 @@ export class StudioState {
 		const resp = await api.saveConfig(libraries, this.config.python_path ?? '', this.config.export_dir);
 		await this.applySavedConfig(resp);
 		this.dismissReadOnlyNotice(libraryId);
+	}
+
+	/** Opens the Ask AI Agent dialog with a first request for a new model in this library. */
+	openAgentPrompt(libraryId: string): void {
+		this.agentPromptLibraryId = libraryId;
 	}
 
 	/** Opens Manage Libraries, optionally scrolled to one library's row. */

@@ -5,9 +5,10 @@
 	import { nextTabIndex, pickInitialTab, SETTINGS_TABS, type SettingsTab } from '../lib/settingsTabs';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportQuality } from '../lib/types';
+	import { AGENT_GUIDE_URL } from '../lib/agentSkills';
 	import Alert from './Alert.svelte';
-	import AgentNextSteps from './AgentNextSteps.svelte';
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
+	import DocLink from './DocLink.svelte';
 	import AppUpdatePanel from './AppUpdatePanel.svelte';
 	import CliCommandPanel from './CliCommandPanel.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -335,15 +336,10 @@
 			class="min-h-[min(32rem,calc(100vh-15rem))] flex-1 space-y-3"
 		>
 			<p class="text-xs opacity-75">
-				Teaches a local coding agent to write SliderCAD models in your own library folders.
+				Set up your AI agent to create SliderCAD models: install the skill below, and open your SliderCAD folder
+				in the agent. See the <DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> for details.
 			</p>
 			<AgentSkillPanel bind:this={skillPanel} variant="settings" bind:installing={installingSkills} />
-			<!-- The agent runs on the computer that holds the folder, which a browser on another one may not be. -->
-			{#if studio.hasDesktop}
-				<div class="border-t border-base-300 pt-3">
-					<AgentNextSteps id="settings-agent-folder" folder={studio.writableLibraries[0]?.path ?? ''} />
-				</div>
-			{/if}
 		</div>
 	</div>
 

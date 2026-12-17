@@ -201,88 +201,13 @@ what it runs.
 
 [`skills/slidercad-modeling`](skills/slidercad-modeling/) teaches an AI coding
 agent to write SliderCAD models: the model contract, component composition,
-`presets.json`, and a `build123d` API reference.
+`presets.json`, and a `build123d` API reference. It ships inside the app: the
+setup wizard's **AI Agent** step installs it for the agents it finds, and
+**Settings → AI Agents** installs or updates it at any time.
 
-**Let SliderCAD install it.** The skill ships inside the app, so you do not need
-this repository. The setup wizard's **AI Agent** step detects the coding agents
-you have and installs it for them; you can re-run it any time from **Settings →
-AI Agents**, which also tells you when a SliderCAD update ships a newer skill.
-The same panel can install the skill into a custom folder you pick and track it
-for future updates (removing a custom folder from the list never deletes files
-on disk).
-
-**Keeping an agent's skills folder as a symlink?** SliderCAD never writes
-through a directory link, so if `~/.claude/skills` (or any other target folder)
-is a symlink or Windows junction — pointing into a dotfiles repository, say —
-the panel flags and skips it (and installs refuse with
-`refusing to write through symlink: <path>`). This is deliberate: following the
-link would put the files somewhere other than the path the panel showed you. Use
-**Add folder…** under **Custom folders** and pick the real folder the link
-points at; every agent linked to it then sees the skill, and SliderCAD tracks
-that folder for future updates.
-
-Running the headless server build (`-tags server`)? Installing into your home
-folder is disabled there — use **Download `.zip`** and copy the folder in
-yourself.
-
-### Connecting Your Agent
-
-Once the skill is installed, the same few things matter in every agent:
-
-1. **Open the folder your new models go in** (usually **My Models**), so the
-   agent can read and write it and finds the `AGENTS.md` SliderCAD put there.
-2. **Use its agent or coding mode**, the one that can read and edit files on
-   your computer. A plain chat can't see your folder or the skill.
-3. **Choose a capable model**, not a fast or budget one, when creating a new
-   model.
-4. **Check it worked:** ask _"Which SliderCAD skill do you have?"_ It should
-   name `slidercad-modeling`.
-
-**Settings → AI Agents** shows the folder and has a **Copy Starter Prompt**
-button for a first request.
-
-### Manual Install Locations
-
-Copy the whole `slidercad-modeling` folder into your agent's global skills
-folder:
-
-| Agent           | Folder                                           |
-| :-------------- | :----------------------------------------------- |
-| Claude Code     | `~/.claude/skills/slidercad-modeling/`           |
-| Antigravity     | `~/.gemini/config/skills/slidercad-modeling/`    |
-| Codex / ChatGPT | `~/.codex/skills/slidercad-modeling/`            |
-| Cursor          | `~/.cursor/skills/slidercad-modeling/`           |
-| GitHub Copilot  | `~/.copilot/skills/slidercad-modeling/`          |
-| Windsurf        | `~/.codeium/windsurf/skills/slidercad-modeling/` |
-| Shared          | `~/.agents/skills/slidercad-modeling/`           |
-
-Cursor, Codex, GitHub Copilot, Windsurf and Gemini CLI also read
-`~/.agents/skills/`, so installing both there and into one of those agents
-leaves two copies. Claude Code and Antigravity use their own folders. On
-Windows, `~` is `%USERPROFILE%`.
-
-### Using the ChatGPT app
-
-Only the ChatGPT desktop app's **Codex** view loads the skill. Chat and Work can
-open your folder, but they don't load skills from it, so they write models
-without SliderCAD's guidance.
-
-1. In SliderCAD's **Settings → AI Agents**, install the skill for **Codex /
-   ChatGPT**.
-2. In ChatGPT, create a project and add your library folder (for example
-   `my-models`) under **Source folders**.
-3. Switch to **Codex** from the top-left menu, then start a chat with **+ → Work
-   in a project** and pick that project.
-
-### Recommended AI Workspace
-
-SliderCAD groups the libraries it downloads and scaffolds under a single
-workspace folder (`<Documents>/slidercad/` on most systems). Opening your coding
-agent at that folder rather than at one library lets it read `slidercad-models/`
-and `demo/` as worked examples while it writes in `my-models/`. Each subfolder
-is an independent library — import across libraries only via their library
-namespace (e.g. `from slidercad_models.components.pull_tab import ...`), never
-bare `components/`, as the `AGENTS.md` SliderCAD writes there explains.
+[**Using SliderCAD with an AI Agent**](docs/AI_AGENTS.md) covers the rest: which
+folder to open, choosing a mode and model, checking the skill loaded, asking for
+a part, the ChatGPT app, and installing the skill by hand.
 
 ---
 
@@ -301,6 +226,8 @@ reported privately instead; see the
 - [**Key Concepts**](docs/KEY_CONCEPTS.md) — Plain-language overview of
   libraries, models vs. components vs. specs, presets, verification notes, and
   context previews.
+- [**Using SliderCAD with an AI Agent**](docs/AI_AGENTS.md) — Setting up your
+  agent, asking for a part, and installing the skill by hand.
 - [**Model & Library Contract**](docs/MODEL_CONTRACT.md) — Discovery rules,
   `<Model>Params` metadata helpers (`slidercad` Python package), `presets.json`
   schema, safe `update-defaults`, and export formats.

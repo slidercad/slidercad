@@ -88,9 +88,10 @@ workstation:
   default in `-tags server` mode, where only an explicit **Check for Updates**
   reaches GitHub. Release and library links open through
   `/api/desktop/open-url`, which is desktop-only and accepts nothing but plain
-  HTTPS links under `https://github.com/slidercad/slidercad/releases/`, and a
-  configured library's own GitHub page or a compare page between two of its
-  commits.
+  HTTPS links under `https://github.com/slidercad/slidercad/releases/`, its
+  Markdown guides under
+  `https://github.com/slidercad/slidercad/blob/main/docs/`, and a configured
+  library's own GitHub page or a compare page between two of its commits.
 - **Library Updates:** SliderCAD records where it downloaded a library from
   (`origin` in `config.json`: repository, commit, and a hash of the files as
   installed). Only the server writes it; saving the library list can neither

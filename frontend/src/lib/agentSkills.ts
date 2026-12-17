@@ -274,6 +274,9 @@ export function listAnd(items: string[]): string {
 	return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 }
 
+/** The guide to setting up an AI agent and asking it for a part. */
+export const AGENT_GUIDE_URL = 'https://github.com/slidercad/slidercad/blob/main/docs/AI_AGENTS.md';
+
 /**
  * A first request to paste into an AI agent, naming the library new models go
  * in. The skill already asks which dimensions should be adjustable; the prompt

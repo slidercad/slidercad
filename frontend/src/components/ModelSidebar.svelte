@@ -6,6 +6,7 @@
 	import Alert from './Alert.svelte';
 	import ExplorerContextMenu, { type ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
+	import AgentPromptModal from './AgentPromptModal.svelte';
 	import NewModelModal from './NewModelModal.svelte';
 	import ReadOnlyChangeNotice from './ReadOnlyChangeNotice.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
@@ -490,6 +491,8 @@
 />
 
 <NewModelModal open={newModelOpen} initialLibraryId={newModelLibraryId} onClose={closeNewModel} />
+
+<AgentPromptModal />
 
 <RenameModelModal
 	open={renameModelTarget !== null}

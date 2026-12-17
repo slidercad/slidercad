@@ -10,7 +10,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Help connecting your AI agent.** The setup wizard's AI Agent step and **Settings → AI Agents** now say what to do in your agent once the skill is installed: open the folder your new models go in (shown, with a copy button), use the agent's coding mode rather than a plain chat, pick a capable model, and ask which SliderCAD skill it has to check. **Copy Starter Prompt** copies a first request that names that folder and asks the agent to agree the adjustable dimensions with you before modelling. The README has the same steps.
+- **Ask AI Agent.** Right-click one of your libraries, or open an empty one, to get a first request for your AI agent: it names the library, leaves room to describe the part, and asks the agent to agree the adjustable dimensions with you before modelling. You can edit it in place before copying it.
+- **A guide to using SliderCAD with an AI agent** ([`docs/AI_AGENTS.md`](docs/AI_AGENTS.md)): which folder to open, choosing a mode and model, checking the skill loaded, and how to ask for a part, with examples. **Settings → AI Agents** and the setup wizard link to it.
 
 ### Changed
 
