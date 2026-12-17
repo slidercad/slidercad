@@ -88,11 +88,11 @@
 	// An installed shared folder already gives the skill to every agent that reads it.
 	let coverage = $derived(skillCoverage(targets, sharedSelected));
 	let coveredLabels = $derived(agentTargets.filter((t) => isSkillTargetCovered(t, coverage)).map((t) => t.label));
-	let hasModifiedSelected = $derived(selectedTargets.some((t) => t.status === 'modified'));
-	let needsBackupConsent = $derived(hasModifiedSelected && !backupModified);
+	// Ticking a modified copy is the consent to replace it; backing it up first is optional.
+	let modifiedSelected = $derived(selectedTargets.filter((t) => t.status === 'modified'));
 	let action = $derived(skillAction(selectedTargets));
 	let summary = $derived(skillSummary(targets, coverage));
-	let canInstall = $derived(!!action && !installing && !needsBackupConsent);
+	let canInstall = $derived(!!action && !installing);
 
 	$effect(() => {
 		const selectableIds = new Set(targets.filter((t) => isSkillTargetSelectable(t, coverage)).map((t) => t.id));
@@ -127,17 +127,16 @@
 	 */
 	export async function install(): Promise<boolean> {
 		if (!action) return true;
-		if (needsBackupConsent) {
-			error = 'Confirm the backup option before replacing a modified skill folder.';
-			return false;
-		}
 		const done = action.done;
 		const hasCustom = selectedTargets.some((t) => t.custom);
 		error = '';
 		notice = '';
 		installing = true;
 		try {
-			const resp = await api.installSkills(selectedIds, backupModified);
+			const resp = await api.installSkills(selectedIds, {
+				replaceModified: modifiedSelected.length > 0,
+				backupModified,
+			});
 			pristine = true;
 			studio.skillsStatus = resp.status;
 			backupModified = false;
@@ -147,6 +146,8 @@
 			return true;
 		} catch (err) {
 			error = describeError(err);
+			// A folder may have changed since the list was read; show it as it is now.
+			void studio.refreshSkillsStatus();
 			return false;
 		} finally {
 			installing = false;
@@ -158,7 +159,7 @@
 		notice = '';
 		installing = true;
 		try {
-			const resp = await api.installSkillCustom(false);
+			const resp = await api.installSkillCustom();
 			if (resp.cancelled) return;
 			if (resp.status) {
 				studio.skillsStatus = resp.status;
@@ -169,7 +170,7 @@
 					: 'Added folder (already up to date).';
 			} else if (resp.action === 'modified') {
 				notice = resp.result
-					? `Added ${resp.result.path}. It has local changes — select it and enable backup to replace it.`
+					? `Added ${resp.result.path}. It has local changes, so it was left as it is: tick it to replace them.`
 					: 'Added folder with local changes.';
 			} else {
 				notice = resp.result ? `Installed the skill in ${resp.result.path}.` : 'Installed the skill.';
@@ -369,19 +370,24 @@
 				{/each}
 			</div>
 
-			{#if hasModifiedSelected}
-				<label class="flex cursor-pointer items-start gap-2">
-					<input
-						type="checkbox"
-						class="checkbox mt-0.5 shrink-0 checkbox-xs"
-						disabled={busy}
-						bind:checked={backupModified}
-					/>
-					<span class="text-2xs">
-						Back up existing modified folders before replacing. A copy is kept in SliderCAD's config folder,
-						outside the agent's skills directory.
-					</span>
-				</label>
+			{#if modifiedSelected.length > 0}
+				<div class="space-y-1.5">
+					<p class="hint hint--warning">
+						The local changes in
+						{listAnd(modifiedSelected.map((t) => (t.custom ? t.display_path || t.path : t.label)))} will be replaced.
+					</p>
+					<label class="flex cursor-pointer items-start gap-2">
+						<input
+							type="checkbox"
+							class="checkbox mt-0.5 shrink-0 checkbox-xs"
+							disabled={busy}
+							bind:checked={backupModified}
+						/>
+						<span class="text-2xs">
+							Keep a copy of the changed files first, in SliderCAD's config folder (optional).
+						</span>
+					</label>
+				</div>
 			{/if}
 
 			{#if variant === 'settings'}

@@ -188,11 +188,26 @@ func TestSkillsStatusAndInstall(t *testing.T) {
 		t.Fatalf("unblocked target was written despite the conflict")
 	}
 
-	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["claude"],"backup_modified":true}`, http.StatusOK)
+	// A backup alone is not consent to replace.
+	postSkills(t, srv, "/api/skills/install", `{"target_ids":["claude"],"backup_modified":true}`, http.StatusConflict)
+
+	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["claude"],"replace_modified":true,"backup_modified":true}`, http.StatusOK)
 	if !resp.OK || len(resp.Results) != 1 {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 	assertBackupLocation(t, resp.Results[0].BackupPath)
+
+	// Replacing without a backup is the user's choice too.
+	if err := os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("mine again\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["claude"],"replace_modified":true}`, http.StatusOK)
+	if !resp.OK || len(resp.Results) != 1 || resp.Results[0].BackupPath != "" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if got := targetStatus(t, resp.Status, "claude").Status; got != skills.StatusUpToDate {
+		t.Fatalf("status after replace = %s", got)
+	}
 }
 
 func TestSkillsInstallFailureStatus(t *testing.T) {
@@ -296,7 +311,7 @@ func TestSkillsInstallCustom(t *testing.T) {
 		t.Fatalf("expected tracked action, got %+v", resp)
 	}
 
-	// Picking a modified folder without backup tracks it without overwriting.
+	// Picking a modified folder tracks it without overwriting.
 	if err := os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -307,11 +322,11 @@ func TestSkillsInstallCustom(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dest, "SKILL.md")); err != nil || string(data) != "mine\n" {
 		t.Fatalf("modified custom copy was overwritten: %q %v", data, err)
 	}
-	resp = postSkills(t, srv, "/api/skills/install-custom", `{"backup_modified":true}`, http.StatusOK)
-	if resp.Action != "installed" || resp.Result == nil {
+	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["`+customID+`"],"replace_modified":true,"backup_modified":true}`, http.StatusOK)
+	if len(resp.Results) != 1 {
 		t.Fatalf("expected backup install result, got %+v", resp)
 	}
-	assertBackupLocation(t, resp.Result.BackupPath)
+	assertBackupLocation(t, resp.Results[0].BackupPath)
 
 	// Picking a built-in agent skills folder does not duplicate it into custom_skill_dirs.
 	claudeSkills := filepath.Join(testHomeDir(t), ".claude", "skills")
@@ -355,7 +370,7 @@ func TestSkillsCustomLifecycleAndRemove(t *testing.T) {
 
 	// Overwrite with a valid stale skill manifest to simulate an available update.
 	old := fstest.MapFS{"SKILL.md": &fstest.MapFile{Data: []byte("# stale custom skill\n")}}
-	if _, err := skills.InstallToDir(old, customParent, skills.InstallOptions{AppVersion: "0.0.0", BackupModified: true, BackupDir: filepath.Join(t.TempDir(), "b")}); err != nil {
+	if _, err := skills.InstallToDir(old, customParent, skills.InstallOptions{AppVersion: "0.0.0", ReplaceModified: true, BackupModified: true, BackupDir: filepath.Join(t.TempDir(), "b")}); err != nil {
 		t.Fatal(err)
 	}
 

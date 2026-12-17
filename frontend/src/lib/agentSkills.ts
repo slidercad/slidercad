@@ -239,7 +239,8 @@ export function skillAction(selected: SkillTarget[]): SkillAction | null {
 
 /**
  * IDs of every location holding an older copy SliderCAD wrote; these start
- * ticked. A modified copy is left out: replacing it needs backup consent.
+ * ticked. A modified copy is left out: replacing it loses its changes, so the
+ * user ticks it themselves.
  */
 export function updatableSkillTargetIds(targets: SkillTarget[]): string[] {
 	return targets.filter((t) => t.status === 'update_available').map((t) => t.id);

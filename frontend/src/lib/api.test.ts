@@ -238,25 +238,24 @@ describe('agent skill & library context api', () => {
 		expect((init?.method ?? 'GET').toUpperCase()).toBe('GET');
 	});
 
-	it('sends target_ids and backup_modified when installing', async () => {
+	it('sends target_ids with the replace and backup choices when installing', async () => {
 		const mock = jsonMock({ ok: true, results: [], status: {} });
-		await installSkills(['claude', 'cursor'], true);
+		await installSkills(['claude', 'cursor'], { replaceModified: true });
 		const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/api/skills/install');
 		expect(JSON.parse(init.body as string)).toEqual({
 			target_ids: ['claude', 'cursor'],
-			backup_modified: true,
+			replace_modified: true,
+			backup_modified: false,
 		});
 	});
 
-	it('defaults backup_modified to false and never sends a path for custom installs', async () => {
+	it('never sends a path for custom installs', async () => {
 		const mock = jsonMock({ ok: true, cancelled: true });
 		await installSkillCustom();
 		const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/api/skills/install-custom');
-		const body = JSON.parse(init.body as string);
-		expect(body).toEqual({ backup_modified: false });
-		expect(Object.keys(body)).not.toContain('path');
+		expect(JSON.parse(init.body as string)).toEqual({});
 	});
 
 	it('POSTs target_id only when removing a tracked custom skill folder', async () => {

@@ -648,23 +648,40 @@ export function getSkillsStatus(): Promise<SkillsStatusResponse> {
 	return fetchJSON<SkillsStatusResponse>('/api/skills/status');
 }
 
+export interface SkillInstallOptions {
+	/** Consent to overwrite a copy with local changes; without it such a copy fails the request. */
+	replaceModified?: boolean;
+	/** Copy a modified copy into SliderCAD's config folder before replacing it. */
+	backupModified?: boolean;
+}
+
 /**
  * Installs or updates the bundled skill for the given targets. The backend
  * validates every target before writing any, so this either installs all of
  * them or fails as a whole with an ApiRequestError.
  */
-export function installSkills(targetIds: string[], backupModified = false): Promise<SkillInstallResponse> {
+export function installSkills(
+	targetIds: string[],
+	{ replaceModified = false, backupModified = false }: SkillInstallOptions = {},
+): Promise<SkillInstallResponse> {
 	return fetchJSON<SkillInstallResponse>('/api/skills/install', {
 		method: 'POST',
-		body: JSON.stringify({ target_ids: targetIds, backup_modified: backupModified }),
+		body: JSON.stringify({
+			target_ids: targetIds,
+			replace_modified: replaceModified,
+			backup_modified: backupModified,
+		}),
 	});
 }
 
-/** Installs into a folder chosen in a native dialog. The path never comes from the client. */
-export function installSkillCustom(backupModified = false): Promise<SkillInstallCustomResponse> {
+/**
+ * Installs into a folder chosen in a native dialog. The path never comes from
+ * the client, and a copy with local changes there is tracked, not replaced.
+ */
+export function installSkillCustom(): Promise<SkillInstallCustomResponse> {
 	return fetchJSON<SkillInstallCustomResponse>('/api/skills/install-custom', {
 		method: 'POST',
-		body: JSON.stringify({ backup_modified: backupModified }),
+		body: '{}',
 	});
 }
 

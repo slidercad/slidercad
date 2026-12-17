@@ -88,12 +88,14 @@ func statusFor(t *testing.T, home, id string, skill fs.FS) TargetStatus {
 	return TargetStatus{}
 }
 
-func testOptions(t *testing.T, backupModified bool) InstallOptions {
+// testOptions allows replacing a modified copy, with a backup, when replace is set.
+func testOptions(t *testing.T, replace bool) InstallOptions {
 	t.Helper()
 	return InstallOptions{
-		AppVersion:     "0.1.0-test",
-		BackupModified: backupModified,
-		BackupDir:      filepath.Join(t.TempDir(), "skill-backups"),
+		AppVersion:      "0.1.0-test",
+		ReplaceModified: replace,
+		BackupModified:  replace,
+		BackupDir:       filepath.Join(t.TempDir(), "skill-backups"),
 	}
 }
 
@@ -282,6 +284,29 @@ func TestModifiedCopyProtection(t *testing.T) {
 				t.Fatalf("status after replace = %s", got)
 			}
 		})
+	}
+}
+
+func TestReplaceModifiedWithoutBackup(t *testing.T) {
+	home := t.TempDir()
+	skill := testSkill("v1")
+	dest := mustInstall(t, skill, home, "codex").Path
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine")
+
+	opts := testOptions(t, true)
+	opts.BackupModified = false
+	res, err := installOne(skill, home, "codex", opts)
+	if err != nil {
+		t.Fatalf("replace without backup: %v", err)
+	}
+	if res.BackupPath != "" {
+		t.Fatalf("backup made without being asked: %q", res.BackupPath)
+	}
+	if _, err := os.Stat(opts.BackupDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("backup folder created without being asked")
+	}
+	if got := statusFor(t, home, "codex", skill).Status; got != StatusUpToDate {
+		t.Fatalf("status after replace = %s", got)
 	}
 }
 

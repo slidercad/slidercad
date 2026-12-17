@@ -41,8 +41,8 @@ const (
 	StatusNotInstalled    Status = "not_installed"
 	StatusUpToDate        Status = "up_to_date"
 	StatusUpdateAvailable Status = "update_available"
-	// StatusModified marks a copy that must not be replaced without a backup:
-	// edited, hand-copied, or unreadable.
+	// StatusModified marks a copy that differs from what SliderCAD wrote:
+	// edited, hand-copied, or unreadable. It is replaced only when asked to.
 	StatusModified Status = "modified"
 	// StatusSymlink marks a location reached through a symlink or junction.
 	StatusSymlink Status = "symlink"
@@ -106,10 +106,12 @@ func DisplayPath(homeDir, dest string) string {
 // InstallOptions configures an install.
 type InstallOptions struct {
 	AppVersion string
-	// BackupModified permits replacing a modified copy once it has been copied
-	// into BackupDir, which must lie outside every agent's skills folder.
-	BackupModified bool
-	BackupDir      string
+	// ReplaceModified permits replacing a copy with local changes, which are
+	// lost unless BackupModified first copies it into BackupDir. BackupDir
+	// must lie outside every agent's skills folder.
+	ReplaceModified bool
+	BackupModified  bool
+	BackupDir       string
 }
 
 // InstallResult reports where a skill copy landed. TargetID is empty for a
@@ -587,7 +589,7 @@ func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, target
 				continue
 			}
 		}
-		statuses[i], err = checkDestination(s.base, s.dest, embeddedHash, opts.BackupModified)
+		statuses[i], err = checkDestination(s.base, s.dest, embeddedHash, opts.ReplaceModified)
 		if err != nil {
 			// Named, because several targets can be blocked at once and a bare
 			// path does not say which agent the user has to deal with.
@@ -622,7 +624,7 @@ func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (Install
 	if err != nil {
 		return InstallResult{}, err
 	}
-	status, err := checkDestination(chosen, dest, embeddedHash, opts.BackupModified)
+	status, err := checkDestination(chosen, dest, embeddedHash, opts.ReplaceModified)
 	if err != nil {
 		return InstallResult{}, err
 	}
@@ -634,7 +636,7 @@ func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (Install
 }
 
 // checkDestination reports whether destDir may be written, without changing it.
-func checkDestination(base, destDir, embeddedHash string, backupModified bool) (Status, error) {
+func checkDestination(base, destDir, embeddedHash string, replaceModified bool) (Status, error) {
 	// Checked even when destDir is absent, so a linked parent is never written through.
 	if err := checkLinks(base, destDir); err != nil {
 		return StatusModified, err
@@ -643,14 +645,14 @@ func checkDestination(base, destDir, embeddedHash string, backupModified bool) (
 	if err != nil {
 		return status, err
 	}
-	if status == StatusModified && !backupModified {
+	if status == StatusModified && !replaceModified {
 		return status, fmt.Errorf("%w: %s", ErrModified, destDir)
 	}
 	return status, nil
 }
 
 // writeDestination stages a fresh copy beside destDir and swaps it into place,
-// backing up a modified copy first. It returns the backup path, if any.
+// backing up a modified copy first when asked to. It returns the backup path, if any.
 func writeDestination(skillFS fs.FS, destDir, label string, status Status, opts InstallOptions) (string, error) {
 	parent := filepath.Dir(destDir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -667,7 +669,7 @@ func writeDestination(skillFS fs.FS, destDir, label string, status Status, opts 
 		return "", err
 	}
 	var backup string
-	if status == StatusModified {
+	if status == StatusModified && opts.BackupModified {
 		if backup, err = backUp(destDir, opts.BackupDir, label, time.Now()); err != nil {
 			return "", fmt.Errorf("back up %s: %w", destDir, err)
 		}

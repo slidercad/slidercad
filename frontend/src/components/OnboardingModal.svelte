@@ -54,9 +54,6 @@
 		(studio.skillsStatus?.targets ?? []).filter((t) => selectedSkillIds.includes(t.id)),
 	);
 	let skillInstallAction = $derived(skillAction(selectedSkillTargets));
-	let needsSkillBackupConsent = $derived(
-		selectedSkillTargets.some((t) => t.status === 'modified') && !backupModifiedSkills,
-	);
 
 	// Libraries whose folders are missing AGENTS.md. An undefined flag means
 	// the folder was never inspected, so it is left alone.
@@ -1032,7 +1029,7 @@
 				<button
 					type="button"
 					class="btn btn-primary btn-sm"
-					disabled={busy || (selectedSkillIds.length > 0 && needsSkillBackupConsent)}
+					disabled={busy}
 					onclick={() => void handleFinish(true)}
 				>
 					{#if completing || installingSkills}

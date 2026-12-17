@@ -72,21 +72,22 @@ func requireHomeDir(w http.ResponseWriter) (string, bool) {
 
 // skillInstallOptions keeps backups in SliderCAD's own config folder, where no
 // agent will mistake them for installed skills.
-func (s *Server) skillInstallOptions(w http.ResponseWriter, backupModified bool) (skills.InstallOptions, bool) {
+func (s *Server) skillInstallOptions(w http.ResponseWriter, replaceModified, backupModified bool) (skills.InstallOptions, bool) {
 	configDir, err := config.ConfigDir()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "skill_install_failed", err.Error())
 		return skills.InstallOptions{}, false
 	}
 	return skills.InstallOptions{
-		AppVersion:     s.Version(),
-		BackupModified: backupModified,
-		BackupDir:      filepath.Join(configDir, skillBackupDirName),
+		AppVersion:      s.Version(),
+		ReplaceModified: replaceModified,
+		BackupModified:  backupModified,
+		BackupDir:       filepath.Join(configDir, skillBackupDirName),
 	}, true
 }
 
 // writeSkillInstallError reports a failed install. A link is listed ahead of a
-// local change because backing up cannot clear it.
+// local change because replacing cannot clear it.
 func writeSkillInstallError(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, "skill_install_failed"
 	switch {
@@ -171,9 +172,13 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// replace_modified is the user's consent to overwrite a copy with local
+	// changes; it stays separate from the optional backup so a copy that became
+	// modified after the user last looked is never replaced unasked.
 	var req struct {
-		TargetIDs      []string `json:"target_ids"`
-		BackupModified bool     `json:"backup_modified"`
+		TargetIDs       []string `json:"target_ids"`
+		ReplaceModified bool     `json:"replace_modified"`
+		BackupModified  bool     `json:"backup_modified"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -186,7 +191,7 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	opts, ok := s.skillInstallOptions(w, req.BackupModified)
+	opts, ok := s.skillInstallOptions(w, req.ReplaceModified, req.BackupModified)
 	if !ok {
 		return
 	}
@@ -212,12 +217,6 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	// The destination only ever comes from the native dialog, never the client.
-	var req struct {
-		BackupModified bool `json:"backup_modified"`
-	}
-	if !decodeJSON(w, r, &req, true) {
-		return
-	}
 	home, ok := requireHomeDir(w)
 	if !ok {
 		return
@@ -279,7 +278,9 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
 			"status":    s.statusAfterInstall(home, hash),
 		})
-	case inspectStatus == skills.StatusModified && !req.BackupModified:
+	// A folder with local changes is tracked, never overwritten on adding: the
+	// user replaces it from the list, where they choose whether to back it up.
+	case inspectStatus == skills.StatusModified:
 		if !persistCustomDir() {
 			return
 		}
@@ -291,7 +292,7 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 			"status":    s.desktopSkillsStatus(home, hash),
 		})
 	default:
-		opts, ok := s.skillInstallOptions(w, req.BackupModified)
+		opts, ok := s.skillInstallOptions(w, false, false)
 		if !ok {
 			return
 		}
