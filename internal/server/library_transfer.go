@@ -182,7 +182,7 @@ func (s *Server) planTransferItem(rel, srcRoot, dstRoot string) (transferItem, e
 		return item, refuse(http.StatusConflict, "symlink_not_allowed", "%s is not a plain file", rel)
 	}
 	item.src = src
-	if sidecar := presets.ProjectPresetPathForScript(src); regularFile(sidecar) {
+	if sidecar := presets.LibraryPresetPathForScript(src); regularFile(sidecar) {
 		item.srcSidecar = sidecar
 	}
 
@@ -193,7 +193,7 @@ func (s *Server) planTransferItem(rel, srcRoot, dstRoot string) (transferItem, e
 		return item, refuse(http.StatusForbidden, "forbidden_path", "%s would land outside the destination library", rel)
 	}
 	item.dst = dst
-	item.dstSidecar = presets.ProjectPresetPathForScript(dst)
+	item.dstSidecar = presets.LibraryPresetPathForScript(dst)
 	for _, p := range []string{item.dst, item.dstSidecar} {
 		if _, err := os.Lstat(p); err == nil {
 			return item, refuse(http.StatusConflict, "already_exists", "%s already exists in the destination library", filepath.ToSlash(strings.TrimPrefix(p, dstRoot+string(filepath.Separator))))

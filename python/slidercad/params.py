@@ -133,7 +133,7 @@ def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
 
 
 def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
-    """The complete values of one project preset of a spec, or ValueError naming what is wrong.
+    """The complete values of one library preset of a spec, or ValueError naming what is wrong.
 
     A spec's catalog lives entirely in its presets.json and every preset sets every field, so a
     key the file lacks, or a field a preset leaves out, is a mistake to report rather than

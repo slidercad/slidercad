@@ -3,6 +3,7 @@
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import PresetPicker from './PresetPicker.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
+	import LucideCopyPlus from '~icons/lucide/copy-plus';
 	import LucideEllipsis from '~icons/lucide/ellipsis';
 	import LucideRedo2 from '~icons/lucide/redo-2';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
@@ -94,13 +95,24 @@
 			<button
 				type="button"
 				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
-				aria-label="Save preset"
-				title="Save preset"
-				onclick={() => {
-					studio.savePresetModalOpen = true;
-				}}
+				aria-label="Update preset"
+				title={modified ? 'Update Preset (Ctrl+S)' : 'Update Preset (no changes to save)'}
+				disabled={!modified}
+				onclick={() => void studio.saveSelectedPreset()}
 			>
 				<LucideSave class="h-3.5 w-3.5" aria-hidden="true" />
+			</button>
+
+			<button
+				type="button"
+				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
+				aria-label="Create preset"
+				title="Create Preset… (Ctrl+Shift+S)"
+				onclick={() => {
+					studio.createPresetModalOpen = true;
+				}}
+			>
+				<LucideCopyPlus class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
 			<button

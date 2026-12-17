@@ -185,7 +185,7 @@ func (s *Server) getWindow() DesktopWindow {
 	return win
 }
 
-// SetScaffoldAssets configures the embedded offline demo project filesystem.
+// SetScaffoldAssets configures the embedded offline demo library filesystem.
 func (s *Server) SetScaffoldAssets(demoFS fs.FS) {
 	s.demoFS = demoFS
 }
@@ -401,7 +401,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/models/{id}/render", s.handleRenderModel)
 	s.mux.HandleFunc("POST /api/models/{id}/export", s.handleExportModel)
 	s.mux.HandleFunc("GET /api/models/{id}/presets", s.handleGetPresets)
-	s.mux.HandleFunc("POST /api/models/{id}/presets", s.handleSavePreset)
+	s.mux.HandleFunc("POST /api/models/{id}/presets", s.handleCreatePreset)
+	s.mux.HandleFunc("PUT /api/models/{id}/presets/{key}", s.handleUpdatePreset)
+	s.mux.HandleFunc("DELETE /api/models/{id}/presets/{key}/user-layer", s.handleRevertPreset)
+	s.mux.HandleFunc("POST /api/models/{id}/presets/{key}/move-to-library", s.handleMovePresetToLibrary)
 	s.mux.HandleFunc("PATCH /api/models/{id}/presets/{key}", s.handleRenamePreset)
 	s.mux.HandleFunc("PUT /api/models/{id}/presets/{key}/verification", s.handleSetPresetVerification)
 	s.mux.HandleFunc("DELETE /api/models/{id}/presets/{key}", s.handleDeletePreset)

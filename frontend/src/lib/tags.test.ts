@@ -78,7 +78,7 @@ describe('collectKnownTags', () => {
 				name: 'Bin',
 				tags: ['Gridfinity', 'Storage'],
 				presets: [
-					{ key: '2x2', label: '2x2', source: 'project', tags: ['gridfinity', 'Compact'] },
+					{ key: '2x2', label: '2x2', source: 'library', tags: ['gridfinity', 'Compact'] },
 					{ key: '4x4', label: '4x4', source: 'user', tags: ['Large'] },
 				],
 			}),
@@ -131,7 +131,7 @@ describe('isModelUntagged, matchModelTagSlugs & computeExplorerTags', () => {
 		tags: ['Bottle', 'Storage'],
 		presets: [
 			{ key: 'base', label: 'Flat Base', source: 'base', tags: ['RC'] },
-			{ key: 'grid', label: '3x2 Gridfinity', source: 'project', tags: ['RC', 'Gridfinity'] },
+			{ key: 'grid', label: '3x2 Gridfinity', source: 'library', tags: ['RC', 'Gridfinity'] },
 		],
 	});
 	const clip = makeModel({

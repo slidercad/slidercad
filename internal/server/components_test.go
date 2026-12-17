@@ -145,7 +145,7 @@ def create_can_lid(params: CanLidParams):
 	saveBody, _ := json.Marshal(map[string]any{
 		"label":             "Food Can 28oz",
 		"description":       "Uses heavy duty pull tab",
-		"scope":             "project",
+		"scope":             "library",
 		"component_presets": map[string]string{"pull_tab": "heavy_duty"},
 		"params": map[string]any{
 			"core": map[string]any{"rim_diameter": 101.5},
@@ -231,7 +231,7 @@ func TestFlagSpecPresetRefsMarksOnlyTheDanglingPreset(t *testing.T) {
 		},
 	}
 	list := []presets.Preset{
-		{Key: "a", Label: "A", Source: "project", ComponentPresets: map[string]string{"magnet": "disc_6x2"}},
+		{Key: "a", Label: "A", Source: "library", ComponentPresets: map[string]string{"magnet": "disc_6x2"}},
 		// A component's keys are not checked here: only a spec's preset keys are public API.
 		{Key: "b", Label: "B", Source: "user", ComponentPresets: map[string]string{"lid": "gone"}},
 		{Key: "c", Label: "C", Source: "user", ComponentPresets: map[string]string{"magnet": "default"}},
@@ -348,7 +348,7 @@ def create_holder(params: HolderParams):
 	// A preset saved from the spec is complete, whether or not the client asked for a full snapshot.
 	saveBody, _ := json.Marshal(map[string]any{
 		"label":  "Copy",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"diameter": 10.0, "thickness": 2.0},
 	})
 	rec = httptest.NewRecorder()

@@ -45,7 +45,7 @@ def create_box(params: BoxParams):
 			defer wg.Done()
 			payload, _ := json.Marshal(map[string]any{
 				"label":  fmt.Sprintf("p%d", idx),
-				"scope":  "project",
+				"scope":  "library",
 				"params": map[string]any{"width": float64(20 + idx)},
 			})
 			resp, raw, err := srv.doRaw(http.MethodPost, route, payload, nil, "")
@@ -95,7 +95,7 @@ def create_box(params: BoxParams):
 	// Trigger one more presets edit to assert strictly increasing sequence ID
 	_, _ = srv.postJSON(t, route, map[string]any{
 		"label":  "p_seq_check",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"width": 99.0},
 	})
 	evt2 := sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
@@ -218,7 +218,7 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 
 	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", "/presets"), map[string]any{
 		"label":        "Verified Fine",
-		"scope":        "project",
+		"scope":        "library",
 		"params":       jsonMap(t, detail["defaults"], "defaults"),
 		"verification": map[string]any{"status": "verified", "note": "E2E verified"},
 	})
@@ -337,7 +337,7 @@ func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
 	pRoute := encodeModelRoute("", "/api/models/", "mylib/typing_bom", "/presets")
 	sCode, sResp := srv.postJSON(t, pRoute, map[string]any{
 		"label":  "BOM Combo",
-		"scope":  "project",
+		"scope":  "library",
 		"params": map[string]any{"opt_float": 12.5, "opt_bool": nil, "tags": []string{"m3"}},
 	})
 	if sCode != http.StatusOK || !sResp["ok"].(bool) {
@@ -364,5 +364,71 @@ func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
 	partName := jsonStr(jsonMap(t, parts[0], "part0"), "name")
 	if !strings.Contains(partName, "flag_none") || !strings.Contains(partName, "tags_1") {
 		t.Fatalf("expected part label reflecting opt_bool=None and 1 tag, got %q", partName)
+	}
+}
+
+// T3-07: A user's update to a library preset is a layer on it: a later fix to the library's
+// preset still reaches the values the user did not change, and Revert gives the library's back.
+func TestT3_07_UserLayerFollowsLibraryPresetFixes(t *testing.T) {
+	libDir := setupTempModelLib(t, map[string]string{
+		"box/box.py": `from dataclasses import dataclass
+
+@dataclass
+class BoxParams:
+    width: float = 10.0
+    height: float = 5.0
+
+def create_box(params: BoxParams):
+    return None
+`,
+		"box/presets.json": `{"presets":{"tall":{"label":"Tall","params":{"width":12.0,"height":20.0}}}}`,
+	})
+	srv := startServer(t, serverOpts{useMockCAD: true})
+	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
+	route := func(suffix string) string { return encodeModelRoute("", "/api/models/", "mylib/box", suffix) }
+	tall := func(resp map[string]any) map[string]any {
+		t.Helper()
+		for _, p := range jsonSlice(t, resp["presets"], "presets") {
+			if preset := jsonMap(t, p, "preset"); jsonStr(preset, "key") == "tall" {
+				return preset
+			}
+		}
+		t.Fatalf("no tall preset in %v", resp)
+		return nil
+	}
+	resolved := func(preset map[string]any) map[string]any {
+		return jsonMap(t, preset["resolved_params"], "resolved_params")
+	}
+
+	code, resp := srv.requestJSON(t, http.MethodPut, route("/presets/tall"), map[string]any{
+		"scope":  "user",
+		"params": map[string]any{"width": 12.0, "height": 25.0},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("user update failed (%d): %v", code, resp)
+	}
+	if got := resolved(tall(resp)); got["height"] != 25.0 || got["width"] != 12.0 {
+		t.Fatalf("resolved after user update = %v", got)
+	}
+
+	// The library fixes the preset's width; the user only changed its height.
+	fixed := `{"presets":{"tall":{"label":"Tall","params":{"width":14.0,"height":20.0}}}}`
+	if err := os.WriteFile(filepath.Join(libDir, "box", "presets.json"), []byte(fixed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, resp = srv.getJSON(t, route("/presets"))
+	if code != http.StatusOK {
+		t.Fatalf("GET presets failed (%d): %v", code, resp)
+	}
+	if got := resolved(tall(resp)); got["height"] != 25.0 || got["width"] != 14.0 {
+		t.Fatalf("resolved after the library fix = %v, want width 14 and the user's height 25", got)
+	}
+
+	code, resp = srv.requestJSON(t, http.MethodDelete, route("/presets/tall/user-layer"), nil)
+	if code != http.StatusOK {
+		t.Fatalf("revert failed (%d): %v", code, resp)
+	}
+	if got := resolved(tall(resp)); got["height"] != 20.0 {
+		t.Fatalf("resolved after revert = %v, want the library's height 20", got)
 	}
 }

@@ -506,7 +506,7 @@ def create_box(params: BoxParams):
 		t.Fatalf("GET presets on malformed file expected error, got %d: %s", gResp.StatusCode, string(gRaw))
 	}
 
-	pBody, _ := json.Marshal(map[string]any{"label": "Overwrite Attempt", "scope": "project", "params": map[string]any{"width": 20.0}})
+	pBody, _ := json.Marshal(map[string]any{"label": "Overwrite Attempt", "scope": "library", "params": map[string]any{"width": 20.0}})
 	pResp, pRaw, err := srv.doRaw(http.MethodPost, route, pBody, nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -544,20 +544,15 @@ def create_box(params: BoxParams):
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
 
-	// Invalid verification status on POST save
-	b1, _ := json.Marshal(map[string]any{
-		"label":        "Bad Ver",
-		"scope":        "project",
-		"params":       map[string]any{"width": 15.0},
-		"verification": map[string]any{"status": "bogus", "note": ""},
-	})
-	r1, raw1, _ := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/box", "/presets"), b1, nil, "")
+	// Invalid verification status on PUT verification
+	b1, _ := json.Marshal(map[string]any{"scope": "base", "status": "bogus", "note": ""})
+	r1, raw1, _ := srv.doRaw(http.MethodPut, encodeModelRoute("", "/api/models/", "mylib/box", "/presets/base/verification"), b1, nil, "")
 	if r1.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid verification status returned %d, want 400 (%s)", r1.StatusCode, string(raw1))
 	}
 
 	// Invalid key "../../evil" on PUT verification
-	b2, _ := json.Marshal(map[string]any{"scope": "project", "status": "verified", "note": ""})
+	b2, _ := json.Marshal(map[string]any{"scope": "library", "status": "verified", "note": ""})
 	verRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/") + "../../evil/verification"
 	r2, raw2, _ := srv.doRaw(http.MethodPut, verRoute, b2, nil, "")
 	if r2.StatusCode < 400 {
@@ -856,7 +851,7 @@ func TestT2_28_PrototypePollutionPayloadIgnored(t *testing.T) {
 		t.Fatalf("server 500 on __proto__ render payload: %s", string(body))
 	}
 
-	rawPreset := []byte(`{"label":"Proto Test","scope":"project","params":{"width":15,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}}`)
+	rawPreset := []byte(`{"label":"Proto Test","scope":"library","params":{"width":15,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}}`)
 	pResp, pBody, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/presets"), rawPreset, nil, "")
 	if err != nil {
 		t.Fatal(err)

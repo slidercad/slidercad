@@ -8,7 +8,7 @@ import {
 } from './presetNaming';
 import type { Preset } from './types';
 
-function makePreset(key: string, label: string, source: Preset['source'] = 'project'): Preset {
+function makePreset(key: string, label: string, source: Preset['source'] = 'library'): Preset {
 	return { key, label, description: '', source, params: {} };
 }
 
@@ -54,7 +54,7 @@ describe('presetNaming', () => {
 	it('resolves collisions with (Modified) then numeric suffixes without using (User)', () => {
 		const existing: Preset[] = [
 			makePreset('base', '65mm Cat Food Can', 'base'),
-			makePreset('54mm_tpu', '54mm TPU', 'project'),
+			makePreset('54mm_tpu', '54mm TPU', 'library'),
 		];
 
 		expect(resolveUniquePresetName('75mm TPU', existing)).toBe('75mm TPU');
@@ -116,7 +116,7 @@ describe('presetNaming', () => {
 				modelName: 'Spool Cap',
 				modelRelPath: 'models/spool_cap/spool_cap.py',
 				basePresetLabel: 'Base',
-				existingPresets: [...genericBase, makePreset('spool_cap', 'Spool Cap', 'project')],
+				existingPresets: [...genericBase, makePreset('spool_cap', 'Spool Cap', 'library')],
 			}),
 		).toBe('Spool Cap (Modified)');
 

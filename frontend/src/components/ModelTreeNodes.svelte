@@ -5,7 +5,6 @@
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import MissingRequires from './MissingRequires.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
-	import LucideCheck from '~icons/lucide/check';
 	import LucideBox from '~icons/lucide/box';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronRight from '~icons/lucide/chevron-right';
@@ -15,6 +14,8 @@
 	import LucideLayers from '~icons/lucide/layers';
 	import LucideLock from '~icons/lucide/lock';
 	import LucidePin from '~icons/lucide/pin';
+	import LucideUser from '~icons/lucide/user';
+	import LucideUserPen from '~icons/lucide/user-pen';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import RowBadge from './RowBadge.svelte';
@@ -172,11 +173,16 @@
 				<span class="min-w-0 flex-1 truncate text-xs {isPresetActive ? 'font-semibold' : 'font-normal'}">
 					{node.preset.label}
 				</span>
+				{#if node.preset.user_layer}
+					<RowIcon
+						icon={LucideUserPen}
+						title="Your customizations to this library preset. Right-click to revert."
+					/>
+				{:else if node.preset.source === 'user'}
+					<RowIcon icon={LucideUser} title="Your personal preset" />
+				{/if}
 				{#if studio.preferredPresetOf(node.model) === node.preset.key}
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />
-				{/if}
-				{#if isPresetActive}
-					<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden="true" />
 				{/if}
 			</button>
 		{:else}
@@ -251,12 +257,6 @@
 										<RowBadge title="Standalone build123d script (no @dataclass parameters)">
 											Script
 										</RowBadge>
-									{/if}
-									{#if isActive && !hasVisibleActivePreset}
-										<LucideCheck
-											class="h-3.5 w-3.5 shrink-0 text-primary-text"
-											aria-hidden="true"
-										/>
 									{/if}
 								</span>
 								{#if hasError}
@@ -334,9 +334,6 @@
 								<RowBadge title="Standalone build123d script (no @dataclass parameters)">
 									Script
 								</RowBadge>
-							{/if}
-							{#if isActive}
-								<LucideCheck class="h-3.5 w-3.5 shrink-0 text-primary-text" aria-hidden="true" />
 							{/if}
 						</span>
 						<!--

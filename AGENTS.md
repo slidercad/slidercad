@@ -59,7 +59,7 @@
       (PolyForm Noncommercial, embedded in `embed.go`), driving `WorkerState`
       in-process; see
       [`slidercad_worker/AGENTS.md`](slidercad_worker/AGENTS.md).
-    - **The demo library is a mirror, not a fork.** `examples/demo_project`
+    - **The demo library is a mirror, not a fork.** `examples/demo_library`
       ships the same Gridfinity bin and components as `slidercad-models`, byte
       for byte, so a user who adds the reference library next finds what the
       demo taught them. Never edit a mirrored file here: change it in
@@ -68,7 +68,7 @@
       reports drift when that checkout is present, and
       `slidercad_worker/tests/test_demo_library_parity.py` checks what can be
       checked from this repository alone. The mirrored set is listed in both.
-      `examples/demo_project/AGENTS.md` is this repository's own file and is not
+      `examples/demo_library/AGENTS.md` is this repository's own file and is not
       mirrored.
     - Models use `insert(...)`, not `add(...)`: `build123d` deprecated the
       latter in 0.13. `insert` has existed since 0.12, which is the floor in

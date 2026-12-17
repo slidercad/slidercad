@@ -39,7 +39,7 @@ def test_embedded_python_runs_python_and_go():
 
 
 def test_demo_library_runs_the_mirror_check():
-    assert names(["examples/demo_project/gridfinity_bin/gridfinity_bin.py"]) == [
+    assert names(["examples/demo_library/gridfinity_bin/gridfinity_bin.py"]) == [
         "format",
         "python",
         "go",

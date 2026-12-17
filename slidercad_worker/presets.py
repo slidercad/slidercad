@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad.presets import (
+    layer_component_presets,
     normalize_component_presets,
     resolve_component_preset,
     resolve_preset,
@@ -51,16 +52,20 @@ def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
 
     Returns the ``component_presets`` worth keeping, the ``baseline`` they imply (what the
     preset's sparse ``params`` are measured against), and the values without the ``bind=``
-    fields, which a preset never stores.
+    fields, which a preset never stores. With ``below``, the library preset a user's changes
+    sit on, both are measured against that preset instead of the model's defaults.
     """
     defaults, fields, components = _model(body)
     params = _mapping(body.get("params"), "params")
     chosen = {str(k): str(v) for k, v in _mapping(body.get("component_presets"), "component_presets").items()}
+    below = _mapping(body.get("below"), "below") or None
     kept = normalize_component_presets(chosen, params, defaults, fields)
+    if below is not None:
+        kept = layer_component_presets(kept, below, fields)
     return {
         "ok": True,
         "component_presets": kept,
-        "baseline": save_baseline(defaults, fields, kept, components),
+        "baseline": save_baseline(defaults, fields, kept, components, below),
         "params": strip_bound(params, fields),
     }
 

@@ -28,7 +28,7 @@ export interface Config {
 	/** Where exports are saved. Never blank: the server fills in the default folder. */
 	export_dir: string;
 	theme: string;
-	preset_save_scope?: 'user' | 'project' | string;
+	preset_save_scope?: 'user' | 'library' | string;
 	onboarding_completed?: boolean;
 	onboarding_skipped?: boolean;
 	editor_command?: string;
@@ -198,8 +198,10 @@ export interface PresetSummary {
 	key: string;
 	label: string;
 	description?: string;
-	source: 'base' | 'project' | 'user' | string;
+	source: 'base' | 'library' | 'user' | string;
 	tags?: string[];
+	/** The user has saved changes to this library or base preset (see `Preset.user_layer`). */
+	user_layer?: boolean;
 }
 
 /** A hint from discovery that a name in a model file is one letter or word from being recognised. */
@@ -243,7 +245,7 @@ export interface ModelInfo {
 	/** The model has its own folder (`<name>/<name>.py`) holding a README.md. */
 	has_readme?: boolean;
 	tags?: string[];
-	project_tags?: string[];
+	library_tags?: string[];
 	user_tags?: string[];
 	presets?: PresetSummary[];
 	/** The key of the preset the model opens with; absent for its base preset. */
@@ -311,11 +313,16 @@ export interface Preset {
 	key: string;
 	label: string;
 	description: string;
-	source: 'base' | 'project' | 'user' | string;
+	source: 'base' | 'library' | 'user' | string;
 	tags?: string[];
 	verification?: PresetVerification | null;
 	component_presets?: Record<string, string>;
 	params: ParamsRecord;
+	/**
+	 * The user's customizations to this library or base preset, laid over it.
+	 * The preset keeps its source; `resolved_params` already includes the changes.
+	 */
+	user_layer?: { component_presets?: Record<string, string>; params?: ParamsRecord };
 	/** Why this preset cannot be applied as saved (e.g. it names a spec preset that no longer exists). */
 	error?: string;
 	/**
@@ -474,7 +481,7 @@ export interface SetPresetVerificationResponse {
 export interface SetModelTagsResponse {
 	ok: boolean;
 	tags?: string[];
-	project_tags?: string[];
+	library_tags?: string[];
 	user_tags?: string[];
 	error?: string;
 }

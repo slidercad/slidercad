@@ -5,9 +5,9 @@
 	import { normalizeTags } from '../lib/tags';
 	import type { VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
-	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import Alert from './Alert.svelte';
 	import Badge from './Badge.svelte';
+	import PresetSourceBadges from './PresetSourceBadges.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 
@@ -30,8 +30,13 @@
 	// Changed parameters only bear on the preset they were changed from.
 	const modified = $derived(studio.paramsModified && preset?.key === studio.selectedPresetKey);
 
-	/** Library presets and the base preset's note are stored in a read-only library's files. */
-	const locked = $derived(Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user'));
+	/**
+	 * Library presets and the base preset's note are stored in a read-only library's files,
+	 * unless a user preset changes them: its verification is the user's own.
+	 */
+	const locked = $derived(
+		Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user' && !preset.user_layer),
+	);
 
 	const isPreferred = $derived(
 		Boolean(preset && (studio.preferredKey !== '' ? preset.key === studio.preferredKey : preset.key === 'base')),
@@ -93,7 +98,12 @@
 		formError = '';
 		try {
 			if (isDirty) {
-				await studio.updatePresetVerification(preset.key, preset.source, draftStatus, draftNote);
+				await studio.updatePresetVerification(
+					preset.key,
+					studio.presetVerificationScope(preset),
+					draftStatus,
+					draftNote,
+				);
 			}
 			studio.presetDetailsModalOpen = false;
 		} catch (err) {
@@ -121,18 +131,7 @@
 			<div class="space-y-1.5 rounded-box border border-base-300/80 bg-base-200/50 px-3.5 py-2.5">
 				<div class="flex flex-wrap items-center gap-1.5">
 					<h3 class="text-sm leading-snug font-semibold break-words">{preset.label}</h3>
-					{#if preset.key === 'base'}
-						<Badge
-							tone={PRESET_SOURCE_BADGES.base.tone}
-							title="Base defaults defined in the model's Python source file"
-						>
-							Base
-						</Badge>
-					{:else if preset.source === 'project'}
-						<Badge tone={PRESET_SOURCE_BADGES.project.tone}>Project</Badge>
-					{:else}
-						<Badge tone={PRESET_SOURCE_BADGES.user.tone}>User</Badge>
-					{/if}
+					<PresetSourceBadges {preset} />
 					{#if isPreferred}
 						<Badge tone="primary">Preferred</Badge>
 					{/if}
@@ -157,8 +156,8 @@
 			{#if locked}
 				<Alert variant="info" title="This library is read-only">
 					<p>
-						Its presets and verification notes cannot be changed here. Save your own copy as a preset, or
-						turn off read-only in Manage Libraries.
+						Its presets and verification notes cannot be changed here. Update this preset to keep your
+						changes and your own verification as a user preset, or turn off read-only in Manage Libraries.
 					</p>
 				</Alert>
 			{/if}

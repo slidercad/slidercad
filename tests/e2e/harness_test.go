@@ -242,7 +242,7 @@ func homeDir() string {
 }
 
 // referenceLibraryDir resolves a checkout of the curated slidercad/models library, used wherever a
-// test needs a realistic multi-model library rather than the two-model demo project. Honours
+// test needs a realistic multi-model library rather than the two-model demo library. Honours
 // E2E_LIBRARY_DIR, then a sibling checkout beside this repo.
 //
 // Skips when no checkout is present, and fails under E2E_REQUIRE_LIBRARY=1 so a release gate cannot

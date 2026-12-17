@@ -48,7 +48,7 @@ workstation:
       removes the originals, the one time SliderCAD changes a read-only
       library's files itself: the user asked to move them out, and a failure at
       any step restores both libraries.
-    - Scaffolding writes (demo project, new model,
+    - Scaffolding writes (demo library, new model,
       `/api/libraries/init-context`, workspace `AGENTS.md`) and skill `.zip`
       saves refuse to write through a directory link, rejecting POSIX symlinks
       and Windows junctions alike, so a link planted in a library root cannot

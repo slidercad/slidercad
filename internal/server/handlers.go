@@ -295,7 +295,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.PresetSaveScope != nil {
 			scope := strings.TrimSpace(*req.PresetSaveScope)
-			if scope == "project" || scope == "user" {
+			if scope == "library" || scope == "user" {
 				c.PresetSaveScope = scope
 			}
 		}
@@ -624,7 +624,7 @@ func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
 func defaultDemoTargetDir() (string, error) {
 	baseDir := config.DefaultWorkspaceDir()
 	if strings.TrimSpace(baseDir) == "" {
-		return "", fmt.Errorf("cannot determine home directory for demo project")
+		return "", fmt.Errorf("cannot determine home directory for demo library")
 	}
 	if st, err := os.Stat(baseDir); err == nil {
 		if !st.IsDir() {
@@ -1255,7 +1255,7 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 }
 
 // demoEntryModelRel is the model the demo library opens on, relative to the library root and
-// slash-separated. It is the only place in Go that has to track examples/demo_project's layout;
+// slash-separated. It is the only place in Go that has to track examples/demo_library's layout;
 // TestDemoEntryModelExistsInExamples keeps the two in step.
 const demoEntryModelRel = "gridfinity_bin/gridfinity_bin.py"
 
@@ -1276,7 +1276,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 	switch mode {
 	case "demo":
 		if s.demoFS == nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded demo project assets are not configured")
+			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded demo library assets are not configured")
 			return
 		}
 		targetDir := setup.ExpandPath(req.TargetDir)
@@ -1771,7 +1771,7 @@ func attachModelSummary(modelID string, m *worker.ModelInfo) {
 	}
 	summary := presets.LoadModelSummary(modelID, m.Dir, m.Role == "spec")
 	m.Tags = summary.Tags
-	m.ProjectTags = summary.ProjectTags
+	m.LibraryTags = summary.LibraryTags
 	m.UserTags = summary.UserTags
 	m.Presets = summary.Presets
 	m.PreferredPreset = summary.Preferred
@@ -2138,123 +2138,6 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleSavePreset(w http.ResponseWriter, r *http.Request) {
-	modelID, ok := extractModelID(w, r)
-	if !ok {
-		return
-	}
-	var req struct {
-		Label            string                `json:"label"`
-		Description      string                `json:"description"`
-		Scope            string                `json:"scope"`
-		FullSnapshot     bool                  `json:"full_snapshot"`
-		Params           map[string]any        `json:"params"`
-		ComponentPresets map[string]string     `json:"component_presets,omitempty"`
-		Verification     *presets.Verification `json:"verification,omitempty"`
-		Tags             *[]string             `json:"tags,omitempty"`
-	}
-	if !decodeJSON(w, r, &req, false) {
-		return
-	}
-	label := strings.TrimSpace(req.Label)
-	if label == "" {
-		writeError(w, http.StatusBadRequest, "invalid_preset_label", "Preset name is required")
-		return
-	}
-	if req.Params == nil {
-		req.Params = map[string]any{}
-	}
-
-	var verification *presets.Verification
-	if req.Verification != nil {
-		status, err := presets.ParseVerificationStatus(string(req.Verification.Status))
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_verification_status", err.Error())
-			return
-		}
-		verification = presets.NormalizeVerification(&presets.Verification{
-			Status: status,
-			Note:   req.Verification.Note,
-		})
-	}
-
-	scope := strings.TrimSpace(req.Scope)
-	if scope != "project" {
-		scope = "user"
-	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
-		return
-	}
-
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
-		return
-	}
-
-	prepared, err := s.worker.PrepareSave(r.Context(), map[string]any{
-		"defaults":          schema.Defaults,
-		"fields":            schema.Fields,
-		"components":        s.loadComponentBundles(r.Context(), modelID, schema.Fields),
-		"params":            req.Params,
-		"component_presets": req.ComponentPresets,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return
-	}
-
-	var saveTags []string
-	var tagsSet bool
-	if req.Tags != nil {
-		saveTags = *req.Tags
-		tagsSet = true
-	}
-
-	key, err := presets.Save(modelID, schema.Model.Dir, presets.SaveOptions{
-		Label:       label,
-		Description: strings.TrimSpace(req.Description),
-		Scope:       scope,
-		// A spec has no defaults to diff against, and every one of its presets is complete.
-		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
-		CurrentParams:    prepared.Params,
-		Defaults:         prepared.Baseline,
-		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),
-		ComponentPresets: prepared.ComponentPresets,
-		Verification:     verification,
-		Tags:             saveTags,
-		TagsSet:          tagsSet,
-	})
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
-		return
-	}
-
-	// A read-only library only takes user-scope saves, which says nothing about the user's choice.
-	if _, readOnly := s.cfgStore.Get().LibraryReadOnly(modelID); !readOnly {
-		_, _ = s.cfgStore.Update(func(c *config.Config) {
-			c.PresetSaveScope = scope
-		})
-	}
-
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
-	if !ok {
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                true,
-		"selected_key":      key,
-		"presets":           presetList,
-		"components":        componentBundles,
-		"preset_save_scope": s.cfgStore.Get().PresetSaveScope,
-	})
-}
-
 func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -2278,11 +2161,14 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 
 	scope := strings.TrimSpace(req.Scope)
 	if key == "base" {
-		scope = "base"
-	} else if scope != "project" {
+		if scope != "user" {
+			scope = "base"
+		}
+	} else if scope != "library" {
 		scope = "user"
 	}
-	// The base preset's verification is stored in the library's presets.json.
+	// The base preset's verification is stored in the library's presets.json, unless it is
+	// the verification of the user's changes to it.
 	if scope != "user" && s.refuseReadOnly(w, modelID) {
 		return
 	}
@@ -2335,7 +2221,7 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 	scope := strings.TrimSpace(req.Scope)
 	if oldKey == "base" {
 		scope = "base"
-	} else if scope != "project" {
+	} else if scope != "library" {
 		scope = "user"
 	}
 	// Base preset metadata is stored in the library's presets.json.
@@ -2382,10 +2268,10 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.TrimSpace(r.PathValue("key"))
 	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
-	if scope != "project" {
+	if scope != "library" {
 		scope = "user"
 	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 
@@ -2475,14 +2361,14 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 		if _, ro := s.cfgStore.Get().LibraryReadOnly(modelID); ro {
 			scope = "user"
 		} else {
-			scope = "project"
+			scope = "library"
 		}
 	}
-	if scope != "project" && scope != "user" {
+	if scope != "library" && scope != "user" {
 		writeError(w, http.StatusBadRequest, "invalid_scope", fmt.Sprintf("invalid tag scope %q", scope))
 		return
 	}
-	if scope == "project" && s.refuseReadOnly(w, modelID) {
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 
@@ -2523,7 +2409,7 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"tags":         nonNilStrings(summary.Tags),
-		"project_tags": nonNilStrings(summary.ProjectTags),
+		"library_tags": nonNilStrings(summary.LibraryTags),
 		"user_tags":    nonNilStrings(summary.UserTags),
 	})
 }

@@ -329,7 +329,7 @@ directory-based taxonomy (no tag is ever derived from a folder name):
 - **Model tags (`tags` at top level of `presets.json`)**: optional array of tag
   strings inherited by every preset of that model (for example
   `"tags": ["gridfinity", "storage"]`). Users can also add personal model tags
-  in their user-scope preset file (effective model tags = project tags ∪ user
+  in their user-scope preset file (effective model tags = library tags ∪ user
   tags).
 - **Preset tags (`tags` on a preset entry)**: optional array of tag strings on a
   preset entry (for example `"tags": ["rc", "tlr"]`). A preset's **effective
@@ -663,8 +663,8 @@ Three terms keep the preset vocabulary unambiguous:
 - **Default** keeps only its Python meaning: a dataclass field's default value.
   That is why `update-defaults` writes field defaults into source.
 
-Project-level presets are plain JSON with no version envelope. Readers take the
-keys they know and ignore the rest, so adding a field is always safe; during the
+Library presets are plain JSON with no version envelope. Readers take the keys
+they know and ignore the rest, so adding a field is always safe; during the
 `0.y.z` alpha an incompatible change is allowed to break rather than being
 negotiated through a version number.
 
@@ -723,6 +723,22 @@ negotiated through a version number.
   `model defaults → referenced component preset → sparse params overrides`.
   Saving a parent preset stores only the component preset key plus any per-field
   overrides beyond that component preset (omitting unchanged component fields).
+- **User presets and user changes**: the user-scope file has the same shape. A
+  key there that the library does not define is a user preset of its own. A key
+  the library also defines is the user's changes to that library preset: its
+  `params` and `component_presets` are applied over the library preset, as a
+  sparse diff against it, so a later fix to the library preset still reaches the
+  user except in the fields the user changed. Its `label`, `description`, and
+  `tags` come from the library preset unless the user's entry sets them; its
+  `verification` is the user's own. The user-scope `"base"` block may likewise
+  carry `params` and `component_presets`, the user's changes to the code's
+  values; a library's `"base"` block never does, because Base's values live in
+  the code (`update-defaults` changes them). Removing the user's entry reverts
+  to the library preset (Revert to Library Preset), and deleting or renaming the
+  library preset deletes or moves the user's changes with it. Creating a preset
+  never takes a name or key that either scope already uses. A user preset of the
+  user's own can move into the library's file under the same key (Move to
+  Library Preset), keeping its metadata, values, and any pin naming it.
 - **Spec presets**: a spec's catalog lives entirely in its presets, and every
   one is complete: it sets every field, because there is no Base to fill in the
   rest (stored in full, never as a sparse diff). A preset that leaves a field
@@ -736,23 +752,24 @@ negotiated through a version number.
     - User scope: `<config>/presets/<library_slug>/<model_slug>--<hash8>.json`,
       where the name is derived from the canonical model ID. These files
       additionally carry `"model": "<library_id>/<rel_local_id>"`, recording the
-      model they belong to; project-scope files sit beside their model and so
+      model they belong to; library-scope files sit beside their model and so
       never carry it.
-- **Moving a model**: project-scope presets travel with the file. A user-scope
-  file is keyed by a path, so when discovery no longer reports the ID it
-  records, it is adopted by a discovered model in the same library with the same
-  file stem and no user presets of its own. Only an unambiguous match is
-  adopted, and a file holding presets is never deleted — an unmatched file stays
-  on disk until its model reappears.
+- **Moving a model**: library presets travel with the file. A user-scope file is
+  keyed by a path, so when discovery no longer reports the ID it records, it is
+  adopted by a discovered model in the same library with the same file stem and
+  no user presets of its own. Only an unambiguous match is adopted, and a file
+  holding presets is never deleted — an unmatched file stays on disk until its
+  model reappears.
 - **Read-only libraries**: a library with `"read_only": true` in SliderCAD's
-  `config.json` takes user-scope presets only. SliderCAD refuses to write its
-  project-scope preset files (including the base preset's verification) or its
-  source. SliderCAD does watch a read-only library: a file that appears or
-  changes there (an AI assistant writing directly to disk) is reported once, and
-  the app offers to move new models into the first writable library. A move
-  copies the model and its project presets file to the same relative path,
-  rewrites the model's plain imports of the read-only library's own modules to
-  that library's namespace (`from components.x import y` becomes
+  `config.json` takes user-scope presets only, including the user's changes to
+  its presets. SliderCAD refuses to write its library preset files (including
+  the base preset's verification) or its source. SliderCAD does watch a
+  read-only library: a file that appears or changes there (an AI assistant
+  writing directly to disk) is reported once, and the app offers to move new
+  models into the first writable library. A move copies the model and its
+  library presets file to the same relative path, rewrites the model's plain
+  imports of the read-only library's own modules to that library's namespace
+  (`from components.x import y` becomes
   `from <namespace>.components.x import y`; relative imports, imports of
   anything the library does not provide, and files moving with it stay as
   written), then removes the originals.

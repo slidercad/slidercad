@@ -49,7 +49,7 @@ type ModelInfo struct {
 	// function that would be an entrypoint if it were `create_<stem>`.
 	Diagnostics []Diagnostic            `json:"diagnostics,omitempty"`
 	Tags        []string                `json:"tags,omitempty"`
-	ProjectTags []string                `json:"project_tags,omitempty"`
+	LibraryTags []string                `json:"library_tags,omitempty"`
 	UserTags    []string                `json:"user_tags,omitempty"`
 	Presets     []presets.PresetSummary `json:"presets,omitempty"`
 	// PreferredPreset is set by the server: the key of the preset the model

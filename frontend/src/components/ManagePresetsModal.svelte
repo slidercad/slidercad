@@ -3,8 +3,8 @@
 	import { untrack } from 'svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import {
-		BASE_DEFAULT_LABEL,
 		BASE_PRESET_KEY,
+		describeUserLayerChanges,
 		isCustomBaseLabel,
 		presetDisplayDescription,
 	} from '../lib/presetSelection';
@@ -19,11 +19,13 @@
 	import DialogShell from './DialogShell.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
+	import LucideFolderInput from '~icons/lucide/folder-input';
+	import LucideHistory from '~icons/lucide/history';
 	import LucidePin from '~icons/lucide/pin';
 	import LucideTag from '~icons/lucide/tag';
 	import { normalizeTags } from '../lib/tags';
-	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import Badge from './Badge.svelte';
+	import PresetSourceBadges from './PresetSourceBadges.svelte';
 	import IconButton from './IconButton.svelte';
 	import TagInput from './TagInput.svelte';
 
@@ -63,7 +65,7 @@
 	const currentEditableModelTags = $derived(editableModelTags.tags);
 
 	const savedPresets = $derived(
-		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'project')),
+		studio.presets.filter((p) => p.key !== 'base' && (p.source === 'user' || p.source === 'library')),
 	);
 
 	const canonicalBase = $derived(studio.presets.find((p) => p.key === 'base') ?? null);
@@ -74,6 +76,11 @@
 	/** Library presets (and the base preset's note) live in a read-only library's files. */
 	function locked(preset: Preset): boolean {
 		return studio.activeLibraryReadOnly && preset.source !== 'user';
+	}
+
+	/** A user preset's changes to a library preset carry the user's own verification. */
+	function verifyLocked(preset: Preset): boolean {
+		return locked(preset) && !preset.user_layer;
 	}
 
 	function initializeState() {
@@ -249,7 +256,12 @@
 		manageError = '';
 		manageSuccess = '';
 		try {
-			await studio.updatePresetVerification(preset.key, preset.source, verifyStatus, verifyNote);
+			await studio.updatePresetVerification(
+				preset.key,
+				studio.presetVerificationScope(preset),
+				verifyStatus,
+				verifyNote,
+			);
 			verifyingKey = null;
 			const meta = getVerificationMeta(verifyStatus);
 			manageSuccess = `Updated verification for "${preset.label}" (${meta.label}).`;
@@ -374,6 +386,44 @@
 	{/snippet}
 
 	<div class="space-y-2.5">
+		{#snippet userLayerNote(target: Preset)}
+			{#if target.user_layer}
+				<p class="hint">
+					Your customizations to this {target.key === BASE_PRESET_KEY ? 'base' : 'library'} preset ({describeUserLayerChanges(
+						target.user_layer,
+					)}).
+				</p>
+			{/if}
+		{/snippet}
+
+		<!-- Revert for the user's changes to a library preset, Move for a preset of their own. -->
+		{#snippet scopeButton(target: Preset)}
+			{@const model = studio.activeModel}
+			{#if model && target.user_layer}
+				<IconButton
+					icon={LucideHistory}
+					label={`Revert ${target.label} to library preset`}
+					title="Revert to Library Preset"
+					disabled={actionBusy}
+					quiet
+					onclick={() => {
+						studio.presetActionTarget = { modelId: model.id, key: target.key, action: 'revert' };
+					}}
+				/>
+			{:else if model && studio.canMoveToLibrary(model, target)}
+				<IconButton
+					icon={LucideFolderInput}
+					label={`Move ${target.label} to library preset`}
+					title="Move to Library Preset"
+					disabled={actionBusy}
+					quiet
+					onclick={() => {
+						studio.presetActionTarget = { modelId: model.id, key: target.key, action: 'move' };
+					}}
+				/>
+			{/if}
+		{/snippet}
+
 		{#snippet restingTags(target: Preset)}
 			{#if taggingKey !== target.key && target.tags && target.tags.length > 0}
 				{#if locked(target)}
@@ -454,12 +504,7 @@
 					>
 						<div class="flex items-center gap-1.5">
 							<span class="truncate text-xs font-semibold">{canonicalBase.label}</span>
-							<Badge
-								tone={PRESET_SOURCE_BADGES.base.tone}
-								title="Base defaults defined in the model's Python source file"
-							>
-								Base
-							</Badge>
+							<PresetSourceBadges preset={canonicalBase} />
 						</div>
 						<div class="grid grid-cols-4 gap-1.5">
 							{#each VERIFICATION_STATUSES as opt (opt.value)}
@@ -505,12 +550,7 @@
 						<div class="min-w-0">
 							<div class="flex min-w-0 items-center gap-1.5">
 								<span class="truncate text-xs font-medium">{canonicalBase.label}</span>
-								<Badge
-									tone={PRESET_SOURCE_BADGES.base.tone}
-									title="Base defaults defined in the model's Python source file"
-								>
-									{BASE_DEFAULT_LABEL}
-								</Badge>
+								<PresetSourceBadges preset={canonicalBase} />
 								{#if isPreferredActive}
 									<Badge tone="primary">Preferred</Badge>
 								{/if}
@@ -518,6 +558,7 @@
 							{#if canonicalBaseDesc}
 								<p class="hint truncate">{canonicalBaseDesc}</p>
 							{/if}
+							{@render userLayerNote(canonicalBase)}
 							{#if baseVer.note}
 								<p class="hint truncate italic" title={baseVer.note}>
 									{baseVer.note}
@@ -531,8 +572,8 @@
 								class="btn btn-square btn-ghost btn-xs {baseVer.status === 'unverified' && !baseVer.note
 									? 'opacity-60 hover:opacity-100'
 									: 'opacity-90 hover:opacity-100'}"
-								disabled={actionBusy || locked(canonicalBase)}
-								title={locked(canonicalBase)
+								disabled={actionBusy || verifyLocked(canonicalBase)}
+								title={verifyLocked(canonicalBase)
 									? `${formatVerificationTooltip(baseVer.status, baseVer.note)} — ${READ_ONLY_TITLE}`
 									: formatVerificationTooltip(baseVer.status, baseVer.note)}
 								aria-label={`Verification (${baseVerLabel}): edit for ${canonicalBase.label}`}
@@ -557,6 +598,7 @@
 									aria-hidden="true"
 								/>
 							</button>
+							{@render scopeButton(canonicalBase)}
 							<button
 								type="button"
 								aria-pressed={taggingKey === canonicalBase.key}
@@ -672,13 +714,7 @@
 							>
 								<div class="flex items-center gap-1.5">
 									<span class="truncate text-xs font-semibold">{preset.label}</span>
-									<Badge
-										tone={preset.source === 'project'
-											? PRESET_SOURCE_BADGES.project.tone
-											: PRESET_SOURCE_BADGES.user.tone}
-									>
-										{preset.source === 'project' ? 'Project' : 'User'}
-									</Badge>
+									<PresetSourceBadges {preset} />
 								</div>
 								<div class="grid grid-cols-4 gap-1.5">
 									{#each VERIFICATION_STATUSES as opt (opt.value)}
@@ -726,13 +762,7 @@
 								<div class="min-w-0">
 									<div class="flex min-w-0 items-center gap-1.5">
 										<span class="truncate text-xs font-medium">{preset.label}</span>
-										<Badge
-											tone={preset.source === 'project'
-												? PRESET_SOURCE_BADGES.project.tone
-												: PRESET_SOURCE_BADGES.user.tone}
-										>
-											{preset.source === 'project' ? 'Project' : 'User'}
-										</Badge>
+										<PresetSourceBadges {preset} />
 										{#if isPinned}
 											<Badge tone="primary">Preferred</Badge>
 										{/if}
@@ -743,6 +773,7 @@
 									{#if preset.description}
 										<p class="hint truncate">{preset.description}</p>
 									{/if}
+									{@render userLayerNote(preset)}
 									{#if ver.note}
 										<p class="hint truncate italic" title={ver.note}>
 											{ver.note}
@@ -778,8 +809,8 @@
 											&& !ver.note
 												? 'opacity-60 hover:opacity-100'
 												: 'opacity-90 hover:opacity-100'}"
-											disabled={actionBusy || locked(preset)}
-											title={locked(preset)
+											disabled={actionBusy || verifyLocked(preset)}
+											title={verifyLocked(preset)
 												? `${formatVerificationTooltip(ver.status, ver.note)} — ${READ_ONLY_TITLE}`
 												: formatVerificationTooltip(ver.status, ver.note)}
 											aria-label={`Verification (${verLabel}): edit for ${preset.label}`}
@@ -809,6 +840,7 @@
 												aria-hidden="true"
 											/>
 										</button>
+										{@render scopeButton(preset)}
 
 										<button
 											type="button"

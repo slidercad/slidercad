@@ -74,8 +74,8 @@ import type {
 	PresetSummary,
 	ReadOnlyLibraryChange,
 	TransferFilesResponse,
-	PresetVerification,
 	ScaffoldRequest,
+	SavePresetResponse,
 	ScaffoldResponse,
 	SetupLogEvent,
 	SetupProgressEvent,
@@ -88,6 +88,9 @@ const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
+
+/** Why a read-only library takes no library presets, where a save offers Library. */
+export const READ_ONLY_LIBRARY_HINT = 'This library is read-only, so its presets cannot be changed.';
 
 function loadTagSort(): TagSortMode {
 	try {
@@ -152,7 +155,10 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 }
 
 /** What the Explorer's preset menu can do to one preset, each in its own dialog. */
-export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete';
+export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert' | 'move';
+
+/** Where an update to a preset can go: its library's presets file (or code), or this device. */
+export type PresetScope = 'library' | 'user';
 
 export class StudioState {
 	// Config & environment
@@ -218,13 +224,14 @@ export class StudioState {
 	presetDetailsModalOpen = $state(false);
 	/** The preset the verification dialog shows; null for the selected one. */
 	presetDetailsKey = $state<string | null>(null);
-	/** The active model's preset a rename, tags or delete dialog is open for. */
+	/** The active model's preset a rename, tags, delete or revert dialog is open for. */
 	presetActionTarget = $state<{
 		modelId: string;
 		key: string;
 		action: Exclude<PresetAction, 'verify'>;
 	} | null>(null);
-	savePresetModalOpen = $state(false);
+	createPresetModalOpen = $state(false);
+	updatePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
@@ -515,6 +522,32 @@ export class StudioState {
 	);
 
 	selectedPreset = $derived(this.presets.find((p) => p.key === this.selectedPresetKey) ?? null);
+
+	/**
+	 * Groups whose picked component preset is a user preset, which a library preset cannot carry
+	 * with it: one warning each, for a save into the library.
+	 */
+	userComponentPresetWarnings = $derived.by<string[]>(() => {
+		const warnings: string[] = [];
+		const activeRefs = this.effectiveComponentPresets;
+		for (const f of collectComponentFields(this.fields)) {
+			const refKey = activeRefs[f.path];
+			if (!refKey || refKey === BASE_PRESET_KEY || !f.component_id) continue;
+			const matched = this.components[f.component_id]?.presets.find((p) => p.key === refKey);
+			if (matched?.source === 'user') {
+				const kind = f.component_role === 'spec' ? 'spec' : 'component';
+				warnings.push(
+					`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't part of the library.`,
+				);
+			}
+		}
+		return warnings;
+	});
+
+	/** The open model's defaults can be rewritten in its source file (update-defaults). */
+	canUpdateSource = $derived(
+		Boolean(this.activeModel?.parametric && !this.activeModelIsSpec && !this.activeLibraryReadOnly),
+	);
 
 	presetDefaults = $derived.by<ParamsRecord>(() => presetValues(this.selectedPreset, this.defaults));
 
@@ -1120,7 +1153,8 @@ export class StudioState {
 		this.presetDetailsModalOpen = false;
 		this.presetActionTarget = null;
 		this.exportModalOpen = false;
-		this.savePresetModalOpen = false;
+		this.createPresetModalOpen = false;
+		this.updatePresetModalOpen = false;
 		this.managePresetsModalOpen = false;
 		this.updateSourceModalOpen = false;
 		this.lastExportPath = '';
@@ -1226,7 +1260,7 @@ export class StudioState {
 						this.activeModel = {
 							...this.activeModel,
 							tags: refreshed.tags,
-							project_tags: refreshed.project_tags,
+							library_tags: refreshed.library_tags,
 							user_tags: refreshed.user_tags,
 							presets: refreshed.presets,
 							has_readme: refreshed.has_readme,
@@ -1767,9 +1801,10 @@ export class StudioState {
 			...(p.description ? { description: p.description } : {}),
 			source: p.source,
 			...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
+			...(p.user_layer ? { user_layer: true } : {}),
 		});
 		const summaries: PresetSummary[] = [];
-		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta)) {
+		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta || basePreset.user_layer)) {
 			summaries.push(toSummary(basePreset));
 		}
 		for (const p of named) {
@@ -1781,31 +1816,18 @@ export class StudioState {
 		}
 	}
 
-	async savePreset(
-		label: string,
-		description: string,
-		scope: string,
-		fullSnapshot = false,
-		verification?: PresetVerification | null,
-		tags?: string[],
-	): Promise<{ key: string; message: string } | null> {
-		const modelId = this.activeModelId;
-		if (!modelId) return null;
-
+	/** The current values and component preset picks, as a preset save sends them. */
+	private presetValuesPayload(fullSnapshot: boolean): api.PresetValuesPayload {
 		const componentPresets = this.effectiveComponentPresets;
-		const resp = await api.savePreset(modelId, {
-			label,
-			description,
-			scope,
+		return {
 			full_snapshot: fullSnapshot,
 			params: this.params,
 			...(Object.keys(componentPresets).length > 0 ? { component_presets: componentPresets } : {}),
-			...(verification ? { verification } : {}),
-			...(tags !== undefined ? { tags } : {}),
-		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to save preset');
-		}
+		};
+	}
+
+	/** Takes in a save's answer: every preset as it now stands, with the saved one selected. */
+	private applySavedPresets(modelId: string, resp: SavePresetResponse, select = true): void {
 		if (resp.components) {
 			this.components = resp.components;
 		}
@@ -1813,7 +1835,7 @@ export class StudioState {
 			this.presets = resp.presets;
 			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
-		if (resp.selected_key) {
+		if (select && resp.selected_key) {
 			this.selectedPresetKey = resp.selected_key;
 			const savedPreset = this.presets.find((p) => p.key === resp.selected_key) ?? null;
 			this.selectedComponentPresets = extractComponentPresetSelections(savedPreset, this.fields);
@@ -1822,10 +1844,121 @@ export class StudioState {
 			this.config = { ...this.config, preset_save_scope: resp.preset_save_scope };
 		}
 		this.paramMemory.delete(modelId);
-		return {
-			key: resp.selected_key ?? '',
-			message: `Saved preset "${label.trim()}"`,
-		};
+	}
+
+	/** Saves the current values as a new preset and selects it; returns its key. */
+	async createPreset(
+		label: string,
+		description: string,
+		scope: PresetScope,
+		fullSnapshot: boolean,
+		tags: string[],
+	): Promise<string> {
+		const modelId = this.activeModelId;
+		if (!modelId) return '';
+		const resp = await api.createPreset(modelId, {
+			label,
+			description,
+			scope,
+			tags,
+			...this.presetValuesPayload(fullSnapshot),
+		});
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to create preset');
+		}
+		this.applySavedPresets(modelId, resp);
+		return resp.selected_key ?? '';
+	}
+
+	/**
+	 * Why an update to this preset cannot go to the library, or '' when it can. The base preset's
+	 * values are the model's code, which Update Source File changes, not a preset save.
+	 */
+	libraryUpdateBlocked(preset: Preset | null = this.selectedPreset): string {
+		if (!preset || preset.source === 'user') return 'This is your personal preset.';
+		if (preset.key === BASE_PRESET_KEY) return "Base values come from the model's code, not the library's presets.";
+		if (this.activeLibraryReadOnly) return READ_ONLY_LIBRARY_HINT;
+		return '';
+	}
+
+	/** Where the selected preset's update can go: any preset takes the user's customizations. */
+	presetUpdateScopes(preset: Preset | null = this.selectedPreset): PresetScope[] {
+		if (!preset) return [];
+		return this.libraryUpdateBlocked(preset) ? ['user'] : ['library', 'user'];
+	}
+
+	/** Saves the current values into an existing preset of the open model. */
+	async updatePreset(key: string, scope: PresetScope, fullSnapshot = false): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload(fullSnapshot) });
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to update preset');
+		}
+		this.applySavedPresets(modelId, resp);
+	}
+
+	/**
+	 * Save (Ctrl+S): updates the selected preset. One that is already the user's own, or carries
+	 * their changes in a library they cannot edit, is updated at once; otherwise the Update
+	 * dialog asks where the update goes.
+	 */
+	async saveSelectedPreset(): Promise<void> {
+		const preset = this.selectedPreset;
+		if (!preset || !this.paramsModified) return;
+		const scopes = this.presetUpdateScopes(preset);
+		if (scopes.length > 1 || !(preset.source === 'user' || preset.user_layer)) {
+			this.updatePresetModalOpen = true;
+			return;
+		}
+		try {
+			await this.updatePreset(preset.key, 'user');
+			this.status = { kind: 'message', message: `Updated user preset "${preset.label}"` };
+		} catch (err) {
+			const error = err instanceof Error ? err.message : String(err);
+			this.status = { kind: 'error', action: 'Update failed', error };
+		}
+	}
+
+	/** Where a preset's verification is kept: with the user's changes to it, when it has some. */
+	presetVerificationScope(preset: Pick<Preset, 'source' | 'user_layer'>): string {
+		return preset.user_layer ? 'user' : preset.source;
+	}
+
+	/**
+	 * Whether a preset can move into the library: one of the user's own, of a model in a library
+	 * they can edit. The base preset and the user's changes to a library preset never are.
+	 */
+	canMoveToLibrary(model: Pick<ModelInfo, 'library_id'>, preset: Pick<PresetSummary, 'source'>): boolean {
+		return preset.source === 'user' && !this.readOnlyLibraryIds.has(model.library_id);
+	}
+
+	/** Moves a preset of the user's own into the open model's library presets, keeping its key. */
+	async movePresetToLibrary(key: string): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		const resp = await api.movePresetToLibrary(modelId, key);
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to move preset');
+		}
+		this.applySavedPresets(modelId, resp, false);
+	}
+
+	/** Drops the user's changes to a library or base preset of the open model. */
+	async revertPreset(key: string): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		const resp = await api.revertPreset(modelId, key);
+		if (!resp.ok) {
+			throw new Error(resp.error || 'Failed to revert preset');
+		}
+		this.applySavedPresets(modelId, resp, false);
+		if (this.selectedPresetKey === key) {
+			const reverted = this.selectedPreset;
+			this.selectedComponentPresets = extractComponentPresetSelections(reverted, this.fields);
+			this.params = presetValues(reverted, this.defaults);
+			void this.triggerRender(false);
+		}
 	}
 
 	async updatePresetVerification(
@@ -1928,16 +2061,16 @@ export class StudioState {
 	 * library's own tags are locked, and the user's go in their own file.
 	 */
 	editableModelTags(model: ModelInfo): { tags: string[]; locked: string[] } {
-		const project = model.project_tags ?? [];
+		const library = model.library_tags ?? [];
 		const user = model.user_tags ?? [];
 		return this.readOnlyLibraryIds.has(model.library_id)
-			? { tags: normalizeTags(user), locked: project }
-			: { tags: normalizeTags([...project, ...user]), locked: [] };
+			? { tags: normalizeTags(user), locked: library }
+			: { tags: normalizeTags([...library, ...user]), locked: [] };
 	}
 
 	/**
 	 * Saves the tags `editableModelTags` offered. In a writable library they all
-	 * go in its presets file, taking over any the user kept on this computer.
+	 * go in its presets file, taking over any the user kept as their own.
 	 */
 	async saveModelTags(modelId: string, tags: string[]): Promise<void> {
 		const model = this.models.find((m) => m.id === modelId) ?? this.activeModel;
@@ -1946,7 +2079,7 @@ export class StudioState {
 			await this.setModelTags(modelId, tags, 'user');
 			return;
 		}
-		await this.setModelTags(modelId, tags, 'project');
+		await this.setModelTags(modelId, tags, 'library');
 		if ((model.user_tags?.length ?? 0) > 0) {
 			await this.setModelTags(modelId, [], 'user');
 		}
@@ -1959,14 +2092,14 @@ export class StudioState {
 		await this.renamePreset(preset.key, preset.source, label, preset.description, tags);
 	}
 
-	async setModelTags(modelId: string, tags: string[], scope?: 'project' | 'user'): Promise<void> {
+	async setModelTags(modelId: string, tags: string[], scope?: 'library' | 'user'): Promise<void> {
 		const resp = await api.setModelTags(modelId, tags, scope);
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to update model tags');
 		}
 		const patch = {
 			tags: resp.tags ?? [],
-			project_tags: resp.project_tags ?? [],
+			library_tags: resp.library_tags ?? [],
 			user_tags: resp.user_tags ?? [],
 		};
 		this.models = this.models.map((m) => (m.id === modelId ? { ...m, ...patch } : m));
@@ -1976,7 +2109,8 @@ export class StudioState {
 	}
 
 	openUpdateSourceModal(): void {
-		this.savePresetModalOpen = false;
+		this.createPresetModalOpen = false;
+		this.updatePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
 		this.presetActionTarget = null;
 		this.managePresetsModalOpen = false;
@@ -2111,7 +2245,7 @@ export class StudioState {
 			...(targetDir ? { target_dir: targetDir } : {}),
 		});
 		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to scaffold demo project');
+			throw new Error(resp.error || 'Failed to scaffold demo library');
 		}
 		if (resp.config) {
 			await this.applySavedConfig(resp.config);

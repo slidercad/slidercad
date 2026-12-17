@@ -200,13 +200,14 @@ SliderCAD keeps code clean by storing variations outside Python in JSON:
   optional `tags` and `verification`) in `presets.json`'s `"base"` block (bare
   or single-preset models may omit it and fall back to `"Base"`). A spec has
   none: all its values are in its presets.
-- **Project presets (`presets.json`):** Checked in beside the model (or
-  `<stem>.presets.json` in a shared folder). Stores only **sparse diffs** from
-  the defaults, plus an optional `"preferred"` key for the recommended starting
-  preset.
-- **User presets:** Saved in SliderCAD's local config directory so you can save
-  personal variations or pin your own `"preferred"` preset without modifying a
-  shared repo.
+- **Library presets (`presets.json`):** Part of the library, beside the model
+  (or `<stem>.presets.json` in a shared folder). Stores only **sparse diffs**
+  from the defaults, plus an optional `"preferred"` key for the recommended
+  starting preset.
+- **User presets:** Your personal presets, and your customizations to a
+  library's presets, kept in SliderCAD's config folder rather than the library,
+  so they survive library updates. You can also pin your own `"preferred"`
+  preset there.
 - **Component & spec preset layering:** When a parent preset sets
   `"component_presets": {"profile": "40_series_10mm"}`, values resolve in order:
     1. Model defaults (including `group(..., preset=..., params=...)`)
@@ -245,5 +246,5 @@ lets you see that mating hardware in the 3D viewport:
   discovery, schemas, `presets.json`, AST `update-defaults`, and exports.
 - [**AI Agent Skill**](../skills/slidercad-modeling/) — Authoring rules and
   `build123d` reference shipped for coding agents.
-- [**Demo Project**](../examples/demo_project/) — Worked parametric examples you
+- [**Demo Library**](../examples/demo_library/) — Worked parametric examples you
   can open directly in SliderCAD.

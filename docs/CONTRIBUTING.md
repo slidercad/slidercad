@@ -58,7 +58,7 @@ included in the production build.
 ```text
 slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
-├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo project, slidercad-modeling skill
+├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo library, slidercad-modeling skill
 ├── internal/
 │   ├── config/              # Atomic config.json persistence
 │   ├── desktop/             # Platform shells; the only package importing Wails
@@ -282,7 +282,7 @@ with `npm --prefix frontend ci` done, and Go.
 | frontend build | bundle inputs (`package.json`, `vite.config.*`, `index.html`) | `npm --prefix frontend run build`, first and alone; also when Go is checked and `frontend/dist` is missing    |
 | python         | `python/`, `slidercad_worker/`, `slidercad_cli/`, `tools/`    | `pytest -q -n auto` over the suites the change can affect                                                     |
 | go             | Go files, `go.mod`, and files the Go build embeds             | `go vet ./...`, `go vet -tags server ./...`, `go test ./...`; plus `go vet -tags e2e ./tests/e2e/...` for e2e |
-| demo mirror    | `examples/demo_project/`                                      | `python tools/sync_demo_library.py --check`                                                                   |
+| demo mirror    | `examples/demo_library/`                                      | `python tools/sync_demo_library.py --check`                                                                   |
 
 `go test` runs without `-race` and `-count=1`, so packages you did not touch
 come from Go's cache. CI runs the full set on Linux, macOS and Windows, with the

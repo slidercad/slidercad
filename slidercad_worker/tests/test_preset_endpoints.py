@@ -79,3 +79,22 @@ def test_prepare_save_keeps_what_the_preset_needs_and_drops_bound_fields() -> No
 
         status, payload = _post(port, token, "/presets/prepare-save", {"fields": {}})
         assert status == 400 and payload["error"] == "fields must be a list"
+
+
+def test_prepare_save_measures_a_user_layer_against_the_preset_below() -> None:
+    with running_worker_server() as (_, token, port):
+        below = {"key": "p40", "params": {"size": 40}, "component_presets": {"lug": "big"}}
+        body = {
+            "defaults": DEFAULTS,
+            "fields": FIELDS,
+            "components": COMPONENTS,
+            "params": {"size": 40, "lug": {"size": 40, "head": 6.0, "style": "flat"}},
+            "component_presets": {"lug": "big"},
+            "below": below,
+        }
+        status, payload = _post(port, token, "/presets/prepare-save", body)
+        assert status == 200
+        # The lug preset is the one below already picks, so the layer leaves it out.
+        assert payload["component_presets"] == {}
+        assert payload["baseline"]["size"] == 40
+        assert payload["baseline"]["lug"]["head"] == 5.0

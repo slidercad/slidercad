@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelDetailResponse, ModelInfo, ReadOnlyLibraryChange, RenderResponse } from './types';
+import type { ModelDetailResponse, ModelInfo, Preset, ReadOnlyLibraryChange, RenderResponse } from './types';
 
 const mockApi = vi.hoisted(() => ({
 	getConfig: vi.fn(),
@@ -11,7 +11,10 @@ const mockApi = vi.hoisted(() => ({
 	cancelRender: vi.fn(),
 	exportModel: vi.fn(),
 	getPresets: vi.fn(),
-	savePreset: vi.fn(),
+	createPreset: vi.fn(),
+	updatePreset: vi.fn(),
+	revertPreset: vi.fn(),
+	movePresetToLibrary: vi.fn(),
 	setPresetVerification: vi.fn(),
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
@@ -336,7 +339,7 @@ describe('StudioState', () => {
 						key: 'disc_6x2',
 						label: '6 x 2',
 						description: '',
-						source: 'project',
+						source: 'library',
 						params: { diameter: 6, thickness: 2 },
 						resolved_params: { diameter: 6, thickness: 2 },
 					},
@@ -344,7 +347,7 @@ describe('StudioState', () => {
 						key: 'disc_8x3',
 						label: '8 x 3',
 						description: '',
-						source: 'project',
+						source: 'library',
 						params: { diameter: 8, thickness: 3 },
 						resolved_params: { diameter: 8, thickness: 3 },
 					},
@@ -448,11 +451,13 @@ describe('StudioState', () => {
 	});
 
 	it('openUpdateSourceModal closes preset modals', () => {
-		state.savePresetModalOpen = true;
+		state.createPresetModalOpen = true;
+		state.updatePresetModalOpen = true;
 		state.presetDetailsModalOpen = true;
 		state.managePresetsModalOpen = true;
 		state.openUpdateSourceModal();
-		expect(state.savePresetModalOpen).toBe(false);
+		expect(state.createPresetModalOpen).toBe(false);
+		expect(state.updatePresetModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);
 		expect(state.updateSourceModalOpen).toBe(true);
@@ -1408,7 +1413,8 @@ describe('StudioState read-only libraries', () => {
 
 	it('clearActiveModel closes all model-scoped modals', () => {
 		const state = new StudioState();
-		state.savePresetModalOpen = true;
+		state.createPresetModalOpen = true;
+		state.updatePresetModalOpen = true;
 		state.managePresetsModalOpen = true;
 		state.updateSourceModalOpen = true;
 		state.presetDetailsModalOpen = true;
@@ -1419,7 +1425,8 @@ describe('StudioState read-only libraries', () => {
 
 		expect(state.presetActionTarget).toBeNull();
 
-		expect(state.savePresetModalOpen).toBe(false);
+		expect(state.createPresetModalOpen).toBe(false);
+		expect(state.updatePresetModalOpen).toBe(false);
 		expect(state.managePresetsModalOpen).toBe(false);
 		expect(state.updateSourceModalOpen).toBe(false);
 		expect(state.presetDetailsModalOpen).toBe(false);
@@ -1531,7 +1538,9 @@ describe('StudioState tags & browse mode', () => {
 		state = new StudioState();
 		mockApi.getModel.mockReset();
 		mockApi.renderModel.mockReset();
-		mockApi.savePreset.mockReset();
+		mockApi.createPreset.mockReset();
+		mockApi.updatePreset.mockReset();
+		mockApi.revertPreset.mockReset();
 		mockApi.renamePreset.mockReset();
 		mockApi.deletePreset.mockReset();
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
@@ -1581,7 +1590,7 @@ describe('StudioState tags & browse mode', () => {
 		const box = {
 			...makeModel('lib/box', '/lib/box.py'),
 			tags: ['Storage'],
-			presets: [{ key: 'grid', label: 'Grid', source: 'project', tags: ['Gridfinity'] }],
+			presets: [{ key: 'grid', label: 'Grid', source: 'library', tags: ['Gridfinity'] }],
 		};
 		const lug = {
 			...makeModel('lib/lug', '/lib/lug.py'),
@@ -1663,13 +1672,13 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.params.width).toBe(10);
 	});
 
-	it('syncs model.presets summaries after savePreset, renamePreset, and deletePreset', async () => {
+	it('syncs model.presets summaries after createPreset, renamePreset, and deletePreset', async () => {
 		const model = makeModel('lib/box', '/lib/box.py');
 		state.models = [model];
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 10));
 		await state.selectModel('lib/box');
 
-		mockApi.savePreset.mockResolvedValueOnce({
+		mockApi.createPreset.mockResolvedValueOnce({
 			ok: true,
 			selected_key: 'compact',
 			presets: [
@@ -1684,8 +1693,8 @@ describe('StudioState tags & browse mode', () => {
 				},
 			],
 		});
-		await state.savePreset('Compact', 'Small', 'user', false, null, ['Desk']);
-		expect(mockApi.savePreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
+		await state.createPreset('Compact', 'Small', 'user', false, ['Desk']);
+		expect(mockApi.createPreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
 		expect(state.models[0].presets).toEqual([
 			{ key: 'base', label: 'Base', source: 'base' },
 			{ key: 'compact', label: 'Compact', description: 'Small', source: 'user', tags: ['Desk'] },
@@ -1725,6 +1734,99 @@ describe('StudioState tags & browse mode', () => {
 		});
 		await state.deletePreset('mini', 'user');
 		expect(state.models[0].presets).toEqual([]);
+	});
+
+	describe('Save on the selected preset', () => {
+		const library: Preset = {
+			key: 'wide',
+			label: 'Wide',
+			description: '',
+			source: 'library',
+			params: { width: 20 },
+			resolved_params: { width: 20 },
+		};
+
+		async function openWith(libraryReadOnly: boolean, preset: Preset) {
+			state.config = {
+				...state.config,
+				libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: libraryReadOnly }],
+			};
+			const model = makeModel('lib/box', '/lib/box.py');
+			state.models = [model];
+			const detail = makeDetail(model, 10);
+			mockApi.getModel.mockResolvedValueOnce({ ...detail, presets: [...detail.presets!, preset] });
+			await state.selectModel('lib/box', preset.key);
+			state.params = { ...state.params, width: 25 };
+		}
+
+		it('asks where a library preset in an editable library goes', async () => {
+			await openWith(false, library);
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(true);
+			expect(mockApi.updatePreset).not.toHaveBeenCalled();
+		});
+
+		it('asks before a first change to a read-only library preset', async () => {
+			await openWith(true, library);
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(true);
+		});
+
+		it('updates the user preset over a read-only library preset at once', async () => {
+			await openWith(true, { ...library, user_layer: { params: { width: 22 } } });
+			mockApi.updatePreset.mockResolvedValueOnce({ ok: true, selected_key: 'wide', presets: state.presets });
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(false);
+			expect(mockApi.updatePreset).toHaveBeenCalledWith(
+				'lib/box',
+				'wide',
+				expect.objectContaining({ scope: 'user', full_snapshot: false, params: { width: 25 } }),
+			);
+		});
+
+		it('keeps the base preset out of the library and says why', async () => {
+			await openWith(false, library);
+			await state.selectPreset('base');
+			state.params = { ...state.params, width: 25 };
+			const base = state.selectedPreset;
+			expect(state.presetUpdateScopes(base)).toEqual(['user']);
+			expect(state.libraryUpdateBlocked(base)).toMatch(/model's code/);
+			await state.saveSelectedPreset();
+			expect(state.updatePresetModalOpen).toBe(true);
+		});
+
+		it('moves a preset of the user own into the library, only where the library can take it', async () => {
+			const mine: Preset = { ...library, key: 'mine', label: 'Mine', source: 'user' };
+			await openWith(false, mine);
+			expect(state.canMoveToLibrary(state.activeModel!, mine)).toBe(true);
+			expect(state.canMoveToLibrary(state.activeModel!, library)).toBe(false);
+			mockApi.movePresetToLibrary.mockResolvedValueOnce({
+				ok: true,
+				selected_key: 'mine',
+				presets: [...state.presets.filter((p) => p.key !== 'mine'), { ...mine, source: 'library' }],
+			});
+			await state.movePresetToLibrary('mine');
+			expect(mockApi.movePresetToLibrary).toHaveBeenCalledWith('lib/box', 'mine');
+			expect(state.models[0].presets?.find((p) => p.key === 'mine')?.source).toBe('library');
+
+			state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: true }] };
+			expect(state.canMoveToLibrary(state.activeModel!, mine)).toBe(false);
+		});
+
+		it('revert brings back the library values of the selected preset', async () => {
+			await openWith(true, { ...library, user_layer: { params: { width: 22 } } });
+			mockApi.revertPreset.mockResolvedValueOnce({
+				ok: true,
+				presets: [
+					{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
+					library,
+				],
+			});
+			await state.revertPreset('wide');
+			expect(state.selectedPresetKey).toBe('wide');
+			expect(state.params.width).toBe(20);
+			expect(state.models[0].presets?.find((p) => p.key === 'wide')?.user_layer).toBeFalsy();
+		});
 	});
 
 	it('auto-expands folders while filtering and clears filters when revealing a hidden model', () => {
@@ -1767,7 +1869,7 @@ describe('StudioState tags & browse mode', () => {
 			...makeModel('lib/caddy', '/lib/caddy.py'),
 			presets: [
 				{ key: 'base', label: 'Base', source: 'base' },
-				{ key: '13pack', label: '13-Pack', source: 'project', tags: ['RC'] },
+				{ key: '13pack', label: '13-Pack', source: 'library', tags: ['RC'] },
 			],
 		};
 		state.config = {
@@ -1812,15 +1914,15 @@ describe('StudioState tags & browse mode', () => {
 
 	it("saveModelTags moves the user's own tags into a writable library and keeps them local in a read-only one", async () => {
 		const box = makeModel('lib/box', '/lib/box/box.py');
-		box.project_tags = ['Gridfinity'];
+		box.library_tags = ['Gridfinity'];
 		box.user_tags = ['Mine'];
 		state.models = [box];
 		expect(state.editableModelTags(box)).toEqual({ tags: ['Gridfinity', 'Mine'], locked: [] });
 
-		mockApi.setModelTags.mockResolvedValue({ ok: true, tags: [], project_tags: [], user_tags: [] });
+		mockApi.setModelTags.mockResolvedValue({ ok: true, tags: [], library_tags: [], user_tags: [] });
 		await state.saveModelTags('lib/box', ['Gridfinity', 'Mine']);
 		expect(mockApi.setModelTags.mock.calls).toEqual([
-			['lib/box', ['Gridfinity', 'Mine'], 'project'],
+			['lib/box', ['Gridfinity', 'Mine'], 'library'],
 			['lib/box', [], 'user'],
 		]);
 
@@ -1844,7 +1946,7 @@ describe('StudioState tags & browse mode', () => {
 		mockApi.setModelTags.mockResolvedValueOnce({
 			ok: true,
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
 		});
 
@@ -1853,12 +1955,12 @@ describe('StudioState tags & browse mode', () => {
 		expect(mockApi.setModelTags).toHaveBeenCalledWith('lib/box', ['Storage'], 'user');
 		expect(state.models[0]).toMatchObject({
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
 		});
 		expect(state.activeModel).toMatchObject({
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
 		});
 		expect(state.knownTags.map((t) => t.label)).toEqual(['Desk', 'Gridfinity', 'Storage']);
@@ -1883,9 +1985,9 @@ describe('StudioState tags & browse mode', () => {
 		const updatedBox: ModelInfo = {
 			...box,
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
-			presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+			presets: [{ key: '2x2', label: '2x2', source: 'library', tags: ['Compact'] }],
 		};
 		mockApi.listModels.mockResolvedValueOnce({
 			ok: true,
@@ -1897,9 +1999,9 @@ describe('StudioState tags & browse mode', () => {
 
 		expect(state.activeModel).toMatchObject({
 			tags: ['Gridfinity', 'Storage'],
-			project_tags: ['Gridfinity'],
+			library_tags: ['Gridfinity'],
 			user_tags: ['Storage'],
-			presets: [{ key: '2x2', label: '2x2', source: 'project', tags: ['Compact'] }],
+			presets: [{ key: '2x2', label: '2x2', source: 'library', tags: ['Compact'] }],
 		});
 	});
 });

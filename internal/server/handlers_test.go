@@ -163,7 +163,7 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	srv := New(cfgStore, mgr, dialogs)
 	// Unit tests never reach GitHub; tests that need answers replace this.
 	srv.github = offlineGitHub{}
-	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_project")))
+	srv.SetScaffoldAssets(os.DirFS(filepath.Join("..", "..", "examples", "demo_library")))
 	srv.SetSDKAssets(sdkFS)
 	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", "skills", "slidercad-modeling")))
 	t.Cleanup(func() { srv.Shutdown() })
@@ -592,7 +592,7 @@ def create_clip_demo(params: ClipDemoParams):
 		t.Fatalf("POST /api/config status = %d", rec.Code)
 	}
 
-	// 1. Save a local preset, pin as preferred, promote to project, then delete
+	// 1. Save a local preset, pin as preferred, promote to library, then delete
 	rec = httptest.NewRecorder()
 	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","full_snapshot":false,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(savePresetReq)))
@@ -617,18 +617,31 @@ def create_clip_demo(params: ClipDemoParams):
 		t.Fatalf("expected preferred_key='thin_clip', got %+v", detailResp)
 	}
 
-	// Save same preset to project scope (replaces/clears shadowed user copy)
+	// A new preset may not take a name in use: the user's preset is updated instead.
 	rec = httptest.NewRecorder()
-	saveProjReq := `{"label":"Thin Clip","description":"6mm shared","scope":"project","full_snapshot":true,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(saveProjReq)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST project preset status = %d, body = %s", rec.Code, rec.Body.String())
+	takenReq := `{"label":"Thin Clip","scope":"library","params":{"core":{"thickness":6.0}}}`
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(takenReq)))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST preset with a taken name status = %d, want 409, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// Rename pinned project preset and verify preferred pin follows the new key
+	// Save a library preset and pin it
 	rec = httptest.NewRecorder()
-	renameReq := `{"scope":"project","label":"Slim Clip","description":"6mm renamed"}`
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPatch, modelPath("test-lib/models/clip_demo", "/presets/thin_clip"), bytes.NewBufferString(renameReq)))
+	saveProjReq := `{"label":"Shared Clip","description":"6mm shared","scope":"library","full_snapshot":true,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(saveProjReq)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST library preset status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets/preferred"), bytes.NewBufferString(`{"key":"shared_clip"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST presets/preferred status = %d", rec.Code)
+	}
+
+	// Rename pinned library preset and verify preferred pin follows the new key
+	rec = httptest.NewRecorder()
+	renameReq := `{"scope":"library","label":"Slim Clip","description":"6mm renamed"}`
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPatch, modelPath("test-lib/models/clip_demo", "/presets/shared_clip"), bytes.NewBufferString(renameReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH rename preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -641,9 +654,9 @@ def create_clip_demo(params: ClipDemoParams):
 		t.Fatalf("expected rename to migrate preferred pin to 'slim_clip', got %+v", renameResp)
 	}
 
-	// Delete project preset clears pinned preferred_key
+	// Delete library preset clears pinned preferred_key
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodDelete, modelPath("test-lib/models/clip_demo", "/presets/slim_clip?scope=project"), nil))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodDelete, modelPath("test-lib/models/clip_demo", "/presets/slim_clip?scope=library"), nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("DELETE preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -1080,15 +1093,24 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("expected 400 for invalid status, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// 3. Save a project preset with verification metadata
+	// 3. Save a library preset, then verify it
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
 		modelPath("test-lib/models/ver_demo", "/presets"),
-		bytes.NewBufferString(`{"label":"Wide Block","description":"60mm","scope":"project","params":{"core":{"width":60.0}},"verification":{"status":"usable","note":"Slightly tight on first layer"}}`),
+		bytes.NewBufferString(`{"label":"Wide Block","description":"60mm","scope":"library","params":{"core":{"width":60.0}}}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST preset with verification status = %d, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("POST preset status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(
+		http.MethodPut,
+		modelPath("test-lib/models/ver_demo", "/presets/wide_block/verification"),
+		bytes.NewBufferString(`{"scope":"library","status":"usable","note":"Slightly tight on first layer"}`),
+	))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT preset verification status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var saveResp struct {
 		OK      bool         `json:"ok"`
@@ -1098,18 +1120,18 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("unexpected save preset response: %+v", saveResp)
 	}
 	if saveResp.Presets[1].Verification == nil || saveResp.Presets[1].Verification.Status != "usable" {
-		t.Fatalf("expected usable status on saved project preset, got %+v", saveResp.Presets[1])
+		t.Fatalf("expected usable status on saved library preset, got %+v", saveResp.Presets[1])
 	}
 
-	// 4. Update saved project preset verification to unusable
+	// 4. Update saved library preset verification to unusable
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
 		modelPath("test-lib/models/ver_demo", "/presets/wide_block/verification"),
-		bytes.NewBufferString(`{"scope":"project","status":"unusable","note":"Interferes with bracket"}`),
+		bytes.NewBufferString(`{"scope":"library","status":"unusable","note":"Interferes with bracket"}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT project verification status = %d, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("PUT library verification status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
 	// 5. Updating Base metadata via PATCH .../presets/base must preserve canonical "base" verification
@@ -1175,11 +1197,11 @@ def create_ver_demo(params: VerDemoParams):
 		t.Fatalf("expected base verification downgraded to unverified with preserved note, got %+v", afterUpdate.Presets[0].Verification)
 	}
 	if afterUpdate.Presets[1].Verification == nil || afterUpdate.Presets[1].Verification.Status != "unusable" {
-		t.Fatalf("expected project preset verification intact, got %+v", afterUpdate.Presets[1].Verification)
+		t.Fatalf("expected library preset verification intact, got %+v", afterUpdate.Presets[1].Verification)
 	}
 }
 
-func TestSavePresetOverwritesHandKeyedPresetAndPreservesDefaultPin(t *testing.T) {
+func TestUpdatePresetKeepsItsKeyAndLayersTheUsersChanges(t *testing.T) {
 	pyExe := findTestPython(t)
 	projectDir := t.TempDir()
 	modelDir := filepath.Join(projectDir, "models", "lid_demo")
@@ -1244,56 +1266,90 @@ def create_lid_demo(params: LidDemoParams):
 		t.Fatalf("POST presets/preferred status = %d", rec.Code)
 	}
 
-	// Overwrite by saving with the exact same name
-	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(
-		http.MethodPost,
-		modelPath("test-lib/models/lid_demo", "/presets"),
-		bytes.NewBufferString(`{"label":"Anchor Hocking Round 6-Cup (1.5 qt)","description":"Tighter fit","scope":"project","params":{"core":{"diameter":186.2}}}`),
-	))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST overwrite preset status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	var saveResp struct {
+	type presetResp struct {
 		OK          bool   `json:"ok"`
 		SelectedKey string `json:"selected_key"`
 		Presets     []struct {
-			Key         string         `json:"key"`
-			Label       string         `json:"label"`
-			Description string         `json:"description"`
-			Source      string         `json:"source"`
-			Params      map[string]any `json:"params"`
+			Key            string         `json:"key"`
+			Description    string         `json:"description"`
+			Source         string         `json:"source"`
+			Params         map[string]any `json:"params"`
+			UserLayer      map[string]any `json:"user_layer"`
+			ResolvedParams map[string]any `json:"resolved_params"`
 		} `json:"presets"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &saveResp); err != nil {
-		t.Fatalf("decode saveResp: %v", err)
+	send := func(method, path, body string, want int) presetResp {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		var reader io.Reader
+		if body != "" {
+			reader = bytes.NewBufferString(body)
+		}
+		srv.Handler().ServeHTTP(rec, newAPIRequest(method, modelPath("test-lib/models/lid_demo", path), reader))
+		if rec.Code != want {
+			t.Fatalf("%s %s status = %d, want %d, body = %s", method, path, rec.Code, want, rec.Body.String())
+		}
+		var resp presetResp
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		return resp
 	}
-	if !saveResp.OK || saveResp.SelectedKey != "anchor_round_6_cup" {
-		t.Fatalf("expected selected_key='anchor_round_6_cup', got %+v", saveResp)
+	diameter := func(values map[string]any) any {
+		core, _ := values["core"].(map[string]any)
+		return core["diameter"]
 	}
-	if len(saveResp.Presets) != 2 {
-		t.Fatalf("expected 2 presets (base + overwritten), got %d: %+v", len(saveResp.Presets), saveResp.Presets)
+
+	// Updating the library preset keeps its key and description.
+	resp := send(http.MethodPut, "/presets/anchor_round_6_cup", `{"scope":"library","params":{"core":{"diameter":186.2}}}`, http.StatusOK)
+	if resp.SelectedKey != "anchor_round_6_cup" || len(resp.Presets) != 2 || resp.Presets[1].Description != "Initial bowl" ||
+		diameter(resp.Presets[1].Params) != 186.2 {
+		t.Fatalf("unexpected library update response: %+v", resp)
 	}
-	if saveResp.Presets[1].Description != "Tighter fit" {
-		t.Fatalf("expected updated description, got %+v", saveResp.Presets[1])
+
+	// The user's update is a layer on it, which the preset engine lays over the library's values.
+	resp = send(http.MethodPut, "/presets/anchor_round_6_cup", `{"scope":"user","params":{"core":{"diameter":185.0}}}`, http.StatusOK)
+	layered := resp.Presets[1]
+	if layered.Source != "library" || diameter(layered.Params) != 186.2 || layered.UserLayer == nil ||
+		diameter(layered.ResolvedParams) != 185.0 {
+		t.Fatalf("expected the library preset with the user's layer, got %+v", layered)
 	}
+
+	// Reverting gives the library's values back; a second revert has nothing to drop.
+	resp = send(http.MethodDelete, "/presets/anchor_round_6_cup/user-layer", "", http.StatusOK)
+	if resp.Presets[1].UserLayer != nil || diameter(resp.Presets[1].ResolvedParams) != 186.2 {
+		t.Fatalf("expected the library preset without a layer, got %+v", resp.Presets[1])
+	}
+	send(http.MethodDelete, "/presets/anchor_round_6_cup/user-layer", "", http.StatusNotFound)
+	send(http.MethodPut, "/presets/missing", `{"scope":"user","params":{}}`, http.StatusNotFound)
+
+	// Creating with the library preset's name is refused.
+	send(http.MethodPost, "/presets", `{"label":"Anchor Hocking Round 6-Cup (1.5 qt)","scope":"user","params":{}}`, http.StatusConflict)
 
 	// Saving with a distinct name creates a new preset
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
 		modelPath("test-lib/models/lid_demo", "/presets"),
-		bytes.NewBufferString(`{"label":"Anchor Hocking Round 6-Cup (Loose)","description":"Loose variant","scope":"project","params":{"core":{"diameter":188.0}}}`),
+		bytes.NewBufferString(`{"label":"Anchor Hocking Round 6-Cup (Loose)","description":"Loose variant","scope":"library","params":{"core":{"diameter":188.0}}}`),
 	))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST new preset status = %d, body = %s", rec.Code, rec.Body.String())
 	}
+	var saveResp presetResp
 	if err := json.Unmarshal(rec.Body.Bytes(), &saveResp); err != nil {
 		t.Fatalf("decode new saveResp: %v", err)
 	}
 	if !saveResp.OK || saveResp.SelectedKey != "anchor_hocking_round_6_cup_loose" || len(saveResp.Presets) != 3 {
 		t.Fatalf("expected 3 presets with new key, got %+v", saveResp)
 	}
+
+	// A preset of the user's own moves into the library under its key; the move happens once.
+	send(http.MethodPost, "/presets", `{"label":"Wide Bowl","scope":"user","params":{"core":{"diameter":200.0}}}`, http.StatusOK)
+	resp = send(http.MethodPost, "/presets/wide_bowl/move-to-library", "", http.StatusOK)
+	moved := resp.Presets[len(resp.Presets)-1]
+	if resp.SelectedKey != "wide_bowl" || moved.Key != "wide_bowl" || moved.Source != "library" || diameter(moved.ResolvedParams) != 200.0 {
+		t.Fatalf("expected wide_bowl as a library preset, got %+v", resp)
+	}
+	send(http.MethodPost, "/presets/wide_bowl/move-to-library", "", http.StatusNotFound)
 }
 
 func TestMultiLibraryNestedFoldersIsolationAndExports(t *testing.T) {
@@ -2830,7 +2886,7 @@ def create_cancel_box(params: CancelBoxParams):
 		t.Fatalf("POST /api/config status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	// 1. Project, python, and export-dir dialogs return HTTP 200 {path:"", cancelled:true} on cancel errors
+	// 1. Library, python, and export-dir dialogs return HTTP 200 {path:"", cancelled:true} on cancel errors
 	for _, endpoint := range []string{"/api/dialogs/project", "/api/dialogs/python", "/api/dialogs/export-dir"} {
 		rec = httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, endpoint, bytes.NewBufferString(`{}`)))
@@ -3425,9 +3481,9 @@ func TestRevealFileRejectsJunctionOutsideRoots(t *testing.T) {
 }
 
 // The demo scaffold derives its opening model ID from demoEntryModelRel, so a rename inside
-// examples/demo_project would otherwise hand the frontend an ID that discovery never reports.
+// examples/demo_library would otherwise hand the frontend an ID that discovery never reports.
 func TestDemoEntryModelExistsInExamples(t *testing.T) {
-	demoRoot := filepath.Join("..", "..", "examples", "demo_project")
+	demoRoot := filepath.Join("..", "..", "examples", "demo_library")
 	entry := filepath.Join(demoRoot, filepath.FromSlash(demoEntryModelRel))
 	if _, err := os.Stat(entry); err != nil {
 		t.Fatalf("demoEntryModelRel %q does not exist under %s: %v", demoEntryModelRel, demoRoot, err)
@@ -3480,7 +3536,7 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 	ro := t.TempDir()
 	if _, err := srv.cfgStore.Update(func(c *config.Config) {
 		c.Libraries = append(c.Libraries, config.Library{ID: "ro", Name: "Starter", Path: ro, ReadOnly: true})
-		c.PresetSaveScope = "project"
+		c.PresetSaveScope = "library"
 	}); err != nil {
 		t.Fatalf("configure libraries: %v", err)
 	}
@@ -3495,14 +3551,15 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 		{"new model in it", http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip","library_id":"ro"}`},
 		{"new model with no writable library", http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip"}`},
 		{"agents context", http.MethodPost, "/api/libraries/init-context", `{"library_ids":["ro"]}`},
-		{"project preset", http.MethodPost, modelPath(model, "/presets"), `{"label":"A","scope":"project","params":{}}`},
-		{"project verification", http.MethodPut, modelPath(model, "/presets/a/verification"), `{"scope":"project","status":"verified"}`},
+		{"library preset", http.MethodPost, modelPath(model, "/presets"), `{"label":"A","scope":"library","params":{}}`},
+		{"library verification", http.MethodPut, modelPath(model, "/presets/a/verification"), `{"scope":"library","status":"verified"}`},
 		{"base verification", http.MethodPut, modelPath(model, "/presets/base/verification"), `{"status":"verified"}`},
 		{"base preset rename", http.MethodPatch, modelPath(model, "/presets/base"), `{"scope":"base","label":"Custom"}`},
 		{"base preset rename omitted scope", http.MethodPatch, modelPath(model, "/presets/base"), `{"label":"Custom"}`},
-		{"project preset rename", http.MethodPatch, modelPath(model, "/presets/a"), `{"scope":"project","label":"B"}`},
-		{"project preset delete", http.MethodDelete, modelPath(model, "/presets/a?scope=project"), ``},
-		{"project model tags", http.MethodPut, modelPath(model, "/tags"), `{"scope":"project","tags":["demo"]}`},
+		{"library preset rename", http.MethodPatch, modelPath(model, "/presets/a"), `{"scope":"library","label":"B"}`},
+		{"library preset delete", http.MethodDelete, modelPath(model, "/presets/a?scope=library"), ``},
+		{"move to library", http.MethodPost, modelPath(model, "/presets/a/move-to-library"), ``},
+		{"library model tags", http.MethodPut, modelPath(model, "/tags"), `{"scope":"library","tags":["demo"]}`},
 		{"source defaults", http.MethodPost, modelPath(model, "/update-defaults"), `{"params":{},"dry_run":true}`},
 		{"model rename", http.MethodPost, modelPath(model, "/rename"), `{"name":"Other"}`},
 	}
@@ -3518,8 +3575,8 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 	if entries, _ := os.ReadDir(ro); len(entries) != 0 {
 		t.Fatalf("read-only library was written to: %v", entries)
 	}
-	if got := srv.cfgStore.Get().PresetSaveScope; got != "project" {
-		t.Fatalf("preset_save_scope = %q, want it left at project", got)
+	if got := srv.cfgStore.Get().PresetSaveScope; got != "library" {
+		t.Fatalf("preset_save_scope = %q, want it left at library", got)
 	}
 	if lib, _ := srv.cfgStore.Get().FindLibrary("ro"); !lib.ReadOnly {
 		t.Fatalf("read_only did not survive the config round trip")
@@ -3586,7 +3643,7 @@ def create_lid(params: LidParams):
 			{ID: "mine", Name: "My Models", Path: mineDir},
 		},
 		"python_path":       pyExe,
-		"preset_save_scope": "project",
+		"preset_save_scope": "library",
 	})
 	do := func(method, target, body string) {
 		t.Helper()
@@ -3605,13 +3662,19 @@ def create_lid(params: LidParams):
 	}
 	do(http.MethodPost, "/api/config", string(saveBody))
 
-	// The user's own copy under the library preset's key.
-	do(http.MethodPost, modelPath("ro/lid", "/presets"), `{"label":"Medium","scope":"user","params":{"diameter":99.0}}`)
+	// The user's changes to the library's preset, then reverted.
+	do(http.MethodPut, modelPath("ro/lid", "/presets/medium"), `{"scope":"user","params":{"diameter":99.0}}`)
+	untouched("user update")
+	do(http.MethodDelete, modelPath("ro/lid", "/presets/medium/user-layer"), ``)
+	untouched("user revert")
+
+	// A preset of the user's own, renamed and deleted.
+	do(http.MethodPost, modelPath("ro/lid", "/presets"), `{"label":"Mine","scope":"user","params":{"diameter":99.0}}`)
 	untouched("user save")
-	if got := srv.cfgStore.Get().PresetSaveScope; got != "project" {
-		t.Fatalf("preset_save_scope = %q, want project left alone", got)
+	if got := srv.cfgStore.Get().PresetSaveScope; got != "library" {
+		t.Fatalf("preset_save_scope = %q, want library left alone", got)
 	}
-	do(http.MethodPatch, modelPath("ro/lid", "/presets/medium"), `{"scope":"user","label":"My Medium"}`)
+	do(http.MethodPatch, modelPath("ro/lid", "/presets/mine"), `{"scope":"user","label":"My Medium"}`)
 	untouched("user rename")
 	do(http.MethodDelete, modelPath("ro/lid", "/presets/my_medium?scope=user"), ``)
 	untouched("user delete")
@@ -3727,7 +3790,7 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("POST /api/config: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// PUT /api/models/{id}/tags with omitted scope defaults to "project" on a writable library.
+	// PUT /api/models/{id}/tags with omitted scope defaults to "library" on a writable library.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
@@ -3735,24 +3798,24 @@ def create_ro_box(p: RoBoxParams):
 		bytes.NewBufferString(`{"tags":["  Functional  ","functional","Workshop"]}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT project tags (omitted scope): %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("PUT library tags (omitted scope): %d %s", rec.Code, rec.Body.String())
 	}
 	var tagResp struct {
 		OK          bool     `json:"ok"`
 		Tags        []string `json:"tags"`
-		ProjectTags []string `json:"project_tags"`
+		LibraryTags []string `json:"library_tags"`
 		UserTags    []string `json:"user_tags"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &tagResp); err != nil {
 		t.Fatal(err)
 	}
 	if !tagResp.OK || !slices.Equal(tagResp.Tags, []string{"Functional", "Workshop"}) ||
-		!slices.Equal(tagResp.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(tagResp.LibraryTags, []string{"Functional", "Workshop"}) ||
 		len(tagResp.UserTags) != 0 {
-		t.Fatalf("PUT project tags response = %+v", tagResp)
+		t.Fatalf("PUT library tags response = %+v", tagResp)
 	}
 
-	// Add user-scope tags on the writable library; overlapping slug keeps project's label.
+	// Add user-scope tags on the writable library; overlapping slug keeps library's label.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
@@ -3766,20 +3829,20 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatal(err)
 	}
 	if !slices.Equal(tagResp.Tags, []string{"Functional", "Personal", "Workshop"}) ||
-		!slices.Equal(tagResp.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(tagResp.LibraryTags, []string{"Functional", "Workshop"}) ||
 		!slices.Equal(tagResp.UserTags, []string{"Personal", "workshop"}) {
 		t.Fatalf("PUT user tags response = %+v", tagResp)
 	}
 
-	// Read-only library refuses project scope, and omitted scope defaults to user.
+	// Read-only library refuses library scope, and omitted scope defaults to user.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPut,
 		modelPath("ro/ro_box", "/tags"),
-		bytes.NewBufferString(`{"scope":"project","tags":["Nope"]}`),
+		bytes.NewBufferString(`{"scope":"library","tags":["Nope"]}`),
 	))
 	if rec.Code != http.StatusForbidden {
-		t.Fatalf("PUT project tags on read-only library: %d %s, want 403", rec.Code, rec.Body.String())
+		t.Fatalf("PUT library tags on read-only library: %d %s, want 403", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
@@ -3794,7 +3857,7 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatal(err)
 	}
 	if !slices.Equal(tagResp.Tags, []string{"Favorites", "Shipped", "Workshop"}) ||
-		!slices.Equal(tagResp.ProjectTags, []string{"Shipped", "Workshop"}) ||
+		!slices.Equal(tagResp.LibraryTags, []string{"Shipped", "Workshop"}) ||
 		!slices.Equal(tagResp.UserTags, []string{"Favorites", "shipped"}) {
 		t.Fatalf("PUT read-only user tags response = %+v", tagResp)
 	}
@@ -3810,29 +3873,29 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("PUT unknown model tags: %d %s, want 404", rec.Code, rec.Body.String())
 	}
 
-	// Save a project preset with tags and a user preset with tags.
+	// Save a library preset with tags and a user preset with tags.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPost,
 		modelPath("lib/tagged_box", "/presets"),
-		bytes.NewBufferString(`{"label":"Wide","scope":"project","params":{"width":40},"tags":["Wide","wide","Desk"]}`),
+		bytes.NewBufferString(`{"label":"Wide","scope":"library","params":{"width":40},"tags":["Wide","wide","Desk"]}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST save project preset: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("POST save library preset: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Overwrite without tags field preserves existing tags.
+	// Updating its values keeps its tags.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
-		http.MethodPost,
-		modelPath("lib/tagged_box", "/presets"),
-		bytes.NewBufferString(`{"label":"Wide","scope":"project","params":{"width":45}}`),
+		http.MethodPut,
+		modelPath("lib/tagged_box", "/presets/wide"),
+		bytes.NewBufferString(`{"scope":"library","params":{"width":45}}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST overwrite without tags: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("PUT update preset: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// GET /api/models returns model tags (merged, project, user) and preset summaries with normalized tags.
+	// GET /api/models returns model tags (merged, library, user) and preset summaries with normalized tags.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/models", nil))
 	if rec.Code != http.StatusOK {
@@ -3854,7 +3917,7 @@ def create_ro_box(p: RoBoxParams):
 	}
 	m := byID["lib/tagged_box"]
 	if !slices.Equal(m.Tags, []string{"Functional", "Personal", "Workshop"}) ||
-		!slices.Equal(m.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(m.LibraryTags, []string{"Functional", "Workshop"}) ||
 		!slices.Equal(m.UserTags, []string{"Personal", "workshop"}) {
 		t.Fatalf("lib/tagged_box tags = %+v", m)
 	}
@@ -3863,7 +3926,7 @@ def create_ro_box(p: RoBoxParams):
 	}
 	ro := byID["ro/ro_box"]
 	if !slices.Equal(ro.Tags, []string{"Favorites", "Shipped", "Workshop"}) ||
-		!slices.Equal(ro.ProjectTags, []string{"Shipped", "Workshop"}) ||
+		!slices.Equal(ro.LibraryTags, []string{"Shipped", "Workshop"}) ||
 		!slices.Equal(ro.UserTags, []string{"Favorites", "shipped"}) {
 		t.Fatalf("ro/ro_box tags = %+v", ro)
 	}
@@ -3883,7 +3946,7 @@ def create_ro_box(p: RoBoxParams):
 	}
 	if !schemaResp.OK ||
 		!slices.Equal(schemaResp.Model.Tags, []string{"Functional", "Personal", "Workshop"}) ||
-		!slices.Equal(schemaResp.Model.ProjectTags, []string{"Functional", "Workshop"}) ||
+		!slices.Equal(schemaResp.Model.LibraryTags, []string{"Functional", "Workshop"}) ||
 		!slices.Equal(schemaResp.Model.UserTags, []string{"Personal", "workshop"}) ||
 		len(schemaResp.Model.Presets) != 2 ||
 		schemaResp.Model.Presets[0].Key != "base" ||
@@ -3896,7 +3959,7 @@ def create_ro_box(p: RoBoxParams):
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPatch,
 		modelPath("lib/tagged_box", "/presets/wide"),
-		bytes.NewBufferString(`{"scope":"project","label":"Extra Wide","description":"Renamed"}`),
+		bytes.NewBufferString(`{"scope":"library","label":"Extra Wide","description":"Renamed"}`),
 	))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH without tags: %d %s", rec.Code, rec.Body.String())
@@ -3916,7 +3979,7 @@ def create_ro_box(p: RoBoxParams):
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
 		http.MethodPatch,
 		modelPath("lib/tagged_box", "/presets/extra_wide"),
-		bytes.NewBufferString(`{"scope":"project","label":"Extra Wide","tags":["  Heavy  ","heavy"]}`),
+		bytes.NewBufferString(`{"scope":"library","label":"Extra Wide","tags":["  Heavy  ","heavy"]}`),
 	))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH with tags: %d %s", rec.Code, rec.Body.String())
@@ -3928,15 +3991,15 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("presets after PATCH with tags = %+v", patchResp.Presets)
 	}
 
-	// POST with explicit empty tags clears them.
+	// PATCH with explicit empty tags clears them.
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(
-		http.MethodPost,
-		modelPath("lib/tagged_box", "/presets"),
-		bytes.NewBufferString(`{"label":"Extra Wide","scope":"project","params":{"width":45},"tags":[]}`),
+		http.MethodPatch,
+		modelPath("lib/tagged_box", "/presets/extra_wide"),
+		bytes.NewBufferString(`{"scope":"library","label":"Extra Wide","tags":[]}`),
 	))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("POST clear tags: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("PATCH clear tags: %d %s", rec.Code, rec.Body.String())
 	}
 	var clearResp struct {
 		Presets []presets.Preset `json:"presets"`

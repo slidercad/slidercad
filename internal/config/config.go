@@ -28,7 +28,7 @@ type Library struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	// ReadOnly stops SliderCAD writing into the library: no new models, renames, source default
-	// updates or project-scope presets. User-scope presets live in the config folder and still work.
+	// updates or library presets. User-scope presets live in the config folder and still work.
 	// Setup sets it on libraries it downloads; the user can clear it.
 	ReadOnly bool `json:"read_only,omitempty"`
 	// Origin records where SliderCAD downloaded the library from. Only the server
@@ -53,7 +53,7 @@ type Config struct {
 	PythonPath          string    `json:"python_path"`
 	ExportDir           string    `json:"export_dir"`
 	Theme               string    `json:"theme"`
-	PresetSaveScope     string    `json:"preset_save_scope,omitempty"` // "user" or "project"
+	PresetSaveScope     string    `json:"preset_save_scope,omitempty"` // "user" or "library"
 	OnboardingCompleted bool      `json:"onboarding_completed,omitempty"`
 	OnboardingSkipped   bool      `json:"onboarding_skipped,omitempty"`
 	EditorCommand       string    `json:"editor_command,omitempty"`

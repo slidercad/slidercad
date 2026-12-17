@@ -14,6 +14,8 @@
 	import DeletePresetModal from './DeletePresetModal.svelte';
 	import EditTagsModal from './EditTagsModal.svelte';
 	import RenamePresetModal from './RenamePresetModal.svelte';
+	import MovePresetModal from './MovePresetModal.svelte';
+	import RevertPresetModal from './RevertPresetModal.svelte';
 	import { normalizeTags } from '../lib/tags';
 	import LucideArrowDownAZ from '~icons/lucide/arrow-down-a-z';
 	import LucideArrowDownWideNarrow from '~icons/lucide/arrow-down-wide-narrow';
@@ -502,7 +504,7 @@
 		: ''}
 	label={editTagsReadOnly ? 'Tags' : 'Model Tags'}
 	help={editTagsReadOnly
-		? 'Library tags are read-only; tags you add are saved locally on this device.'
+		? 'Library tags are read-only; tags you add are your own.'
 		: 'Inherited by all presets for this model.'}
 	tags={editTagsValue.tags}
 	lockedTags={editTagsValue.locked}
@@ -521,3 +523,5 @@
 />
 <RenamePresetModal />
 <DeletePresetModal />
+<RevertPresetModal />
+<MovePresetModal />

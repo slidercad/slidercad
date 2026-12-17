@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEMO = REPO_ROOT / "examples" / "demo_project"
+DEMO = REPO_ROOT / "examples" / "demo_library"
 
 # Every file the demo library is expected to hold, as served to a scaffolded project.
 MIRRORED = (

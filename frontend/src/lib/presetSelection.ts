@@ -1,3 +1,4 @@
+import { isPlainObject } from './params';
 import type { Preset, PresetSummary } from './types';
 
 /** The key of the preset made of the code's field values. A spec has none. */
@@ -38,4 +39,21 @@ export function openingPresetKey(presets: Preset[], preferredKey: string, hasBas
 	if (preferredKey && presets.some((p) => p.key === preferredKey && !p.error)) return preferredKey;
 	if (hasBase) return BASE_PRESET_KEY;
 	return (presets.find((p) => !p.error) ?? presets[0])?.key ?? BASE_PRESET_KEY;
+}
+
+/**
+ * How many values a user preset changes in the library or base preset below it: each changed
+ * field, and each component group whose preset it picks differently.
+ */
+export function userLayerChangeCount(layer: Preset['user_layer']): number {
+	if (!layer) return 0;
+	const countFields = (values: unknown): number =>
+		isPlainObject(values) ? Object.values(values).reduce<number>((n, v) => n + countFields(v), 0) : 1;
+	return (layer.params ? countFields(layer.params) : 0) + Object.keys(layer.component_presets ?? {}).length;
+}
+
+/** "3 values", for messages about a user preset's changes. */
+export function describeUserLayerChanges(layer: Preset['user_layer']): string {
+	const count = userLayerChangeCount(layer);
+	return `${count} ${count === 1 ? 'value' : 'values'}`;
 }

@@ -259,7 +259,7 @@ describe('reveal & cross-library helpers', () => {
 				name: 'Bin',
 				tags: ['Gridfinity'],
 				presets: [
-					{ key: '2x2', label: '2x2x6U', source: 'project', tags: ['Compact'] },
+					{ key: '2x2', label: '2x2x6U', source: 'library', tags: ['Compact'] },
 					{ key: '4x4', label: '4x4x6U', source: 'user', tags: ['Large'] },
 				],
 			}),
@@ -298,9 +298,9 @@ describe('buildModelTree tag filtering', () => {
 			tags: ['Bottle', 'Storage'],
 			presets: [
 				{ key: 'base', label: '6-Pack Flat', source: 'base', tags: ['RC'] },
-				{ key: '13pack', label: '13-Pack Magnetic', source: 'project', tags: ['RC', 'TLR'] },
-				{ key: 'grid', label: '3x2 Gridfinity', source: 'project', tags: ['RC', 'Gridfinity'] },
-				{ key: 'collar', label: 'Test Collar', source: 'project' },
+				{ key: '13pack', label: '13-Pack Magnetic', source: 'library', tags: ['RC', 'TLR'] },
+				{ key: 'grid', label: '3x2 Gridfinity', source: 'library', tags: ['RC', 'Gridfinity'] },
+				{ key: 'collar', label: 'Test Collar', source: 'library' },
 			],
 		}),
 		makeModel({
@@ -372,8 +372,8 @@ describe('buildModelTree tag filtering', () => {
 				name: 'Box',
 				tags: ['Storage'],
 				presets: [
-					{ key: 'grid', label: 'Gridfinity Box', source: 'project', tags: ['Gridfinity'] },
-					{ key: 'plain', label: 'Plain Box', source: 'project', tags: ['Simple'] },
+					{ key: 'grid', label: 'Gridfinity Box', source: 'library', tags: ['Gridfinity'] },
+					{ key: 'plain', label: 'Plain Box', source: 'library', tags: ['Simple'] },
 				],
 			}),
 			makeModel({ id: 'cad/lug', name: 'Lug', role: 'component', tags: ['Hardware'] }),
@@ -399,7 +399,7 @@ describe('buildModelTree tag filtering', () => {
 			name: 'Gridfinity Bin',
 			presets: [
 				{ key: 'base', label: 'Base', source: 'base' },
-				{ key: '2x2', label: '2x2x6U', source: 'project' },
+				{ key: '2x2', label: '2x2x6U', source: 'library' },
 			],
 		});
 		const plain = makeModel({ id: 'cad/plain', name: 'Plain Part' });
@@ -427,7 +427,7 @@ describe('buildModelTree tag filtering', () => {
 			name: 'Widget',
 			presets: [
 				{ key: 'base', label: 'Base', source: 'base' },
-				{ key: 'wide', label: 'Wide', source: 'project' },
+				{ key: 'wide', label: 'Wide', source: 'library' },
 			],
 		});
 		const renamedBase = makeModel({
