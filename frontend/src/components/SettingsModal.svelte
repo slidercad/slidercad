@@ -254,15 +254,16 @@
 				</select>
 			</FormField>
 
-			<ExportFolderField
-				bind:value={exportDir}
-				id="settings-export-dir"
-				disabled={saving}
-				oncommit={() => void commit()}
-				onerror={(m) => (formError = m)}
-			/>
-
+			<!-- Desktop only: in a browser exports download, and the editor and slicer run on another computer. -->
 			{#if studio.hasDesktop}
+				<ExportFolderField
+					bind:value={exportDir}
+					id="settings-export-dir"
+					disabled={saving}
+					oncommit={() => void commit()}
+					onerror={(m) => (formError = m)}
+				/>
+
 				<FormField label="Editor Command" for="settings-editor-command">
 					{#snippet help()}Program launched by <strong>Open in Editor</strong>, such as <code>code</code> or
 						<code>zed</code>.{/snippet}

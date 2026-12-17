@@ -1,12 +1,12 @@
 <script lang="ts">
 	import * as api from '../lib/api';
-	import { studio } from '../lib/studioState.svelte';
 	import FormField from './FormField.svelte';
 	import PathInput from './PathInput.svelte';
 
 	/**
 	 * The export folder setting, shared by Settings → General and the setup wizard.
-	 * It always holds a folder: saving it blank restores the default one.
+	 * It always holds a folder: saving it blank restores the default one. Desktop
+	 * only: in a browser, exports download instead.
 	 */
 	interface Props {
 		value: string;
@@ -18,13 +18,6 @@
 	}
 
 	let { value = $bindable(), id, disabled = false, oncommit, onerror }: Props = $props();
-
-	// A browser downloads exports directly, so there the folder only feeds scripts.
-	const help = $derived(
-		studio.hasDesktop
-			? 'Where exported STEP, STL and 3MF files are saved.'
-			: 'Exports download through your browser. This folder is only what get_exports_dir() returns to scripts.',
-	);
 
 	async function browse(): Promise<void> {
 		try {
@@ -39,12 +32,12 @@
 	}
 </script>
 
-<FormField label="Export Folder" for={id} {help}>
+<FormField label="Export Folder" for={id} help="Where exported STEP, STL and 3MF files are saved.">
 	<PathInput
 		bind:value
 		{id}
 		{disabled}
-		onaction={studio.hasDesktop ? () => void browse() : undefined}
+		onaction={() => void browse()}
 		onblur={oncommit}
 		onkeydown={(e) => {
 			if (e.key === 'Enter') {

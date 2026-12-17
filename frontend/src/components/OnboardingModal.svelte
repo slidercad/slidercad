@@ -832,12 +832,14 @@
 						onError={(msg) => (step1Error = msg)}
 					/>
 
-					<ExportFolderField
-						bind:value={exportDir}
-						id="onboarding-export-dir"
-						disabled={busy}
-						onerror={(m) => (step1Error = m)}
-					/>
+					{#if studio.hasDesktop}
+						<ExportFolderField
+							bind:value={exportDir}
+							id="onboarding-export-dir"
+							disabled={busy}
+							onerror={(m) => (step1Error = m)}
+						/>
+					{/if}
 
 					<!-- Download Progress -->
 					{#if downloading}
