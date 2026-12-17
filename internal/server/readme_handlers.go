@@ -114,7 +114,7 @@ func (s *Server) handleLibraryReadme(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "readme_unreadable", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "html": string(html), "path": file})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "html": string(html)})
 }
 
 // handleLibraryImage serves an image from inside a library, for a README.

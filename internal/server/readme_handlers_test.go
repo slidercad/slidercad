@@ -38,7 +38,7 @@ func getRaw(t *testing.T, srv *Server, target string) *httptest.ResponseRecorder
 }
 
 func TestLibraryReadmeRendersSafeHTML(t *testing.T) {
-	srv, root := newReadmeTestServer(t)
+	srv, _ := newReadmeTestServer(t)
 
 	out := doUpdatesRequest(t, srv, http.MethodGet, "/api/libraries/lib/readme", "", http.StatusOK)
 	if html, _ := out["html"].(string); !strings.Contains(html, `href="library:bin"`) {
@@ -49,9 +49,6 @@ func TestLibraryReadmeRendersSafeHTML(t *testing.T) {
 	html, _ := out["html"].(string)
 	if !strings.Contains(html, `src="/api/libraries/lib/image?path=bin%2Fphoto.png"`) || strings.Contains(html, "<b>") {
 		t.Fatalf("model README: %s", html)
-	}
-	if out["path"] != filepath.Join(root, "bin", "README.md") {
-		t.Fatalf("path = %v", out["path"])
 	}
 
 	for _, target := range []string{

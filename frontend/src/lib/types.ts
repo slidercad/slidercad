@@ -262,8 +262,6 @@ export interface ReadmeResponse {
 	ok: boolean;
 	/** Rendered and made safe by the server; see internal/readme. */
 	html: string;
-	/** The README file, for opening it in an editor. */
-	path: string;
 }
 
 export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';
