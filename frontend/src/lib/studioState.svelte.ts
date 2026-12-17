@@ -1232,6 +1232,7 @@ export class StudioState {
 							user_tags: refreshed.user_tags,
 							presets: refreshed.presets,
 							has_readme: refreshed.has_readme,
+							preferred_preset: refreshed.preferred_preset,
 						};
 					}
 				}
@@ -1342,7 +1343,7 @@ export class StudioState {
 			this.defaults = deepClone(resp.defaults ?? {});
 			this.presets = resp.presets ?? [];
 			this.components = resp.components ?? {};
-			this.preferredKey = resp.preferred_key ?? '';
+			this.applyPreferredKey(resp.preferred_key ?? '');
 
 			const explicitPreset = initialPresetKey
 				? (this.presets.find((p) => p.key === initialPresetKey)
@@ -1745,6 +1746,19 @@ export class StudioState {
 		}
 	}
 
+	/** Records a model's preferred preset, in the Explorer's copy of it and, if it is open, its workspace. */
+	private applyPreferredKey(key: string, modelId = this.activeModelId): void {
+		if (modelId === this.activeModelId) this.preferredKey = key;
+		this.models = this.models.map((m) =>
+			m.id === modelId && (m.preferred_preset ?? '') !== key ? { ...m, preferred_preset: key } : m,
+		);
+	}
+
+	/** The key of the preset a model opens with, or BASE_PRESET_KEY for its base preset. */
+	preferredPresetOf(model: ModelInfo): string {
+		return model.preferred_preset || BASE_PRESET_KEY;
+	}
+
 	private syncModelPresetSummaries(modelId: string, presets: Preset[]): void {
 		const isSpec = this.models.find((m) => m.id === modelId)?.role === 'spec';
 		const basePreset = presets.find((p) => p.key === BASE_PRESET_KEY);
@@ -1851,7 +1865,7 @@ export class StudioState {
 			this.presets = resp.presets;
 			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
-		this.preferredKey = resp.preferred_key ?? '';
+		this.applyPreferredKey(resp.preferred_key ?? '');
 		if (this.selectedPresetKey === key) {
 			const stillPresent = this.presets.find((p) => p.key === key);
 			if (stillPresent) {
@@ -1896,20 +1910,20 @@ export class StudioState {
 			this.selectedPresetKey = newKey;
 		}
 		if (resp.preferred_key !== undefined) {
-			this.preferredKey = resp.preferred_key;
+			this.applyPreferredKey(resp.preferred_key);
 		}
 		return newKey;
 	}
 
-	async setPreferredPreset(key: string): Promise<void> {
-		const modelId = this.activeModelId;
+	/** Pins the preset a model opens with ('' for its base preset); the open model by default. */
+	async setPreferredPreset(key: string, modelId = this.activeModelId): Promise<void> {
 		if (!modelId) return;
 
 		const resp = await api.setPreferredPreset(modelId, key);
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to set preferred preset');
 		}
-		this.preferredKey = resp.preferred_key ?? '';
+		this.applyPreferredKey(resp.preferred_key ?? '', modelId);
 	}
 
 	/**
@@ -2008,7 +2022,7 @@ export class StudioState {
 			this.defaults = deepClone(schemaResp.defaults ?? {});
 			this.components = schemaResp.components ?? {};
 			this.presets = schemaResp.presets ?? [];
-			this.preferredKey = schemaResp.preferred_key ?? '';
+			this.applyPreferredKey(schemaResp.preferred_key ?? '');
 
 			if ((resp.updated ?? 0) > 0) {
 				this.selectedPresetKey = 'base';
@@ -2334,7 +2348,7 @@ export class StudioState {
 							this.defaults = deepClone(resp.defaults ?? {});
 							this.components = resp.components ?? {};
 							this.presets = resp.presets ?? [];
-							this.preferredKey = resp.preferred_key ?? '';
+							this.applyPreferredKey(resp.preferred_key ?? '');
 							if (
 								(this.selectedPresetKey !== BASE_PRESET_KEY || this.activeModelIsSpec)
 								&& !this.presets.some((p) => p.key === this.selectedPresetKey)
@@ -2390,7 +2404,7 @@ export class StudioState {
 					this.components = resp.components;
 				}
 				if (resp.preferred_key !== undefined) {
-					this.preferredKey = resp.preferred_key;
+					this.applyPreferredKey(resp.preferred_key);
 				}
 				// If user has no local unsaved edits, re-resolve active preset so updated component presets apply immediately.
 				if (!wasModified) {

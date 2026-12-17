@@ -922,6 +922,9 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	if got := PreferredKey("lib/clip", dir); got != "shipped" {
 		t.Fatalf("project pin: PreferredKey = %q, want %q", got, "shipped")
 	}
+	if got := LoadModelSummary("lib/clip", dir, false).Preferred; got != "shipped" {
+		t.Fatalf("project pin: summary Preferred = %q, want %q", got, "shipped")
+	}
 
 	// A user pin overrides it, and is kept even though the user file holds no presets of its own.
 	if err := SetUserPreferred("lib/clip", dir, "shipped"); err != nil {
@@ -946,6 +949,9 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	}
 	if got := PreferredKey("lib/clip", dir); got != "" {
 		t.Fatalf("after resetting to base: PreferredKey = %q, want empty", got)
+	}
+	if got := LoadModelSummary("lib/clip", dir, false).Preferred; got != "" {
+		t.Fatalf("after resetting to base: summary Preferred = %q, want empty", got)
 	}
 
 	// Deleting an unrelated user preset preserves the explicit "base" override.

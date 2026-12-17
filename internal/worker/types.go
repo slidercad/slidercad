@@ -52,7 +52,10 @@ type ModelInfo struct {
 	ProjectTags []string                `json:"project_tags,omitempty"`
 	UserTags    []string                `json:"user_tags,omitempty"`
 	Presets     []presets.PresetSummary `json:"presets,omitempty"`
-	Dir         string                  `json:"dir"`
+	// PreferredPreset is set by the server: the key of the preset the model
+	// opens with, empty for its base preset.
+	PreferredPreset string `json:"preferred_preset,omitempty"`
+	Dir             string `json:"dir"`
 	// HasReadme is set by the server: the model has its own folder holding a README.md.
 	HasReadme bool `json:"has_readme,omitempty"`
 }

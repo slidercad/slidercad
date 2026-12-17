@@ -154,6 +154,8 @@ type ModelSummary struct {
 	ProjectTags []string
 	UserTags    []string
 	Presets     []PresetSummary
+	// Preferred is the key of the preset the model opens with, as PreferredKey gives it.
+	Preferred string
 }
 
 // SaveOptions configures saving a preset entry.
@@ -798,6 +800,7 @@ func summarizeFiles(projFile, userFile PresetFile, noBase bool) ModelSummary {
 		ProjectTags: projTags,
 		UserTags:    userTags,
 		Presets:     summaries,
+		Preferred:   preferredOf(projFile, userFile),
 	}
 }
 
@@ -1464,22 +1467,30 @@ func PreferredKey(modelID, modelDir string) string {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
+	var projFile, userFile PresetFile
 	if userPath, err := userPresetPath(modelID); err == nil {
 		if f, rerr := readPresetFile(userPath); rerr == nil {
-			if k := strings.TrimSpace(f.Preferred); k != "" {
-				if k == "base" {
-					return ""
-				}
-				return k
-			}
+			userFile = f
 		}
 	}
 	if projPath := ProjectPresetPath(modelID, modelDir); projPath != "" {
 		if f, rerr := readPresetFile(projPath); rerr == nil {
-			if k := strings.TrimSpace(f.Preferred); k != "" && k != "base" {
-				return k
-			}
+			projFile = f
 		}
+	}
+	return preferredOf(projFile, userFile)
+}
+
+// preferredOf applies PreferredKey's rule to preset files already read.
+func preferredOf(projFile, userFile PresetFile) string {
+	if k := strings.TrimSpace(userFile.Preferred); k != "" {
+		if k == "base" {
+			return ""
+		}
+		return k
+	}
+	if k := strings.TrimSpace(projFile.Preferred); k != "" && k != "base" {
+		return k
 	}
 	return ""
 }

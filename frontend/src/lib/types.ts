@@ -246,6 +246,8 @@ export interface ModelInfo {
 	project_tags?: string[];
 	user_tags?: string[];
 	presets?: PresetSummary[];
+	/** The key of the preset the model opens with; absent for its base preset. */
+	preferred_preset?: string;
 }
 
 export interface ModelsResponse {

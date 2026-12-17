@@ -102,9 +102,9 @@
 		void studio.openManagePresets(model.id);
 	}
 
-	function handleTogglePreferred(preset: PresetSummary, preferred: boolean) {
+	function handleTogglePreferred(model: ModelInfo, preset: PresetSummary, preferred: boolean) {
 		onClose();
-		void studio.setPreferredPreset(preferred ? '' : preset.key).catch((err: unknown) => {
+		void studio.setPreferredPreset(preferred ? '' : preset.key, model.id).catch((err: unknown) => {
 			studio.status = {
 				kind: 'error',
 				action: "Couldn't change the preferred preset",
@@ -229,9 +229,7 @@
 			<!-- A read-only library's own presets live in its files; the user's own still change. -->
 			{@const locked = studio.readOnlyLibraryIds.has(model.library_id) && preset.source !== 'user'}
 			{@const lockedTitle = locked ? LOCKED_PRESET_TITLE : undefined}
-			<!-- Which preset is preferred is known only for the open model. -->
-			{@const isActive = studio.activeModel?.id === model.id}
-			{@const preferred = isBase ? studio.preferredKey === '' : studio.preferredKey === preset.key}
+			{@const preferred = studio.preferredPresetOf(model) === preset.key}
 			{@const presetsFile = preset.source === 'project' ? model.presets_path : undefined}
 
 			<MenuItem
@@ -258,14 +256,15 @@
 				onclick={() => handlePresetAction(model, preset, 'verify')}
 			/>
 
-			{#if isActive && !(isBase && preferred)}
+			<!-- The base preset is what a model falls back to, so it is never unset. -->
+			{#if !(isBase && preferred)}
 				<MenuItem
 					icon={preferred ? LucidePinOff : LucidePin}
 					label={preferred ? 'Unset Preferred' : 'Set as Preferred'}
 					title={preferred
 						? 'Open this model with its base preset again'
 						: 'Open this model with this preset'}
-					onclick={() => handleTogglePreferred(preset, preferred)}
+					onclick={() => handleTogglePreferred(model, preset, preferred)}
 				/>
 			{/if}
 

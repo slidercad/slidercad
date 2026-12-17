@@ -428,6 +428,27 @@ describe('StudioState', () => {
 		expect(state.presetForAction('rename')).toBeNull();
 	});
 
+	it('setPreferredPreset pins a model other than the open one in the Explorer only', async () => {
+		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		const bin = makeModel('lib/bin', '/lib/bin/bin.py');
+		state.models = [box, bin];
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50, 'tall'));
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/x' } });
+		await state.selectModel('lib/box');
+		expect(state.preferredPresetOf(state.models[0])).toBe('tall');
+
+		mockApi.setPreferredPreset.mockResolvedValueOnce({ ok: true, preferred_key: 'wide' });
+		await state.setPreferredPreset('wide', 'lib/bin');
+		expect(state.preferredKey).toBe('tall');
+		expect(state.preferredPresetOf(state.models[1])).toBe('wide');
+
+		mockApi.setPreferredPreset.mockResolvedValueOnce({ ok: true, preferred_key: '' });
+		await state.setPreferredPreset('');
+		expect(state.preferredKey).toBe('');
+		expect(state.preferredPresetOf(state.models[0])).toBe('base');
+	});
+
 	it('openUpdateSourceModal closes preset modals', () => {
 		state.savePresetModalOpen = true;
 		state.presetDetailsModalOpen = true;

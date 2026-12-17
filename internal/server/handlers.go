@@ -1765,6 +1765,7 @@ func attachModelSummary(modelID string, m *worker.ModelInfo) {
 	m.ProjectTags = summary.ProjectTags
 	m.UserTags = summary.UserTags
 	m.Presets = summary.Presets
+	m.PreferredPreset = summary.Preferred
 	m.HasReadme = modelReadmeDir(*m) != ""
 }
 
