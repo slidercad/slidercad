@@ -32,7 +32,7 @@
 	{:else}
 		<p class="hint">
 			Add a <code>README.md</code> to
-			{#if folder}<span class="path-text">{folder}</span>{:else}its folder{/if}
+			{#if folder}<code>{folder}</code>{:else}its folder{/if}
 			and it shows here. Use it to say what {subject} is for, how to use it and anything to know before printing.
 		</p>
 	{/if}
