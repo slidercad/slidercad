@@ -240,6 +240,8 @@ export interface ModelInfo {
 	entrypoint: string;
 	has_preview?: boolean;
 	dir: string;
+	/** The model has its own folder (`<name>/<name>.py`) holding a README.md. */
+	has_readme?: boolean;
 	tags?: string[];
 	project_tags?: string[];
 	user_tags?: string[];
@@ -251,7 +253,17 @@ export interface ModelsResponse {
 	libraries: Library[];
 	models: ModelInfo[];
 	library_errors?: Record<string, string>;
+	/** IDs of the libraries with a README.md at their root. */
+	libraries_with_readme?: string[];
 	error?: string;
+}
+
+export interface ReadmeResponse {
+	ok: boolean;
+	/** Rendered and made safe by the server; see internal/readme. */
+	html: string;
+	/** The README file, for opening it in an editor. */
+	path: string;
 }
 
 export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';

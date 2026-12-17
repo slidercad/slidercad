@@ -1765,6 +1765,7 @@ func attachModelSummary(modelID string, m *worker.ModelInfo) {
 	m.ProjectTags = summary.ProjectTags
 	m.UserTags = summary.UserTags
 	m.Presets = summary.Presets
+	m.HasReadme = modelReadmeDir(*m) != ""
 }
 
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
@@ -1807,10 +1808,11 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		attachModelSummary(models[i].ID, &models[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":             true,
-		"libraries":      cfg.Libraries,
-		"models":         models,
-		"library_errors": libErrors,
+		"ok":                    true,
+		"libraries":             cfg.Libraries,
+		"models":                models,
+		"library_errors":        libErrors,
+		"libraries_with_readme": librariesWithReadme(cfg.Libraries),
 	})
 }
 

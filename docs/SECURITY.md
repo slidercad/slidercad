@@ -86,12 +86,11 @@ workstation:
   checks are on by default on the desktop, can be turned off in **Settings →
   General → Updates** (`check_for_updates` in `config.json`), and are off by
   default in `-tags server` mode, where only an explicit **Check for Updates**
-  reaches GitHub. Release and library links open through
-  `/api/desktop/open-url`, which is desktop-only and accepts nothing but plain
-  HTTPS links under `https://github.com/slidercad/slidercad/releases/`, its
-  Markdown guides under
-  `https://github.com/slidercad/slidercad/blob/main/docs/`, and a configured
-  library's own GitHub page or a compare page between two of its commits.
+  reaches GitHub. Links (releases, guides, library pages, links in a README)
+  open in the user's browser through `/api/desktop/open-url`, which is
+  desktop-only and accepts nothing but an `https` link with a host and no
+  credentials. Opening a link is always the user's click; the app never fetches
+  it.
 - **Library Updates:** SliderCAD records where it downloaded a library from
   (`origin` in `config.json`: repository, commit, and a hash of the files as
   installed). Only the server writes it; saving the library list can neither
@@ -122,6 +121,17 @@ workstation:
   read-only. Adding a library already downloaded there accepts only a folder
   inside SliderCAD's library folder whose `library.json` names the requested
   library, so the endpoint cannot be used to register or probe other paths.
+- **READMEs:** A library's or model's `README.md` is rendered on the server by
+  goldmark (`internal/readme`) with raw HTML dropped and `javascript:`, `file:`
+  and other unsafe links removed, so the page only ever inserts HTML it
+  produced. Links are rewritten to three kinds the page handles on click: an
+  `https` link, a heading in the same README, or a path inside the same library;
+  anything else (`http:`, `mailto:`, a path leaving the library) keeps only its
+  text. Images load only from inside the library, through
+  `/api/libraries/{id}/image`, which serves PNG, JPEG, GIF, WebP and SVG files
+  under 20 MiB, follows symlinks only while they stay in the library, and sends
+  SVG with a sandboxing CSP; an `https` image becomes a link, so viewing a
+  README fetches nothing from the internet.
 - **Command Line (`slidercad-cli`):** The launcher runs model files exactly as
   the app does, so the same trust rule applies to what you point it at. It reads
   `config.json` without writing to it and runs the configured interpreter

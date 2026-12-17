@@ -367,3 +367,37 @@ func TestWatcherReportsFilesInMovedInFolder(t *testing.T) {
 		t.Fatal("no change reported for a folder moved in")
 	}
 }
+
+func TestWatcherReportsReadmeChanges(t *testing.T) {
+	root := t.TempDir()
+	model := filepath.Join(root, "bin")
+	if err := os.MkdirAll(model, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	readmes := make(chan string, 4)
+	pyEvents := make(chan string, 4)
+	w := New(func(p string) { pyEvents <- p }, func(string) {})
+	w.OnReadmeChange(func(p string) { readmes <- p })
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+
+	readme := filepath.Join(model, "README.md")
+	if err := os.WriteFile(readme, []byte("# Bin\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-readmes:
+		if got != readme {
+			t.Fatalf("README event %q, want %q", got, readme)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for README change")
+	}
+	select {
+	case p := <-pyEvents:
+		t.Fatalf("a README change reloaded models: %q", p)
+	case <-time.After(400 * time.Millisecond):
+	}
+}

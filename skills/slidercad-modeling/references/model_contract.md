@@ -11,8 +11,11 @@ meaning**: a model is found wherever it sits, and its role is declared in the
 file itself. Follow the layout the library already uses.
 
 - Models: `<model_name>/<model_name>.py` at the library root, with optional
-  `presets.json` and `README.md`. A `models/` wrapper is supported but no longer
-  the default, so match whatever the library already does.
+  `presets.json` and `README.md`. SliderCAD shows that README beside the model's
+  parameters: write it in plain Markdown with relative links and images, and
+  units as text (`45°`, `0.8 mm`) rather than TeX, which the app shows as
+  written. A `models/` wrapper is supported but no longer the default, so match
+  whatever the library already does.
 - Reusable sub-components: `components/<component_name>/<component_name>.py`, or
   beside the models that embed them (`gridfinity/clip.py`). Either way they
   declare `__role__ = "component"`. See [`components.md`](components.md).

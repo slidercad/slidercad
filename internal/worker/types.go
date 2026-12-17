@@ -53,6 +53,8 @@ type ModelInfo struct {
 	UserTags    []string                `json:"user_tags,omitempty"`
 	Presets     []presets.PresetSummary `json:"presets,omitempty"`
 	Dir         string                  `json:"dir"`
+	// HasReadme is set by the server: the model has its own folder holding a README.md.
+	HasReadme bool `json:"has_readme,omitempty"`
 }
 
 // Diagnostic is one structured hint about a model file, stable enough for a

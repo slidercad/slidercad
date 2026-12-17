@@ -11,6 +11,7 @@
 	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
+	import LucideBookOpen from '~icons/lucide/book-open';
 	import LucideBot from '~icons/lucide/bot';
 	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
@@ -22,6 +23,7 @@
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTag from '~icons/lucide/tag';
+	import ContextMenu from './ContextMenu.svelte';
 	import MenuItem from './MenuItem.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 
@@ -38,105 +40,9 @@
 
 	let { open, x, y, target, onClose, onNewModel, onRenameModel, onEditTags }: Props = $props();
 
-	const VIEWPORT_MARGIN = 8;
 	const READ_ONLY_TITLE = 'This library is read-only. Turn that off in Manage Libraries to change it.';
 
-	let menuEl: HTMLDivElement | undefined = $state();
-	let posX = $state(0);
-	let posY = $state(0);
-
 	let revealLabel = $derived(revealActionLabel(studio.os));
-
-	// Clamp menu position inside viewport bounds whenever opened, moved, or target changes
-	$effect(() => {
-		if (!open || !target) return;
-		const rawX = x;
-		const rawY = y;
-		const el = menuEl;
-		if (!el) {
-			posX = rawX;
-			posY = rawY;
-			return;
-		}
-		const rect = el.getBoundingClientRect();
-		const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - rect.width - VIEWPORT_MARGIN);
-		const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - rect.height - VIEWPORT_MARGIN);
-		posX = Math.max(VIEWPORT_MARGIN, Math.min(rawX, maxX));
-		posY = Math.max(VIEWPORT_MARGIN, Math.min(rawY, maxY));
-	});
-
-	// Global dismissal listeners: outside pointerdown/click, Escape, scroll, window blur/resize
-	$effect(() => {
-		if (!open || !target) return;
-
-		const handleOutsidePointerDown = (e: PointerEvent) => {
-			if (menuEl && e.target instanceof Node && menuEl.contains(e.target)) return;
-			onClose();
-		};
-
-		const handleOutsideClick = (e: MouseEvent) => {
-			if (menuEl && e.target instanceof Node && menuEl.contains(e.target)) return;
-			onClose();
-		};
-
-		const handleKeyDown = (e: KeyboardEvent) => {
-			if (e.key === 'Escape') {
-				e.preventDefault();
-				e.stopPropagation();
-				onClose();
-				return;
-			}
-			if (!menuEl) return;
-			if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
-				const items = Array.from(
-					menuEl.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'),
-				);
-				if (items.length === 0) return;
-				e.preventDefault();
-				const activeIdx = items.findIndex((item) => item === document.activeElement);
-				let nextIdx = 0;
-				if (e.key === 'Home') {
-					nextIdx = 0;
-				} else if (e.key === 'End') {
-					nextIdx = items.length - 1;
-				} else if (e.key === 'ArrowDown') {
-					nextIdx = activeIdx >= 0 ? (activeIdx + 1) % items.length : 0;
-				} else {
-					nextIdx = activeIdx >= 0 ? (activeIdx - 1 + items.length) % items.length : items.length - 1;
-				}
-				items[nextIdx]?.focus();
-			}
-		};
-
-		const handleScroll = (e: Event) => {
-			if (menuEl && e.target instanceof Node && menuEl.contains(e.target)) return;
-			onClose();
-		};
-
-		const handleWindowDismiss = () => {
-			onClose();
-		};
-
-		window.addEventListener('pointerdown', handleOutsidePointerDown, true);
-		window.addEventListener('click', handleOutsideClick, true);
-		window.addEventListener('keydown', handleKeyDown, true);
-		window.addEventListener('scroll', handleScroll, true);
-		window.addEventListener('blur', handleWindowDismiss);
-		window.addEventListener('resize', handleWindowDismiss);
-
-		queueMicrotask(() => {
-			menuEl?.focus({ preventScroll: true });
-		});
-
-		return () => {
-			window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-			window.removeEventListener('click', handleOutsideClick, true);
-			window.removeEventListener('keydown', handleKeyDown, true);
-			window.removeEventListener('scroll', handleScroll, true);
-			window.removeEventListener('blur', handleWindowDismiss);
-			window.removeEventListener('resize', handleWindowDismiss);
-		};
-	});
 
 	function handleOpenInEditor(filePath: string) {
 		onClose();
@@ -179,6 +85,16 @@
 		void studio.triggerRender(false, true);
 	}
 
+	function handleViewModelReadme(modelId: string) {
+		onClose();
+		void studio.viewModelReadme(modelId);
+	}
+
+	function handleViewLibraryReadme(libraryId: string) {
+		onClose();
+		studio.viewLibraryReadme(libraryId);
+	}
+
 	function handleAskAgent(libraryId: string) {
 		onClose();
 		studio.openAgentPrompt(libraryId);
@@ -209,17 +125,15 @@
 	}
 </script>
 
-{#if open && target}
-	<div
-		bind:this={menuEl}
-		role="menu"
-		tabindex="-1"
-		aria-label={target.kind === 'model'
+{#if target}
+	<ContextMenu
+		{open}
+		{x}
+		{y}
+		label={target.kind === 'model'
 			? `Actions for ${target.model.name}`
 			: `Actions for library ${target.node.label}`}
-		class="menu-list fixed min-w-44 focus:outline-none"
-		style="left: {posX}px; top: {posY}px;"
-		oncontextmenu={(e) => e.preventDefault()}
+		{onClose}
 	>
 		{#if target.kind === 'model'}
 			{@const model = target.model}
@@ -227,6 +141,10 @@
 			{@const isActive = studio.activeModelId === model.id}
 			{@const isError = Boolean(model.parse_error)}
 			{@const isRenderable = isModelRenderable(model)}
+
+			{#if model.has_readme}
+				<MenuItem icon={LucideBookOpen} label="View README" onclick={() => handleViewModelReadme(model.id)} />
+			{/if}
 
 			{#if studio.hasDesktop && filePath}
 				<MenuItem icon={LucideCode} label="Open in Editor" onclick={() => handleOpenInEditor(filePath)} />
@@ -266,6 +184,14 @@
 			{/if}
 		{:else}
 			{@const node = target.node}
+
+			{#if node.nodeType === 'library' && studio.librariesWithReadme.has(node.libraryId)}
+				<MenuItem
+					icon={LucideBookOpen}
+					label="View README"
+					onclick={() => handleViewLibraryReadme(node.libraryId)}
+				/>
+			{/if}
 
 			<MenuItem
 				icon={LucideFilePlus}
@@ -315,5 +241,5 @@
 				onclick={handleCollapseOrExpand}
 			/>
 		{/if}
-	</div>
+	</ContextMenu>
 {/if}

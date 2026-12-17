@@ -240,6 +240,10 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		func(ev readOnlyChangeEvent) { s.broadcastSSE("readonly-library-changed", ev) },
 	)
 	s.watcher.OnFileChange(s.readOnly.record)
+	// The page re-renders an open README, and refreshes which models have one.
+	s.watcher.OnReadmeChange(func(path string) {
+		s.broadcastSSE("readme-changed", map[string]string{"path": path})
+	})
 	s.registerRoutes()
 	return s
 }
@@ -368,6 +372,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/libraries/{id}/update", s.handleLibraryUpdate)
 	s.mux.HandleFunc("POST /api/libraries/{id}/transfer-files", s.handleTransferFiles)
 	s.mux.HandleFunc("GET /api/libraries/resolve-source", s.handleResolveSource)
+	s.mux.HandleFunc("GET /api/libraries/{id}/readme", s.handleLibraryReadme)
+	s.mux.HandleFunc("GET /api/libraries/{id}/image", s.handleLibraryImage)
 	s.mux.HandleFunc("POST /api/libraries/install-source", s.handleInstallSource)
 
 	// Native OS Dialogs

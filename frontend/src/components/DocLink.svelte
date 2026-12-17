@@ -6,8 +6,7 @@
 
 	/**
 	 * An inline link to one of SliderCAD's guides. The desktop app opens it in
-	 * the user's browser (only docs links are allowed there); a browser follows
-	 * it itself.
+	 * the user's browser; a browser follows it itself.
 	 */
 	interface Props {
 		href: string;

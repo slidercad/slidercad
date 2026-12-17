@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
-	"github.com/slidercad/slidercad/internal/remote"
+	"github.com/slidercad/slidercad/internal/readme"
 	"github.com/slidercad/slidercad/internal/updates"
 )
 
@@ -80,30 +80,19 @@ func withDismissed(st updates.ReleaseStatus, cfg config.Config) updates.ReleaseS
 	return st
 }
 
-var errURLNotAllowed = errors.New("SliderCAD only opens its release pages, its docs and its libraries' GitHub pages")
+var errURLNotAllowed = errors.New("SliderCAD opens only https links")
 
-// docsPagePrefix is where SliderCAD's own guides live; the app links to them for help.
-const docsPagePrefix = "https://github.com/slidercad/slidercad/blob/main/docs/"
-
-// allowedExternalURL accepts only links SliderCAD itself shows: a release page
-// (updates.ValidReleaseURL, the rule the release notice uses), one of its docs,
-// or a configured library's GitHub or compare page. All go through
-// remote.StrictGitHubURL.
-func allowedExternalURL(raw string, libs []config.Library) (string, error) {
+// allowedExternalURL accepts an https link with a host and no credentials:
+// release pages, guides, library pages and the links in READMEs.
+func allowedExternalURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	if !updates.ValidReleaseURL(raw) && !docsLinkAllowed(raw) && !libraryLinkAllowed(raw, libs) {
+	if !readme.IsHTTPS(raw) {
 		return "", errURLNotAllowed
 	}
 	return raw, nil
 }
 
-// docsLinkAllowed accepts a Markdown page under docsPagePrefix.
-func docsLinkAllowed(raw string) bool {
-	clean, err := remote.StrictGitHubURL(raw)
-	return err == nil && strings.HasPrefix(clean, docsPagePrefix) && strings.HasSuffix(clean, ".md")
-}
-
-// handleDesktopOpenURL opens an allowlisted link in the user's browser. Server
+// handleDesktopOpenURL opens an https link in the user's browser. Server
 // builds have no desktop browser; their frontend uses a plain link instead.
 func (s *Server) handleDesktopOpenURL(w http.ResponseWriter, r *http.Request) {
 	browser := s.getBrowser()
@@ -117,7 +106,7 @@ func (s *Server) handleDesktopOpenURL(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	target, err := allowedExternalURL(req.URL, s.cfgStore.Get().Libraries)
+	target, err := allowedExternalURL(req.URL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "url_not_allowed", err.Error())
 		return

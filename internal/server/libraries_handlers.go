@@ -548,32 +548,3 @@ func (s *Server) sweepLibraryLeftovers(cfg config.Config) {
 	}
 	libraries.SweepLeftovers(parents, filepath.Join(configDir, libraryBackupDirName))
 }
-
-var githubComparePath = regexp.MustCompile(`^/([a-z0-9._-]+)/([a-z0-9._-]+)/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$`)
-
-// libraryLinkAllowed accepts a configured library's GitHub page, or a compare
-// page between two commits of it.
-func libraryLinkAllowed(link string, libs []config.Library) bool {
-	clean, err := remote.StrictGitHubURL(link)
-	if err != nil {
-		return false
-	}
-	path := strings.TrimPrefix(clean, "https://github.com")
-	for _, lib := range libs {
-		source := lib.Origin.Source
-		if source == "" {
-			source = manifestSource(lib.Path)
-		}
-		owner, repo, ok := remote.ParseGitHubSource(source)
-		if !ok {
-			continue
-		}
-		if path == "/"+owner+"/"+repo {
-			return true
-		}
-		if m := githubComparePath.FindStringSubmatch(path); m != nil && m[1] == owner && m[2] == repo {
-			return true
-		}
-	}
-	return false
-}

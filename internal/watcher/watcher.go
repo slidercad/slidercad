@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/slidercad/slidercad/internal/readme"
 )
 
 var skipDirs = map[string]bool{
@@ -49,6 +50,7 @@ type Watcher struct {
 	onPyChange     func(path string)
 	onPresetChange func(path string)
 	onFileChange   func(FileChange)
+	onReadmeChange func(path string)
 }
 
 func New(onPyChange, onPresetChange func(path string)) *Watcher {
@@ -64,6 +66,14 @@ func New(onPyChange, onPresetChange func(path string)) *Watcher {
 func (w *Watcher) OnFileChange(fn func(FileChange)) {
 	w.mu.Lock()
 	w.onFileChange = fn
+	w.mu.Unlock()
+}
+
+// OnReadmeChange registers fn to hear, after a short quiet period, that a
+// README.md was written, created or removed. Call it before Watch.
+func (w *Watcher) OnReadmeChange(fn func(path string)) {
+	w.mu.Lock()
+	w.onReadmeChange = fn
 	w.mu.Unlock()
 }
 
@@ -173,6 +183,7 @@ func (w *Watcher) Watch(roots []string) error {
 
 	w.mu.Lock()
 	onFile := w.onFileChange
+	onReadme := w.onReadmeChange
 	prev := w.session
 	if prev != nil {
 		w.stopSessionLocked(prev)
@@ -186,7 +197,7 @@ func (w *Watcher) Watch(roots []string) error {
 		prev.inFlight.Wait()
 	}
 
-	go w.loop(sess, fsw, stopCh, watchedDirs, known, onFile)
+	go w.loop(sess, fsw, stopCh, watchedDirs, known, onFile, onReadme)
 	log.Printf("Watching %d library root(s) for changes: %s", len(cleanRoots), strings.Join(cleanRoots, ", "))
 	return nil
 }
@@ -227,15 +238,16 @@ func (w *Watcher) loop(
 	watchedDirs map[string]bool,
 	known map[string]bool,
 	onFile func(FileChange),
+	onReadme func(path string),
 ) {
 	var pyTimer *time.Timer
 	var presetTimer *time.Timer
+	var readmeTimer *time.Timer
 	defer func() {
-		if pyTimer != nil {
-			pyTimer.Stop()
-		}
-		if presetTimer != nil {
-			presetTimer.Stop()
+		for _, t := range []*time.Timer{pyTimer, presetTimer, readmeTimer} {
+			if t != nil {
+				t.Stop()
+			}
 		}
 		sess.loopWG.Done()
 	}()
@@ -288,6 +300,15 @@ func (w *Watcher) loop(
 		}
 		presetTimer = time.AfterFunc(250*time.Millisecond, func() {
 			runCallback(w.onPresetChange, pathCopy)
+		})
+	}
+
+	scheduleReadme := func(p string) {
+		if readmeTimer != nil {
+			readmeTimer.Stop()
+		}
+		readmeTimer = time.AfterFunc(250*time.Millisecond, func() {
+			runCallback(onReadme, p)
 		})
 	}
 
@@ -361,6 +382,8 @@ func (w *Watcher) loop(
 				schedulePy(cleanName)
 			} else if isPresetFilename(name) {
 				schedulePreset(cleanName)
+			} else if name == readme.FileName {
+				scheduleReadme(cleanName)
 			}
 
 		case err, ok := <-fsw.Errors:

@@ -172,9 +172,9 @@ func TestDesktopOpenURL(t *testing.T) {
 	browser := &stubBrowser{}
 	srv.SetBrowser(browser)
 	doUpdatesRequest(t, srv, http.MethodPost, "/api/desktop/open-url", `{"url":"`+release+`"}`, http.StatusOK)
-	out = doUpdatesRequest(t, srv, http.MethodPost, "/api/desktop/open-url", `{"url":"https://example.com/"}`, http.StatusBadRequest)
+	out = doUpdatesRequest(t, srv, http.MethodPost, "/api/desktop/open-url", `{"url":"http://example.com/"}`, http.StatusBadRequest)
 	if out["code"] != "url_not_allowed" {
-		t.Fatalf("foreign URL: %v", out)
+		t.Fatalf("plain http URL: %v", out)
 	}
 	if len(browser.opened) != 1 || browser.opened[0] != release {
 		t.Fatalf("opened = %v", browser.opened)
@@ -185,24 +185,21 @@ func TestAllowedExternalURL(t *testing.T) {
 	for _, ok := range []string{
 		"https://github.com/slidercad/slidercad/releases/tag/v0.4.0",
 		" https://github.com/slidercad/slidercad/releases/latest ",
-		"https://github.com/slidercad/slidercad/blob/main/docs/AI_AGENTS.md",
+		"https://www.printables.com/model/592545",
 	} {
-		if _, err := allowedExternalURL(ok, nil); err != nil {
+		if _, err := allowedExternalURL(ok); err != nil {
 			t.Errorf("rejected %q: %v", ok, err)
 		}
 	}
-	// The strict link rules themselves are covered by remote.TestStrictGitHubURL.
 	for _, bad := range []string{
-		"https://github.com/slidercad/slidercad/issues",
-		"https://github.com/slidercad/slidercadx/releases/",
-		"https://github.com/slidercad/slidercad/releases/../../../evil",
-		"https://example.com/slidercad/slidercad/releases/",
-		"https://github.com/slidercad/slidercad/blob/main/docs/",
-		"https://github.com/slidercad/slidercad/blob/main/docs/../../evil.md",
-		"https://github.com/slidercad/slidercad/blob/main/docs/AI_AGENTS.md#install",
-		"https://github.com/slidercad/slidercad/blob/feature/docs/AI_AGENTS.md",
+		"http://example.com/",
+		"https://user:pw@example.com/",
+		"https:///nohost",
+		"javascript:alert(1)",
+		"file:///etc/passwd",
+		"/api/models",
 	} {
-		if got, err := allowedExternalURL(bad, nil); err == nil {
+		if got, err := allowedExternalURL(bad); err == nil {
 			t.Errorf("accepted %q as %q", bad, got)
 		}
 	}

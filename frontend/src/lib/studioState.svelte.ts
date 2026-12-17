@@ -207,6 +207,8 @@ export class StudioState {
 	librariesFocusId = $state<string | null>(null);
 	/** The library the Ask AI Agent dialog writes a prompt for; null when it is closed. */
 	agentPromptLibraryId = $state<string | null>(null);
+	/** The library whose own README is open in a dialog. */
+	readmeLibraryId = $state<string | null>(null);
 	settingsOpen = $state(false);
 	librariesOpen = $state(false);
 	presetDetailsModalOpen = $state(false);
@@ -218,6 +220,9 @@ export class StudioState {
 
 	// Models & Explorer tree
 	models = $state<ModelInfo[]>([]);
+	librariesWithReadme = $state<Set<string>>(new Set());
+	/** Rises when a README.md changes on disk, so an open one renders again. */
+	readmeRevision = $state(0);
 	libraryErrors = $state<Record<string, string>>({});
 	modelsLoading = $state(false);
 	modelsError = $state('');
@@ -446,6 +451,8 @@ export class StudioState {
 	activeModelId = $state<string | null>(null);
 	activeModel = $state<ModelInfo | null>(null);
 	modelDescription = $state('');
+	/** The right pane's choice of tab; README falls back to Parameters for a model without one. */
+	workspaceTab = $state<'parameters' | 'readme'>('parameters');
 	modelLoading = $state(false);
 	modelLoadError = $state('');
 	modelLoadTraceback = $state('');
@@ -487,6 +494,9 @@ export class StudioState {
 
 	/** The active model is a spec: values only, so no Base preset, no source defaults and no geometry. */
 	activeModelIsSpec = $derived(this.activeModel?.role === 'spec');
+
+	/** The right pane shows the active model's README rather than its parameters. */
+	showingReadme = $derived(this.workspaceTab === 'readme' && Boolean(this.activeModel?.has_readme));
 
 	/** The active model sits in a read-only library: only user-scope presets can change. */
 	activeLibraryReadOnly = $derived(
@@ -664,6 +674,7 @@ export class StudioState {
 				void this.handlePresetsChanged();
 			},
 			onReadOnlyLibraryChanged: (event) => this.noteReadOnlyChange(event),
+			onReadmeChanged: () => this.handleReadmeChanged(),
 			onWorkerError: (err) => {
 				this.workerError = err;
 				if (this.activeModelId) {
@@ -862,6 +873,25 @@ export class StudioState {
 	/** Opens the Ask AI Agent dialog with a first request for a new model in this library. */
 	openAgentPrompt(libraryId: string): void {
 		this.agentPromptLibraryId = libraryId;
+	}
+
+	/** Opens a model with its README showing in place of its parameters. */
+	async viewModelReadme(modelId: string): Promise<void> {
+		this.workspaceTab = 'readme';
+		if (this.activeModelId !== modelId) {
+			this.revealModelInExplorer(modelId);
+			await this.selectModel(modelId);
+		}
+	}
+
+	viewLibraryReadme(libraryId: string): void {
+		this.readmeLibraryId = libraryId;
+	}
+
+	private handleReadmeChanged(): void {
+		this.readmeRevision++;
+		// Which models and libraries have a README may have changed too.
+		void this.refreshModels();
 	}
 
 	/** Opens Manage Libraries, optionally scrolled to one library's row. */
@@ -1137,6 +1167,7 @@ export class StudioState {
 				this.config = { ...this.config, libraries: resp.libraries };
 			}
 			this.libraryErrors = resp.library_errors ?? {};
+			this.librariesWithReadme = new Set(resp.libraries_with_readme ?? []);
 			if (!resp.ok) {
 				this.models = [];
 				this.modelsError = resp.error || 'Failed to list models';
@@ -1151,6 +1182,7 @@ export class StudioState {
 							project_tags: refreshed.project_tags,
 							user_tags: refreshed.user_tags,
 							presets: refreshed.presets,
+							has_readme: refreshed.has_readme,
 						};
 					}
 				}

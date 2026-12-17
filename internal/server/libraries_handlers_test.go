@@ -208,29 +208,6 @@ func TestLibraryChangesAreDesktopOnly(t *testing.T) {
 	}
 }
 
-func TestOpenURLAllowsConfiguredLibraryPages(t *testing.T) {
-	srv, _, _ := newLibraryTestServer(t, &stubDialogs{}, true)
-	libs := srv.cfgStore.Get().Libraries
-	for _, ok := range []string{
-		"https://github.com/slidercad/models",
-		"https://github.com/slidercad/models/compare/" + libV1 + "..." + libV2,
-	} {
-		if _, err := allowedExternalURL(ok, libs); err != nil {
-			t.Errorf("rejected %s", ok)
-		}
-	}
-	for _, bad := range []string{
-		"https://github.com/someone/else",
-		"https://github.com/slidercad/models/issues",
-		"https://github.com/slidercad/models/compare/main...dev",
-		"https://github.com/slidercad/models/compare/" + libV1 + "..." + libV2 + "/extra",
-	} {
-		if _, err := allowedExternalURL(bad, libs); err == nil {
-			t.Errorf("accepted %s", bad)
-		}
-	}
-}
-
 func TestFindExistingLibrary(t *testing.T) {
 	setIsolatedTestEnv(t)
 	base := config.DefaultWorkspaceDir()

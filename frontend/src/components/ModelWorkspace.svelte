@@ -2,10 +2,19 @@
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
+	import { libraryFilePath, modelReadmeDir } from '../lib/readmeLinks';
 	import { studio } from '../lib/studioState.svelte';
+	import LucidePencil from '~icons/lucide/pencil';
 	import Alert from './Alert.svelte';
+	import IconButton from './IconButton.svelte';
 	import ParamField from './ParamField.svelte';
 	import PresetBar from './PresetBar.svelte';
+	import ReadmeView from './ReadmeView.svelte';
+
+	const PANES = [
+		{ tab: 'parameters', label: 'Parameters' },
+		{ tab: 'readme', label: 'README' },
+	] as const;
 
 	let split = $derived(splitFields(studio.fields));
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
@@ -22,14 +31,49 @@
 	<!-- Parameters Header & Presets -->
 	<div class="nav-pane__header shrink-0 space-y-2 border-b border-base-300/70">
 		<div class="flex min-h-6 items-center justify-between gap-1">
-			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Parameters </span>
+			{#if studio.activeModel?.has_readme}
+				<div role="tablist" aria-label="Model panes" class="flex items-center gap-3">
+					{#each PANES as pane (pane.tab)}
+						{@const selected = (pane.tab === 'readme') === studio.showingReadme}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={selected}
+							class="text-xs font-semibold tracking-wider uppercase {selected
+								? 'opacity-70'
+								: 'opacity-40 hover:opacity-70'}"
+							onclick={() => (studio.workspaceTab = pane.tab)}
+						>
+							{pane.label}
+						</button>
+					{/each}
+				</div>
+				{#if studio.showingReadme && studio.hasDesktop && !studio.activeLibraryReadOnly}
+					<IconButton
+						label="Edit README"
+						title="Edit README.md in your editor"
+						icon={LucidePencil}
+						quiet
+						onclick={() =>
+							void studio.openModelInEditor(libraryFilePath(studio.activeModel?.dir ?? '', 'README.md'))}
+					/>
+				{/if}
+			{:else}
+				<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Parameters </span>
+			{/if}
 		</div>
-		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript}
+		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript && !studio.showingReadme}
 			<PresetBar />
 		{/if}
 	</div>
 
-	{#if studio.modelLoading && !studio.activeModel}
+	{#if studio.showingReadme && studio.activeModel}
+		<div class="nav-pane__body min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+			{#key studio.activeModel.id}
+				<ReadmeView libraryId={studio.activeModel.library_id} dir={modelReadmeDir(studio.activeModel)} />
+			{/key}
+		</div>
+	{:else if studio.modelLoading && !studio.activeModel}
 		<div class="nav-pane__notice flex items-center gap-2 text-xs opacity-60">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>Loading model...</span>

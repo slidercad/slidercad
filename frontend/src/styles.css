@@ -637,6 +637,40 @@ dialog.studio-dialog {
 		--icon-button-quiet-disabled-opacity: 0.25;
 		--icon-button-danger-hover-bg: color-mix(in oklab, var(--color-error) 85%, transparent);
 
+		/* .markdown: a rendered README */
+		--markdown-font-size: var(--text-xs);
+		--markdown-line-height: 1.6;
+		--markdown-block-gap: 0.75rem;
+		--markdown-heading-gap: 1.25rem;
+		--markdown-h1-font-size: var(--text-base);
+		--markdown-h2-font-size: var(--text-sm);
+		--markdown-h3-font-size: var(--text-xs);
+		--markdown-heading-font-weight: 600;
+		--markdown-heading-line-height: 1.3;
+		--markdown-h2-rule-gap: 0.25em;
+		--markdown-item-gap: 0.25em;
+		--markdown-link-underline-offset: 2px;
+		--markdown-quote-border-width: 3px;
+		--markdown-quote-pad: 0.75em;
+		--markdown-checkbox-gap: 0.375em;
+		--markdown-code-pad-x: 0.3em;
+		--markdown-code-pad-y: 0.1em;
+		--markdown-rule-color: var(--color-base-300);
+		--markdown-link-color: var(--primary-text-color);
+		--markdown-list-indent: 1.25rem;
+		--markdown-quote-color: var(--neutral-text-color);
+		--markdown-quote-border-color: var(--color-base-300);
+		--markdown-code-font-family: var(--font-mono);
+		--markdown-code-font-size: 0.92em;
+		--markdown-code-bg: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+		--markdown-code-radius: var(--radius-selector);
+		--markdown-pre-pad: 0.625rem;
+		--markdown-table-border-color: var(--color-base-300);
+		--markdown-table-head-bg: var(--color-base-200);
+		--markdown-table-cell-pad-x: 0.5rem;
+		--markdown-table-cell-pad-y: 0.25rem;
+		--markdown-image-radius: var(--radius-box);
+
 		/* .library-list: Manage Libraries and setup library rows */
 		--library-list-row-gap: 0.375rem;
 		--library-list-column-gap: 0.5rem;
@@ -973,6 +1007,108 @@ dialog.studio-dialog {
 	.quiet-action:hover:not(:disabled),
 	.quiet-action:focus-visible {
 		opacity: 1;
+	}
+
+	/* A rendered README: the server's HTML, styled by element since it carries no classes of its own. */
+	.markdown {
+		font-size: var(--markdown-font-size);
+		line-height: var(--markdown-line-height);
+		overflow-wrap: anywhere;
+	}
+	.markdown > * + * {
+		margin-top: var(--markdown-block-gap);
+	}
+	.markdown :is(h1, h2, h3, h4, h5, h6) {
+		font-weight: var(--markdown-heading-font-weight);
+		line-height: var(--markdown-heading-line-height);
+		scroll-margin-top: var(--markdown-block-gap);
+	}
+	.markdown > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+		margin-top: var(--markdown-heading-gap);
+	}
+	.markdown h1 {
+		font-size: var(--markdown-h1-font-size);
+	}
+	.markdown h2 {
+		font-size: var(--markdown-h2-font-size);
+		padding-bottom: var(--markdown-h2-rule-gap);
+		border-bottom: 1px solid var(--markdown-rule-color);
+	}
+	.markdown :is(h3, h4, h5, h6) {
+		font-size: var(--markdown-h3-font-size);
+	}
+	.markdown a {
+		color: var(--markdown-link-color);
+		text-decoration: underline;
+		text-underline-offset: var(--markdown-link-underline-offset);
+		cursor: pointer;
+	}
+	.markdown :is(ul, ol) {
+		padding-left: var(--markdown-list-indent);
+	}
+	.markdown ul {
+		list-style: disc;
+	}
+	.markdown ol {
+		list-style: decimal;
+	}
+	.markdown li + li,
+	.markdown li > :is(ul, ol) {
+		margin-top: var(--markdown-item-gap);
+	}
+	.markdown li > input[type='checkbox'] {
+		margin-right: var(--markdown-checkbox-gap);
+	}
+	.markdown blockquote {
+		color: var(--markdown-quote-color);
+		border-left: var(--markdown-quote-border-width) solid var(--markdown-quote-border-color);
+		padding-left: var(--markdown-quote-pad);
+	}
+	.markdown hr {
+		border: 0;
+		border-top: 1px solid var(--markdown-rule-color);
+	}
+	.markdown :is(code, pre) {
+		font-family: var(--markdown-code-font-family);
+		font-size: var(--markdown-code-font-size);
+	}
+	.markdown code {
+		background: var(--markdown-code-bg);
+		border-radius: var(--markdown-code-radius);
+		padding: var(--markdown-code-pad-y) var(--markdown-code-pad-x);
+	}
+	.markdown pre {
+		background: var(--markdown-code-bg);
+		border-radius: var(--markdown-code-radius);
+		padding: var(--markdown-pre-pad);
+		overflow-x: auto;
+		overflow-wrap: normal;
+	}
+	.markdown pre code {
+		background: none;
+		padding: 0;
+		font-size: inherit;
+	}
+	/* Wide tables scroll sideways rather than squeezing into a narrow pane. */
+	.markdown table {
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
+		border-collapse: collapse;
+		overflow-wrap: normal;
+	}
+	.markdown :is(th, td) {
+		border: 1px solid var(--markdown-table-border-color);
+		padding: var(--markdown-table-cell-pad-y) var(--markdown-table-cell-pad-x);
+		vertical-align: top;
+	}
+	.markdown th {
+		background: var(--markdown-table-head-bg);
+		font-weight: var(--markdown-heading-font-weight);
+	}
+	.markdown img {
+		max-width: 100%;
+		border-radius: var(--markdown-image-radius);
 	}
 
 	.hint {

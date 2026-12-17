@@ -60,6 +60,13 @@ supported and neither is privileged.
       for, so they sit where the user looks first; a wrapper such as `models/`
       is not wrong, but it adds a sidebar group that contains everything and
       distinguishes nothing.
+    - **READMEs shown in the app**: a `README.md` in a model's own folder (the
+      `<name>/<name>.py` layout) appears in a **README** tab beside the model's
+      parameters, and one at the library root opens from the library's
+      right-click menu. GitHub-flavoured Markdown is rendered without raw HTML;
+      relative links open the model or file they point to, images load from
+      inside the library, `https` links open in the browser, and inline TeX
+      (`$45^\circ$`) is shown as written, so plain text (`45°`) reads better.
     - `components/<component_name>/<component_name>.py`, or beside the models
       that embed them (`gridfinity/clip.py`). `components/` earns a root slot
       because its name appears in import statements, which makes it load-bearing

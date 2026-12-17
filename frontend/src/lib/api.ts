@@ -17,6 +17,7 @@ import type {
 	Library,
 	ModelDetailResponse,
 	ModelsResponse,
+	ReadmeResponse,
 	ParamsRecord,
 	PresetVerification,
 	PresetsResponse,
@@ -309,6 +310,13 @@ export function listModels(): Promise<ModelsResponse> {
 	return fetchJSON<ModelsResponse>('/api/models');
 }
 
+/** Renders the README.md in a library folder: `dir` is its slash path from the root, '' for the library's own. */
+export function getReadme(libraryId: string, dir: string): Promise<ReadmeResponse> {
+	return fetchJSON<ReadmeResponse>(
+		`/api/libraries/${encodeURIComponent(libraryId)}/readme?dir=${encodeURIComponent(dir)}`,
+	);
+}
+
 export function getModel(modelId: string): Promise<ModelDetailResponse> {
 	return fetchJSON<ModelDetailResponse>(`/api/models/${encodeURIComponent(modelId)}`);
 }
@@ -515,6 +523,7 @@ export interface SSEHandlers {
 	onPresetsChanged: (path: string) => void;
 	onWorkerError: (error: string) => void;
 	onReadOnlyLibraryChanged?: (event: ReadOnlyLibraryChange) => void;
+	onReadmeChanged?: (path: string) => void;
 	onSetupProgress?: (event: SetupProgressEvent) => void;
 	onSetupLog?: (event: SetupLogEvent) => void;
 	onOpen?: () => void;
@@ -553,6 +562,15 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 				handlers.onFileChanged(data.path ?? '');
 			} catch {
 				handlers.onFileChanged('');
+			}
+		});
+
+		es.addEventListener('readme-changed', (evt) => {
+			try {
+				const data = JSON.parse((evt as MessageEvent).data) as { path?: string };
+				handlers.onReadmeChanged?.(data.path ?? '');
+			} catch {
+				handlers.onReadmeChanged?.('');
 			}
 		});
 

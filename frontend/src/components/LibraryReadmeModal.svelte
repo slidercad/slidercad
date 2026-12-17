@@ -1,0 +1,44 @@
+<script lang="ts">
+	import { libraryFilePath } from '../lib/readmeLinks';
+	import { studio } from '../lib/studioState.svelte';
+	import DialogShell from './DialogShell.svelte';
+	import ReadmeView from './ReadmeView.svelte';
+
+	/** A library's own README.md, opened from the Explorer. */
+	let library = $derived(studio.config.libraries.find((l) => l.id === studio.readmeLibraryId));
+	let canEdit = $derived(Boolean(library && studio.hasDesktop && !studio.readOnlyLibraryIds.has(library.id)));
+
+	function close(): void {
+		studio.readmeLibraryId = null;
+	}
+</script>
+
+<DialogShell
+	open={library !== undefined}
+	title={library ? library.name || library.id : ''}
+	subtitle="README"
+	width="w-[44rem]"
+	draggable
+	resizable
+	storageKey="library-readme"
+	onclose={close}
+>
+	{#if library}
+		<ReadmeView libraryId={library.id} dir="" onOpenModel={close} />
+	{/if}
+
+	{#snippet footer()}
+		<div class="flex justify-end gap-2">
+			{#if canEdit && library}
+				<button
+					type="button"
+					class="btn btn-ghost btn-sm"
+					onclick={() => void studio.openModelInEditor(libraryFilePath(library.path, 'README.md'))}
+				>
+					Edit README
+				</button>
+			{/if}
+			<button type="button" class="btn btn-primary btn-sm" onclick={close}>Close</button>
+		</div>
+	{/snippet}
+</DialogShell>
