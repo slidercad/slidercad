@@ -148,6 +148,8 @@ standalone with `python <model>/<model>.py`, call `register_libraries(__file__)`
 before those imports.
 
 ```python
+"""Plain cube for testing a printer's dimensions."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -234,15 +236,15 @@ fits against (an extrusion, a wall, the object it holds), define an optional
 
 These apply to the `slidercad` helpers.
 
-| Item          | Rule                                                                                 |
-| :------------ | :----------------------------------------------------------------------------------- |
-| `description` | Help text.                                                                           |
-| `label`       | Overrides the automatic field label. Use it only when the automatic one reads badly. |
-| `unit`        | Shown as a badge.                                                                    |
-| `step`        | `0.1` for mm lengths.                                                                |
-| Auto values   | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`.      |
-| Lists         | `param_list(...)`.                                                                   |
-| Long calls    | Put `param(...)` on multiple lines when it has more than about 3 keywords.           |
+| Item          | Rule                                                                                  |
+| :------------ | :------------------------------------------------------------------------------------ |
+| `description` | Help text: what changing the value does, or how to measure it, in one short sentence. |
+| `label`       | Overrides the automatic field label. Use it only when the automatic one reads badly.  |
+| `unit`        | Shown as a badge.                                                                     |
+| `step`        | `0.1` for mm lengths.                                                                 |
+| Auto values   | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`.       |
+| Lists         | `param_list(...)`.                                                                    |
+| Long calls    | Put `param(...)` on multiple lines when it has more than about 3 keywords.            |
 
 ### `when` paths
 

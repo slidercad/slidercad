@@ -29,7 +29,27 @@ working in has its own `AGENTS.md`, its rules take priority.
    change that library itself. Otherwise use the library the user names, or
    their own library (setup names it "My Models"). If there is none, ask where
    the model should go.
-3. **Start with a small preset set.** Only write 2–4 named presets initially
+3. **Reuse before you build.** Run `slidercad-cli info` to list the models,
+   components and specs in every library the user has, and look in the library's
+   helpers too. If one covers part of the job, use it: `group(...)` takes a
+   preset and overrides, so a different size is not a reason to write another.
+   If one almost fits, add an option to it whose default leaves existing models
+   unchanged, or ask when it is not the user's to change. When two models need
+   the same geometry, move it into a component, or a helper if it is not a part
+   in its own right; when they fit the same real object, put its dimensions in a
+   spec. Do not split out something only one model uses. See
+   [`components.md`](references/components.md).
+
+    Choose the one that fits with the fewest overrides. When several fit equally
+    well, prefer what this library already uses, then the user's own libraries,
+    then a published library it already requires, then SliderCAD Models (not the
+    demo library's copy of it), then any other. For a spec, prefer an entry the
+    user measured or verified over a nominal one. Avoid a preset marked
+    `unusable`, but read nothing into `unverified`: most good parts were never
+    marked. Import the part, never copy it. Say which you chose, and ask first
+    only if the choice changes the fit or adds a library.
+
+4. **Start with a small preset set.** Only write 2–4 named presets initially
    (covering the model's core variations) and ask before adding more. Every
    preset multiplies validation time, especially on multi-part or lofted models.
 
@@ -62,6 +82,9 @@ into the managed environment unless the user asks.
   warns. `insert` has existed since 0.12.
 - Apply fillets and chamfers last.
 - Default to `0.2` mm clearance between mating FDM parts.
+- Return parts ready to print: turned for strength and as few supports as
+  possible, with the lowest face flat on `Z = 0`. Apply the same transform to
+  `preview_<stem>` so the context still lines up.
 - Leave single-part models uncolored so SliderCAD applies its default palette.
   When coloring multi-part assemblies to distinguish parts, stick to readable
   mid-tones and avoid dark or near-black colors that hide edges and detail
@@ -159,6 +182,75 @@ Run it for the defaults and for each preset. It only proves that each builds,
 not that the geometry is valid, the presets file is right or importing is free
 of side effects, so check those by reading the code, and tell the user the model
 was checked without SliderCAD.
+
+## Keep the words brief and current
+
+Users read a model's words in the app, where long ones go unread and stale ones
+mislead. Keep them short, and after every change to a model fix whatever it made
+untrue, checking against the code and not from memory:
+
+- **Docstrings:** one or two sentences on what the file, class or function is
+  for. No feature lists. The app shows a file's first docstring line under the
+  model's name, and a group class's docstring as its section's help.
+- **Field descriptions:** one short sentence on what changing the value does, or
+  how to measure it. Do not repeat the label, unit, default or range, or quote
+  other parameters' values.
+- **Preset labels and descriptions:** what the preset builds now, including
+  after a change to the defaults under it.
+- **`README.md`:** what only prose can explain (see below).
+- **The library's root `README.md`:** one line per model, updated when you add,
+  rename or remove one.
+
+### README template
+
+Give a new model or component a README beside it, and offer one when you edit
+one without. A component's says what it adds to a model and when to use it. A
+spec needs one only when users have to measure something or choose between
+similar entries; otherwise its docstring and field descriptions are enough. Aim
+for about 200 words for a simple part, and far fewer for most components and
+specs. A large generator with several uses can take more. Keep the title,
+opening and Features, and drop every other section that has nothing to add:
+
+```markdown
+# Model Name
+
+What it is and what it is for, in one or two sentences.
+
+## Uses
+
+- **Use**: which setting or group gets you there. Only for distinct uses.
+
+## Features
+
+- Three to six things it can do, not a list of parameters.
+
+## Measuring and Fit
+
+What to measure, where it goes, and what to test print first.
+
+## Assembly
+
+1. How the pieces go together or mount.
+
+## Parameters
+
+### Parameter or Group Label
+
+Only what a tooltip cannot explain, such as settings that affect each other.
+
+## Printing
+
+Only what is not obvious: material, supports, parts that can fuse.
+
+## Notes
+
+Untested dimensions and known limits.
+```
+
+Leave out presets, defaults, sizes, parameter tables and export commands: the
+app and `presets.json` already have them, and copies go stale. Name parameters
+by the label the app shows. Call a size or fit tested only where a preset's
+`verification` says so.
 
 ## API
 
