@@ -213,11 +213,12 @@ SliderCAD keeps code clean by storing variations outside Python in JSON:
     1. Model defaults (including `group(..., preset=..., params=...)`)
     2. Referenced component/spec preset
     3. Parent preset's sparse `params` overrides
+    4. Your own customizations to that preset, if you have any
 - **Verification badges:** Every preset (and the code defaults) can record a
   verification status — `unverified`, `unusable`, `usable`, or `verified` —
   along with a short note (material, nozzle, fit feedback, or datasheet/caliper
   reference).
-- **Save as Defaults:** Writes edited literal defaults back into `<model>.py`
+- **Update source file:** Writes edited literal defaults back into `<model>.py`
   safely without touching surrounding code or comments.
 - **Loading presets in scripts:** Call `load_preset(ModelParams, "<key>")` from
   `slidercad` in standalone scripts to construct the exact same layered preset
