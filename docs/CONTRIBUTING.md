@@ -300,6 +300,31 @@ E2E tests in the same commit; see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
 go test -tags e2e -v -count=1 ./tests/e2e/...
 ```
 
+### UI tests
+
+`frontend/ui-tests/` drives the whole app in a browser with Playwright. Each run
+builds the frontend and the server first, and each test gets its own server,
+settings, copy of the demo library and browser profile, deleted afterwards. It
+needs Go, Google Chrome and a Python with `build123d` (`E2E_PYTHON_PATH`, the
+repository's `.venv`, or the one SliderCAD set up).
+
+```bash
+cd frontend
+npm run test:ui                  # every UI test
+npm run test:ui -- explorer      # the files whose name matches
+npm run test:ui -- scratch/mine  # a throwaway check, in the ignored scratch/ folder
+```
+
+Start from the `app` fixture in `ui-tests/app.ts`, which finds the panes and the
+Explorer's rows by name, and add to it rather than working around it. Find
+everything else by role, name or label (`getByRole`, `getByTitle`), so the
+accessible name is tested too. Never click at a place on the screen: a
+`position` is only for testing the edges of an element already found by name.
+Wait with `expect`, not with a fixed delay. When a test fails, its folder in
+`ui-tests/results/` has a screenshot and the page's contents by role and name.
+
+CI does not run these yet, so run the ones your change affects.
+
 ### Staging states for manual testing
 
 Some screens appear only in states that are slow to reach by hand: a library
