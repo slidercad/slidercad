@@ -487,30 +487,8 @@ func FilterParams(raw map[string]any, defaults map[string]any) map[string]any {
 	return res
 }
 
-// MergeWithDefaults overlays sparse preset overrides onto canonical defaults.
-func MergeWithDefaults(defaults map[string]any, overrides map[string]any) map[string]any {
-	merged := deepCopyMap(defaults)
-	for k, v := range overrides {
-		defVal, exists := merged[k]
-		if !exists {
-			continue
-		}
-		defMap, defIsMap := defVal.(map[string]any)
-		valMap, valIsMap := v.(map[string]any)
-		if defIsMap && valIsMap {
-			merged[k] = MergeWithDefaults(defMap, valMap)
-		} else {
-			merged[k] = deepCopyValue(v)
-		}
-	}
-	return merged
-}
-
-// SparseDiff computes only the fields that differ from canonical defaults.
-func SparseDiff(current map[string]any, defaults map[string]any) map[string]any {
-	return sparseDiffWithShape(current, defaults, defaults)
-}
-
+// sparseDiffWithShape returns the values in current that differ from baseline. shape names the
+// valid keys of a nullable group that baseline has turned off.
 func sparseDiffWithShape(current map[string]any, baseline map[string]any, shape map[string]any) map[string]any {
 	diff := make(map[string]any)
 	for k, defVal := range baseline {

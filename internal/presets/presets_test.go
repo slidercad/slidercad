@@ -57,7 +57,7 @@ func TestSparseDiffAndFilter(t *testing.T) {
 		},
 	}
 
-	diff := SparseDiff(current, defaults)
+	diff := sparseDiffWithShape(current, defaults, defaults)
 	if diff["shaft_diameter"] != 12.7 {
 		t.Fatalf("expected shaft_diameter=12.7, got %v", diff["shaft_diameter"])
 	}
@@ -78,11 +78,6 @@ func TestSparseDiffAndFilter(t *testing.T) {
 	}, defaults)
 	if _, exists := filtered["removed_field"]; exists {
 		t.Fatalf("stale key should be filtered out")
-	}
-
-	merged := MergeWithDefaults(defaults, filtered)
-	if merged["shaft_diameter"] != 12.7 || merged["cap_style"] != "chamfer" {
-		t.Fatalf("unexpected merged result: %#v", merged)
 	}
 }
 
@@ -303,7 +298,7 @@ func TestSparseDiffWithListItems(t *testing.T) {
 			},
 		},
 	}
-	if diff := SparseDiff(same, defaults); len(diff) != 0 {
+	if diff := sparseDiffWithShape(same, defaults, defaults); len(diff) != 0 {
 		t.Fatalf("expected empty sparse diff for equivalent list items, got %#v", diff)
 	}
 
@@ -316,7 +311,7 @@ func TestSparseDiffWithListItems(t *testing.T) {
 			},
 		},
 	}
-	diff := SparseDiff(changed, defaults)
+	diff := sparseDiffWithShape(changed, defaults, defaults)
 	cutoutsDiff, ok := diff["cutouts"].(map[string]any)
 	if !ok {
 		t.Fatalf("expected cutouts diff map, got %#v", diff)
@@ -326,12 +321,10 @@ func TestSparseDiffWithListItems(t *testing.T) {
 		t.Fatalf("expected 2 items in cutouts diff, got %#v", cutoutsDiff["items"])
 	}
 
-	merged := MergeWithDefaults(defaults, map[string]any{})
-	mergedItems := merged["cutouts"].(map[string]any)["items"].([]any)
-	mergedItems[0].(map[string]any)["leg"] = "y"
-	origLeg := defaults["cutouts"].(map[string]any)["items"].([]any)[0].(map[string]any)["leg"]
-	if origLeg != "x" {
-		t.Fatalf("MergeWithDefaults mutated original defaults slice: got leg=%v", origLeg)
+	itemsDiff[0].(map[string]any)["leg"] = "z"
+	changedItems := changed["cutouts"].(map[string]any)["items"].([]any)
+	if leg := changedItems[0].(map[string]any)["leg"]; leg != "x" {
+		t.Fatalf("diff shares list items with the values it was made from: got leg=%v", leg)
 	}
 }
 

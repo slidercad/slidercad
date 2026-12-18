@@ -47,7 +47,7 @@ func deepCopyAnyMap(src map[string]any) map[string]any {
 }
 
 // buildSchemaShape returns a defaults map where any nil nullable groups are populated
-// with their schema group_defaults so FilterParams/SparseDiff know all valid nested keys.
+// with their schema group_defaults so saving a preset knows all valid nested keys.
 func buildSchemaShape(defaults map[string]any, fields []worker.ParamField) map[string]any {
 	shape := deepCopyAnyMap(defaults)
 	applyFieldGroupDefaults(shape, fields)
