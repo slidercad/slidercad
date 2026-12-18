@@ -1,3 +1,5 @@
+import type { AccentColors, AccentRole } from './accentColors';
+import { applyAccentColors } from './accentColorsDom';
 import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
@@ -1073,7 +1075,25 @@ export class StudioState {
 
 	setTheme(theme: string): Promise<void> {
 		this.applyThemeDom(theme);
+		applyAccentColors(this.theme, this.accentColors);
 		return this.saveAppearance({ theme });
+	}
+
+	/** The user's own accent colours for the current theme. */
+	accentColors = $derived<AccentColors>(this.config.theme_colors?.[this.theme] ?? {});
+
+	/** Shows a colour without saving it, while its slider is dragged. */
+	previewAccentColor(role: AccentRole, hex: string): void {
+		applyAccentColors(this.theme, { ...this.accentColors, [role]: hex });
+	}
+
+	/** Saves a colour for the current theme; null goes back to the theme's own. */
+	setAccentColor(role: AccentRole, hex: string | null): Promise<void> {
+		const colors = { ...this.accentColors };
+		if (hex) colors[role] = hex;
+		else delete colors[role];
+		applyAccentColors(this.theme, colors);
+		return this.saveAppearance({ theme_colors: { ...this.config.theme_colors, [this.theme]: colors } });
 	}
 
 	setParameterStyle(parameter_style: ParameterStyle): Promise<void> {
@@ -1125,6 +1145,8 @@ export class StudioState {
 			if (resp.config.theme) {
 				this.applyThemeDom(resp.config.theme);
 			}
+			// Not before the config is known: until then theme-init.js's copy is on the page.
+			applyAccentColors(this.theme, this.accentColors);
 		} catch (err) {
 			this.workerError = err instanceof Error ? err.message : String(err);
 		}

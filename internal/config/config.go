@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,21 +52,42 @@ type LibraryOrigin struct {
 	TreeHash string `json:"tree_hash,omitempty"`
 }
 
+// ThemeColors are the user's own accent colours for one theme, as "#rrggbb". Empty means the theme's own.
+type ThemeColors struct {
+	Primary   string `json:"primary,omitempty"`
+	Secondary string `json:"secondary,omitempty"`
+	Accent    string `json:"accent,omitempty"`
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
+// Valid reports whether every colour that is set is a lowercase "#rrggbb".
+func (t ThemeColors) Valid() bool {
+	for _, color := range []string{t.Primary, t.Secondary, t.Accent} {
+		if color != "" && !hexColor.MatchString(color) {
+			return false
+		}
+	}
+	return true
+}
+
 // Config holds persisted user settings for SliderCAD.
 type Config struct {
-	Libraries           []Library `json:"libraries"`
-	PythonPath          string    `json:"python_path"`
-	ExportDir           string    `json:"export_dir"`
-	Theme               string    `json:"theme"`
-	ParameterStyle      string    `json:"parameter_style,omitempty"`   // empty means sections
-	PresetSaveScope     string    `json:"preset_save_scope,omitempty"` // "user" or "library"
-	OnboardingCompleted bool      `json:"onboarding_completed,omitempty"`
-	OnboardingSkipped   bool      `json:"onboarding_skipped,omitempty"`
-	EditorCommand       string    `json:"editor_command,omitempty"`
-	SlicerCommand       string    `json:"slicer_command,omitempty"`
-	ExportQuality       string    `json:"export_quality,omitempty"`
-	DismissedSkillHash  string    `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
-	CustomSkillDirs     []string  `json:"custom_skill_dirs,omitempty"`
+	Libraries      []Library `json:"libraries"`
+	PythonPath     string    `json:"python_path"`
+	ExportDir      string    `json:"export_dir"`
+	Theme          string    `json:"theme"`
+	ParameterStyle string    `json:"parameter_style,omitempty"` // empty means sections
+	// ThemeColors is keyed by theme id.
+	ThemeColors         map[string]ThemeColors `json:"theme_colors,omitempty"`
+	PresetSaveScope     string                 `json:"preset_save_scope,omitempty"` // "user" or "library"
+	OnboardingCompleted bool                   `json:"onboarding_completed,omitempty"`
+	OnboardingSkipped   bool                   `json:"onboarding_skipped,omitempty"`
+	EditorCommand       string                 `json:"editor_command,omitempty"`
+	SlicerCommand       string                 `json:"slicer_command,omitempty"`
+	ExportQuality       string                 `json:"export_quality,omitempty"`
+	DismissedSkillHash  string                 `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
+	CustomSkillDirs     []string               `json:"custom_skill_dirs,omitempty"`
 	// CheckForUpdates turns automatic update checks on or off. Unset means the
 	// mode's default; see UpdatesCheckEnabled.
 	CheckForUpdates *bool `json:"check_for_updates,omitempty"`
@@ -129,6 +151,7 @@ func cloneConfig(src Config) Config {
 		out.CustomSkillDirs = make([]string, len(src.CustomSkillDirs))
 		copy(out.CustomSkillDirs, src.CustomSkillDirs)
 	}
+	out.ThemeColors = maps.Clone(src.ThemeColors)
 	if src.CheckForUpdates != nil {
 		v := *src.CheckForUpdates
 		out.CheckForUpdates = &v

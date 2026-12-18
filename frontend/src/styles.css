@@ -530,7 +530,8 @@ dialog.studio-dialog {
 		--soft-wash-strength: 12%;
 
 		/* The logo's blue (the cube, "CAD" and the slider bar). A logotype has no contrast floor, so it
-		   keeps the primary fill in every theme rather than the paler or darker primary text colour. */
+		   keeps the primary fill in every theme rather than the paler or darker primary text colour, and
+		   accentColorsDom.ts holds it there when the user picks a primary of their own. */
 		--brand-color: var(--color-primary);
 
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
@@ -620,6 +621,14 @@ dialog.studio-dialog {
 		--agent-skills-secondary-opacity: 0.6;
 
 		/* FormField: a label, the control, and optional help text under it */
+		/* ColorField: a swatch that opens hue, saturation and lightness sliders */
+		--color-field-swatch-size: 2rem;
+		--color-field-swatch-radius: var(--radius-field);
+		--color-field-border-color: color-mix(in oklab, var(--color-base-content) 30%, transparent);
+		--color-field-label-width: 4rem;
+		--color-field-track-height: 0.625rem;
+		--color-field-thumb-size: 1rem;
+
 		--form-field-gap: 0.375rem;
 		--form-field-body-gap: 0.25rem;
 		--form-field-label-font-size: var(--text-xs);
@@ -1697,6 +1706,65 @@ dialog.studio-dialog {
 		display: flex;
 		justify-content: flex-end;
 		gap: var(--library-list-badge-gap);
+	}
+
+	.color-field__swatch {
+		flex: none;
+		width: var(--color-field-swatch-size);
+		height: var(--color-field-swatch-size);
+		border: var(--border) solid var(--color-field-border-color);
+		border-radius: var(--color-field-swatch-radius);
+		cursor: pointer;
+	}
+
+	.color-field__swatch:focus-visible,
+	.color-field__slider:focus-visible {
+		outline: 2px solid var(--color-base-content);
+		outline-offset: 2px;
+	}
+
+	.color-field__sliders {
+		display: flex;
+		flex-direction: column;
+		gap: calc(var(--spacing) * 2);
+		padding-block: calc(var(--spacing) * 1.5);
+	}
+
+	.color-field__row {
+		display: grid;
+		grid-template-columns: var(--color-field-label-width) minmax(0, 1fr);
+		align-items: center;
+		font-size: var(--form-field-help-font-size);
+	}
+
+	.color-field__slider {
+		appearance: none;
+		width: 100%;
+		height: var(--color-field-track-height);
+		border-radius: var(--color-field-track-height);
+		background: var(--color-field-track);
+		cursor: pointer;
+	}
+
+	/* Each engine ignores a rule that names the other's thumb, so the two cannot share one. */
+	.color-field__slider::-webkit-slider-thumb {
+		appearance: none;
+		width: var(--color-field-thumb-size);
+		height: var(--color-field-thumb-size);
+		border: 2px solid white;
+		border-radius: 50%;
+		background: transparent;
+		box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+	}
+
+	.color-field__slider::-moz-range-thumb {
+		box-sizing: border-box;
+		width: var(--color-field-thumb-size);
+		height: var(--color-field-thumb-size);
+		border: 2px solid white;
+		border-radius: 50%;
+		background: transparent;
+		box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
 	}
 
 	.form-field {

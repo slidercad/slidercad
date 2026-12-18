@@ -373,8 +373,9 @@ func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configRe
 // handleSaveAppearance saves how the app looks. A field left out keeps its value.
 func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Theme          *string `json:"theme"`
-		ParameterStyle *string `json:"parameter_style"`
+		Theme          *string                       `json:"theme"`
+		ThemeColors    map[string]config.ThemeColors `json:"theme_colors"`
+		ParameterStyle *string                       `json:"parameter_style"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -386,7 +387,16 @@ func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, colors := range req.ThemeColors {
+		if !colors.Valid() {
+			writeError(w, http.StatusBadRequest, "invalid_theme_color", "Colors must look like #1a2b3c")
+			return
+		}
+	}
 	if _, err := s.cfgStore.Update(func(c *config.Config) {
+		if req.ThemeColors != nil {
+			c.ThemeColors = req.ThemeColors
+		}
 		if req.Theme != nil {
 			c.Theme = strings.TrimSpace(*req.Theme)
 			if c.Theme == "" {

@@ -1,3 +1,5 @@
+import type { AccentColors } from './accentColors';
+
 export interface Library {
 	id: string;
 	name: string;
@@ -29,6 +31,8 @@ export type ParameterStyle = 'sections' | 'cards';
 export interface AppearanceConfig {
 	theme: string;
 	parameter_style?: ParameterStyle;
+	/** The user's own accent colours, by theme id. */
+	theme_colors?: Record<string, AccentColors>;
 }
 
 export interface Config extends AppearanceConfig {

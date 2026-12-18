@@ -74,14 +74,15 @@ a style plays a role in more than one place it becomes a component, a role class
   compiled into the bundle, never fetched at runtime.
 - **Shared UI components** — reach for these before writing markup: `FormField`
   (label, help, control), `PathInput` (monospace path or file name with an
-  optional suffix or joined button), `ExportFolderField`, `IconButton`
-  (icon-only buttons; `iconButtonClass()` where it must be a `<div>`),
-  `ToolbarButton` (small outlined text button in a list header), `Splitter` (the
-  draggable line between panes), `MenuItem` inside a `.menu-list` panel,
-  `Badge`, `NoticeDot`, `RowBadge`, `RowIcon`, `RowActionButton`, `RowNotice` (a
-  message under a list row with its buttons at the right), and the text role
-  classes `.hint` (`.hint--error`, `.hint--warning`), `.path-text`, and
-  `.quiet-action`. Extend a shared component rather than restyling a copy.
+  optional suffix or joined button), `ExportFolderField`, `ColorField` (hex code
+  and sliders; never `<input type="color">`), `IconButton` (icon-only buttons;
+  `iconButtonClass()` where it must be a `<div>`), `ToolbarButton` (small
+  outlined text button in a list header), `Splitter` (the draggable line between
+  panes), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
+  `RowBadge`, `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list
+  row with its buttons at the right), and the text role classes `.hint`
+  (`.hint--error`, `.hint--warning`), `.path-text`, and `.quiet-action`. Extend
+  a shared component rather than restyling a copy.
 - **Badges, notice dots and counts:** Use `Badge`, `NoticeDot`, `RowBadge`, and
   `RowIcon`, never a hand-styled `<span>`. `Badge` defaults to the house style
   (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant` (`solid`,

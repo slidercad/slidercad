@@ -189,7 +189,17 @@ func TestSaveAppearance(t *testing.T) {
 		t.Fatalf("an unknown parameter style: status = %d, want 400", code)
 	}
 
+	if code := save(`{"theme_colors":{"slider-gray":{"primary":"#ff8800"}}}`); code != http.StatusNoContent {
+		t.Fatalf("saving a theme colour: status = %d", code)
+	}
+	if code := save(`{"theme_colors":{"slider-gray":{"primary":"orange"}}}`); code != http.StatusBadRequest {
+		t.Fatalf("a colour that is not a hex code: status = %d, want 400", code)
+	}
+
 	cfg := srv.cfgStore.Get()
+	if got := cfg.ThemeColors["slider-gray"].Primary; got != "#ff8800" {
+		t.Fatalf("saved primary = %q", got)
+	}
 	if cfg.Theme != "slider-gray" || cfg.ParameterStyle != config.ParameterStyleCards {
 		t.Fatalf("each save should keep what it leaves out; got theme %q, style %q", cfg.Theme, cfg.ParameterStyle)
 	}
