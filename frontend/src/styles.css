@@ -1564,7 +1564,13 @@ dialog.studio-dialog {
 		column-gap: var(--nav-tree-row-gap);
 	}
 
+	/* The row highlights as one, so its button reaches out over the row's padding to take every click. */
 	.nav-tree__row-select {
+		--row-pad-x: calc(var(--nav-pane-gutter) - var(--nav-tree-row-inset));
+		margin-block: calc(-1 * var(--nav-tree-row-pad-y));
+		margin-left: calc(-1 * var(--row-pad-x));
+		padding-block: var(--nav-tree-row-pad-y);
+		padding-left: var(--row-pad-x);
 		column-gap: var(--nav-tree-row-gap);
 	}
 
