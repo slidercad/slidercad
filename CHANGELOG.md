@@ -12,6 +12,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Models choose how see-through their reference geometry is.** One opacity for every model could not suit both an extrusion around the part and a magnet inside a pocket. Reference geometry with no colour of its own is still standard gray at 25%; a model that colours it now gets that colour's own opacity, and solid if the colour gives none. The **Reference** menu's **Opacity** now applies to the open model only, until you close SliderCAD, and **Reset** goes back to what the model chose. An opacity you set in an earlier version is no longer used.
 - **`slidercad-cli preview` draws reference geometry as the app does**, in its own colour and opacity, or standard gray.
+- **The `slidercad-modeling` skill says how to build reference geometry**: in `preview_<stem>`, never in the part itself, see-through where it surrounds the part and solid where it sits in a pocket. Update the skill from SliderCAD's banner so your agents learn it.
 
 ## [0.10.0] - 2026-12-18
 

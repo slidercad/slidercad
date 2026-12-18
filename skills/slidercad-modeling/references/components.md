@@ -55,12 +55,13 @@ Values are layered, later wins:
 
 Store only values that differ.
 
-## Context geometry
+## Reference geometry
 
-`create_<stem>` returns only the printable part; mating context for a standalone
-preview goes in `preview_<stem>`, as
-[`model_contract.md`](model_contract.md#context-geometry-preview_stem)
-describes.
+A component opened on its own often needs something to show it against, such as
+the wall it attaches to. Build that in `preview_<stem>`, as
+[`model_contract.md`](model_contract.md#reference-geometry-preview_stem)
+describes. `create_<stem>` returns only the printable part, whether or not a
+host passed it placement arguments.
 
 ## Spec, helper, or plain parameters?
 
@@ -305,7 +306,7 @@ def create_finger_tab(
 
 
 def preview_finger_tab(params: FingerTabParams) -> Part:
-    """Context wall for standalone preview in SliderCAD."""
+    """Show the wall the tab attaches to."""
     wall = Pos(-2.0, 0, 0) * Box(
         4.0,
         params.width + 10.0,

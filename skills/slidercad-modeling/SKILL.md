@@ -7,7 +7,7 @@ description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametri
 
 For a model, component, or spec that SliderCAD should open, read
 [`references/model_contract.md`](references/model_contract.md) first. For
-components, specs, shared patterns, and context previews, read
+components, specs and shared patterns, read
 [`references/components.md`](references/components.md). If the folder you are
 working in has its own `AGENTS.md`, its rules take priority.
 
@@ -108,7 +108,11 @@ into the managed environment unless the user asks.
 - Default to `0.2` mm clearance between mating FDM parts.
 - Return parts ready to print: turned for strength and as few supports as
   possible, with the lowest face flat on `Z = 0`. Apply the same transform to
-  `preview_<stem>` so the context still lines up.
+  `preview_<stem>` so the reference geometry still lines up.
+- Show what the part fits against as
+  [reference geometry](references/model_contract.md#reference-geometry-preview_stem)
+  in `preview_<stem>`, never in what `create_<stem>` returns. Leave it uncolored
+  where it surrounds the part, and make it solid gray where it sits in a pocket.
 - Leave single-part models uncolored so SliderCAD applies its default palette.
   When coloring multi-part assemblies to distinguish parts, stick to readable
   mid-tones and avoid dark or near-black colors that hide edges and detail
@@ -157,13 +161,14 @@ change with it before handing it back:
    `preview_<stem>` build valid, non-empty geometry, and that `export_filename`
    returns a lowercase `snake_case` stem. Read the warnings too: more than one
    solid usually means pieces that do not touch, unless the model deliberately
-   returns several printable parts (context geometry belongs in
+   returns several printable parts (reference geometry belongs in
    `preview_<stem>`). Pass a folder to check everything in it.
 2. **`slidercad-cli preview <file>`**, adding `--preset <key>` for a preset. It
    draws iso, front, top and right views into one PNG and prints the image's
    path and the printable bounding box. Open the image and compare it, and the
-   box, with what the user asked for. `check` proves the model builds; only the
-   picture shows it is the right part.
+   box, with what the user asked for. Reference geometry should show without
+   hiding the part. `check` proves the model builds; only the picture shows it
+   is the right part.
 
 - **Iterate fast on slow or multi-part models:** `--preset <key>` checks one
   preset (`base` is the defaults), and `--no-build` checks everything but the

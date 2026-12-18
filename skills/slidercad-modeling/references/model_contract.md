@@ -219,18 +219,41 @@ SliderCAD reads types and field metadata, never `#` comments.
 - `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See
   [`when` paths](#when-paths).
 
-## Context geometry (`preview_<stem>`)
+## Reference geometry (`preview_<stem>`)
 
-`create_<stem>(params)` returns only what gets printed, so a model that embeds
-it with `insert(...)` never picks up reference shapes. To show what the part
-fits against (an extrusion, a wall, the object it holds), define an optional
-`preview_<stem>(params)` beside it:
+To show what the part fits against (an extrusion, a wall, a magnet in its
+pocket, the object it holds), define an optional `preview_<stem>(params)` beside
+`create_<stem>`. A plain script passes the same shapes to `show_reference(...)`.
 
-- It returns only the context shapes, in the same coordinate frame. Share
+- **Never return it from `create_<stem>`**, not even in a component opened on
+  its own. Whatever `create_<stem>` returns is exported, counted in the part's
+  size, and picked up by any model that inserts it; a see-through colour does
+  not change that. SliderCAD leaves `preview_<stem>` out of all three.
+- It returns only the reference shapes, in the same coordinate frame. Share
   placement math through a small `_layout(params)` helper.
-- SliderCAD draws them translucent gray, adds a Reference display menu to the
-  viewport, and leaves them out of exports and the printable bounding box.
-- A plain script passes the same kind of geometry to `show_reference(...)`.
+- Give each shape a `label` starting with `Reference`, such as
+  `"Reference Extrusion"`. It names the shape in the viewport's tree.
+- **Choose its opacity by where it sits:**
+
+| The reference...                                                   | Colour                                             | Drawn as              |
+| :----------------------------------------------------------------- | :------------------------------------------------- | :-------------------- |
+| Surrounds or covers the part: an extrusion, a wall, a panel, a bin | Set none                                           | Standard gray, at 25% |
+| Sits inside the part: a magnet, nut, bearing or insert in a pocket | `shape.color = Color(0.55, 0.58, 0.64)` (no alpha) | Standard gray, solid  |
+
+A solid shape around the part would hide it, and a see-through one in a pocket
+all but disappears. Keep to the standard gray, so reference geometry looks the
+same in every model, unless two references need telling apart. A colour's alpha
+is its opacity, and a colour without one is solid, so a coloured reference that
+covers the part needs an alpha: `Color(0.35, 0.62, 0.85, 0.25)`.
+
+```python
+def preview_label(params: LabelParams) -> Compound:
+    """Show the magnets in their pockets."""
+    magnet = Solid.make_cylinder(params.magnet.diameter / 2, params.magnet.thickness)
+    magnet.label = "Reference Magnet"
+    magnet.color = Color(0.55, 0.58, 0.64)  # solid, because it sits in a pocket
+    return Compound(children=[Pos(x, y) * magnet for x, y in _layout(params).magnets])
+```
 
 ## Parameter conventions
 
