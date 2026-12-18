@@ -123,9 +123,9 @@ Its `library.json` has `"id": "slidercad_models"`. Take the first that applies:
    `library.json`.
 2. A sibling of the library you are working in that holds it.
 
-If you find it, read the "Model Catalog" table in its `README.md`, open the one
-or two closest models, and follow their structure, parameter style and
-components. For the shape of each kind of file, read one example of it:
+If you find it, read the "Models" table in its `README.md`, open the one or two
+closest models, and follow their structure, parameter style and components. For
+the shape of each kind of file, read one example of it:
 
 - **Model:** `gridfinity_bin/gridfinity_bin.py`, a model built from components
   in stages.

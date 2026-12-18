@@ -94,8 +94,9 @@ holds **geometry**; the rules for each are in
 - The preset a model names in `group(SpecParams, preset="<key>")` is where it
   starts. A model preset's `component_presets` overrides it, and the user's pick
   overrides both.
-- Geometry for the object goes in a component named for the object (`magnet`,
-  not `magnet_disc`), so the `<Stem>Params` classes never collide.
+- Geometry for the object goes in a component named for the object
+  (`rack_rails`, not `equipment_rack`), so the `<Stem>Params` classes never
+  collide.
 - A spec shares definitions, not selections: each model that links it picks its
   own preset.
 
@@ -175,7 +176,7 @@ arguments (`length`, `centered`, how many units to show) on the component, so
 they never clutter the spec's presets:
 
 ```python
-# specs/magnet_disc/magnet_disc.py: values only
+# specs/equipment_rack/equipment_rack.py: values only (shortened)
 from __future__ import annotations
 
 __role__ = "spec"
@@ -186,52 +187,67 @@ from slidercad import param
 
 
 @dataclass
-class MagnetDiscParams:
-    diameter: float = param(unit="mm", min=2.0)  # no default
-    thickness: float = param(unit="mm", min=0.5)
+class EquipmentRackParams:
+    panel_width: float = param(unit="mm", min=150.0)  # no default
+    rail_opening: float = param(unit="mm", min=100.0)
+    unit_height: float = param(unit="mm", min=40.0)
 ```
 
 ```json
 {
-	"preferred": "disc_6x2",
+	"preferred": "rack_19in_m6",
 	"presets": {
-		"disc_6x2": {
-			"label": "6 × 2 mm Disc",
-			"params": { "diameter": 6.0, "thickness": 2.0 }
+		"rack_19in_m6": {
+			"label": "19-inch EIA-310 - M6 Cage Nuts",
+			"params": {
+				"panel_width": 482.6,
+				"rail_opening": 450,
+				"unit_height": 44.45
+			}
 		},
-		"disc_8x3": {
-			"label": "8 × 3 mm Disc",
-			"params": { "diameter": 8.0, "thickness": 3.0 }
+		"ten_inch_m6_cage_nuts": {
+			"label": "10-inch Rack - M6 Cage Nuts",
+			"params": {
+				"panel_width": 254,
+				"rail_opening": 222.3,
+				"unit_height": 44.45
+			}
 		}
 	}
 }
 ```
 
 ```python
-# components/magnet/magnet.py: the geometry the spec's values describe
+# components/rack_rails/rack_rails.py: the geometry the spec's values describe (shortened)
 from __future__ import annotations
 
 __role__ = "component"
 
 from dataclasses import dataclass
 
-from build123d import Align, Cylinder, Part
-from slidercad import group
-from specs.magnet_disc import MagnetDiscParams
+from build123d import Align, Box, Part, Pos
+from slidercad import group, param
+from specs.equipment_rack import EquipmentRackParams
 
 
 @dataclass
-class MagnetParams:
-    magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")
+class RackRailsParams:
+    rack: EquipmentRackParams = group(EquipmentRackParams, preset="rack_19in_m6")
+    units: int = param(2, unit="U", min=1, max=12)
 
 
-def create_magnet(params: MagnetParams) -> Part:
-    return Cylinder(params.magnet.diameter / 2, params.magnet.thickness, align=(Align.CENTER, Align.CENTER, Align.MIN))
+def create_rack_rails(params: RackRailsParams) -> Part:
+    rack = params.rack
+    width = (rack.panel_width - rack.rail_opening) / 2
+    rail = Box(width, 2.0, params.units * rack.unit_height, align=Align.MIN)
+    return Pos(-rack.panel_width / 2, 0, 0) * rail + Pos(rack.rail_opening / 2, 0, 0) * rail
 ```
 
-A model that pockets the magnet links the spec the same way, and a model that
-draws it passes the group on:
-`create_magnet(MagnetParams(magnet=params.magnets.magnet))`.
+A model that bolts to the rack links the spec the same way, and a model that
+draws the rails passes the group on:
+`create_rack_rails(RackRailsParams(rack=params.rack, units=params.units))`. An
+object that is one `build123d` call, such as a disc magnet, needs no component:
+draw it in the model that shows it.
 
 A parent that needs the object at a size it computes builds the component's
 parameters itself:

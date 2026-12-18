@@ -86,9 +86,9 @@ Ask one question: **does the parent model consume geometry or numbers?**
       `preset=` names the one the model was designed around and is required. To
       add or edit a spec's presets, click the spec in the Explorer sidebar; a
       new preset starts as a copy of the one on screen.
-    - **When the standard needs geometry**, a magnet to pocket or an extrusion
-      to clamp onto, the geometry goes in a component named for the object that
-      takes the spec as a group: `magnet_disc` (spec) and `magnet` (component).
+    - **When the standard needs geometry**, rack rails or an extrusion to clamp
+      onto, the geometry goes in a component named for the object that takes the
+      spec as a group: `equipment_rack` (spec) and `rack_rails` (component).
 - **Use a Helper** (`__role__ = "helper"`) for support modules, shared math,
   fixed internal lookup tables (where a model exposes a constrained
   `Literal[...]` dropdown and looks up dimensions in Python), or reusable inline
