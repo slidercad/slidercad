@@ -27,6 +27,7 @@ def _make_cube_part(
     size: float = 10.0,
     rgb: tuple[int, int, int] = (85, 160, 227),
     is_reference: bool = False,
+    alpha: float = 1.0,
 ) -> cli_preview.MeshPart:
     cx, cy, cz = center
     h = size * 0.5
@@ -75,7 +76,9 @@ def _make_cube_part(
         (3, 7),
     ]
     edges = [np.array([verts[a], verts[b]], dtype=np.float64) for a, b in edge_pairs]
-    return cli_preview.MeshPart(vertices=verts, triangles=tris, edges=edges, rgb=rgb, is_reference=is_reference)
+    return cli_preview.MeshPart(
+        vertices=verts, triangles=tris, edges=edges, rgb=rgb, is_reference=is_reference, alpha=alpha
+    )
 
 
 def _decode_png(raw: bytes) -> tuple[int, int, np.ndarray]:
@@ -183,10 +186,16 @@ def test_render_contact_sheet_cube_and_depth_order() -> None:
 @pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_render_contact_sheet_reference_blending() -> None:
     solid_cube = _make_cube_part(center=(0.0, 0.0, 0.0), size=10.0, rgb=(200, 80, 40), is_reference=False)
-    ref_cube = _make_cube_part(center=(0.0, -15.0, 0.0), size=10.0, rgb=(140, 148, 163), is_reference=True)
-    sheet_with_ref, _ = cli_preview.render_contact_sheet([solid_cube, ref_cube], size=128)
-    sheet_no_ref, _ = cli_preview.render_contact_sheet([solid_cube], size=128)
-    assert not np.array_equal(sheet_with_ref, sheet_no_ref)
+
+    # In the front view the reference cube covers the printable one.
+    def front_red_minus_blue(alpha: float) -> int:
+        ref = _make_cube_part(center=(0.0, -15.0, 0.0), size=10.0, rgb=(140, 148, 163), is_reference=True, alpha=alpha)
+        sheet, _ = cli_preview.render_contact_sheet([solid_cube, ref], size=128)
+        pixel = sheet[32, 64 + 32]
+        return int(pixel[0]) - int(pixel[2])
+
+    assert front_red_minus_blue(0.25) > front_red_minus_blue(0.6) > 0  # the orange part shows through
+    assert front_red_minus_blue(1.0) < 0  # a solid reference hides it
 
 
 def test_cli_export_mocked(
@@ -338,7 +347,7 @@ def test_cli_preview_mocked(
     ) -> tuple[list[cli_preview.MeshPart], tuple[float, float, float]]:
         parts = [_make_cube_part(size=20.0)]
         if preview_result is not None:
-            parts.append(_make_cube_part(center=(0.0, -25.0, 0.0), size=10.0, is_reference=True))
+            parts.append(_make_cube_part(center=(0.0, -25.0, 0.0), size=10.0, is_reference=True, alpha=0.25))
         return parts, (20.0, 20.0, 20.0)
 
     monkeypatch.setattr(WorkerState, "build_shape", fake_build_shape)

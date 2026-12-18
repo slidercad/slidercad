@@ -35,7 +35,6 @@ _BG_RGB = (244, 245, 247)
 _DIVIDER_RGB = (205, 210, 218)
 _EDGE_RGB = (35, 40, 48)
 _REF_EDGE_RGB = (120, 126, 136)
-_REF_ALPHA = 0.35
 
 
 @dataclasses.dataclass
@@ -47,6 +46,7 @@ class MeshPart:
     edges: list[np.ndarray]  # each (K, 3) float64
     rgb: tuple[int, int, int]
     is_reference: bool = False
+    alpha: float = 1.0  # honoured for reference parts; printable parts are always drawn solid
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -260,27 +260,30 @@ def _render_tile(
     z_buf = np.full((tile, tile), -np.inf, dtype=np.float64)
     z_eps = max(diag * 0.004, 0.05)
 
-    printable = [p for p in parts if not p.is_reference]
-    reference = [p for p in parts if p.is_reference]
+    see_through = [p for p in parts if p.is_reference and p.alpha < 1.0]
+    solid = [p for p in parts if not (p.is_reference and p.alpha < 1.0)]
 
-    for part in printable:
+    for part in solid:
         _rasterize_part(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, light_dir)
-    for part in printable:
-        _draw_edges(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, z_eps, _EDGE_RGB)
+    for part in solid:
+        edge_rgb = _REF_EDGE_RGB if part.is_reference else _EDGE_RGB
+        _draw_edges(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, z_eps, edge_rgb)
 
-    if reference:
+    if see_through:
         ref_color = np.full((tile, tile, 3), _BG_RGB, dtype=np.uint8)
         ref_z = np.full((tile, tile), -np.inf, dtype=np.float64)
-        for part in reference:
+        ref_alpha = np.zeros((tile, tile), dtype=np.float64)
+        for part in see_through:
+            z_before = ref_z.copy()
             _rasterize_part(np, ref_color, ref_z, part, center, right, up, fwd, scale, tile, light_dir)
-        for part in reference:
+            # Only the nearest surface is drawn, but the app shows a part's front and back faces.
+            ref_alpha[ref_z > z_before] = 1.0 - (1.0 - part.alpha) ** 2
+        for part in see_through:
             _draw_edges(np, ref_color, ref_z, part, center, right, up, fwd, scale, tile, z_eps, _REF_EDGE_RGB)
         ref_mask = np.isfinite(ref_z) & (ref_z > z_buf)
         if np.any(ref_mask):
-            blended = (
-                color_buf[ref_mask].astype(np.float64) * (1.0 - _REF_ALPHA)
-                + ref_color[ref_mask].astype(np.float64) * _REF_ALPHA
-            )
+            alpha = ref_alpha[ref_mask][:, None]
+            blended = color_buf[ref_mask].astype(np.float64) * (1.0 - alpha) + ref_color[ref_mask] * alpha
             color_buf[ref_mask] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
 
     return color_buf
@@ -366,22 +369,12 @@ def _sample_shape_edges(shp: Any) -> list[np.ndarray]:
 
 
 def _tessellate_part_list(
-    named_parts: list[tuple[str, Any, Any, str, Any]],
+    named_parts: list[tuple[str, Any, str, float, bool]],
     tolerance: float,
-    *,
-    is_reference: bool,
 ) -> list[MeshPart]:
-    from slidercad_worker import tessellate
-
     np = _require_numpy()
     mesh_parts: list[MeshPart] = []
-    for idx, (_name, shp, color, _parent, _loc) in enumerate(named_parts):
-        fallback = (
-            tessellate.DEFAULT_REFERENCE_HEX
-            if is_reference
-            else tessellate.DEFAULT_COLORS[idx % len(tessellate.DEFAULT_COLORS)]
-        )
-        hex_color, _alpha = tessellate._color_to_hex(color, fallback)
+    for _name, shp, hex_color, alpha, is_reference in named_parts:
         rgb = _hex_to_rgb(hex_color)
         verts_raw, tris_raw = shp.tessellate(tolerance)
         verts = np.array([[float(v.X), float(v.Y), float(v.Z)] for v in verts_raw], dtype=np.float64)
@@ -394,13 +387,14 @@ def _tessellate_part_list(
                 edges=edges,
                 rgb=rgb,
                 is_reference=is_reference,
+                alpha=alpha,
             )
         )
     return mesh_parts
 
 
 def _parts_bbox(
-    parts: Sequence[tuple[str, Any, Any, str, Any]],
+    parts: Sequence[tuple[str, Any, str, float, bool]],
 ) -> tuple[float, float, float, float, float, float] | None:
     bounds: list[float] | None = None
     for _, shp, _, _, _ in parts:
@@ -442,7 +436,11 @@ def tessellate_shapes(
     printable_raw = tessellate.collect_named_parts(result, root_name)
     if not printable_raw:
         raise ValueError("No printable geometry to preview.")
-    ref_raw = tessellate.collect_named_parts(preview_result, root_name) if preview_result is not None else []
+    ref_raw = (
+        tessellate.collect_named_parts(preview_result, "Reference", is_reference=True)
+        if preview_result is not None
+        else []
+    )
 
     printable_bb = _parts_bbox(printable_raw)
     if printable_bb is None:
@@ -459,9 +457,7 @@ def tessellate_shapes(
     )
     tolerance = max(diag * 0.002, 0.05)
 
-    parts = _tessellate_part_list(printable_raw, tolerance, is_reference=False)
-    if ref_raw:
-        parts.extend(_tessellate_part_list(ref_raw, tolerance, is_reference=True))
+    parts = _tessellate_part_list([*printable_raw, *ref_raw], tolerance)
     return parts, (dx, dy, dz)
 
 

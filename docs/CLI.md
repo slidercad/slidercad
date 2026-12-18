@@ -249,7 +249,7 @@ one shared scale with flat Lambert shading and B-Rep edges:
 - **`--size PX`** (default `1024`, range `64`–`4096`): output square image size
   in pixels.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
-  geometry.
+  geometry, which is otherwise drawn in the colour and opacity the app uses.
 
 Prints the PNG path, view layout, scale (`px/mm`), and printable bounding box
 (`dx x dy x dz mm`) to `stdout`. Exit codes: `0` on success, `1` on preset/build
