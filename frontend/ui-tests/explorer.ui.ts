@@ -1,0 +1,29 @@
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test } from './app';
+
+test('a model row takes a right-click anywhere on it', async ({ app }) => {
+	const row = app.row('Gridfinity Bin');
+	const { height } = (await row.boundingBox())!;
+	for (const y of [1, height / 2, height - 1]) {
+		await row.click({ button: 'right', position: { x: 60, y } });
+		await expect(app.menu, `right-click ${y}px down the row`).toHaveAccessibleName('Actions for Gridfinity Bin');
+		await app.page.keyboard.press('Escape');
+		await expect(app.menu).toBeHidden();
+	}
+});
+
+test('a README heading link scrolls the README, not the app', async ({ app }) => {
+	const filler = 'A line of text.\n\n'.repeat(80);
+	writeFileSync(
+		path.join(app.libraryDir, 'gridfinity_bin', 'README.md'),
+		`# Bin\n\n[Jump to the end](#the-end)\n\n${filler}## The End\n\n${filler}`,
+	);
+	// Short enough that the Explorer's list is taller than the window.
+	await app.page.setViewportSize({ width: 1400, height: 300 });
+	await app.open('Gridfinity Bin');
+	await app.page.getByRole('tab', { name: 'README' }).click();
+	await app.page.getByRole('link', { name: 'Jump to the end' }).click();
+	await expect(app.page.getByRole('heading', { name: 'The End' })).toBeInViewport();
+	expect(await app.page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
+});

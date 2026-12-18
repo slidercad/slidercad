@@ -3,6 +3,8 @@ bin
 frontend/dist
 frontend/bindings
 frontend/node_modules
+frontend/ui-tests/results
+frontend/ui-tests/scratch
 build/linux/*.desktop
 build/linux/appimage/build
 build/darwin/icons.icns
