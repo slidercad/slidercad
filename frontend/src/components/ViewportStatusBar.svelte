@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { copyText } from '../lib/clipboard';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
+	import { formatOpacityRange } from '../lib/referenceDisplay';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
 	import LucideCheck from '~icons/lucide/check';
@@ -431,7 +432,7 @@
 								<div class="flex items-center justify-between gap-2">
 									<label for="reference-opacity-range" class="text-xs">Opacity</label>
 									<span class="path-text tabular-nums">
-										{Math.round(studio.referenceOpacity * 100)}%
+										{formatOpacityRange(studio.referenceOpacity)}
 									</span>
 								</div>
 								<input
@@ -441,7 +442,7 @@
 									min="0.05"
 									max="1"
 									step="0.05"
-									value={studio.referenceOpacity}
+									value={studio.referenceOpacity.max}
 									disabled={!studio.showReference}
 									oninput={(e) =>
 										studio.setReferenceOpacity(Number((e.currentTarget as HTMLInputElement).value))}

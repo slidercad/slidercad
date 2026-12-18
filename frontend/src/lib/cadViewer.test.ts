@@ -498,9 +498,8 @@ describe('CadViewportController', () => {
 		ctrl2.dispose();
 	});
 
-	it('applies and persists reference opacity, edge visibility, and edge opacity preferences', () => {
+	it('keeps the reference opacity a model sets, and persists edge visibility and edge opacity', () => {
 		const ctrl = new CadViewportController(container, 'dark');
-		expect(ctrl.getReferenceOpacity()).toBe(0.25);
 		expect(ctrl.getShowReferenceEdges()).toBe(true);
 		expect(ctrl.getReferenceEdgeOpacity()).toBe(0.2);
 
@@ -517,7 +516,7 @@ describe('CadViewportController', () => {
 			parts: Array<{ id: string; alpha: number; state: [number, number] }>;
 		};
 		expect(rendered.parts[0]).toEqual({ id: '/root/partA', alpha: 1.0, state: [1, 1] });
-		expect(rendered.parts[1]).toEqual({ id: '/root/partB', alpha: 0.25, state: [1, 1] });
+		expect(rendered.parts[1]).toEqual({ id: '/root/partB', alpha: 0.3, state: [1, 1] });
 		// Edge material receives initial referenceEdgeOpacity and depthWrite=false on render
 		expect(v.rendered.nestedGroup.groups['/root/partB'].edgeMaterial).toMatchObject({
 			opacity: 0.2,
@@ -525,12 +524,15 @@ describe('CadViewportController', () => {
 			depthWrite: false,
 			needsUpdate: true,
 		});
-		// Input payload must not be mutated in place
+
+		// An override replaces the model's opacity without changing the input payload
+		ctrl.renderShapes('lib/lug', rawShapes, false, ['/root/partB'], 0.8);
+		const overridden = v.lastRenderArgs!.shapes as { parts: Array<{ alpha: number }> };
+		expect(overridden.parts.map((p) => p.alpha)).toEqual([1.0, 0.8]);
 		expect(rawShapes.parts[1].alpha).toBe(0.3);
 
 		// Live opacity update mutates the Three.js ObjectGroup and triggers redraw
-		ctrl.setReferenceOpacity(['/root/partB'], 0.6);
-		expect(ctrl.getReferenceOpacity()).toBe(0.6);
+		ctrl.setReferenceOpacities({ '/root/partB': 0.6 });
 		expect(v.rendered.nestedGroup.groups['/root/partB'].alpha).toBe(0.6);
 		expect(v.rendered.nestedGroup.groups['/root/partB'].setTransparent).toHaveBeenCalledWith(false);
 		expect(v.update).toHaveBeenCalled();
@@ -546,11 +548,11 @@ describe('CadViewportController', () => {
 		expect(ctrl.getShowReferenceEdges()).toBe(false);
 		expect(v.setStates).toHaveBeenLastCalledWith({ '/root/partB': [1, 0] });
 
-		// Persists across controller instances
+		// Edge settings persist across controller instances; opacity belongs to the model
 		vi.advanceTimersByTime(200);
+		expect(localStorage.getItem('slidercad-viewer-prefs')).not.toContain('referenceOpacity');
 		ctrl.dispose();
 		const ctrl2 = new CadViewportController(container, 'dark');
-		expect(ctrl2.getReferenceOpacity()).toBe(0.6);
 		expect(ctrl2.getShowReferenceEdges()).toBe(false);
 		expect(ctrl2.getReferenceEdgeOpacity()).toBe(0.45);
 		ctrl2.dispose();

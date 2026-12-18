@@ -20,12 +20,9 @@ import type {
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
-	DEFAULT_REFERENCE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
 } from './referenceDisplay';
 import { LIGHT_THEMES } from './themes';
-
-export { DEFAULT_REFERENCE_EDGE_OPACITY, DEFAULT_REFERENCE_OPACITY, DEFAULT_SHOW_REFERENCE_EDGES };
 
 const VIEWER_PREFS_STORAGE_KEY = 'slidercad-viewer-prefs';
 
@@ -58,7 +55,6 @@ export interface ViewerDisplayPrefs {
 	studioShadowSoftness: number;
 	studioAOIntensity: number;
 	showReference: boolean;
-	referenceOpacity: number;
 	showReferenceEdges: boolean;
 	referenceEdgeOpacity: number;
 }
@@ -66,7 +62,7 @@ export interface ViewerDisplayPrefs {
 function applyReferenceDisplayToShapes(
 	shapes: unknown,
 	referencePartIds: string[],
-	opacity: number,
+	opacityOverride: number | null,
 	showReference: boolean,
 	showReferenceEdges: boolean,
 ): unknown {
@@ -96,7 +92,8 @@ function applyReferenceDisplayToShapes(
 		const cloned: Record<string, unknown> = { ...rec };
 		if (partsChanged) cloned.parts = nextParts;
 		if (isRef) {
-			cloned.alpha = opacity;
+			// Without an override, the part keeps the opacity its model gave it.
+			if (opacityOverride !== null) cloned.alpha = opacityOverride;
 			cloned.state = refState;
 		}
 		return cloned;
@@ -134,7 +131,6 @@ const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
 	studioShadowSoftness: 0.3,
 	studioAOIntensity: 0,
 	showReference: true,
-	referenceOpacity: DEFAULT_REFERENCE_OPACITY,
 	showReferenceEdges: DEFAULT_SHOW_REFERENCE_EDGES,
 	referenceEdgeOpacity: DEFAULT_REFERENCE_EDGE_OPACITY,
 };
@@ -227,9 +223,6 @@ function loadDisplayPrefs(): ViewerDisplayPrefs {
 		}
 		if (typeof obj.showReference === 'boolean') {
 			prefs.showReference = obj.showReference;
-		}
-		if (typeof obj.referenceOpacity === 'number' && Number.isFinite(obj.referenceOpacity)) {
-			prefs.referenceOpacity = clampReferenceOpacity(obj.referenceOpacity);
 		}
 		if (typeof obj.showReferenceEdges === 'boolean') {
 			prefs.showReferenceEdges = obj.showReferenceEdges;
@@ -597,10 +590,6 @@ export class CadViewportController {
 		return this.prefs.showReference;
 	}
 
-	getReferenceOpacity(): number {
-		return this.prefs.referenceOpacity;
-	}
-
 	getShowReferenceEdges(): boolean {
 		return this.prefs.showReferenceEdges;
 	}
@@ -701,11 +690,9 @@ export class CadViewportController {
 		this.applyReferenceEdgeOpacity(ids);
 	}
 
-	setReferenceOpacity(ids: string[], opacity: number): void {
-		const clamped = clampReferenceOpacity(opacity);
-		this.prefs.referenceOpacity = clamped;
-		this.scheduleSavePrefs();
-		if (!this.viewer || !this.hasRendered || ids.length === 0) return;
+	/** Changes the opacity of reference parts already on screen, by part ID. */
+	setReferenceOpacities(opacities: Record<string, number>): void {
+		if (!this.viewer || !this.hasRendered) return;
 		try {
 			const viewerAny = this.viewer as unknown as {
 				rendered?: {
@@ -727,10 +714,10 @@ export class CadViewportController {
 			if (!groups) return;
 			const isTransparent = Boolean(this.viewer.state?.get('transparent'));
 			let updated = false;
-			for (const id of ids) {
+			for (const [id, opacity] of Object.entries(opacities)) {
 				const obj = groups[id];
 				if (obj && typeof obj.setTransparent === 'function') {
-					obj.alpha = clamped;
+					obj.alpha = opacity;
 					obj.setTransparent(isTransparent);
 					updated = true;
 				}
@@ -739,11 +726,17 @@ export class CadViewportController {
 				viewerAny.update?.(viewerAny.updateMarker);
 			}
 		} catch (err) {
-			console.warn('setReferenceOpacity warning:', err);
+			console.warn('setReferenceOpacities warning:', err);
 		}
 	}
 
-	renderShapes(modelId: string, shapes: unknown, resetCamera = false, referencePartIds: string[] = []): void {
+	renderShapes(
+		modelId: string,
+		shapes: unknown,
+		resetCamera = false,
+		referencePartIds: string[] = [],
+		referenceOpacityOverride: number | null = null,
+	): void {
 		this.ensureInitialized();
 		if (!this.viewer) return;
 
@@ -900,7 +893,7 @@ export class CadViewportController {
 			const renderedShapes = applyReferenceDisplayToShapes(
 				shapes,
 				referencePartIds,
-				this.prefs.referenceOpacity,
+				referenceOpacityOverride,
 				this.prefs.showReference,
 				this.prefs.showReferenceEdges,
 			);

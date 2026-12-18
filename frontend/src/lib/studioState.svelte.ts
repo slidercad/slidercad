@@ -26,9 +26,11 @@ import {
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
-	DEFAULT_REFERENCE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
 	isReferenceDisplayCustomized,
+	modelReferenceOpacities,
+	referenceOpacityRange,
+	uniformOpacities,
 } from './referenceDisplay';
 import { modelFailure } from './modelFailure';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
@@ -573,14 +575,28 @@ export class StudioState {
 	buildStartedAt = $state<number | null>(null);
 	exporting = $state(false);
 	hasMesh = $state(false);
-	referencePartIds = $state<string[]>([]);
+	/** The opacity the active model gives each reference part on screen, by part ID. */
+	private modelReferenceOpacities = $state<Record<string, number>>({});
+	referencePartIds = $derived(Object.keys(this.modelReferenceOpacities));
 	observedHasPreview = $state(false);
 	showReference = $state(true);
-	referenceOpacity = $state(DEFAULT_REFERENCE_OPACITY);
+	/** Reference opacity picked in the Reference menu, by model. Kept only until the app closes. */
+	private referenceOpacityOverrides = $state<Record<string, number>>({});
+	private referenceOpacityOverride = $derived(this.referenceOpacityOverrides[this.activeModelId ?? ''] ?? null);
+	/** Lowest and highest reference opacity on screen; they differ when the model's parts do. */
+	referenceOpacity = $derived(
+		this.referenceOpacityOverride === null
+			? referenceOpacityRange(this.modelReferenceOpacities)
+			: { min: this.referenceOpacityOverride, max: this.referenceOpacityOverride },
+	);
 	showReferenceEdges = $state(DEFAULT_SHOW_REFERENCE_EDGES);
 	referenceEdgeOpacity = $state(DEFAULT_REFERENCE_EDGE_OPACITY);
 	referenceDisplayCustomized = $derived(
-		isReferenceDisplayCustomized(this.referenceOpacity, this.showReferenceEdges, this.referenceEdgeOpacity),
+		isReferenceDisplayCustomized(
+			this.referenceOpacityOverride !== null,
+			this.showReferenceEdges,
+			this.referenceEdgeOpacity,
+		),
 	);
 	activeModelHasPreview = $derived(
 		Boolean(this.activeModel?.has_preview) || this.observedHasPreview || this.referencePartIds.length > 0,
@@ -603,7 +619,6 @@ export class StudioState {
 		modelId: string;
 		shapes: unknown;
 		resetCamera: boolean;
-		referencePartIds: string[];
 	} | null = null;
 	private paramMemory = new Map<
 		string,
@@ -638,9 +653,6 @@ export class StudioState {
 			if (typeof controller.getShowReference === 'function') {
 				this.showReference = controller.getShowReference();
 			}
-			if (typeof controller.getReferenceOpacity === 'function') {
-				this.referenceOpacity = controller.getReferenceOpacity();
-			}
 			if (typeof controller.getShowReferenceEdges === 'function') {
 				this.showReferenceEdges = controller.getShowReferenceEdges();
 			}
@@ -648,16 +660,24 @@ export class StudioState {
 				this.referenceEdgeOpacity = controller.getReferenceEdgeOpacity();
 			}
 			if (this.pendingRender && this.activeModelId === this.pendingRender.modelId) {
-				const { modelId, shapes, resetCamera, referencePartIds } = this.pendingRender;
+				const { modelId, shapes, resetCamera } = this.pendingRender;
 				this.pendingRender = null;
 				this.hasMesh = true;
-				this.referencePartIds = referencePartIds;
-				if (referencePartIds.length > 0) {
-					controller.renderShapes(modelId, shapes, resetCamera, referencePartIds);
-				} else {
-					controller.renderShapes(modelId, shapes, resetCamera);
-				}
+				this.renderInViewport(controller, modelId, shapes, resetCamera);
 			}
+		}
+	}
+
+	private renderInViewport(
+		controller: CadViewportController,
+		modelId: string,
+		shapes: unknown,
+		resetCamera: boolean,
+	): void {
+		if (this.referencePartIds.length > 0) {
+			controller.renderShapes(modelId, shapes, resetCamera, this.referencePartIds, this.referenceOpacityOverride);
+		} else {
+			controller.renderShapes(modelId, shapes, resetCamera);
 		}
 	}
 
@@ -672,10 +692,12 @@ export class StudioState {
 		}
 	}
 
+	/** Overrides the opacity of all the active model's reference geometry. */
 	setReferenceOpacity(opacity: number): void {
+		if (!this.activeModelId) return;
 		const clamped = clampReferenceOpacity(opacity);
-		this.referenceOpacity = clamped;
-		this.viewport?.setReferenceOpacity?.(this.referencePartIds, clamped);
+		this.referenceOpacityOverrides[this.activeModelId] = clamped;
+		this.viewport?.setReferenceOpacities(uniformOpacities(this.referencePartIds, clamped));
 	}
 
 	toggleShowReferenceEdges(): void {
@@ -690,7 +712,8 @@ export class StudioState {
 	}
 
 	resetReferenceDisplay(): void {
-		this.setReferenceOpacity(DEFAULT_REFERENCE_OPACITY);
+		delete this.referenceOpacityOverrides[this.activeModelId ?? ''];
+		this.viewport?.setReferenceOpacities(this.modelReferenceOpacities);
 		this.setReferenceEdgeOpacity(DEFAULT_REFERENCE_EDGE_OPACITY);
 		if (this.showReferenceEdges !== DEFAULT_SHOW_REFERENCE_EDGES) {
 			this.toggleShowReferenceEdges();
@@ -1164,7 +1187,7 @@ export class StudioState {
 		this.lastRenderedKey = '';
 		this.lastRenderedWithPreview = false;
 		this.hasMesh = false;
-		this.referencePartIds = [];
+		this.modelReferenceOpacities = {};
 		this.observedHasPreview = false;
 		this.pendingRender = null;
 		this.status = { kind: 'idle' };
@@ -1314,7 +1337,7 @@ export class StudioState {
 		if (isDifferentModel) {
 			this.clearHistory();
 			this.nullableGroupMemory.clear();
-			this.referencePartIds = [];
+			this.modelReferenceOpacities = {};
 			this.observedHasPreview = false;
 			this.lastRenderedWithPreview = false;
 		}
@@ -1341,7 +1364,7 @@ export class StudioState {
 				this.presets = [];
 				this.preferredKey = '';
 				this.hasMesh = false;
-				this.referencePartIds = [];
+				this.modelReferenceOpacities = {};
 				this.observedHasPreview = false;
 				this.pendingRender = null;
 				this.viewport?.clear();
@@ -1359,7 +1382,7 @@ export class StudioState {
 				this.presets = [];
 				this.preferredKey = '';
 				this.hasMesh = false;
-				this.referencePartIds = [];
+				this.modelReferenceOpacities = {};
 				this.observedHasPreview = false;
 				this.pendingRender = null;
 				this.viewport?.clear();
@@ -1426,7 +1449,7 @@ export class StudioState {
 			this.presets = [];
 			this.preferredKey = '';
 			this.hasMesh = false;
-			this.referencePartIds = [];
+			this.modelReferenceOpacities = {};
 			this.observedHasPreview = false;
 			this.pendingRender = null;
 			this.viewport?.clear();
@@ -1702,7 +1725,7 @@ export class StudioState {
 				this.lastRenderedWithPreview = false;
 				this.pendingRender = null;
 				this.hasMesh = false;
-				this.referencePartIds = [];
+				this.modelReferenceOpacities = {};
 				this.viewport?.clear();
 				this.status = {
 					kind: 'error',
@@ -1723,7 +1746,7 @@ export class StudioState {
 			}
 
 			const refIds = resp.reference_part_ids ?? [];
-			this.referencePartIds = refIds;
+			this.modelReferenceOpacities = modelReferenceOpacities(resp.shapes, refIds);
 			if (resp.has_preview || refIds.length > 0) {
 				this.observedHasPreview = true;
 			}
@@ -1732,13 +1755,9 @@ export class StudioState {
 				if (this.viewport) {
 					this.pendingRender = null;
 					this.hasMesh = true;
-					if (refIds.length > 0) {
-						this.viewport.renderShapes(modelId, resp.shapes, resetCamera, refIds);
-					} else {
-						this.viewport.renderShapes(modelId, resp.shapes, resetCamera);
-					}
+					this.renderInViewport(this.viewport, modelId, resp.shapes, resetCamera);
 				} else {
-					this.pendingRender = { modelId, shapes: resp.shapes, resetCamera, referencePartIds: refIds };
+					this.pendingRender = { modelId, shapes: resp.shapes, resetCamera };
 				}
 			}
 
@@ -1759,7 +1778,7 @@ export class StudioState {
 			this.lastRenderedWithPreview = false;
 			this.pendingRender = null;
 			this.hasMesh = false;
-			this.referencePartIds = [];
+			this.modelReferenceOpacities = {};
 			this.viewport?.clear();
 			this.status = {
 				kind: 'error',

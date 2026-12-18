@@ -366,13 +366,15 @@ def test_iterable_color_parsed_for_reference_parts() -> None:
             self.wrapped = object()
 
     parts = tessellate.collect_named_parts(
-        [_Shape("Panel", _IterableColor()), _Shape("Bar", None)],
+        [_Shape("Panel", _IterableColor()), _Shape("Bar", None), _Shape("Magnet", (0.55, 0.58, 0.64))],
         "Reference",
         is_reference=True,
     )
     assert [(n, col, a, r) for n, _, col, a, r in parts] == [
         ("Panel", "#599ed9", 0.28, True),
         ("Bar", tessellate.DEFAULT_REFERENCE_HEX, tessellate.DEFAULT_REFERENCE_ALPHA, True),
+        # The standard gray given as a colour without an alpha: solid, for parts that sit in a pocket.
+        ("Magnet", tessellate.DEFAULT_REFERENCE_HEX, 1.0, True),
     ]
 
 

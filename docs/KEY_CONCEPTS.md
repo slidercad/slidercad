@@ -233,8 +233,9 @@ panel). Defining an optional `preview_<stem>(params)` function alongside
 `create_<stem>(params)` — or calling `show_reference(...)` in a plain script —
 lets you see that mating hardware in the 3D viewport:
 
-- Rendered in **translucent slate gray** by default, with a **Reference** toggle
-  in the viewport status bar.
+- Rendered in **translucent slate gray** by default, or with the colour and
+  opacity the model gives it. The **Reference** menu in the viewport status bar
+  shows, hides and fades it.
 - **Excluded from the printable bounding box** readout.
 - **Never included in exports** (`.stl`, `.step`, `.3mf`), because
   `create_<stem>` returns only the printable solid.

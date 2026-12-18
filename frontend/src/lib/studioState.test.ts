@@ -1032,52 +1032,70 @@ describe('StudioState agent skill update badge', () => {
 		expect(state.status).toMatchObject({ kind: 'error', error: 'Geometry failed' });
 	});
 
-	it('updates reference opacity, edges, edge opacity, and resets defaults via viewport controller', async () => {
+	it('overrides the reference opacity of one model until reset, and resets edges to their defaults', async () => {
 		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
-		const setReferenceOpacity = vi.fn();
+		const setReferenceOpacities = vi.fn();
+		const renderShapes = vi.fn();
 		const setReferenceEdges = vi.fn();
 		const setReferenceEdgeOpacity = vi.fn();
 		state.attachViewport({
 			setTheme: vi.fn(),
 			getShowReference: () => true,
-			getReferenceOpacity: () => 0.4,
 			getShowReferenceEdges: () => false,
 			getReferenceEdgeOpacity: () => 0.5,
 			setReferenceVisibility: vi.fn(),
-			setReferenceOpacity,
+			setReferenceOpacities,
 			setReferenceEdges,
 			setReferenceEdgeOpacity,
-			renderShapes: vi.fn(),
+			renderShapes,
 			clear: vi.fn(),
 		} as never);
 
-		expect(state.referenceOpacity).toBe(0.4);
 		expect(state.showReferenceEdges).toBe(false);
 		expect(state.referenceEdgeOpacity).toBe(0.5);
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
-		mockApi.renderModel.mockResolvedValueOnce({
-			ok: true,
-			shapes: { id: '/lug' },
-			reference_part_ids: ['/lug/Ref'],
-		});
+		const shapes = {
+			id: '/lug',
+			parts: [
+				{ id: '/lug/Lug', alpha: 1 },
+				{ id: '/lug/Bar', alpha: 0.25 },
+				{ id: '/lug/Magnet', alpha: 1 },
+			],
+		};
+		const ids = ['/lug/Bar', '/lug/Magnet'];
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes, reference_part_ids: ids });
 		await state.selectModel('lib/lug');
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, null);
+		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 1 });
 
 		state.setReferenceOpacity(0.15);
-		expect(state.referenceOpacity).toBe(0.15);
-		expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.15);
+		expect(state.referenceOpacity).toEqual({ min: 0.15, max: 0.15 });
+		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Bar': 0.15, '/lug/Magnet': 0.15 });
+
+		// A rebuild keeps the override, another model does not get it, and coming back finds it again
+		await state.triggerRender(false, true);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, 0.15);
+		const other = { ...makeModel('lib/other', '/lib/other/other.py'), has_preview: true };
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(other, 20));
+		await state.selectModel('lib/other');
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, null);
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
+		await state.selectModel('lib/lug');
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, 0.15);
 
 		state.setReferenceEdgeOpacity(0.1);
 		expect(state.referenceEdgeOpacity).toBe(0.1);
-		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.1);
+		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(ids, 0.1);
 
 		state.resetReferenceDisplay();
-		expect(state.referenceOpacity).toBe(0.25);
+		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 1 });
+		expect(state.referenceDisplayCustomized).toBe(false);
 		expect(state.referenceEdgeOpacity).toBe(0.2);
 		expect(state.showReferenceEdges).toBe(true);
-		expect(setReferenceOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.25);
-		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(['/lug/Ref'], 0.2);
-		expect(setReferenceEdges).toHaveBeenLastCalledWith(['/lug/Ref'], true);
+		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Bar': 0.25, '/lug/Magnet': 1 });
+		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(ids, 0.2);
+		expect(setReferenceEdges).toHaveBeenLastCalledWith(ids, true);
 	});
 });
 

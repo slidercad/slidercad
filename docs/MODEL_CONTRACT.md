@@ -604,11 +604,15 @@ automatically installs it into its managed Python environment:
 - **`preview_<stem>(params)` (optional hook)** and
   **`show_reference(*objs, names=None, colors=None)`**: Provide visual-only
   context geometry in the same coordinate frame as `create_<stem>(params)` (or
-  in a Tier 1 script via `show_reference(...)`). Context shapes are rendered
-  translucent slate-gray by default in the viewport with a toolbar visibility
-  toggle, excluded from the printable bounding box, and never included in
-  STL/STEP/3MF exports. When `create_<stem>` and `preview_<stem>` share
-  placement coordinates, extract a small `_layout(params)` helper.
+  in a Tier 1 script via `show_reference(...)`). Context shapes are excluded
+  from the printable bounding box and never included in STL/STEP/3MF exports. A
+  shape with no colour is drawn slate gray (`Color(0.55, 0.58, 0.64)`) at 25%
+  opacity, which suits one that surrounds the part. A shape with a `build123d`
+  `Color` is drawn in it, with its alpha as the opacity; a colour without an
+  alpha is solid, which suits one that sits in a pocket. The viewport's
+  **Reference** menu can override the opacity for the open model until the app
+  closes. When `create_<stem>` and `preview_<stem>` share placement coordinates,
+  extract a small `_layout(params)` helper.
 - **`register_libraries(caller_file=None, *, aliases=None)`**: Appends the
   active library root to `sys.path` and binds cross-library namespaces declared
   in `library.json` for standalone CLI runs.
