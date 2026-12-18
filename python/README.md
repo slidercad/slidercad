@@ -58,7 +58,7 @@ if __name__ == "__main__":
   sync a nested field to a parent or sibling path on construction and
   `dataclasses.replace()`). `preset` is required for a spec, which has no Base,
   and must name a preset in its `presets.json`.
-- **`load_preset(cls, key)`** — resolves a project preset from `presets.json`
+- **`load_preset(cls, key)`** — resolves a library preset from `presets.json`
   (with its `component_presets` and bindings applied) into a `cls` instance for
   standalone scripts.
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active

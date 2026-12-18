@@ -8,6 +8,12 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+**Upgrading from 0.9.** Your settings, libraries and presets carry over, but check these:
+
+- **Library presets you have customized.** Your changes now sit over the library's preset instead of replacing it. 0.9 did not store a value you had set to the model's own default, so where the library's preset sets something else, the library's value now shows. Open each preset marked with a person-and-pencil icon in the Explorer, correct anything that looks wrong, and save it with **Update User Preset**. A customized preset also goes by the library's name for it, even if you had given yours another.
+- **Where new presets are saved.** If you had chosen **Project**, the choice goes back to **User** once. Pick **Library** the next time you create a preset.
+- **The starter library's `magnet` component is gone.** This only matters if a model of yours imports `slidercad_models.components.magnet`. Draw the magnet with a `Cylinder` instead; the `magnet_disc` spec has not changed.
+
 ### Added
 
 - **READMEs in the app.** A model's `README.md`, kept in its own folder, shows in a **README** tab beside its parameters, and a library's own README opens from **View README** in the Explorer's right-click menu, which also offers it for models. Where there is no README yet, the tab and the dialog say where to put one. Links to other models open them, links to files show them in your file manager, and web links open in your browser: hover a link to see where it goes, and right-click to copy it. Images in the library show inline. **Edit README** opens the file in your editor, and the view updates when you save.
