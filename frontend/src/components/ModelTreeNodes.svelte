@@ -38,10 +38,7 @@
 	let holdsLibraries = $derived(nodes.some((node) => node.kind === 'folder' && node.nodeType === 'library'));
 </script>
 
-<div
-	class:nav-pane__sections={holdsLibraries}
-	class:nav-pane__sections--cards={holdsLibraries && studio.sectionStyle === 'cards'}
->
+<div class:nav-pane__sections={holdsLibraries}>
 	{#each nodes as node, i (node.key)}
 		{#if node.kind === 'folder'}
 			{@const collapsed = studio.isFolderCollapsed(node.key)}

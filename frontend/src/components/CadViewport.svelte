@@ -65,7 +65,7 @@
 </script>
 
 <main class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-base-100">
-	<div class="relative min-h-0 min-w-0 flex-1 p-2">
+	<div class="viewport-stage relative min-h-0 min-w-0 flex-1">
 		<div id="cad-viewer-root" bind:this={containerEl}></div>
 
 		{#if contextLost}

@@ -152,7 +152,7 @@
 </script>
 
 <div
-	class="viewport-status-bar @container relative grid min-h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-(--pane-line-color) bg-base-200/60 py-1 text-xs @[520px]:gap-3"
+	class="viewport-status-bar @container relative grid min-h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 py-1 text-xs @[520px]:gap-3"
 >
 	{#if studio.modelFailure && errorDrawerOpen}
 		<div

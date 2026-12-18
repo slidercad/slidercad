@@ -2,6 +2,7 @@
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
+	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import Alert from './Alert.svelte';
@@ -31,7 +32,7 @@
 
 <section id="model-workspace" class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100">
 	<!-- Parameters Header & Presets -->
-	<div class="nav-pane__header shrink-0 space-y-2 border-b border-(--pane-line-color)">
+	<div class="nav-pane__header shrink-0 space-y-2">
 		<div class="flex min-h-6 items-center justify-between gap-1">
 			{#if studio.activeModel && !workspaceLayout.readmePaneOpen}
 				<div role="tablist" aria-label="Model panes" class="nav-pane__tabs tabs-border tabs tabs-xs">
@@ -63,20 +64,17 @@
 	{#if showingReadme && studio.activeModel}
 		<ModelReadme model={studio.activeModel} />
 	{:else if studio.modelLoading && !studio.activeModel}
-		<div class="nav-pane__notice flex items-center gap-2 text-xs opacity-60">
+		<div class="nav-pane__notice nav-pane__notice--text flex items-center gap-2">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>Loading model...</span>
 		</div>
 	{:else if modelBroken}
-		<div class="nav-pane__notice hint">{noParametersHint(modelBroken)}</div>
+		<div class="nav-pane__notice nav-pane__notice--text">{noParametersHint(modelBroken)}</div>
 	{:else if !studio.activeModel}
-		<div class="nav-pane__notice text-xs opacity-60">No model selected.</div>
+		<div class="nav-pane__notice nav-pane__notice--text">No model selected.</div>
 	{:else}
 		<!-- Scrollable Parameters / Script Body -->
-		<div
-			class="nav-pane__sections @container flex-1 overflow-x-hidden overflow-y-auto"
-			class:nav-pane__sections--cards={studio.sectionStyle === 'cards'}
-		>
+		<div class="nav-pane__scroll nav-pane__sections @container flex-1 overflow-x-hidden" {@attach scrollOffset}>
 			{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
 				<div class="nav-pane__notice">
 					<Alert variant="warning" title="Name not recognised">

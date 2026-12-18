@@ -183,7 +183,8 @@
 <div
 	id="workspace-root"
 	bind:this={workspaceEl}
-	class="grid min-h-0 flex-1 overflow-hidden"
+	class="workspace grid min-h-0 flex-1 overflow-hidden"
+	class:workspace--cards={studio.sectionStyle === 'cards'}
 	style="grid-template-columns: {grid.templateColumns}; grid-template-rows: {grid.templateRows};"
 >
 	<!-- The grid places these, so the order here never changes and the viewport is never remounted. -->

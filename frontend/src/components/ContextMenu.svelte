@@ -33,15 +33,13 @@
 			posY = rawY;
 			return;
 		}
+		// In the top layer no pane or dialog around it can clip or offset it. It must be shown to be measured.
+		if (!el.matches(':popover-open')) el.showPopover();
 		const rect = el.getBoundingClientRect();
 		const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - rect.width - VIEWPORT_MARGIN);
 		const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - rect.height - VIEWPORT_MARGIN);
-		// Inside a dragged dialog, which moves by a transform, `fixed` is measured from the dialog, not the window.
-		const host = el.parentElement?.closest('dialog');
-		const origin =
-			host && getComputedStyle(host).transform !== 'none' ? host.getBoundingClientRect() : { left: 0, top: 0 };
-		posX = Math.max(VIEWPORT_MARGIN, Math.min(rawX, maxX)) - origin.left;
-		posY = Math.max(VIEWPORT_MARGIN, Math.min(rawY, maxY)) - origin.top;
+		posX = Math.max(VIEWPORT_MARGIN, Math.min(rawX, maxX));
+		posY = Math.max(VIEWPORT_MARGIN, Math.min(rawY, maxY));
 	});
 
 	// Global dismissal listeners: outside pointerdown/click, Escape, scroll, window blur/resize
@@ -121,10 +119,11 @@
 {#if open}
 	<div
 		bind:this={menuEl}
+		popover="manual"
 		role="menu"
 		tabindex="-1"
 		aria-label={label}
-		class="menu-list fixed min-w-44 focus:outline-none"
+		class="menu-list fixed inset-auto m-0 min-w-44 focus:outline-none"
 		style="left: {posX}px; top: {posY}px;"
 		oncontextmenu={(e) => e.preventDefault()}
 	>

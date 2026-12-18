@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { ExplorerRole } from '../lib/modelTree';
+	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -182,7 +183,7 @@
 	bind:this={sidebarEl}
 	class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100"
 >
-	<div class="nav-pane__header shrink-0 space-y-2 border-b border-(--pane-line-color)">
+	<div class="nav-pane__header shrink-0 space-y-2">
 		<div class="flex min-h-6 items-center justify-between gap-1">
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
 			<div class="flex shrink-0 items-center gap-0.5">
@@ -309,7 +310,7 @@
 	</div>
 
 	{#if studio.hasLibraries && studio.filterDrawerOpen}
-		<div class="explorer-filter-drawer shrink-0 border-(--pane-line-color)" class:border-b={!hasTagContent}>
+		<div class="explorer-filter-drawer shrink-0" class:explorer-filter-drawer--resizable={hasTagContent}>
 			{#if studio.availableRoles.length > 1}
 				<div class="explorer-filter-drawer__roles" role="group" aria-label="Filter by type">
 					{#each studio.availableRoles as role (role)}
@@ -430,17 +431,17 @@
 		</div>
 	{/if}
 
-	<div class="flex-1 overflow-y-auto" bind:this={treeScrollEl}>
+	<div class="nav-pane__scroll flex-1" bind:this={treeScrollEl} {@attach scrollOffset}>
 		{#if !studio.hasLibraries}
-			<div class="nav-pane__notice text-xs opacity-60">No model libraries configured yet.</div>
+			<div class="nav-pane__notice nav-pane__notice--text">No model libraries configured yet.</div>
 		{:else if studio.modelsError}
 			<div class="nav-pane__notice">
 				<Alert variant="error" compact>{studio.modelsError}</Alert>
 			</div>
 		{:else if studio.modelsLoading && studio.models.length === 0}
-			<div class="nav-pane__notice text-xs opacity-60">Loading models...</div>
+			<div class="nav-pane__notice nav-pane__notice--text">Loading models...</div>
 		{:else if studio.modelTree.length === 0}
-			<div class="nav-pane__notice space-y-2 text-xs opacity-60">
+			<div class="nav-pane__notice nav-pane__notice--text space-y-2">
 				{#if studio.isFiltering}
 					<div>
 						No models match the current filter{#if studio.searchQuery.trim()}
