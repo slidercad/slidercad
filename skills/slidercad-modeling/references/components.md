@@ -99,6 +99,27 @@ holds **geometry**; the rules for each are in
 - A spec shares definitions, not selections: each model that links it picks its
   own preset.
 
+### Is it worth sharing?
+
+| Share it as a | When                                                                           | Example                                  |
+| :------------ | :----------------------------------------------------------------------------- | :--------------------------------------- |
+| Component     | It is a part with its own settings that more than one model embeds             | A pull tab, a Gridfinity base            |
+| Spec          | More than one model fits the same real object, and users may measure their own | Magnet sizes, T-slot profiles            |
+| Helper        | The code is hard to get right, or must behave the same everywhere              | Printed threads, fastener holes          |
+| Nothing       | It is a few lines around one build123d call, or only makes sense in its model  | A rounded rectangle that allows radius 0 |
+
+- **A second user is the usual reason to share.** For a helper, one is enough
+  when the code is general and hard to get right, such as a thread cutter: put
+  it where the next model will find it.
+- **Matching lines are not a reason on their own.** Check that each caller needs
+  everything the shared version does. A small duplicate costs less than a
+  dependency, above all one between libraries.
+- **Give a helper one clear job.** Name the file for its subject (`fasteners`),
+  not `utils`, and pass it plain values or its own small params class, never a
+  model's whole params.
+- **Keep existing models as they are.** After moving code out of a model,
+  confirm that its presets still build the same size and shape.
+
 ### Give every value one home
 
 Each value lives in exactly one place, and everything else reads it from there:
