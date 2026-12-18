@@ -1,4 +1,5 @@
 import type {
+	AppearanceConfig,
 	AppUpdateStatus,
 	LibrariesStatusResponse,
 	LibraryChangeResponse,
@@ -150,10 +151,11 @@ export function saveConfig(
 	});
 }
 
-export function saveTheme(theme: string): Promise<void> {
-	return fetchJSON<void>('/api/config/theme', {
+/** Saves how the app looks. Anything left out of `change` keeps its value. */
+export function saveAppearance(change: Partial<AppearanceConfig>): Promise<void> {
+	return fetchJSON<void>('/api/config/appearance', {
 		method: 'POST',
-		body: JSON.stringify({ theme }),
+		body: JSON.stringify(change),
 	});
 }
 

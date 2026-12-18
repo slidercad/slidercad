@@ -57,17 +57,16 @@
 					&& prevNode.nodeType === 'library'
 					&& studio.isFolderCollapsed(prevNode.key)
 				)}
-			<div class={spaceAbove ? 'mt-4' : ''}>
+			<div class={spaceAbove ? 'nav-pane__band-gap' : ''}>
 				<!--
           Only library headers stick; sticky folders would stack up on deep paths.
           Both branches share nav-tree__row for the gutter, gap and row padding; the
-          library header then takes the --library modifier, which swaps in the pane
-          header's taller block padding.
+          library header is also a nav-pane__band, as a section of the parameters is.
         -->
 				<button
 					type="button"
 					class="nav-tree__row flex cursor-pointer items-center text-left transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
-						? 'nav-tree__row--library sticky top-0 z-10 border-b border-base-300 focus-visible:-outline-offset-2'
+						? 'nav-pane__band focus-visible:-outline-offset-2'
 						: 'rounded-field'}"
 					aria-expanded={!collapsed}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}

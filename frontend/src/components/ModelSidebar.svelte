@@ -182,7 +182,7 @@
 	bind:this={sidebarEl}
 	class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100"
 >
-	<div class="nav-pane__header shrink-0 space-y-2 border-b border-base-300/70">
+	<div class="nav-pane__header shrink-0 space-y-2 border-b border-(--pane-line-color)">
 		<div class="flex min-h-6 items-center justify-between gap-1">
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
 			<div class="flex shrink-0 items-center gap-0.5">
@@ -309,11 +309,7 @@
 	</div>
 
 	{#if studio.hasLibraries && studio.filterDrawerOpen}
-		<div
-			class="explorer-filter-drawer shrink-0"
-			class:border-b={!hasTagContent}
-			class:border-base-300={!hasTagContent}
-		>
+		<div class="explorer-filter-drawer shrink-0 border-(--pane-line-color)" class:border-b={!hasTagContent}>
 			{#if studio.availableRoles.length > 1}
 				<div class="explorer-filter-drawer__roles" role="group" aria-label="Filter by type">
 					{#each studio.availableRoles as role (role)}

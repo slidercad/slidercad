@@ -1,6 +1,7 @@
 <script lang="ts">
 	import PresetPicker from './PresetPicker.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
+	import ParamGroup from './ParamGroup.svelte';
 	import ParamListField from './ParamListField.svelte';
 	import Self from './ParamField.svelte';
 	import { BASE_DEFAULT_LABEL, presetDisplayDescription } from '../lib/presetSelection';
@@ -23,6 +24,8 @@
 
 	interface Props {
 		field: ParamField;
+		/** For a group: draw it as a full-width section rather than a card. */
+		section?: boolean;
 		rootParams: ParamsRecord;
 		groupParams: ParamsRecord;
 		presetDefaults: ParamsRecord;
@@ -40,6 +43,7 @@
 
 	let {
 		field,
+		section = false,
 		rootParams,
 		groupParams,
 		presetDefaults,
@@ -206,6 +210,7 @@
 	let detailsOpen = $state(true);
 	let lastToggleState = $state<boolean | null>(null);
 	let valuesPeekOpen = $state(false);
+	let isCollapsibleGroup = $derived(bodyChildren.length > 0 || (isToggleableGroup && componentBundle !== null));
 
 	$effect(() => {
 		if (field.type === 'group' && isToggleableGroup) {
@@ -477,221 +482,94 @@
 	{/if}
 {/snippet}
 
+{#snippet groupToggle()}
+	{#if isToggleModified}
+		{@render resetIconButton(toggleResetActionLabel, handleResetToggle)}
+	{/if}
+	<input
+		type="checkbox"
+		class="toggle toggle-primary toggle-xs"
+		aria-label="Enable {field.label}"
+		checked={toggleChecked}
+		onchange={(e) => handleToggleGroupChange((e.currentTarget as HTMLInputElement).checked)}
+	/>
+{/snippet}
+
+<!-- A linked component with every parameter hidden still lists the values it uses. -->
+{#snippet hiddenValues()}
+	<div>
+		<button
+			type="button"
+			class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
+			aria-expanded={valuesPeekOpen}
+			onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
+		>
+			<LucideChevronDown
+				class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
+					? 'rotate-0'
+					: '-rotate-90'}"
+				aria-hidden="true"
+			/>
+			<span>Values ({hiddenValueEntries.length})</span>
+		</button>
+		{#if valuesPeekOpen}
+			<dl class="mt-1.5 space-y-1 text-2xs">
+				{#each hiddenValueEntries as entry (entry.path)}
+					<div class="flex min-w-0 items-baseline justify-between gap-2">
+						<dt class="truncate opacity-65">{entry.label}</dt>
+						<dd class="shrink-0 font-mono opacity-90">{entry.value}</dd>
+					</div>
+				{/each}
+			</dl>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet groupBody()}
+	{#if componentBundle}
+		<div class="space-y-1.5 {bodyChildren.length > 0 ? 'border-b border-base-300/60 pb-2' : ''}">
+			{@render componentPresetControls()}
+		</div>
+	{/if}
+	{#if hiddenValueEntries.length > 0 && !isToggleableGroup}
+		{@render hiddenValues()}
+	{/if}
+	{#each bodyChildren as child (child.path)}
+		<Self
+			field={child}
+			{rootParams}
+			groupParams={childGroupParams}
+			presetDefaults={childPresetDefaults}
+			{components}
+			{externalComponentLibraries}
+			{selectedComponentPresets}
+			{presetComponentPresets}
+			{onUpdate}
+			{onPreviewCommit}
+			{onToggleNullableGroup}
+			{onSelectComponentPreset}
+			{onResetComponentGroup}
+			{onOpenComponent}
+		/>
+	{/each}
+{/snippet}
+
 {#if isVisible}
 	{#if field.type === 'group'}
-		{#if bodyChildren.length === 0 && !componentBundle && !isToggleableGroup}
-			{#if componentId}
-				<div class="min-w-0 space-y-2 rounded-box border border-base-300 bg-base-200/60 p-3">
-					<div class="flex min-w-0 items-center justify-between gap-2">
-						<div class="min-w-0 flex-1">
-							<div class="flex min-w-0 items-center gap-1.5">
-								<span class="text-xs leading-tight font-semibold break-words">{field.label}</span>
-								{#if onOpenComponent}
-									{@render componentLinkButton()}
-								{/if}
-							</div>
-							{#if field.description}
-								<div class="hint mt-0.5 leading-snug font-normal break-words">
-									{field.description}
-								</div>
-							{/if}
-						</div>
-					</div>
-					{#if hiddenValueEntries.length > 0}
-						<div class="border-t border-base-300/50 pt-1">
-							<button
-								type="button"
-								class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
-								aria-expanded={valuesPeekOpen}
-								onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
-							>
-								<LucideChevronDown
-									class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
-										? 'rotate-0'
-										: '-rotate-90'}"
-									aria-hidden="true"
-								/>
-								<span>Values ({hiddenValueEntries.length})</span>
-							</button>
-							{#if valuesPeekOpen}
-								<dl class="mt-1.5 space-y-1 text-2xs">
-									{#each hiddenValueEntries as entry (entry.path)}
-										<div class="flex min-w-0 items-baseline justify-between gap-2">
-											<dt class="truncate opacity-65">{entry.label}</dt>
-											<dd class="shrink-0 font-mono opacity-90">{entry.value}</dd>
-										</div>
-									{/each}
-								</dl>
-							{/if}
-						</div>
-					{/if}
-				</div>
-			{/if}
-		{:else if bodyChildren.length === 0 && !componentBundle && isToggleableGroup}
-			<div class="min-w-0 rounded-box border border-base-300 bg-base-200/60 px-3 py-2">
-				<div class="flex min-w-0 items-center justify-between gap-2">
-					<div class="min-w-0 flex-1">
-						<div class="flex min-w-0 items-center gap-1.5">
-							<span class="text-xs leading-tight font-semibold break-words">{field.label}</span>
-							{#if componentId && onOpenComponent}
-								{@render componentLinkButton()}
-							{/if}
-						</div>
-						{#if field.description}
-							<div class="hint mt-0.5 leading-snug font-normal break-words">
-								{field.description}
-							</div>
-						{/if}
-					</div>
-					<span class="flex shrink-0 items-center gap-1.5">
-						{#if isToggleModified}
-							{@render resetIconButton(toggleResetActionLabel, handleResetToggle)}
-						{/if}
-						<input
-							type="checkbox"
-							class="toggle toggle-primary toggle-xs"
-							aria-label="Enable {field.label}"
-							checked={toggleChecked}
-							onchange={(e) => handleToggleGroupChange((e.currentTarget as HTMLInputElement).checked)}
-						/>
-					</span>
-				</div>
-			</div>
-		{:else if bodyChildren.length === 0 && componentId && componentBundle && !isToggleableGroup}
-			<div class="min-w-0 space-y-2 rounded-box border border-base-300 bg-base-200/60 p-3">
-				<div class="flex min-w-0 items-center justify-between gap-2">
-					<div class="min-w-0 flex-1">
-						<div class="flex min-w-0 items-center gap-1.5">
-							<span class="text-xs leading-tight font-semibold break-words">{field.label}</span>
-							{#if onOpenComponent}
-								{@render componentLinkButton()}
-							{/if}
-						</div>
-						{#if field.description}
-							<div class="hint mt-0.5 leading-snug font-normal break-words">
-								{field.description}
-							</div>
-						{/if}
-					</div>
-				</div>
-				<div class="space-y-1.5 border-t border-base-300/60 pt-1.5">
-					{@render componentPresetControls()}
-				</div>
-				{#if hiddenValueEntries.length > 0}
-					<div class="border-t border-base-300/50 pt-1">
-						<button
-							type="button"
-							class="hint inline-flex cursor-pointer items-center gap-1 transition-opacity hover:opacity-100"
-							aria-expanded={valuesPeekOpen}
-							onclick={() => (valuesPeekOpen = !valuesPeekOpen)}
-						>
-							<LucideChevronDown
-								class="h-3 w-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none {valuesPeekOpen
-									? 'rotate-0'
-									: '-rotate-90'}"
-								aria-hidden="true"
-							/>
-							<span>Values ({hiddenValueEntries.length})</span>
-						</button>
-						{#if valuesPeekOpen}
-							<dl class="mt-1.5 space-y-1 text-2xs">
-								{#each hiddenValueEntries as entry (entry.path)}
-									<div class="flex min-w-0 items-baseline justify-between gap-2">
-										<dt class="truncate opacity-65">{entry.label}</dt>
-										<dd class="shrink-0 font-mono opacity-90">{entry.value}</dd>
-									</div>
-								{/each}
-							</dl>
-						{/if}
-					</div>
-				{/if}
-			</div>
-		{:else}
-			<details
-				class="collapse-arrow collapse min-w-0 rounded-box border border-base-300 bg-base-200/60"
+		{#if isCollapsibleGroup || componentId || isToggleableGroup}
+			<ParamGroup
+				label={field.label}
+				description={field.description}
+				{section}
+				collapsible={isCollapsibleGroup}
 				bind:open={detailsOpen}
-			>
-				<summary class="collapse-title min-h-0 min-w-0 py-2 pr-9 pl-3">
-					<!-- Inner flex wrapper because DaisyUI v5 sets display: block on details > summary -->
-					<div class="flex min-w-0 items-center justify-between gap-2">
-						<div class="min-w-0 flex-1">
-							<div class="flex min-w-0 items-center gap-1.5">
-								<span class="text-xs leading-tight font-semibold break-words">{field.label}</span>
-								{#if componentId && onOpenComponent}
-									<!-- svelte-ignore a11y_click_events_have_key_events -->
-									<!-- svelte-ignore a11y_no_static_element_interactions -->
-									<span
-										class="inline-flex shrink-0 items-center"
-										onclick={(e) => e.stopPropagation()}
-									>
-										{@render componentLinkButton()}
-									</span>
-								{/if}
-							</div>
-							{#if field.description}
-								<div class="hint mt-0.5 leading-snug font-normal break-words">
-									{field.description}
-								</div>
-							{/if}
-						</div>
-						{#if isToggleableGroup}
-							<!-- svelte-ignore a11y_click_events_have_key_events -->
-							<!-- svelte-ignore a11y_no_static_element_interactions -->
-							<span class="flex shrink-0 items-center gap-1.5" onclick={(e) => e.stopPropagation()}>
-								{#if isToggleModified}
-									{@render resetIconButton(toggleResetActionLabel, handleResetToggle)}
-								{/if}
-								<input
-									type="checkbox"
-									class="toggle toggle-primary toggle-xs"
-									aria-label="Enable {field.label}"
-									checked={toggleChecked}
-									onchange={(e) =>
-										handleToggleGroupChange((e.currentTarget as HTMLInputElement).checked)}
-								/>
-							</span>
-						{/if}
-					</div>
-				</summary>
-				{#if bodyChildren.length > 0 || componentBundle}
-					<div class="collapse-content min-w-0 px-3 pt-1 pb-3">
-						<div
-							class="min-w-0 space-y-2.5 border-t border-base-300/70 pt-2 transition-opacity"
-							class:opacity-45={isToggleableGroup && !toggleChecked}
-							inert={isToggleableGroup && !toggleChecked}
-						>
-							{#if componentId && componentBundle}
-								<div
-									class="space-y-1.5 {bodyChildren.length > 0
-										? 'border-b border-base-300/60 pb-2'
-										: ''}"
-								>
-									{@render componentPresetControls()}
-								</div>
-							{/if}
-
-							{#each bodyChildren as child (child.path)}
-								<Self
-									field={child}
-									{rootParams}
-									groupParams={childGroupParams}
-									presetDefaults={childPresetDefaults}
-									{components}
-									{externalComponentLibraries}
-									{selectedComponentPresets}
-									{presetComponentPresets}
-									{onUpdate}
-									{onPreviewCommit}
-									{onToggleNullableGroup}
-									{onSelectComponentPreset}
-									{onResetComponentGroup}
-									{onOpenComponent}
-								/>
-							{/each}
-						</div>
-					</div>
-				{/if}
-			</details>
+				inactive={isToggleableGroup && !toggleChecked}
+				link={componentId && onOpenComponent ? componentLinkButton : undefined}
+				actions={isToggleableGroup ? groupToggle : undefined}
+				children={isCollapsibleGroup || componentBundle || (hiddenValueEntries.length > 0 && !isToggleableGroup)
+					? groupBody
+					: undefined}
+			/>
 		{/if}
 	{:else if field.type === 'list' && field.item}
 		<ParamListField {field} {rootParams} {groupParams} {presetDefaults} {onUpdate} {onPreviewCommit} />

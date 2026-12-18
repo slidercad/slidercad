@@ -7,6 +7,7 @@
 	import Alert from './Alert.svelte';
 	import ModelReadme from './ModelReadme.svelte';
 	import ParamField from './ParamField.svelte';
+	import ParamGroup from './ParamGroup.svelte';
 	import PresetBar from './PresetBar.svelte';
 	import ReadmeActions from './ReadmeActions.svelte';
 
@@ -15,6 +16,7 @@
 		{ tab: 'readme', label: 'README' },
 	] as const;
 
+	let sections = $derived(studio.parameterStyle === 'sections');
 	// The README is a tab here unless it has a pane of its own.
 	let showingReadme = $derived(studio.showingReadme && !workspaceLayout.readmePaneOpen);
 	let split = $derived(splitFields(studio.fields));
@@ -30,7 +32,7 @@
 
 <section id="model-workspace" class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100">
 	<!-- Parameters Header & Presets -->
-	<div class="nav-pane__header shrink-0 space-y-2 border-b border-base-300/70">
+	<div class="nav-pane__header shrink-0 space-y-2 border-b border-(--pane-line-color)">
 		<div class="flex min-h-6 items-center justify-between gap-1">
 			{#if studio.activeModel && !workspaceLayout.readmePaneOpen}
 				<div role="tablist" aria-label="Model panes" class="nav-pane__tabs tabs-border tabs tabs-xs">
@@ -72,59 +74,59 @@
 		<div class="nav-pane__notice text-xs opacity-60">No model selected.</div>
 	{:else}
 		<!-- Scrollable Parameters / Script Body -->
-		<div class="nav-pane__body @container flex-1 space-y-3 overflow-x-hidden overflow-y-auto">
+		<div
+			class="param-groups {sections
+				? ''
+				: 'param-groups--cards'} @container flex-1 overflow-x-hidden overflow-y-auto"
+		>
 			{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
-				<Alert variant="warning" title="Name not recognised">
-					<p>{diagnostic.message}</p>
-				</Alert>
+				<div class="param-groups__notice">
+					<Alert variant="warning" title="Name not recognised">
+						<p>{diagnostic.message}</p>
+					</Alert>
+				</div>
 			{/each}
 			{#if studio.activeModelIsScript}
-				<Alert variant="info" title="Direct build123d Script">
-					<p>
-						This script has no <code>@dataclass</code> parameters and renders its geometry directly. Edit
-						the script to update the model, or add a <code>create_&lt;file name&gt;</code> function and a
-						<code>&lt;FileName&gt;Params</code> dataclass for interactive controls.
-					</p>
-					<div class="pt-1">
-						<button
-							type="button"
-							class="btn btn-primary btn-xs"
-							disabled={isBusy}
-							onclick={() => void studio.triggerRender(false, true)}
-						>
-							Rebuild
-						</button>
-					</div>
-				</Alert>
+				<div class="param-groups__notice">
+					<Alert variant="info" title="Direct build123d Script">
+						<p>
+							This script has no <code>@dataclass</code> parameters and renders its geometry directly.
+							Edit the script to update the model, or add a <code>create_&lt;file name&gt;</code> function
+							and a
+							<code>&lt;FileName&gt;Params</code> dataclass for interactive controls.
+						</p>
+						<div class="pt-1">
+							<button
+								type="button"
+								class="btn btn-primary btn-xs"
+								disabled={isBusy}
+								onclick={() => void studio.triggerRender(false, true)}
+							>
+								Rebuild
+							</button>
+						</div>
+					</Alert>
+				</div>
 			{:else}
 				{#if split.coreFields.length > 0}
-					<details
-						class="collapse-arrow collapse min-w-0 rounded-box border border-base-300 bg-base-200/60"
-						open
-					>
-						<summary class="collapse-title min-h-0 min-w-0 py-2 pr-9 pl-3 text-xs font-semibold">
-							Core Parameters
-						</summary>
-						<div class="collapse-content min-w-0 px-3 pt-1 pb-3">
-							<div class="min-w-0 space-y-2.5 border-t border-base-300/70 pt-2">
-								{#each split.coreFields as field (`${studio.activeModelId}:${field.path}`)}
-									<ParamField
-										{field}
-										rootParams={studio.params}
-										groupParams={studio.params}
-										presetDefaults={studio.presetDefaults}
-										onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
-										onPreviewCommit={() => studio.commitPreviewIfStale()}
-									/>
-								{/each}
-							</div>
-						</div>
-					</details>
+					<ParamGroup label="Core Parameters" section={sections} collapsible>
+						{#each split.coreFields as field (`${studio.activeModelId}:${field.path}`)}
+							<ParamField
+								{field}
+								rootParams={studio.params}
+								groupParams={studio.params}
+								presetDefaults={studio.presetDefaults}
+								onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
+								onPreviewCommit={() => studio.commitPreviewIfStale()}
+							/>
+						{/each}
+					</ParamGroup>
 				{/if}
 
 				{#each split.nestedGroups as group (`${studio.activeModelId}:${group.path}`)}
 					<ParamField
 						field={group}
+						section={sections}
 						rootParams={studio.params}
 						groupParams={studio.params}
 						presetDefaults={studio.presetDefaults}

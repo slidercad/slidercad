@@ -9,6 +9,7 @@
 	import Alert from './Alert.svelte';
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
 	import DocLink from './DocLink.svelte';
+	import AppearancePanel from './AppearancePanel.svelte';
 	import AppUpdatePanel from './AppUpdatePanel.svelte';
 	import CliCommandPanel from './CliCommandPanel.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -18,6 +19,7 @@
 
 	const TAB_LABELS: Record<SettingsTab, string> = {
 		general: 'General',
+		appearance: 'Appearance',
 		python: 'Python',
 		agents: 'AI Agents',
 	};
@@ -167,10 +169,15 @@
 	 */
 	async function commit(): Promise<void> {
 		if (saving || !studio.settingsOpen || !isDirty()) return;
+		await reportSave(persistCurrentConfig());
+	}
+
+	/** Shows Saving…, then Saved or the error, for a write already under way. */
+	async function reportSave(write: Promise<void>): Promise<void> {
 		saving = true;
 		formError = '';
 		try {
-			await persistCurrentConfig();
+			await write;
 			flashSaved();
 		} catch (err) {
 			formError = err instanceof Error ? err.message : String(err);
@@ -301,6 +308,16 @@
 				disabled={saving}
 				onToggle={() => void commit()}
 			/>
+		</div>
+
+		<div
+			role="tabpanel"
+			id="settings-panel-appearance"
+			aria-labelledby="settings-tab-appearance"
+			hidden={activeTab !== 'appearance'}
+			class="min-h-[min(32rem,calc(100vh-15rem))] flex-1 space-y-5"
+		>
+			<AppearancePanel onSave={(write) => void reportSave(write)} />
 		</div>
 
 		<div

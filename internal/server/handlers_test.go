@@ -170,6 +170,31 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	return srv
 }
 
+func TestSaveAppearance(t *testing.T) {
+	srv := newTestServer(t, &stubDialogs{})
+	save := func(body string) int {
+		rec := httptest.NewRecorder()
+		req := newAPIRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(body))
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if code := save(`{"theme":"slider-gray"}`); code != http.StatusNoContent {
+		t.Fatalf("saving the theme: status = %d", code)
+	}
+	if code := save(`{"parameter_style":"cards"}`); code != http.StatusNoContent {
+		t.Fatalf("saving the parameter style: status = %d", code)
+	}
+	if code := save(`{"parameter_style":"tiles"}`); code != http.StatusBadRequest {
+		t.Fatalf("an unknown parameter style: status = %d, want 400", code)
+	}
+
+	cfg := srv.cfgStore.Get()
+	if cfg.Theme != "slider-gray" || cfg.ParameterStyle != config.ParameterStyleCards {
+		t.Fatalf("each save should keep what it leaves out; got theme %q, style %q", cfg.Theme, cfg.ParameterStyle)
+	}
+}
+
 func TestConfigAndThemeHandlers(t *testing.T) {
 	dialogs := &stubDialogs{dirPath: "/tmp/example-project", filePath: "/usr/bin/python3"}
 	srv := newTestServer(t, dialogs)
@@ -194,12 +219,12 @@ func TestConfigAndThemeHandlers(t *testing.T) {
 		t.Fatalf("expected default theme %q, got %q", config.DefaultTheme, cfgResp.Config.Theme)
 	}
 
-	// POST /api/config/theme
+	// POST /api/config/appearance
 	rec = httptest.NewRecorder()
-	req := newAPIRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"slider-light"}`))
+	req := newAPIRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(`{"theme":"slider-light"}`))
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
-		t.Fatalf("POST /api/config/theme status = %d", rec.Code)
+		t.Fatalf("POST /api/config/appearance status = %d", rec.Code)
 	}
 
 	// Verify persisted theme
@@ -1549,7 +1574,7 @@ func TestSecurityMiddleware(t *testing.T) {
 	// Wails internal host & origin permitted ONLY in DesktopMiddleware, rejected in Handler and ServerMiddleware
 	mw := srv.DesktopMiddleware(staticNext)
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"light"}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(`{"theme":"light"}`))
 	req.Host = "wails"
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Content-Type", "application/json")
@@ -1560,7 +1585,7 @@ func TestSecurityMiddleware(t *testing.T) {
 
 	serverMW := srv.ServerMiddleware(staticNext)
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"light"}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(`{"theme":"light"}`))
 	req.Host = "wails"
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Content-Type", "application/json")
@@ -1570,7 +1595,7 @@ func TestSecurityMiddleware(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"light"}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(`{"theme":"light"}`))
 	req.Host = "localhost"
 	req.Header.Set("Origin", "wails://wails")
 	req.Header.Set("Content-Type", "application/json")
@@ -1607,7 +1632,7 @@ func TestSecurityMiddleware(t *testing.T) {
 	// Cross-site Sec-Fetch-Site & Origin checks on mutating methods
 	for _, sfs := range []string{"cross-site", "same-site"} {
 		rec = httptest.NewRecorder()
-		req = newAPIRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"dark"}`))
+		req = newAPIRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(`{"theme":"dark"}`))
 		req.Header.Set("Sec-Fetch-Site", sfs)
 		srv.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden {
@@ -1616,7 +1641,7 @@ func TestSecurityMiddleware(t *testing.T) {
 	}
 	for _, badOrigin := range []string{"null", "https://evil.example", "wails://wails", "file://"} {
 		rec = httptest.NewRecorder()
-		req = newAPIRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(`{"theme":"dark"}`))
+		req = newAPIRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(`{"theme":"dark"}`))
 		req.Header.Set("Origin", badOrigin)
 		srv.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden {
@@ -1635,7 +1660,7 @@ func TestSecurityMiddleware(t *testing.T) {
 	// Missing or wrong Content-Type on POST/PUT/PATCH -> 415
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch} {
 		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(method, "/api/config/theme", bytes.NewBufferString(`{"theme":"dark"}`))
+		req = httptest.NewRequest(method, "/api/config/appearance", bytes.NewBufferString(`{"theme":"dark"}`))
 		req.Host = "localhost"
 		srv.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnsupportedMediaType {
@@ -1643,7 +1668,7 @@ func TestSecurityMiddleware(t *testing.T) {
 		}
 
 		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(method, "/api/config/theme", bytes.NewBufferString(`{"theme":"dark"}`))
+		req = httptest.NewRequest(method, "/api/config/appearance", bytes.NewBufferString(`{"theme":"dark"}`))
 		req.Host = "localhost"
 		req.Header.Set("Content-Type", "text/plain")
 		srv.Handler().ServeHTTP(rec, req)
@@ -1655,7 +1680,7 @@ func TestSecurityMiddleware(t *testing.T) {
 	// Oversized JSON body (>2 MiB) -> 413 body_too_large
 	huge := `{"theme":"` + strings.Repeat("a", (2<<20)+1024) + `"}`
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/config/theme", bytes.NewBufferString(huge)))
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/config/appearance", bytes.NewBufferString(huge)))
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 on >2MiB JSON body, got %d (%s)", rec.Code, rec.Body.String())
 	}

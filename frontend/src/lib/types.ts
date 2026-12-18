@@ -22,12 +22,20 @@ export interface LibraryOrigin {
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
 
-export interface Config {
+/** How the parameters pane draws its groups. */
+export type ParameterStyle = 'sections' | 'cards';
+
+/** How the app looks, saved with the other settings. */
+export interface AppearanceConfig {
+	theme: string;
+	parameter_style?: ParameterStyle;
+}
+
+export interface Config extends AppearanceConfig {
 	libraries: Library[];
 	python_path: string;
 	/** Where exports are saved. Never blank: the server fills in the default folder. */
 	export_dir: string;
-	theme: string;
 	preset_save_scope?: 'user' | 'library' | string;
 	onboarding_completed?: boolean;
 	onboarding_skipped?: boolean;

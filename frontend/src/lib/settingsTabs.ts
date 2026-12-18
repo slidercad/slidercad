@@ -1,6 +1,6 @@
-export type SettingsTab = 'general' | 'python' | 'agents';
+export type SettingsTab = 'general' | 'appearance' | 'python' | 'agents';
 
-export const SETTINGS_TABS: readonly SettingsTab[] = ['general', 'python', 'agents'];
+export const SETTINGS_TABS: readonly SettingsTab[] = ['general', 'appearance', 'python', 'agents'];
 
 export interface InitialTabState {
 	envReady: boolean;

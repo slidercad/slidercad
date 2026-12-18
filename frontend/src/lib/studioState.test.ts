@@ -4,7 +4,7 @@ import type { ModelDetailResponse, ModelInfo, Preset, ReadOnlyLibraryChange, Ren
 const mockApi = vi.hoisted(() => ({
 	getConfig: vi.fn(),
 	saveConfig: vi.fn(),
-	saveTheme: vi.fn(async () => {}),
+	saveAppearance: vi.fn(async () => {}),
 	listModels: vi.fn(),
 	getModel: vi.fn(),
 	renderModel: vi.fn(),

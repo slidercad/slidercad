@@ -56,6 +56,8 @@ import {
 	setParamByPath,
 } from './params';
 import type {
+	AppearanceConfig,
+	ParameterStyle,
 	AppUpdateStatus,
 	UpdateCheck,
 	InstallLibraryRequest,
@@ -1067,10 +1069,20 @@ export class StudioState {
 		}
 	}
 
-	setTheme(themeName: string): void {
-		this.applyThemeDom(themeName);
-		this.config = { ...this.config, theme: themeName };
-		api.saveTheme(themeName).catch(() => {});
+	parameterStyle = $derived<ParameterStyle>(this.config.parameter_style === 'cards' ? 'cards' : 'sections');
+
+	setTheme(theme: string): Promise<void> {
+		this.applyThemeDom(theme);
+		return this.saveAppearance({ theme });
+	}
+
+	setParameterStyle(parameter_style: ParameterStyle): Promise<void> {
+		return this.saveAppearance({ parameter_style });
+	}
+
+	private saveAppearance(change: Partial<AppearanceConfig>): Promise<void> {
+		this.config = { ...this.config, ...change };
+		return api.saveAppearance(change);
 	}
 
 	setExportFilename(name: string): void {

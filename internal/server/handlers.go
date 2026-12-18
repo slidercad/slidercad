@@ -370,19 +370,32 @@ func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configRe
 	return s.buildConfigResponse(cfg, health, workerErr, healthErr)
 }
 
-func (s *Server) handleSaveTheme(w http.ResponseWriter, r *http.Request) {
+// handleSaveAppearance saves how the app looks. A field left out keeps its value.
+func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Theme string `json:"theme"`
+		Theme          *string `json:"theme"`
+		ParameterStyle *string `json:"parameter_style"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	theme := strings.TrimSpace(req.Theme)
-	if theme == "" {
-		theme = config.DefaultTheme
+	if req.ParameterStyle != nil {
+		style := *req.ParameterStyle
+		if style != config.ParameterStyleSections && style != config.ParameterStyleCards {
+			writeError(w, http.StatusBadRequest, "invalid_parameter_style", "Unsupported parameter style")
+			return
+		}
 	}
 	if _, err := s.cfgStore.Update(func(c *config.Config) {
-		c.Theme = theme
+		if req.Theme != nil {
+			c.Theme = strings.TrimSpace(*req.Theme)
+			if c.Theme == "" {
+				c.Theme = config.DefaultTheme
+			}
+		}
+		if req.ParameterStyle != nil {
+			c.ParameterStyle = *req.ParameterStyle
+		}
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
 		return

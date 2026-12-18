@@ -100,7 +100,8 @@
 	}
 
 	function selectTheme(themeId: string) {
-		studio.setTheme(themeId);
+		// The theme applies either way; Settings is where a failed save is reported.
+		studio.setTheme(themeId).catch(() => {});
 		if (document.activeElement instanceof HTMLElement) {
 			document.activeElement.blur();
 		}
@@ -109,7 +110,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
-	class="navbar min-h-(--titlebar-height) shrink-0 gap-2 border-b border-base-300 bg-base-200 px-3 py-1"
+	class="navbar min-h-(--titlebar-height) shrink-0 gap-2 border-b border-(--pane-line-color) bg-base-200 px-3 py-1"
 	class:titlebar-drag={studio.hasDesktop}
 	class:titlebar-wails-drag={studio.hasDesktop && studio.os !== 'windows'}
 	class:macos-traffic-lights={studio.hasDesktop && studio.os === 'darwin'}

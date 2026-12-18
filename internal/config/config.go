@@ -20,6 +20,10 @@ import (
 const (
 	AppDirName   = "slidercad"
 	DefaultTheme = "slider-dark"
+
+	// ParameterStyleSections and ParameterStyleCards are how the parameters pane draws its groups.
+	ParameterStyleSections = "sections"
+	ParameterStyleCards    = "cards"
 )
 
 // Library represents a configured build123d project / model library folder.
@@ -53,6 +57,7 @@ type Config struct {
 	PythonPath          string    `json:"python_path"`
 	ExportDir           string    `json:"export_dir"`
 	Theme               string    `json:"theme"`
+	ParameterStyle      string    `json:"parameter_style,omitempty"`   // empty means sections
 	PresetSaveScope     string    `json:"preset_save_scope,omitempty"` // "user" or "library"
 	OnboardingCompleted bool      `json:"onboarding_completed,omitempty"`
 	OnboardingSkipped   bool      `json:"onboarding_skipped,omitempty"`
