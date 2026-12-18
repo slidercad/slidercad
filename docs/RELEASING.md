@@ -164,13 +164,28 @@ Python is set up.
 4. Edit the draft: title it like `vX.Y.Z (Alpha)`, review the pre-filled notes,
    keep the unsigned-app instructions while builds are unsigned, and check the
    assets and `SHA256SUMS.txt`. Then publish.
-5. Push any `slidercad/models` change that needs this release's SDK. Such a
+5. If this release includes the Python package, push its `py-vX.Y.Z` tag now.
+   That tag publishes to PyPI by itself, so it waits until the app's release is
+   out.
+6. Push any `slidercad/models` change that needs this release's SDK. Such a
    change waits on a branch until now: the library is downloaded from its
    `main`, so pushing it earlier hands people on the current release models that
    fail to import. Its CI already tested it against the app's `main`.
 
-Tags are permanent. Never move or delete a tag that has been pushed; if a
-release is broken, fix it and release the next patch.
+**Published releases are permanent.** Never move or delete the tag of one; if it
+is broken, fix it and release the next patch.
+
+Until you publish the draft, nobody has the build, so a `vX.Y.Z` tag can still
+move to pick up a late fix. Commit and push the fix, wait for CI, delete the
+draft, then move the tag, which builds a new draft:
+
+```bash
+git tag -f -a vX.Y.Z -m "Release vX.Y.Z"
+git push --force origin vX.Y.Z
+```
+
+A `py-vX.Y.Z` tag never moves once pushed, because PyPI does not accept the same
+version twice.
 
 ### 7. Afterwards
 

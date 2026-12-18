@@ -173,8 +173,9 @@ These three principles apply to every language in the repo:
       `CHANGELOG.md` in the **same commit**. Internal refactors and test-only
       changes don't need one.
     - The app's version is the release tag; packaging files and
-      `frontend/package.json` stay at `0.0.0` in git. Never move or delete a
-      pushed tag.
+      `frontend/package.json` stay at `0.0.0` in git. Never move or delete the
+      tag of a published release; a `py-v*` tag publishes as soon as it is
+      pushed.
 - **Branching & Pull Requests** (see
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#5-branching--pull-requests)):
     - `main` must stay releasable. Small, self-contained changes may land
