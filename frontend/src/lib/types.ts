@@ -60,6 +60,10 @@ export interface ConfigResponse {
 	updates_check_enabled?: boolean;
 	os?: string;
 	version?: string;
+	/** Why config.json could not be read at startup; gone once settings are saved again. */
+	config_error?: string;
+	/** The copy kept of an unreadable config.json; absent if it could not be made. */
+	corrupt_backup_path?: string;
 	worker_running: boolean;
 	worker_starting?: boolean;
 	worker_error: string;

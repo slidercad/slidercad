@@ -11,6 +11,7 @@
 	import OnboardingModal from './components/OnboardingModal.svelte';
 	import ReadmePane from './components/ReadmePane.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
+	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
 	import CreatePresetModal from './components/CreatePresetModal.svelte';
 	import UpdatePresetModal from './components/UpdatePresetModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
@@ -155,6 +156,12 @@
 			{/snippet}
 			<span class="font-mono break-words">{studio.workerError}</span>
 		</Alert>
+	</div>
+{/if}
+
+{#if studio.configProblem}
+	<div class="shrink-0 border-b border-base-300 bg-base-200/70 px-3 py-1.5">
+		<ConfigProblemNotice />
 	</div>
 {/if}
 

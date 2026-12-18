@@ -8,6 +8,7 @@
 	import Alert from './Alert.svelte';
 	import LibraryListEditor, { nextLibraryDraftUid, type LibraryDraft } from './LibraryListEditor.svelte';
 	import AgentSkillPanel from './AgentSkillPanel.svelte';
+	import ConfigProblemNotice from './ConfigProblemNotice.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import LucideCheck from '~icons/lucide/check';
@@ -611,6 +612,7 @@
 	{/snippet}
 
 	<div class="space-y-4">
+		<ConfigProblemNotice />
 		{#if busyNotice}
 			<Alert variant="warning">{busyNotice}</Alert>
 		{/if}

@@ -184,6 +184,8 @@ export class StudioState {
 	windowMaximized = $state(false);
 	workerRunning = $state(false);
 	workerError = $state('');
+	/** Set when config.json could not be read at startup, until the user dismisses it. */
+	configProblem = $state<{ error: string; backupPath: string } | null>(null);
 	theme = $state(DEFAULT_THEME);
 	needsOnboarding = $state(false);
 	onboardingOpen = $state(false);
@@ -1103,6 +1105,10 @@ export class StudioState {
 			}
 			this.workerRunning = resp.worker_running;
 			this.workerError = resp.worker_error;
+			// Never cleared here: the server forgets the error at the next save, often before the user has read it.
+			if (resp.config_error) {
+				this.configProblem = { error: resp.config_error, backupPath: resp.corrupt_backup_path ?? '' };
+			}
 			this.exportQuality = resp.config.export_quality ?? 'standard';
 			if (resp.config.theme) {
 				this.applyThemeDom(resp.config.theme);

@@ -1189,6 +1189,39 @@ describe('StudioState app update badge', () => {
 	});
 });
 
+describe('StudioState unreadable settings', () => {
+	const configResponse = {
+		config: { libraries: [], python_path: '', theme: 'slider-dark' },
+		resolved_python: '',
+		has_desktop: true,
+		worker_running: false,
+		worker_error: '',
+	};
+
+	it('keeps the problem until dismissed, though the server forgets it at the next save', async () => {
+		const state = new StudioState();
+		mockApi.getConfig.mockResolvedValue({
+			...configResponse,
+			config_error: 'unexpected end of JSON input',
+			corrupt_backup_path: '/c/config.json.corrupt.1',
+		});
+		await state.loadConfig();
+		const problem = { error: 'unexpected end of JSON input', backupPath: '/c/config.json.corrupt.1' };
+		expect(state.configProblem).toEqual(problem);
+
+		mockApi.getConfig.mockResolvedValue(configResponse);
+		await state.loadConfig();
+		expect(state.configProblem).toEqual(problem);
+	});
+
+	it('reports nothing when settings load', async () => {
+		const state = new StudioState();
+		mockApi.getConfig.mockResolvedValue(configResponse);
+		await state.loadConfig();
+		expect(state.configProblem).toBeNull();
+	});
+});
+
 describe('StudioState library updates', () => {
 	let state: StudioState;
 	const sha2 = '2'.repeat(40);
