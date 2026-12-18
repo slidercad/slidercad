@@ -403,35 +403,45 @@ input.no-spinner {
 }
 
 /*
- * In Cards there is no line at rest, so dots halfway along say it can be dragged. The grab area is the
- * gap between the cards, short of the scrollbar, and the dots and the active line are centred in it.
+ * In Cards there is no line at rest, and the grab area is the gap between the cards, short of the
+ * scrollbar. Dots halfway along the gap between two panes say it can be dragged. They are one
+ * repeated dot, cut to length by the mask to a whole number of dots.
  */
-.workspace--cards .splitter {
-	--line-inset: calc((var(--splitter-grab-after) - var(--splitter-grab-before)) / 2);
-}
-
-.workspace--cards .splitter::before {
-	background: radial-gradient(circle, var(--splitter-grip-color) 1.5px, transparent 2px) center;
-}
-
 .workspace--cards .splitter-v::before {
 	inset: 0 calc(-1 * var(--splitter-grab-after)) 0 calc(-1 * var(--splitter-grab-before));
-	background-size: 100% var(--splitter-grip-spacing);
-	mask: linear-gradient(black, black) center / 100% var(--splitter-grip-length) no-repeat;
-}
-
-.workspace--cards .splitter-v::after {
-	inset: 0 calc(-1px - var(--line-inset)) 0 calc(-1px + var(--line-inset));
 }
 
 .workspace--cards .splitter-h::before {
 	inset: calc(-1 * var(--splitter-grab-before)) 0 calc(-1 * var(--splitter-grab-after));
-	background-size: var(--splitter-grip-spacing) 100%;
-	mask: linear-gradient(black, black) center / var(--splitter-grip-length) 100% no-repeat;
 }
 
-.workspace--cards .splitter-h::after {
-	inset: calc(-1px + var(--line-inset)) 0 calc(-1px - var(--line-inset));
+.workspace--cards > .splitter {
+	--dot:
+		var(--splitter-grip-color) var(--splitter-grip-dot-radius),
+		transparent calc(var(--splitter-grip-dot-radius) + 0.35px);
+	/* The middle of the splitter, measured from the edge of its grab area */
+	--dot-center: calc(var(--splitter-grab-before) + 0.5px);
+	--dots-length: calc(var(--splitter-grip-dots) * var(--splitter-grip-spacing));
+}
+
+.workspace--cards > .splitter-v::before {
+	background: radial-gradient(circle at var(--dot-center) 50%, var(--dot)) center / 100% var(--splitter-grip-spacing);
+	mask: linear-gradient(black, black) center / 100% var(--dots-length) no-repeat;
+}
+
+/* The pane above fades out right down to the splitter, so its dots and line move into the clear space below. */
+.workspace--cards > .splitter-h {
+	--shift: calc(var(--splitter-grab-after) / 2);
+	--dot-center: calc(var(--splitter-grab-before) + 0.5px + var(--shift));
+}
+
+.workspace--cards > .splitter-h::after {
+	inset: calc(var(--shift) - 1px) 0 calc(-1px - var(--shift));
+}
+
+.workspace--cards > .splitter-h::before {
+	background: radial-gradient(circle at 50% var(--dot-center), var(--dot)) center / var(--splitter-grip-spacing) 100%;
+	mask: linear-gradient(black, black) center / var(--dots-length) 100% no-repeat;
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
@@ -556,9 +566,11 @@ dialog.studio-dialog {
 		--splitter-active-color: var(--color-primary);
 		/* Cards: the dots that mark a splitter, and how far it can be grabbed to each side. The shorter side
 		   is where a pane's scrollbar is. */
-		--splitter-grip-color: color-mix(in oklab, var(--color-base-content) 32%, transparent);
-		--splitter-grip-length: calc(var(--spacing) * 7);
-		--splitter-grip-spacing: calc(var(--splitter-grip-length) / 4);
+		--splitter-grip-color: color-mix(in oklab, var(--color-base-content) 25%, transparent);
+		/* An odd number, so the dots centre whole; three would look like a menu button. */
+		--splitter-grip-dots: 5;
+		--splitter-grip-dot-radius: 1.25px;
+		--splitter-grip-spacing: calc(var(--spacing) * 1.5);
 		--splitter-grab-before: calc(var(--spacing) * 0.5);
 		--splitter-grab-after: var(--pane-card-margin);
 		/* The edge of anything you type in or pick from: daisyUI's own tint for inputs and selects, for the
