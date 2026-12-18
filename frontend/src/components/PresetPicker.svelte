@@ -310,7 +310,7 @@
 		tabindex="-1"
 		aria-labelledby={LABEL_ID}
 		aria-activedescendant={activeOptionId}
-		class="fixed z-40 [scrollbar-gutter:stable] space-y-0.5 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-1 shadow-md focus:outline-none"
+		class="fixed z-40 [scrollbar-gutter:stable] space-y-0.5 overflow-y-auto rounded-box border border-(--dropdown-border-color) bg-base-100 p-1 shadow-(--dropdown-shadow) focus:outline-none"
 		style="left: {menuLeft}px; width: {menuWidth}px; max-height: {menuMaxHeight}px; {menuTop !== null
 			? `top: ${menuTop}px;`
 			: `bottom: ${menuBottom}px;`}"

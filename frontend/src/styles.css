@@ -325,6 +325,12 @@ input.no-spinner {
 	padding-left: 78px;
 }
 
+/* The open list of a <select>. Its border is base-200 in daisyUI, and it has no shadow at --depth 0. */
+.select::picker(select) {
+	border-color: var(--dropdown-border-color);
+	box-shadow: var(--dropdown-shadow);
+}
+
 /* Resizable splitters: 1px resting hairline, 7px invisible grab target, 3px hover/drag highlight */
 .splitter {
 	position: relative;
@@ -501,6 +507,10 @@ dialog.studio-dialog {
 		--pane-line-color: var(--color-base-300);
 		--splitter-color: var(--pane-line-color);
 		--splitter-active-color: var(--color-primary);
+		/* Anything that drops open over other content: select lists, menus and pickers. The same
+		   tint as a field's border, because a list often opens over a pane of its own colour. */
+		--dropdown-border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+		--dropdown-shadow: var(--shadow-xl);
 		--focus-ring-width: 1px;
 		--focus-ring-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
 		--focus-border-color: color-mix(in oklab, var(--color-primary) 65%, transparent);
@@ -642,13 +652,13 @@ dialog.studio-dialog {
 
 		/* .menu-list: the panel holding MenuItem rows (context menu, header dropdowns) */
 		--menu-list-bg: var(--color-base-100);
-		--menu-list-border-color: var(--color-base-300);
+		--menu-list-border-color: var(--dropdown-border-color);
 		--menu-list-radius: var(--radius-box);
 		--menu-list-border-width: var(--border);
 		--menu-list-font-size: var(--text-xs);
 		--menu-list-pad: 0.25rem;
 		--menu-list-gap: 0.125rem;
-		--menu-list-shadow: var(--shadow-xl);
+		--menu-list-shadow: var(--dropdown-shadow);
 
 		/* MenuItem */
 		--menu-item-color: var(--color-base-content);

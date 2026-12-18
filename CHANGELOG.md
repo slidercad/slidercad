@@ -18,7 +18,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it. A group's description is now behind its info icon, as a parameter's is.
-- **The lines between panes and sections are easier to see**, most of all in the Dark theme.
+- **The lines between panes and sections are easier to see**, most of all in the Dark theme. Menus and dropdown lists have a clearer border and a shadow too.
 - **Panes can be as wide as you like.** The Explorer and parameters no longer stop at a fixed width, only where the 3D view would get too small to use, and they shrink together when the window narrows. Double-click the line between two panes to reset its size.
 - **Models choose how see-through their reference geometry is.** One opacity for every model could not suit both an extrusion around the part and a magnet inside a pocket. Reference geometry with no colour of its own is still standard gray at 25%; a model that colours it now gets that colour's own opacity, and solid if the colour gives none. The **Reference** menu's **Opacity** now applies to the open model only, until you close SliderCAD, and **Reset** goes back to what the model chose. An opacity you set in an earlier version is no longer used.
 - **The Magnetic Label shows its magnets solid**, so you can see them in their pockets. Update the starter library to get it.

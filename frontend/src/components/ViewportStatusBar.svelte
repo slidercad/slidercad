@@ -401,7 +401,7 @@
 
 					{#if referenceMenuOpen}
 						<div
-							class="absolute right-0 bottom-full z-30 mb-2 w-56 space-y-2.5 rounded-box border border-base-300 bg-base-100 p-3 shadow-lg"
+							class="absolute right-0 bottom-full z-30 mb-2 w-56 space-y-2.5 rounded-box border border-(--dropdown-border-color) bg-base-100 p-3 shadow-(--dropdown-shadow)"
 							role="dialog"
 							aria-label="Reference geometry options"
 						>
