@@ -13,7 +13,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Read the README beside the parameters.** A button at the top of a model's **README** tab moves it into a pane of its own between the parameters and the 3D view, so you can read about a setting while you change it. Another button moves it back to a tab. SliderCAD remembers your choice, and shows the tab while the window is too narrow for both.
 
 - **Choose your own colors.** Settings → Appearance sets the primary, secondary and accent colors of each theme, with a button to go back to the theme's own. SliderCAD shades text in those colors so it stays readable.
-- **An Appearance tab in Settings**, with the theme and how parameter groups look: full-width sections, or the rounded cards SliderCAD had before.
+- **An Appearance tab in Settings**, with the theme and a section style: full-width sections, or rounded cards, for both the Explorer's libraries and the parameter groups.
 
 ### Changed
 

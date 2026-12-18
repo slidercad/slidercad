@@ -608,11 +608,12 @@ dialog.studio-dialog {
 		--param-group-field-gap: 0.625rem;
 		--param-group-chevron-size: 0.875rem;
 		--param-group-chevron-opacity: 0.65;
-		--param-group-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
-		--param-group-card-border-color: var(--color-base-300);
-		--param-group-card-rule-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
-		--param-group-card-radius: var(--radius-box);
-		--param-group-card-gap: 0.75rem;
+		--pane-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
+		--pane-card-border-color: var(--pane-line-color);
+		--pane-card-rule-color: color-mix(in oklab, var(--pane-line-color) 70%, transparent);
+		--pane-card-radius: var(--radius-box);
+		--pane-card-gap: 0.75rem;
+		--pane-card-pad-bottom: var(--param-group-body-pad-bottom);
 
 		--param-control-height: 1.75rem;
 		--param-control-font-size: var(--text-xs);
@@ -1067,22 +1068,6 @@ dialog.studio-dialog {
 		opacity: 1;
 	}
 
-	/* The parameters pane: groups one after another, each a section or a card. */
-	.param-groups__notice {
-		padding: var(--nav-pane-pad-y) var(--nav-pane-gutter);
-	}
-
-	.param-groups--cards {
-		display: flex;
-		flex-direction: column;
-		gap: var(--param-group-card-gap);
-		padding: var(--nav-pane-pad-y) var(--nav-pane-gutter);
-	}
-
-	.param-groups--cards > .param-groups__notice {
-		padding: 0;
-	}
-
 	.param-group {
 		min-width: 0;
 		flex: none;
@@ -1124,23 +1109,6 @@ dialog.studio-dialog {
 		gap: var(--param-group-field-gap);
 		min-width: 0;
 		padding: var(--param-group-body-pad-top) var(--param-group-pad-x) var(--param-group-body-pad-bottom);
-	}
-
-	/* A section's header is a .nav-pane__band; its end keeps the same distance from the next one. */
-	.param-group--section > .param-group__body {
-		padding-bottom: var(--nav-pane-band-gap);
-	}
-
-	.param-group--card {
-		border: var(--border) solid var(--param-group-card-border-color);
-		border-radius: var(--param-group-card-radius);
-		background-color: var(--param-group-card-bg);
-	}
-
-	.param-group--card > .param-group__body {
-		margin-inline: var(--param-group-pad-x);
-		padding-inline: 0;
-		border-top: var(--border) solid var(--param-group-card-rule-color);
 	}
 
 	/* A rendered README: the server's HTML, styled by element since it carries no classes of its own. */
@@ -1645,6 +1613,67 @@ dialog.studio-dialog {
 
 	.nav-pane__band-gap {
 		margin-top: var(--nav-pane-band-gap);
+	}
+
+	.nav-pane__section > .param-group__body {
+		padding-bottom: var(--nav-pane-band-gap);
+	}
+
+	/*
+	 * The Cards section style, and a group inside a parameter section in either style. The header is
+	 * part of the card, so it scrolls away with it instead of sticking.
+	 */
+	.nav-pane__sections--cards {
+		display: flex;
+		flex-direction: column;
+		gap: var(--pane-card-gap);
+		padding: var(--nav-pane-pad-y) var(--nav-pane-gutter);
+	}
+
+	.nav-pane__sections--cards > * {
+		flex: none;
+		margin-top: 0;
+	}
+
+	.nav-pane__sections--cards > .nav-pane__notice {
+		padding: 0;
+	}
+
+	.nav-pane__sections--cards > .nav-pane__section,
+	.param-group--card {
+		border: var(--border) solid var(--pane-card-border-color);
+		border-radius: var(--pane-card-radius);
+		background-color: var(--pane-card-bg);
+	}
+
+	.nav-pane__sections--cards > .nav-pane__section > .nav-pane__band {
+		position: static;
+		margin: 0;
+		border: none;
+		border-radius: var(--pane-card-radius);
+		background-color: transparent;
+	}
+
+	.nav-pane__sections--cards > .nav-pane__section > .nav-pane__section-body,
+	.param-group--card > .param-group__body {
+		position: relative;
+		padding-bottom: var(--pane-card-pad-bottom);
+	}
+
+	/* A line under the header, in from the card's edges; rows below it can still reach them. */
+	.nav-pane__sections--cards > .nav-pane__section > .nav-pane__section-body::before,
+	.param-group--card > .param-group__body::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		inset-inline: var(--nav-pane-gutter);
+		height: var(--border);
+		background-color: var(--pane-card-rule-color);
+	}
+
+	/* Parameters bring their own space below that line; a library's rows do not. */
+	.nav-pane__sections--cards > .nav-pane__section > .nav-pane__section-body:not(.param-group__body) {
+		padding-top: var(--nav-tree-row-pad-y);
 	}
 
 	.nav-tree__message {

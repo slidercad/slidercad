@@ -12,7 +12,6 @@
 	interface Props {
 		id: string;
 		label: string;
-		help: string;
 		/** `#rrggbb` */
 		value: string;
 		/** Whether the value is the user's rather than the default, so there is something to reset. */
@@ -24,7 +23,7 @@
 		onReset: () => void;
 	}
 
-	let { id, label, help, value, changed, onPreview, onChange, onReset }: Props = $props();
+	let { id, label, value, changed, onPreview, onChange, onReset }: Props = $props();
 
 	let open = $state(false);
 	let hsl = $state<Hsl>([0, 0, 0]);
@@ -63,7 +62,7 @@
 	}
 </script>
 
-<FormField {label} for={id} {help} inline>
+<FormField {label} for={id} inline>
 	<div class="flex items-center gap-2">
 		<button
 			type="button"

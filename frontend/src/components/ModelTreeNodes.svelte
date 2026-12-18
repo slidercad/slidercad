@@ -34,9 +34,14 @@
 		event.preventDefault();
 		onContextMenu?.(event, target);
 	}
+
+	let holdsLibraries = $derived(nodes.some((node) => node.kind === 'folder' && node.nodeType === 'library'));
 </script>
 
-<div>
+<div
+	class:nav-pane__sections={holdsLibraries}
+	class:nav-pane__sections--cards={holdsLibraries && studio.sectionStyle === 'cards'}
+>
 	{#each nodes as node, i (node.key)}
 		{#if node.kind === 'folder'}
 			{@const collapsed = studio.isFolderCollapsed(node.key)}
@@ -57,7 +62,7 @@
 					&& prevNode.nodeType === 'library'
 					&& studio.isFolderCollapsed(prevNode.key)
 				)}
-			<div class={spaceAbove ? 'nav-pane__band-gap' : ''}>
+			<div class={isLibrary ? 'nav-pane__section' : ''} class:nav-pane__band-gap={spaceAbove}>
 				<!--
           Only library headers stick; sticky folders would stack up on deep paths.
           Both branches share nav-tree__row for the gutter, gap and row padding; the
@@ -125,7 +130,7 @@
 
 				{#if !collapsed}
 					<!-- A library's children are not indented; nav-tree__subtree steps the rest. -->
-					<div class={isLibrary ? '' : 'nav-tree__subtree'}>
+					<div class={isLibrary ? 'nav-pane__section-body' : 'nav-tree__subtree'}>
 						{#if isLibrary && (studio.libraryStatuses[node.libraryId]?.missing_requires.length ?? 0) > 0}
 							<div class="nav-tree__message space-y-1">
 								<MissingRequires libraryId={node.libraryId} showManage />

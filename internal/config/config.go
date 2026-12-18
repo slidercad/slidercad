@@ -22,9 +22,9 @@ const (
 	AppDirName   = "slidercad"
 	DefaultTheme = "slider-dark"
 
-	// ParameterStyleSections and ParameterStyleCards are how the parameters pane draws its groups.
-	ParameterStyleSections = "sections"
-	ParameterStyleCards    = "cards"
+	// SectionStyleFullWidth and SectionStyleCards are how panes draw libraries and parameter groups.
+	SectionStyleFullWidth = "full-width"
+	SectionStyleCards     = "cards"
 )
 
 // Library represents a configured build123d project / model library folder.
@@ -73,11 +73,11 @@ func (t ThemeColors) Valid() bool {
 
 // Config holds persisted user settings for SliderCAD.
 type Config struct {
-	Libraries      []Library `json:"libraries"`
-	PythonPath     string    `json:"python_path"`
-	ExportDir      string    `json:"export_dir"`
-	Theme          string    `json:"theme"`
-	ParameterStyle string    `json:"parameter_style,omitempty"` // empty means sections
+	Libraries    []Library `json:"libraries"`
+	PythonPath   string    `json:"python_path"`
+	ExportDir    string    `json:"export_dir"`
+	Theme        string    `json:"theme"`
+	SectionStyle string    `json:"section_style,omitempty"` // empty means full width
 	// ThemeColors is keyed by theme id.
 	ThemeColors         map[string]ThemeColors `json:"theme_colors,omitempty"`
 	PresetSaveScope     string                 `json:"preset_save_scope,omitempty"` // "user" or "library"

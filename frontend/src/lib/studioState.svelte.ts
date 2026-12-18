@@ -59,7 +59,7 @@ import {
 } from './params';
 import type {
 	AppearanceConfig,
-	ParameterStyle,
+	SectionStyle,
 	AppUpdateStatus,
 	UpdateCheck,
 	InstallLibraryRequest,
@@ -1071,7 +1071,7 @@ export class StudioState {
 		}
 	}
 
-	parameterStyle = $derived<ParameterStyle>(this.config.parameter_style === 'cards' ? 'cards' : 'sections');
+	sectionStyle = $derived<SectionStyle>(this.config.section_style === 'cards' ? 'cards' : 'full-width');
 
 	setTheme(theme: string): Promise<void> {
 		this.applyThemeDom(theme);
@@ -1096,8 +1096,8 @@ export class StudioState {
 		return this.saveAppearance({ theme_colors: { ...this.config.theme_colors, [this.theme]: colors } });
 	}
 
-	setParameterStyle(parameter_style: ParameterStyle): Promise<void> {
-		return this.saveAppearance({ parameter_style });
+	setSectionStyle(section_style: SectionStyle): Promise<void> {
+		return this.saveAppearance({ section_style });
 	}
 
 	private saveAppearance(change: Partial<AppearanceConfig>): Promise<void> {

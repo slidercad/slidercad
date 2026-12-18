@@ -24,7 +24,7 @@
 
 	interface Props {
 		field: ParamField;
-		/** For a group: draw it as a full-width section rather than a card. */
+		/** For a group: draw it as a section of the pane rather than a card. */
 		section?: boolean;
 		rootParams: ParamsRecord;
 		groupParams: ParamsRecord;

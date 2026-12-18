@@ -16,7 +16,6 @@
 		{ tab: 'readme', label: 'README' },
 	] as const;
 
-	let sections = $derived(studio.parameterStyle === 'sections');
 	// The README is a tab here unless it has a pane of its own.
 	let showingReadme = $derived(studio.showingReadme && !workspaceLayout.readmePaneOpen);
 	let split = $derived(splitFields(studio.fields));
@@ -75,19 +74,18 @@
 	{:else}
 		<!-- Scrollable Parameters / Script Body -->
 		<div
-			class="param-groups {sections
-				? ''
-				: 'param-groups--cards'} @container flex-1 overflow-x-hidden overflow-y-auto"
+			class="nav-pane__sections @container flex-1 overflow-x-hidden overflow-y-auto"
+			class:nav-pane__sections--cards={studio.sectionStyle === 'cards'}
 		>
 			{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
-				<div class="param-groups__notice">
+				<div class="nav-pane__notice">
 					<Alert variant="warning" title="Name not recognised">
 						<p>{diagnostic.message}</p>
 					</Alert>
 				</div>
 			{/each}
 			{#if studio.activeModelIsScript}
-				<div class="param-groups__notice">
+				<div class="nav-pane__notice">
 					<Alert variant="info" title="Direct build123d Script">
 						<p>
 							This script has no <code>@dataclass</code> parameters and renders its geometry directly.
@@ -109,7 +107,7 @@
 				</div>
 			{:else}
 				{#if split.coreFields.length > 0}
-					<ParamGroup label="Core Parameters" section={sections} collapsible>
+					<ParamGroup label="Core Parameters" section collapsible>
 						{#each split.coreFields as field (`${studio.activeModelId}:${field.path}`)}
 							<ParamField
 								{field}
@@ -126,7 +124,7 @@
 				{#each split.nestedGroups as group (`${studio.activeModelId}:${group.path}`)}
 					<ParamField
 						field={group}
-						section={sections}
+						section
 						rootParams={studio.params}
 						groupParams={studio.params}
 						presetDefaults={studio.presetDefaults}

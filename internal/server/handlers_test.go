@@ -182,11 +182,11 @@ func TestSaveAppearance(t *testing.T) {
 	if code := save(`{"theme":"slider-gray"}`); code != http.StatusNoContent {
 		t.Fatalf("saving the theme: status = %d", code)
 	}
-	if code := save(`{"parameter_style":"cards"}`); code != http.StatusNoContent {
-		t.Fatalf("saving the parameter style: status = %d", code)
+	if code := save(`{"section_style":"cards"}`); code != http.StatusNoContent {
+		t.Fatalf("saving the section style: status = %d", code)
 	}
-	if code := save(`{"parameter_style":"tiles"}`); code != http.StatusBadRequest {
-		t.Fatalf("an unknown parameter style: status = %d, want 400", code)
+	if code := save(`{"section_style":"tiles"}`); code != http.StatusBadRequest {
+		t.Fatalf("an unknown section style: status = %d, want 400", code)
 	}
 
 	if code := save(`{"theme_colors":{"slider-gray":{"primary":"#ff8800"}}}`); code != http.StatusNoContent {
@@ -200,8 +200,8 @@ func TestSaveAppearance(t *testing.T) {
 	if got := cfg.ThemeColors["slider-gray"].Primary; got != "#ff8800" {
 		t.Fatalf("saved primary = %q", got)
 	}
-	if cfg.Theme != "slider-gray" || cfg.ParameterStyle != config.ParameterStyleCards {
-		t.Fatalf("each save should keep what it leaves out; got theme %q, style %q", cfg.Theme, cfg.ParameterStyle)
+	if cfg.Theme != "slider-gray" || cfg.SectionStyle != config.SectionStyleCards {
+		t.Fatalf("each save should keep what it leaves out; got theme %q, style %q", cfg.Theme, cfg.SectionStyle)
 	}
 }
 

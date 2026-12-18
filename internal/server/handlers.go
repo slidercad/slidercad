@@ -373,17 +373,17 @@ func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configRe
 // handleSaveAppearance saves how the app looks. A field left out keeps its value.
 func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Theme          *string                       `json:"theme"`
-		ThemeColors    map[string]config.ThemeColors `json:"theme_colors"`
-		ParameterStyle *string                       `json:"parameter_style"`
+		Theme        *string                       `json:"theme"`
+		ThemeColors  map[string]config.ThemeColors `json:"theme_colors"`
+		SectionStyle *string                       `json:"section_style"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	if req.ParameterStyle != nil {
-		style := *req.ParameterStyle
-		if style != config.ParameterStyleSections && style != config.ParameterStyleCards {
-			writeError(w, http.StatusBadRequest, "invalid_parameter_style", "Unsupported parameter style")
+	if req.SectionStyle != nil {
+		style := *req.SectionStyle
+		if style != config.SectionStyleFullWidth && style != config.SectionStyleCards {
+			writeError(w, http.StatusBadRequest, "invalid_section_style", "Unsupported section style")
 			return
 		}
 	}
@@ -403,8 +403,8 @@ func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 				c.Theme = config.DefaultTheme
 			}
 		}
-		if req.ParameterStyle != nil {
-			c.ParameterStyle = *req.ParameterStyle
+		if req.SectionStyle != nil {
+			c.SectionStyle = *req.SectionStyle
 		}
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())

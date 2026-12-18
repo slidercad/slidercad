@@ -24,13 +24,13 @@ export interface LibraryOrigin {
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
 
-/** How the parameters pane draws its groups. */
-export type ParameterStyle = 'sections' | 'cards';
+/** How panes draw their sections: the Explorer's libraries and the parameter groups. */
+export type SectionStyle = 'full-width' | 'cards';
 
 /** How the app looks, saved with the other settings. */
 export interface AppearanceConfig {
 	theme: string;
-	parameter_style?: ParameterStyle;
+	section_style?: SectionStyle;
 	/** The user's own accent colours, by theme id. */
 	theme_colors?: Record<string, AccentColors>;
 }

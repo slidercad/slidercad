@@ -4,8 +4,8 @@
 	import InfoTooltip from './InfoTooltip.svelte';
 
 	/**
-	 * A titled group of parameters. A `section` runs the full width of the pane under a header band
-	 * that stays in view while its parameters scroll; a group inside a section is a card.
+	 * A titled group of parameters. At the top level it is a pane `section`, drawn in the style the
+	 * user chose, as a library in the Explorer is; a group inside a section is always a card.
 	 */
 	interface Props {
 		label: string;
@@ -36,7 +36,7 @@
 		children,
 	}: Props = $props();
 
-	let groupClass = $derived(`param-group ${section ? 'param-group--section' : 'param-group--card'}`);
+	let groupClass = $derived(`param-group ${section ? 'nav-pane__section' : 'param-group--card'}`);
 	let headerClass = $derived(`param-group__header ${section ? 'nav-pane__band' : ''}`);
 </script>
 
@@ -65,7 +65,11 @@
 
 {#snippet body()}
 	{#if children}
-		<div class="param-group__body" class:opacity-45={inactive} inert={inactive}>
+		<div
+			class="param-group__body {section ? 'nav-pane__section-body' : ''}"
+			class:opacity-45={inactive}
+			inert={inactive}
+		>
 			{@render children()}
 		</div>
 	{/if}
