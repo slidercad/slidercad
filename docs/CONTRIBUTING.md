@@ -234,14 +234,15 @@ This repository follows
 it never holds a half-finished feature that a user can reach. That one rule
 decides where work goes.
 
-- **Small, self-contained changes** — a fix, a docs edit, a refactor finished in
-  one sitting — can go straight to `main` (maintainer only).
-- **Anything that spans several sessions**, or leaves the app half-working
-  partway through, lives on a branch until it is done. Name it
-  `<type>/<short-kebab-slug>` (e.g., `feat/preset-tags`,
-  `fix/watcher-shutdown`), and run `git rebase main` on it regularly so it
-  doesn't drift.
-- Keep each PR focused on a single feature, fix, or cohesive refactor.
+- **All feature work goes through a PR**, whatever its size, and so does any
+  group of fixes or features done together.
+- **A quick, standalone fix** — one small bug or docs edit — can go straight to
+  `main`, with the maintainer's approval. If it grows, it becomes a PR.
+- Work lives on a branch until it is done. Name it `<type>/<short-kebab-slug>`
+  (e.g., `feat/preset-tags`, `fix/watcher-shutdown`), and run `git rebase main`
+  on it regularly so it doesn't drift.
+- Keep each PR focused on a single feature, a cohesive refactor, or a batch of
+  small related changes.
 - **One piece of work is one branch and one PR**, opened from `main`. Don't
   stack PRs (one PR based on another's branch): because PRs are squash-merged,
   the branch above loses its base and must be rebased with `git rebase --onto`

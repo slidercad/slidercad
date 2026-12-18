@@ -178,10 +178,12 @@ These three principles apply to every language in the repo:
       pushed.
 - **Branching & Pull Requests** (see
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#5-branching--pull-requests)):
-    - `main` must stay releasable. Small, self-contained changes may land
-      directly on `main`; multi-session or destabilizing work goes on a
-      `<type>/<short-slug>` branch and squash-merges (no stacked PRs unless
-      asked).
+    - `main` must stay releasable. All feature work, and any group of fixes or
+      features, goes on a `<type>/<short-slug>` branch and through a
+      squash-merged PR (no stacked PRs unless asked).
+    - Only a quick, standalone fix may be pushed straight to `main`, and only
+      with explicit approval for that push. If a fix grows, or a second change
+      joins it, move it to a branch and open a PR.
 
 ---
 
