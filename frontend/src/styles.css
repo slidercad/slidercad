@@ -402,6 +402,38 @@ input.no-spinner {
 	inset: -1px 0;
 }
 
+/*
+ * In Cards there is no line at rest, so dots halfway along say it can be dragged. The grab area is the
+ * gap between the cards, short of the scrollbar, and the dots and the active line are centred in it.
+ */
+.workspace--cards .splitter {
+	--line-inset: calc((var(--splitter-grab-after) - var(--splitter-grab-before)) / 2);
+}
+
+.workspace--cards .splitter::before {
+	background: radial-gradient(circle, var(--splitter-grip-color) 1.5px, transparent 2px) center;
+}
+
+.workspace--cards .splitter-v::before {
+	inset: 0 calc(-1 * var(--splitter-grab-after)) 0 calc(-1 * var(--splitter-grab-before));
+	background-size: 100% var(--splitter-grip-spacing);
+	mask: linear-gradient(black, black) center / 100% var(--splitter-grip-length) no-repeat;
+}
+
+.workspace--cards .splitter-v::after {
+	inset: 0 calc(-1px - var(--line-inset)) 0 calc(-1px + var(--line-inset));
+}
+
+.workspace--cards .splitter-h::before {
+	inset: calc(-1 * var(--splitter-grab-before)) 0 calc(-1 * var(--splitter-grab-after));
+	background-size: var(--splitter-grip-spacing) 100%;
+	mask: linear-gradient(black, black) center / var(--splitter-grip-length) 100% no-repeat;
+}
+
+.workspace--cards .splitter-h::after {
+	inset: calc(-1px + var(--line-inset)) 0 calc(-1px - var(--line-inset));
+}
+
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
 dialog:modal {
 	overscroll-behavior: contain;
@@ -522,6 +554,13 @@ dialog.studio-dialog {
 		--pane-line-color: var(--color-base-300);
 		--splitter-color: var(--pane-line-color);
 		--splitter-active-color: var(--color-primary);
+		/* Cards: the dots that mark a splitter, and how far it can be grabbed to each side. The shorter side
+		   is where a pane's scrollbar is. */
+		--splitter-grip-color: color-mix(in oklab, var(--color-base-content) 32%, transparent);
+		--splitter-grip-length: calc(var(--spacing) * 7);
+		--splitter-grip-spacing: calc(var(--splitter-grip-length) / 4);
+		--splitter-grab-before: calc(var(--spacing) * 0.5);
+		--splitter-grab-after: var(--pane-card-margin);
 		/* The edge of anything you type in or pick from: daisyUI's own tint for inputs and selects, for the
 		   parts it does not draw (stepper buttons, a suffix) and for what drops open from them. A list often
 		   opens over a pane of its own colour, so a base shade would not show. */
@@ -608,7 +647,7 @@ dialog.studio-dialog {
 		/* Cards: how far from its ends a pane's content fades out, and its scrollbar */
 		--nav-pane-fade-size: calc(var(--spacing) * 6);
 		--nav-pane-scrollbar-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
-		--nav-pane-scrollbar-inset: calc(var(--spacing) * 1);
+		--nav-pane-scrollbar-inset: calc(var(--spacing) * 0.5);
 		--nav-pane-scrollbar-fade: 200ms;
 		--nav-pane-tabs-gap: calc(var(--spacing) * 4);
 		--nav-pane-tab-height: calc(var(--spacing) * 6);
@@ -649,6 +688,7 @@ dialog.studio-dialog {
 		--pane-card-rule-color: color-mix(in oklab, var(--pane-line-color) 70%, transparent);
 		--pane-card-radius: var(--radius-box);
 		--pane-card-gap: 0.75rem;
+		--pane-card-margin: calc(var(--spacing) * 2);
 		--pane-card-pad-bottom: var(--param-group-body-pad-bottom);
 
 		--param-control-height: 1.75rem;
@@ -1685,7 +1725,7 @@ dialog.studio-dialog {
 		display: flex;
 		flex-direction: column;
 		gap: var(--pane-card-gap);
-		padding-inline: var(--nav-pane-gutter) 0;
+		padding-inline: var(--pane-card-margin) 0;
 	}
 
 	.workspace--cards .nav-pane__sections > * {
@@ -1745,24 +1785,33 @@ dialog.studio-dialog {
 	 */
 	.workspace--cards {
 		--splitter-color: transparent;
-		--viewport-stage-pad: var(--nav-pane-gutter);
+		--viewport-stage-pad: var(--pane-card-margin);
 	}
 
 	.workspace--cards .nav-pane__header {
-		margin: var(--nav-pane-pad-y) var(--nav-pane-gutter) var(--pane-card-gap);
+		margin: var(--pane-card-margin) var(--pane-card-margin) var(--pane-card-gap);
 	}
 
 	.workspace--cards .explorer-filter-drawer {
-		margin: 0 var(--nav-pane-gutter) var(--pane-card-gap);
+		margin: 0 var(--pane-card-margin) var(--pane-card-gap);
+	}
+
+	/* Its splitter sits in the gap below it. */
+	.workspace--cards .explorer-filter-drawer--resizable {
+		margin-bottom: 0;
+	}
+
+	.workspace--cards .explorer-filter-drawer--resizable + .splitter {
+		margin-bottom: calc(var(--pane-card-gap) - var(--border));
 	}
 
 	.workspace--cards .nav-pane__body {
-		margin-left: var(--nav-pane-gutter);
+		margin-left: var(--pane-card-margin);
 	}
 
 	/* Text on its own lines up with the text in the header card. */
 	.workspace--cards .nav-pane__notice--text {
-		padding-inline: calc(2 * var(--nav-pane-gutter));
+		padding-inline: calc(var(--pane-card-margin) + var(--nav-pane-gutter));
 		padding-block: 0;
 	}
 
@@ -1774,7 +1823,7 @@ dialog.studio-dialog {
 	 * Cards fade out before the gap below the header, so one that is cut off does not look joined to it.
 	 * The fade grows with the first pixels scrolled (scrollOffset.ts), leaving the first card whole at
 	 * rest. At the bottom it only ever covers the padding once everything is scrolled into view.
-	 * The scrollbar fills the gutter beside the cards, which is always kept free for it, and shows while
+	 * The scrollbar fills the margin beside the cards, which is always kept free for it, and shows while
 	 * the pointer is over the pane. Chromium ignores these parts unless scrollbar-color is unset.
 	 */
 	.workspace--cards .nav-pane__scroll {
@@ -1794,7 +1843,7 @@ dialog.studio-dialog {
 	}
 
 	.workspace--cards .nav-pane__scroll::-webkit-scrollbar {
-		width: var(--nav-pane-gutter);
+		width: var(--pane-card-margin);
 	}
 
 	.workspace--cards .nav-pane__scroll::-webkit-scrollbar-button {
@@ -1807,7 +1856,7 @@ dialog.studio-dialog {
 
 	.workspace--cards .nav-pane__scroll::-webkit-scrollbar-thumb {
 		border: var(--nav-pane-scrollbar-inset) solid transparent;
-		border-radius: var(--nav-pane-gutter);
+		border-radius: var(--pane-card-margin);
 		background: var(--pane-scrollbar-color) content-box;
 	}
 
