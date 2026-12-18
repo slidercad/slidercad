@@ -21,6 +21,12 @@ __role__ = "component"
 
 LABEL_ROOF_THICKNESS: float = 0.6
 
+# The bin the holder is drawn in when it is opened on its own.
+EXAMPLE_UNIT_SIZE: float = 42.0
+EXAMPLE_WALL_THICKNESS: float = 1.2
+EXAMPLE_TOP_Z: float = 28.0
+EXAMPLE_FLOOR_Z: float = 6.75
+
 
 @dataclass
 class GridfinityLabelHolderParams:
@@ -251,12 +257,17 @@ def create_label_slot_cutouts(
     return cutout_builder.part
 
 
+def _example_grid_x(params: GridfinityLabelHolderParams) -> int:
+    """Columns in the 3U-or-wider bin the holder is drawn in when it is opened on its own."""
+    return max(3, params.units, params.column or 1)
+
+
 def create_gridfinity_label_holder(
     params: GridfinityLabelHolderParams,
     *,
     grid_x: int | None = None,
-    unit_size: float = 42.0,
-    wall_thickness: float = 1.2,
+    unit_size: float = EXAMPLE_UNIT_SIZE,
+    wall_thickness: float = EXAMPLE_WALL_THICKNESS,
     z_top: float | None = None,
     floor_z: float | None = None,
     row_x_min: float | None = None,
@@ -266,15 +277,15 @@ def create_gridfinity_label_holder(
     divider_x_locs: Sequence[float] = (),
     divider_thickness: float = 1.2,
     inner_envelope: Part | Solid | None = None,
-) -> Part | Compound | None:
+) -> Part | None:
     """Build the label shelf with its support fins and label slots.
 
     With ``compartment_y_spans`` it builds only the shelf, clipped to ``inner_envelope``, for a
-    bin to use. Without it, it adds a see-through 3U bin frame for reference.
+    bin to use. Without it, it fits the example bin that ``preview_gridfinity_label_holder`` draws.
     """
     standalone = compartment_y_spans is None
     if standalone:
-        eff_gx = max(3, grid_x) if grid_x is not None else max(3, params.units, params.column or 1)
+        eff_gx = max(3, grid_x) if grid_x is not None else _example_grid_x(params)
     else:
         eff_gx = max(1, grid_x if grid_x is not None else params.units)
     outer_w = eff_gx * unit_size - 0.5
@@ -282,8 +293,8 @@ def create_gridfinity_label_holder(
     inner_w = outer_w - 2.0 * wall_thickness
     inner_l = outer_l - 2.0 * wall_thickness
 
-    eff_z_top = 28.0 if z_top is None else z_top
-    eff_floor_z = 6.75 if floor_z is None else floor_z
+    eff_z_top = EXAMPLE_TOP_Z if z_top is None else z_top
+    eff_floor_z = EXAMPLE_FLOOR_Z if floor_z is None else floor_z
     eff_row_x_min = (top_cx - inner_w / 2.0) if row_x_min is None else row_x_min
     eff_row_x_max = (top_cx + inner_w / 2.0) if row_x_max is None else row_x_max
     eff_y_spans = [(-inner_l / 2.0, inner_l / 2.0)] if standalone else list(compartment_y_spans)
@@ -336,17 +347,6 @@ def create_gridfinity_label_holder(
             insert(piece)
             insert(inner_envelope, mode=Mode.INTERSECT)
         shelf_solids.append(clipped.part)
-
-    ref_part: Part | None = None
-    if standalone:
-        frame_h = max(4.0, eff_z_top - eff_floor_z)
-        with BuildPart() as ref_builder:
-            with BuildSketch(Plane.XY.offset(eff_floor_z)):
-                with Locations([(top_cx, 0.0)]):
-                    Rectangle(outer_w, outer_l)
-                    Rectangle(inner_w, inner_l, mode=Mode.SUBTRACT)
-            extrude(amount=frame_h)
-        ref_part = ref_builder.part
 
     for y_front, y_back in eff_y_spans:
         comp_l = y_back - y_front
@@ -469,13 +469,22 @@ def create_gridfinity_label_holder(
         if cutouts is not None:
             insert(cutouts, mode=Mode.SUBTRACT)
 
-    holder_part = label_builder.part
-    if standalone and ref_part is not None and holder_part is not None:
-        holder_part.label = "Label Holder"
-        ref_part.label = "Reference Bin Walls"
-        ref_part.color = Color(0.55, 0.58, 0.64, 0.30)
-        return Compound(children=[holder_part, ref_part])
-    return holder_part
+    return label_builder.part
+
+
+def preview_gridfinity_label_holder(params: GridfinityLabelHolderParams) -> Part:
+    """Show the walls of the example bin the holder sits in."""
+    outer_w = _example_grid_x(params) * EXAMPLE_UNIT_SIZE - 0.5
+    outer_l = EXAMPLE_UNIT_SIZE - 0.5
+    with BuildPart() as walls:
+        with BuildSketch(Plane.XY.offset(EXAMPLE_FLOOR_Z)):
+            Rectangle(outer_w, outer_l)
+            Rectangle(
+                outer_w - 2.0 * EXAMPLE_WALL_THICKNESS, outer_l - 2.0 * EXAMPLE_WALL_THICKNESS, mode=Mode.SUBTRACT
+            )
+        extrude(amount=EXAMPLE_TOP_Z - EXAMPLE_FLOOR_Z)
+    walls.part.label = "Reference Bin Walls"
+    return walls.part
 
 
 def export_filename(params: GridfinityLabelHolderParams) -> str:

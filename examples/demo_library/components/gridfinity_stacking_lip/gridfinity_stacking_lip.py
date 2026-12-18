@@ -21,6 +21,13 @@ STACKING_LIP_STAGE2_Z: float = 2.5
 # height = this - top_flat and the chamfer a stacked bin seats on stays at 45°.
 STACKING_LIP_SHARP_HEIGHT: float = STACKING_LIP_STAGE2_Z + STACKING_LIP_STEP_INSET
 
+# The 2x1 bin the lip is drawn on when it is opened on its own.
+EXAMPLE_OUTER_W: float = 83.5
+EXAMPLE_OUTER_L: float = 41.5
+EXAMPLE_BODY_TOP_Z: float = 14.0
+DEFAULT_CORNER_RADIUS: float = 3.75
+DEFAULT_WALL_THICKNESS: float = 1.2
+
 
 @dataclass
 class GridfinityStackingLipParams:
@@ -36,32 +43,60 @@ class GridfinityStackingLipParams:
     )
 
 
+def _corner_radius(outer_w: float, outer_l: float, corner_radius: float) -> float:
+    return max(0.5, min(corner_radius, min(outer_w, outer_l) / 2.0 - 0.1))
+
+
+def _bin_wall(
+    outer_w: float,
+    outer_l: float,
+    corner_radius: float,
+    wall_thickness: float,
+    z_top: float,
+    center: tuple[float, float],
+) -> Part:
+    """Draw the bin wall the lip sits on, from Z = 0 up to ``z_top``."""
+    r_outer = _corner_radius(outer_w, outer_l, corner_radius)
+    with BuildPart() as wall:
+        with BuildSketch(Plane.XY):
+            with Locations([center]):
+                RectangleRounded(outer_w, outer_l, r_outer)
+                RectangleRounded(
+                    max(1.0, outer_w - 2.0 * wall_thickness),
+                    max(1.0, outer_l - 2.0 * wall_thickness),
+                    max(0.3, r_outer - wall_thickness),
+                    mode=Mode.SUBTRACT,
+                )
+        extrude(amount=z_top)
+    return wall.part
+
+
 def create_gridfinity_stacking_lip(
     params: GridfinityStackingLipParams,
     *,
     outer_w: float | None = None,
     outer_l: float | None = None,
-    corner_radius: float = 3.75,
-    wall_thickness: float = 1.2,
+    corner_radius: float = DEFAULT_CORNER_RADIUS,
+    wall_thickness: float = DEFAULT_WALL_THICKNESS,
     z_body_top: float | None = None,
     floor_z: float | None = None,
     center_x: float = 0.0,
     center_y: float = 0.0,
     cutout: Part | Solid | None = None,
-) -> Part | Compound:
+) -> Part:
     """Build the stacking lip around the top of a bin.
 
     It is a solid prism with a ruled loft cut out of the middle, which stays valid at corner
-    radii smaller than the lip is deep. Without ``outer_w`` or ``outer_l`` it builds an example
-    on a see-through bin wall.
+    radii smaller than the lip is deep. Without ``outer_w`` or ``outer_l`` it fits the example bin
+    that ``preview_gridfinity_stacking_lip`` draws.
     """
     standalone = outer_w is None or outer_l is None
-    eff_w = 83.5 if outer_w is None else outer_w
-    eff_l = 41.5 if outer_l is None else outer_l
-    eff_z_top = 14.0 if z_body_top is None else z_body_top
+    eff_w = EXAMPLE_OUTER_W if outer_w is None else outer_w
+    eff_l = EXAMPLE_OUTER_L if outer_l is None else outer_l
+    eff_z_top = EXAMPLE_BODY_TOP_Z if z_body_top is None else z_body_top
     eff_floor_z = 2.0 if floor_z is None else floor_z
 
-    r_corner = max(0.5, min(corner_radius, min(eff_w, eff_l) / 2.0 - 0.1))
+    r_corner = _corner_radius(eff_w, eff_l, corner_radius)
     t_wall = wall_thickness
     lip_depth = STACKING_LIP_DEPTH
     support_h = max(0.2, lip_depth - t_wall)
@@ -93,19 +128,6 @@ def create_gridfinity_stacking_lip(
                     RectangleRounded(w_s, l_s, r_s)
         loft(ruled=True)
 
-    ref_part: Part | None = None
-    if standalone:
-        r_inner = max(0.3, r_corner - t_wall)
-        with BuildPart() as ref_builder:
-            with BuildSketch(Plane.XY):
-                with Locations([(center_x, center_y)]):
-                    RectangleRounded(eff_w, eff_l, r_corner)
-                    RectangleRounded(
-                        max(1.0, eff_w - 2.0 * t_wall), max(1.0, eff_l - 2.0 * t_wall), r_inner, mode=Mode.SUBTRACT
-                    )
-            extrude(amount=eff_z_top)
-        ref_part = ref_builder.part
-
     with BuildPart() as lip_builder:
         with BuildSketch(Plane.XY.offset(z_bot)):
             with Locations([(center_x, center_y)]):
@@ -115,18 +137,22 @@ def create_gridfinity_stacking_lip(
 
         if cutout is not None:
             insert(cutout, mode=Mode.SUBTRACT)
-        if standalone and ref_part is not None:
-            insert(ref_part, mode=Mode.SUBTRACT)
+        if standalone:
+            wall = _bin_wall(eff_w, eff_l, corner_radius, t_wall, eff_z_top, (center_x, center_y))
+            insert(wall, mode=Mode.SUBTRACT)
 
     lip_part = lip_builder.part
     assert lip_part is not None, "Failed to generate Gridfinity stacking lip"
-
-    if standalone and ref_part is not None:
-        lip_part.label = "Stacking Lip"
-        ref_part.label = "Reference Bin Walls"
-        ref_part.color = Color(0.55, 0.58, 0.64, 0.30)
-        return Compound(children=[lip_part, ref_part])
     return lip_part
+
+
+def preview_gridfinity_stacking_lip(params: GridfinityStackingLipParams) -> Part:
+    """Show the top of the example bin the lip sits on."""
+    wall = _bin_wall(
+        EXAMPLE_OUTER_W, EXAMPLE_OUTER_L, DEFAULT_CORNER_RADIUS, DEFAULT_WALL_THICKNESS, EXAMPLE_BODY_TOP_Z, (0.0, 0.0)
+    )
+    wall.label = "Reference Bin Walls"
+    return wall
 
 
 def export_filename(params: GridfinityStackingLipParams) -> str:
@@ -135,8 +161,6 @@ def export_filename(params: GridfinityStackingLipParams) -> str:
 
 
 if __name__ == "__main__":
-    from slidercad import run_model
+    from slidercad import main
 
-    params = GridfinityStackingLipParams()
-    part = create_gridfinity_stacking_lip(params)
-    run_model(part, export_filename(params))
+    main()
