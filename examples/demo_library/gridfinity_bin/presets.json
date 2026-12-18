@@ -6,7 +6,7 @@
   ],
   "base": {
     "label": "2x2x6U - Scoop - Label 1U",
-    "description": "2x2x6U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+    "description": "2×2 bin, 6 units tall, with a slot for a 1U Pred label, scoops at the front and back, and a stacking lip",
     "verification": {
       "status": "verified"
     }
@@ -14,7 +14,7 @@
   "presets": {
     "1x1x4u_scoop_label_1u": {
       "label": "1x1x4U - Scoop - Label 1U",
-      "description": "1x1x4U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+      "description": "1×1 bin, 4 units tall, with a slot for a 1U Pred label, scoops at the front and back, and a stacking lip",
       "verification": {
         "status": "verified"
       },
@@ -28,7 +28,7 @@
     },
     "1x2x4u_scoop_label_1u": {
       "label": "1x2x4U - Scoop - Label 1U",
-      "description": "1x2x4U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+      "description": "1×2 bin, 4 units tall, with a slot for a 1U Pred label, scoops at the front and back, and a stacking lip",
       "verification": {
         "status": "verified"
       },
@@ -41,7 +41,7 @@
     },
     "2x2x4u_scoop_label_1u": {
       "label": "2x2x4U - Scoop - Label 1U",
-      "description": "2x2x4U Gridfinity bin with a centered, 1U label slot (compatible with pred labels), scooped front and rear edges, and a top lip to allow for bins to be stacked.",
+      "description": "2×2 bin, 4 units tall, with a slot for a 1U Pred label, scoops at the front and back, and a stacking lip",
       "verification": {
         "status": "verified"
       },

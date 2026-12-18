@@ -1,18 +1,6 @@
-"""
-Pred-compatible Gridfinity printable label holder shelf & recessed snap-in socket.
+"""Shelf with a snap-in slot for printed Gridfinity labels.
 
-Shared geometry component intended to be imported and composed into Gridfinity
-models (such as `gridfinity_bin`), while also supporting standalone preview and
-export via `create_gridfinity_label_holder(...)`.
-
-Features:
-- Horizontal label shelf deck with two-tier recessed pocket and undercut
-  side-tab retention slots under a 0.6 mm top retention roof
-- FDM-friendly default clearances (`width_margin=5.2` -> 36.8 mm/1U,
-  `height=11.8`, `thickness=1.2`, `shelf_depth=14.5`, `tab_width=6.8`) so
-  printable Pred labels snap in cleanly without buckling upward
-- Automatic outer boundary fins and bridged interior support fins
-- Flexible X placement (`center`, `left`, `right`, `per_column`, or `column`)
+The slot fits labels made to Pred's design.
 """
 
 from __future__ import annotations
@@ -36,13 +24,17 @@ LABEL_ROOF_THICKNESS: float = 0.6
 
 @dataclass
 class GridfinityLabelHolderParams:
-    """Pred-compatible printable label holder shelf & recessed socket."""
+    """Shelf with a slot for snap-in printed labels."""
 
-    shelf_full_width: bool = param(False, description="Span shelf full compartment width instead of sizing to label")
-    placement: Literal["center", "left", "right", "per_column"] = param("center", description="Label placement along X")
+    shelf_full_width: bool = param(
+        False, description="Run the shelf across the whole compartment instead of only under the label"
+    )
+    placement: Literal["center", "left", "right", "per_column"] = param(
+        "center", description="Where the label sits across the bin; per_column puts a 1U label in every grid column"
+    )
     units: int = param(
         1,
-        description="Label width in grid units (clamped to Grid X)",
+        description="Label width in grid units, up to the width of the bin",
         min=1,
         max=6,
         step=1,
@@ -50,37 +42,53 @@ class GridfinityLabelHolderParams:
     )
     column: int | None = param(
         None,
-        description="1-indexed column start (overrides left/center/right)",
+        description="Grid column the label starts in, counted from the left (Auto = use Placement)",
         min=1,
         max=8,
         step=1,
         when={"placement": ["center", "left", "right"]},
     )
-    wall: Literal["back", "front"] = param("back", description="Compartment wall for label shelf")
+    wall: Literal["back", "front"] = param("back", description="Which wall the shelf is on")
     width_margin: float = param(
         5.2,
-        description="Margin subtracted from unit width for pocket X span (1U = 36.8 mm)",
+        description="Taken off the label's grid width to size the slot; lower it for a wider slot",
         unit="mm",
         min=4.0,
         max=8.0,
         step=0.1,
     )
-    height: float = param(11.8, description="Label plate pocket depth (Y)", unit="mm", min=8.0, max=20.0, step=0.1)
+    height: float = param(
+        11.8,
+        description="Size of the slot from front to back; raise it if labels fit too tightly",
+        unit="mm",
+        min=8.0,
+        max=20.0,
+        step=0.1,
+    )
     thickness: float = param(
-        1.2, description="Recessed pocket & undercut tab slot height (Z)", unit="mm", min=0.6, max=3.0, step=0.05
+        1.2,
+        description="Height of the slot the label snaps into; raise it if labels buckle",
+        unit="mm",
+        min=0.6,
+        max=3.0,
+        step=0.05,
     )
     shelf_depth: float = param(
-        14.5, description="Inward depth (Y) of supporting shelf overhang", unit="mm", min=8.0, max=25.0, step=0.1
+        14.5, description="How far the shelf reaches out from the wall", unit="mm", min=8.0, max=25.0, step=0.1
     )
     shelf_thickness: float = param(
-        2.6, description="Vertical thickness of shelf deck", unit="mm", min=1.6, max=6.0, step=0.1
+        2.6, description="How thick the shelf is, including the slot cut into it", unit="mm", min=1.6, max=6.0, step=0.1
     )
     fin_count: int | None = param(
-        None, description="Manual support fin count per compartment (Auto = calculated)", min=0, max=12, step=1
+        None,
+        description="Support fins under the shelf in each compartment (Auto = enough for Fin Max Span)",
+        min=0,
+        max=12,
+        step=1,
     )
     fin_max_span: float = param(
         12.0,
-        description="Max unsupported bridge span when fin count is Auto",
+        description="Widest gap between fins; lower it if the shelf sags while printing",
         unit="mm",
         min=4.0,
         max=30.0,
@@ -88,16 +96,26 @@ class GridfinityLabelHolderParams:
         when={"fin_count": None},
     )
     fin_thickness: float = param(
-        0.8, description="Thickness of each support fin", unit="mm", min=0.4, max=2.4, step=0.1
+        0.8, description="How thick each support fin is", unit="mm", min=0.4, max=2.4, step=0.1
     )
     overhang_angle: float = param(
-        35.0, description="Support fin angle underneath label shelf", unit="°", min=25.0, max=65.0, step=1.0
+        35.0, description="Slope of the support fins under the shelf", unit="°", min=25.0, max=65.0, step=1.0
     )
     tab_width: float = param(
-        6.8, description="Width (Y) of side snap-in retention tab slots", unit="mm", min=3.0, max=12.0, step=0.1
+        6.8,
+        description="Size, front to back, of the slots that hold the label's side tabs",
+        unit="mm",
+        min=3.0,
+        max=12.0,
+        step=0.1,
     )
     tab_extension: float = param(
-        0.8, description="Extension (X) of side retention tab notches per side", unit="mm", min=0.0, max=2.0, step=0.05
+        0.8,
+        description="How far the tab slots reach past each side of the label",
+        unit="mm",
+        min=0.0,
+        max=2.0,
+        step=0.05,
     )
 
 
@@ -178,13 +196,10 @@ def create_label_slot_cutouts(
     unit_size: float = 42.0,
     top_cx: float = 0.0,
 ) -> Part | None:
-    """Build the two-tier negative cutout solid for label pockets and undercut side-tab slots.
+    """Build the cutouts for the label slots, to subtract from the shelf.
 
-    - Main label window (``sw x lh``): open through ``z_top`` down to
-      ``z_top - (LABEL_ROOF_THICKNESS + params.thickness)``.
-    - Undercut side tab slots (``(sw + 2 * tab_extension) x tab_w``): cut horizontally
-      from the pocket floor up to ``z_top - LABEL_ROOF_THICKNESS``, leaving a 0.6 mm
-      overhanging retention roof flush with ``z_top``.
+    Each is an open window for the label, with a wider undercut below it for the side tabs. The
+    thin roof left over the undercut holds the label down.
     """
     if params.thickness <= 0:
         return None
@@ -252,15 +267,10 @@ def create_gridfinity_label_holder(
     divider_thickness: float = 1.2,
     inner_envelope: Part | Solid | None = None,
 ) -> Part | Compound | None:
-    """Generate the Pred-compatible label holder shelf, support fins, and recessed socket.
+    """Build the label shelf with its support fins and label slots.
 
-    - Standalone (``compartment_y_spans=None``): builds a 3U-wide translucent
-      reference bin frame alongside the label holder so placement (`left`,
-      `center`, `right`, `per_column`), `wall` (`back`/`front`), and
-      `shelf_full_width` are clearly visible as distinct parts.
-    - Embedded (``compartment_y_spans`` provided): builds the shelf decks, wall-support
-      ledges, and support fins clipped to ``inner_envelope``, with the two-tier label
-      slot cutouts subtracted.
+    With ``compartment_y_spans`` it builds only the shelf, clipped to ``inner_envelope``, for a
+    bin to use. Without it, it adds a see-through 3U bin frame for reference.
     """
     standalone = compartment_y_spans is None
     if standalone:

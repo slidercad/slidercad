@@ -1,13 +1,4 @@
-"""
-Standard 42 mm Gridfinity base feet with optional magnet pockets.
-
-Shared geometry component intended to be imported and composed into other models
-(such as `gridfinity_bin` and `bottle_caddy`), while also supporting standalone preview
-and export via `create_gridfinity_base(...)`.
-
-Magnet pockets are sized from the `magnet_disc` spec plus this component's own fit
-clearance and recess, so a measured magnet saved once in the spec sizes every base.
-"""
+"""Gridfinity base feet, with optional magnet pockets and screw holes."""
 
 from __future__ import annotations
 
@@ -35,12 +26,12 @@ GRIDFINITY_CORNER_RADIUS: float = 3.75
 
 @dataclass
 class GridfinityBaseParams:
-    """Standard 42 mm Gridfinity-compatible modular base feet."""
+    """Feet that sit in a standard Gridfinity baseplate."""
 
     grid_x: int | None = param(
         None,
         label="Gridfinity X Override",
-        description="Feet along X for standalone or auto-sized models (Gridfinity Bin uses Grid X)",
+        description="Makes the base wider than it needs to be (Auto = smallest that fits). Gridfinity Bin uses Grid X instead",
         unit="U",
         min=1,
         max=12,
@@ -49,14 +40,14 @@ class GridfinityBaseParams:
     grid_y: int | None = param(
         None,
         label="Gridfinity Y Override",
-        description="Feet along Y for standalone or auto-sized models (Gridfinity Bin uses Grid Y)",
+        description="Makes the base deeper than it needs to be (Auto = smallest that fits). Gridfinity Bin uses Grid Y instead",
         unit="U",
         min=1,
         max=12,
         step=1,
     )
     magnets: bool = param(
-        False, label="Base Magnet Pockets", description="Cut 4 corner magnet pockets per Gridfinity foot cell"
+        False, label="Base Magnet Pockets", description="Cut a magnet pocket in each corner of every foot"
     )
     magnet: MagnetDiscParams = group(
         MagnetDiscParams,
@@ -76,7 +67,7 @@ class GridfinityBaseParams:
     )
     magnet_recess: float = param(
         0.2,
-        description="Extra pocket depth so magnets sit just below the foot's bottom face",
+        description="Extra pocket depth so magnets sit just below the bottom of the foot",
         unit="mm",
         min=0.0,
         max=1.0,
@@ -86,10 +77,16 @@ class GridfinityBaseParams:
     screws: bool = param(
         False,
         label="Screw Holes",
-        description="Cut corner screw holes (combine with Base Magnet Pockets to recess screw heads flush)",
+        description="Cut a screw hole in each corner of every foot; with Base Magnet Pockets on, the heads sit in the pockets",
     )
     screw_diameter: float = param(
-        3.0, description="Screw through-hole diameter", unit="mm", min=2.0, max=6.0, step=0.1, when={"screws": True}
+        3.0,
+        description="Size of the hole the screw passes through",
+        unit="mm",
+        min=2.0,
+        max=6.0,
+        step=0.1,
+        when={"screws": True},
     )
 
 
@@ -102,10 +99,9 @@ def compute_gridfinity_footprint(
     grid_x: int | None = None,
     grid_y: int | None = None,
 ) -> tuple[int, int, float, float]:
-    """Compute Gridfinity (grid_x, grid_y, outer_x, outer_y) enclosing (min_x, min_y).
+    """Return (grid_x, grid_y, outer_x, outer_y) for the smallest base that covers (min_x, min_y).
 
-    If manual ``grid_x`` or ``grid_y`` overrides are supplied, they are clamped
-    to at least the minimum unit count required to enclose ``(min_x, min_y)``.
+    ``grid_x`` and ``grid_y`` can make it larger, never smaller.
     """
     auto_gx = max(1, math.ceil((min_x + clearance - 1e-6) / unit_size))
     auto_gy = max(1, math.ceil((min_y + clearance - 1e-6) / unit_size))
@@ -135,7 +131,7 @@ def create_gridfinity_base(
     corner_radius: float = GRIDFINITY_CORNER_RADIUS,
     magnet_offset: float = 13.0,
 ) -> Part:
-    """Build an N × M array of standard 3-stage Gridfinity feet from z = 0 to 4.75 mm."""
+    """Build the grid of Gridfinity feet, standing on z = 0."""
     gx = grid_x if grid_x is not None else (params.grid_x if params.grid_x is not None else 1)
     gy = grid_y if grid_y is not None else (params.grid_y if params.grid_y is not None else 1)
     gx = max(1, gx)

@@ -1,10 +1,4 @@
-"""
-Continuous concentric Gridfinity top stacking lip.
-
-Shared geometry component intended to be imported and composed into Gridfinity
-models (such as `gridfinity_bin`), while also supporting standalone preview and
-export via `create_gridfinity_stacking_lip(...)`.
-"""
+"""Rim around the top of a Gridfinity bin that the next bin stacks onto."""
 
 from __future__ import annotations
 
@@ -30,11 +24,11 @@ STACKING_LIP_SHARP_HEIGHT: float = STACKING_LIP_STAGE2_Z + STACKING_LIP_STEP_INS
 
 @dataclass
 class GridfinityStackingLipParams:
-    """Continuous Gridfinity top stacking rim."""
+    """Rim around the top that the next bin stacks onto."""
 
     top_flat: float = param(
         0.6,
-        description="Flat top rim width; wider is sturdier and slightly shorter",
+        description="Width of the flat top of the rim; wider is sturdier and slightly shorter",
         unit="mm",
         min=0.4,
         max=1.2,
@@ -55,17 +49,11 @@ def create_gridfinity_stacking_lip(
     center_y: float = 0.0,
     cutout: Part | Solid | None = None,
 ) -> Part | Compound:
-    """Generate the continuous Gridfinity stacking lip around the top perimeter.
+    """Build the stacking lip around the top of a bin.
 
-    Constructed as an outer perimeter prism minus a multi-stage ruled inner loft so
-    the lip remains valid and self-intersection-free at any corner radius
-    (including tight radii smaller than the 2.6 mm lip depth).
-
-    - Standalone (``outer_w`` or ``outer_l`` omitted): builds a 2×1U translucent
-      reference bin wall frame alongside the stacking lip so both straight walls
-      and rounded corners are clearly visible.
-    - Embedded (``outer_w`` and ``outer_l`` provided): returns only the stacking
-      lip ``Part`` positioned at ``(center_x, center_y, z_body_top)``.
+    It is a solid prism with a ruled loft cut out of the middle, which stays valid at corner
+    radii smaller than the lip is deep. Without ``outer_w`` or ``outer_l`` it builds an example
+    on a see-through bin wall.
     """
     standalone = outer_w is None or outer_l is None
     eff_w = 83.5 if outer_w is None else outer_w

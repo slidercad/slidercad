@@ -1,14 +1,6 @@
-"""
-Stackable Gridfinity storage bin with label holder, scoops, and dividers.
+"""Stackable Gridfinity storage bin with label holder, scoops, and dividers.
 
-Composes five modular feature stages in `create_gridfinity_bin(params)`,
-delegating standard Gridfinity geometry to shared components in `components/`:
-
-1. `create_base_feet(params)`           - Standard 42 mm Gridfinity feet (`components/gridfinity_base`)
-2. `create_bin_body(params)`            - Outer shell, solid angled drawer-spacer overhangs, and tapered compartments
-3. `create_stacking_lip(params)`        - Continuous concentric top stacking rim (`components/gridfinity_stacking_lip`)
-4. `create_compartment_scoops(params)`  - Circular finger-scoop ramps (adapts to vertical & overhanging walls)
-5. `create_label_holders(params)`       - Pred-compatible horizontal label shelves (`components/gridfinity_label_holder`)
+The base feet, stacking lip and label holder come from `components/`.
 """
 
 from __future__ import annotations
@@ -34,34 +26,47 @@ from components.gridfinity_stacking_lip import GridfinityStackingLipParams, crea
 
 @dataclass
 class CoreParams:
-    """Grid units, pitch, walls, floor, and corner radius."""
+    """Size of the bin and its walls."""
 
-    grid_x: int = param(2, label="Grid X (Width)", description="Number of grid units along X", min=1, max=8, step=1)
-    grid_y: int = param(2, label="Grid Y (Depth)", description="Number of grid units along Y", min=1, max=8, step=1)
+    grid_x: int = param(2, label="Grid X (Width)", description="Bin width in Gridfinity units", min=1, max=8, step=1)
+    grid_y: int = param(2, label="Grid Y (Depth)", description="Bin depth in Gridfinity units", min=1, max=8, step=1)
     grid_z: int = param(
-        6, label="Grid Z (Height)", description="Number of 7 mm height units along Z", min=2, max=12, step=1
+        6,
+        label="Grid Z (Height)",
+        description="Bin height in Gridfinity height units, not counting the stacking lip",
+        min=2,
+        max=12,
+        step=1,
     )
-    unit_size: float = param(42.0, description="Base XY grid pitch (standard Gridfinity = 42)", unit="mm")
-    unit_z: float = param(7.0, label="Z Unit Pitch", description="Vertical height unit pitch (standard = 7)", unit="mm")
-    grid_clearance: float = param(0.5, description="Total XY clearance gap between adjacent bins", unit="mm")
-    wall_thickness: float = param(1.2, description="Exterior wall thickness", unit="mm", min=0.8, max=4.0, step=0.2)
+    unit_size: float = param(
+        42.0, description="Width of one grid unit; change it only for a non-standard baseplate", unit="mm"
+    )
+    unit_z: float = param(
+        7.0, label="Z Unit Pitch", description="Height of one unit; change it only for non-standard bins", unit="mm"
+    )
+    grid_clearance: float = param(0.5, description="Total gap left between neighboring bins", unit="mm")
+    wall_thickness: float = param(
+        1.2, description="Thickness of the outside walls", unit="mm", min=0.8, max=4.0, step=0.2
+    )
     floor_thickness: float = param(
-        2.0, description="Solid floor thickness above base feet", unit="mm", min=1.0, max=6.0, step=0.2
+        2.0, description="Solid floor above the base feet", unit="mm", min=1.0, max=6.0, step=0.2
     )
     corner_radius: float = param(
-        3.75, description="Outer vertical corner radius", unit="mm", min=1.0, max=8.0, step=0.25
+        3.75, description="Rounds the outside vertical corners", unit="mm", min=1.0, max=8.0, step=0.25
     )
 
 
 @dataclass
 class ScoopParams:
-    """Ergonomic compartment finger scoops."""
+    """Curved floors that make small parts easy to slide out."""
 
-    enabled: bool = param(True, description="Enable interior finger scoops")
-    style: Literal["directional", "bowl"] = param("directional", description="Per-wall scoops or 360° dish bottom")
+    enabled: bool = param(True, description="Add scoops inside the bin")
+    style: Literal["directional", "bowl"] = param(
+        "directional", description="directional: a ramp at each wall you choose. bowl: a floor rounded on all sides"
+    )
     bowl_radius: float = param(
         8.0,
-        description="All-around floor fillet radius",
+        description="How far the floor curves up the walls",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -70,7 +75,7 @@ class ScoopParams:
     )
     front_radius: float = param(
         12.0,
-        description="Front (-Y) finger scoop radius (0 = off)",
+        description="Size of the ramp at the front wall (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -79,7 +84,7 @@ class ScoopParams:
     )
     back_radius: float = param(
         6.0,
-        description="Back (+Y) finger scoop radius (0 = off)",
+        description="Size of the ramp at the back wall (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -88,7 +93,7 @@ class ScoopParams:
     )
     left_radius: float = param(
         0.0,
-        description="Left (-X) finger scoop radius (0 = off)",
+        description="Size of the ramp at the left wall (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -97,7 +102,7 @@ class ScoopParams:
     )
     right_radius: float = param(
         0.0,
-        description="Right (+X) finger scoop radius (0 = off)",
+        description="Size of the ramp at the right wall (0 = off)",
         unit="mm",
         min=0.0,
         max=25.0,
@@ -108,34 +113,48 @@ class ScoopParams:
 
 @dataclass
 class DividersParams:
-    """Interior compartment dividing walls."""
+    """Walls that split the bin into compartments."""
 
-    enabled: bool = param(False, description="Add interior dividing walls")
-    x: int = param(1, label="X Dividers", description="Divider walls along X (0 = undivided)", min=0, max=6, step=1)
-    y: int = param(0, label="Y Dividers", description="Divider walls along Y (0 = undivided)", min=0, max=6, step=1)
-    thickness: float = param(1.2, description="Dividing wall thickness", unit="mm", min=0.8, max=3.0, step=0.2)
+    enabled: bool = param(False, description="Add walls inside the bin")
+    x: int = param(
+        1,
+        label="X Dividers",
+        description="Walls spaced across the width; one wall makes two columns",
+        min=0,
+        max=6,
+        step=1,
+    )
+    y: int = param(
+        0,
+        label="Y Dividers",
+        description="Walls spaced across the depth; one wall makes two rows",
+        min=0,
+        max=6,
+        step=1,
+    )
+    thickness: float = param(1.2, description="Thickness of each dividing wall", unit="mm", min=0.8, max=3.0, step=0.2)
 
 
 @dataclass
 class OverhangParams:
-    """Drawer spacer gap overhangs (fills dead space above baseplate padding)."""
+    """Widens the bin past its grid units, to use the gap at the edge of a drawer."""
 
-    enabled: bool = param(False, description="Extend upper body over drawer spacer gaps")
+    enabled: bool = param(False, description="Extend the bin past its grid units")
     front: float = param(
-        0.0, description="Extension past front (-Y) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
+        0.0, description="How far the bin reaches past the grid at the front", unit="mm", min=0.0, max=40.0, step=0.5
     )
     back: float = param(
-        0.0, description="Extension past back (+Y) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
+        0.0, description="How far the bin reaches past the grid at the back", unit="mm", min=0.0, max=40.0, step=0.5
     )
     left: float = param(
-        0.0, description="Extension past left (-X) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
+        0.0, description="How far the bin reaches past the grid on the left", unit="mm", min=0.0, max=40.0, step=0.5
     )
     right: float = param(
-        0.0, description="Extension past right (+X) grid boundary", unit="mm", min=0.0, max=40.0, step=0.5
+        0.0, description="How far the bin reaches past the grid on the right", unit="mm", min=0.0, max=40.0, step=0.5
     )
     chamfer_angle: float = param(
         45.0,
-        description="Underside transition angle (flattened if the bin is too short)",
+        description="Slope of the underside where the bin widens; it flattens if the bin is too short",
         unit="°",
         min=30.0,
         max=65.0,
@@ -145,7 +164,7 @@ class OverhangParams:
 
 @dataclass
 class GridfinityBinParams:
-    """Single source of truth parameters for the parametric Gridfinity bin."""
+    """Parameters for the Gridfinity bin."""
 
     core: CoreParams = group(CoreParams)
     base: GridfinityBaseParams | None = group(GridfinityBaseParams, label="Base Feet")
@@ -209,7 +228,7 @@ class _BinEnvelope:
 
 
 def _compute_envelope(params: GridfinityBinParams) -> _BinEnvelope:
-    """Computes derived dimensions for the bin, overhangs, and compartments."""
+    """Work out the dimensions that the build stages share."""
     c = params.core
     ov = params.overhang
     div = params.dividers
@@ -358,10 +377,9 @@ def _compute_envelope(params: GridfinityBinParams) -> _BinEnvelope:
 
 
 def _create_tapered_inner_envelope(env: _BinEnvelope) -> Part:
-    """
-    Builds the overall interior cavity solid (from z = floor_z to z = body_h)
-    that tapers inward along any angled overhang walls so exterior walls remain
-    100% solid with full perpendicular wall thickness.
+    """Build the solid that becomes the bin's whole interior.
+
+    It tapers in along any overhang, so sloped walls keep their full thickness.
     """
     r_fl = max(0.5, min(env.r_inner, min(env.floor_inner_w, env.floor_inner_l) / 2.0 - 0.1))
 
@@ -393,10 +411,7 @@ def _create_tapered_inner_envelope(env: _BinEnvelope) -> Part:
 # Component 1: Standard Gridfinity Base Feet (via components/gridfinity_base)
 # ==============================================================================
 def create_base_feet(params: GridfinityBinParams) -> Part | None:
-    """
-    Generates the N x M array of standard 3-stage Gridfinity base feet (z = 0 to 4.75mm),
-    including optional magnet pockets and mounting screw through-holes.
-    """
+    """Build the base feet, with any magnet pockets and screw holes."""
     if params.base is None:
         return None
     env = _compute_envelope(params)
@@ -414,10 +429,7 @@ def create_base_feet(params: GridfinityBinParams) -> Part | None:
 # Component 2: Main Bin Body, Overhangs & Interior Compartments
 # ==============================================================================
 def create_bin_body(params: GridfinityBinParams) -> Part:
-    """
-    Generates the main bin body from z = 4.75mm up to z = grid_z * unit_z,
-    including solid angled drawer-spacer overhangs and subdivided interior compartments.
-    """
+    """Build the walls and floor above the feet, with any overhangs and compartments."""
     env = _compute_envelope(params)
 
     with BuildPart() as body_builder:
@@ -479,9 +491,7 @@ def create_bin_body(params: GridfinityBinParams) -> Part:
 # Component 3: Concentric Top Stacking Lip (via components/gridfinity_stacking_lip)
 # ==============================================================================
 def create_stacking_lip(params: GridfinityBinParams) -> Part | None:
-    """
-    Generates the continuous Gridfinity stacking lip around the entire top perimeter.
-    """
+    """Build the stacking lip around the top of the bin."""
     if params.stacking_lip is None:
         return None
 
@@ -677,22 +687,10 @@ def _build_directional_scoop(
 
 
 def create_compartment_scoops(params: GridfinityBinParams) -> Part | None:
-    """
-    Generates ergonomic compartment finger scoops in one of two styles:
-      - `scoop.style == "bowl"`: 360° all-around floor fillet of radius `scoop.bowl_radius`.
-      - `scoop.style == "directional"`: Independent circular tangent finger-scoop ramps on any
-        combination of front (-Y), back (+Y), left (-X), and right (+X) (0.0 to disable).
+    """Build the finger scoops for every compartment, in the chosen style.
 
-    Automatically adapts to both vertical walls (90° corner) and angled overhang walls,
-    clipping strictly to the tapered interior cavity so a scoop never protrudes outside.
-
-    Compartments are not all alike: one on the outside of the grid is clipped by the cavity
-    wall, so its scoop differs from an interior one even when the two measure the same. There
-    are only ever a handful of such classes though, and without an overhang the bin is
-    symmetric, so a low edge and a high edge give the same solid. Each class is therefore
-    built once and placed by transform, which keeps the boolean count flat as the divider
-    counts grow instead of multiplying by compartment. An overhang tapers each outer wall by
-    its own amount, so nothing is shared there and every compartment is built in full.
+    Matching compartments share one solid that is built once and moved into place, so adding
+    dividers does not add booleans. With an overhang every compartment differs and is built in full.
     """
     if not params.scoop.enabled:
         return None
@@ -850,7 +848,7 @@ def _compartment_y_spans(params: GridfinityBinParams, env: _BinEnvelope) -> list
 
 
 def _bin_label_slot_cutouts(params: GridfinityBinParams, env: _BinEnvelope) -> Part | None:
-    """Delegate two-tier label pocket & undercut tab slot cutouts to shared component."""
+    """Build the label slot cutouts, from the shared label holder component."""
     if params.label is None:
         return None
     return create_label_slot_cutouts(
@@ -864,7 +862,7 @@ def _bin_label_slot_cutouts(params: GridfinityBinParams, env: _BinEnvelope) -> P
 
 
 def create_label_holders(params: GridfinityBinParams) -> Part | None:
-    """Generate the Pred-compatible printable label holder shelf and recessed socket."""
+    """Build the label shelf and cut its label slots."""
     if params.label is None:
         return None
 
@@ -899,16 +897,7 @@ def create_label_holders(params: GridfinityBinParams) -> Part | None:
 # Top-Level Generator: Compose All Standalone Components
 # ==============================================================================
 def create_gridfinity_bin(params: GridfinityBinParams) -> Part:
-    """
-    Build a Gridfinity storage bin with Pred-compatible label holders.
-
-    Composes standalone feature stages:
-      1. Base Feet (`create_base_feet`)
-      2. Main Bin Body & Compartments (`create_bin_body`)
-      3. Compartment Finger Scoops (`create_compartment_scoops`)
-      4. Pred Printable Label Holders (`create_label_holders`)
-      5. Continuous Top Stacking Lip (`create_stacking_lip`)
-    """
+    """Build the Gridfinity bin."""
     feet = create_base_feet(params)
     body = create_bin_body(params)
     scoops = create_compartment_scoops(params)

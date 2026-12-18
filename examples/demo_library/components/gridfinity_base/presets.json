@@ -4,7 +4,7 @@
   ],
   "base": {
     "label": "Solid Feet (No Magnets)",
-    "description": "42 mm-pitch solid Gridfinity base feet without corner magnet pockets",
+    "description": "Solid feet, without magnets or screws",
     "verification": {
       "status": "verified"
     }
@@ -12,7 +12,7 @@
   "presets": {
     "magnets_and_m3": {
       "label": "Magnets + M3 Screws",
-      "description": "Standard Gridfinity concentric 6×2 mm magnet/counterbore pockets with 3.0 mm M3 screw holes",
+      "description": "Pockets for 6 × 2 mm magnets, each with a hole for an M3 screw",
       "params": {
         "magnets": true,
         "screw_diameter": 3,
@@ -21,7 +21,7 @@
     },
     "magnets_6x2": {
       "label": "6×2 mm Magnets",
-      "description": "42 mm-pitch Gridfinity base feet with 6.1 × 2.2 mm corner magnet pockets",
+      "description": "Pockets for 6 × 2 mm magnets",
       "verification": {
         "status": "verified"
       },
@@ -31,7 +31,7 @@
     },
     "magnets_6x3": {
       "label": "6×3 mm Magnets",
-      "description": "Deeper 3.2 mm pockets for 6×3 mm neodymium magnets",
+      "description": "Deeper pockets for 6 × 3 mm magnets",
       "component_presets": {
         "magnet": "disc_6x3"
       },
@@ -41,7 +41,7 @@
     },
     "magnets_tight": {
       "label": "Tight Press-Fit (6.0 × 2.1 mm)",
-      "description": "Snug press-fit magnet pockets for calibrated printers",
+      "description": "Snug press-fit pockets for 6 × 2 mm magnets, for well-calibrated printers",
       "verification": {
         "status": "verified"
       },

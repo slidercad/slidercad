@@ -5,26 +5,26 @@
   ],
   "base": {
     "label": "Pred Printable Label (Standard Fit)",
-    "description": "Pred-compatible recessed label shelf with FDM-friendly clearance to prevent label buckling"
+    "description": "Slot for a 1U Pred label, with a little extra clearance so the label does not buckle"
   },
   "presets": {
     "pred_2u_wide": {
       "label": "Pred 2U Wide Label",
-      "description": "Double-width 2U Pred label holder with standard FDM-friendly clearances",
+      "description": "Slot for a 2U Pred label",
       "params": {
         "units": 2
       }
     },
     "pred_full_shelf": {
       "label": "Full-Width Label Shelf",
-      "description": "Label shelf spanning the full compartment width",
+      "description": "Slot for a 1U Pred label, on a shelf that runs across the whole compartment",
       "params": {
         "shelf_full_width": true
       }
     },
     "pred_tight": {
       "label": "Pred Tight Fit (Legacy / Calibrated)",
-      "description": "Original tight Pred pocket dimensions (36.4 × 11.5 × 1.0 mm) for finely calibrated printers",
+      "description": "The original, tighter Pred slot size, for well-calibrated printers",
       "verification": {
         "status": "usable",
         "note": "Worked 90% of the time, but was occasionally too tight when used with standard pred labels, causing the label to buckle upwards slightly."
