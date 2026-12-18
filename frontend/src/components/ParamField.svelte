@@ -590,30 +590,27 @@
 				<div class="join shrink-0 self-end @[240px]:self-auto" role="group" aria-label={field.label}>
 					<button
 						type="button"
-						class="btn join-item px-1.5 btn-xs"
-						class:btn-primary={currentValue === null || currentValue === undefined}
-						class:btn-ghost={currentValue !== null && currentValue !== undefined}
-						class:border-base-300={currentValue !== null && currentValue !== undefined}
+						class="btn join-item px-1.5 btn-xs {currentValue === null || currentValue === undefined
+							? 'btn-primary'
+							: 'border-(--field-border-color) btn-ghost'}"
 						onclick={() => onUpdate(field.path, null, 'immediate')}
 					>
 						Auto
 					</button>
 					<button
 						type="button"
-						class="btn join-item px-1.5 btn-xs"
-						class:btn-primary={currentValue === true}
-						class:btn-ghost={currentValue !== true}
-						class:border-base-300={currentValue !== true}
+						class="btn join-item px-1.5 btn-xs {currentValue === true
+							? 'btn-primary'
+							: 'border-(--field-border-color) btn-ghost'}"
 						onclick={() => onUpdate(field.path, true, 'immediate')}
 					>
 						On
 					</button>
 					<button
 						type="button"
-						class="btn join-item px-1.5 btn-xs"
-						class:btn-primary={currentValue === false}
-						class:btn-ghost={currentValue !== false}
-						class:border-base-300={currentValue !== false}
+						class="btn join-item px-1.5 btn-xs {currentValue === false
+							? 'btn-primary'
+							: 'border-(--field-border-color) btn-ghost'}"
 						onclick={() => onUpdate(field.path, false, 'immediate')}
 					>
 						Off
@@ -712,7 +709,7 @@
 					<div class="join w-28 items-center">
 						<button
 							type="button"
-							class="btn join-item h-(--param-control-height) min-h-0 w-6 shrink-0 border border-base-300 btn-ghost px-0 font-mono text-xs leading-none btn-xs"
+							class="btn join-item h-(--param-control-height) min-h-0 w-6 shrink-0 border border-(--field-border-color) btn-ghost px-0 font-mono text-xs leading-none btn-xs"
 							aria-label="Decrease {field.label}"
 							onclick={() => handleStep(-1)}
 						>
@@ -740,7 +737,7 @@
 						/>
 						<button
 							type="button"
-							class="btn join-item h-(--param-control-height) min-h-0 w-6 shrink-0 border border-base-300 btn-ghost px-0 font-mono text-xs leading-none btn-xs"
+							class="btn join-item h-(--param-control-height) min-h-0 w-6 shrink-0 border border-(--field-border-color) btn-ghost px-0 font-mono text-xs leading-none btn-xs"
 							aria-label="Increase {field.label}"
 							onclick={() => handleStep(1)}
 						>

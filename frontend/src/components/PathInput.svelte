@@ -69,7 +69,7 @@
 	/>
 	{#if suffix}
 		<span
-			class="join-item inline-flex items-center border border-l-0 border-base-300 bg-base-200 px-3 font-mono opacity-75 select-none {inputClass}"
+			class="join-item inline-flex items-center border border-l-0 border-(--field-border-color) bg-base-200 px-3 font-mono opacity-75 select-none {inputClass}"
 		>
 			{suffix}
 		</span>
