@@ -535,16 +535,6 @@ export interface RenameModelResponse {
 	code?: string;
 }
 
-export type LayoutMode = 'stacked' | 'side-by-side' | 'right';
-
-export interface LayoutState {
-	mode: LayoutMode;
-	sidebarWidth: number;
-	modelsHeight: number;
-	modelsWidth: number;
-	paramsWidth: number;
-}
-
 export type ExportFormat = 'step' | 'stl' | '3mf';
 
 export type StatusState =

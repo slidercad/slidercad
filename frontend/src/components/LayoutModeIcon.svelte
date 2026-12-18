@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { LayoutMode } from '../lib/types';
+	import type { LayoutMode } from '../lib/layout';
 
 	/**
 	 * A diagram of one of SliderCAD's own pane layouts. Drawn here rather than

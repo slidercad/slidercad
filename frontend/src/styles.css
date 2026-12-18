@@ -645,6 +645,7 @@ dialog.studio-dialog {
 		--icon-button-danger-hover-bg: color-mix(in oklab, var(--color-error) 85%, transparent);
 
 		/* .markdown: a rendered README */
+		--markdown-max-width: 70ch;
 		--markdown-font-size: var(--text-xs);
 		--markdown-line-height: 1.6;
 		--markdown-block-gap: 0.75rem;
@@ -2039,11 +2040,25 @@ dialog.studio-dialog {
 		opacity: 1;
 	}
 
-	#workspace-root[data-layout='right'][data-window-resize-handles='true'] > #model-workspace {
+	/* A pane's place in the workspace grid; what is inside fills it. */
+	.workspace-pane {
+		display: flex;
+		min-width: 0;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	/* A pane can be dragged wider than prose reads well. */
+	.workspace-pane .markdown {
+		max-width: var(--markdown-max-width);
+	}
+
+	/* The pane in the window's bottom right corner leaves room for the resize grip. */
+	.workspace-pane--corner > #model-workspace {
 		padding-bottom: var(--window-resize-corner-size);
 	}
 
-	#workspace-root[data-window-resize-handles='true']:not([data-layout='right']) .viewport-status-bar {
+	.workspace-pane--corner .viewport-status-bar {
 		padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
 	}
 }

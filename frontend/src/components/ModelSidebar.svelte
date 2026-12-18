@@ -63,12 +63,6 @@
 		}
 	}
 
-	interface Props {
-		style?: string;
-	}
-
-	let { style = '' }: Props = $props();
-
 	let newModelOpen = $state(false);
 	let newModelLibraryId = $state<string | undefined>(undefined);
 	let renameModelTarget = $state<ModelInfo | null>(null);
@@ -187,7 +181,6 @@
 	id="models-pane"
 	bind:this={sidebarEl}
 	class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100"
-	{style}
 >
 	<div class="nav-pane__header shrink-0 space-y-2 border-b border-base-300/70">
 		<div class="flex min-h-6 items-center justify-between gap-1">

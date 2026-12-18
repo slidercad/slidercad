@@ -4,7 +4,8 @@
 	import * as api from '../lib/api';
 	import { THEME_OPTIONS } from '../lib/themes';
 	import { studio } from '../lib/studioState.svelte';
-	import type { LayoutMode } from '../lib/types';
+	import type { LayoutMode } from '../lib/layout';
+	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import BrandLogo from './BrandLogo.svelte';
 	import Badge from './Badge.svelte';
 	import LayoutModeIcon from './LayoutModeIcon.svelte';
@@ -16,12 +17,11 @@
 	import IconButton from './IconButton.svelte';
 	import { iconButtonClass } from '../lib/iconButton';
 
-	interface Props {
-		layoutMode: LayoutMode;
-		onLayoutChange: (mode: LayoutMode) => void;
-	}
-
-	let { layoutMode, onLayoutChange }: Props = $props();
+	const LAYOUT_OPTIONS: { mode: LayoutMode; label: string }[] = [
+		{ mode: 'stacked', label: 'Single Column' },
+		{ mode: 'side-by-side', label: 'Side by Side' },
+		{ mode: 'right', label: 'Right Parameters' },
+	];
 
 	let settingsTitle = $derived(
 		studio.hasPendingAppUpdate
@@ -93,7 +93,7 @@
 	});
 
 	function selectLayout(mode: LayoutMode) {
-		onLayoutChange(mode);
+		workspaceLayout.setMode(mode);
 		if (document.activeElement instanceof HTMLElement) {
 			document.activeElement.blur();
 		}
@@ -132,42 +132,18 @@
 				title="Layout view"
 				aria-label="Layout view"
 			>
-				<LayoutModeIcon mode={layoutMode} />
+				<LayoutModeIcon mode={workspaceLayout.mode} />
 			</div>
 			<ul class="menu-list dropdown-content w-48">
-				<li>
-					<MenuItem
-						label="Single Column"
-						selected={layoutMode === 'stacked'}
-						onclick={() => selectLayout('stacked')}
-					>
-						{#snippet leading()}
-							<LayoutModeIcon mode="stacked" class="menu-list__icon" />
-						{/snippet}
-					</MenuItem>
-				</li>
-				<li>
-					<MenuItem
-						label="Side by Side"
-						selected={layoutMode === 'side-by-side'}
-						onclick={() => selectLayout('side-by-side')}
-					>
-						{#snippet leading()}
-							<LayoutModeIcon mode="side-by-side" class="menu-list__icon" />
-						{/snippet}
-					</MenuItem>
-				</li>
-				<li>
-					<MenuItem
-						label="Right Parameters"
-						selected={layoutMode === 'right'}
-						onclick={() => selectLayout('right')}
-					>
-						{#snippet leading()}
-							<LayoutModeIcon mode="right" class="menu-list__icon" />
-						{/snippet}
-					</MenuItem>
-				</li>
+				{#each LAYOUT_OPTIONS as { mode, label } (mode)}
+					<li>
+						<MenuItem {label} selected={workspaceLayout.mode === mode} onclick={() => selectLayout(mode)}>
+							{#snippet leading()}
+								<LayoutModeIcon {mode} class="menu-list__icon" />
+							{/snippet}
+						</MenuItem>
+					</li>
+				{/each}
 			</ul>
 		</div>
 
