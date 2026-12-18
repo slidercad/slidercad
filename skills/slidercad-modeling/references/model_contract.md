@@ -345,10 +345,10 @@ if __name__ == "__main__":
 		"description": "20 mm diameter, 5 mm tall spacer with 4.2 mm hole"
 	},
 	"presets": {
-		"tall": {
-			"label": "Tall (10 mm)",
-			"description": "20 mm diameter, 10 mm tall spacer with 4.2 mm hole",
-			"params": { "height": 10.0 }
+		"solid_foot": {
+			"label": "Solid Foot",
+			"description": "20 mm diameter, 5 mm tall disc with no hole, for levelling",
+			"params": { "hole": 0.0 }
 		}
 	}
 }
@@ -385,10 +385,32 @@ Store only values that differ from the defaults, except in a spec, whose presets
 are each complete. Do not put preset dictionaries in Python. Never commit
 generated `.stl`, `.step`, `.stp` or `.3mf` files.
 
-Keep the initial set small: 2–4 presets that demonstrate the model's core
-capabilities, not a large speculative catalog. Ask the user before adding more.
+Write few presets, each one a user would pick by name. Besides the base, that is
+two to four that show what the model can do, plus any that fit it to a
+particular product. Write more only when the user asks.
 
-For fit-critical parts (enclosures, caddies, caps, clips, brackets), include a
-fast **test-fit** preset where feasible, such as a thin ring, collar or
-cross-section slice that checks the fit against the real object before the full
-part is printed.
+| Worth a preset                                       | Leave to the sliders and pickers                 |
+| :--------------------------------------------------- | :----------------------------------------------- |
+| A different use: a wall hook and a desk clamp        | The same part longer, thicker or with more holes |
+| A different shape or feature: a vented or solid lid  | The same part on another profile, bolt or magnet |
+| A product it fits: a Prusa or Bambu Lab spool holder | Round sizes that match nothing in particular     |
+
+**Product presets** save the user from measuring, so they are worth having even
+when they differ by a millimetre, and they do not count toward the two to four.
+
+- Cover the products the user names or owns. Suggest others in your reply.
+- Take dimensions from the user's measurements or a published source, and say
+  which in the description. If you have neither, ask; a guessed fit wastes a
+  print.
+- Name the product in the label ("Bambu Lab X1C"), not its size.
+- When several models fit the same products, put the dimensions in a spec
+  instead, and let each model's picker offer them.
+
+For fit-critical parts (enclosures, caddies, caps, clips, brackets), add a fast
+**test-fit** preset where feasible, such as a thin ring, collar or cross-section
+slice that checks the fit against the real object before the full part is
+printed. It does not count toward the two to four either.
+
+A spec is different: its presets are its catalog, and sizes are the point. Add
+the entries the user needs now, from a measurement or a published standard, not
+every size that exists.

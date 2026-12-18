@@ -61,7 +61,7 @@ which values should be sliders: the agent will propose a list and ask.
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | _"Make a cable clip"_ | _"A clip that holds a 6 mm cable against the underside of a desk, screwed on with one M4 screw. I want to change the cable size and how far it sits from the edge."_ |
 | _"A bottle holder"_   | _"A caddy for 3 bottles in a row, about 70 mm across each. Make the number of bottles, their diameter and the wall height adjustable."_                              |
-| _"Spacer"_            | _"A round spacer for an M5 bolt. Outer diameter, height and hole clearance should all be sliders, with a preset for each of 5, 10 and 20 mm heights."_               |
+| _"Spacer"_            | _"A round spacer for an M5 bolt. Outer diameter, height and hole clearance should all be sliders, with a countersunk version as a preset."_                          |
 
 Then try the sliders in SliderCAD, print, and ask the agent for changes in the
 same session: _"the clip is too tight on the cable, add 0.3 mm clearance"_.

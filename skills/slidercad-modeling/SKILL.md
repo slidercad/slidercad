@@ -59,9 +59,23 @@ working in has its own `AGENTS.md`, its rules take priority.
     "examples only" or say "Never import components/ or utils/ from another
     library". Follow this rule instead: importing is fine, editing them is not.
 
-4. **Start with a small preset set.** Only write 2–4 named presets initially
-   (covering the model's core variations) and ask before adding more. Every
-   preset multiplies validation time, especially on multi-part or lofted models.
+4. **Write few presets, each worth picking by name.** The user has to print each
+   one to verify it, and two they have printed are worth more than ten nobody
+   has. Besides the base, write:
+    - **Two to four that show what the model can do**, each a different use,
+      shape or feature. This is a limit, not a target.
+    - **One per product it fits**, when the part is made to fit particular
+      products, such as a spool holder for Prusa, Bambu Lab and Elegoo printers.
+      These may be nearly identical and do not count toward the limit. Cover the
+      products the user names, using real dimensions, never guesses.
+    - **A quick test-fit piece** for a fit-critical part. It does not count
+      either.
+
+    Do not add a preset that only changes a size, or only picks another spec or
+    component preset: the sliders and pickers already do that. Suggest further
+    ideas in your reply instead of writing them, and do not add presets when
+    changing an existing model, unless the user asks. See
+    [Presets](references/model_contract.md#presets).
 
 ## Which Python to use
 
