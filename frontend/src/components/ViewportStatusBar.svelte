@@ -456,7 +456,7 @@
 								<span class="text-xs">Show edges</span>
 								<input
 									type="checkbox"
-									class="toggle toggle-xs"
+									class="toggle toggle-primary toggle-xs"
 									checked={studio.showReferenceEdges}
 									disabled={!studio.showReference}
 									onchange={() => studio.toggleShowReferenceEdges()}

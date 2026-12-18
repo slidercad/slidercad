@@ -33,6 +33,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Simpler update checks.** SliderCAD now checks GitHub for SliderCAD and library updates when it starts (at most once an hour) and when you press **Check for Updates**, and no longer when Settings or Manage Libraries opens. The option in **Settings → General → Updates** is now **Check for updates on startup**, and the result shows under the button in colour, with the time of the last check: green when up to date, amber when a newer release is out, red when the check fails.
 - **The export folder is always a real folder.** **Settings → General** and the setup wizard now show the folder your exports go to instead of a greyed-out placeholder, and clearing the field puts the default folder back. Server mode no longer shows the field, since there exports download through the browser. Fields no longer say "(optional)", and the editor and slicer commands give their examples in the help text.
 
+### Fixed
+
+- **Show edges** in the **Reference** menu is now highlighted when it is on, like the other switches.
+
 ## [0.9.0] - 2026-12-16
 
 ### Added
