@@ -1518,8 +1518,13 @@ dialog.studio-dialog {
 		padding-block: var(--nav-pane-header-pad-y);
 	}
 
-	/* The part of a pane that scrolls beneath its header */
+	/*
+	 * The part of a pane that scrolls beneath its header. It is positioned so the rows' screen reader
+	 * labels, which are absolute, stay inside it: otherwise they make the page itself taller than the
+	 * window, and scrolling to a README heading pushes the app up under its title bar.
+	 */
 	.nav-pane__scroll {
+		position: relative;
 		overflow-y: auto;
 	}
 
