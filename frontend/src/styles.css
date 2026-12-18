@@ -338,6 +338,14 @@ input.no-spinner {
 	box-shadow: var(--dropdown-shadow);
 }
 
+/* A scrollbar's parts cannot have transitions, so the pane fades this and its scrollbar reads it. It is
+   registered as a colour because only a typed property can be animated. */
+@property --pane-scrollbar-color {
+	syntax: '<color>';
+	inherits: true;
+	initial-value: transparent;
+}
+
 /* Resizable splitters: 1px resting hairline, 7px invisible grab target, 3px hover/drag highlight */
 .splitter {
 	position: relative;
@@ -601,6 +609,7 @@ dialog.studio-dialog {
 		--nav-pane-fade-size: calc(var(--spacing) * 6);
 		--nav-pane-scrollbar-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
 		--nav-pane-scrollbar-inset: calc(var(--spacing) * 1);
+		--nav-pane-scrollbar-fade: 200ms;
 		--nav-pane-tabs-gap: calc(var(--spacing) * 4);
 		--nav-pane-tab-height: calc(var(--spacing) * 6);
 		--nav-pane-band-bg: var(--color-base-200);
@@ -1771,6 +1780,8 @@ dialog.studio-dialog {
 	.workspace--cards .nav-pane__scroll {
 		overflow-y: scroll;
 		scrollbar-color: auto;
+		--pane-scrollbar-color: transparent;
+		transition: --pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease;
 		padding-bottom: var(--nav-pane-fade-size);
 		scroll-padding-block: var(--nav-pane-fade-size);
 		mask-image: linear-gradient(
@@ -1797,10 +1808,14 @@ dialog.studio-dialog {
 	.workspace--cards .nav-pane__scroll::-webkit-scrollbar-thumb {
 		border: var(--nav-pane-scrollbar-inset) solid transparent;
 		border-radius: var(--nav-pane-gutter);
-		background: transparent content-box;
+		background: var(--pane-scrollbar-color) content-box;
 	}
 
-	.workspace--cards .workspace-pane:hover .nav-pane__scroll::-webkit-scrollbar-thumb,
+	.workspace--cards .workspace-pane:hover .nav-pane__scroll {
+		--pane-scrollbar-color: var(--nav-pane-scrollbar-color);
+	}
+
+	/* Still held after the pointer leaves the pane */
 	.workspace--cards .nav-pane__scroll::-webkit-scrollbar-thumb:active {
 		background-color: var(--nav-pane-scrollbar-color);
 	}
