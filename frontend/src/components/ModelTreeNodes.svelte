@@ -272,6 +272,7 @@
 							class="nav-tree__preset-toggle focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
 							class:nav-tree__preset-toggle--expanded={!presetsCollapsed}
 							aria-expanded={!presetsCollapsed}
+							aria-label={`${node.presets?.length ?? 0} preset${node.presets?.length === 1 ? '' : 's'} of ${node.model.name}`}
 							title={presetsCollapsed
 								? `Show ${node.presets?.length ?? 0} preset${(node.presets?.length ?? 0) === 1 ? '' : 's'}`
 								: 'Hide presets'}

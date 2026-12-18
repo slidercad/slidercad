@@ -27,3 +27,10 @@ test('a README heading link scrolls the README, not the app', async ({ app }) =>
 	await expect(app.page.getByRole('heading', { name: 'The End' })).toBeInViewport();
 	expect(await app.page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
 });
+
+test('the presets arrow says what it opens, and whether it is open', async ({ app }) => {
+	const arrow = app.explorer.getByRole('button', { name: /^\d+ presets? of Gridfinity Bin$/ });
+	await expect(arrow).toHaveAttribute('aria-expanded', 'false');
+	await arrow.click();
+	await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+});

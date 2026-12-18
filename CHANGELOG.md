@@ -31,6 +31,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **SliderCAD now says when it could not read your settings.** If `config.json` was damaged, it started with default settings and gave no reason, so your libraries seemed to have vanished. A message now explains what happened and where your old settings are kept.
 - **The whole app no longer slides up under its title bar** when you follow a link to a heading in a README while the Explorer's list is taller than the window.
 - **A model's whole row in the Explorer takes clicks and right-clicks.** The top and bottom edges lit up but did nothing.
+- **Screen readers now say what the arrow beside a model opens**, as in "4 presets of Gridfinity Bin". They read only the number.
 
 ## [0.10.0] - 2026-12-18
 
