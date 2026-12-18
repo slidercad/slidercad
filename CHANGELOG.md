@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
 **Upgrading from 0.9.** Your settings, libraries and presets carry over, but check these:
 
 - **Library presets you have customized.** Your changes now sit over the library's preset instead of replacing it. 0.9 did not store a value you had set to the model's own default, so where the library's preset sets something else, the library's value now shows. Open each preset marked with a person-and-pencil icon in the Explorer, correct anything that looks wrong, and save it with **Update User Preset**. A customized preset also goes by the library's name for it, even if you had given yours another.
@@ -311,7 +313,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/slidercad/slidercad/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/slidercad/slidercad/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/slidercad/slidercad/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/slidercad/slidercad/compare/v0.6.0...v0.7.0
