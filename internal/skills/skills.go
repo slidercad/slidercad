@@ -27,7 +27,7 @@ const (
 	// SkillName is the folder name of the skill inside an agent's skills directory.
 	SkillName = "slidercad-modeling"
 	// Build123dVersion is the build123d release the bundled skill was checked against.
-	Build123dVersion = "0.13.0"
+	Build123dVersion = "0.14.0"
 	// ManifestName is the metadata file written into every installed copy.
 	ManifestName = ".slidercad-skill.json"
 	// ManifestSchemaVersion is the on-disk format version of ManifestName.

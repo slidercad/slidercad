@@ -1,6 +1,6 @@
 # build123d Quick Reference
 
-Checked against build123d `0.13.0` (<https://github.com/gumyr/build123d>, Apache
+Checked against build123d `0.14.0` (<https://github.com/gumyr/build123d>, Apache
 2.0). Common arguments only.
 
 ## Traps

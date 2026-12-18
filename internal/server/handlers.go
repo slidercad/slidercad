@@ -1036,8 +1036,10 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
 
 - Put the user's new models in my-models/ unless they name another library.
 - Never create or edit files in slidercad-models/ (the official library SliderCAD downloaded) or in
-  any library with "read_only": true in SliderCAD's config.json. Read them as examples only.
-- You may read sibling libraries, but only as geometry and style examples.
+  any library with "read_only": true in SliderCAD's config.json. Reading and importing are fine.
+- Import a component or spec instead of copying it. Import only from libraries listed under
+  "requires" in the current library's library.json, and ask the user before adding one: it may be
+  there only to browse.
 - Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ across libraries.
 - Work in one library at a time and follow its AGENTS.md if it has one.
 
@@ -1152,8 +1154,10 @@ it. Models are loaded by path and move freely.
 - If the request does not say which dimensions should be adjustable, propose a short parameter
   list (name, default, unit, sensible range) and ask before modelling.
 - Create new models in this library. Never create or edit files in a library that has
-  "read_only": true in SliderCAD's config.json, such as the downloaded SliderCAD Models library;
-  read those as examples only.
+  "read_only": true in SliderCAD's config.json, such as the downloaded SliderCAD Models library.
+  Reading and importing are fine.
+- Import a component or spec instead of copying it. Import only from libraries listed under
+  "requires" in library.json, and ask the user before adding one: it may be there only to browse.
 
 ## Rules
 

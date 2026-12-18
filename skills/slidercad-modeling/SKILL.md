@@ -47,7 +47,16 @@ working in has its own `AGENTS.md`, its rules take priority.
     user measured or verified over a nominal one. Avoid a preset marked
     `unusable`, but read nothing into `unverified`: most good parts were never
     marked. Import the part, never copy it. Say which you chose, and ask first
-    only if the choice changes the fit or adds a library.
+    if the choice changes the fit.
+
+    Import only from this library and those under `requires` in its
+    `library.json`. Any other library may be there only to browse, and everyone
+    who uses the model would need it too, so name it and ask the user before the
+    first import. If they agree, add it to `requires` (see
+    [`model_contract.md`](references/model_contract.md)). If not, build the part
+    here. Older `AGENTS.md` files that SliderCAD wrote call other libraries
+    "examples only" or say "Never import components/ or utils/ from another
+    library". Follow this rule instead: importing is fine, editing them is not.
 
 4. **Start with a small preset set.** Only write 2–4 named presets initially
    (covering the model's core variations) and ask before adding more. Every
@@ -255,7 +264,7 @@ by the label the app shows. Call a size or fit tested only where a preset's
 ## API
 
 Read [`references/api.md`](references/api.md) for signatures and common traps.
-It was checked against build123d `0.13.0`.
+It was checked against build123d `0.14.0`.
 
 For more detail, search these converted build123d docs for the name you need
 instead of reading them whole. Their code indentation was lost, and the
