@@ -579,6 +579,26 @@ describe('StudioState', () => {
 			expect(state.canGoForward).toBe(false);
 		});
 
+		it('steps through the presets in order, wrapping, and each step can be undone', async () => {
+			await state.selectModel('lib/box');
+			const keys = state.presets.map((p) => p.key);
+			expect(keys.length).toBeGreaterThan(1);
+			const start = keys.indexOf(state.selectedPresetKey);
+			state.updateParam('width', 123, 'preview');
+
+			for (let i = 1; i <= keys.length; i++) {
+				state.stepPreset(1);
+				expect(state.selectedPresetKey).toBe(keys[(start + i) % keys.length]);
+			}
+			state.stepPreset(-1);
+			expect(state.selectedPresetKey).toBe(keys[(start - 1 + keys.length) % keys.length]);
+			expect(state.canGoBack).toBe(false);
+
+			for (let i = 0; i <= keys.length; i++) state.undoParams();
+			expect(state.selectedPresetKey).toBe(keys[start]);
+			expect(state.params.width).toBe(123);
+		});
+
 		it('keeps unsaved edits on the way', async () => {
 			await state.selectModel('lib/box');
 			state.selectPreset('wide');

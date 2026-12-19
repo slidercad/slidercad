@@ -134,6 +134,9 @@
 		selectedKey={studio.selectedPresetKey}
 		preferredKey={studio.preferredKey}
 		modified={studio.paramsModified}
+		shortcutHint={studio.os === 'darwin'
+			? 'Previous or next preset (⌥↑ or ⌥↓)'
+			: 'Previous or next preset (Alt+Up or Alt+Down)'}
 		onSelect={(key) => studio.selectPreset(key)}
 	/>
 	{#if selectedPreset?.error}

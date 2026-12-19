@@ -23,6 +23,8 @@
 		hideBaseBadge?: boolean;
 		/** Omit the "Preferred" badge on the closed trigger button so narrow inline labels stay readable. */
 		compactTrigger?: boolean;
+		/** A keyboard shortcut to mention in the tooltip. */
+		shortcutHint?: string;
 		onSelect: (key: string) => void;
 	}
 
@@ -35,6 +37,7 @@
 		fallbackText = 'Base',
 		hideBaseBadge = false,
 		compactTrigger = false,
+		shortcutHint = '',
 		onSelect,
 	}: Props = $props();
 
@@ -63,6 +66,12 @@
 	const showTriggerPreferred = $derived(
 		!compactTrigger && selectedPreset !== null && isPreferredPreset(selectedPreset),
 	);
+	const triggerTooltip = $derived.by(() => {
+		const about = selectedPreset
+			? `${presetDisplayDescription(selectedPreset) || selectedPreset.label}${modified ? ' (modified)' : ''}`
+			: label;
+		return shortcutHint ? `${about}\n${shortcutHint}` : about;
+	});
 	const hasAnyVerificationStatus = $derived(presets.some((p) => getPresetVerification(p).status !== 'unverified'));
 
 	const activeOptionId = $derived.by(() => {
@@ -163,6 +172,8 @@
 	}
 
 	function handleTriggerKeydown(e: KeyboardEvent) {
+		// Alt and an arrow steps through the model's presets, wherever the focus is.
+		if (e.altKey) return;
 		if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
 			if (!open) {
@@ -265,9 +276,7 @@
 		aria-expanded={open}
 		aria-controls={LISTBOX_ID}
 		aria-labelledby="{LABEL_ID} {VALUE_ID}"
-		title={selectedPreset
-			? `${presetDisplayDescription(selectedPreset) || selectedPreset.label}${modified ? ' (modified)' : ''}`
-			: label}
+		title={triggerTooltip}
 		disabled={presets.length === 0}
 		class="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-field border bg-base-100 px-2 text-left text-xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50 {open
 			? 'border-primary/60'
