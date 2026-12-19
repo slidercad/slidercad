@@ -405,8 +405,7 @@ input.no-spinner {
 
 /*
  * In Cards there is no line at rest, and the grab area is the gap between the cards, short of the
- * scrollbar. Dots halfway along the gap between two panes say it can be dragged. They are one
- * repeated dot, cut to length by the mask to a whole number of dots.
+ * scrollbar. Two rows of dots halfway along the gap between two panes say it can be dragged.
  */
 .workspace--cards .splitter-v::before {
 	inset: 0 calc(-1 * var(--splitter-grab-after)) 0 calc(-1 * var(--splitter-grab-before));
@@ -416,33 +415,75 @@ input.no-spinner {
 	inset: calc(-1 * var(--splitter-grab-before)) 0 calc(-1 * var(--splitter-grab-after));
 }
 
-.workspace--cards > .splitter {
-	--dot:
-		var(--splitter-grip-color) var(--splitter-grip-dot-radius),
-		transparent calc(var(--splitter-grip-dot-radius) + 0.35px);
-	/* The middle of the splitter, measured from the edge of its grab area */
-	--dot-center: calc(var(--splitter-grab-before) + 0.5px);
-	--dots-length: calc(var(--splitter-grip-dots) * var(--splitter-grip-spacing));
+/*
+ * Pointing at it lights a line between the two rows of dots. It is drawn in the grab area, as the dots
+ * take ::after.
+ */
+.workspace--cards .splitter::before {
+	--line-offset: calc(var(--splitter-grab-before) - 1px + var(--shift, 0px));
+	--line: var(--splitter-active-color), var(--splitter-active-color);
+	opacity: 0;
+	transition: opacity 120ms ease;
 }
 
-.workspace--cards > .splitter-v::before {
-	background: radial-gradient(circle at var(--dot-center) 50%, var(--dot)) center / 100% var(--splitter-grip-spacing);
-	mask: linear-gradient(black, black) center / 100% var(--dots-length) no-repeat;
+.workspace--cards .splitter:hover::before,
+.workspace--cards .splitter.dragging::before {
+	opacity: 1;
+}
+
+.workspace--cards .splitter-v::before {
+	background: linear-gradient(to bottom, var(--line)) var(--line-offset) 0 / 3px 100% no-repeat;
+}
+
+.workspace--cards .splitter-h::before {
+	background: linear-gradient(to right, var(--line)) 0 var(--line-offset) / 100% 3px no-repeat;
+}
+
+/* One inside a pane has no dots, only the line. */
+.workspace--cards .splitter::after {
+	content: none;
+}
+
+/* The dots are a block of color seen through a mask of one repeated dot. */
+.workspace--cards > .splitter::after {
+	content: '';
+	--across: calc(2 * var(--splitter-grip-spacing));
+	--along: calc(var(--splitter-grip-dots) * var(--splitter-grip-spacing));
+	inset: 50% auto auto 50%;
+	translate: -50% -50%;
+	background-color: var(--splitter-grip-color);
+	opacity: 1;
+	transition: background-color 120ms ease;
+	mask: radial-gradient(
+			circle,
+			black var(--splitter-grip-dot-radius),
+			transparent calc(var(--splitter-grip-dot-radius) + 0.35px)
+		)
+		0 0 / var(--splitter-grip-spacing) var(--splitter-grip-spacing);
+}
+
+.workspace--cards > .splitter:hover::after,
+.workspace--cards > .splitter.dragging::after {
+	background-color: var(--splitter-grip-active-color);
+}
+
+.workspace--cards > .splitter-v::after {
+	/* To a whole pixel, or every dot is blurred */
+	top: round(50%, 1px);
+	width: var(--across);
+	height: var(--along);
 }
 
 /* The pane above fades out right down to the splitter, so its dots and line move into the clear space below. */
 .workspace--cards > .splitter-h {
 	--shift: calc(var(--splitter-grab-after) / 2);
-	--dot-center: calc(var(--splitter-grab-before) + 0.5px + var(--shift));
 }
 
 .workspace--cards > .splitter-h::after {
-	inset: calc(var(--shift) - 1px) 0 calc(-1px - var(--shift));
-}
-
-.workspace--cards > .splitter-h::before {
-	background: radial-gradient(circle at 50% var(--dot-center), var(--dot)) center / var(--splitter-grip-spacing) 100%;
-	mask: linear-gradient(black, black) center / var(--dots-length) 100% no-repeat;
+	top: calc(50% + var(--shift));
+	left: round(50%, 1px);
+	width: var(--along);
+	height: var(--across);
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
@@ -567,11 +608,13 @@ dialog.studio-dialog {
 		--splitter-active-color: var(--color-primary);
 		/* Cards: the dots that mark a splitter, and how far it can be grabbed to each side. The shorter side
 		   is where a pane's scrollbar is. */
-		--splitter-grip-color: color-mix(in oklab, var(--color-base-content) 25%, transparent);
-		/* An odd number, so the dots centre whole; three would look like a menu button. */
+		--splitter-grip-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+		--splitter-grip-active-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+		/* In each of the two rows */
 		--splitter-grip-dots: 5;
-		--splitter-grip-dot-radius: 1.25px;
-		--splitter-grip-spacing: calc(var(--spacing) * 1.5);
+		--splitter-grip-dot-radius: 1px;
+		/* An odd number of pixels, so the two rows land on whole ones either side of the 1px splitter. */
+		--splitter-grip-spacing: 5px;
 		--splitter-grab-before: calc(var(--spacing) * 0.5);
 		--splitter-grab-after: var(--pane-card-margin);
 		/* The edge of anything you type in or pick from: daisyUI's own tint for inputs and selects, for the
