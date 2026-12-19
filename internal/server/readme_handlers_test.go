@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,7 @@ func newReadmeTestServer(t *testing.T) (*Server, string) {
 	srv := newTestServer(t, &stubDialogs{})
 	root := filepath.Join(t.TempDir(), "lib")
 	writeTestFile(t, filepath.Join(root, "README.md"), "# Library\n\n[Bin](bin/)")
-	writeTestFile(t, filepath.Join(root, "bin", "README.md"), "# Bin\n\n![photo](photo.png) <b>raw</b>")
+	writeTestFile(t, filepath.Join(root, "bin", "README.md"), "# Bin\n\n![photo](photo.png) <b>raw</b>\n\n## Parameters\n\n### Wall")
 	writeTestFile(t, filepath.Join(root, "bin", "photo.png"), "\x89PNG")
 	writeTestFile(t, filepath.Join(root, "bin", "bin.py"), "")
 	writeTestFile(t, filepath.Join(root, "notes.txt"), "secret")
@@ -49,6 +50,9 @@ func TestLibraryReadmeRendersSafeHTML(t *testing.T) {
 	html, _ := out["html"].(string)
 	if !strings.Contains(html, `src="/api/libraries/lib/image?path=bin%2Fphoto.png"`) || strings.Contains(html, "<b>") {
 		t.Fatalf("model README: %s", html)
+	}
+	if headings, _ := json.Marshal(out["parameters"]); string(headings) != `[{"id":"readme-wall","text":"Wall"}]` {
+		t.Fatalf("model README parameters: %s", headings)
 	}
 
 	for _, target := range []string{

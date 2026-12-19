@@ -282,6 +282,14 @@ export interface ReadmeResponse {
 	ok: boolean;
 	/** Rendered and made safe by the server; see internal/readme. */
 	html: string;
+	/** The headings under `## Parameters`, each naming the parameter it explains. */
+	parameters: ReadmeHeading[];
+}
+
+export interface ReadmeHeading {
+	text: string;
+	/** Its element's ID in `html`. */
+	id: string;
 }
 
 export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';

@@ -1,6 +1,6 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import RowActionButton from './RowActionButton.svelte';
-	import InfoTooltip from './InfoTooltip.svelte';
 	import ParamField from './ParamField.svelte';
 	import {
 		deepClone,
@@ -25,9 +25,11 @@
 		presetDefaults: ParamsRecord;
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
 		onPreviewCommit?: () => void;
+		/** Follows the label: what the field is, as for any other field. */
+		info?: Snippet;
 	}
 
-	let { field, rootParams, groupParams, presetDefaults, onUpdate, onPreviewCommit }: Props = $props();
+	let { field, rootParams, groupParams, presetDefaults, onUpdate, onPreviewCommit, info }: Props = $props();
 
 	const listUid = $props.id();
 
@@ -232,9 +234,7 @@
 			{#if !isAutoNull}
 				<Badge variant="ghost" class="font-mono opacity-70">{items.length}</Badge>
 			{/if}
-			{#if field.description}
-				<InfoTooltip text={field.description} label={field.label} />
-			{/if}
+			{@render info?.()}
 			{#if isModified}
 				<button
 					type="button"

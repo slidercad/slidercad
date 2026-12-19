@@ -441,6 +441,47 @@ def create_peg(p: PegParams):
     assert report_clean["summary"]["warnings"] == 0
 
 
+def test_check_warns_on_readme_headings_that_link_to_no_parameter(tmp_path: Path, cad_available: None) -> None:
+    lib = tmp_path / "lib"
+    py_path = _write_model(
+        lib,
+        "box",
+        """
+from dataclasses import dataclass, field
+
+@dataclass
+class LidParams:
+    depth: float = 2.0
+
+@dataclass
+class TrayParams:
+    depth: float = 8.0
+
+@dataclass
+class BoxParams:
+    wall_count: int = 2
+    lid: LidParams = field(default_factory=LidParams)
+    tray: TrayParams = field(default_factory=TrayParams)
+
+def create_box(p: BoxParams):
+    return p
+""",
+    )
+    (py_path.parent / "README.md").write_text(
+        "# Box\n\n### Intro\n\n## Parameters\n\n### Wall Count\n\n### `lid.depth`\n\n"
+        "```\n### Code\n```\n\n### Depth\n\n### Two Colors\n\n## Printing\n\n### Supports\n",
+        encoding="utf-8",
+    )
+
+    code, report = check.run_check([lib], no_build=True)
+    assert code == 0
+    warnings = [c["message"] for c in report["files"][0]["checks"] if c["code"] == "readme-heading"]
+    assert warnings == [
+        "README heading 'Depth' names 2 parameters; use a path: lid.depth, tray.depth",
+        "README heading 'Two Colors' under Parameters names no parameter or group",
+    ]
+
+
 def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: None) -> None:
     lib = tmp_path / "my_lib"
     lib.mkdir()

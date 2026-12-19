@@ -23,7 +23,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import workspace
+from . import readme, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -439,6 +439,10 @@ def _check_single_entry(
     if any(c["severity"] == "error" for c in checks):
         return finish(**out_meta)
     add("schema", "ok", "schema and presets valid")
+
+    if (readme_source := readme.model_readme(py_path)) is not None:
+        for problem in readme.heading_problems(readme_source, fields):
+            add("readme-heading", "warning", problem)
 
     raw_presets = presets_doc.get("presets") or {}
     preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}

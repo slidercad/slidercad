@@ -104,7 +104,7 @@ func (s *Server) handleLibraryReadme(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "readme_unreadable", err.Error())
 		return
 	}
-	html, err := readme.Render(src, readme.Options{
+	page, err := readme.Render(src, readme.Options{
 		Dir: dir,
 		ImageURL: func(p string) string {
 			return fmt.Sprintf("/api/libraries/%s/image?path=%s", url.PathEscape(lib.ID), url.QueryEscape(p))
@@ -114,7 +114,7 @@ func (s *Server) handleLibraryReadme(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "readme_unreadable", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "html": string(html)})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "html": string(page.HTML), "parameters": page.Parameters})
 }
 
 // handleLibraryImage serves an image from inside a library, for a README.

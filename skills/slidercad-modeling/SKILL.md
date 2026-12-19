@@ -278,8 +278,10 @@ Untested dimensions and known limits.
 
 Leave out presets, defaults, sizes, parameter tables and export commands: the
 app and `presets.json` already have them, and copies go stale. Name parameters
-by the label the app shows. Call a size or fit tested only where a preset's
-`verification` says so.
+by the label the app shows: under `## Parameters`, a `###` heading with that
+label links the parameter to its section, so keep other headings out of there.
+When several parameters share a label, use the path (`### cutout.width`). Call a
+size or fit tested only where a preset's `verification` says so.
 
 ## API
 

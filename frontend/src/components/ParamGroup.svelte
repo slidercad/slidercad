@@ -17,8 +17,8 @@
 		open?: boolean;
 		/** Shows the body faded and out of reach, for a group that is switched off. */
 		inactive?: boolean;
-		/** Follows the label: a link to the component or spec. */
-		link?: Snippet;
+		/** Follow the label: links to the README, and to the component. */
+		links?: Snippet;
 		/** At the end of the header: the group's switch. */
 		actions?: Snippet;
 		children?: Snippet;
@@ -31,7 +31,7 @@
 		collapsible = false,
 		open = $bindable(true),
 		inactive = false,
-		link,
+		links,
 		actions,
 		children,
 	}: Props = $props();
@@ -45,12 +45,12 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="flex min-w-0 flex-1 items-center gap-1.5">
 		<span class="min-w-0 text-xs leading-tight font-semibold break-words">{label}</span>
-		{#if description || link}
+		{#if description || links}
 			<span class="inline-flex shrink-0 items-center gap-1.5" onclick={(e) => e.stopPropagation()}>
 				{#if description}
 					<InfoTooltip text={description} {label} />
 				{/if}
-				{@render link?.()}
+				{@render links?.()}
 			</span>
 		{/if}
 	</div>

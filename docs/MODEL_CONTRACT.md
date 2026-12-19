@@ -67,6 +67,12 @@ supported and neither is privileged.
       relative links open the model or file they point to, images load from
       inside the library, `https` links open in the browser, and inline TeX
       (`$45^\circ$`) is shown as written, so plain text (`45°`) reads better.
+    - **Linking a parameter to the README**: under a `## Parameters` heading, a
+      `###` heading that names a parameter or group puts a book icon beside that
+      field, which opens the README there. Use the label the app shows or the
+      field's name; when several fields share it, use the path (`cutout.width`).
+      `slidercad-cli check` warns about a heading that names no field, or more
+      than one.
     - `components/<component_name>/<component_name>.py`, or beside the models
       that embed them (`gridfinity/clip.py`). `components/` earns a root slot
       because its name appears in import statements, which makes it load-bearing
@@ -857,6 +863,7 @@ the request is refused for one
 
 `slidercad-cli check <path>` runs this contract's checks without the app: the
 role and naming rules (§2), side-effect-free imports (§5), the schema (§4), and
-`presets.json` (§6), then builds the defaults, every preset and
-`preview_<stem>`. `slidercad-cli preview <file>` renders a model to a PNG.
-Commands, options, exit codes and the `--json` shape are in [`CLI.md`](CLI.md).
+`presets.json` (§6), and the README's parameter headings (§1), then builds the
+defaults, every preset and `preview_<stem>`. `slidercad-cli preview <file>`
+renders a model to a PNG. Commands, options, exit codes and the `--json` shape
+are in [`CLI.md`](CLI.md).

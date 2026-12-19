@@ -20,9 +20,12 @@
 		dir: string;
 		/** Called after a link opens a model, so a dialog can close. */
 		onOpenModel?: () => void;
+		/** The heading to scroll to once the README has loaded; `onScrolled` then clears it. */
+		scrollTo?: string;
+		onScrolled?: () => void;
 	}
 
-	let { libraryId, dir, onOpenModel }: Props = $props();
+	let { libraryId, dir, onOpenModel, scrollTo, onScrolled }: Props = $props();
 
 	let html = $state('');
 	let error = $state('');
@@ -66,6 +69,16 @@
 		}
 	});
 
+	$effect(() => {
+		if (!scrollTo || !html) return;
+		scrollToHeading(scrollTo);
+		onScrolled?.();
+	});
+
+	function scrollToHeading(id: string): void {
+		container?.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: 'start' });
+	}
+
 	function linkOf(anchor: HTMLAnchorElement): ReadmeLink {
 		return resolveReadmeLink(anchor.getAttribute('href') ?? '', library, studio.models);
 	}
@@ -86,7 +99,7 @@
 				}
 				return;
 			case 'heading':
-				container?.querySelector(`#${CSS.escape(link.id)}`)?.scrollIntoView({ block: 'start' });
+				scrollToHeading(link.id);
 				return;
 			case 'model':
 				onOpenModel?.();
