@@ -324,7 +324,8 @@ accessible name is tested too. Never click at a place on the screen: a
 Wait with `expect`, not with a fixed delay. When a test fails, its folder in
 `ui-tests/results/` has a screenshot and the page's contents by role and name.
 
-CI does not run these yet, so run the ones your change affects.
+CI does not run these yet, so before opening a pull request that changes how the
+UI behaves, run the files it affects. Judge styling and layout by eye instead.
 
 ### Staging states for manual testing
 
