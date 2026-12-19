@@ -940,7 +940,7 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	return libraryID + "/" + strings.Join(append(parents, stem), "/"), nil
 }
 
-func buildStarterModelSource(name, template, role string) string {
+func buildStarterModelSource(name, role string) string {
 	pascal := toPascalCase(name)
 	display := toDisplayName(name)
 	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
@@ -971,30 +971,15 @@ class %sParams:
 `, display, declarations, pascal)
 	}
 
-	if template == "script" {
-		return fmt.Sprintf(`"""%s — standalone build123d script."""
-%s
-import build123d as b3d
-
-with b3d.BuildPart() as bp:
-    b3d.Box(40.0, 30.0, 10.0)
-
-part = bp.part
-part.label = "%s"
-`, display, declarations, display)
-	}
-
 	return fmt.Sprintf(`"""%s — parametric build123d model."""
 %s
 from dataclasses import dataclass
 
-from slidercad import group, param
+from slidercad import param
 
 
 @dataclass
-class CoreParams:
-    """Core dimensions."""
-
+class %sParams:
     width: float = param(
         40.0,
         description="Overall width",
@@ -1012,20 +997,11 @@ class CoreParams:
     )
 
 
-@dataclass
-class %sParams:
-    core: CoreParams = group(CoreParams)
-
-
-def export_filename(params: %sParams) -> str:
-    return f"%s_{int(params.core.width)}x{int(params.core.depth)}x{int(params.core.height)}mm"
-
-
 def create_%s(params: %sParams):
     import build123d as b3d
 
     with b3d.BuildPart() as bp:
-        b3d.Box(params.core.width, params.core.depth, params.core.height)
+        b3d.Box(params.width, params.depth, params.height)
     part = bp.part
     part.label = "%s"
     return part
@@ -1035,7 +1011,7 @@ if __name__ == "__main__":
     from slidercad import main
 
     main()
-`, display, declarations, pascal, pascal, fileIdent, fileIdent, pascal, display)
+`, display, declarations, pascal, fileIdent, pascal, display)
 }
 
 // starterSpecPresets is the presets.json a new spec starts with: one complete preset,
@@ -1310,7 +1286,6 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		LibraryID string `json:"library_id"`
 		Folder    string `json:"folder"`
 		Name      string `json:"name"`
-		Template  string `json:"template"`
 		Role      string `json:"role"`
 	}
 	if !decodeJSON(w, r, &req, false) {
@@ -1436,24 +1411,12 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_model_name", err.Error())
 			return
 		}
-		tmpl := strings.ToLower(strings.TrimSpace(req.Template))
-		if tmpl == "" {
-			tmpl = "parametric"
-		}
-		if tmpl != "parametric" && tmpl != "script" {
-			writeError(w, http.StatusBadRequest, "invalid_template", "Template must be 'parametric' or 'script'")
-			return
-		}
 		role := strings.ToLower(strings.TrimSpace(req.Role))
 		if role == "" {
 			role = "model"
 		}
 		if role != "model" && role != "component" && role != "spec" {
 			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
-			return
-		}
-		if role == "spec" && tmpl == "script" {
-			writeError(w, http.StatusBadRequest, "invalid_template", "Spec files must use the 'parametric' template")
 			return
 		}
 
@@ -1519,7 +1482,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
 		}
-		src := buildStarterModelSource(name, tmpl, role)
+		src := buildStarterModelSource(name, role)
 		if err := writeExclusiveFile(pyPath, []byte(src)); err != nil {
 			if os.IsExist(err) {
 				writeError(w, http.StatusConflict, "model_exists", fmt.Sprintf("Model already exists at %s", pyPath))

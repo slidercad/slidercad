@@ -2218,7 +2218,6 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 			"mode":       "new",
 			"name":       flexibleName,
 			"library_id": demoResp.LibraryID,
-			"template":   "parametric",
 		})
 		rec = httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
@@ -2244,7 +2243,6 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		"mode":       "new",
 		"name":       "cable_clip",
 		"library_id": demoResp.LibraryID,
-		"template":   "parametric",
 	})
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(newBody)))
@@ -2279,23 +2277,21 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 }
 
 func TestStarterModelSourceDeclarations(t *testing.T) {
-	for _, template := range []string{"parametric", "script"} {
-		plain := buildStarterModelSource("clip", template, "model")
-		if strings.Contains(plain, "__role__") {
-			t.Fatalf("%s: defaults must not be declared:\n%s", template, plain)
+	plain := buildStarterModelSource("clip", "model")
+	// Library-author features have no place in someone's first model.
+	for _, unwanted := range []string{"__role__", "group(", "export_filename", "EXPORT_STL", "EXPORT_STEP"} {
+		if strings.Contains(plain, unwanted) {
+			t.Errorf("starter model must not contain %s:\n%s", unwanted, plain)
 		}
-		if strings.Contains(plain, "EXPORT_STL") || strings.Contains(plain, "EXPORT_STEP") {
-			t.Fatalf("%s: starter model must not contain EXPORT_STL/EXPORT_STEP:\n%s", template, plain)
-		}
-		declared := buildStarterModelSource("clip", template, "component")
-		if !strings.Contains(declared, "\n__role__ = \"component\"\n") {
-			t.Fatalf("%s: missing __role__ in:\n%s", template, declared)
-		}
+	}
+	declared := buildStarterModelSource("clip", "component")
+	if !strings.Contains(declared, "\n__role__ = \"component\"\n") {
+		t.Errorf("missing __role__ in:\n%s", declared)
 	}
 }
 
 func TestStarterModelSourceUsesReadableName(t *testing.T) {
-	src := buildStarterModelSource("cable_clip", "parametric", "model")
+	src := buildStarterModelSource("cable_clip", "model")
 	for _, want := range []string{
 		`"""Cable Clip — parametric build123d model."""`,
 		"class CableClipParams:",
@@ -2323,19 +2319,11 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	}
 	specLibID := cfg.Libraries[0].ID
 
-	for _, tc := range []struct {
-		payload map[string]any
-		code    string
-	}{
-		{map[string]any{"mode": "new", "name": "clip", "role": "assembly"}, "invalid_role"},
-		{map[string]any{"mode": "new", "name": "extrusion", "role": "spec", "template": "script"}, "invalid_template"},
-	} {
-		body, _ := json.Marshal(tc.payload)
-		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
-			t.Fatalf("%v: got %d %s, want 400 %s", tc.payload, rec.Code, rec.Body.String(), tc.code)
-		}
+	badBody, _ := json.Marshal(map[string]any{"mode": "new", "name": "clip", "role": "assembly"})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(badBody)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_role") {
+		t.Fatalf("unknown role: got %d %s, want 400 invalid_role", rec.Code, rec.Body.String())
 	}
 
 	// Valid spec scaffold generates data-only @dataclass with __role__ = "spec"
@@ -2343,10 +2331,9 @@ func TestScaffoldRoleValidation(t *testing.T) {
 		"mode":       "new",
 		"name":       "extrusion_profile",
 		"role":       "spec",
-		"template":   "parametric",
 		"library_id": specLibID,
 	})
-	rec := httptest.NewRecorder()
+	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("spec scaffold got %d %s, want 200", rec.Code, rec.Body.String())
@@ -2812,7 +2799,6 @@ func TestScaffoldRejectsSymlinks(t *testing.T) {
 		"mode":       "new",
 		"library_id": "lib",
 		"name":       "my_part",
-		"template":   "parametric",
 	})
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(newBody)))

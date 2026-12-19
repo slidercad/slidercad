@@ -17,13 +17,16 @@
 	let { open, initialLibraryId, initialFolder = '', onClose }: Props = $props();
 
 	const formId = $props.id();
-	const ROLE_NAMES: Record<ModelRole, string> = { model: 'Model', component: 'Component', spec: 'Spec' };
+	const ROLES: { value: ModelRole; name: string; hint: string }[] = [
+		{ value: 'model', name: 'Model', hint: 'Standalone 3D model' },
+		{ value: 'component', name: 'Component', hint: 'Reusable 3D part' },
+		{ value: 'spec', name: 'Spec', hint: 'List of shared values' },
+	];
 
 	let nameInputEl: HTMLInputElement | undefined = $state();
 
 	let modelName = $state('');
 	let libraryId = $state('');
-	let template = $state<'parametric' | 'script'>('parametric');
 	let role = $state<ModelRole>('model');
 	let creating = $state(false);
 	let formError = $state('');
@@ -44,7 +47,6 @@
 
 	function initializeForm() {
 		modelName = '';
-		template = 'parametric';
 		role = 'model';
 		formError = '';
 		const libs = studio.writableLibraries;
@@ -91,7 +93,6 @@
 		try {
 			await studio.scaffoldNewModel({
 				name: trimmed,
-				template,
 				role,
 				...(libraryId ? { library_id: libraryId } : {}),
 				...(folder ? { folder } : {}),
@@ -172,120 +173,27 @@
 		<fieldset class="space-y-1.5">
 			<legend class="text-xs font-semibold">Role</legend>
 			<div class="grid grid-cols-3 gap-2">
-				<label
-					class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
-						role === 'model'
+				{#each ROLES as option (option.value)}
+					<label
+						class="flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs {role
+						=== option.value
 							? 'border-primary bg-primary/5'
-							: 'border-base-300 bg-base-100 hover:border-base-content/25'
-					}`}
-				>
-					<input
-						type="radio"
-						name="new-model-role"
-						value="model"
-						disabled={creating}
-						bind:group={role}
-						class="radio mt-0.5 radio-xs radio-primary"
-					/>
-					<span class="leading-tight">
-						<span class="block font-medium">Model</span>
-						<span class="hint">Standalone 3D model</span>
-					</span>
-				</label>
-
-				<label
-					class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
-						role === 'component'
-							? 'border-primary bg-primary/5'
-							: 'border-base-300 bg-base-100 hover:border-base-content/25'
-					}`}
-				>
-					<input
-						type="radio"
-						name="new-model-role"
-						value="component"
-						disabled={creating}
-						bind:group={role}
-						class="radio mt-0.5 radio-xs radio-primary"
-					/>
-					<span class="leading-tight">
-						<span class="block font-medium">Component</span>
-						<span class="hint">Reusable 3D part</span>
-					</span>
-				</label>
-
-				<label
-					class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
-						role === 'spec'
-							? 'border-primary bg-primary/5'
-							: 'border-base-300 bg-base-100 hover:border-base-content/25'
-					}`}
-				>
-					<input
-						type="radio"
-						name="new-model-role"
-						value="spec"
-						disabled={creating}
-						bind:group={role}
-						onchange={() => {
-							template = 'parametric';
-						}}
-						class="radio mt-0.5 radio-xs radio-primary"
-					/>
-					<span class="leading-tight">
-						<span class="block font-medium">Spec</span>
-						<span class="hint">List of shared values</span>
-					</span>
-				</label>
-			</div>
-		</fieldset>
-
-		<fieldset class="space-y-1.5">
-			<legend class="text-xs font-semibold">Template</legend>
-			<div class="grid grid-cols-2 gap-2">
-				<label
-					class={`flex cursor-pointer items-start gap-2 rounded-box border p-2.5 text-xs ${
-						template === 'parametric'
-							? 'border-primary bg-primary/5'
-							: 'border-base-300 bg-base-100 hover:border-base-content/25'
-					}`}
-				>
-					<input
-						type="radio"
-						name="new-model-template"
-						value="parametric"
-						disabled={creating}
-						bind:group={template}
-						class="radio mt-0.5 radio-xs radio-primary"
-					/>
-					<span class="leading-tight">
-						<span class="block font-medium">Parametric</span>
-						<span class="hint">Adjust it with sliders and fields</span>
-					</span>
-				</label>
-
-				<label
-					class={`flex items-start gap-2 rounded-box border p-2.5 text-xs ${
-						role === 'spec'
-							? 'cursor-not-allowed border-base-300 bg-base-100 opacity-45'
-							: template === 'script'
-								? 'cursor-pointer border-primary bg-primary/5'
-								: 'cursor-pointer border-base-300 bg-base-100 hover:border-base-content/25'
-					}`}
-				>
-					<input
-						type="radio"
-						name="new-model-template"
-						value="script"
-						disabled={creating || role === 'spec'}
-						bind:group={template}
-						class="radio mt-0.5 radio-xs radio-primary"
-					/>
-					<span class="leading-tight">
-						<span class="block font-medium">Simple Script</span>
-						<span class="hint">Plain <code>build123d</code>, no sliders</span>
-					</span>
-				</label>
+							: 'border-base-300 bg-base-100 hover:border-base-content/25'}"
+					>
+						<input
+							type="radio"
+							name="new-model-role"
+							value={option.value}
+							disabled={creating}
+							bind:group={role}
+							class="radio mt-0.5 radio-xs radio-primary"
+						/>
+						<span class="leading-tight">
+							<span class="block font-medium">{option.name}</span>
+							<span class="hint">{option.hint}</span>
+						</span>
+					</label>
+				{/each}
 			</div>
 		</fieldset>
 
@@ -311,7 +219,7 @@
 					<span class="loading loading-xs loading-spinner"></span>
 					Creating…
 				{:else}
-					Create {ROLE_NAMES[role]}
+					Create {ROLES.find((r) => r.value === role)?.name}
 				{/if}
 			</button>
 		</div>
