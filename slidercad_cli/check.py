@@ -23,7 +23,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import workspace
+from . import readme, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -440,6 +440,10 @@ def _check_single_entry(
         return finish(**out_meta)
     add("schema", "ok", "schema and presets valid")
 
+    if (readme_source := readme.model_readme(py_path)) is not None:
+        for problem in readme.heading_problems(readme_source, fields):
+            add("readme-heading", "warning", problem)
+
     raw_presets = presets_doc.get("presets") or {}
     preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
 
@@ -466,6 +470,8 @@ def _check_single_entry(
     if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
         return finish(**out_meta)
 
+    # Reading the linked components' schemas may have switched to another library; switch back.
+    state.load_model_module(model_id)
     _check_export_filename(meta, module, resolved_cases, add)
     return finish(**out_meta)
 

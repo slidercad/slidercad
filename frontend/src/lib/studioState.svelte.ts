@@ -250,6 +250,8 @@ export class StudioState {
 	librariesWithReadme = $state<Set<string>>(new Set());
 	/** Rises when a README.md changes on disk, so an open one renders again. */
 	readmeRevision = $state(0);
+	/** The heading to scroll a model's README to, once it is showing. */
+	readmeTarget = $state.raw<{ modelId: string; headingId: string } | null>(null);
 	libraryErrors = $state<Record<string, string>>({});
 	modelsLoading = $state(false);
 	modelsError = $state('');
@@ -955,6 +957,13 @@ export class StudioState {
 			this.revealModelInExplorer(modelId);
 			await this.selectModel(modelId);
 		}
+	}
+
+	/** Shows the open model's README, in its tab or its pane, at one of its headings. */
+	openReadmeAt(headingId: string): void {
+		if (!this.activeModel) return;
+		this.readmeTarget = { modelId: this.activeModel.id, headingId };
+		this.workspaceTab = 'readme';
 	}
 
 	/**

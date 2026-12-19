@@ -17,6 +17,7 @@
 		stepNumber,
 	} from '../lib/params';
 	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode } from '../lib/types';
+	import LucideBookOpen from '~icons/lucide/book-open';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideComponent from '~icons/lucide/component';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
@@ -39,6 +40,9 @@
 		onSelectComponentPreset?: (path: string, presetKey: string) => void;
 		onResetComponentGroup?: (path: string) => void;
 		onOpenComponent?: (componentId: string) => void;
+		/** The README heading that explains each field, by field path. */
+		readmeHeadings?: Record<string, string>;
+		onOpenReadme?: (headingId: string) => void;
 	}
 
 	let {
@@ -57,8 +61,11 @@
 		onSelectComponentPreset,
 		onResetComponentGroup,
 		onOpenComponent,
+		readmeHeadings = {},
+		onOpenReadme,
 	}: Props = $props();
 
+	let readmeHeading = $derived(readmeHeadings[field.path]);
 	let isVisible = $derived(evaluateWhen(field.when, rootParams, groupParams));
 
 	// For group fields
@@ -398,6 +405,34 @@
 	</button>
 {/snippet}
 
+<!-- Beside a label: what the field is, and where the README says more. -->
+{#snippet fieldInfo()}
+	{#if field.description}
+		<InfoTooltip text={field.description} label={field.label} />
+	{/if}
+	{@render readmeLinkButton()}
+{/snippet}
+
+{#snippet readmeLinkButton()}
+	{#if readmeHeading && onOpenReadme}
+		<InfoTooltip
+			class="p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content"
+			text="Open the README"
+			actionLabel="Open the README at {field.label}"
+			onAction={() => onOpenReadme(readmeHeading)}
+		>
+			<LucideBookOpen class="h-3 w-3" aria-hidden="true" />
+		</InfoTooltip>
+	{/if}
+{/snippet}
+
+{#snippet groupLinks()}
+	{@render readmeLinkButton()}
+	{#if componentId && onOpenComponent}
+		{@render componentLinkButton()}
+	{/if}
+{/snippet}
+
 {#snippet componentLinkButton()}
 	<InfoTooltip
 		class="gap-1 px-1 py-0.5 text-3xs font-medium transition-colors {isSpecLink
@@ -478,9 +513,7 @@
 	<div class="w-full min-w-0 space-y-1">
 		<div class="flex min-w-0 items-center gap-1">
 			<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
-			{#if field.description}
-				<InfoTooltip text={field.description} label={field.label} />
-			{/if}
+			{@render fieldInfo()}
 			{#if componentId && onOpenComponent}
 				{@render componentLinkButton()}
 			{/if}
@@ -564,6 +597,8 @@
 			{onSelectComponentPreset}
 			{onResetComponentGroup}
 			{onOpenComponent}
+			{readmeHeadings}
+			{onOpenReadme}
 		/>
 	{/each}
 {/snippet}
@@ -580,7 +615,7 @@
 				collapsible={isCollapsibleGroup}
 				bind:open={detailsOpen}
 				inactive={isToggleableGroup && !toggleChecked}
-				link={componentId && onOpenComponent ? componentLinkButton : undefined}
+				links={groupLinks}
 				actions={isToggleableGroup ? groupToggle : undefined}
 				children={isCollapsibleGroup || componentBundle || (hiddenValueEntries.length > 0 && !isToggleableGroup)
 					? groupBody
@@ -588,7 +623,15 @@
 			/>
 		{/if}
 	{:else if field.type === 'list' && field.item}
-		<ParamListField {field} {rootParams} {groupParams} {presetDefaults} {onUpdate} {onPreviewCommit} />
+		<ParamListField
+			{field}
+			{rootParams}
+			{groupParams}
+			{presetDefaults}
+			{onUpdate}
+			{onPreviewCommit}
+			info={fieldInfo}
+		/>
 	{:else if field.type === 'bool' && field.nullable}
 		<div class="w-full min-w-0 py-0.5">
 			<div
@@ -596,9 +639,7 @@
 			>
 				<div class="flex min-w-0 flex-1 items-center gap-1">
 					<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
-					{#if field.description}
-						<InfoTooltip text={field.description} label={field.label} />
-					{/if}
+					{@render fieldInfo()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
@@ -644,9 +685,7 @@
 					>
 						{field.label}
 					</label>
-					{#if field.description}
-						<InfoTooltip text={field.description} label={field.label} />
-					{/if}
+					{@render fieldInfo()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
@@ -667,9 +706,7 @@
 					<label class="min-w-0 text-xs leading-snug font-medium break-words" for="param-{field.path}">
 						{field.label}
 					</label>
-					{#if field.description}
-						<InfoTooltip text={field.description} label={field.label} />
-					{/if}
+					{@render fieldInfo()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
@@ -703,9 +740,7 @@
 								({field.unit})
 							</span>{/if}
 					</label>
-					{#if field.description}
-						<InfoTooltip text={field.description} label={field.label} />
-					{/if}
+					{@render fieldInfo()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
@@ -787,9 +822,7 @@
 				<label class="min-w-0 text-xs leading-snug font-medium break-words" for="param-{field.path}">
 					{field.label}
 				</label>
-				{#if field.description}
-					<InfoTooltip text={field.description} label={field.label} />
-				{/if}
+				{@render fieldInfo()}
 				{#if isModified}
 					{@render resetIconButton(resetActionLabel, handleResetField)}
 				{/if}

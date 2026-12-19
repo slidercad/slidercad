@@ -28,6 +28,20 @@ test('a README heading link scrolls the README, not the app', async ({ app }) =>
 	expect(await app.page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
 });
 
+test('a parameter the README explains opens it at that section', async ({ app }) => {
+	const filler = 'A line of text.\n\n'.repeat(80);
+	writeFileSync(
+		path.join(app.libraryDir, 'gridfinity_bin', 'README.md'),
+		`# Bin\n\n${filler}## Parameters\n\n### Overhang\n\n${filler}`,
+	);
+	await app.open('Gridfinity Bin');
+	await app.page.getByRole('button', { name: 'Open the README at Overhang' }).click();
+	await expect(app.page.getByRole('tab', { name: 'README' })).toHaveAttribute('aria-selected', 'true');
+	const heading = app.page.getByRole('heading', { name: 'Overhang' });
+	await expect(heading).toBeInViewport();
+	await expect(heading).toHaveAttribute('aria-current', 'true');
+});
+
 test('the presets arrow says what it opens, and whether it is open', async ({ app }) => {
 	const arrow = app.explorer.getByRole('button', { name: /^\d+ presets? of Gridfinity Bin$/ });
 	await expect(arrow).toHaveAttribute('aria-expanded', 'false');

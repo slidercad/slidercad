@@ -52,8 +52,15 @@ type Options struct {
 	ImageURL func(libraryPath string) string
 }
 
+// Page is a rendered README.
+type Page struct {
+	HTML []byte
+	// Parameters are the headings that each explain a parameter; see parameterHeadings.
+	Parameters []Heading
+}
+
 // Render converts README source to HTML.
-func Render(src []byte, opts Options) ([]byte, error) {
+func Render(src []byte, opts Options) (*Page, error) {
 	if len(src) > MaxSize {
 		return nil, ErrTooLarge
 	}
@@ -69,11 +76,12 @@ func Render(src []byte, opts Options) ([]byte, error) {
 		),
 	)
 	ctx := parser.NewContext(parser.WithIDs(&headingIDs{seen: map[string]bool{}}))
+	doc := md.Parser().Parse(text.NewReader(src), parser.WithContext(ctx))
 	var buf bytes.Buffer
-	if err := md.Convert(src, &buf, parser.WithContext(ctx)); err != nil {
+	if err := md.Renderer().Render(&buf, src, doc); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return &Page{HTML: buf.Bytes(), Parameters: parameterHeadings(doc, src)}, nil
 }
 
 // ResolveLibraryPath joins a relative link to the README's folder, giving a

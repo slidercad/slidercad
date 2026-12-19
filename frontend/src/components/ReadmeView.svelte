@@ -20,14 +20,18 @@
 		dir: string;
 		/** Called after a link opens a model, so a dialog can close. */
 		onOpenModel?: () => void;
+		/** The heading to scroll to and mark once the README has loaded; `onScrolled` then clears it. */
+		scrollTo?: string;
+		onScrolled?: () => void;
 	}
 
-	let { libraryId, dir, onOpenModel }: Props = $props();
+	let { libraryId, dir, onOpenModel, scrollTo, onScrolled }: Props = $props();
 
 	let html = $state('');
 	let error = $state('');
 	let loading = $state(true);
 	let container: HTMLDivElement | undefined = $state();
+	let markedHeading = $state('');
 	let menu = $state<{ x: number; y: number; link: ReadmeLink } | null>(null);
 
 	let library = $derived(studio.config.libraries.find((l) => l.id === libraryId));
@@ -66,6 +70,29 @@
 		}
 	});
 
+	$effect(() => {
+		if (!scrollTo || !html) return;
+		scrollToHeading(scrollTo);
+		markedHeading = scrollTo;
+		onScrolled?.();
+	});
+
+	// Marked here because the heading is part of the server's HTML, which may render again.
+	$effect(() => {
+		void html;
+		const heading = markedHeading ? headingElement(markedHeading) : null;
+		heading?.setAttribute('aria-current', 'true');
+		return () => heading?.removeAttribute('aria-current');
+	});
+
+	function headingElement(id: string): Element | null {
+		return container?.querySelector(`#${CSS.escape(id)}`) ?? null;
+	}
+
+	function scrollToHeading(id: string): void {
+		headingElement(id)?.scrollIntoView({ block: 'start' });
+	}
+
 	function linkOf(anchor: HTMLAnchorElement): ReadmeLink {
 		return resolveReadmeLink(anchor.getAttribute('href') ?? '', library, studio.models);
 	}
@@ -86,7 +113,7 @@
 				}
 				return;
 			case 'heading':
-				container?.querySelector(`#${CSS.escape(link.id)}`)?.scrollIntoView({ block: 'start' });
+				scrollToHeading(link.id);
 				return;
 			case 'model':
 				onOpenModel?.();

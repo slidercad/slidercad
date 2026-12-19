@@ -392,6 +392,72 @@ def create_fillet_fail(p: FilletFailParams):
     assert code_strict == 1
 
 
+def test_check_no_build_runs_export_filename_in_the_models_own_library(tmp_path: Path, cad_available: None) -> None:
+    """Reading a linked component's schema switches to that component's library, so the check has to switch back."""
+    shared = tmp_path / "shared"
+    _write_model(
+        shared / "specs",
+        "pin",
+        """
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class PinParams:
+    d: float = param()
+""",
+        presets={"presets": {"thin": {"label": "Thin", "params": {"d": 2.0}}}},
+    )
+    _write_model(
+        shared / "components",
+        "base",
+        """
+__role__ = "component"
+from dataclasses import dataclass
+from slidercad import group
+from specs.pin.pin import PinParams
+
+@dataclass
+class BaseParams:
+    pin: PinParams = group(PinParams, preset="thin")
+
+def create_base(p: BaseParams):
+    return p
+""",
+    )
+    (shared / "library.json").write_text(json.dumps({"id": "shared_lib"}), encoding="utf-8")
+
+    lib = tmp_path / "lib"
+    _write_model(
+        lib,
+        "box",
+        """
+from dataclasses import dataclass
+from slidercad import group
+from shared_lib.components.base.base import BaseParams
+
+@dataclass
+class BoxParams:
+    base: BaseParams = group(BaseParams)
+
+def create_box(p: BoxParams):
+    return p
+
+def export_filename(p: BoxParams) -> str:
+    return f"box_{BaseParams().pin.d:.0f}"
+""",
+    )
+    (lib / "library.json").write_text(
+        json.dumps({"id": "box_lib", "requires": [{"id": "shared_lib", "source": "example.com/shared"}]}),
+        encoding="utf-8",
+    )
+
+    code, report = check.run_check([lib], extra_libraries=[shared], no_build=True)
+    assert [c["message"] for c in report["files"][0]["checks"] if c["severity"] == "error"] == []
+    assert code == 0
+
+
 def test_check_warns_on_missing_base_label(tmp_path: Path, cad_available: None) -> None:
     lib = tmp_path / "lib"
     _write_model(
@@ -439,6 +505,47 @@ def create_peg(p: PegParams):
     code_clean, report_clean = check.run_check([lib], no_build=True, strict=True)
     assert code_clean == 0
     assert report_clean["summary"]["warnings"] == 0
+
+
+def test_check_warns_on_readme_headings_that_link_to_no_parameter(tmp_path: Path, cad_available: None) -> None:
+    lib = tmp_path / "lib"
+    py_path = _write_model(
+        lib,
+        "box",
+        """
+from dataclasses import dataclass, field
+
+@dataclass
+class LidParams:
+    depth: float = 2.0
+
+@dataclass
+class TrayParams:
+    depth: float = 8.0
+
+@dataclass
+class BoxParams:
+    wall_count: int = 2
+    lid: LidParams = field(default_factory=LidParams)
+    tray: TrayParams = field(default_factory=TrayParams)
+
+def create_box(p: BoxParams):
+    return p
+""",
+    )
+    (py_path.parent / "README.md").write_text(
+        "# Box\n\n### Intro\n\n## Parameters\n\n### Wall Count\n\n### `lid.depth`\n\n"
+        "```\n### Code\n```\n\n### Depth\n\n### Two Colors\n\n## Printing\n\n### Supports\n",
+        encoding="utf-8",
+    )
+
+    code, report = check.run_check([lib], no_build=True)
+    assert code == 0
+    warnings = [c["message"] for c in report["files"][0]["checks"] if c["code"] == "readme-heading"]
+    assert warnings == [
+        "README heading 'Depth' names 2 parameters; use a path: lid.depth, tray.depth",
+        "README heading 'Two Colors' under Parameters names no parameter or group",
+    ]
 
 
 def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: None) -> None:

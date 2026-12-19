@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -12,16 +13,24 @@ for _p in (PYTHON_PKG_DIR, REPO_ROOT):
 
 import pytest
 
-from slidercad_worker import cad_warmup
+from slidercad_worker import cad_warmup, library_isolation
 
 
 @pytest.fixture(autouse=True)
-def isolated_slidercad_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prevent host SliderCAD config.json or env overrides from leaking into CLI tests."""
+def isolated_slidercad_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep the host's SliderCAD config out of each test, and each test's libraries out of the next.
+
+    The CLI runs once per process, so it leaves its libraries importable when it finishes.
+    """
     monkeypatch.setenv("SLIDERCAD_CONFIG_PATH", str(tmp_path / "nonexistent-config.json"))
     monkeypatch.delenv("SLIDERCAD_LIBRARIES_JSON", raising=False)
     monkeypatch.delenv("SLIDERCAD_SDK_DIR", raising=False)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    yield
+    for name, module in list(sys.modules.items()):
+        if library_isolation.module_belongs_to_roots(module, [tmp_path]):
+            del sys.modules[name]
 
 
 @pytest.fixture

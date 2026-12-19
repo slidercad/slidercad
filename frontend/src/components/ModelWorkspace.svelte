@@ -1,8 +1,11 @@
 <script lang="ts">
+	import * as api from '../lib/api';
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
-	import type { ParamField as ParamFieldType } from '../lib/types';
+	import { modelReadmeDir } from '../lib/readmeLinks';
+	import { readmeHeadingsByPath } from '../lib/readmeParameters';
+	import type { ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -29,6 +32,37 @@
 	let crossLibraryComponents = $derived(
 		externalComponentLibraries(studio.activeModel?.library_id, studio.config.libraries ?? [], studio.models),
 	);
+
+	// The README's headings on single parameters, each linked from the field it names.
+	let readmeHeadings = $state.raw<ReadmeHeading[]>([]);
+	let readmeHeadingsByField = $derived(readmeHeadingsByPath(readmeHeadings, studio.fields));
+	let readmeSource = $derived(
+		studio.activeModel?.has_readme
+			? { libraryId: studio.activeModel.library_id, dir: modelReadmeDir(studio.activeModel) }
+			: null,
+	);
+
+	$effect(() => {
+		const source = readmeSource;
+		void studio.readmeRevision;
+		let stale = false;
+		if (source) {
+			api.getReadme(source.libraryId, source.dir).then(
+				(resp) => {
+					if (!stale) readmeHeadings = resp.parameters;
+				},
+				// The README's own view reports why it cannot be read.
+				() => {
+					if (!stale) readmeHeadings = [];
+				},
+			);
+		} else {
+			readmeHeadings = [];
+		}
+		return () => {
+			stale = true;
+		};
+	});
 </script>
 
 {#snippet paramField(field: ParamFieldType, section = false)}
@@ -48,6 +82,8 @@
 		onSelectComponentPreset={(path, presetKey) => studio.selectComponentPreset(path, presetKey)}
 		onResetComponentGroup={(path) => studio.resetComponentGroupToPreset(path)}
 		onOpenComponent={(compId) => void studio.openComponent(compId)}
+		readmeHeadings={readmeHeadingsByField}
+		onOpenReadme={(headingId) => studio.openReadmeAt(headingId)}
 	/>
 {/snippet}
 

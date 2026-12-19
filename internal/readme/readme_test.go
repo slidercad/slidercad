@@ -1,6 +1,7 @@
 package readme
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func render(t *testing.T, src string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(out)
+	return string(out.HTML)
 }
 
 func assertHas(t *testing.T, html string, wants ...string) {
@@ -66,6 +67,21 @@ func TestRenderPrefixesHeadingIDsAndTheirLinks(t *testing.T) {
 		`id="readme-parameters-reference-params"`,
 		`id="readme-usage"`, `id="readme-usage-1"`,
 		`href="#readme-usage"`, `href="#readme-parameters-reference-params"`)
+}
+
+func TestRenderListsTheHeadingsUnderParameters(t *testing.T) {
+	page, err := Render([]byte("# Bin\n\n### Intro\n\n## Parameters\n\n### Label *Holder*\n\n#### Detail\n\n"+
+		"```\n### Code\n```\n\n### `wall_count`\n\n## Printing\n\n### Label Holder\n"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Heading{
+		{Text: "Label Holder", ID: "readme-label-holder"},
+		{Text: "wall_count", ID: "readme-wall_count"},
+	}
+	if !slices.Equal(page.Parameters, want) {
+		t.Errorf("Parameters = %+v, want %+v", page.Parameters, want)
+	}
 }
 
 func TestRenderImages(t *testing.T) {
