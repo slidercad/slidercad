@@ -416,12 +416,14 @@ input.no-spinner {
 }
 
 /*
- * Pointing at it lights a line between the two rows of dots. It is drawn in the grab area, as the dots
- * take ::after.
+ * Pointing at it lights a line between the two rows of dots that fades out along the gap. It is drawn
+ * in the grab area, as the dots take ::after.
  */
 .workspace--cards .splitter::before {
 	--line-offset: calc(var(--splitter-grab-before) - 1px + var(--shift, 0px));
-	--line: var(--splitter-active-color), var(--splitter-active-color);
+	--line:
+		transparent calc(50% - var(--splitter-glow-reach)), var(--splitter-glow-color) 50%,
+		transparent calc(50% + var(--splitter-glow-reach));
 	opacity: 0;
 	transition: opacity 120ms ease;
 }
@@ -615,6 +617,8 @@ dialog.studio-dialog {
 		--splitter-grip-dot-radius: 1px;
 		/* An odd number of pixels, so the two rows land on whole ones either side of the 1px splitter. */
 		--splitter-grip-spacing: 5px;
+		--splitter-glow-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+		--splitter-glow-reach: 10rem;
 		--splitter-grab-before: calc(var(--spacing) * 0.5);
 		--splitter-grab-after: var(--pane-card-margin);
 		/* The edge of anything you type in or pick from: daisyUI's own tint for inputs and selects, for the
