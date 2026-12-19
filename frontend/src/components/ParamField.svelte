@@ -2,6 +2,7 @@
 	import PresetPicker from './PresetPicker.svelte';
 	import InfoTooltip from './InfoTooltip.svelte';
 	import ParamGroup from './ParamGroup.svelte';
+	import ParamLabel from './ParamLabel.svelte';
 	import ParamListField from './ParamListField.svelte';
 	import Self from './ParamField.svelte';
 	import {
@@ -66,6 +67,8 @@
 		onOpenReadme,
 	}: Props = $props();
 
+	let descriptionId = $derived(`param-${field.path}-description`);
+	let describedBy = $derived(field.description ? descriptionId : undefined);
 	let readmeLink = $derived(readmeLinks[field.path]);
 	let isVisible = $derived(evaluateWhen(field.when, rootParams, groupParams));
 
@@ -406,12 +409,8 @@
 	</button>
 {/snippet}
 
-<!-- Beside a label: what the field is, and where the README says more. -->
-{#snippet fieldInfo()}
-	{#if field.description}
-		<InfoTooltip text={field.description} label={field.label} />
-	{/if}
-	{@render readmeLinkButton()}
+{#snippet fieldLabel(controlId?: string)}
+	<ParamLabel label={field.label} unit={field.unit} description={field.description} {descriptionId} for={controlId} />
 {/snippet}
 
 {#snippet readmeLinkButton()}
@@ -511,10 +510,10 @@
 {/snippet}
 
 {#snippet specPicker()}
-	<div class="w-full min-w-0 space-y-1">
+	<div class="w-full min-w-0 space-y-1" role="group" aria-label={field.label} aria-describedby={describedBy}>
 		<div class="flex min-w-0 items-center gap-1">
-			<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
-			{@render fieldInfo()}
+			{@render fieldLabel()}
+			{@render readmeLinkButton()}
 			{#if componentId && onOpenComponent}
 				{@render componentLinkButton()}
 			{/if}
@@ -631,7 +630,7 @@
 			{presetDefaults}
 			{onUpdate}
 			{onPreviewCommit}
-			info={fieldInfo}
+			readmeLink={readmeLinkButton}
 		/>
 	{:else if field.type === 'bool' && field.nullable}
 		<div class="w-full min-w-0 py-0.5">
@@ -639,13 +638,18 @@
 				class="flex min-w-0 flex-col justify-between gap-1.5 @[240px]:flex-row @[240px]:items-center @[240px]:gap-2"
 			>
 				<div class="flex min-w-0 flex-1 items-center gap-1">
-					<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
-					{@render fieldInfo()}
+					{@render fieldLabel()}
+					{@render readmeLinkButton()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
 				</div>
-				<div class="join shrink-0 self-end @[240px]:self-auto" role="group" aria-label={field.label}>
+				<div
+					class="join shrink-0 self-end @[240px]:self-auto"
+					role="group"
+					aria-label={field.label}
+					aria-describedby={describedBy}
+				>
 					<button
 						type="button"
 						class="btn join-item px-1.5 btn-xs {currentValue === null || currentValue === undefined
@@ -680,19 +684,15 @@
 		<div class="w-full min-w-0 py-0.5">
 			<div class="flex min-w-0 items-center justify-between gap-2">
 				<div class="flex min-w-0 flex-1 items-center gap-1">
-					<label
-						for="param-{field.path}"
-						class="min-w-0 cursor-pointer text-xs leading-snug font-medium break-words"
-					>
-						{field.label}
-					</label>
-					{@render fieldInfo()}
+					{@render fieldLabel(`param-${field.path}`)}
+					{@render readmeLinkButton()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
 				</div>
 				<input
 					id="param-{field.path}"
+					aria-describedby={describedBy}
 					type="checkbox"
 					class="toggle shrink-0 toggle-primary toggle-xs"
 					checked={Boolean(currentValue)}
@@ -704,16 +704,15 @@
 		<div class="w-full min-w-0">
 			<div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
 				<div class="flex max-w-full min-w-0 flex-auto items-center gap-1">
-					<label class="min-w-0 text-xs leading-snug font-medium break-words" for="param-{field.path}">
-						{field.label}
-					</label>
-					{@render fieldInfo()}
+					{@render fieldLabel(`param-${field.path}`)}
+					{@render readmeLinkButton()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
 				</div>
 				<select
 					id="param-{field.path}"
+					aria-describedby={describedBy}
 					class="select-bordered param-select select select-xs"
 					value={currentValue === null || currentValue === undefined ? '' : String(currentValue)}
 					onchange={(e) => {
@@ -736,12 +735,8 @@
 				class="flex min-w-0 flex-col justify-between gap-1 @[240px]:flex-row @[240px]:items-center @[240px]:gap-2"
 			>
 				<div class="flex min-w-0 flex-1 items-center gap-1">
-					<label class="min-w-0 text-xs leading-snug font-medium break-words" for="param-{field.path}">
-						{field.label}{#if field.unit}<span class="ml-1 font-normal opacity-55">
-								({field.unit})
-							</span>{/if}
-					</label>
-					{@render fieldInfo()}
+					{@render fieldLabel(`param-${field.path}`)}
+					{@render readmeLinkButton()}
 					{#if isModified}
 						{@render resetIconButton(resetActionLabel, handleResetField)}
 					{/if}
@@ -769,6 +764,7 @@
 						</button>
 						<input
 							id="param-{field.path}"
+							aria-describedby={describedBy}
 							type="number"
 							value={numValue === null ? '' : String(numValue)}
 							placeholder={field.nullable ? 'Auto' : ''}
@@ -820,16 +816,15 @@
 	{:else}
 		<div class="w-full min-w-0">
 			<div class="mb-1 flex min-w-0 items-center gap-1">
-				<label class="min-w-0 text-xs leading-snug font-medium break-words" for="param-{field.path}">
-					{field.label}
-				</label>
-				{@render fieldInfo()}
+				{@render fieldLabel(`param-${field.path}`)}
+				{@render readmeLinkButton()}
 				{#if isModified}
 					{@render resetIconButton(resetActionLabel, handleResetField)}
 				{/if}
 			</div>
 			<input
 				id="param-{field.path}"
+				aria-describedby={describedBy}
 				type="text"
 				value={currentValue === null || currentValue === undefined
 					? ''

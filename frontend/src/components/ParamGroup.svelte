@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
-	import InfoTooltip from './InfoTooltip.svelte';
+	import ParamLabel from './ParamLabel.svelte';
 
 	/**
 	 * A titled group of parameters. At the top level it is a pane `section`, drawn in the style the
@@ -9,7 +9,7 @@
 	 */
 	interface Props {
 		label: string;
-		/** Shown from an info icon, as a parameter's description is. */
+		/** Shown from the label, as a parameter's description is. */
 		description?: string;
 		section?: boolean;
 		/** Whether the header opens and closes the body. Otherwise the body always shows. */
@@ -36,6 +36,7 @@
 		children,
 	}: Props = $props();
 
+	const descriptionId = $props.id();
 	let groupClass = $derived(`param-group ${section ? 'nav-pane__section' : 'param-group--card'}`);
 	let headerClass = $derived(`param-group__header ${section ? 'nav-pane__band' : ''}`);
 </script>
@@ -44,13 +45,10 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="flex min-w-0 flex-1 items-center gap-1.5">
-		<span class="min-w-0 text-xs leading-tight font-semibold break-words">{label}</span>
-		{#if description || links}
+		<ParamLabel {label} {description} {descriptionId} class="leading-tight font-semibold" />
+		{#if links}
 			<span class="inline-flex shrink-0 items-center gap-1.5" onclick={(e) => e.stopPropagation()}>
-				{#if description}
-					<InfoTooltip text={description} {label} />
-				{/if}
-				{@render links?.()}
+				{@render links()}
 			</span>
 		{/if}
 	</div>
@@ -77,7 +75,7 @@
 
 {#if collapsible}
 	<details class={groupClass} bind:open>
-		<summary class={headerClass}>
+		<summary class={headerClass} aria-describedby={description ? descriptionId : undefined}>
 			{@render header()}
 			<LucideChevronDown class="param-group__chevron" aria-hidden="true" />
 		</summary>

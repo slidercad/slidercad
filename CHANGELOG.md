@@ -20,7 +20,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
-- **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it. A group's description is now behind its info icon, as a parameter's is.
+- **Rest the pointer on a parameter's name to see its description**, or tap it. The info icons are gone, since nearly every parameter had one and they hid the icons that mean something. A group's description is on its name too. Screen readers read a description along with its control.
+- **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it.
 - **A spec is a field like any other.** A linked spec, such as the magnet a bin is made for, was a group of its own with a header and a list of values. It is now a name and a list to pick from, among the other parameters. Point at its **Spec** link to see the values.
 - **A spec's values are edited only in the spec.** `group(Spec, ...)` could change them in the model, with `show=` and `hide=` as sliders or with `params=` and `bind=` out of sight, which left a preset that no longer described the real part. Those are now errors: add a preset to the spec, or give the model a parameter of its own.
 - **The lines between panes and sections are easier to see**, most of all in the Dark theme. The outline of the 3D view's toolbar follows the theme. Menus and dropdown lists have a clearer border and a shadow too, and the buttons beside number fields match the field.

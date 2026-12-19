@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import RowActionButton from './RowActionButton.svelte';
 	import ParamField from './ParamField.svelte';
+	import ParamLabel from './ParamLabel.svelte';
 	import {
 		deepClone,
 		evaluateWhen,
@@ -25,11 +26,11 @@
 		presetDefaults: ParamsRecord;
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
 		onPreviewCommit?: () => void;
-		/** Follows the label: what the field is, as for any other field. */
-		info?: Snippet;
+		/** Follows the label, as for any other field. */
+		readmeLink?: Snippet;
 	}
 
-	let { field, rootParams, groupParams, presetDefaults, onUpdate, onPreviewCommit, info }: Props = $props();
+	let { field, rootParams, groupParams, presetDefaults, onUpdate, onPreviewCommit, readmeLink }: Props = $props();
 
 	const listUid = $props.id();
 
@@ -226,15 +227,20 @@
 	}
 </script>
 
-<div class="w-full min-w-0 space-y-2">
+<div
+	class="w-full min-w-0 space-y-2"
+	role="group"
+	aria-label={field.label}
+	aria-describedby={field.description ? `${listUid}-description` : undefined}
+>
 	<!-- Header row -->
 	<div class="flex min-w-0 items-center justify-between gap-2">
 		<div class="flex min-w-0 flex-1 items-center gap-1">
-			<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
+			<ParamLabel label={field.label} description={field.description} descriptionId="{listUid}-description" />
 			{#if !isAutoNull}
 				<Badge variant="ghost" class="font-mono opacity-70">{items.length}</Badge>
 			{/if}
-			{@render info?.()}
+			{@render readmeLink?.()}
 			{#if isModified}
 				<button
 					type="button"
