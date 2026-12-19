@@ -110,7 +110,7 @@
 	{open}
 	title="Create New"
 	busy={creating}
-	width="w-[34rem]"
+	width="w-[36rem]"
 	draggable
 	resizable
 	storageKey="new-model"
@@ -189,7 +189,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Model</span>
-						<span class="hint">Built on its own.</span>
+						<span class="hint">Standalone 3D model</span>
 					</span>
 				</label>
 
@@ -210,7 +210,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Component</span>
-						<span class="hint">Embedded part.</span>
+						<span class="hint">Reusable 3D part</span>
 					</span>
 				</label>
 
@@ -234,7 +234,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Spec</span>
-						<span class="hint">Shared values only.</span>
+						<span class="hint">List of shared values</span>
 					</span>
 				</label>
 			</div>
@@ -260,7 +260,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Parametric</span>
-						<span class="hint">Uses <code>@dataclass</code> UI parameters.</span>
+						<span class="hint">Adjust it with sliders and fields</span>
 					</span>
 				</label>
 
@@ -283,7 +283,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Simple Script</span>
-						<span class="hint">Direct <code>build123d</code> script.</span>
+						<span class="hint">Plain <code>build123d</code>, no sliders</span>
 					</span>
 				</label>
 			</div>
