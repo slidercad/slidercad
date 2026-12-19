@@ -1633,6 +1633,15 @@ export class StudioState {
 		void this.triggerRender(false);
 	}
 
+	/** Selects the preset after (1) or before (-1) the selected one in the picker, wrapping at the ends as it does. */
+	stepPreset(step: 1 | -1): void {
+		const count = this.presets.length;
+		if (count < 2 || this.modelLoading || this.activeModelBroken) return;
+		const current = this.presets.findIndex((p) => p.key === this.selectedPresetKey);
+		const next = current < 0 && step < 0 ? count - 1 : (current + step + count) % count;
+		this.selectPreset(this.presets[next]!.key);
+	}
+
 	selectComponentPreset(groupPath: string, presetKey: string): void {
 		const normalizedKey = presetKey.trim() || 'base';
 		const groupField = collectComponentFields(this.fields).find((f) => f.path === groupPath);

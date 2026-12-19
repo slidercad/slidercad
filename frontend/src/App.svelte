@@ -81,7 +81,8 @@
 			navigate(direction);
 			return;
 		}
-		if (dialogOpen()) return;
+		// An open list has already used the key.
+		if (dialogOpen() || e.defaultPrevented) return;
 
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
@@ -137,6 +138,14 @@
 			e.preventDefault();
 			if (key === 'y' || e.shiftKey) studio.redoParams();
 			else studio.undoParams();
+			return;
+		}
+
+		// The next or previous preset, except in a box or list, which may use the keys itself.
+		if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+			if (isTextEntry(target) || target?.closest('select')) return;
+			e.preventDefault();
+			studio.stepPreset(e.key === 'ArrowDown' ? 1 : -1);
 			return;
 		}
 
