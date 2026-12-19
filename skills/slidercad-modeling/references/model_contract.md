@@ -76,9 +76,9 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       that takes the spec as a group.
     - A model links it with `group(SpecParams, preset="<key>")`. `preset=` is
       required: it names the spec preset the model was designed around. The
-      parent shows one field, a preset picker; `show=` and `hide=` are errors. A
-      size the spec lacks is a new preset in the spec, and an adjustment such as
-      a clearance is a parameter of the model's own.
+      parent shows one field, a preset picker; `show=`, `hide=` and `params=`
+      are errors. A size the spec lacks is a new preset in the spec, and an
+      adjustment such as a clearance is a parameter of the model's own.
     - Its preset keys are its public API: models name them, so do not rename or
       remove one casually.
 

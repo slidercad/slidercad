@@ -280,7 +280,7 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       `component_presets`, then the user's pick in that model.
     - **A spec's values are edited only in the spec.** A model that links one
       with `group(SpecParams, preset=...)` shows a single field, a preset picker
-      among the parameters beside it, and `show=` and `hide=` are errors there.
+      among the parameters beside it; `show=`, `hide=` and `params=` are errors.
       For a size the spec lacks, add a preset to the spec; for an adjustment
       such as a clearance, give the model a parameter of its own.
 - **Helper (`"helper"`)**: not a kind of model; declares that a file is support
@@ -436,7 +436,7 @@ draw it in the model that shows it.
 | A spec imports `build123d` or defines `create_`/`preview_` | `A spec holds values and never defines geometry, so it must not import build123d or define create_<stem> or preview_<stem>: move the geometry into a component that takes the spec as a group` |
 | `group(Spec)` without `preset=`                            | `group(Spec) needs preset=<key>: a spec has no Base, so a model must name the preset it was designed around (presets: ...)`                                                                    |
 | `group(Spec, preset="base")`                               | `specs have no Base`                                                                                                                                                                           |
-| `group(Spec, show=...)` or `hide=...`                      | `group(Spec) cannot use show= or hide=: a spec's values are edited in the spec. Add a preset to it, or give the model a parameter of its own`                                                  |
+| `group(Spec)` with `show=`, `hide=` or `params=`           | `group(Spec) cannot use show=, hide= or params=: a spec's values are edited in the spec. Add a preset to it, or give the model a parameter of its own`                                         |
 | A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                                       |
 | A preset leaves a field out                                | `Preset 'key' of spec Spec is missing field(s): name`                                                                                                                                          |
 | A spec with no presets                                     | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |

@@ -314,7 +314,7 @@ def group(
     Pass ``show`` (allow-list) or ``hide`` (deny-list) to scope which fields of
     the nested dataclass appear in the UI. A spec (``__role__ = "spec"``) has no Base,
     so ``preset`` is required for it and must name a preset in the spec's presets.json.
-    Its values are edited only in the spec, so it takes neither ``show`` nor ``hide``.
+    Its values are edited only in the spec, so it takes no ``show``, ``hide`` or ``params``.
 
     ``bind`` keeps a nested field equal to a value the parent already has, so a shared
     spec is chosen once: ``bind={"profile": "profile"}`` sets this group's ``profile`` to
@@ -325,10 +325,10 @@ def group(
     """
     if show is not None and hide is not None:
         raise ValueError("group() accepts either 'show' or 'hide', not both")
-    if (show is not None or hide is not None) and is_spec(factory):
+    if is_spec(factory) and any(option is not None for option in (show, hide, params)):
         raise ValueError(
-            f"group({getattr(factory, '__name__', repr(factory))}) cannot use show= or hide=: a spec's values are "
-            f"edited in the spec. Add a preset to it, or give the model a parameter of its own"
+            f"group({getattr(factory, '__name__', repr(factory))}) cannot use show=, hide= or params=: a spec's "
+            f"values are edited in the spec. Add a preset to it, or give the model a parameter of its own"
         )
     bound = _check_bind(factory, bind, params, show) if bind is not None else {}
 
