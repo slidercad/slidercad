@@ -35,9 +35,11 @@ test('a parameter the README explains opens it at that section', async ({ app })
 		`# Bin\n\n${filler}## Parameters\n\n### Overhang\n\n${filler}`,
 	);
 	await app.open('Gridfinity Bin');
-	await app.page.getByRole('button', { name: 'Read about Overhang in the README' }).click();
+	await app.page.getByRole('button', { name: 'Open the README at Overhang' }).click();
 	await expect(app.page.getByRole('tab', { name: 'README' })).toHaveAttribute('aria-selected', 'true');
-	await expect(app.page.getByRole('heading', { name: 'Overhang' })).toBeInViewport();
+	const heading = app.page.getByRole('heading', { name: 'Overhang' });
+	await expect(heading).toBeInViewport();
+	await expect(heading).toHaveAttribute('aria-current', 'true');
 });
 
 test('the presets arrow says what it opens, and whether it is open', async ({ app }) => {

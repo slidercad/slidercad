@@ -417,8 +417,8 @@
 	{#if readmeHeading && onOpenReadme}
 		<InfoTooltip
 			class="p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content"
-			text="Read more in the README"
-			actionLabel="Read about {field.label} in the README"
+			text="Open the README"
+			actionLabel="Open the README at {field.label}"
 			onAction={() => onOpenReadme(readmeHeading)}
 		>
 			<LucideBookOpen class="h-3 w-3" aria-hidden="true" />

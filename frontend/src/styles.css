@@ -825,6 +825,9 @@ dialog.studio-dialog {
 		--markdown-h2-rule-gap: 0.25em;
 		--markdown-item-gap: 0.25em;
 		--markdown-link-underline-offset: 2px;
+		--markdown-current-color: var(--tab-active-indicator-color);
+		--markdown-current-underline-width: 2px;
+		--markdown-current-underline-offset: 4px;
 		--markdown-quote-border-width: 3px;
 		--markdown-quote-pad: 0.75em;
 		--markdown-checkbox-gap: 0.375em;
@@ -1278,6 +1281,11 @@ dialog.studio-dialog {
 	}
 	.markdown :is(h3, h4, h5, h6) {
 		font-size: var(--markdown-h3-font-size);
+	}
+	/* The parameter whose book icon opened the README */
+	.markdown [aria-current='true'] {
+		text-decoration: underline var(--markdown-current-color) var(--markdown-current-underline-width);
+		text-underline-offset: var(--markdown-current-underline-offset);
 	}
 	.markdown a {
 		color: var(--markdown-link-color);
