@@ -2,6 +2,7 @@
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
+	import type { ParamField as ParamFieldType } from '../lib/types';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -29,6 +30,26 @@
 		externalComponentLibraries(studio.activeModel?.library_id, studio.config.libraries ?? [], studio.models),
 	);
 </script>
+
+{#snippet paramField(field: ParamFieldType, section = false)}
+	<ParamField
+		{field}
+		{section}
+		rootParams={studio.params}
+		groupParams={studio.params}
+		presetDefaults={studio.presetDefaults}
+		components={studio.components}
+		externalComponentLibraries={crossLibraryComponents}
+		selectedComponentPresets={studio.selectedComponentPresets}
+		presetComponentPresets={studio.presetComponentPresets}
+		onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
+		onPreviewCommit={() => studio.commitPreviewIfStale()}
+		onToggleNullableGroup={(path, f, enabled) => studio.toggleNullableGroup(path, f, enabled)}
+		onSelectComponentPreset={(path, presetKey) => studio.selectComponentPreset(path, presetKey)}
+		onResetComponentGroup={(path) => studio.resetComponentGroupToPreset(path)}
+		onOpenComponent={(compId) => void studio.openComponent(compId)}
+	/>
+{/snippet}
 
 <section id="model-workspace" class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100">
 	<!-- Parameters Header & Presets -->
@@ -107,36 +128,13 @@
 				{#if split.coreFields.length > 0}
 					<ParamGroup label="Core Parameters" section collapsible>
 						{#each split.coreFields as field (`${studio.activeModelId}:${field.path}`)}
-							<ParamField
-								{field}
-								rootParams={studio.params}
-								groupParams={studio.params}
-								presetDefaults={studio.presetDefaults}
-								onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
-								onPreviewCommit={() => studio.commitPreviewIfStale()}
-							/>
+							{@render paramField(field)}
 						{/each}
 					</ParamGroup>
 				{/if}
 
 				{#each split.nestedGroups as group (`${studio.activeModelId}:${group.path}`)}
-					<ParamField
-						field={group}
-						section
-						rootParams={studio.params}
-						groupParams={studio.params}
-						presetDefaults={studio.presetDefaults}
-						components={studio.components}
-						externalComponentLibraries={crossLibraryComponents}
-						selectedComponentPresets={studio.selectedComponentPresets}
-						presetComponentPresets={studio.presetComponentPresets}
-						onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
-						onPreviewCommit={() => studio.commitPreviewIfStale()}
-						onToggleNullableGroup={(path, f, enabled) => studio.toggleNullableGroup(path, f, enabled)}
-						onSelectComponentPreset={(path, presetKey) => studio.selectComponentPreset(path, presetKey)}
-						onResetComponentGroup={(path) => studio.resetComponentGroupToPreset(path)}
-						onOpenComponent={(compId) => void studio.openComponent(compId)}
-					/>
+					{@render paramField(group, true)}
 				{/each}
 			{/if}
 		</div>

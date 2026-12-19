@@ -211,9 +211,11 @@ These three principles apply to every language in the repo:
   it free of checks that only restate what a file says or re-run
   `npm run check`, `npm test`, or `pytest`.
 - **Do not watch CI after pushing** unless explicitly asked.
-- **Check the UI with the UI tests** in `frontend/ui-tests/`, never a hand-made
-  browser script. Find elements by role, name or label; never click or look up
-  anything by its position on the screen. See
+- **Run the UI tests sparingly**, for behaviour and not for styling; see
+  [`frontend/AGENTS.md`](frontend/AGENTS.md#verification). When a check does
+  need a browser, use `frontend/ui-tests/`, never a hand-made script. Find
+  elements by role, name or label; never click or look up anything by its
+  position on the screen. See
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#ui-tests).
 - **Do not chase problems your change did not cause.** If a problem turns out to
   predate your change, finish the task, report it, and ask before investigating

@@ -4,7 +4,6 @@
 	import ParamGroup from './ParamGroup.svelte';
 	import ParamListField from './ParamListField.svelte';
 	import Self from './ParamField.svelte';
-	import { BASE_DEFAULT_LABEL, presetDisplayDescription } from '../lib/presetSelection';
 	import {
 		componentPresetValues,
 		deepClone,
@@ -12,6 +11,7 @@
 		getGroupDefaultsForField,
 		getParamByPath,
 		isPlainObject,
+		isSpecPicker,
 		paramsEqual,
 		setParamByPath,
 		stepNumber,
@@ -210,6 +210,7 @@
 	let detailsOpen = $state(true);
 	let lastToggleState = $state<boolean | null>(null);
 	let valuesPeekOpen = $state(false);
+	let isPicker = $derived(isSpecPicker(field));
 	let isCollapsibleGroup = $derived(bodyChildren.length > 0 || (isToggleableGroup && componentBundle !== null));
 
 	$effect(() => {
@@ -399,14 +400,13 @@
 {/snippet}
 
 {#snippet componentLinkButton()}
-	<button
-		type="button"
-		class="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-3xs font-medium transition-colors {isSpecLink
-			? 'text-accent-text hover:bg-accent/10 hover:text-accent-text'
-			: 'text-secondary-text hover:bg-secondary/10 hover:text-secondary-text'}"
-		title={componentActionTitle}
-		aria-label={componentActionTitle}
-		onclick={() => onOpenComponent?.(componentId)}
+	<InfoTooltip
+		class="gap-1 px-1 py-0.5 text-3xs font-medium transition-colors {isSpecLink
+			? 'text-accent-text hover:bg-accent/10'
+			: 'text-secondary-text hover:bg-secondary/10'}"
+		actionLabel={componentActionTitle}
+		onAction={() => onOpenComponent?.(componentId)}
+		content={componentLinkTooltip}
 	>
 		{#if isSpecLink}
 			<LucideTable2 class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
@@ -414,72 +414,89 @@
 			<LucideComponent class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 		{/if}
 		<span class="max-w-28 truncate">{componentExternalLibrary || linkKindLabel}</span>
-	</button>
+	</InfoTooltip>
 {/snippet}
 
-{#snippet componentPresetControls()}
-	{#if componentBundle}
-		{#if isSpecLink && componentBundle.presets.length <= 1 && !isMissingComponentPreset}
-			{@const singlePreset = componentBundle.presets[0] ?? null}
-			<div class="flex min-w-0 items-center justify-between gap-2">
-				<span
-					class="truncate text-xs font-medium opacity-85"
-					title={singlePreset
-						? presetDisplayDescription(singlePreset) || singlePreset.label
-						: BASE_DEFAULT_LABEL}
-				>
-					{singlePreset?.label ?? BASE_DEFAULT_LABEL}
-				</span>
-				{#if onOpenComponent}
-					<button
-						type="button"
-						class="shrink-0 cursor-pointer text-2xs text-primary-text hover:underline"
-						onclick={() => onOpenComponent(componentId)}
-					>
-						Add presets…
-					</button>
-				{/if}
-			</div>
-		{:else}
-			<div class="flex min-w-0 items-center gap-1.5">
-				<span class="hint shrink-0 font-medium" aria-hidden="true"> Preset </span>
-				<div class="min-w-0 flex-1">
-					<PresetPicker
-						presets={componentBundle.presets}
-						selectedKey={activeComponentPresetKey}
-						preferredKey={field.component_preset ?? 'base'}
-						modified={isComponentGroupOverridden}
-						label="{field.label} preset"
-						fallbackText={isMissingComponentPreset ? `${activeComponentPresetKey} (missing)` : 'Base'}
-						hideBaseBadge={isSpecLink}
-						compactTrigger={isSpecLink}
-						onSelect={(key) => onSelectComponentPreset?.(field.path, key)}
-					/>
-				</div>
-				{#if isComponentGroupOverridden}
-					{@render resetIconButton(
-						`Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`,
-						() => onResetComponentGroup?.(field.path),
-					)}
-				{:else if isComponentPresetRefModified}
-					{@render resetIconButton(
-						`Reset ${field.label} preset to ${componentBundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
-						() => onSelectComponentPreset?.(field.path, savedComponentPresetKey),
-					)}
-				{/if}
-			</div>
-		{/if}
-		{#if isMissingComponentPreset}
-			<div class="hint hint--warning flex items-center gap-1">
-				<span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
-			</div>
-		{/if}
-		{#if componentBundle.presets_error}
-			<div class="hint hint--warning break-words">
-				{componentBundle.presets_error}
-			</div>
-		{/if}
+{#snippet componentLinkTooltip()}
+	<p>{componentActionTitle}</p>
+	{#if isPicker && toggleChecked}
+		{@render valueList()}
 	{/if}
+{/snippet}
+
+{#snippet valueList()}
+	<dl class="mt-1.5 space-y-1 text-2xs">
+		{#each hiddenValueEntries as entry (entry.path)}
+			<div class="flex min-w-0 items-baseline justify-between gap-2">
+				<dt class="truncate opacity-65">{entry.label}</dt>
+				<dd class="shrink-0 font-mono opacity-90">{entry.value}</dd>
+			</div>
+		{/each}
+	</dl>
+{/snippet}
+
+{#snippet componentPresetPicker(bundle: ComponentPresetBundle)}
+	<PresetPicker
+		presets={bundle.presets}
+		selectedKey={activeComponentPresetKey}
+		preferredKey={field.component_preset ?? 'base'}
+		modified={isComponentGroupOverridden}
+		label="{field.label} preset"
+		fallbackText={isMissingComponentPreset ? `${activeComponentPresetKey} (missing)` : 'Base'}
+		hideBaseBadge={isSpecLink}
+		compactTrigger={isSpecLink}
+		onSelect={(key) => onSelectComponentPreset?.(field.path, key)}
+	/>
+{/snippet}
+
+{#snippet componentPresetReset(bundle: ComponentPresetBundle)}
+	{#if isComponentGroupOverridden}
+		{@render resetIconButton(`Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`, () =>
+			onResetComponentGroup?.(field.path),
+		)}
+	{:else if isComponentPresetRefModified}
+		{@render resetIconButton(
+			`Reset ${field.label} preset to ${bundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
+			() => onSelectComponentPreset?.(field.path, savedComponentPresetKey),
+		)}
+	{/if}
+{/snippet}
+
+{#snippet componentPresetWarnings(bundle: ComponentPresetBundle)}
+	{#if isMissingComponentPreset}
+		<div class="hint hint--warning flex items-center gap-1">
+			<span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
+		</div>
+	{/if}
+	{#if bundle.presets_error}
+		<div class="hint hint--warning break-words">
+			{bundle.presets_error}
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet specPicker()}
+	<div class="w-full min-w-0 space-y-1">
+		<div class="flex min-w-0 items-center gap-1">
+			<span class="min-w-0 text-xs leading-snug font-medium break-words">{field.label}</span>
+			{#if field.description}
+				<InfoTooltip text={field.description} label={field.label} />
+			{/if}
+			{#if componentId && onOpenComponent}
+				{@render componentLinkButton()}
+			{/if}
+			{#if componentBundle && toggleChecked}
+				{@render componentPresetReset(componentBundle)}
+			{/if}
+			{#if isToggleableGroup}
+				<span class="ml-auto flex shrink-0 items-center gap-1.5">{@render groupToggle()}</span>
+			{/if}
+		</div>
+		{#if componentBundle && toggleChecked}
+			{@render componentPresetPicker(componentBundle)}
+			{@render componentPresetWarnings(componentBundle)}
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet groupToggle()}
@@ -513,14 +530,7 @@
 			<span>Values ({hiddenValueEntries.length})</span>
 		</button>
 		{#if valuesPeekOpen}
-			<dl class="mt-1.5 space-y-1 text-2xs">
-				{#each hiddenValueEntries as entry (entry.path)}
-					<div class="flex min-w-0 items-baseline justify-between gap-2">
-						<dt class="truncate opacity-65">{entry.label}</dt>
-						<dd class="shrink-0 font-mono opacity-90">{entry.value}</dd>
-					</div>
-				{/each}
-			</dl>
+			{@render valueList()}
 		{/if}
 	</div>
 {/snippet}
@@ -528,7 +538,12 @@
 {#snippet groupBody()}
 	{#if componentBundle}
 		<div class="space-y-1.5 {bodyChildren.length > 0 ? 'border-b border-base-300/60 pb-2' : ''}">
-			{@render componentPresetControls()}
+			<div class="flex min-w-0 items-center gap-1.5">
+				<span class="hint shrink-0 font-medium" aria-hidden="true"> Preset </span>
+				<div class="min-w-0 flex-1">{@render componentPresetPicker(componentBundle)}</div>
+				{@render componentPresetReset(componentBundle)}
+			</div>
+			{@render componentPresetWarnings(componentBundle)}
 		</div>
 	{/if}
 	{#if hiddenValueEntries.length > 0 && !isToggleableGroup}
@@ -556,7 +571,9 @@
 
 {#if isVisible}
 	{#if field.type === 'group'}
-		{#if isCollapsibleGroup || componentId || isToggleableGroup}
+		{#if isPicker}
+			{@render specPicker()}
+		{:else if isCollapsibleGroup || componentId || isToggleableGroup}
 			<ParamGroup
 				label={field.label}
 				description={field.description}

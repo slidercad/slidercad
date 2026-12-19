@@ -3,13 +3,19 @@
 	import LucideInfo from '~icons/lucide/info';
 
 	interface Props {
-		text: string;
+		text?: string;
 		label?: string;
 		class?: string;
+		/** What to point at, in place of the info icon. */
 		children?: Snippet;
+		/** What the tooltip says, when that is more than text. */
+		content?: Snippet;
+		/** Makes the trigger a button that does this, named `actionLabel`, rather than one that toggles the tooltip. */
+		onAction?: () => void;
+		actionLabel?: string;
 	}
 
-	let { text, label = '', class: extraClass = '', children }: Props = $props();
+	let { text = '', label = '', class: extraClass = '', children, content, onAction, actionLabel }: Props = $props();
 
 	const tooltipId = $props.id();
 
@@ -70,7 +76,10 @@
 	function handleClick(e: MouseEvent) {
 		e.preventDefault();
 		e.stopPropagation();
-		if (open) {
+		if (onAction) {
+			hide();
+			onAction();
+		} else if (open) {
 			hide();
 		} else {
 			show();
@@ -90,9 +99,9 @@
 	bind:this={triggerEl}
 	type="button"
 	class={children
-		? `inline-flex shrink-0 cursor-help items-center rounded focus-visible:outline-primary focus-visible:outline-solid ${extraClass}`
+		? `inline-flex shrink-0 ${onAction ? 'cursor-pointer' : 'cursor-help'} items-center rounded focus-visible:outline-primary focus-visible:outline-solid ${extraClass}`
 		: `inline-flex shrink-0 cursor-help items-center justify-center rounded-full p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content focus-visible:outline-primary focus-visible:outline-solid ${extraClass}`}
-	aria-label={label ? `Description for ${label}` : 'Parameter description'}
+	aria-label={actionLabel ?? (label ? `Description for ${label}` : 'Parameter description')}
 	aria-describedby={open ? tooltipId : undefined}
 	onmouseenter={show}
 	onmouseleave={hide}
@@ -117,6 +126,10 @@
 		class="pointer-events-none fixed inset-auto z-[60] m-0 max-w-[260px] overflow-visible rounded-md border border-base-content/15 bg-neutral px-2.5 py-1.5 text-2xs leading-snug font-normal break-words whitespace-normal text-neutral-content shadow-lg"
 		style="left: {left}px; top: {top}px; visibility: {positioned ? 'visible' : 'hidden'};"
 	>
-		{text}
+		{#if content}
+			{@render content()}
+		{:else}
+			{text}
+		{/if}
 	</div>
 {/if}

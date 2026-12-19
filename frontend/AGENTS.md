@@ -101,6 +101,13 @@ a style plays a role in more than one place it becomes a component, a role class
 
 Run `python tools/check.py --fix` from the repository root before committing; it
 runs `svelte-check` and Vitest for frontend changes, and the production build
-when the bundle's inputs change. For a change to how the UI looks or behaves,
-also run the UI tests it affects (`npm run test:ui -- <file>`). See the root
+when the bundle's inputs change. See the root
 [`AGENTS.md`](../AGENTS.md#validation-gate).
+
+The UI tests start the whole app and are slow, so use them sparingly:
+
+- **Styling and layout:** do not run them. Hand the change over to be looked at,
+  and say that it has not been checked on screen.
+- **Behaviour, or a bug that is hard to reproduce:** run only the file it
+  affects (`npm run test:ui -- <file>`), once, before opening the pull request.
+- **Throwaway checks and screenshots** (`ui-tests/scratch/`): only when asked.
