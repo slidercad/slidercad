@@ -200,6 +200,7 @@ html body input[type='radio'] {
 	margin: 0 0 2px 0 !important;
 	overflow: visible !important;
 	z-index: 200;
+	border-color: var(--pane-line-color) !important;
 }
 
 /* In Cards, the viewer's toolbar is a card like the headers beside it */
