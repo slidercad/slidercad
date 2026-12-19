@@ -10,6 +10,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Back and Forward.** Buttons in the title bar, `Alt+Left` and `Alt+Right` (`⌘[` and `⌘]` on macOS) and a mouse's back and forward buttons return you to the model, preset, tab and scroll position you came from, with your unsaved changes.
+- **Read a component's README without leaving your model.** A book icon beside a component or spec opens its README, and a link from one README to another model opens that model's README. Your model stays open with its settings.
 - **Parameters link to the README.** When a model's README explains a parameter, a book icon beside it opens the README at that section and underlines its heading. To add one to your own model, put a `###` heading with the parameter's name under `## Parameters`. `slidercad-cli check` warns about a heading that matches none.
 - **Read the README beside the parameters.** A button at the top of a model's **README** tab moves it into a pane of its own between the parameters and the 3D view, so you can read about a setting while you change it. Another button moves it back to a tab. SliderCAD remembers your choice, and shows the tab while the window is too narrow for both.
 

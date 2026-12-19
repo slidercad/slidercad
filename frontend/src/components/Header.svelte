@@ -10,6 +10,8 @@
 	import Badge from './Badge.svelte';
 	import LayoutModeIcon from './LayoutModeIcon.svelte';
 	import NoticeDot from './NoticeDot.svelte';
+	import LucideArrowLeft from '~icons/lucide/arrow-left';
+	import LucideArrowRight from '~icons/lucide/arrow-right';
 	import LucideMinus from '~icons/lucide/minus';
 	import LucidePalette from '~icons/lucide/palette';
 	import LucideSettings from '~icons/lucide/settings';
@@ -23,6 +25,7 @@
 		{ mode: 'right', label: 'Right Parameters' },
 	];
 
+	let isMac = $derived(studio.os === 'darwin');
 	let settingsTitle = $derived(
 		studio.hasPendingAppUpdate
 			? `Settings (SliderCAD v${studio.appUpdate?.latest_version} available)`
@@ -118,6 +121,24 @@
 >
 	<div class="flex min-w-0 flex-1 items-center gap-3">
 		<BrandLogo variant="wordmark" size="compact" class="pointer-events-none" />
+		<div class="flex items-center gap-1" class:titlebar-no-drag={studio.hasDesktop}>
+			<IconButton
+				icon={LucideArrowLeft}
+				label="Back"
+				title={isMac ? 'Back (⌘[)' : 'Back (Alt+Left)'}
+				size="titlebar"
+				disabled={!studio.canGoBack}
+				onclick={() => studio.goBack()}
+			/>
+			<IconButton
+				icon={LucideArrowRight}
+				label="Forward"
+				title={isMac ? 'Forward (⌘])' : 'Forward (Alt+Right)'}
+				size="titlebar"
+				disabled={!studio.canGoForward}
+				onclick={() => studio.goForward()}
+			/>
+		</div>
 		{#if studio.reloadedVisible}
 			<Badge variant="ghost" class="pointer-events-none">Reloaded</Badge>
 		{/if}

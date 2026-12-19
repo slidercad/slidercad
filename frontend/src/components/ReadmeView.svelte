@@ -4,6 +4,7 @@
 	import { revealActionLabel } from '../lib/paths';
 	import { readmeLinkTitle, resolveReadmeLink, type ReadmeLink } from '../lib/readmeLinks';
 	import { studio } from '../lib/studioState.svelte';
+	import type { ModelInfo } from '../lib/types';
 	import LucideCopy from '~icons/lucide/copy';
 	import LucideExternalLink from '~icons/lucide/external-link';
 	import ContextMenu from './ContextMenu.svelte';
@@ -18,14 +19,26 @@
 		libraryId: string;
 		/** The README's folder as a slash path from the library root; '' for the library's own. */
 		dir: string;
-		/** Called after a link opens a model, so a dialog can close. */
-		onOpenModel?: () => void;
+		/** Opens a model that the README links to. */
+		onOpenModel: (model: ModelInfo) => void;
+		/** What clicking such a link does, when that is not to open the model. */
+		onFollowModel?: (model: ModelInfo) => void;
 		/** The heading to scroll to and mark once the README has loaded; `onScrolled` then clears it. */
 		scrollTo?: string;
+		/** Called each time the README has been drawn. */
+		onRendered?: () => void;
 		onScrolled?: () => void;
 	}
 
-	let { libraryId, dir, onOpenModel, scrollTo, onScrolled }: Props = $props();
+	let {
+		libraryId,
+		dir,
+		onOpenModel,
+		onFollowModel = onOpenModel,
+		scrollTo,
+		onScrolled,
+		onRendered,
+	}: Props = $props();
 
 	let html = $state('');
 	let error = $state('');
@@ -68,6 +81,10 @@
 		for (const anchor of container?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? []) {
 			anchor.title = readmeLinkTitle(linkOf(anchor));
 		}
+	});
+
+	$effect(() => {
+		if (html) onRendered?.();
 	});
 
 	$effect(() => {
@@ -116,9 +133,7 @@
 				scrollToHeading(link.id);
 				return;
 			case 'model':
-				onOpenModel?.();
-				studio.revealModelInExplorer(link.model.id);
-				await studio.selectModel(link.model.id);
+				onFollowModel(link.model);
 				return;
 			case 'file':
 				await studio.revealPath(link.path);
@@ -149,7 +164,8 @@
 
 	function openLink(link: ReadmeLink): void {
 		menu = null;
-		void follow(link);
+		if (link.kind === 'model') onOpenModel(link.model);
+		else void follow(link);
 	}
 </script>
 

@@ -9,6 +9,14 @@
 
 	/** The README's header buttons: edit it, and move it between its tab and a pane of its own. */
 
+	let canEdit = $derived(
+		Boolean(
+			studio.hasDesktop
+			&& studio.readmeModel?.has_readme
+			&& !studio.readOnlyLibraryIds.has(studio.readmeModel.library_id),
+		),
+	);
+
 	function openPane() {
 		workspaceLayout.setReadmePane(true);
 		studio.workspaceTab = 'parameters';
@@ -21,13 +29,13 @@
 </script>
 
 <div class="flex shrink-0 items-center gap-0.5">
-	{#if studio.activeModel?.has_readme && studio.hasDesktop && !studio.activeLibraryReadOnly}
+	{#if canEdit}
 		<IconButton
 			label="Edit README"
 			title="Edit README.md in your editor"
 			icon={LucidePencil}
 			quiet
-			onclick={() => void studio.openModelInEditor(libraryFilePath(studio.activeModel?.dir ?? '', 'README.md'))}
+			onclick={() => void studio.openModelInEditor(libraryFilePath(studio.readmeModel?.dir ?? '', 'README.md'))}
 		/>
 	{/if}
 	{#if workspaceLayout.readmePaneOpen}

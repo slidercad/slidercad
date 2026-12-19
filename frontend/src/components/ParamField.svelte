@@ -16,6 +16,7 @@
 		setParamByPath,
 		stepNumber,
 	} from '../lib/params';
+	import type { ReadmeLink } from '../lib/readmeParameters';
 	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode } from '../lib/types';
 	import LucideBookOpen from '~icons/lucide/book-open';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
@@ -40,9 +41,9 @@
 		onSelectComponentPreset?: (path: string, presetKey: string) => void;
 		onResetComponentGroup?: (path: string) => void;
 		onOpenComponent?: (componentId: string) => void;
-		/** The README heading that explains each field, by field path. */
-		readmeHeadings?: Record<string, string>;
-		onOpenReadme?: (headingId: string) => void;
+		/** Where a README explains each field, by field path. */
+		readmeLinks?: Record<string, ReadmeLink>;
+		onOpenReadme?: (link: ReadmeLink) => void;
 	}
 
 	let {
@@ -61,11 +62,11 @@
 		onSelectComponentPreset,
 		onResetComponentGroup,
 		onOpenComponent,
-		readmeHeadings = {},
+		readmeLinks = {},
 		onOpenReadme,
 	}: Props = $props();
 
-	let readmeHeading = $derived(readmeHeadings[field.path]);
+	let readmeLink = $derived(readmeLinks[field.path]);
 	let isVisible = $derived(evaluateWhen(field.when, rootParams, groupParams));
 
 	// For group fields
@@ -414,12 +415,12 @@
 {/snippet}
 
 {#snippet readmeLinkButton()}
-	{#if readmeHeading && onOpenReadme}
+	{#if readmeLink && onOpenReadme}
 		<InfoTooltip
 			class="p-0.5 text-base-content/45 hover:text-base-content/90 focus-visible:text-base-content"
 			text="Open the README"
-			actionLabel="Open the README at {field.label}"
-			onAction={() => onOpenReadme(readmeHeading)}
+			actionLabel="Open the README {readmeLink.headingId ? 'at' : 'for'} {field.label}"
+			onAction={() => onOpenReadme(readmeLink)}
 		>
 			<LucideBookOpen class="h-3 w-3" aria-hidden="true" />
 		</InfoTooltip>
@@ -597,7 +598,7 @@
 			{onSelectComponentPreset}
 			{onResetComponentGroup}
 			{onOpenComponent}
-			{readmeHeadings}
+			{readmeLinks}
 			{onOpenReadme}
 		/>
 	{/each}
