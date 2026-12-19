@@ -280,9 +280,9 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       `component_presets`, then the user's pick in that model.
     - When linked in a parent via `group(SpecParams, preset=...)` without
       `show=` or `hide=`, a spec's child fields default to hidden so the parent
-      renders a compact preset picker (open the spec directly to edit presets,
-      or pass `show=(...)` / `hide=()` on the parent's `group(...)` to expose
-      sliders).
+      shows it as one field, a preset picker among the parameters beside it
+      (open the spec directly to edit presets, or pass `show=(...)` / `hide=()`
+      on the parent's `group(...)` to expose sliders).
 - **Helper (`"helper"`)**: not a kind of model; declares that a file is support
   code and is never discovered, whatever folder it sits in. It is the only way
   to exclude a file, since no directory name does. A helper needs it only when
