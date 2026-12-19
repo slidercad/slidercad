@@ -580,7 +580,7 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
         "@dataclass\n"
         "class BracketParams:\n"
         "    length: float = param(40.0)\n"
-        '    profile: ProfileParams = group(ProfileParams, preset="s30", show=())\n'
+        '    profile: ProfileParams = group(ProfileParams, preset="s30")\n'
         "def create_bracket(params: BracketParams):\n"
         "    return None\n",
         encoding="utf-8",
@@ -613,7 +613,7 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
     assert 'preset="s30"' in written
     assert "50.0" in written
 
-    # Re-importing the updated model must succeed without ValueError from group(..., show=())
+    # The updated model must import again.
     reloaded = state.get_schema("lib/models/bracket")
     assert reloaded["ok"] is True
     assert reloaded["defaults"]["length"] == 50.0
@@ -665,8 +665,8 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
     )
 
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
-    # Even if stale/user-scoped field values differ from preset defaults, default-linked specs
-    # (no show=/hide=) must NOT dump hidden fields into params={...}.
+    # Even if stale/user-scoped field values differ from preset defaults, linked specs
+    # must NOT dump hidden fields into params={...}.
     preview = state.update_defaults(
         "lib/models/adapter",
         {
@@ -702,28 +702,13 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
     assert reloaded["defaults"]["rail_b"] == {"slot_width": 6.5, "profile_width": 25.4}
 
 
-def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_component_fields(
+def test_update_defaults_preserves_author_pinned_params_on_hidden_component_fields(
     tmp_path: Path,
 ) -> None:
     lib_dir = tmp_path / "lib"
-    (lib_dir / "specs").mkdir(parents=True)
     (lib_dir / "components").mkdir(parents=True)
     (lib_dir / "models").mkdir(parents=True)
 
-    (lib_dir / "specs" / "pinned_profile.py").write_text(
-        "__role__ = 'spec'\n"
-        "from dataclasses import dataclass\n"
-        "from slidercad import param\n"
-        "@dataclass\n"
-        "class PinnedProfileParams:\n"
-        "    width: float = param()\n"
-        "    slot: float = param()\n",
-        encoding="utf-8",
-    )
-    (lib_dir / "specs" / "pinned_profile.presets.json").write_text(
-        json.dumps({"presets": {"standard": {"params": {"width": 40.0, "slot": 8.0}}}}),
-        encoding="utf-8",
-    )
     (lib_dir / "components" / "pinned_fastener.py").write_text(
         "__role__ = 'component'\n"
         "from dataclasses import dataclass\n"
@@ -754,12 +739,10 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
     py_path.write_text(
         "from dataclasses import dataclass\n"
         "from slidercad import group, param\n"
-        "from specs.pinned_profile import PinnedProfileParams\n"
         "from components.pinned_fastener import PinnedFastenerParams\n"
         "@dataclass\n"
         "class PinnedBracketParams:\n"
         "    height: float = param(20.0)\n"
-        '    profile: PinnedProfileParams = group(PinnedProfileParams, preset="standard", params={"width": 45.0})\n'
         '    fastener: PinnedFastenerParams = group(PinnedFastenerParams, params={"head_style": "through"}, hide=("head_style",))\n'
         "def create_pinned_bracket(params: PinnedBracketParams):\n"
         "    return None\n",
@@ -769,13 +752,11 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     initial_schema = state.get_schema("lib/models/pinned_bracket")
     by_name = {f["name"]: f for f in initial_schema["fields"]}
-    assert by_name["profile"]["pinned_params"] == {"width": 45.0}
     assert by_name["fastener"]["pinned_params"] == {"head_style": "through"}
 
-    # Moving an unrelated slider and a visible fastener slider must preserve both pinned hidden fields
+    # Moving an unrelated slider and a visible fastener slider must preserve the pinned hidden field
     overrides = {
         "height": 30.0,
-        "profile": {"width": 45.0, "slot": 8.0},
         "fastener": {"head_style": "through", "elongation": 4.0},
     }
     preview = state.update_defaults("lib/models/pinned_bracket", overrides, dry_run=True)
@@ -783,8 +764,6 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
     changed_paths = [c["path"] for c in preview["changes"]]
     assert "height" in changed_paths
     assert "fastener.elongation" in changed_paths
-    # Profile was not modified and must not be rewritten or stripped of params={"width": 45.0}
-    assert not any(p.startswith("profile") for p in changed_paths)
 
     applied = state.update_defaults(
         "lib/models/pinned_bracket",
@@ -794,21 +773,18 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_spec_and_compo
     )
     assert applied["ok"] is True
     written = py_path.read_text(encoding="utf-8")
-    assert 'params={"width": 45.0}' in written
     assert '"head_style": "through"' in written
     assert '"elongation": 4.0' in written
 
     reloaded = state.get_schema("lib/models/pinned_bracket")
     assert reloaded["ok"] is True
     assert reloaded["defaults"]["height"] == 30.0
-    assert reloaded["defaults"]["profile"] == {"width": 45.0, "slot": 8.0}
     assert reloaded["defaults"]["fastener"] == {"head_style": "through", "elongation": 4.0}
 
     # Switching fastener to preset "heavy" (which sets head_style="countersunk") and saving defaults
     # must STILL preserve the hidden pin head_style="through" in source!
     switch_overrides = {
         "height": 30.0,
-        "profile": {"width": 45.0, "slot": 8.0},
         "fastener": {"head_style": "through", "elongation": 6.0},
     }
     prev_switch = state.update_defaults(

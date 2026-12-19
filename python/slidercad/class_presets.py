@@ -52,10 +52,11 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
         child, _ = unwrap_optional(hints.get(f.name, f.type))
         if isinstance(child, type) and is_dataclass(child):
             linked = _is_component(child, cls)
-            child_hidden = f.metadata.get("hidden_fields")
-            if child_hidden is None:
-                # As in SliderCAD, a linked spec shows only its preset picker unless show=/hide= says otherwise.
-                child_hidden = [c.name for c in fields(child)] if linked and is_spec(child) else ()
+            if linked and is_spec(child):
+                # As in SliderCAD, a linked spec shows only its preset picker.
+                child_hidden = [c.name for c in fields(child)]
+            else:
+                child_hidden = f.metadata.get("hidden_fields") or ()
             entry["type"] = "group"
             entry["children"] = _fields(child, path + ".", set(child_hidden), components)
             default = _field_default(f)

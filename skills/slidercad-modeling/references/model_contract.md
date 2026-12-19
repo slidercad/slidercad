@@ -75,9 +75,10 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       an `@property` are fine. Geometry the values describe goes in a component
       that takes the spec as a group.
     - A model links it with `group(SpecParams, preset="<key>")`. `preset=` is
-      required: it names the spec preset the model was designed around. Its
-      sliders are hidden by default so the parent shows a compact preset picker
-      unless `show=` or `hide=` is passed.
+      required: it names the spec preset the model was designed around. The
+      parent shows one field, a preset picker; `show=`, `hide=`, `params=` and
+      `bind=` are errors. A size the spec lacks is a new preset in the spec, and
+      an adjustment such as a clearance is a parameter of the model's own.
     - Its preset keys are its public API: models name them, so do not rename or
       remove one casually.
 
@@ -201,9 +202,10 @@ Use the helpers from `slidercad`:
   out `default` only in a spec; anywhere else a field without a default is an
   error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
-  `show=(...)` / `hide=(...)` scopes which child fields appear in the UI.
-  `preset="<key>"` is required for a spec. `bind={"child_field": "path"}` keeps
-  a child field equal to a value of the class declaring the group, and hides it.
+  `show=(...)` / `hide=(...)` scopes which child fields appear in the UI, except
+  for a spec. `preset="<key>"` is required for a spec.
+  `bind={"child_field": "path"}` keeps a child field equal to a value of the
+  class declaring the group, and hides it.
 
 If you need zero third-party imports (not even `slidercad`), plain
 `dataclasses.field(metadata=...)` works identically. See

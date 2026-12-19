@@ -11,7 +11,7 @@
 		getGroupDefaultsForField,
 		getParamByPath,
 		isPlainObject,
-		isSpecPicker,
+		isSpecField,
 		paramsEqual,
 		setParamByPath,
 		stepNumber,
@@ -104,7 +104,7 @@
 
 	// Component-backed group state
 	let componentId = $derived(field.type === 'group' ? (field.component_id ?? '') : '');
-	let isSpecLink = $derived(field.component_role === 'spec');
+	let isSpecLink = $derived(isSpecField(field));
 	let linkKindLabel = $derived(isSpecLink ? 'Spec' : 'Component');
 	let componentExternalLibrary = $derived(componentId ? (externalComponentLibraries[componentId] ?? '') : '');
 	let componentLabel = $derived(field.component_name || field.label);
@@ -210,7 +210,6 @@
 	let detailsOpen = $state(true);
 	let lastToggleState = $state<boolean | null>(null);
 	let valuesPeekOpen = $state(false);
-	let isPicker = $derived(isSpecPicker(field));
 	let isCollapsibleGroup = $derived(bodyChildren.length > 0 || (isToggleableGroup && componentBundle !== null));
 
 	$effect(() => {
@@ -419,7 +418,7 @@
 
 {#snippet componentLinkTooltip()}
 	<p>{componentActionTitle}</p>
-	{#if isPicker && toggleChecked}
+	{#if isSpecLink && toggleChecked}
 		{@render valueList()}
 	{/if}
 {/snippet}
@@ -571,7 +570,7 @@
 
 {#if isVisible}
 	{#if field.type === 'group'}
-		{#if isPicker}
+		{#if isSpecLink}
 			{@render specPicker()}
 		{:else if isCollapsibleGroup || componentId || isToggleableGroup}
 			<ParamGroup

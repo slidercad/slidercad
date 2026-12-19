@@ -294,7 +294,7 @@ from slidercad import group
 
 @dataclass
 class HolderParams:
-    magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2", show=())
+    magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")
 
 def create_holder(params: HolderParams):
     return params

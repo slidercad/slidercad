@@ -25,14 +25,14 @@ move the file: that would change its ID and break models that import it.
 
 The `group` helper comes from `slidercad`.
 
-| Need                                             | Declaration                                                                                                                                                           |
-| :----------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Include it                                       | `tab: TabParams = group(TabParams)`                                                                                                                                   |
-| Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})`                                                                                                     |
-| Link a spec (`preset=` is required)              | `magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")`                                                                                               |
-| Scope visible fields                             | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (linked specs default to picker-only; pass `show=(...)` or `hide=()` to expose sliders) |
-| Optional, off by default                         | `tab: TabParams \| None = group(TabParams, enabled=False)`                                                                                                            |
-| Share a value the parent already has             | `lug: LugParams = group(LugParams, bind={"profile": "profile"})`                                                                                                      |
+| Need                                             | Declaration                                                                                    |
+| :----------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| Include it                                       | `tab: TabParams = group(TabParams)`                                                            |
+| Start from a component preset or override values | `tab: TabParams = group(TabParams, preset="<key>", params={...})`                              |
+| Link a spec (`preset=` is required)              | `magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")`                        |
+| Scope visible fields                             | `comp: CompParams = group(CompParams, show=("width",))` or `hide=("unused",)` (not for a spec) |
+| Optional, off by default                         | `tab: TabParams \| None = group(TabParams, enabled=False)`                                     |
+| Share a value the parent already has             | `lug: LugParams = group(LugParams, bind={"profile": "profile"})`                               |
 
 - Import the component's params class and `create_` function.
 - When the params class is defined in a discovered component of the same library

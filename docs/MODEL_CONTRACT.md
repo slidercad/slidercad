@@ -278,11 +278,11 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       `component_presets` names that the spec lacks is an error too. Precedence,
       weakest first: the group's `preset=`, then the model preset's
       `component_presets`, then the user's pick in that model.
-    - When linked in a parent via `group(SpecParams, preset=...)` without
-      `show=` or `hide=`, a spec's child fields default to hidden so the parent
-      shows it as one field, a preset picker among the parameters beside it
-      (open the spec directly to edit presets, or pass `show=(...)` / `hide=()`
-      on the parent's `group(...)` to expose sliders).
+    - **A spec's values are edited only in the spec.** A model that links one
+      with `group(SpecParams, preset=...)` shows a single field, a preset picker
+      among the parameters beside it; `show=`, `hide=`, `params=` and `bind=`
+      are errors. For a size the spec lacks, add a preset to the spec; for an
+      adjustment such as a clearance, give the model a parameter of its own.
 - **Helper (`"helper"`)**: not a kind of model; declares that a file is support
   code and is never discovered, whatever folder it sits in. It is the only way
   to exclude a file, since no directory name does. A helper needs it only when
@@ -436,6 +436,7 @@ draw it in the model that shows it.
 | A spec imports `build123d` or defines `create_`/`preview_` | `A spec holds values and never defines geometry, so it must not import build123d or define create_<stem> or preview_<stem>: move the geometry into a component that takes the spec as a group` |
 | `group(Spec)` without `preset=`                            | `group(Spec) needs preset=<key>: a spec has no Base, so a model must name the preset it was designed around (presets: ...)`                                                                    |
 | `group(Spec, preset="base")`                               | `specs have no Base`                                                                                                                                                                           |
+| `group(Spec)` with `show=`, `hide=`, `params=` or `bind=`  | `group(Spec) cannot use show=, hide=, params= or bind=: a spec's values are edited in the spec. Add a preset to it, or give the model a parameter of its own`                                  |
 | A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                                       |
 | A preset leaves a field out                                | `Preset 'key' of spec Spec is missing field(s): name`                                                                                                                                          |
 | A spec with no presets                                     | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
@@ -528,10 +529,10 @@ automatically installs it into its managed Python environment:
       fields at import time and are mutually exclusive (must be a tuple/list of
       field names, not a bare string). Authors may combine `params={...}` with
       hidden fields to pin constant values while keeping their sliders hidden.
-      Linked `"spec"` groups default to all fields hidden unless `show=` or
-      `hide=` is specified. Hidden fields remain in `defaults` and preset
-      resolution; to share a value the parent already has, bind it rather than
-      hiding the child's copy and passing the value in code.
+      Neither applies to a spec, whose fields are always hidden. Hidden fields
+      remain in `defaults` and preset resolution; to share a value the parent
+      already has, bind it rather than hiding the child's copy and passing the
+      value in code.
     - Pass `bind={"child_field": "source.path"}` to keep a child field equal to
       a value of the class that declares the group, so a shared spec is chosen
       once: `group(QuarterTurnLugParams, bind={"profile": "profile"})`. A source
