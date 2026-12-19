@@ -348,28 +348,18 @@ input.no-spinner {
 }
 
 /*
- * The line between two panes, which resizes them. Pointing at it shows a handle halfway along, with a
- * glow that fades out along the line from each end of it. ::before is the area that can be grabbed and
- * holds the glow; ::after is the handle.
+ * The line between two panes, which resizes them. Pointing at it lights most of its length, fading out
+ * toward the ends. ::before is the area that can be grabbed, and holds the glow.
  */
 .splitter {
 	--grab-before: var(--splitter-grab);
 	--grab-after: var(--splitter-grab);
-	/* How far the glow and handle sit from the line itself */
+	/* How far the glow sits from the line itself */
 	--shift: 0px;
 	--glow-offset: calc(var(--grab-before) + 0.5px - var(--splitter-glow-width) / 2 + var(--shift));
-	--glow-gap: calc(var(--splitter-handle-length) / 2);
 	--glow:
-		transparent calc(50% - var(--splitter-glow-reach)), var(--splitter-glow-color) calc(50% - var(--glow-gap)),
-		transparent calc(50% - var(--glow-gap)), transparent calc(50% + var(--glow-gap)),
-		var(--splitter-glow-color) calc(50% + var(--glow-gap)), transparent calc(50% + var(--splitter-glow-reach));
-	--dot: radial-gradient(
-		circle at 2px 2px,
-		currentColor var(--splitter-dot-radius),
-		transparent calc(var(--splitter-dot-radius) + 0.35px)
-	);
-	--handle-start: round(50% - var(--splitter-handle-length) / 2, 1px);
-	--handle-side: calc(50% - var(--splitter-handle-width) / 2 + var(--shift));
+		transparent calc(50% - var(--splitter-glow-length) / 2), var(--splitter-glow-color) 35%,
+		var(--splitter-glow-color) 65%, transparent calc(50% + var(--splitter-glow-length) / 2);
 	position: relative;
 	flex: none;
 	background-color: var(--splitter-color);
@@ -378,38 +368,18 @@ input.no-spinner {
 	z-index: 10;
 }
 
-.splitter::before,
-.splitter::after {
+.splitter::before {
 	content: '';
 	position: absolute;
 	opacity: 0;
-	transition:
-		opacity 120ms ease,
-		color 120ms ease,
-		border-color 120ms ease;
-}
-
-.splitter::after {
-	pointer-events: none;
-	border: var(--border) solid transparent;
-	border-radius: var(--splitter-handle-radius);
-	color: var(--splitter-dot-color);
+	transition: opacity 120ms ease;
 }
 
 .splitter:hover::before,
-.splitter:hover::after,
-.splitter.dragging::before,
-.splitter.dragging::after {
+.splitter.dragging::before {
 	opacity: 1;
 }
 
-.splitter:hover::after,
-.splitter.dragging::after {
-	border-color: var(--splitter-handle-border-color);
-	color: var(--splitter-dot-active-color);
-}
-
-/* The dots are two columns (or rows) of one repeated dot, over a fill that hides the line behind them. */
 .splitter-v {
 	width: 1px;
 	cursor: col-resize;
@@ -418,18 +388,6 @@ input.no-spinner {
 .splitter-v::before {
 	inset: 0 calc(-1 * var(--grab-after)) 0 calc(-1 * var(--grab-before));
 	background: linear-gradient(to bottom, var(--glow)) var(--glow-offset) 0 / var(--splitter-glow-width) 100% no-repeat;
-}
-
-.splitter-v::after {
-	top: var(--handle-start);
-	left: var(--handle-side);
-	width: var(--splitter-handle-width);
-	height: var(--splitter-handle-length);
-	padding-block: var(--splitter-handle-pad);
-	background:
-		var(--dot) 1px 0 / 4px 5px repeat-y content-box,
-		var(--dot) 6px 0 / 4px 5px repeat-y content-box,
-		linear-gradient(var(--app-bg), var(--app-bg)) padding-box;
 }
 
 .splitter-h {
@@ -443,7 +401,67 @@ input.no-spinner {
 	background: linear-gradient(to right, var(--glow)) 0 var(--glow-offset) / 100% var(--splitter-glow-width) no-repeat;
 }
 
-.splitter-h::after {
+/* In Cards there is no line at rest, and the grab area is the gap between the cards, short of the scrollbar. */
+.workspace--cards .splitter {
+	--grab-before: var(--splitter-cards-grab-before);
+	--grab-after: var(--splitter-cards-grab-after);
+}
+
+/*
+ * Between two panes in Cards, a handle of dots shows where to drag. The glow starts from each end of it.
+ * The dots are two columns (or rows) of one repeated dot.
+ */
+.workspace--cards > .splitter {
+	--glow-gap: calc(var(--splitter-handle-length) / 2);
+	--glow:
+		transparent calc(50% - var(--splitter-handle-glow-reach)),
+		var(--splitter-glow-color) calc(50% - var(--glow-gap)), transparent calc(50% - var(--glow-gap)),
+		transparent calc(50% + var(--glow-gap)), var(--splitter-glow-color) calc(50% + var(--glow-gap)),
+		transparent calc(50% + var(--splitter-handle-glow-reach));
+	--dot: radial-gradient(
+		circle at 2px 2px,
+		currentColor var(--splitter-dot-radius),
+		transparent calc(var(--splitter-dot-radius) + 0.35px)
+	);
+	--handle-start: round(50% - var(--splitter-handle-length) / 2, 1px);
+	--handle-side: calc(50% - var(--splitter-handle-width) / 2 + var(--shift));
+}
+
+.workspace--cards > .splitter::after {
+	content: '';
+	position: absolute;
+	pointer-events: none;
+	border: var(--border) solid transparent;
+	border-radius: var(--splitter-handle-radius);
+	color: var(--splitter-dot-color);
+	transition:
+		color 120ms ease,
+		border-color 120ms ease;
+}
+
+.workspace--cards > .splitter:hover::after,
+.workspace--cards > .splitter.dragging::after {
+	border-color: var(--splitter-handle-border-color);
+	color: var(--splitter-dot-active-color);
+}
+
+.workspace--cards > .splitter-v::after {
+	top: var(--handle-start);
+	left: var(--handle-side);
+	width: var(--splitter-handle-width);
+	height: var(--splitter-handle-length);
+	padding-block: var(--splitter-handle-pad);
+	background:
+		var(--dot) 1px 0 / 4px 5px repeat-y content-box,
+		var(--dot) 6px 0 / 4px 5px repeat-y content-box;
+}
+
+/* The pane above fades out right down to the splitter, so its handle and glow move into the clear space below. */
+.workspace--cards > .splitter-h {
+	--shift: calc(var(--grab-after) / 2);
+}
+
+.workspace--cards > .splitter-h::after {
 	top: var(--handle-side);
 	left: var(--handle-start);
 	width: var(--splitter-handle-length);
@@ -451,26 +469,7 @@ input.no-spinner {
 	padding-inline: var(--splitter-handle-pad);
 	background:
 		var(--dot) 0 1px / 5px 4px repeat-x content-box,
-		var(--dot) 0 6px / 5px 4px repeat-x content-box,
-		linear-gradient(var(--app-bg), var(--app-bg)) padding-box;
-}
-
-/*
- * In Cards there is no line at rest, so between two panes the handle's dots always show. The grab area
- * is the gap between the cards, short of the scrollbar.
- */
-.workspace--cards .splitter {
-	--grab-before: var(--splitter-cards-grab-before);
-	--grab-after: var(--splitter-cards-grab-after);
-}
-
-.workspace--cards > .splitter::after {
-	opacity: 1;
-}
-
-/* The pane above fades out right down to the splitter, so its handle and glow move into the clear space below. */
-.workspace--cards > .splitter-h {
-	--shift: calc(var(--grab-after) / 2);
+		var(--dot) 0 6px / 5px 4px repeat-x content-box;
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
@@ -599,11 +598,13 @@ dialog.studio-dialog {
 		--splitter-cards-grab-after: var(--pane-card-margin);
 		--splitter-glow-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
 		--splitter-glow-width: 3px;
-		--splitter-glow-reach: 10rem;
-		/* The handle fits five pairs of dots on whole pixels, centred on a 1px line: an odd width, an even length. */
+		/* How much of the line lights up, its faded ends included */
+		--splitter-glow-length: 75%;
+		/* Cards: the handle, and how far the glow reaches from the middle of it. It fits five pairs of dots on whole pixels, centred on a 1px line: an odd width, an even length. */
 		--splitter-handle-width: 13px;
 		--splitter-handle-length: 30px;
 		--splitter-handle-pad: 2px;
+		--splitter-handle-glow-reach: 10rem;
 		--splitter-handle-radius: var(--radius-sm);
 		--splitter-handle-border-color: var(--field-border-color);
 		--splitter-dot-radius: 1px;
