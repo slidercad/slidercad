@@ -679,7 +679,13 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
 
         with pytest.raises(ValueError, match=r"group\(MagnetParams\) needs preset=.*disc, thin, partial"):
             group(mod.MagnetParams)
-        for scope in ({"show": ("diameter",)}, {"show": ()}, {"hide": ()}, {"params": {"diameter": 7}}):
+        for scope in (
+            {"show": ("diameter",)},
+            {"show": ()},
+            {"hide": ()},
+            {"params": {"diameter": 7}},
+            {"bind": {"diameter": "hole"}},
+        ):
             with pytest.raises(ValueError, match="a spec's values are edited in the spec"):
                 group(mod.MagnetParams, preset="thin", **scope)
         with pytest.raises(ValueError, match="specs have no Base"):

@@ -1895,7 +1895,7 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         '__role__ = "spec"\nclass BadSpecParams:\n    x: int = 1\n',
         encoding="utf-8",
     )
-    # Parent model linking the spec, on its own and with one value bound.
+    # Parent model linking the spec.
     (lib_dir / "models" / "bracket.py").write_text(
         "from dataclasses import dataclass\n"
         "from slidercad import group\n"
@@ -1903,8 +1903,6 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         "@dataclass\n"
         "class BracketParams:\n"
         '    fastener: FastenerSpecParams = group(FastenerSpecParams, preset="m5")\n'
-        "    hole: float = 8.4\n"
-        '    bound: FastenerSpecParams = group(FastenerSpecParams, preset="m8", bind={"diameter": "hole"})\n'
         "def create_bracket(params: BracketParams):\n"
         "    return params.fastener.diameter\n",
         encoding="utf-8",
@@ -1973,8 +1971,6 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         "diameter": 5.3,
         "head_diameter": 8.5,
     }
-
-    assert all(c.get("hidden") is True for c in by_name["bound"]["children"])
 
 
 def test_only_a_spec_may_leave_a_field_without_a_default(tmp_path: Path, cad_available: None) -> None:

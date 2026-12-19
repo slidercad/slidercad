@@ -179,7 +179,7 @@ helpers from the `slidercad` package (or plain
       per-model defaults
       (`group(FastenerParams, params={"head_style": "through"})`). A spec has no
       Base, so `preset=` is required for it and must name one of its presets,
-      and it takes no `params=`.
+      and it takes no `params=` or `bind=`.
     - **`show=(...)` / `hide=(...)`:** Scope which fields of a nested group
       appear in the parent's UI. A spec takes neither: its values are edited
       only in the spec. Hidden fields still keep their values and participate in
