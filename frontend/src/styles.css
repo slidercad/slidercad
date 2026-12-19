@@ -349,7 +349,7 @@ input.no-spinner {
 
 /*
  * The line between two panes, which resizes them. Pointing at it lights most of its length, fading out
- * toward the ends. ::before is the area that can be grabbed, and holds the glow.
+ * toward the ends, after a moment so that it does not flash as the pointer crosses it. ::before is the area that can be grabbed, and holds the glow.
  */
 .splitter {
 	--grab-before: var(--splitter-grab);
@@ -375,9 +375,14 @@ input.no-spinner {
 	transition: opacity 120ms ease;
 }
 
-.splitter:hover::before,
+.splitter:hover::before {
+	opacity: 1;
+	transition-delay: var(--splitter-hover-delay);
+}
+
 .splitter.dragging::before {
 	opacity: 1;
+	transition-delay: 0s;
 }
 
 .splitter-v {
@@ -443,6 +448,11 @@ input.no-spinner {
 .workspace--cards > .splitter.dragging::after {
 	border-color: var(--splitter-handle-border-color);
 	color: var(--splitter-dot-active-color);
+	transition-delay: var(--splitter-hover-delay);
+}
+
+.workspace--cards > .splitter.dragging::after {
+	transition-delay: 0s;
 }
 
 .workspace--cards > .splitter-v::after {
@@ -599,8 +609,10 @@ dialog.studio-dialog {
 		--splitter-glow-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
 		--splitter-glow-width: 3px;
 		/* How much of the line lights up, its faded ends included */
-		--splitter-glow-length: 75%;
-		/* Cards: the handle, and how far the glow reaches from the middle of it. It fits five pairs of dots on whole pixels, centred on a 1px line: an odd width, an even length. */
+		--splitter-glow-length: 80%;
+		--splitter-hover-delay: 150ms;
+		/* Cards: the handle, and how far the glow reaches from the middle of it. Five pairs of dots fit it on
+		   whole pixels, centred on a 1px line: an odd width, an even length. */
 		--splitter-handle-width: 13px;
 		--splitter-handle-length: 30px;
 		--splitter-handle-pad: 2px;
