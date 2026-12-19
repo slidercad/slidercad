@@ -30,6 +30,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- **`slidercad-cli check --no-build` no longer fails a good model** whose component comes from another library. It could report that a spec had no presets when the model names its own export files.
 - **Exporting the Gridfinity label holder, stacking lip or pull tab on its own** no longer includes the piece of bin or lid it is shown against, and its size no longer counts it. Update the starter library to get this fix.
 - **SliderCAD now says when it could not read your settings.** If `config.json` was damaged, it started with default settings and gave no reason, so your libraries seemed to have vanished. A message now explains what happened and where your old settings are kept.
 - **The whole app no longer slides up under its title bar** when you follow a link to a heading in a README while the Explorer's list is taller than the window.

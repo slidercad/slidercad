@@ -470,6 +470,8 @@ def _check_single_entry(
     if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
         return finish(**out_meta)
 
+    # Reading the linked components' schemas may have switched to another library; switch back.
+    state.load_model_module(model_id)
     _check_export_filename(meta, module, resolved_cases, add)
     return finish(**out_meta)
 

@@ -392,6 +392,72 @@ def create_fillet_fail(p: FilletFailParams):
     assert code_strict == 1
 
 
+def test_check_no_build_runs_export_filename_in_the_models_own_library(tmp_path: Path, cad_available: None) -> None:
+    """Reading a linked component's schema switches to that component's library, so the check has to switch back."""
+    shared = tmp_path / "shared"
+    _write_model(
+        shared / "specs",
+        "pin",
+        """
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class PinParams:
+    d: float = param()
+""",
+        presets={"presets": {"thin": {"label": "Thin", "params": {"d": 2.0}}}},
+    )
+    _write_model(
+        shared / "components",
+        "base",
+        """
+__role__ = "component"
+from dataclasses import dataclass
+from slidercad import group
+from specs.pin.pin import PinParams
+
+@dataclass
+class BaseParams:
+    pin: PinParams = group(PinParams, preset="thin")
+
+def create_base(p: BaseParams):
+    return p
+""",
+    )
+    (shared / "library.json").write_text(json.dumps({"id": "shared_lib"}), encoding="utf-8")
+
+    lib = tmp_path / "lib"
+    _write_model(
+        lib,
+        "box",
+        """
+from dataclasses import dataclass
+from slidercad import group
+from shared_lib.components.base.base import BaseParams
+
+@dataclass
+class BoxParams:
+    base: BaseParams = group(BaseParams)
+
+def create_box(p: BoxParams):
+    return p
+
+def export_filename(p: BoxParams) -> str:
+    return f"box_{BaseParams().pin.d:.0f}"
+""",
+    )
+    (lib / "library.json").write_text(
+        json.dumps({"id": "box_lib", "requires": [{"id": "shared_lib", "source": "example.com/shared"}]}),
+        encoding="utf-8",
+    )
+
+    code, report = check.run_check([lib], extra_libraries=[shared], no_build=True)
+    assert [c["message"] for c in report["files"][0]["checks"] if c["severity"] == "error"] == []
+    assert code == 0
+
+
 def test_check_warns_on_missing_base_label(tmp_path: Path, cad_available: None) -> None:
     lib = tmp_path / "lib"
     _write_model(
