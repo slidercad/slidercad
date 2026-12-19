@@ -162,6 +162,7 @@ func AttachWindow(app *application.App, srv *server.Server) {
 			NonClientRegionSupport: true,
 		},
 	})
+	forwardMouseNavigation(win)
 	srv.SetWindow(&wailsWindow{win: win})
 	srv.SetBrowser(app.Browser)
 }

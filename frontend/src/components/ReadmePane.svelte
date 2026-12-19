@@ -15,8 +15,8 @@
 			<ReadmeActions />
 		</div>
 	</div>
-	{#if studio.activeModel}
-		<ModelReadme model={studio.activeModel} />
+	{#if studio.readmeModel}
+		<ModelReadme model={studio.readmeModel} />
 	{:else}
 		<div class="nav-pane__notice nav-pane__notice--text">No model selected.</div>
 	{/if}

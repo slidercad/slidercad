@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readmeHeadingsByPath } from './readmeParameters';
+import { readmeHeadingsByPath, readmeLinksByPath } from './readmeParameters';
 import type { ParamField } from './types';
 
 function field(path: string, label: string, more: Partial<ParamField> = {}): ParamField {
@@ -45,5 +45,46 @@ describe('readmeHeadingsByPath', () => {
 
 	it('keeps the first of two headings for a field', () => {
 		expect(match('Cutout', 'cutout')).toEqual({ cutout: '#Cutout' });
+	});
+});
+
+describe('readmeLinksByPath', () => {
+	const bin = [
+		field('width', 'Width'),
+		field('holder', 'Label Holder', {
+			type: 'group',
+			component_id: 'lib/holder',
+			children: [
+				field('holder.depth', 'Shelf Depth'),
+				field('holder.magnet', 'Magnet', { type: 'group', component_id: 'lib/magnet', children: [] }),
+			],
+		}),
+		field('clip', 'Clip', { type: 'group', component_id: 'lib/clip', children: [] }),
+	];
+	const heading = (text: string) => ({ text, id: `#${text}` });
+
+	it("links a component's fields to its own README, by their path inside it", () => {
+		const headings = new Map([
+			['lib/bin', [heading('Width')]],
+			['lib/holder', [heading('depth')]],
+			['lib/magnet', []],
+		]);
+		expect(readmeLinksByPath('lib/bin', bin, headings)).toEqual({
+			width: { modelId: 'lib/bin', headingId: '#Width' },
+			holder: { modelId: 'lib/holder' },
+			'holder.depth': { modelId: 'lib/holder', headingId: '#depth' },
+			'holder.magnet': { modelId: 'lib/magnet' },
+		});
+	});
+
+	it("prefers the open model's README", () => {
+		const headings = new Map([
+			['lib/bin', [heading('Label Holder'), heading('Shelf Depth')]],
+			['lib/holder', [heading('Shelf Depth')]],
+		]);
+		expect(readmeLinksByPath('lib/bin', bin, headings)).toEqual({
+			holder: { modelId: 'lib/bin', headingId: '#Label Holder' },
+			'holder.depth': { modelId: 'lib/bin', headingId: '#Shelf Depth' },
+		});
 	});
 });

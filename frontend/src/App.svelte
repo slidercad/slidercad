@@ -37,8 +37,8 @@
 		readmeWidth: 'the README',
 	};
 
-	function handleWindowKeydown(e: KeyboardEvent) {
-		if (
+	function dialogOpen(): boolean {
+		return (
 			studio.onboardingOpen
 			|| studio.settingsOpen
 			|| studio.librariesOpen
@@ -48,10 +48,40 @@
 			|| studio.updateSourceModalOpen
 			|| studio.managePresetsModalOpen
 			|| studio.exportModalOpen
-			|| document.querySelector('dialog[open]')
-		) {
+			|| document.querySelector('dialog[open]') !== null
+		);
+	}
+
+	/** Back or forward by keyboard: Alt and an arrow, or ⌘[ and ⌘] on macOS, as browsers have it. */
+	function navigationKey(e: KeyboardEvent): 'back' | 'forward' | null {
+		if (e.shiftKey || e.ctrlKey) return null;
+		const [held, other, back, forward] =
+			studio.os === 'darwin' ? [e.metaKey, e.altKey, '[', ']'] : [e.altKey, e.metaKey, 'ArrowLeft', 'ArrowRight'];
+		if (!held || other) return null;
+		return e.key === back ? 'back' : e.key === forward ? 'forward' : null;
+	}
+
+	function navigate(direction: 'back' | 'forward') {
+		if (dialogOpen()) return;
+		if (direction === 'back') studio.goBack();
+		else studio.goForward();
+	}
+
+	// A mouse's back and forward buttons. A browser would leave the app for the page before it.
+	function handleMouseButton(e: MouseEvent) {
+		if (e.button !== 3 && e.button !== 4) return;
+		e.preventDefault();
+		if (e.type === 'mouseup') navigate(e.button === 3 ? 'back' : 'forward');
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		const direction = navigationKey(e);
+		if (direction) {
+			e.preventDefault();
+			navigate(direction);
 			return;
 		}
+		if (dialogOpen()) return;
 
 		const mod = e.metaKey || e.ctrlKey;
 		const key = e.key.toLowerCase();
@@ -138,7 +168,7 @@
 	});
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} />
+<svelte:window onkeydown={handleWindowKeydown} onmousedown={handleMouseButton} onmouseup={handleMouseButton} />
 
 <Header />
 

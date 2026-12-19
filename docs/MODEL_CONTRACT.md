@@ -64,15 +64,18 @@ supported and neither is privileged.
       `<name>/<name>.py` layout) appears in a **README** tab beside the model's
       parameters, and one at the library root opens from the library's
       right-click menu. GitHub-flavoured Markdown is rendered without raw HTML;
-      relative links open the model or file they point to, images load from
-      inside the library, `https` links open in the browser, and inline TeX
-      (`$45^\circ$`) is shown as written, so plain text (`45°`) reads better.
+      a relative link opens the file it points to, or a model's README beside
+      the model already open, images load from inside the library, `https` links
+      open in the browser, and inline TeX (`$45^\circ$`) is shown as written, so
+      plain text (`45°`) reads better.
     - **Linking a parameter to the README**: under a `## Parameters` heading, a
       `###` heading that names a parameter or group puts a book icon beside that
       field, which opens the README there. Use the label the app shows or the
       field's name; when several fields share it, use the path (`cutout.width`).
       `slidercad-cli check` warns about a heading that names no field, or more
-      than one.
+      than one. A component or spec with a README of its own is linked the same
+      way wherever a model uses it, unless the model's README explains that
+      field.
     - `components/<component_name>/<component_name>.py`, or beside the models
       that embed them (`gridfinity/clip.py`). `components/` earns a root slot
       because its name appears in import statements, which makes it load-bearing

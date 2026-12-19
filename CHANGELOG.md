@@ -10,6 +10,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Back and Forward.** Buttons in the title bar, `Alt+Left` and `Alt+Right` (`⌘[` and `⌘]` on macOS) and a mouse's back and forward buttons return you to the model, preset, tab and scroll position you came from, with your unsaved changes.
+- **Read a component's README without leaving your model.** A book icon beside a component or spec opens its README, and a link from one README to another model opens that model's README. Your model stays open with its settings.
 - **Parameters link to the README.** When a model's README explains a parameter, a book icon beside it opens the README at that section and underlines its heading. To add one to your own model, put a `###` heading with the parameter's name under `## Parameters`. `slidercad-cli check` warns about a heading that matches none.
 - **Read the README beside the parameters.** A button at the top of a model's **README** tab moves it into a pane of its own between the parameters and the 3D view, so you can read about a setting while you change it. Another button moves it back to a tab. SliderCAD remembers your choice, and shows the tab while the window is too narrow for both.
 
@@ -18,7 +20,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
-- **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it. A group's description is now behind its info icon, as a parameter's is.
+- **Rest the pointer on a parameter's name to see its description**, or tap it. The info icons are gone, since nearly every parameter had one and they hid the icons that mean something. A group's description is on its name too. Screen readers read a description along with its control.
+- **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it.
 - **A spec is a field like any other.** A linked spec, such as the magnet a bin is made for, was a group of its own with a header and a list of values. It is now a name and a list to pick from, among the other parameters. Point at its **Spec** link to see the values.
 - **A spec's values are edited only in the spec.** `group(Spec, ...)` could change them in the model, with `show=` and `hide=` as sliders or with `params=` and `bind=` out of sight, which left a preset that no longer described the real part. Those are now errors: add a preset to the spec, or give the model a parameter of its own.
 - **The lines between panes and sections are easier to see**, most of all in the Dark theme. The outline of the 3D view's toolbar follows the theme. Menus and dropdown lists have a clearer border and a shadow too, and the buttons beside number fields match the field.

@@ -4,8 +4,8 @@
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
 	import { modelReadmeDir } from '../lib/readmeLinks';
-	import { readmeHeadingsByPath } from '../lib/readmeParameters';
-	import type { ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
+	import { linkedGroups, readmeLinksByPath } from '../lib/readmeParameters';
+	import type { ModelInfo, ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -33,36 +33,42 @@
 		externalComponentLibraries(studio.activeModel?.library_id, studio.config.libraries ?? [], studio.models),
 	);
 
-	// The README's headings on single parameters, each linked from the field it names.
-	let readmeHeadings = $state.raw<ReadmeHeading[]>([]);
-	let readmeHeadingsByField = $derived(readmeHeadingsByPath(readmeHeadings, studio.fields));
-	let readmeSource = $derived(
-		studio.activeModel?.has_readme
-			? { libraryId: studio.activeModel.library_id, dir: modelReadmeDir(studio.activeModel) }
-			: null,
+	// Going back returns the parameters to where they were scrolled, once they are drawn.
+	$effect(() => {
+		const target = studio.parametersTarget;
+		const pane = studio.parametersPane;
+		if (!target || !pane || studio.modelLoading || studio.activeModel?.id !== target.modelId) return;
+		pane.scrollTop = target.top;
+		studio.parametersTarget = null;
+	});
+
+	// Fields link to what explains them in the READMEs of the open model and of the components it uses.
+	let readmeHeadings = $state.raw(new Map<string, ReadmeHeading[]>());
+	let readmeLinks = $derived(readmeLinksByPath(studio.activeModel?.id ?? '', studio.fields, readmeHeadings));
+	let readmeModelIds = $derived(
+		[studio.activeModel?.id, ...linkedGroups(studio.fields).map((g) => g.modelId)].join('\n'),
 	);
 
 	$effect(() => {
-		const source = readmeSource;
+		const ids = new Set(readmeModelIds.split('\n'));
+		const withReadme = studio.models.filter((m) => ids.has(m.id) && m.has_readme);
 		void studio.readmeRevision;
 		let stale = false;
-		if (source) {
-			api.getReadme(source.libraryId, source.dir).then(
-				(resp) => {
-					if (!stale) readmeHeadings = resp.parameters;
-				},
-				// The README's own view reports why it cannot be read.
-				() => {
-					if (!stale) readmeHeadings = [];
-				},
-			);
-		} else {
-			readmeHeadings = [];
-		}
+		void Promise.all(withReadme.map(async (m) => [m.id, await parameterHeadings(m)] as const)).then((entries) => {
+			if (!stale) readmeHeadings = new Map(entries);
+		});
 		return () => {
 			stale = true;
 		};
 	});
+
+	async function parameterHeadings(model: ModelInfo): Promise<ReadmeHeading[]> {
+		try {
+			return (await api.getReadme(model.library_id, modelReadmeDir(model))).parameters;
+		} catch {
+			return []; // The README's own view reports why it cannot be read.
+		}
+	}
 </script>
 
 {#snippet paramField(field: ParamFieldType, section = false)}
@@ -82,8 +88,8 @@
 		onSelectComponentPreset={(path, presetKey) => studio.selectComponentPreset(path, presetKey)}
 		onResetComponentGroup={(path) => studio.resetComponentGroupToPreset(path)}
 		onOpenComponent={(compId) => void studio.openComponent(compId)}
-		readmeHeadings={readmeHeadingsByField}
-		onOpenReadme={(headingId) => studio.openReadmeAt(headingId)}
+		{readmeLinks}
+		onOpenReadme={(link) => studio.showReadme(link.modelId, link.headingId)}
 	/>
 {/snippet}
 
@@ -100,7 +106,7 @@
 							role="tab"
 							aria-selected={selected}
 							class="tab text-xs font-semibold tracking-wider uppercase {selected ? 'tab-active' : ''}"
-							onclick={() => (studio.workspaceTab = pane.tab)}
+							onclick={() => studio.showTab(pane.tab)}
 						>
 							{pane.label}
 						</button>
@@ -118,8 +124,8 @@
 		{/if}
 	</div>
 
-	{#if showingReadme && studio.activeModel}
-		<ModelReadme model={studio.activeModel} />
+	{#if showingReadme && studio.readmeModel}
+		<ModelReadme model={studio.readmeModel} />
 	{:else if studio.modelLoading && !studio.activeModel}
 		<div class="nav-pane__notice nav-pane__notice--text flex items-center gap-2">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
@@ -131,7 +137,11 @@
 		<div class="nav-pane__notice nav-pane__notice--text">No model selected.</div>
 	{:else}
 		<!-- Scrollable Parameters / Script Body -->
-		<div class="nav-pane__scroll nav-pane__sections @container flex-1 overflow-x-hidden" {@attach scrollOffset}>
+		<div
+			bind:this={studio.parametersPane}
+			class="nav-pane__scroll nav-pane__sections @container flex-1 overflow-x-hidden"
+			{@attach scrollOffset}
+		>
 			{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
 				<div class="nav-pane__notice">
 					<Alert variant="warning" title="Name not recognised">

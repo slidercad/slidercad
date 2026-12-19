@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { libraryFilePath } from '../lib/readmeLinks';
 	import { studio } from '../lib/studioState.svelte';
+	import type { ModelInfo } from '../lib/types';
 	import DialogShell from './DialogShell.svelte';
 	import ReadmeMissing from './ReadmeMissing.svelte';
 	import ReadmeView from './ReadmeView.svelte';
@@ -15,6 +16,11 @@
 	function close(): void {
 		studio.readmeLibraryId = null;
 	}
+
+	function openModel(model: ModelInfo): void {
+		close();
+		void studio.openComponent(model.id);
+	}
 </script>
 
 <DialogShell
@@ -28,7 +34,7 @@
 	onclose={close}
 >
 	{#if library && hasReadme}
-		<ReadmeView libraryId={library.id} dir="" onOpenModel={close} />
+		<ReadmeView libraryId={library.id} dir="" onOpenModel={openModel} />
 	{:else if library}
 		<ReadmeMissing subject="this library" folder={library.path} revealPath={library.path} />
 	{/if}

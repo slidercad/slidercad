@@ -18,6 +18,7 @@ const mockApi = vi.hoisted(() => ({
 	setPresetVerification: vi.fn(),
 	deletePreset: vi.fn(),
 	renamePreset: vi.fn(),
+	renameModel: vi.fn(),
 	setPreferredPreset: vi.fn(),
 	setModelTags: vi.fn(),
 	updateModelDefaults: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('./api', () => ({
 import type { CadViewportController } from './cadViewer';
 import { ApiRequestError } from './api';
 import { StudioState } from './studioState.svelte';
+import { workspaceLayout } from './workspaceLayout.svelte';
 
 function makeModel(id: string, pyPath: string): ModelInfo {
 	const [libId, ...rest] = id.split('/');
@@ -525,6 +527,126 @@ describe('StudioState', () => {
 		expect(state.canUndo).toBe(false);
 		expect(state.canRedo).toBe(false);
 		expect(state.undoParams()).toBe(false);
+	});
+
+	describe('back and forward', () => {
+		const box = makeModel('lib/box', '/lib/box/box.py');
+		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+		const wide: Preset = {
+			key: 'wide',
+			label: 'Wide',
+			description: '',
+			source: 'library',
+			params: { width: 90 },
+			resolved_params: { width: 90 },
+		};
+
+		beforeEach(() => {
+			workspaceLayout.width = 1600;
+			workspaceLayout.setReadmePane(false);
+			state.models = [box, cap];
+			mockApi.getModel.mockImplementation(async (id: string) => {
+				const detail = makeDetail(id === box.id ? box : cap, id === box.id ? 50 : 20);
+				return { ...detail, presets: [...detail.presets!, wide] };
+			});
+			mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/shape' } });
+		});
+
+		afterEach(() => {
+			workspaceLayout.setReadmePane(false);
+			mockApi.getModel.mockReset();
+		});
+
+		/** Where the user is, once the model has loaded. */
+		async function place() {
+			await vi.waitFor(() => expect(state.modelLoading).toBe(false));
+			return [state.activeModelId, state.workspaceTab, state.readmeModel?.id];
+		}
+
+		it('returns to a model with its preset, and forward again', async () => {
+			await state.selectModel('lib/box');
+			expect(state.canGoBack).toBe(false);
+			state.selectPreset('wide');
+			await state.selectModel('lib/cap');
+
+			state.goBack();
+			expect(await place()).toEqual(['lib/box', 'parameters', 'lib/box']);
+			expect(state.selectedPresetKey).toBe('wide');
+			expect(state.canGoBack).toBe(false);
+
+			state.goForward();
+			expect(await place()).toEqual(['lib/cap', 'parameters', 'lib/cap']);
+			expect(state.canGoForward).toBe(false);
+		});
+
+		it('keeps unsaved edits on the way', async () => {
+			await state.selectModel('lib/box');
+			state.selectPreset('wide');
+			state.updateParam('width', 123, 'preview');
+			await state.selectModel('lib/cap');
+			state.goBack();
+			await place();
+			expect(state.params.width).toBe(123);
+			expect(state.selectedPresetKey).toBe('wide');
+		});
+
+		it("shows a component's README with the model left open, and returns from it", async () => {
+			await state.selectModel('lib/box');
+			state.updateParam('width', 123, 'preview');
+			state.showReadme('lib/box', 'readme-width');
+			state.showReadme('lib/cap');
+			expect(await place()).toEqual(['lib/box', 'readme', 'lib/cap']);
+			expect(state.readmeIsBorrowed).toBe(true);
+
+			state.goBack();
+			expect(await place()).toEqual(['lib/box', 'readme', 'lib/box']);
+			state.goBack();
+			expect(await place()).toEqual(['lib/box', 'parameters', 'lib/box']);
+			expect(state.params.width).toBe(123);
+			expect(mockApi.getModel).toHaveBeenCalledTimes(1);
+		});
+
+		it('with the README beside the parameters, counts only a change of README or model', async () => {
+			workspaceLayout.setReadmePane(true);
+			await state.selectModel('lib/box');
+			state.showReadme('lib/box', 'readme-width');
+			expect(state.canGoBack).toBe(false);
+			state.showReadme('lib/cap');
+			expect(state.canGoBack).toBe(true);
+			state.goBack();
+			expect(await place()).toEqual(['lib/box', 'parameters', 'lib/box']);
+		});
+
+		it('passes over tab switches once the README has its own pane', async () => {
+			await state.selectModel('lib/cap');
+			await state.selectModel('lib/box');
+			state.showTab('readme');
+			state.showTab('parameters');
+			workspaceLayout.setReadmePane(true);
+			state.goBack();
+			expect(await place()).toEqual(['lib/cap', 'parameters', 'lib/cap']);
+		});
+
+		it('skips deleted models, follows renamed ones, and forgets forward on a new step', async () => {
+			await state.selectModel('lib/box');
+			await state.selectModel('lib/cap');
+			state.goBack();
+			await place();
+			expect(state.canGoForward).toBe(true);
+			state.showTab('readme');
+			expect(state.canGoForward).toBe(false);
+
+			await state.selectModel('lib/cap');
+			const crate = makeModel('lib/crate', '/lib/crate/crate.py');
+			mockApi.renameModel.mockResolvedValue({ ok: true, model_id: 'lib/crate' });
+			mockApi.listModels.mockResolvedValue({ ok: true, models: [crate, cap] });
+			await state.renameModel('lib/box', { file_stem: 'crate' });
+			expect(state.canGoBack).toBe(true);
+			state.models = [cap];
+			expect(state.canGoBack).toBe(false);
+			state.goBack();
+			expect(state.activeModelId).toBe('lib/cap');
+		});
 	});
 
 	it('preserves unsaved param edits in paramMemory across model switches and supports cancelActiveBuild & skipOnboarding', async () => {
