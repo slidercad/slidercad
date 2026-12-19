@@ -22,6 +22,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- **New Model is now Create New**, since it makes components and specs too. Its dialog is wider, and you can resize it.
 - **Ask AI Agent is gone from a library's right-click menu.** An empty library still offers a first request to copy, and the [AI agent guide](docs/AI_AGENTS.md#5-ask-for-a-part) has one for any library.
 - **Collapse All and Expand All in a right-click menu** apply to the library or folder you clicked. The button above the list still does the whole Explorer.
 - **Rest the pointer on a parameter's name to see its description**, or tap it. The info icons are gone, since nearly every parameter had one and they hid the icons that mean something. A group's description is on its name too. Screen readers read a description along with its control.

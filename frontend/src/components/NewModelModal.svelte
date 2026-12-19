@@ -17,6 +17,7 @@
 	let { open, initialLibraryId, initialFolder = '', onClose }: Props = $props();
 
 	const formId = $props.id();
+	const ROLE_NAMES: Record<ModelRole, string> = { model: 'Model', component: 'Component', spec: 'Spec' };
 
 	let nameInputEl: HTMLInputElement | undefined = $state();
 
@@ -80,7 +81,7 @@
 		if (studio.writableLibraries.length === 0) return;
 		const trimmed = modelName.trim();
 		if (!trimmed) {
-			formError = 'Model name is required.';
+			formError = 'Name is required.';
 			nameInputEl?.focus();
 			return;
 		}
@@ -105,9 +106,18 @@
 	}
 </script>
 
-<DialogShell {open} title="New CAD Model" busy={creating} width="w-[28rem]" draggable onclose={closeModal}>
+<DialogShell
+	{open}
+	title="Create New"
+	busy={creating}
+	width="w-[34rem]"
+	draggable
+	resizable
+	storageKey="new-model"
+	onclose={closeModal}
+>
 	<form id={formId} class="space-y-3" onsubmit={handleSubmit} novalidate>
-		<FormField label="Model Name" for="new-model-name-input">
+		<FormField label="Name" for="new-model-name-input">
 			<!-- svelte-ignore a11y_autofocus -->
 			<input
 				bind:this={nameInputEl}
@@ -224,7 +234,7 @@
 					/>
 					<span class="leading-tight">
 						<span class="block font-medium">Spec</span>
-						<span class="hint">Shared values, no geometry.</span>
+						<span class="hint">Shared values only.</span>
 					</span>
 				</label>
 			</div>
@@ -301,7 +311,7 @@
 					<span class="loading loading-xs loading-spinner"></span>
 					Creating…
 				{:else}
-					Create Model
+					Create {ROLE_NAMES[role]}
 				{/if}
 			</button>
 		</div>

@@ -335,7 +335,7 @@
 
 			<MenuItem
 				icon={LucideFilePlus}
-				label="New Model…"
+				label="Create New…"
 				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
 				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
 				onclick={() => handleNewModel(node)}

@@ -3716,7 +3716,7 @@ func TestSetupCreateLibrary(t *testing.T) {
 }
 
 // A read-only library still takes user-scope presets, and none of that work writes into it;
-// New Model with no library chosen skips it for the first writable library.
+// Create New with no library chosen skips it for the first writable library.
 func TestReadOnlyLibraryAllowsUserWork(t *testing.T) {
 	pyExe := findTestPython(t)
 	roDir := t.TempDir()
@@ -3780,7 +3780,7 @@ def create_lid(params: LidParams):
 
 	do(http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip"}`)
 	if _, err := os.Stat(filepath.Join(mineDir, "clip", "clip.py")); err != nil {
-		t.Fatalf("New Model did not land in the first writable library: %v", err)
+		t.Fatalf("Create New did not land in the first writable library: %v", err)
 	}
 	untouched("new model")
 }

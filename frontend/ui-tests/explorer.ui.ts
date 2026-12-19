@@ -52,10 +52,10 @@ test('the presets arrow says what it opens, and whether it is open', async ({ ap
 test('a folder has a menu of its own, and a new model can go in it', async ({ app }) => {
 	await app.row('Components').click({ button: 'right' });
 	await expect(app.menu).toHaveAccessibleName('Actions for folder Components');
-	await app.menu.getByRole('menuitem', { name: 'New Model…' }).click();
+	await app.menu.getByRole('menuitem', { name: 'Create New…' }).click();
 
-	const dialog = app.page.getByRole('dialog', { name: 'New CAD Model' });
-	await dialog.getByLabel('Model Name').fill('test_clip');
+	const dialog = app.page.getByRole('dialog', { name: 'Create New' });
+	await dialog.getByLabel('Name').fill('test_clip');
 	await expect(dialog).toContainText('components/test_clip/test_clip.py');
 	await dialog.getByRole('button', { name: 'Create Model' }).click();
 	await expect(app.row('Test Clip')).toBeVisible();

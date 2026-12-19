@@ -398,7 +398,7 @@
 			try {
 				const resp = await api.createLibrary(myModelsDir.trim());
 				const path = resp.info?.path || myModelsDir.trim();
-				// First in the list, so New Model and the starter prompt default to it.
+				// First in the list, so Create New and the starter prompt default to it.
 				libraries = [
 					{
 						uid: nextLibraryDraftUid(),

@@ -190,7 +190,7 @@
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
 			<div class="flex shrink-0 items-center gap-0.5">
 				{#if studio.hasLibraries}
-					<IconButton icon={LucideFilePlus} label="New Model" onclick={() => openNewModel()} />
+					<IconButton icon={LucideFilePlus} label="Create New" onclick={() => openNewModel()} />
 				{/if}
 
 				<IconButton
@@ -455,7 +455,7 @@
 				{:else}
 					<div>No models found.</div>
 					<button type="button" class="btn btn-outline btn-xs" onclick={() => openNewModel()}>
-						+ New Model
+						+ Create New
 					</button>
 				{/if}
 			</div>
