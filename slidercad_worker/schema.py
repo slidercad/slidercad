@@ -39,6 +39,15 @@ def _infer_numeric_bounds(name: str, default: float, is_int: bool) -> dict[str, 
     return {"step": step}
 
 
+def hidden_child_names(
+    nested_cls: type, metadata: Mapping[str, Any], component_link: tuple[str, str, str] | None
+) -> set[str]:
+    """The fields of a group that its parent does not show: all of a linked spec's, which only the spec edits."""
+    if component_link is not None and component_link[2] == "spec":
+        return {f.name for f in dataclasses.fields(nested_cls)}
+    return set(metadata.get("hidden_fields") or ())
+
+
 def resolve_component_link(
     nested_cls: type,
     current_py_path: Path | None,
@@ -262,19 +271,10 @@ def introspect_dataclass(
                 component_index=component_index,
             )
             comp_link = resolve_component_link(nested_cls, current_py_path, component_index)
-            effective_hidden: set[str] = set()
-            if "hidden_fields" in meta:
-                effective_hidden = set(meta.get("hidden_fields") or ())
-                if effective_hidden:
-                    for child_field in nested_fields:
-                        if child_field.get("name") in effective_hidden:
-                            child_field["hidden"] = True
-            elif comp_link is not None and comp_link[2] == "spec":
-                for child_field in nested_fields:
+            effective_hidden = hidden_child_names(nested_cls, meta, comp_link)
+            for child_field in nested_fields:
+                if child_field.get("name") in effective_hidden:
                     child_field["hidden"] = True
-                    child_name = child_field.get("name")
-                    if isinstance(child_name, str):
-                        effective_hidden.add(child_name)
             if is_nullable and default_val is None:
                 group_default_val: Any = None
             elif dataclasses.is_dataclass(default_val):

@@ -670,7 +670,7 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
 
         @dataclass
         class HolderParams:
-            magnet: mod.MagnetParams = group(mod.MagnetParams, preset="thin", show=())
+            magnet: mod.MagnetParams = group(mod.MagnetParams, preset="thin")
 
         built = HolderParams().magnet
         assert (built.diameter, built.thickness) == (6.0, 1)
@@ -678,7 +678,10 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
         assert dict(fields(HolderParams)[0].metadata)["component_preset"] == "thin"
 
         with pytest.raises(ValueError, match=r"group\(MagnetParams\) needs preset=.*disc, thin, partial"):
-            group(mod.MagnetParams, show=())
+            group(mod.MagnetParams)
+        for scope in ({"show": ("diameter",)}, {"show": ()}, {"hide": ()}):
+            with pytest.raises(ValueError, match="a spec's values are edited in the spec"):
+                group(mod.MagnetParams, preset="thin", **scope)
         with pytest.raises(ValueError, match="specs have no Base"):
             group(mod.MagnetParams, preset="base")
         with pytest.raises(ValueError, match="no preset 'missing'"):

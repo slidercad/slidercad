@@ -350,13 +350,9 @@ export function evaluateWhen(
 	return true;
 }
 
-/** Whether a field is a linked spec that only picks a preset, with none of its values editable here. */
-export function isSpecPicker(field: ParamField): boolean {
-	return (
-		field.type === 'group'
-		&& field.component_role === 'spec'
-		&& (field.children ?? []).every((child) => child.hidden)
-	);
+/** Whether a field is a linked spec: a choice of preset, whose values are edited only in the spec. */
+export function isSpecField(field: ParamField): boolean {
+	return field.type === 'group' && field.component_role === 'spec';
 }
 
 /** The top-level fields shown together as Core Parameters, and the groups that get a section each. */
@@ -367,7 +363,7 @@ export function splitFields(fields: ParamField[]): {
 	const coreFields: ParamField[] = [];
 	const nestedGroups: ParamField[] = [];
 	for (const f of fields) {
-		if (f.type === 'group' && !isSpecPicker(f)) {
+		if (f.type === 'group' && !isSpecField(f)) {
 			nestedGroups.push(f);
 		} else {
 			coreFields.push(f);

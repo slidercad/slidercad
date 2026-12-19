@@ -1895,7 +1895,7 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         '__role__ = "spec"\nclass BadSpecParams:\n    x: int = 1\n',
         encoding="utf-8",
     )
-    # Parent model linking the spec (default picker-only, partial show=, and explicit hide=()).
+    # Parent model linking the spec, on its own and with one value bound.
     (lib_dir / "models" / "bracket.py").write_text(
         "from dataclasses import dataclass\n"
         "from slidercad import group\n"
@@ -1903,8 +1903,8 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         "@dataclass\n"
         "class BracketParams:\n"
         '    fastener: FastenerSpecParams = group(FastenerSpecParams, preset="m5")\n'
-        '    fastener_partial: FastenerSpecParams = group(FastenerSpecParams, preset="m8", show=("diameter",))\n'
-        '    fastener_all: FastenerSpecParams = group(FastenerSpecParams, preset="m8", hide=())\n'
+        "    hole: float = 8.4\n"
+        '    bound: FastenerSpecParams = group(FastenerSpecParams, preset="m8", bind={"diameter": "hole"})\n'
         "def create_bracket(params: BracketParams):\n"
         "    return params.fastener.diameter\n",
         encoding="utf-8",
@@ -1959,7 +1959,7 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
     assert "Preset 'm3' of spec FastenerSpecParams is missing field(s): head_diameter" in p_exc.value.message
     presets_file.write_text(complete, encoding="utf-8")
 
-    # Parent model links the spec as component_role="spec" and hides children by default unless show=/hide= is set.
+    # Parent model links the spec as component_role="spec" and always hides its children.
     bracket_schema = state.get_schema("lib/models/bracket")
     by_name = {f["name"]: f for f in bracket_schema["fields"]}
 
@@ -1974,11 +1974,7 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         "head_diameter": 8.5,
     }
 
-    partial_children = {c["name"]: c for c in by_name["fastener_partial"]["children"]}
-    assert not partial_children["diameter"].get("hidden")
-    assert partial_children["head_diameter"].get("hidden") is True
-
-    assert all(not c.get("hidden") for c in by_name["fastener_all"]["children"])
+    assert all(c.get("hidden") is True for c in by_name["bound"]["children"])
 
 
 def test_only_a_spec_may_leave_a_field_without_a_default(tmp_path: Path, cad_available: None) -> None:

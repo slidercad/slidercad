@@ -80,8 +80,8 @@ Ask one question: **does the parent model consume geometry or numbers?**
       no Base preset, never imports `build123d`, never defines `create_<stem>`,
       and never renders or exports. Its own view opens on its preferred preset.
     - When a model links a spec with `group(SpecParams, preset="<key>")`,
-      SliderCAD renders it as a **compact preset picker** by default — you pick
-      _which_ standard you are targeting (e.g. `40 Series — 10mm Slot`) without
+      SliderCAD renders it as a single **preset picker** — you pick _which_
+      standard you are targeting (e.g. `40 Series — 10mm Slot`) without
       accidentally dragging individual profile dimensions out of spec. The
       `preset=` names the one the model was designed around and is required. To
       add or edit a spec's presets, click the spec in the Explorer sidebar; a
@@ -180,9 +180,9 @@ helpers from the `slidercad` package (or plain
       (`group(FastenerParams, params={"head_style": "through"})`). A spec has no
       Base, so `preset=` is required for it and must name one of its presets.
     - **`show=(...)` / `hide=(...)`:** Scope which fields of a nested group
-      appear in the parent's UI. Linked specs hide all fields by default; pass
-      `show=("field_a",)` to expose specific sliders, or `hide=()` to expose all
-      of them. Hidden fields still keep their values and participate in presets.
+      appear in the parent's UI. A spec takes neither: its values are edited
+      only in the spec. Hidden fields still keep their values and participate in
+      presets.
     - **`bind={...}`:** Bind a nested field to a parent or sibling field path
       (for example, `bind={"profile": "profile"}`), hiding the bound child field
       so a shared spec or value is picked once. Bindings run on dataclass

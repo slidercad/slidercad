@@ -580,7 +580,7 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
         "@dataclass\n"
         "class BracketParams:\n"
         "    length: float = param(40.0)\n"
-        '    profile: ProfileParams = group(ProfileParams, preset="s30", show=())\n'
+        '    profile: ProfileParams = group(ProfileParams, preset="s30")\n'
         "def create_bracket(params: BracketParams):\n"
         "    return None\n",
         encoding="utf-8",
@@ -613,7 +613,7 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
     assert 'preset="s30"' in written
     assert "50.0" in written
 
-    # Re-importing the updated model must succeed without ValueError from group(..., show=())
+    # The updated model must import again.
     reloaded = state.get_schema("lib/models/bracket")
     assert reloaded["ok"] is True
     assert reloaded["defaults"]["length"] == 50.0
@@ -665,8 +665,8 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
     )
 
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
-    # Even if stale/user-scoped field values differ from preset defaults, default-linked specs
-    # (no show=/hide=) must NOT dump hidden fields into params={...}.
+    # Even if stale/user-scoped field values differ from preset defaults, linked specs
+    # must NOT dump hidden fields into params={...}.
     preview = state.update_defaults(
         "lib/models/adapter",
         {

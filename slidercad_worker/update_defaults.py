@@ -615,14 +615,8 @@ def _plan_component_group(
         preset_base_inst = load_preset(nested_cls, new_preset or "base")
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
         field_meta = ch["field_obj"].metadata
-        if "hidden_fields" in field_meta:
-            hidden_fields = set(field_meta.get("hidden_fields") or ())
-        else:
-            comp_link = schema.resolve_component_link(nested_cls, plan.py_path, component_index)
-            if comp_link is not None and comp_link[2] == "spec":
-                hidden_fields = {f.name for f in dataclasses.fields(nested_cls)}
-            else:
-                hidden_fields = set()
+        comp_link = schema.resolve_component_link(nested_cls, plan.py_path, component_index)
+        hidden_fields = schema.hidden_child_names(nested_cls, field_meta, comp_link)
         new_params_dict, comp_unsup = _collect_sparse_component_overrides(
             nested_cls,
             raw_dict,

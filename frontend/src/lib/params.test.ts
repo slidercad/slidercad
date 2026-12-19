@@ -181,22 +181,12 @@ describe('params helpers', () => {
 		expect(nestedGroups.map((f) => f.name)).toEqual(['g']);
 	});
 
-	it('splitFields keeps a spec among the core fields unless some of its values are editable', () => {
-		const spec = (name: string, hidden: boolean): ParamField => ({
-			name,
-			path: name,
-			label: name,
-			type: 'group',
-			default: {},
-			description: '',
-			component_role: 'spec',
-			children: [
-				{ name: 'w', path: `${name}.w`, label: 'W', type: 'float', default: 1, description: '', hidden },
-			],
-		});
-		const { coreFields, nestedGroups } = splitFields([spec('picker', true), spec('editable', false)]);
-		expect(coreFields.map((f) => f.name)).toEqual(['picker']);
-		expect(nestedGroups.map((f) => f.name)).toEqual(['editable']);
+	it('splitFields keeps a spec among the core fields', () => {
+		const { coreFields, nestedGroups } = splitFields([
+			{ name: 's', path: 's', label: 'S', type: 'group', default: {}, description: '', component_role: 'spec' },
+		]);
+		expect(coreFields.map((f) => f.name)).toEqual(['s']);
+		expect(nestedGroups).toEqual([]);
 	});
 
 	it('extracts component preset selections, normalizes them for save, and tests nullable groups', () => {
