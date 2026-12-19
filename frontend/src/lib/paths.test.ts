@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	joinPath,
 	findFolderClash,
 	normalizePathKey,
 	pathBasename,
@@ -186,5 +187,13 @@ describe('findFolderClash', () => {
 				'windows',
 			),
 		).toBe('A and B need different folders.');
+	});
+});
+
+describe('joinPath', () => {
+	it("uses the base path's own separator", () => {
+		expect(joinPath('/home/me/lib', 'parts/clips')).toBe('/home/me/lib/parts/clips');
+		expect(joinPath('/home/me/lib/', 'parts')).toBe('/home/me/lib/parts');
+		expect(joinPath('C:\\Models', 'parts/clips')).toBe('C:\\Models\\parts\\clips');
 	});
 });

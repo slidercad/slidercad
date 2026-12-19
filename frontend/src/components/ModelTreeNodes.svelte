@@ -73,7 +73,7 @@
 					aria-expanded={!collapsed}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}
 					onclick={() => studio.toggleFolder(node.key)}
-					oncontextmenu={isLibrary ? (e) => openContextMenu(e, { kind: 'library', node }) : undefined}
+					oncontextmenu={(e) => openContextMenu(e, { kind: 'folder', node })}
 				>
 					<!--
             Node icon: library stack, or a directory folder. It is the row's only leading

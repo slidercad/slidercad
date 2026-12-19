@@ -73,6 +73,12 @@ export function pathDirname(p: string): string {
 	return parent;
 }
 
+/** Adds a relative path written with `/` to a folder's path, with that path's own separator. */
+export function joinPath(base: string, rel: string): string {
+	const sep = WINDOWS_PATH_RE.test(base) ? '\\' : '/';
+	return [base.replace(/[\\/]+$/, ''), ...rel.split('/')].join(sep);
+}
+
 /**
  * Returns the parent directory name (second-to-last segment) for disambiguating
  * colliding library names, or `''` if none exists.

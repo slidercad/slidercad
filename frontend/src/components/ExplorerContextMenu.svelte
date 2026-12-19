@@ -5,7 +5,8 @@
 	export type ExplorerContextTarget =
 		| { kind: 'model'; model: ModelInfo }
 		| { kind: 'preset'; model: ModelInfo; preset: PresetSummary }
-		| { kind: 'library'; node: TreeFolderNode };
+		/** A library, or a folder in one. */
+		| { kind: 'folder'; node: TreeFolderNode };
 </script>
 
 <script lang="ts">
@@ -17,7 +18,6 @@
 	import LucideBadgeCheck from '~icons/lucide/badge-check';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import LucideBookOpen from '~icons/lucide/book-open';
-	import LucideBot from '~icons/lucide/bot';
 	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
 	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideCode from '~icons/lucide/code';
@@ -45,7 +45,7 @@
 		y: number;
 		target: ExplorerContextTarget | null;
 		onClose: () => void;
-		onNewModel?: (libraryId: string) => void;
+		onNewModel?: (libraryId: string, folder: string) => void;
 		onRenameModel?: (model: ModelInfo) => void;
 		onEditTags?: (model: ModelInfo) => void;
 	}
@@ -130,14 +130,9 @@
 		studio.viewLibraryReadme(libraryId);
 	}
 
-	function handleAskAgent(libraryId: string) {
+	function handleNewModel(node: TreeFolderNode) {
 		onClose();
-		studio.openAgentPrompt(libraryId);
-	}
-
-	function handleNewModel(libraryId: string) {
-		onClose();
-		onNewModel?.(libraryId);
+		onNewModel?.(node.libraryId, node.relPath);
 	}
 
 	function handleRefreshLibraries() {
@@ -145,12 +140,12 @@
 		void studio.refreshModels();
 	}
 
-	function handleCollapseOrExpand() {
+	function handleCollapseOrExpand(node: TreeFolderNode) {
 		onClose();
-		if (studio.canExpandFolders) {
-			studio.expandAllFolders();
+		if (studio.isFolderCollapsed(node.key)) {
+			studio.expandAllFolders([node]);
 		} else {
-			studio.collapseAll();
+			studio.collapseAll([node]);
 		}
 	}
 
@@ -169,7 +164,7 @@
 			? `Actions for ${target.model.name}`
 			: target.kind === 'preset'
 				? `Actions for preset ${target.preset.label}`
-				: `Actions for library ${target.node.label}`}
+				: `Actions for ${target.node.nodeType === 'library' ? 'library' : 'folder'} ${target.node.label}`}
 		{onClose}
 	>
 		{#if target.kind === 'model'}
@@ -327,8 +322,10 @@
 			{/if}
 		{:else}
 			{@const node = target.node}
+			{@const isLibrary = node.nodeType === 'library'}
+			{@const collapsed = studio.isFolderCollapsed(node.key)}
 
-			{#if node.nodeType === 'library'}
+			{#if isLibrary}
 				<MenuItem
 					icon={LucideBookOpen}
 					label="View README"
@@ -341,18 +338,18 @@
 				label="New Model…"
 				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
 				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
-				onclick={() => handleNewModel(node.libraryId)}
-			/>
-
-			<MenuItem
-				icon={LucideBot}
-				label="Ask AI Agent…"
-				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
-				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
-				onclick={() => handleAskAgent(node.libraryId)}
+				onclick={() => handleNewModel(node)}
 			/>
 
 			{#if studio.hasDesktop && node.path}
+				<!-- Without an editor command the system would open a folder in its file manager. -->
+				{#if studio.config.editor_command}
+					<MenuItem
+						icon={LucideCode}
+						label="Open in Editor"
+						onclick={() => handleOpenInEditor(node.path ?? '')}
+					/>
+				{/if}
 				<MenuItem
 					icon={LucideFolderOpen}
 					label={revealLabel}
@@ -360,8 +357,16 @@
 				/>
 			{/if}
 
+			{#if !isLibrary}
+				<MenuItem
+					icon={LucideCopy}
+					label="Copy Relative Path"
+					onclick={() => handleCopyRelativePath(node.relPath)}
+				/>
+			{/if}
+
 			{@const libStatus = studio.libraryStatuses[node.libraryId]}
-			{#if studio.hasDesktop && libStatus?.updatable}
+			{#if isLibrary && studio.hasDesktop && libStatus?.updatable}
 				<MenuItem
 					icon={LucideArrowDownToLine}
 					label="Update Library…"
@@ -375,13 +380,16 @@
 				</MenuItem>
 			{/if}
 
-			<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
+			{#if isLibrary}
+				<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
+			{/if}
 
 			<MenuItem
-				icon={studio.canExpandFolders ? LucideChevronsUpDown : LucideChevronsDownUp}
-				label={studio.canExpandFolders ? 'Expand All Folders' : 'Collapse All'}
-				disabled={!studio.hasExpandedTreeNodes && !studio.canExpandFolders}
-				onclick={handleCollapseOrExpand}
+				icon={collapsed ? LucideChevronsUpDown : LucideChevronsDownUp}
+				label={collapsed ? 'Expand All' : 'Collapse All'}
+				title={collapsed ? 'Open this and every folder in it' : 'Close this and everything in it'}
+				disabled={!collapsed && !studio.hasExpandedNodes([node])}
+				onclick={() => handleCollapseOrExpand(node)}
 			/>
 		{/if}
 	</ContextMenu>

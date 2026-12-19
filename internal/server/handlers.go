@@ -909,6 +909,23 @@ func toPascalCase(name string) string {
 // extension dropped, and a <name>/<name>.py directory wrapper collapsed. No
 // directory name carries meaning, so a models/ segment is part of the ID.
 // Derived from the path actually written so it cannot drift from discovery.
+// scaffoldFolder resolves the folder a new model goes in, given relative to its library with
+// forward slashes ("" for the library itself). It must exist. Links are the caller's to reject.
+func scaffoldFolder(libraryRoot, folder string) (string, error) {
+	if folder == "" {
+		return libraryRoot, nil
+	}
+	rel := filepath.FromSlash(folder)
+	if !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("Folder must be inside the library.")
+	}
+	dir := filepath.Join(libraryRoot, rel)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("Folder %q was not found in the library.", folder)
+	}
+	return dir, nil
+}
+
 func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	rel, err := filepath.Rel(libraryRoot, pyPath)
 	if err != nil {
@@ -1291,6 +1308,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		Mode      string `json:"mode"`
 		TargetDir string `json:"target_dir"`
 		LibraryID string `json:"library_id"`
+		Folder    string `json:"folder"`
 		Name      string `json:"name"`
 		Template  string `json:"template"`
 		Role      string `json:"role"`
@@ -1480,9 +1498,14 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Every role gets the documented root-level layout: no folder name carries meaning, so
-		// the app does not invent one. Users move the file wherever suits their library.
-		modelDir := filepath.Join(targetLib.Path, name)
+		// Every role gets the same <name>/<name>.py, at the library's root unless the user chose a
+		// folder: no folder name carries meaning, so the app does not invent one.
+		folder, err := scaffoldFolder(targetLib.Path, req.Folder)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_folder", err.Error())
+			return
+		}
+		modelDir := filepath.Join(folder, name)
 		pyPath := filepath.Join(modelDir, name+".py")
 		if err := ensureNoSymlinkTree(targetLib.Path, pyPath); err != nil {
 			if errors.Is(err, errSymlinkNotAllowed) {
@@ -1737,8 +1760,13 @@ func buildDesktopCommand(customCmd, targetPath string, reveal bool) (string, []s
 }
 
 func (s *Server) handleDesktopOpenEditor(w http.ResponseWriter, r *http.Request) {
-	cfg, resolvedPath, ok := s.validateDesktopPath(w, r, false, true)
+	cfg, resolvedPath, ok := s.validateDesktopPath(w, r, false, false)
 	if !ok {
+		return
+	}
+	// The system's default for a folder is its file manager, or on macOS launching it when it is an app.
+	if info, err := os.Stat(resolvedPath); strings.TrimSpace(cfg.EditorCommand) == "" && (err != nil || info.IsDir()) {
+		writeError(w, http.StatusBadRequest, "editor_not_configured", "Set an editor command in Settings to open folders")
 		return
 	}
 	cmdName, args, err := buildDesktopCommand(cfg.EditorCommand, resolvedPath, false)

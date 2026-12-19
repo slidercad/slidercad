@@ -66,6 +66,7 @@
 
 	let newModelOpen = $state(false);
 	let newModelLibraryId = $state<string | undefined>(undefined);
+	let newModelFolder = $state('');
 	let renameModelTarget = $state<ModelInfo | null>(null);
 	let editTagsTarget = $state<ModelInfo | null>(null);
 	let editTagsReadOnly = $derived(
@@ -109,8 +110,9 @@
 		});
 	});
 
-	function openNewModel(libraryId?: string) {
+	function openNewModel(libraryId?: string, folder = '') {
 		newModelLibraryId = libraryId;
+		newModelFolder = folder;
 		newModelOpen = true;
 	}
 
@@ -469,12 +471,17 @@
 	y={contextMenu.y}
 	target={contextMenu.target}
 	onClose={closeContextMenu}
-	onNewModel={(libId) => openNewModel(libId)}
+	onNewModel={openNewModel}
 	onRenameModel={(model) => (renameModelTarget = model)}
 	onEditTags={(model) => (editTagsTarget = model)}
 />
 
-<NewModelModal open={newModelOpen} initialLibraryId={newModelLibraryId} onClose={closeNewModel} />
+<NewModelModal
+	open={newModelOpen}
+	initialLibraryId={newModelLibraryId}
+	initialFolder={newModelFolder}
+	onClose={closeNewModel}
+/>
 
 <AgentPromptModal />
 <LibraryReadmeModal />

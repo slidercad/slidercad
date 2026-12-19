@@ -1,4 +1,5 @@
 import { BASE_PRESET_KEY, isCustomBaseLabel } from './presetSelection';
+import { joinPath } from './paths';
 import { isModelUntagged, matchModelTagSlugs, normalizeTags, tagSlug } from './tags';
 import type { Library, ModelInfo, PresetSummary } from './types';
 
@@ -10,6 +11,8 @@ export interface TreeFolderNode {
 	label: string;
 	subtitle?: string;
 	path?: string;
+	/** A directory's path inside its library, with forward slashes; '' for the library itself. */
+	relPath: string;
 	libraryId: string;
 	error?: string;
 	children: TreeNode[];
@@ -272,6 +275,7 @@ function createLibraryRoot(
 		label: lib.name || lib.id,
 		subtitle: dupName && lib.path ? parentDirLabel(lib.path) : undefined,
 		path: lib.path,
+		relPath: '',
 		libraryId: lib.id,
 		error: libraryErrors[lib.id] || undefined,
 		children: [],
@@ -444,7 +448,8 @@ export function buildModelTree(
 
 			for (let i = 0; i < folders.length; i += 1) {
 				const segment = folders[i];
-				const key = `folder:${model.library_id}:${folders.slice(0, i + 1).join('/')}`;
+				const relPath = folders.slice(0, i + 1).join('/');
+				const key = `folder:${model.library_id}:${relPath}`;
 				const label = model.folder_labels?.[i] || segment;
 				let node = groupNodes.get(key);
 				if (!node) {
@@ -453,6 +458,8 @@ export function buildModelTree(
 						key,
 						nodeType: 'directory',
 						label,
+						path: lib.path ? joinPath(lib.path, relPath) : undefined,
+						relPath,
 						libraryId: lib.id,
 						children: [],
 						modelCount: 0,

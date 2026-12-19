@@ -9,10 +9,12 @@
 	interface Props {
 		open: boolean;
 		initialLibraryId?: string;
+		/** A folder of that library to create the model in, as `parts/clips`; its root when empty. */
+		initialFolder?: string;
 		onClose: () => void;
 	}
 
-	let { open, initialLibraryId, onClose }: Props = $props();
+	let { open, initialLibraryId, initialFolder = '', onClose }: Props = $props();
 
 	const formId = $props.id();
 
@@ -29,6 +31,9 @@
 		const lib = studio.writableLibraries.find((l) => l.id === libraryId);
 		return lib?.name || lib?.id || 'the library';
 	});
+
+	// Picking another library leaves the folder behind.
+	let folder = $derived(libraryId === initialLibraryId ? initialFolder : '');
 
 	let previewName = $derived.by(() => {
 		const trimmed = modelName.trim();
@@ -88,6 +93,7 @@
 				template,
 				role,
 				...(libraryId ? { library_id: libraryId } : {}),
+				...(folder ? { folder } : {}),
 			});
 			creating = false;
 			closeModal();
@@ -121,8 +127,13 @@
 				class:input-error={Boolean(formError)}
 			/>
 			<span id="new-model-name-hint" class="hint mt-1 break-all">
-				Creates <code>{previewName}/{previewName}.py</code> at the root of
-				<strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
+				{#if folder}
+					Creates <code>{folder}/{previewName}/{previewName}.py</code> in
+					<strong>{targetLibraryName}</strong>.
+				{:else}
+					Creates <code>{previewName}/{previewName}.py</code> at the root of
+					<strong>{targetLibraryName}</strong>. Move it anywhere afterwards.
+				{/if}
 			</span>
 		</FormField>
 

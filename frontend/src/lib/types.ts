@@ -436,6 +436,8 @@ export interface ScaffoldRequest {
 	mode: 'demo' | 'new';
 	target_dir?: string;
 	library_id?: string;
+	/** The library folder to put a new model in, e.g. `parts/clips`; its root when left out. */
+	folder?: string;
 	name?: string;
 	template?: string;
 	role?: ModelRole;

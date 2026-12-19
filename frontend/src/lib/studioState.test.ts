@@ -55,6 +55,7 @@ vi.mock('./api', () => ({
 
 import type { CadViewportController } from './cadViewer';
 import { ApiRequestError } from './api';
+import { collectPresetModelNodes, type TreeFolderNode } from './modelTree';
 import { StudioState } from './studioState.svelte';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
@@ -2093,7 +2094,7 @@ describe('StudioState tags & browse mode', () => {
 
 		// A subsequent search still auto-expands matching presets
 		state.searchQuery = '13-Pack';
-		const searchedNode = state.presetModelNodes[0];
+		const searchedNode = collectPresetModelNodes(state.modelTree)[0];
 		expect(searchedNode.presetsExpandedByDefault).toBe(true);
 		expect(state.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(false);
 		expect(state.hasExpandedTreeNodes).toBe(true);
@@ -2103,6 +2104,31 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(true);
 		expect(state.hasExpandedTreeNodes).toBe(false);
 		expect(state.canExpandFolders).toBe(false);
+	});
+
+	it('collapses and expands only the folder it is given', () => {
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
+		state.models = [
+			{ ...makeModel('lib/parts/clips/clip', '/lib/parts/clips/clip.py'), folders: ['parts', 'clips'] },
+			{ ...makeModel('lib/boxes/box', '/lib/boxes/box.py'), folders: ['boxes'] },
+		];
+		const library = state.modelTree[0] as TreeFolderNode;
+		const parts = library.children.filter((node) => node.key === 'folder:lib:parts');
+		const collapsed = () =>
+			['lib:lib', 'folder:lib:boxes', 'folder:lib:parts', 'folder:lib:parts/clips'].filter((key) =>
+				state.isFolderCollapsed(key),
+			);
+
+		state.collapseAll(parts);
+		expect(collapsed()).toEqual(['folder:lib:parts', 'folder:lib:parts/clips']);
+		expect(state.hasExpandedNodes(parts)).toBe(false);
+		state.expandAllFolders(parts);
+		expect(collapsed()).toEqual([]);
 	});
 
 	it("saveModelTags moves the user's own tags into a writable library and keeps them local in a read-only one", async () => {
