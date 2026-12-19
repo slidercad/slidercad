@@ -1580,6 +1580,11 @@ dialog.studio-dialog {
 		padding-block: var(--nav-pane-header-pad-y);
 	}
 
+	/* Straight above a section it is also that section's top line, so it is as faint as the others. */
+	.nav-pane__header:has(+ :where(.nav-pane__sections), + :where(.nav-pane__scroll) :where(.nav-pane__sections)) {
+		border-bottom-color: var(--nav-pane-band-top-color);
+	}
+
 	/*
 	 * The part of a pane that scrolls beneath its header. It is positioned so the rows' screen reader
 	 * labels, which are absolute, stay inside it: otherwise they make the page itself taller than the
