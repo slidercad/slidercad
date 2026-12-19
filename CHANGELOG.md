@@ -32,6 +32,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **The whole app no longer slides up under its title bar** when you follow a link to a heading in a README while the Explorer's list is taller than the window.
 - **A model's whole row in the Explorer takes clicks and right-clicks.** The top and bottom edges lit up but did nothing.
 - **Screen readers now say what the arrow beside a model opens**, as in "4 presets of Gridfinity Bin". They read only the number.
+- **The 3D view's toolbar fits after you resize the window with nothing drawn**, such as while a spec is open. It kept its old width, which cut off the help button at its right end.
 
 ## [0.10.0] - 2026-12-18
 

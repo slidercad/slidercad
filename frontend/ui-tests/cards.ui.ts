@@ -35,3 +35,16 @@ test('a pane can be resized from anywhere in the gap beside it', async ({ app })
 		expect(await width(), `dragged from ${x}px into the gap`).toBeCloseTo(before + 40, 0);
 	}
 });
+
+test("the viewer's toolbar fits a narrower window while no model is drawn", async ({ app }) => {
+	const { page } = app;
+	const width = async (selector: string) => (await page.locator(selector).boundingBox())!.width;
+	await app.open('Gridfinity Bin');
+	// A spec has nothing to draw.
+	await app.row('Magnet Disc').click();
+	await expect(page.getByRole('button', { name: 'Export model' })).toBeDisabled();
+	const before = await width('#cad-viewer-root');
+	await page.setViewportSize({ width: 1100, height: 900 });
+	await expect.poll(() => width('#cad-viewer-root')).toBeLessThan(before);
+	await expect.poll(() => width('.tcv_cad_toolbar')).toBe(await width('#cad-viewer-root'));
+});

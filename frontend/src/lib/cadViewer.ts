@@ -507,8 +507,14 @@ export class CadViewportController {
 	}
 
 	private syncSize(): void {
-		if (!this.viewer || !this.hasRendered) return;
+		if (!this.viewer || !this.display) return;
 		const { cadWidth, height, treeWidth } = this.getDimensions();
+		if (!this.hasRendered) {
+			// resizeCadView needs a drawn model, but the toolbar is on screen without one.
+			this.display.setSizes({ cadWidth, height, treeWidth, glass: true, tools: true });
+			this.display.updateToolbarCollapse(cadWidth);
+			return;
+		}
 		if (this.viewer.cadWidth === cadWidth && this.viewer.height === height && this.viewer.treeWidth === treeWidth) {
 			return;
 		}
@@ -562,7 +568,7 @@ export class CadViewportController {
 
 	private initResizeObserver(): void {
 		this.resizeObserver = new ResizeObserver(() => {
-			if (!this.viewer || !this.hasRendered) return;
+			if (!this.viewer) return;
 			if (this.rafId !== null) cancelAnimationFrame(this.rafId);
 			this.rafId = requestAnimationFrame(() => {
 				this.rafId = null;
