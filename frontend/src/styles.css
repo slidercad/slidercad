@@ -610,7 +610,7 @@ dialog.studio-dialog {
 		--splitter-glow-width: 3px;
 		/* How much of the line lights up, its faded ends included */
 		--splitter-glow-length: 80%;
-		--splitter-hover-delay: 150ms;
+		--splitter-hover-delay: 60ms;
 		/* Cards: the handle, and how far the glow reaches from the middle of it. Five pairs of dots fit it on
 		   whole pixels, centred on a 1px line: an odd width, an even length. */
 		--splitter-handle-width: 13px;
