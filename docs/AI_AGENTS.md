@@ -43,8 +43,8 @@ agent in **Settings → AI Agents**, then start a new session.
 
 ## 5. Ask for a part
 
-Right-click a library in SliderCAD's explorer and choose **Ask AI Agent…** (an
-empty library offers it too). It shows a first request you can edit and copy:
+Start with a request like this one. In an empty library, **Ask your AI agent for
+one…** writes it for you with the library's name filled in:
 
 ```text
 Use the slidercad-modeling skill to make a new SliderCAD model in <your library>, following the AGENTS.md there.

@@ -310,17 +310,8 @@ export class StudioState {
 		});
 	});
 
-	expandableFolderKeys = $derived.by<string[]>(() => collectFolderKeys(this.modelTree));
-	presetModelNodes = $derived.by<TreeModelNode[]>(() => collectPresetModelNodes(this.modelTree));
-	hasExpandedTreeNodes = $derived.by<boolean>(() => {
-		const hasExpandedFolder =
-			!this.isFiltering && this.expandableFolderKeys.some((key) => !this.isFolderCollapsed(key));
-		if (hasExpandedFolder) return true;
-		return this.presetModelNodes.some((node) => !this.isNodeCollapsed(node.key, !node.presetsExpandedByDefault));
-	});
-	canExpandFolders = $derived(
-		!this.isFiltering && this.expandableFolderKeys.length > 0 && !this.hasExpandedTreeNodes,
-	);
+	hasExpandedTreeNodes = $derived(this.hasExpandedNodes());
+	canExpandFolders = $derived(!this.isFiltering && this.modelTree.length > 0 && !this.hasExpandedTreeNodes);
 
 	toggleRoleFilter(role: ExplorerRole): void {
 		if (this.selectedRoles.includes(role)) {
@@ -426,28 +417,39 @@ export class StudioState {
 		this.saveCollapsedFolders();
 	}
 
-	expandAllFolders(): void {
+	/** Whether any folder or list of presets in `nodes`, by default the whole Explorer, is open. */
+	hasExpandedNodes(nodes: TreeNode[] = this.modelTree): boolean {
+		return (
+			(!this.isFiltering && collectFolderKeys(nodes).some((key) => !this.isFolderCollapsed(key)))
+			|| collectPresetModelNodes(nodes).some(
+				(node) => !this.isNodeCollapsed(node.key, !node.presetsExpandedByDefault),
+			)
+		);
+	}
+
+	expandAllFolders(nodes: TreeNode[] = this.modelTree): void {
 		const next = { ...this.collapsedFolders };
-		for (const key of this.expandableFolderKeys) {
+		for (const key of collectFolderKeys(nodes)) {
 			delete next[key];
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
 	}
 
-	collapseAll(): void {
+	collapseAll(nodes: TreeNode[] = this.modelTree): void {
 		if (!this.isFiltering) {
 			const nextFolders = { ...this.collapsedFolders };
-			for (const key of this.expandableFolderKeys) {
+			for (const key of collectFolderKeys(nodes)) {
 				nextFolders[key] = true;
 			}
 			this.collapsedFolders = nextFolders;
 			this.saveCollapsedFolders();
 		}
 
-		if (this.presetModelNodes.length > 0) {
+		const presetModels = collectPresetModelNodes(nodes);
+		if (presetModels.length > 0) {
 			const nextNodes = { ...this.nodeCollapseOverrides };
-			for (const node of this.presetModelNodes) {
+			for (const node of presetModels) {
 				const defaultCollapsed = !node.presetsExpandedByDefault;
 				if (defaultCollapsed) {
 					delete nextNodes[node.key];

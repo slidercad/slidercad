@@ -126,7 +126,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
   `draft`/`standard`/`fine`/`custom` tessellation quality presets and optional
   `export_filename(params)` naming; quick desktop actions (**Open in Editor**,
   **Reveal in Folder**, **Open in Slicer**); built-in offline demo library;
-  **New Model** scaffolding; first-launch Python/`uv` onboarding wizard; and 6
+  **Create New** scaffolding; first-launch Python/`uv` onboarding wizard; and 6
   curated daisyUI themes.
 - **Desktop & Web-Portable Server Modes**: Run as a native Wails v3 desktop app
   (Linux, macOS, Windows) or compile a headless HTTP/SSE server (`-tags server`,
@@ -191,7 +191,7 @@ what it runs.
    open your own `build123d` repository / the built-in offline **Demo Library**,
    and configure a Python interpreter (or provision one via `uv`).
 2. Browse libraries and models from the left Explorer sidebar, or create a new
-   parametric model with **New Model**.
+   parametric model with **Create New**.
 3. Adjust parameters in real time, save and verify presets, or export `.STL`,
    `.STEP`, and `.3MF`.
 

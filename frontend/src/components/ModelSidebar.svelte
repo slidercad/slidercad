@@ -66,6 +66,7 @@
 
 	let newModelOpen = $state(false);
 	let newModelLibraryId = $state<string | undefined>(undefined);
+	let newModelFolder = $state('');
 	let renameModelTarget = $state<ModelInfo | null>(null);
 	let editTagsTarget = $state<ModelInfo | null>(null);
 	let editTagsReadOnly = $derived(
@@ -109,8 +110,9 @@
 		});
 	});
 
-	function openNewModel(libraryId?: string) {
+	function openNewModel(libraryId?: string, folder = '') {
 		newModelLibraryId = libraryId;
+		newModelFolder = folder;
 		newModelOpen = true;
 	}
 
@@ -188,7 +190,7 @@
 			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
 			<div class="flex shrink-0 items-center gap-0.5">
 				{#if studio.hasLibraries}
-					<IconButton icon={LucideFilePlus} label="New Model" onclick={() => openNewModel()} />
+					<IconButton icon={LucideFilePlus} label="Create New" onclick={() => openNewModel()} />
 				{/if}
 
 				<IconButton
@@ -453,7 +455,7 @@
 				{:else}
 					<div>No models found.</div>
 					<button type="button" class="btn btn-outline btn-xs" onclick={() => openNewModel()}>
-						+ New Model
+						+ Create New
 					</button>
 				{/if}
 			</div>
@@ -469,12 +471,17 @@
 	y={contextMenu.y}
 	target={contextMenu.target}
 	onClose={closeContextMenu}
-	onNewModel={(libId) => openNewModel(libId)}
+	onNewModel={openNewModel}
 	onRenameModel={(model) => (renameModelTarget = model)}
 	onEditTags={(model) => (editTagsTarget = model)}
 />
 
-<NewModelModal open={newModelOpen} initialLibraryId={newModelLibraryId} onClose={closeNewModel} />
+<NewModelModal
+	open={newModelOpen}
+	initialLibraryId={newModelLibraryId}
+	initialFolder={newModelFolder}
+	onClose={closeNewModel}
+/>
 
 <AgentPromptModal />
 <LibraryReadmeModal />

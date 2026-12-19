@@ -33,7 +33,9 @@ workstation:
       Windows junction in place, so the resolved target is additionally rejected
       when it is still a directory link; a path _through_ a junction already
       fails to resolve. A junction planted inside a configured root therefore
-      cannot redirect these actions outside it.
+      cannot redirect these actions outside it. `open-editor` takes a folder
+      only when an editor command is set, so the system's default action never
+      runs on one.
     - `POST /api/cli/install` (macOS, desktop-only) links `slidercad-cli` into
       `/usr/local/bin` with administrator rights that macOS asks for itself. It
       takes nothing from the request: the server derives the target from the

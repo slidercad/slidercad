@@ -2218,7 +2218,6 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 			"mode":       "new",
 			"name":       flexibleName,
 			"library_id": demoResp.LibraryID,
-			"template":   "parametric",
 		})
 		rec = httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
@@ -2244,7 +2243,6 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		"mode":       "new",
 		"name":       "cable_clip",
 		"library_id": demoResp.LibraryID,
-		"template":   "parametric",
 	})
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(newBody)))
@@ -2279,23 +2277,21 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 }
 
 func TestStarterModelSourceDeclarations(t *testing.T) {
-	for _, template := range []string{"parametric", "script"} {
-		plain := buildStarterModelSource("clip", template, "model")
-		if strings.Contains(plain, "__role__") {
-			t.Fatalf("%s: defaults must not be declared:\n%s", template, plain)
+	plain := buildStarterModelSource("clip", "model")
+	// Library-author features have no place in someone's first model.
+	for _, unwanted := range []string{"__role__", "group(", "export_filename", "EXPORT_STL", "EXPORT_STEP"} {
+		if strings.Contains(plain, unwanted) {
+			t.Errorf("starter model must not contain %s:\n%s", unwanted, plain)
 		}
-		if strings.Contains(plain, "EXPORT_STL") || strings.Contains(plain, "EXPORT_STEP") {
-			t.Fatalf("%s: starter model must not contain EXPORT_STL/EXPORT_STEP:\n%s", template, plain)
-		}
-		declared := buildStarterModelSource("clip", template, "component")
-		if !strings.Contains(declared, "\n__role__ = \"component\"\n") {
-			t.Fatalf("%s: missing __role__ in:\n%s", template, declared)
-		}
+	}
+	declared := buildStarterModelSource("clip", "component")
+	if !strings.Contains(declared, "\n__role__ = \"component\"\n") {
+		t.Errorf("missing __role__ in:\n%s", declared)
 	}
 }
 
 func TestStarterModelSourceUsesReadableName(t *testing.T) {
-	src := buildStarterModelSource("cable_clip", "parametric", "model")
+	src := buildStarterModelSource("cable_clip", "model")
 	for _, want := range []string{
 		`"""Cable Clip — parametric build123d model."""`,
 		"class CableClipParams:",
@@ -2323,19 +2319,11 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	}
 	specLibID := cfg.Libraries[0].ID
 
-	for _, tc := range []struct {
-		payload map[string]any
-		code    string
-	}{
-		{map[string]any{"mode": "new", "name": "clip", "role": "assembly"}, "invalid_role"},
-		{map[string]any{"mode": "new", "name": "extrusion", "role": "spec", "template": "script"}, "invalid_template"},
-	} {
-		body, _ := json.Marshal(tc.payload)
-		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
-		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
-			t.Fatalf("%v: got %d %s, want 400 %s", tc.payload, rec.Code, rec.Body.String(), tc.code)
-		}
+	badBody, _ := json.Marshal(map[string]any{"mode": "new", "name": "clip", "role": "assembly"})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(badBody)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_role") {
+		t.Fatalf("unknown role: got %d %s, want 400 invalid_role", rec.Code, rec.Body.String())
 	}
 
 	// Valid spec scaffold generates data-only @dataclass with __role__ = "spec"
@@ -2343,10 +2331,9 @@ func TestScaffoldRoleValidation(t *testing.T) {
 		"mode":       "new",
 		"name":       "extrusion_profile",
 		"role":       "spec",
-		"template":   "parametric",
 		"library_id": specLibID,
 	})
-	rec := httptest.NewRecorder()
+	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("spec scaffold got %d %s, want 200", rec.Code, rec.Body.String())
@@ -2603,6 +2590,24 @@ func TestDesktopActionsContainmentAndServerMode(t *testing.T) {
 		t.Fatalf("unexpected editor command: cmd=%q args=%v", ranCmd, ranArgs)
 	}
 
+	// open-editor opens a folder with the configured editor only, never the system's default for one
+	libBody, _ := json.Marshal(map[string]string{"path": libDir})
+	openLib := func() int {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/desktop/open-editor", bytes.NewReader(libBody)))
+		return rec.Code
+	}
+	resolvedLib, _ := filepath.EvalSymlinks(libDir)
+	if code := openLib(); code != http.StatusOK || ranArgs[1] != resolvedLib {
+		t.Fatalf("open-editor on a folder = %d, args=%v", code, ranArgs)
+	}
+	if _, err := srv.cfgStore.Update(func(c *config.Config) { c.EditorCommand = "" }); err != nil {
+		t.Fatal(err)
+	}
+	if code := openLib(); code != http.StatusBadRequest {
+		t.Fatalf("open-editor on a folder with no editor = %d, want 400", code)
+	}
+
 	// Valid open-slicer on exportStl
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/desktop/open-slicer", bytes.NewReader(expBody)))
@@ -2794,7 +2799,6 @@ func TestScaffoldRejectsSymlinks(t *testing.T) {
 		"mode":       "new",
 		"library_id": "lib",
 		"name":       "my_part",
-		"template":   "parametric",
 	})
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(newBody)))
@@ -2803,6 +2807,52 @@ func TestScaffoldRejectsSymlinks(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(outsideModels); err != nil || len(entries) != 0 {
 		t.Fatalf("expected outsideModels to remain empty, entries=%v err=%v", entries, err)
+	}
+}
+
+func TestScaffoldIntoFolder(t *testing.T) {
+	srv := newTestServer(t, nil)
+	base := t.TempDir()
+	libDir := filepath.Join(base, "lib")
+	if err := os.MkdirAll(filepath.Join(libDir, "parts", "clips"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(libDir, "notes.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scaffold := func(folder string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"mode": "new", "library_id": "lib", "folder": folder, "name": "my_clip"})
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/models/scaffold", bytes.NewReader(body)))
+		return rec
+	}
+
+	rec := scaffold("parts/clips")
+	var resp struct {
+		ModelID string `json:"model_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("scaffold into a folder = %d %s", rec.Code, rec.Body.String())
+	}
+	if resp.ModelID != "lib/parts/clips/my_clip" {
+		t.Errorf("model_id = %q", resp.ModelID)
+	}
+	if _, err := os.Stat(filepath.Join(libDir, "parts", "clips", "my_clip", "my_clip.py")); err != nil {
+		t.Error(err)
+	}
+
+	for _, folder := range []string{"..", "../outside", "parts/../../outside", base, "missing", "notes.txt"} {
+		if rec := scaffold(folder); rec.Code != http.StatusBadRequest {
+			t.Errorf("folder %q = %d, want 400", folder, rec.Code)
+		}
+	}
+	if entries, _ := os.ReadDir(base); len(entries) != 1 {
+		t.Errorf("something was created outside the library: %v", entries)
 	}
 }
 
@@ -3652,7 +3702,7 @@ func TestSetupCreateLibrary(t *testing.T) {
 }
 
 // A read-only library still takes user-scope presets, and none of that work writes into it;
-// New Model with no library chosen skips it for the first writable library.
+// Create New with no library chosen skips it for the first writable library.
 func TestReadOnlyLibraryAllowsUserWork(t *testing.T) {
 	pyExe := findTestPython(t)
 	roDir := t.TempDir()
@@ -3716,7 +3766,7 @@ def create_lid(params: LidParams):
 
 	do(http.MethodPost, "/api/models/scaffold", `{"mode":"new","name":"clip"}`)
 	if _, err := os.Stat(filepath.Join(mineDir, "clip", "clip.py")); err != nil {
-		t.Fatalf("New Model did not land in the first writable library: %v", err)
+		t.Fatalf("Create New did not land in the first writable library: %v", err)
 	}
 	untouched("new model")
 }

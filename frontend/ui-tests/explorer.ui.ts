@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './app';
 
@@ -47,4 +47,22 @@ test('the presets arrow says what it opens, and whether it is open', async ({ ap
 	await expect(arrow).toHaveAttribute('aria-expanded', 'false');
 	await arrow.click();
 	await expect(arrow).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a folder has a menu of its own, and a new model can go in it', async ({ app }) => {
+	await app.row('Components').click({ button: 'right' });
+	await expect(app.menu).toHaveAccessibleName('Actions for folder Components');
+	await app.menu.getByRole('menuitem', { name: 'Create New…' }).click();
+
+	const dialog = app.page.getByRole('dialog', { name: 'Create New' });
+	await dialog.getByLabel('Name').fill('test_clip');
+	await expect(dialog).toContainText('components/test_clip/test_clip.py');
+	await dialog.getByRole('button', { name: 'Create Model' }).click();
+	await expect(app.row('Test Clip')).toBeVisible();
+	expect(existsSync(path.join(app.libraryDir, 'components', 'test_clip', 'test_clip.py'))).toBe(true);
+
+	await app.row('Components').click({ button: 'right' });
+	await app.menu.getByRole('menuitem', { name: 'Collapse All' }).click();
+	await expect(app.row('Test Clip')).toBeHidden();
+	await expect(app.row('Gridfinity Bin')).toBeVisible();
 });

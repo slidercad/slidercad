@@ -909,6 +909,23 @@ func toPascalCase(name string) string {
 // extension dropped, and a <name>/<name>.py directory wrapper collapsed. No
 // directory name carries meaning, so a models/ segment is part of the ID.
 // Derived from the path actually written so it cannot drift from discovery.
+// scaffoldFolder resolves the folder a new model goes in, given relative to its library with
+// forward slashes ("" for the library itself). It must exist. Links are the caller's to reject.
+func scaffoldFolder(libraryRoot, folder string) (string, error) {
+	if folder == "" {
+		return libraryRoot, nil
+	}
+	rel := filepath.FromSlash(folder)
+	if !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("Folder must be inside the library.")
+	}
+	dir := filepath.Join(libraryRoot, rel)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("Folder %q was not found in the library.", folder)
+	}
+	return dir, nil
+}
+
 func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	rel, err := filepath.Rel(libraryRoot, pyPath)
 	if err != nil {
@@ -923,7 +940,7 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	return libraryID + "/" + strings.Join(append(parents, stem), "/"), nil
 }
 
-func buildStarterModelSource(name, template, role string) string {
+func buildStarterModelSource(name, role string) string {
 	pascal := toPascalCase(name)
 	display := toDisplayName(name)
 	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
@@ -954,30 +971,15 @@ class %sParams:
 `, display, declarations, pascal)
 	}
 
-	if template == "script" {
-		return fmt.Sprintf(`"""%s — standalone build123d script."""
-%s
-import build123d as b3d
-
-with b3d.BuildPart() as bp:
-    b3d.Box(40.0, 30.0, 10.0)
-
-part = bp.part
-part.label = "%s"
-`, display, declarations, display)
-	}
-
 	return fmt.Sprintf(`"""%s — parametric build123d model."""
 %s
 from dataclasses import dataclass
 
-from slidercad import group, param
+from slidercad import param
 
 
 @dataclass
-class CoreParams:
-    """Core dimensions."""
-
+class %sParams:
     width: float = param(
         40.0,
         description="Overall width",
@@ -995,20 +997,11 @@ class CoreParams:
     )
 
 
-@dataclass
-class %sParams:
-    core: CoreParams = group(CoreParams)
-
-
-def export_filename(params: %sParams) -> str:
-    return f"%s_{int(params.core.width)}x{int(params.core.depth)}x{int(params.core.height)}mm"
-
-
 def create_%s(params: %sParams):
     import build123d as b3d
 
     with b3d.BuildPart() as bp:
-        b3d.Box(params.core.width, params.core.depth, params.core.height)
+        b3d.Box(params.width, params.depth, params.height)
     part = bp.part
     part.label = "%s"
     return part
@@ -1018,7 +1011,7 @@ if __name__ == "__main__":
     from slidercad import main
 
     main()
-`, display, declarations, pascal, pascal, fileIdent, fileIdent, pascal, display)
+`, display, declarations, pascal, fileIdent, pascal, display)
 }
 
 // starterSpecPresets is the presets.json a new spec starts with: one complete preset,
@@ -1291,8 +1284,8 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		Mode      string `json:"mode"`
 		TargetDir string `json:"target_dir"`
 		LibraryID string `json:"library_id"`
+		Folder    string `json:"folder"`
 		Name      string `json:"name"`
-		Template  string `json:"template"`
 		Role      string `json:"role"`
 	}
 	if !decodeJSON(w, r, &req, false) {
@@ -1418,24 +1411,12 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_model_name", err.Error())
 			return
 		}
-		tmpl := strings.ToLower(strings.TrimSpace(req.Template))
-		if tmpl == "" {
-			tmpl = "parametric"
-		}
-		if tmpl != "parametric" && tmpl != "script" {
-			writeError(w, http.StatusBadRequest, "invalid_template", "Template must be 'parametric' or 'script'")
-			return
-		}
 		role := strings.ToLower(strings.TrimSpace(req.Role))
 		if role == "" {
 			role = "model"
 		}
 		if role != "model" && role != "component" && role != "spec" {
 			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
-			return
-		}
-		if role == "spec" && tmpl == "script" {
-			writeError(w, http.StatusBadRequest, "invalid_template", "Spec files must use the 'parametric' template")
 			return
 		}
 
@@ -1480,9 +1461,14 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// Every role gets the documented root-level layout: no folder name carries meaning, so
-		// the app does not invent one. Users move the file wherever suits their library.
-		modelDir := filepath.Join(targetLib.Path, name)
+		// Every role gets the same <name>/<name>.py, at the library's root unless the user chose a
+		// folder: no folder name carries meaning, so the app does not invent one.
+		folder, err := scaffoldFolder(targetLib.Path, req.Folder)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_folder", err.Error())
+			return
+		}
+		modelDir := filepath.Join(folder, name)
 		pyPath := filepath.Join(modelDir, name+".py")
 		if err := ensureNoSymlinkTree(targetLib.Path, pyPath); err != nil {
 			if errors.Is(err, errSymlinkNotAllowed) {
@@ -1496,7 +1482,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 			return
 		}
-		src := buildStarterModelSource(name, tmpl, role)
+		src := buildStarterModelSource(name, role)
 		if err := writeExclusiveFile(pyPath, []byte(src)); err != nil {
 			if os.IsExist(err) {
 				writeError(w, http.StatusConflict, "model_exists", fmt.Sprintf("Model already exists at %s", pyPath))
@@ -1737,8 +1723,13 @@ func buildDesktopCommand(customCmd, targetPath string, reveal bool) (string, []s
 }
 
 func (s *Server) handleDesktopOpenEditor(w http.ResponseWriter, r *http.Request) {
-	cfg, resolvedPath, ok := s.validateDesktopPath(w, r, false, true)
+	cfg, resolvedPath, ok := s.validateDesktopPath(w, r, false, false)
 	if !ok {
+		return
+	}
+	// The system's default for a folder is its file manager, or on macOS launching it when it is an app.
+	if info, err := os.Stat(resolvedPath); strings.TrimSpace(cfg.EditorCommand) == "" && (err != nil || info.IsDir()) {
+		writeError(w, http.StatusBadRequest, "editor_not_configured", "Set an editor command in Settings to open folders")
 		return
 	}
 	cmdName, args, err := buildDesktopCommand(cfg.EditorCommand, resolvedPath, false)

@@ -11,6 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **Back and Forward.** Buttons in the title bar, `Alt+Left` and `Alt+Right` (`⌘[` and `⌘]` on macOS) and a mouse's back and forward buttons return you to the model, preset, tab and scroll position you came from, with your unsaved changes.
+- **Right-click a folder in the Explorer** to create a model in it, show it in your file manager, copy its path, or open or close everything in it. With an editor command set in Settings, **Open in Editor** opens a folder or a whole library there.
 - **Step through presets from the keyboard.** `Alt+Down` and `Alt+Up` (`⌥↓` and `⌥↑` on macOS) pick the next or previous preset, so you can compare a few without opening the list. Undo brings back any changes you had made.
 - **Read a component's README without leaving your model.** A book icon beside a component or spec opens its README, and a link from one README to another model opens that model's README. Your model stays open with its settings.
 - **Parameters link to the README.** When a model's README explains a parameter, a book icon beside it opens the README at that section and underlines its heading. To add one to your own model, put a `###` heading with the parameter's name under `## Parameters`. `slidercad-cli check` warns about a heading that matches none.
@@ -21,6 +22,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- **New Model is now Create New**, since it makes components and specs too. Its dialog is wider, and you can resize it. The choice of a simple script is gone, as a script has no sliders; SliderCAD still opens the ones you have.
+- **New models start simpler**: one class with a width, depth and height, without a group or a custom export file name to work around.
+- **Ask AI Agent is gone from a library's right-click menu.** An empty library still offers a first request to copy, and the [AI agent guide](docs/AI_AGENTS.md#5-ask-for-a-part) has one for any library.
+- **Collapse All and Expand All in a right-click menu** apply to the library or folder you clicked. The button above the list still does the whole Explorer.
 - **Rest the pointer on a parameter's name to see its description**, or tap it. The info icons are gone, since nearly every parameter had one and they hid the icons that mean something. A group's description is on its name too. Screen readers read a description along with its control.
 - **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it.
 - **A spec is a field like any other.** A linked spec, such as the magnet a bin is made for, was a group of its own with a header and a list of values. It is now a name and a list to pick from, among the other parameters. Point at its **Spec** link to see the values.
