@@ -197,7 +197,7 @@ def _iter_helper_files(target_dir: Path, lib_root: Path) -> list[Path]:
     ]
 
 
-def _find_owning_library(state: WorkerState, path: Path) -> dict[str, Any] | None:
+def find_owning_library(state: WorkerState, path: Path) -> dict[str, Any] | None:
     best: dict[str, Any] | None = None
     best_depth = -1
     for lib in state.libraries:
@@ -238,7 +238,7 @@ def resolve_targets(state: WorkerState, targets: Sequence[Path]) -> list[dict[st
 
     for target in targets:
         if target.is_dir():
-            lib = _find_owning_library(state, target)
+            lib = find_owning_library(state, target)
             lib_root = Path(lib["root"]) if lib is not None else target
             lib_id = str(lib["id"]) if lib is not None else ""
             for meta in ordered_models:
@@ -256,7 +256,7 @@ def resolve_targets(state: WorkerState, targets: Sequence[Path]) -> list[dict[st
         if target in seen_paths:
             continue
         seen_paths.add(target)
-        lib = _find_owning_library(state, target)
+        lib = find_owning_library(state, target)
         lib_root = Path(lib["root"]) if lib is not None else target.parent
         lib_id = str(lib["id"]) if lib is not None else ""
         meta = models_by_path.get(target)

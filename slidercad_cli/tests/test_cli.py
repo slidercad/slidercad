@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from slidercad_cli import check, info, workspace
+from slidercad_cli import check, listing, show, workspace
 from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker import errors as worker_errors
 
@@ -81,7 +84,7 @@ def test_cli_version_and_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "Library folder not found" in capsys.readouterr().err
 
     with pytest.raises(SystemExit) as exc_info:
-        cli_main(["info", "--json", "--markdown"])
+        cli_main(["list", "--json", "--markdown"])
     assert exc_info.value.code == 2
 
 
@@ -548,7 +551,9 @@ def create_box(p: BoxParams):
     ]
 
 
-def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: None) -> None:
+@pytest.fixture
+def shared_lib(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A library with one of each kind of file, and the only one configured."""
     lib = tmp_path / "my_lib"
     lib.mkdir()
     (lib / "library.json").write_text(
@@ -559,36 +564,111 @@ def test_info_outputs_json_human_and_markdown(tmp_path: Path, cad_warmup_done: N
         lib / "specs",
         "disc",
         '"""Disc magnet sizes."""\n__role__ = "spec"\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass DiscParams:\n    d: float = param(unit="mm")\n',
-        presets={"preferred": "d6", "tags": ["Magnet"], "presets": {"d6": {"label": "6 mm", "params": {"d": 6.0}}}},
+        presets={
+            "preferred": "d6",
+            "tags": ["Magnet"],
+            "presets": {"d6": {"label": "6 mm", "verification": {"status": "verified"}, "params": {"d": 6.0}}},
+        },
         init_reexport=True,
     )
     _write_model(
         lib,
         "tray",
-        '"""Parametric tray."""\nfrom dataclasses import dataclass\nfrom slidercad import group\nfrom specs.disc import DiscParams\n@dataclass\nclass TrayParams:\n    disc: DiscParams = group(DiscParams, preset="d6")\ndef create_tray(p: TrayParams):\n    return p\n',
+        '"""Parametric tray, 90° corners.\n\nMore about it."""\nfrom dataclasses import dataclass\nfrom slidercad import group, param\nfrom specs.disc import DiscParams\n@dataclass\nclass TrayParams:\n    disc: DiscParams = group(DiscParams, preset="d6")\n    width: float = param(40.0, description="Outside width", unit="mm", min=5.0, max=90.0)\ndef create_tray(p: TrayParams):\n    return p\n',
         presets={"tags": ["Storage"], "presets": {"wide": {"label": "Wide", "tags": ["Desk"]}}},
     )
+    (lib / "helpers").mkdir()
+    (lib / "helpers" / "threads.py").write_text(
+        '"""Printed threads."""\n__role__ = "helper"\nimport build123d\ndef cut(d: float, *, pitch: float = 1.0) -> int:\n    """Cut a thread."""\ndef _private(): ...\n',
+        encoding="utf-8",
+    )
+    # No role: it does not look like a model, so it does not have to say that it is a helper.
+    (lib / "helpers" / "maths.py").write_text("def half(x):\n    return x / 2\n", encoding="utf-8")
+    monkeypatch.setenv("SLIDERCAD_LIBRARIES_JSON", json.dumps([{"id": "my-lib", "name": "Mine", "path": str(lib)}]))
+    return lib
 
-    code, payload = info.run_info(lib)
-    assert code == 0
-    assert payload["version"] == 1
-    assert payload["libraries"][0]["manifest_id"] == "my_lib"
+
+def test_list_says_what_kind_each_file_is(shared_lib: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = listing.run_list()
+    assert [(i["kind"], i["id"]) for i in payload["items"]] == [
+        ("model", "my-lib/tray"),
+        ("spec", "my-lib/specs/disc"),
+        ("helper", "my-lib/helpers/maths"),
+        ("helper", "my-lib/helpers/threads"),
+    ]
+    assert payload["items"][0]["description"] == "Parametric tray, 90° corners."
     assert payload["libraries"][0]["missing_requires"][0]["id"] == "missing_dep"
 
-    by_id = {m["local_id"]: m for m in payload["models"]}
-    assert by_id["tray"]["tags"] == ["Storage"]
-    assert by_id["tray"]["links"][0]["component_id"] == "my-lib/specs/disc"
-    assert by_id["specs/disc"]["presets"][0]["preferred"] is True
+    text = listing.format_text(payload)
+    assert text.startswith("Mine (my-lib)\n")
+    assert "Missing: missing_dep" in text
+    assert text.index("MODELS:") < text.index("SPECS:") < text.index("HELPERS:")
+    assert "COMPONENTS" not in text
 
-    md = info.format_markdown(payload)
-    assert "| [`tray`](tray/) | Parametric tray. | [`disc`](specs/disc/) |" in md
-    assert "### Shared Specs" in md
-    assert "- [`specs/disc`](specs/disc/) — Disc magnet sizes." in md
+    def ids(*args: str) -> list[str]:
+        assert cli_main(["list", *args, "--json"]) == 0
+        return [item["id"] for item in json.loads(capsys.readouterr().out)["items"]]
 
-    human = info.format_human(payload)
-    assert "my_lib" in human
-    assert "missing requires: missing_dep" in human
-    assert "disc -> my-lib/specs/disc" in human
+    assert ids("specs") == ["my-lib/specs/disc"]
+    assert ids("components") == ids("libraries") == []
+    assert ids("--in", str(shared_lib / "helpers")) == ["my-lib/helpers/maths", "my-lib/helpers/threads"]
+    assert cli_main(["list", "components"]) == 0
+    assert capsys.readouterr().out == "No components.\n"
+    assert cli_main(["list", "--in", str(shared_lib / "tray" / "tray.py")]) == 2
+
+
+def test_list_markdown_is_a_catalog_with_links(shared_lib: Path, cad_warmup_done: None) -> None:
+    markdown = listing.format_markdown(listing.run_list(with_links=True))
+    assert "| [`tray`](tray/) | Parametric tray, 90° corners. | [`disc`](specs/disc/) |" in markdown
+    assert "### Shared Specs\n\n- [`specs/disc`](specs/disc/) — Disc magnet sizes." in markdown
+    assert "### Shared Helpers\n\n- [`helpers/maths`](helpers/maths.py)\n" in markdown
+
+
+def test_show_a_model_a_spec_and_a_helper(
+    shared_lib: Path, cad_warmup_done: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tray = show.run_show("my-lib/tray")
+    assert tray["tags"] == ["Storage"]
+    assert [preset["key"] for preset in tray["presets"]] == ["base", "wide"]
+    assert [(link["group"], link["id"], link["preset"]) for link in tray["links"]] == [
+        ("disc", "my-lib/specs/disc", "d6")
+    ]
+    # The spec's own values are the spec's to show.
+    assert [parameter["path"] for parameter in tray["parameters"]] == ["width"]
+    text = show.format_text(tray)
+    assert "Type:         model, a standalone 3D model" in text
+    assert "  width = 40.0 mm  [float, 5.0 to 90.0, step " in text
+    assert "]\n      Outside width" in text
+    assert "  disc: spec my-lib/specs/disc, preset d6" in text
+    # A file, or the folder named after it, is as good as the ID.
+    assert show.run_show(str(shared_lib / "tray" / "tray.py")) == show.run_show(str(shared_lib / "tray")) == tray
+
+    disc = show.format_text(show.run_show("my-lib/specs/disc"))
+    assert "  d (mm)  [float, step " in disc
+    assert "  d6 (opens first, verified)  6 mm\n      d = 6.0" in disc
+
+    threads = show.run_show("my-lib/helpers/threads")
+    assert threads["definitions"] == [
+        {"signature": "cut(d: float, *, pitch: float=1.0) -> int", "description": "Cut a thread."}
+    ]
+
+    assert cli_main(["show", "my-lib/nothing"]) == 2
+    assert "slidercad-cli list" in capsys.readouterr().err
+    (shared_lib / "tray" / "tray.py").write_text("class TrayParams(:\n", encoding="utf-8")
+    assert cli_main(["show", "my-lib/tray"]) == 1
+    assert "Error:" in capsys.readouterr().out
+
+
+def test_piped_output_is_utf8_whatever_the_system_uses(shared_lib: Path) -> None:
+    env = {
+        **os.environ,
+        "PYTHONIOENCODING": "cp1252",
+        "PYTHONPATH": os.pathsep.join([str(REPO_ROOT), str(REPO_ROOT / "python")]),
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "slidercad_cli", "list"], cwd=REPO_ROOT, env=env, capture_output=True, check=True
+    )
+    assert "90° corners" in result.stdout.decode("utf-8")
 
 
 @pytest.mark.skipif(not HAS_REAL_BUILD123D, reason="build123d not installed")
@@ -597,7 +677,7 @@ def test_real_cad_check_demo_library_and_failures(tmp_path: Path, capsys: pytest
     out = capsys.readouterr().out
     assert "PASS:" in out
 
-    assert cli_main(["info", str(DEMO_DIR), "--markdown"]) == 0
+    assert cli_main(["list", "--in", str(DEMO_DIR), "--markdown"]) == 0
     md = capsys.readouterr().out
     assert "| [`gridfinity_bin`](gridfinity_bin/) |" in md
     assert "### Shared Components" in md
@@ -705,5 +785,5 @@ def test_shared_worker_helpers_stem_links_evict_discovery_and_tags(tmp_path: Pat
     assert "lib/box" not in state.loaded_modules
     assert model_loader.module_name("lib/box") not in sys.modules
 
-    # 4. Tag normalization in info.py
-    assert info._normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]
+    # 4. Tag normalization in show.py
+    assert show._normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]

@@ -1,0 +1,238 @@
+"""`slidercad-cli show`: one item of a library in full, which is what it takes to reuse it."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from slidercad_worker.state import WorkerState
+
+from . import items, workspace
+
+# What a parameter's entry keeps from its schema field, besides its path.
+PARAMETER_KEYS = (
+    "label",
+    "type",
+    "default",
+    "unit",
+    "min",
+    "max",
+    "step",
+    "choices",
+    "nullable",
+    "hidden",
+    "when",
+    "description",
+)
+
+
+def _normalize_tags(raw: Any) -> list[str]:
+    """Trim, deduplicate by lowercase slug keeping first-seen label, and sort case-insensitively."""
+    if not isinstance(raw, list):
+        return []
+    by_slug: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        label = item.strip()
+        slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+        if slug and slug not in by_slug:
+            by_slug[slug] = label
+    return sorted(by_slug.values(), key=str.casefold)
+
+
+def _preset(key: str, raw: Mapping[str, Any], preferred: bool) -> dict[str, Any]:
+    verification = raw.get("verification")
+    return {
+        "key": key,
+        "label": str(raw.get("label") or ("Base" if key == "base" else key)),
+        "description": str(raw.get("description") or ""),
+        "tags": _normalize_tags(raw.get("tags")),
+        "preferred": preferred,
+        "verification": str(verification.get("status") or "") if isinstance(verification, Mapping) else "",
+        "params": raw.get("params") if isinstance(raw.get("params"), Mapping) else {},
+    }
+
+
+def _read_presets(presets_path: Path, is_spec: bool) -> tuple[list[str], list[dict[str, Any]], str]:
+    """Tags, presets and any error from a presets.json. A spec has no base preset."""
+    doc, error = workspace.read_presets_file(presets_path)
+    if error or doc is None:
+        return [], [], error
+    preferred = str(doc.get("preferred") or "").strip()
+    presets: list[dict[str, Any]] = []
+    if not is_spec:
+        base = doc.get("base")
+        presets.append(_preset("base", base if isinstance(base, Mapping) else {}, preferred in ("", "base")))
+    raw_presets = doc.get("presets")
+    if isinstance(raw_presets, Mapping):
+        presets.extend(
+            _preset(str(key), raw, preferred == str(key))
+            for key, raw in raw_presets.items()
+            if isinstance(raw, Mapping)
+        )
+    if is_spec and not preferred and presets:
+        presets[0]["preferred"] = True
+    return _normalize_tags(doc.get("tags")), presets, ""
+
+
+def _parameters(fields: Sequence[Mapping[str, Any]], prefix: str = "") -> Iterator[dict[str, Any]]:
+    """Every parameter in order, by path. What a linked component or spec holds is left to its own `show`."""
+    for field in fields:
+        path = f"{prefix}{field['name']}"
+        if field.get("component_id"):
+            continue
+        if field.get("type") == "group":
+            yield from _parameters(field.get("children") or (), f"{path}.")
+            continue
+        yield {"path": path, **{key: field[key] for key in PARAMETER_KEYS if field.get(key) is not None}}
+        item = field.get("item")
+        if isinstance(item, Mapping) and not item.get("component_id"):
+            yield from _parameters(item.get("children") or (), f"{path}[].")
+
+
+def _library_root(state: WorkerState, item: Mapping[str, Any]) -> Path:
+    return next(Path(lib["root"]) for lib in state.libraries if lib["id"] == item["library_id"])
+
+
+def run_show(
+    target: str, *, extra_libraries: Sequence[str | Path] = (), config_path: Path | None = None
+) -> dict[str, Any]:
+    """Everything about the item at path `target`, or with that ID."""
+    is_path = Path(target).expanduser().exists()
+    state, resolved = workspace.build_workspace([target] if is_path else [], extra_libraries, config_path=config_path)
+    item = items.find_item(state, target, resolved[0] if is_path else None)
+    path = Path(item["path"])
+    if item["kind"] == "helper":
+        return {"version": 1, **item, "definitions": items.public_definitions(path)}
+
+    meta = state.models[item["id"]]
+    readme = path.parent / "README.md"
+    presets_path = Path(str(meta["presets_path"]))
+    result: dict[str, Any] = {
+        "version": 1,
+        **item,
+        "readme": str(readme) if readme.is_file() else "",
+        "presets_file": str(presets_path) if presets_path.is_file() else "",
+        "entrypoint": str(meta.get("entrypoint") or ""),
+        "params_class": str(meta.get("params_class") or ""),
+        "has_preview": bool(meta.get("has_preview")),
+        "tags": [],
+        "parameters": [],
+        "presets": [],
+        "links": [],
+    }
+    if item["kind"] == "script" or item["error"]:
+        return result
+    result["tags"], result["presets"], result["error"] = _read_presets(presets_path, item["kind"] == "spec")
+    try:
+        fields = state.get_schema(item["id"]).get("fields") or ()
+    except Exception as exc:
+        result["error"] = workspace.import_error_message(exc, _library_root(state, item))
+        return result
+    result["parameters"] = list(_parameters(fields))
+    result["links"] = items.component_links(state, fields)
+    return result
+
+
+def _condition(when: Mapping[str, Any]) -> str:
+    def options(value: Any) -> str:
+        return " or ".join(map(str, value)) if isinstance(value, list) else str(value)
+
+    return " and ".join(f"{name} is {options(value)}" for name, value in when.items())
+
+
+def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
+    details = [str(parameter["type"])]
+    if "choices" in parameter:
+        details.append(" | ".join(map(str, parameter["choices"])))
+    low, high, step = (parameter.get(key) for key in ("min", "max", "step"))
+    if low is not None and high is not None:
+        details.append(f"{low} to {high}")
+    elif low is not None or high is not None:
+        details.append(f"at least {low}" if high is None else f"at most {high}")
+    if step is not None and parameter["type"] == "float":
+        details.append(f"step {step}")
+    if parameter.get("hidden"):
+        details.append("not shown in the app")
+    if isinstance(parameter.get("when"), Mapping):
+        details.append(f"only when {_condition(parameter['when'])}")
+
+    unit = parameter.get("unit") or ""
+    default = parameter.get("default")
+    if is_spec:
+        value = f" ({unit})" if unit else ""  # Its values are in its presets.
+    elif default is None:
+        value = f" = None ({unit})" if unit else " = None"
+    else:
+        value = f" = {default} {unit}".rstrip()
+    lines = [f"  {parameter['path']}{value}  [{', '.join(details)}]"]
+    if parameter.get("description"):
+        lines.append(f"      {parameter['description']}")
+    return lines
+
+
+def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
+    notes = ["opens first"] if preset["preferred"] else []
+    if preset["verification"] not in ("", "unverified"):
+        notes.append(preset["verification"])
+    about = f": {preset['description']}" if preset["description"] else ""
+    noted = f" ({', '.join(notes)})" if notes else ""
+    lines = [f"  {preset['key']}{noted}  {preset['label']}{about}"]
+    if is_spec:
+        lines.append(f"      {', '.join(f'{name} = {value}' for name, value in preset['params'].items())}")
+    return lines
+
+
+def _link_line(link: Mapping[str, Any]) -> str:
+    preset = f", preset {link['preset']}" if link["preset"] else ""
+    return f"  {link['group']}: {link['kind']} {link['id']}{preset}"
+
+
+def format_text(payload: Mapping[str, Any]) -> str:
+    """What it is and where, then its parameters, presets and links, or the code a helper offers."""
+    is_spec = payload["kind"] == "spec"
+    facts = {
+        "Type": f"{payload['kind']}, {items.KIND_BY_KEY[payload['kind']].meaning}",
+        "ID": payload["id"],
+        "File": payload["path"],
+        "README": payload.get("readme"),
+        "Presets file": payload.get("presets_file"),
+        "Parameters": payload.get("params_class"),
+        "Builds with": payload.get("entrypoint"),
+        "Tags": ", ".join(payload.get("tags") or ()),
+        "Error": payload["error"],
+    }
+    lines = [payload["name"]]
+    if payload["description"]:
+        lines.append(payload["description"])
+    lines.append("")
+    lines.extend(f"{f'{name}:':<14}{value}" for name, value in facts.items() if value)
+
+    def section(title: str, body: list[str]) -> None:
+        if body:
+            lines.extend(["", title, *body])
+
+    section("PARAMETERS", [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
+    section("PRESETS", [line for p in payload.get("presets") or () for line in _preset_lines(p, is_spec)])
+    section("USES", [_link_line(link) for link in payload.get("links") or ()])
+    section(
+        "DEFINES",
+        [
+            line
+            for d in payload.get("definitions") or ()
+            for line in (f"  {d['signature']}", f"      {d['description']}")
+            if line.strip()
+        ],
+    )
+    return "\n".join(lines)
+
+
+def run(args: Any) -> int:
+    """CLI entrypoint for `slidercad-cli show`: 1 when the item could not be read in full."""
+    payload = run_show(args.target, extra_libraries=args.library)
+    print(json.dumps(payload, indent=2, ensure_ascii=False) if args.json else format_text(payload))
+    return 1 if payload["error"] else 0

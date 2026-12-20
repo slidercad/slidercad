@@ -22,6 +22,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- **`slidercad-cli info` is now `list` and `show`.** `list` gives everything in your libraries under a heading for what it is: models, components, specs, helpers and scripts. `show` gives one of them in full: its parameters, presets and what it uses, or the functions a helper defines. Update the `slidercad-modeling` skill in Settings → AI Agents, which uses them.
 - **New Model is now Create New**, since it makes components and specs too. Its dialog is wider, and you can resize it. The choice of a simple script is gone, as a script has no sliders; SliderCAD still opens the ones you have.
 - **New models start simpler**: one class with a width, depth and height, without a group or a custom export file name to work around.
 - **Ask AI Agent is gone from a library's right-click menu.** An empty library still offers a first request to copy, and the [AI agent guide](docs/AI_AGENTS.md#5-ask-for-a-part) has one for any library.
@@ -39,6 +40,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- **`slidercad-cli` writes UTF-8 when its output is piped on Windows**, so AI agents no longer get `°` and `×` garbled.
 - **`slidercad-cli check --no-build` no longer fails a good model** whose component comes from another library. It could report that a spec had no presets when the model names its own export files.
 - **Exporting the Gridfinity label holder, stacking lip or pull tab on its own** no longer includes the piece of bin or lid it is shown against, and its size no longer counts it. Update the starter library to get this fix.
 - **SliderCAD now says when it could not read your settings.** If `config.json` was damaged, it started with default settings and gave no reason, so your libraries seemed to have vanished. A message now explains what happened and where your old settings are kept.
