@@ -26,6 +26,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **New Model is now Create New**, since it makes components and specs too. Its dialog is wider, and you can resize it. The choice of a simple script is gone, as a script has no sliders; SliderCAD still opens the ones you have.
 - **New models start simpler**: one class with a width, depth and height, without a group or a custom export file name to work around.
 - **Ask AI Agent is gone from a library's right-click menu.** An empty library still offers a first request to copy, and the [AI agent guide](docs/AI_AGENTS.md#5-ask-for-a-part) has one for any library.
+- **Copy Path in a model's right-click menu** copies the full path, where Copy Relative Path gave one that only made sense inside its library. Folders and libraries have it too.
 - **Collapse All and Expand All in a right-click menu** apply to the library or folder you clicked. The button above the list still does the whole Explorer.
 - **Rest the pointer on a parameter's name to see its description**, or tap it. The info icons are gone, since nearly every parameter had one and they hid the icons that mean something. A group's description is on its name too. Screen readers read a description along with its control.
 - **Parameter groups are full-width sections.** They leave more room for sliders and show more parameters at once, and a group's name stays in view while you scroll through it.
