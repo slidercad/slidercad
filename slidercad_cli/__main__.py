@@ -15,16 +15,17 @@ from slidercad_worker import bootstrap
 
 
 def _reconfigure_streams() -> None:
+    """Write UTF-8 wherever the output goes: piped on Windows, it would be the system's code page."""
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):
             try:
-                reconfigure(errors="replace")
+                reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 pass
 
 
-def _build_parser() -> argparse.ArgumentParser:
+def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slidercad-cli",
         description="Validate and inspect SliderCAD model libraries without launching the desktop app.",
@@ -62,16 +63,37 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Additional library directory for cross-library imports (repeatable)",
     )
 
-    info_parser = subparsers.add_parser(
-        "info",
-        help="Show configured libraries, discovered models, presets, and component links",
-        epilog="Note: reports library presets only; user-scope presets are not included.",
+    list_parser = subparsers.add_parser(
+        "list",
+        help="List what is in your libraries: models, components, specs, helpers and scripts",
     )
-    info_parser.add_argument("path", nargs="?", default=None, help="Optional model file or library folder")
-    info_fmt = info_parser.add_mutually_exclusive_group()
-    info_fmt.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
-    info_fmt.add_argument("--markdown", action="store_true", help="Emit a Model Catalog markdown table")
-    info_parser.add_argument(
+    list_parser.add_argument(
+        "what",
+        nargs="?",
+        choices=["libraries", *kinds],
+        metavar="WHAT",
+        help=f"Only this: libraries, {', '.join(kinds)} (default: everything)",
+    )
+    list_parser.add_argument("--in", dest="folder", default=None, metavar="DIR", help="Only what is in this folder")
+    list_fmt = list_parser.add_mutually_exclusive_group()
+    list_fmt.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    list_fmt.add_argument("--markdown", action="store_true", help="Emit a catalog for a library's README")
+    list_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional library directory to list (repeatable)",
+    )
+
+    show_parser = subparsers.add_parser(
+        "show",
+        help="Show one item in full: its parameters, presets and links, or what a helper defines",
+        epilog="Note: shows library presets only; user-scope presets are not included.",
+    )
+    show_parser.add_argument("target", help="An ID from `list`, or a file")
+    show_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    show_parser.add_argument(
         "--library",
         action="append",
         default=[],
@@ -165,9 +187,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import check, export, info, preview, workspace
+    from . import check, export, items, listing, preview, show, workspace
 
-    parser = _build_parser()
+    parser = _build_parser([kind.plural for kind in items.KINDS])
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if args.version:
@@ -182,8 +204,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "check":
             return check.run(args)
-        if args.command == "info":
-            return info.run(args)
+        if args.command == "list":
+            return listing.run(args)
+        if args.command == "show":
+            return show.run(args)
         if args.command == "export":
             return export.run(args)
         if args.command == "preview":

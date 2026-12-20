@@ -11,7 +11,8 @@ SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
 slidercad-cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
-slidercad-cli info [<path>] [--json | --markdown] [--library DIR]...
+slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
+slidercad-cli show <id or file> [--json] [--library DIR]...
 slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
@@ -55,7 +56,7 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
   root is treated as its own library, rooted at the nearest ancestor containing
   `library.json` (or the target folder / parent directory if none exists).
 - **Library presets only**: only `presets.json` (and `<stem>.presets.json` for
-  standalone scripts) beside each model are validated or listed. Personal
+  standalone scripts) beside each model are validated or shown. Personal
   user-scope presets stored in SliderCAD's config directory are ignored.
 
 ---
@@ -147,75 +148,73 @@ Check `severity` is `"ok"`, `"warning"`, or `"error"`. `key` (preset key) and
 
 ---
 
-### `info [<path>]`
+### `list [WHAT]`
 
-Inspects a file, a library folder, or (when `<path>` is omitted) all configured
-libraries:
+Lists what is in every configured library, grouped by library and then by what
+kind of file each thing is:
 
-- **Default**: human-readable summary of libraries (`id`, `manifest_id`,
-  `requires`, errors) and discovered models (`id`, `kind`, `tier`, `tags`,
-  `presets`, `links`).
-- **`--markdown`**: prints a `## Model Catalog` Markdown table plus
-  `### Shared Components` and `### Shared Specs` sections.
-- **`--json`**:
+| Kind           | What it is                                                       |
+| -------------- | ---------------------------------------------------------------- |
+| **Models**     | Standalone 3D models                                             |
+| **Components** | 3D parts for models to build in                                  |
+| **Specs**      | Lists of shared values                                           |
+| **Helpers**    | Python code for other files to use, with or without a `__role__` |
+| **Scripts**    | `build123d` code without parameters                              |
+
+```text
+My Library (my-library)
+  /path/to/my_library
+
+  MODELS: standalone 3D models
+    my-library/can_lid              Snap-on lid for drink and food cans.
+
+  HELPERS: Python code for other files to use
+    my-library/helpers/fasteners    Bolt sizes, and cutters for fastener holes.
+```
+
+- **`WHAT`**: `models`, `components`, `specs`, `helpers` or `scripts` for only
+  that kind, or `libraries` for only the libraries.
+- **`--in DIR`**: only what is in this folder, which need not be in a configured
+  library.
+- **`--markdown`**: a `## Model Catalog` table for a library's README, with what
+  each model uses, then lists of the shared components, specs and helpers.
+- **`--json`**: `libraries` (`id`, `name`, `path`, `read_only`, `manifest_id`,
+  `source`, `requires`, `missing_requires`, `manifest_error`, `library_error`)
+  and `items`:
 
 ```json
 {
-	"version": 1,
-	"libraries": [
-		{
-			"id": "demo",
-			"name": "demo",
-			"path": "/path/to/demo",
-			"manifest_id": "",
-			"source": "",
-			"requires": [],
-			"missing_requires": [],
-			"manifest_error": "",
-			"library_error": ""
-		}
-	],
-	"models": [
-		{
-			"id": "demo/gridfinity_bin",
-			"local_id": "gridfinity_bin",
-			"name": "Gridfinity Bin",
-			"file": "gridfinity_bin/gridfinity_bin.py",
-			"path": "/path/to/demo/gridfinity_bin/gridfinity_bin.py",
-			"library_id": "demo",
-			"kind": "model",
-			"tier": "tier3",
-			"entrypoint": "create_gridfinity_bin",
-			"params_class": "GridfinityBinParams",
-			"has_preview": false,
-			"description": "...",
-			"parse_error": "",
-			"tags": ["Bin", "Gridfinity", "Storage"],
-			"preferred": "",
-			"presets": [
-				{
-					"key": "base",
-					"label": "...",
-					"description": "...",
-					"tags": [],
-					"preferred": true
-				}
-			],
-			"links": [
-				{
-					"group": "base",
-					"component_id": "demo/components/gridfinity_base",
-					"component_name": "Gridfinity Base",
-					"role": "component",
-					"local_id": "components/gridfinity_base",
-					"rel_path": "components/gridfinity_base/gridfinity_base.py",
-					"preset": ""
-				}
-			]
-		}
-	]
+	"id": "demo/components/gridfinity_base",
+	"kind": "component",
+	"name": "Gridfinity Base",
+	"description": "...",
+	"file": "components/gridfinity_base/gridfinity_base.py",
+	"path": "/path/to/demo/components/gridfinity_base/gridfinity_base.py",
+	"library_id": "demo",
+	"error": ""
 }
 ```
+
+Nothing is imported, so it is quick, and a file that cannot be read is listed
+with its error. Exits `0`, or `2` on invalid arguments.
+
+---
+
+### `show <id or file>`
+
+Shows one item in full, by the ID that `list` gives it or by its file:
+
+- **Models, components and specs**: the file, README and presets file; every
+  parameter with its default, range, choices and condition; the presets, with
+  any verification status, and for a spec their values; and the components and
+  specs it uses. The parameters of those are left to their own `show`.
+- **Helpers**: the functions and classes they define, with their signatures.
+- **`--json`**: the item as in `list`, with `readme`, `presets_file`,
+  `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`, `presets`
+  and `links`, or for a helper `definitions`.
+
+Exits `0`, `1` when the item could not be read in full (its `Error` line says
+why), or `2` when there is no such item.
 
 ---
 

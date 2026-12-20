@@ -74,8 +74,8 @@ Terminal), then run `xattr -cr /Applications/SliderCAD.app` and open it again.
 
 ### The `slidercad-cli` command
 
-SliderCAD comes with `slidercad-cli`, a terminal command that checks, exports
-and previews models, which coding agents use to check their work (see
+SliderCAD comes with `slidercad-cli`, a terminal command that lists, checks,
+exports and previews models, which coding agents use to check their work (see
 [`docs/CLI.md`](docs/CLI.md)). The Windows installer and the Linux `.deb` and
 `.rpm` put it on your `PATH`. On macOS, open **Settings → Python** and click
 **Install `slidercad-cli` Command**, which links it into `/usr/local/bin` (macOS

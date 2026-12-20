@@ -29,17 +29,18 @@ working in has its own `AGENTS.md`, its rules take priority.
    change that library itself. Otherwise use the library the user names, or
    their own library (setup names it "My Models"). If there is none, ask where
    the model should go.
-3. **Reuse before you build.** Run `slidercad-cli info` to list the models,
-   components and specs in every library the user has, and look in the library's
-   helpers too. If one covers part of the job, use it: `group(...)` takes a
-   preset and overrides, so a different size is not a reason to write another.
-   If one almost fits, add an option to it whose default leaves existing models
-   unchanged, or ask when it is not the user's to change. Share new work when it
-   earns it: a part that several models embed is a component, the measured size
-   of a real object that several models fit is a spec, and code that is hard to
-   get right, such as printed threads, is a helper. Leave a few simple lines
-   where they are, even if two models repeat them. See
-   [`components.md`](references/components.md#is-it-worth-sharing).
+3. **Reuse before you build.** Run `slidercad-cli list` to see the models,
+   components, specs and helpers in every library the user has, then
+   `slidercad-cli show <ID>` for the parameters and presets of one, or the
+   functions a helper defines. If one covers part of the job, use it:
+   `group(...)` takes a preset and overrides, so a different size is not a
+   reason to write another. If one almost fits, add an option to it whose
+   default leaves existing models unchanged, or ask when it is not the user's to
+   change. Share new work when it earns it: a part that several models embed is
+   a component, the measured size of a real object that several models fit is a
+   spec, and code that is hard to get right, such as printed threads, is a
+   helper. Leave a few simple lines where they are, even if two models repeat
+   them. See [`components.md`](references/components.md#is-it-worth-sharing).
 
     Choose the one that fits with the fewest overrides. When several fit equally
     well, prefer what this library already uses, then the user's own libraries,
