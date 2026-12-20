@@ -8,6 +8,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+**Upgrading from 0.10.** Your settings, libraries and presets carry over, and the starter and demo libraries you already have still work. Check these:
+
+- **Models of your own that link a spec.** If one uses `group(Spec, ...)` with `show=`, `hide=`, `params=` or `bind=`, it now shows an error instead of opening. Remove those, then add a preset to the spec for the size you need, or give the model a parameter of its own.
+- **Reference opacity.** The opacity you had set for reference geometry is no longer used, because each model now chooses its own.
+- **The `slidercad-modeling` skill.** If an AI agent writes your models, update the skill in **Settings → AI Agents**. The old one runs `slidercad-cli info`, which is gone.
+
 ### Added
 
 - **Back and Forward.** Buttons in the title bar, `Alt+Left` and `Alt+Right` (`⌘[` and `⌘]` on macOS) and a mouse's back and forward buttons return you to the model, preset, tab and scroll position you came from, with your unsaved changes.
@@ -16,7 +24,6 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Read a component's README without leaving your model.** A book icon beside a component or spec opens its README, and a link from one README to another model opens that model's README. Your model stays open with its settings.
 - **Parameters link to the README.** When a model's README explains a parameter, a book icon beside it opens the README at that section and underlines its heading. To add one to your own model, put a `###` heading with the parameter's name under `## Parameters`. `slidercad-cli check` warns about a heading that matches none.
 - **Read the README beside the parameters.** A button at the top of a model's **README** tab moves it into a pane of its own between the parameters and the 3D view, so you can read about a setting while you change it. Another button moves it back to a tab. SliderCAD remembers your choice, and shows the tab while the window is too narrow for both.
-
 - **Choose your own colors.** Settings → Appearance sets the primary, secondary and accent colors of each theme, with a button to go back to the theme's own. SliderCAD shades text in those colors so it stays readable.
 - **An Appearance tab in Settings**, with the theme and a section style: full-width sections, or rounded cards. Cards turn the pane headers and toolbars into cards too and hide the lines between panes, where a few dots show what you can drag to resize; what you scroll fades out below each header, and a slim scrollbar fades in while you point at the pane.
 
@@ -355,7 +362,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/slidercad/slidercad/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/slidercad/slidercad/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/slidercad/slidercad/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/slidercad/slidercad/compare/v0.7.0...v0.8.0
