@@ -26,6 +26,7 @@
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
 
 	const submitLabel = $derived(scope === 'library' ? 'Update Library Preset' : 'Update User Preset');
+	const canChooseSparse = $derived(!studio.activeModelIsSpec || (scope === 'user' && preset?.source === 'library'));
 
 	let isOpen = $derived(studio.updatePresetModalOpen && Boolean(studio.activeModel && preset));
 
@@ -129,13 +130,13 @@
 				<p class="hint">Its verification status will reset to Unverified (any note is preserved).</p>
 			{/if}
 
-			{#if !studio.activeModelIsSpec || studio.canUpdateSource}
+			{#if canChooseSparse || studio.canUpdateSource}
 				<details bind:open={advancedOpen}>
 					<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
 						Advanced
 					</summary>
 					<div class="mt-2 space-y-2.5 rounded-box border border-base-300 bg-base-200/60 p-2.5">
-						{#if !studio.activeModelIsSpec}
+						{#if canChooseSparse}
 							<label class="flex cursor-pointer items-start gap-2 text-xs">
 								<input
 									type="checkbox"

@@ -46,8 +46,9 @@ func (s *Server) presetValues(
 		return presets.Values{}, err
 	}
 	return presets.Values{
-		// A spec has no defaults to diff against, and every one of its presets is complete.
-		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
+		// A standalone spec preset has no Base to diff against, so it stores every field;
+		// a user layer over a library spec preset diffs sparsely against the preset below.
+		FullSnapshot:     req.FullSnapshot || (schema.Model.Role == "spec" && below == nil),
 		CurrentParams:    prepared.Params,
 		Baseline:         prepared.Baseline,
 		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),

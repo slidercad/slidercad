@@ -770,10 +770,13 @@ negotiated through a version number.
   user's own can move into the library's file under the same key (Move to
   Library Preset), keeping its metadata, values, and any pin naming it.
 - **Spec presets**: a spec's catalog lives entirely in its presets, and every
-  one is complete: it sets every field, because there is no Base to fill in the
-  rest (stored in full, never as a sparse diff). A preset that leaves a field
-  out is reported by preset key and field name when the spec is opened, and the
-  `base` block and `"base"` as a `component_presets` value are not available.
+  standalone preset (library or user-only) is complete: it sets every field,
+  because there is no Base to fill in the rest (stored in full, never as a
+  sparse diff). A user's changes layered over a library spec preset store only
+  the fields that differ from it, like any other user layer. A preset that
+  leaves a field out is reported by preset key and field name when the spec is
+  opened, and the `base` block and `"base"` as a `component_presets` value are
+  not available.
 - **File scoping**:
     - Canonical model directory (`parent.name == file.stem`):
       `<dir>/presets.json`.

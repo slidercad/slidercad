@@ -432,6 +432,66 @@ def create_holder(params: HolderParams):
 		t.Fatalf("expected the saved spec preset to be complete, got %#v", got)
 	}
 
+	// A user layer over a library spec preset stores only the fields that differ from it.
+	layerBody, _ := json.Marshal(map[string]any{
+		"scope":  "user",
+		"params": map[string]any{"diameter": 6.0, "thickness": 2.2},
+	})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", bytes.NewReader(layerBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT spec user layer status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var layerResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &layerResp); err != nil {
+		t.Fatal(err)
+	}
+	var disc6x2 *presets.Preset
+	for i := range layerResp.Presets {
+		if layerResp.Presets[i].Key == "disc_6x2" {
+			disc6x2 = &layerResp.Presets[i]
+			break
+		}
+	}
+	if disc6x2 == nil || disc6x2.UserLayer == nil {
+		t.Fatalf("expected disc_6x2 user_layer, got %#v", layerResp.Presets)
+	}
+	if len(disc6x2.UserLayer.Params) != 1 || disc6x2.UserLayer.Params["thickness"] != 2.2 {
+		t.Fatalf("expected sparse spec user_layer {thickness:2.2}, got %#v", disc6x2.UserLayer.Params)
+	}
+	if disc6x2.ResolvedParams["diameter"] != 6.0 || disc6x2.ResolvedParams["thickness"] != 2.2 {
+		t.Fatalf("expected resolved_params {diameter:6, thickness:2.2}, got %#v", disc6x2.ResolvedParams)
+	}
+
+	// Setting the tweaked field back to match the library spec preset drops the user layer.
+	revertBody, _ := json.Marshal(map[string]any{
+		"scope":  "user",
+		"params": map[string]any{"diameter": 6.0, "thickness": 2.0},
+	})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", bytes.NewReader(revertBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT spec user layer reset status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resetResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resetResp); err != nil {
+		t.Fatal(err)
+	}
+	disc6x2 = nil
+	for i := range resetResp.Presets {
+		if resetResp.Presets[i].Key == "disc_6x2" {
+			disc6x2 = &resetResp.Presets[i]
+			break
+		}
+	}
+	if disc6x2 == nil || disc6x2.UserLayer != nil {
+		t.Fatalf("expected disc_6x2 user_layer dropped on zero diff, got %#v", disc6x2)
+	}
+
 	// A model preset naming a spec preset the spec lacks is flagged on that preset alone: the
 	// model still opens and its other presets are untouched.
 	rec = httptest.NewRecorder()
