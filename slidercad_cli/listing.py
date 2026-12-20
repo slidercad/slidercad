@@ -53,7 +53,7 @@ def run_list(
     """Every library and the items in it: all of them, one kind of them, or only those in `folder`.
 
     `what` is a kind's plural, or "libraries" for the libraries alone. `with_links` adds the
-    components and specs each item uses, which takes importing it.
+    components and specs each model uses, which takes importing it.
     """
     targets = [folder] if folder is not None else []
     state, resolved = workspace.build_workspace(targets, extra_libraries, config_path=config_path)
@@ -81,7 +81,7 @@ def run_list(
 
 
 def _links_of(state: WorkerState, item: Mapping[str, Any]) -> list[dict[str, Any]]:
-    if item["kind"] in ("helper", "script") or item["error"]:
+    if item["kind"] != "model" or item["error"]:
         return []
     try:
         return items.component_links(state, state.get_schema(item["id"]).get("fields") or ())
@@ -144,26 +144,47 @@ def _markdown_links(item: Mapping[str, Any]) -> str:
     return ", ".join(parts.values()) or "—"
 
 
-def format_markdown(payload: Mapping[str, Any]) -> str:
-    """A catalog for a library's README: a table of its models, then lists of what they share."""
-
+def _format_library_markdown(lib_items: Sequence[Mapping[str, Any]], *, table_heading: str) -> list[str]:
     def local_id(item: Mapping[str, Any]) -> str:
         return str(item["id"]).removeprefix(f"{item['library_id']}/")
 
-    lines = ["## Model Catalog", "", "| Model | Description | Shared Components & Specs |", "| :--- | :--- | :--- |"]
-    for item in payload["items"]:
-        if item["kind"] in ("model", "script"):
-            about = (item["description"] or "—").replace("|", "\\|")
+    lines: list[str] = []
+    catalog = [item for item in lib_items if item["kind"] in ("model", "script")]
+    if catalog:
+        lines.extend(
+            [table_heading, "", "| Model | Description | Shared Components & Specs |", "| :--- | :--- | :--- |"]
+        )
+        for item in catalog:
+            raw_about = f"Error: {item['error']}" if item["error"] else (item["description"] or "—")
+            about = raw_about.replace("|", "\\|")
             target = _markdown_target(item["file"])
             lines.append(f"| [`{local_id(item)}`]({target}) | {about} | {_markdown_links(item)} |")
     for key in ("component", "spec", "helper"):
-        shared = [item for item in payload["items"] if item["kind"] == key]
+        shared = [item for item in lib_items if item["kind"] == key]
         if shared:
-            lines.extend(["", f"### Shared {items.KIND_BY_KEY[key].plural.capitalize()}", ""])
+            if lines:
+                lines.append("")
+            lines.extend([f"### Shared {items.KIND_BY_KEY[key].plural.capitalize()}", ""])
         for item in shared:
             about = f" — {item['description']}" if item["description"] else ""
             lines.append(f"- [`{local_id(item)}`]({_markdown_target(item['file'])}){about}")
-    return "\n".join(lines)
+    return lines
+
+
+def format_markdown(payload: Mapping[str, Any]) -> str:
+    """A catalog for a library's README: a table of its models, then lists of what they share."""
+    libraries = payload["libraries"]
+    if len(libraries) <= 1:
+        return "\n".join(_format_library_markdown(payload["items"], table_heading="## Model Catalog"))
+    blocks: list[str] = []
+    for lib in libraries:
+        own = [item for item in payload["items"] if item["library_id"] == lib["id"]]
+        if not own:
+            continue
+        blocks.append(
+            "\n".join([f"## {lib['name']}", "", *_format_library_markdown(own, table_heading="### Model Catalog")])
+        )
+    return "\n\n".join(blocks)
 
 
 def run(args: Any) -> int:

@@ -195,8 +195,9 @@ My Library (my-library)
 }
 ```
 
-Nothing is imported, so it is quick, and a file that cannot be read is listed
-with its error. Exits `0`, or `2` on invalid arguments.
+Nothing is imported except under `--markdown`, which imports models to read
+their component and spec links. A file that cannot be read is listed with its
+error. Exits `0`, or `2` on invalid arguments.
 
 ---
 

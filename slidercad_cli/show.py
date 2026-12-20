@@ -111,11 +111,12 @@ def run_show(
 
     meta = state.models[item["id"]]
     readme = path.parent / "README.md"
+    has_readme = path.stem == path.parent.name and readme.is_file()
     presets_path = Path(str(meta["presets_path"]))
     result: dict[str, Any] = {
         "version": 1,
         **item,
-        "readme": str(readme) if readme.is_file() else "",
+        "readme": str(readme) if has_readme else "",
         "presets_file": str(presets_path) if presets_path.is_file() else "",
         "entrypoint": str(meta.get("entrypoint") or ""),
         "params_class": str(meta.get("params_class") or ""),

@@ -86,11 +86,13 @@ def items_in(state: WorkerState, library: Mapping[str, Any], folder: Path | None
             model_paths.add(path)
             items.append(_model_item(meta))
     # A file that discovery does not take for a model is there for the others to import.
-    items.extend(
-        _helper_item(path, library_id, root)
-        for path in discovery.iter_model_files(folder, library_root=root)
-        if path not in model_paths
-    )
+    for path in discovery.iter_model_files(folder, library_root=root):
+        if path in model_paths:
+            continue
+        rel = path.relative_to(root)
+        if len(rel.parts) > 1 and rel.parts[0] in discovery.ROOT_ONLY_SKIP_DIRS:
+            continue
+        items.append(_helper_item(path, library_id, root))
     order = [kind.key for kind in KINDS]
     return sorted(items, key=lambda item: (order.index(item["kind"]), item["id"].lower()))
 
@@ -100,10 +102,12 @@ def find_item(state: WorkerState, target: str, path: Path | None) -> dict[str, A
     if path is not None and path.is_dir():
         # A model's own folder stands for the model.
         path = path / f"{path.name}.py"
-    for library in state.libraries:
-        root = Path(library["root"])
-        if path is not None and not path.is_relative_to(root):
-            continue
+    if path is not None:
+        owner = workspace.find_owning_library(state, path)
+        libraries = [owner] if owner is not None else []
+    else:
+        libraries = list(state.libraries)
+    for library in libraries:
         for item in items_in(state, library):
             if item["id"] == target if path is None else Path(item["path"]) == path:
                 return item
