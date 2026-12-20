@@ -15,7 +15,6 @@
 	const formId = $props.id();
 
 	let scope = $state<PresetScope>('user');
-	let sparseOnly = $state(true);
 	let advancedOpen = $state(false);
 	let saving = $state(false);
 	let formError = $state('');
@@ -26,7 +25,6 @@
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
 
 	const submitLabel = $derived(scope === 'library' ? 'Update Library Preset' : 'Update User Preset');
-	const canChooseSparse = $derived(!studio.activeModelIsSpec || (scope === 'user' && preset?.source === 'library'));
 
 	let isOpen = $derived(studio.updatePresetModalOpen && Boolean(studio.activeModel && preset));
 
@@ -42,7 +40,6 @@
 			wasOpen = true;
 			untrack(() => {
 				formError = '';
-				sparseOnly = true;
 				advancedOpen = false;
 				// Customizations the user already keeps stay theirs unless they pick otherwise.
 				const preferLibrary = studio.config.preset_save_scope === 'library' && !preset?.user_layer;
@@ -69,7 +66,7 @@
 		saving = true;
 		formError = '';
 		try {
-			await studio.updatePreset(preset.key, scope, !sparseOnly);
+			await studio.updatePreset(preset.key, scope);
 			studio.status = {
 				kind: 'message',
 				message: `Updated ${scope === 'library' ? 'library' : 'user'} preset "${preset.label}"`,
@@ -130,48 +127,28 @@
 				<p class="hint">Its verification status will reset to Unverified (any note is preserved).</p>
 			{/if}
 
-			{#if canChooseSparse || studio.canUpdateSource}
+			{#if studio.canUpdateSource}
 				<details bind:open={advancedOpen}>
 					<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
 						Advanced
 					</summary>
 					<div class="mt-2 space-y-2.5 rounded-box border border-base-300 bg-base-200/60 p-2.5">
-						{#if canChooseSparse}
-							<label class="flex cursor-pointer items-start gap-2 text-xs">
-								<input
-									type="checkbox"
-									name="sparse-only"
-									bind:checked={sparseOnly}
-									class="checkbox mt-0.5 checkbox-xs checkbox-primary"
-								/>
-								<span class="leading-tight">
-									<span class="block font-medium">Save only changed parameters</span>
-									<span class="hint">
-										Uncheck to save every setting, so later changes to the {scope === 'user'
-											? 'preset below'
-											: 'model'} no longer reach this preset.
-									</span>
+						<div class="flex items-center justify-between gap-3">
+							<div class="min-w-0 leading-tight">
+								<span class="block text-xs font-medium">Update source file</span>
+								<span class="hint">
+									Write current values back to <code class="font-mono">{scriptFile}</code> defaults.
 								</span>
-							</label>
-						{/if}
-						{#if studio.canUpdateSource}
-							<div class="flex items-center justify-between gap-3 border-t border-base-300/70 pt-2.5">
-								<div class="min-w-0 leading-tight">
-									<span class="block text-xs font-medium">Update source file</span>
-									<span class="hint">
-										Write current values back to <code class="font-mono">{scriptFile}</code> defaults.
-									</span>
-								</div>
-								<button
-									type="button"
-									class="btn shrink-0 btn-outline btn-xs"
-									disabled={saving}
-									onclick={() => studio.openUpdateSourceModal()}
-								>
-									Update…
-								</button>
 							</div>
-						{/if}
+							<button
+								type="button"
+								class="btn shrink-0 btn-outline btn-xs"
+								disabled={saving}
+								onclick={() => studio.openUpdateSourceModal()}
+							>
+								Update…
+							</button>
+						</div>
 					</div>
 				</details>
 			{/if}

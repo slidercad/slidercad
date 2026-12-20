@@ -629,7 +629,7 @@ def create_clip_demo(params: ClipDemoParams):
 
 	// 1. Save a local preset, pin as preferred, promote to library, then delete
 	rec = httptest.NewRecorder()
-	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","full_snapshot":false,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
+	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","params":{"core":{"thickness":6.0,"angle":95.0}}}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(savePresetReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST presets status = %d, body = %s", rec.Code, rec.Body.String())
@@ -662,7 +662,7 @@ def create_clip_demo(params: ClipDemoParams):
 
 	// Save a library preset and pin it
 	rec = httptest.NewRecorder()
-	saveProjReq := `{"label":"Shared Clip","description":"6mm shared","scope":"library","full_snapshot":true,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
+	saveProjReq := `{"label":"Shared Clip","description":"6mm shared","scope":"library","params":{"core":{"thickness":6.0,"angle":95.0}}}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(saveProjReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST library preset status = %d, body = %s", rec.Code, rec.Body.String())

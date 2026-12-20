@@ -13,7 +13,7 @@ var ErrPresetNotFound = errors.New("preset not found")
 
 // Values says what a saved preset stores: the UI's current values, kept as a sparse diff
 // against Baseline (what the preset sits on, as the worker's preset engine gives it), or in
-// full when FullSnapshot is set.
+// full when FullSnapshot is set (for standalone spec presets, which have no Base to diff against).
 type Values struct {
 	FullSnapshot     bool
 	CurrentParams    map[string]any

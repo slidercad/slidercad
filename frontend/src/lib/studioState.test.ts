@@ -1887,7 +1887,7 @@ describe('StudioState tags & browse mode', () => {
 				},
 			],
 		});
-		await state.createPreset('Compact', 'Small', 'user', false, ['Desk']);
+		await state.createPreset('Compact', 'Small', 'user', ['Desk']);
 		expect(mockApi.createPreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
 		expect(state.models[0].presets).toEqual([
 			{ key: 'base', label: 'Base', source: 'base' },
@@ -1974,7 +1974,7 @@ describe('StudioState tags & browse mode', () => {
 			expect(mockApi.updatePreset).toHaveBeenCalledWith(
 				'lib/box',
 				'wide',
-				expect.objectContaining({ scope: 'user', full_snapshot: false, params: { width: 25 } }),
+				expect.objectContaining({ scope: 'user', params: { width: 25 } }),
 			);
 		});
 
@@ -2269,7 +2269,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 
 		state.modelLoading = true;
 		expect(state.activeModelReady).toBe(false);
-		expect(await state.createPreset('X', '', 'user', false, [])).toBe('');
+		expect(await state.createPreset('X', '', 'user', [])).toBe('');
 		await state.updatePreset('wide', 'user');
 		await state.saveSelectedPreset();
 		expect(mockApi.createPreset).not.toHaveBeenCalled();
@@ -2278,7 +2278,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		state.modelLoading = false;
 		state.activeModelId = 'lib/cap';
 		expect(state.activeModelReady).toBe(false);
-		expect(await state.createPreset('X', '', 'user', false, [])).toBe('');
+		expect(await state.createPreset('X', '', 'user', [])).toBe('');
 		await state.updatePreset('wide', 'user');
 		await state.saveSelectedPreset();
 		expect(mockApi.createPreset).not.toHaveBeenCalled();

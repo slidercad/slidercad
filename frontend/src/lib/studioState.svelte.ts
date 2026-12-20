@@ -2004,10 +2004,9 @@ export class StudioState {
 	}
 
 	/** The current values and component preset picks, as a preset save sends them. */
-	private presetValuesPayload(fullSnapshot: boolean): api.PresetValuesPayload {
+	private presetValuesPayload(): api.PresetValuesPayload {
 		const componentPresets = this.effectiveComponentPresets;
 		return {
-			full_snapshot: fullSnapshot,
 			params: this.params,
 			...(Object.keys(componentPresets).length > 0 ? { component_presets: componentPresets } : {}),
 		};
@@ -2037,13 +2036,7 @@ export class StudioState {
 	}
 
 	/** Saves the current values as a new preset and selects it; returns its key. */
-	async createPreset(
-		label: string,
-		description: string,
-		scope: PresetScope,
-		fullSnapshot: boolean,
-		tags: string[],
-	): Promise<string> {
+	async createPreset(label: string, description: string, scope: PresetScope, tags: string[]): Promise<string> {
 		const modelId = this.activeModelId;
 		if (!modelId || this.modelLoading || this.activeModel?.id !== modelId) return '';
 		const resp = await api.createPreset(modelId, {
@@ -2051,7 +2044,7 @@ export class StudioState {
 			description,
 			scope,
 			tags,
-			...this.presetValuesPayload(fullSnapshot),
+			...this.presetValuesPayload(),
 		});
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to create preset');
@@ -2078,10 +2071,10 @@ export class StudioState {
 	}
 
 	/** Saves the current values into an existing preset of the open model. */
-	async updatePreset(key: string, scope: PresetScope, fullSnapshot = false): Promise<void> {
+	async updatePreset(key: string, scope: PresetScope): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId || this.modelLoading || this.activeModel?.id !== modelId) return;
-		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload(fullSnapshot) });
+		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload() });
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to update preset');
 		}

@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **Removed the "Save only changed parameters" option** from the Create and Update Preset dialogs. Model, component, and user-layer presets now always store sparse diffs; standalone spec presets always store every field.
+
 ### Fixed
 
 - **Component and spec presets saved in a user customization** stay selected after saving and are kept on later saves instead of reverting to the library preset's pick.

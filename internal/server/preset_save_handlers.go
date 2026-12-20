@@ -12,9 +12,8 @@ import (
 )
 
 // presetValuesRequest carries the values a preset save stores: the UI's current values and
-// component preset picks, kept as a sparse diff unless full_snapshot asks for every value.
+// component preset picks.
 type presetValuesRequest struct {
-	FullSnapshot     bool              `json:"full_snapshot"`
 	Params           map[string]any    `json:"params"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 }
@@ -48,7 +47,7 @@ func (s *Server) presetValues(
 	return presets.Values{
 		// A standalone spec preset has no Base to diff against, so it stores every field;
 		// a user layer over a library spec preset diffs sparsely against the preset below.
-		FullSnapshot:     req.FullSnapshot || (schema.Model.Role == "spec" && below == nil),
+		FullSnapshot:     schema.Model.Role == "spec" && below == nil,
 		CurrentParams:    prepared.Params,
 		Baseline:         prepared.Baseline,
 		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),

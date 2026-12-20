@@ -20,9 +20,7 @@
 	let tags = $state<string[]>([]);
 	let tagDraft = $state('');
 	let scope = $state<PresetScope>('user');
-	let sparseOnly = $state(true);
 	let setAsPreferred = $state(false);
-	let advancedOpen = $state(false);
 
 	let saving = $state(false);
 	let formError = $state('');
@@ -43,9 +41,7 @@
 
 	function initializeForm() {
 		formError = '';
-		sparseOnly = true;
 		setAsPreferred = false;
-		advancedOpen = false;
 		label = suggestNewPresetName({
 			exportFilename: studio.defaultExportFilename,
 			modelName: studio.activeModel?.name,
@@ -99,13 +95,7 @@
 		formError = '';
 		let key = '';
 		try {
-			key = await studio.createPreset(
-				trimmed,
-				description.trim(),
-				scope,
-				!sparseOnly,
-				appendTags(tags, tagDraft),
-			);
+			key = await studio.createPreset(trimmed, description.trim(), scope, appendTags(tags, tagDraft));
 		} catch (err) {
 			formError = err instanceof Error ? err.message : String(err);
 			return;
@@ -206,38 +196,16 @@
 				</Alert>
 			{/if}
 
-			<details bind:open={advancedOpen}>
-				<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">Advanced</summary>
-				<div class="mt-2 space-y-2.5 rounded-box border border-base-300 bg-base-200/60 p-2.5">
-					{#if !studio.activeModelIsSpec}
-						<label class="flex cursor-pointer items-start gap-2 text-xs">
-							<input
-								type="checkbox"
-								name="sparse-only"
-								bind:checked={sparseOnly}
-								class="checkbox mt-0.5 checkbox-xs checkbox-primary"
-							/>
-							<span class="leading-tight">
-								<span class="block font-medium">Save only changed parameters</span>
-								<span class="hint">
-									Uncheck to save every setting, preventing future model updates from affecting this
-									preset.
-								</span>
-							</span>
-						</label>
-					{/if}
-					<label class="flex cursor-pointer items-center gap-2 text-xs">
-						<input
-							type="checkbox"
-							name="set-as-preferred"
-							bind:checked={setAsPreferred}
-							disabled={saving}
-							class="checkbox checkbox-xs checkbox-primary"
-						/>
-						<span class="font-medium">Set as preferred</span>
-					</label>
-				</div>
-			</details>
+			<label class="flex cursor-pointer items-center gap-2 text-xs">
+				<input
+					type="checkbox"
+					name="set-as-preferred"
+					bind:checked={setAsPreferred}
+					disabled={saving}
+					class="checkbox checkbox-xs checkbox-primary"
+				/>
+				<span class="font-medium">Set as preferred</span>
+			</label>
 
 			{#if formError}
 				<Alert variant="error">{formError}</Alert>

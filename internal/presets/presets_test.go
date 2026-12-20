@@ -209,7 +209,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Full snapshot library save stores all fields
+	// Complete-preset save (as used for standalone specs) stores all fields
 	key2, err := Create("lib/clip", dir, CreateOptions{
 		Label:       "Thin Clip",
 		Description: "Shared full",

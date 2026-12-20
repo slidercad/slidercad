@@ -408,7 +408,7 @@ def create_holder(params: HolderParams):
 		t.Fatalf("spec fields must carry no default, got %s", rec.Body.String())
 	}
 
-	// A preset saved from the spec is complete, whether or not the client asked for a full snapshot.
+	// A standalone preset saved from the spec is complete (stored in full, since specs have no Base).
 	saveBody, _ := json.Marshal(map[string]any{
 		"label":  "Copy",
 		"scope":  "library",

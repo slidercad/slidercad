@@ -417,9 +417,8 @@ export function getPresets(modelId: string): Promise<PresetsResponse> {
 	return fetchJSON<PresetsResponse>(`/api/models/${encodeURIComponent(modelId)}/presets`);
 }
 
-/** The values a preset save stores: the current values, as a sparse diff unless `full_snapshot`. */
+/** The values a preset save stores: the current values and component preset picks. */
 export interface PresetValuesPayload {
-	full_snapshot?: boolean;
 	params: ParamsRecord;
 	component_presets?: Record<string, string>;
 }
