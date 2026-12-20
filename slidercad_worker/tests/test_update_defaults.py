@@ -807,3 +807,94 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_component_fiel
     assert '"head_style": "through"' in written_switch
     reloaded_switch = state.get_schema("lib/models/pinned_bracket")
     assert reloaded_switch["defaults"]["fastener"] == {"head_style": "through", "elongation": 6.0}
+
+
+def test_update_defaults_preserves_preset_for_disabled_and_reenabled_spec(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "specs").mkdir(parents=True)
+    (lib_dir / "models").mkdir(parents=True)
+    (lib_dir / "specs" / "magnet.py").write_text(
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class MagnetParams:\n"
+        "    diameter: float = param(unit='mm')\n"
+        "    thickness: float = param(unit='mm')\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "specs" / "magnet.presets.json").write_text(
+        json.dumps(
+            {
+                "presets": {
+                    "d6x2": {"label": "6x2", "params": {"diameter": 6.0, "thickness": 2.0}},
+                    "d8x3": {"label": "8x3", "params": {"diameter": 8.0, "thickness": 3.0}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    py_path = lib_dir / "models" / "holder.py"
+    py_path.write_text(
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import group\n"
+        "from specs.magnet import MagnetParams\n"
+        "@dataclass\n"
+        "class HolderParams:\n"
+        '    magnet: MagnetParams | None = group(MagnetParams, preset="d6x2")\n'
+        "def create_holder(params: HolderParams):\n"
+        "    return params\n",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        # 1. Disable the spec -> must keep preset="d6x2" so the file reloads cleanly.
+        p_off = state.update_defaults("lib/models/holder", {"magnet": None}, dry_run=True)
+        assert p_off["ok"] is True
+        assert [c["path"] for c in p_off["changes"]] == ["magnet"]
+        a_off = state.update_defaults(
+            "lib/models/holder",
+            {"magnet": None},
+            dry_run=False,
+            expected_sha256=p_off["sha256"],
+        )
+        assert a_off["ok"] is True
+        text_off = py_path.read_text(encoding="utf-8")
+        assert "enabled=False" in text_off
+        assert 'preset="d6x2"' in text_off
+        assert "params=" not in text_off
+
+        schema_off = state.get_schema("lib/models/holder")
+        assert schema_off["ok"] is True
+        assert schema_off["defaults"]["magnet"] is None
+        mag_field = next(f for f in schema_off["fields"] if f["name"] == "magnet")
+        assert mag_field["component_preset"] == "d6x2"
+        assert mag_field["group_defaults"] == {"diameter": 6.0, "thickness": 2.0}
+
+        # 2. Re-enable with empty/base component_presets -> keeps declared preset="d6x2" (never "base").
+        p_on = state.update_defaults(
+            "lib/models/holder",
+            {"magnet": {"diameter": 6.0, "thickness": 2.0}},
+            dry_run=True,
+            component_presets={},
+        )
+        assert p_on["ok"] is True
+        a_on = state.update_defaults(
+            "lib/models/holder",
+            {"magnet": {"diameter": 6.0, "thickness": 2.0}},
+            dry_run=False,
+            expected_sha256=p_on["sha256"],
+            component_presets={},
+        )
+        assert a_on["ok"] is True
+        text_on = py_path.read_text(encoding="utf-8")
+        assert "enabled=True" in text_on
+        assert 'preset="d6x2"' in text_on
+        assert "params=" not in text_on
+        reloaded = state.get_schema("lib/models/holder")
+        assert reloaded["ok"] is True
+        assert reloaded["defaults"]["magnet"] == {"diameter": 6.0, "thickness": 2.0}
+    finally:
+        state._evict_project_modules()

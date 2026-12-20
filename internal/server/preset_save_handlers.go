@@ -175,6 +175,10 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if key == "base" && schema.Model.Role == "spec" {
+		writeError(w, http.StatusBadRequest, "invalid_preset_key", "Specs have no base preset")
+		return
+	}
 
 	var below *presets.Preset
 	if scope == "user" && key != "base" {
@@ -212,6 +216,10 @@ func (s *Server) handleRevertPreset(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.PathValue("key"))
 	schema, ok := s.presetSchema(w, r, modelID)
 	if !ok {
+		return
+	}
+	if key == "base" && schema.Model.Role == "spec" {
+		writeError(w, http.StatusBadRequest, "invalid_preset_key", "Specs have no base preset")
 		return
 	}
 	err := presets.Revert(modelID, schema.Model.Dir, key)

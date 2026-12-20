@@ -101,23 +101,26 @@ func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamFi
 	return links
 }
 
-// flagSpecPresetRefs sets Error on each preset that names a spec preset the spec does not have, and
-// drops those entries from the response copy of its ComponentPresets so the group keeps its own
-// preset while the preset's valid picks stay. The file on disk is untouched until the user re-saves.
-// A spec's preset keys are its public API, so a dangling one is reported rather than silently
-// replaced, but only on that preset: one stale preset must not stop the model from opening.
+// flagSpecPresetRefs sets Error on each preset that names a spec preset the spec does not have
+// (in either its own ComponentPresets or its UserLayer's ComponentPresets), and drops those entries
+// from the response copy so the group keeps its own preset while the preset's valid picks stay.
+// The file on disk is untouched until the user re-saves. A spec's preset keys are its public API,
+// so a dangling one is reported rather than silently replaced, but only on that preset: one stale
+// preset must not stop the model from opening.
 func flagSpecPresetRefs(
 	list []presets.Preset,
 	fields []worker.ParamField,
 	bundles map[string]ComponentPresetBundle,
 ) {
 	links := collectComponentLinks(fields)
-	for i := range list {
-		preset := &list[i]
+	check := func(picks map[string]string) (map[string]string, []string) {
+		if len(picks) == 0 {
+			return picks, nil
+		}
 		var problems []string
-		kept := maps.Clone(preset.ComponentPresets)
-		for _, path := range slices.Sorted(maps.Keys(preset.ComponentPresets)) {
-			key := preset.ComponentPresets[path]
+		kept := maps.Clone(picks)
+		for _, path := range slices.Sorted(maps.Keys(picks)) {
+			key := picks[path]
 			link, ok := links[path]
 			if !ok || link.ComponentRole != "spec" {
 				continue
@@ -135,9 +138,37 @@ func flagSpecPresetRefs(
 				"Pick a spec preset and save it again to fix it.",
 				key, bundle.Name, path, key, strings.Join(valid, ", ")))
 		}
+		return kept, problems
+	}
+	for i := range list {
+		preset := &list[i]
+		kept, problems := check(preset.ComponentPresets)
 		if len(problems) > 0 {
-			preset.Error = strings.Join(problems, " ")
 			preset.ComponentPresets = kept
+		}
+		if preset.UserLayer != nil {
+			keptLayer, layerProblems := check(preset.UserLayer.ComponentPresets)
+			if len(layerProblems) > 0 {
+				layerCopy := *preset.UserLayer
+				layerCopy.ComponentPresets = keptLayer
+				preset.UserLayer = &layerCopy
+				for _, msg := range layerProblems {
+					if !slices.Contains(problems, msg) {
+						problems = append(problems, msg)
+					}
+				}
+			}
+		}
+		if len(problems) > 0 {
+			if preset.Error != "" {
+				for _, msg := range problems {
+					if !strings.Contains(preset.Error, msg) {
+						preset.Error += " " + msg
+					}
+				}
+			} else {
+				preset.Error = strings.Join(problems, " ")
+			}
 		}
 	}
 }

@@ -4096,3 +4096,53 @@ def create_ro_box(p: RoBoxParams):
 		t.Fatalf("expected cleared tags, got %v", clearResp.Presets[1].Tags)
 	}
 }
+
+func TestSpecRejectsBaseUpdateAndRevert(t *testing.T) {
+	pyExe := findTestPython(t)
+	libDir := filepath.Join(t.TempDir(), "lib")
+	specDir := filepath.Join(libDir, "magnet")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	specSrc := `from __future__ import annotations
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class MagnetParams:
+    diameter: float = param(unit="mm")
+`
+	if err := os.WriteFile(filepath.Join(specDir, "magnet.py"), []byte(specSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(specDir, "presets.json"),
+		[]byte(`{"preferred":"d6","presets":{"d6":{"label":"6mm","params":{"diameter":6.0}}}}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := newTestServer(t, &stubDialogs{})
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+		c.PythonPath = pyExe
+		c.OnboardingCompleted = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+
+	recPut := httptest.NewRecorder()
+	handler.ServeHTTP(recPut, newAPIRequest(http.MethodPut, modelPath("lib/magnet", "/presets/base"), bytes.NewBufferString(`{"scope":"user","params":{"diameter":8.0}}`)))
+	if recPut.Code != http.StatusBadRequest || !strings.Contains(recPut.Body.String(), "invalid_preset_key") || !strings.Contains(recPut.Body.String(), "Specs have no base preset") {
+		t.Fatalf("PUT spec base status=%d body=%s", recPut.Code, recPut.Body.String())
+	}
+
+	recRev := httptest.NewRecorder()
+	handler.ServeHTTP(recRev, newAPIRequest(http.MethodDelete, modelPath("lib/magnet", "/presets/base/user-layer"), nil))
+	if recRev.Code != http.StatusBadRequest || !strings.Contains(recRev.Body.String(), "invalid_preset_key") || !strings.Contains(recRev.Body.String(), "Specs have no base preset") {
+		t.Fatalf("DELETE spec base user-layer status=%d body=%s", recRev.Code, recRev.Body.String())
+	}
+}

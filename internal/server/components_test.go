@@ -257,6 +257,69 @@ func TestFlagSpecPresetRefsMarksOnlyTheDanglingPreset(t *testing.T) {
 	}
 }
 
+func TestFlagSpecPresetRefsChecksAndClonesUserLayer(t *testing.T) {
+	fields := []worker.ParamField{
+		{Name: "magnet", Path: "magnet", Type: "group", ComponentID: "lib/specs/magnet_disc", ComponentRole: "spec"},
+		{Name: "lid", Path: "lid", Type: "group", ComponentID: "lib/components/lid", ComponentRole: "component"},
+	}
+	bundles := map[string]ComponentPresetBundle{
+		"lib/specs/magnet_disc": {
+			ID:   "lib/specs/magnet_disc",
+			Name: "Magnet Disc",
+			Presets: []presets.Preset{
+				{Key: "disc_6x2", Label: "6x2"},
+				{Key: "disc_8x3", Label: "8x3"},
+			},
+		},
+	}
+	origLayer := &presets.Layer{
+		ComponentPresets: map[string]string{"magnet": "gone", "lid": "thin"},
+	}
+	dupLayer := &presets.Layer{
+		ComponentPresets: map[string]string{"magnet": "gone"},
+	}
+	list := []presets.Preset{
+		{
+			Key:              "a",
+			Label:            "A",
+			Source:           "library",
+			ComponentPresets: map[string]string{"magnet": "disc_6x2"},
+			UserLayer:        origLayer,
+		},
+		{
+			Key:              "b",
+			Label:            "B",
+			Source:           "library",
+			ComponentPresets: map[string]string{"magnet": "gone"},
+			UserLayer:        dupLayer,
+		},
+	}
+	flagSpecPresetRefs(list, fields, bundles)
+
+	// Dangling spec ref in user layer is dropped from a clone (original untouched) and flagged on preset.Error.
+	if origLayer.ComponentPresets["magnet"] != "gone" {
+		t.Fatalf("original UserLayer map was mutated: %#v", origLayer.ComponentPresets)
+	}
+	if list[0].UserLayer == origLayer {
+		t.Fatalf("expected cloned UserLayer pointer when modified")
+	}
+	if got := list[0].UserLayer.ComponentPresets; len(got) != 1 || got["lid"] != "thin" {
+		t.Fatalf("expected valid lid pick kept in cloned UserLayer, got %#v", got)
+	}
+	wantMsg := `This preset uses "gone" of spec "Magnet Disc" for "magnet", but the spec has no preset "gone" ` +
+		`(it has: disc_6x2, disc_8x3). Pick a spec preset and save it again to fix it.`
+	if list[0].Error != wantMsg {
+		t.Fatalf("preset a Error = %q, want %q", list[0].Error, wantMsg)
+	}
+	// Identical error message across preset.ComponentPresets and preset.UserLayer.ComponentPresets is deduplicated.
+	if list[1].Error != wantMsg {
+		t.Fatalf("preset b Error = %q, want deduplicated %q", list[1].Error, wantMsg)
+	}
+	if len(list[1].ComponentPresets) != 0 || len(list[1].UserLayer.ComponentPresets) != 0 {
+		t.Fatalf("expected dangling refs dropped from both maps, got %#v / %#v", list[1].ComponentPresets, list[1].UserLayer.ComponentPresets)
+	}
+}
+
 func TestServerSpecHasNoBaseAndKeepsCompletePresets(t *testing.T) {
 	py := findTestPython(t)
 	srv := newTestServer(t, nil)

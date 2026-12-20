@@ -748,8 +748,11 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, base
 			Params:       map[string]any{},
 		}
 		if ub := userFile.Base; ub.hasLayer() {
-			base.UserLayer = userLayer(ub.ComponentPresets, ub.Params, defaults)
-			base.Verification = NormalizeVerification(ub.Verification)
+			layer := userLayer(ub.ComponentPresets, ub.Params, defaults)
+			if len(layer.ComponentPresets) > 0 || len(layer.Params) > 0 {
+				base.UserLayer = layer
+				base.Verification = NormalizeVerification(ub.Verification)
+			}
 		}
 		result = append(result, base)
 	}
@@ -766,7 +769,12 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, base
 			Params:           FilterParams(m.entry.Params, defaults),
 		}
 		if m.layer != nil {
-			preset.UserLayer = userLayer(m.layer.ComponentPresets, m.layer.Params, defaults)
+			layer := userLayer(m.layer.ComponentPresets, m.layer.Params, defaults)
+			if len(layer.ComponentPresets) > 0 || len(layer.Params) > 0 {
+				preset.UserLayer = layer
+			} else {
+				preset.Verification = NormalizeVerification(m.entry.Verification)
+			}
 		}
 		result = append(result, preset)
 	}

@@ -184,6 +184,13 @@ func Update(modelID, modelDir, key, scope string, values Values) error {
 	userFile.Model = strings.TrimSpace(modelID)
 
 	if key == "base" {
+		if len(compPresets) == 0 && len(params) == 0 {
+			if userFile.Base != nil {
+				userFile.Base.ComponentPresets, userFile.Base.Params, userFile.Base.Verification = nil, nil, nil
+				return writePresetFile(userPath, userFile)
+			}
+			return nil
+		}
 		if userFile.Base == nil {
 			userFile.Base = &BaseSection{}
 		}
@@ -192,13 +199,34 @@ func Update(modelID, modelDir, key, scope string, values Values) error {
 		return writePresetFile(userPath, userFile)
 	}
 
+	var libFile PresetFile
+	libLoaded := false
+	loadLib := func() error {
+		if libLoaded || libPath == "" {
+			return nil
+		}
+		var readErr error
+		libFile, readErr = readPresetFile(libPath)
+		libLoaded = true
+		return readErr
+	}
+
 	entry, ok := userFile.Presets.Get(key)
+	if len(compPresets) == 0 && len(params) == 0 {
+		if err := loadLib(); err != nil {
+			return err
+		}
+		if ok && libFile.Presets.Has(key) && entry.Label == "" && entry.Description == "" && len(entry.Tags) == 0 {
+			userFile.Presets.Delete(key)
+			return writePresetFile(userPath, userFile)
+		}
+		if !ok && libFile.Presets.Has(key) {
+			return nil
+		}
+	}
 	if !ok {
-		var libFile PresetFile
-		if libPath != "" {
-			if libFile, err = readPresetFile(libPath); err != nil {
-				return err
-			}
+		if err := loadLib(); err != nil {
+			return err
 		}
 		if !libFile.Presets.Has(key) {
 			return ErrPresetNotFound

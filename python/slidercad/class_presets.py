@@ -55,6 +55,7 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
             if linked and is_spec(child):
                 # As in SliderCAD, a linked spec shows only its preset picker.
                 child_hidden = [c.name for c in fields(child)]
+                entry["component_role"] = "spec"
             else:
                 child_hidden = f.metadata.get("hidden_fields") or ()
             entry["type"] = "group"
@@ -62,6 +63,9 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
             default = _field_default(f)
             if default is not None:
                 entry["group_defaults"] = _values(default)
+            elif linked and is_spec(child) and (comp_preset := str(f.metadata.get("component_preset") or "").strip()):
+                entry["component_preset"] = comp_preset
+                entry["group_defaults"] = _values(build_spec_instance(child, spec_preset_params(child, comp_preset)))
             if f.metadata.get("bind"):
                 entry["bind"] = dict(f.metadata["bind"])
             pins = _hidden_pins(f.metadata)
@@ -81,6 +85,8 @@ def _add_bundle(cls: type, components: dict[str, dict[str, Any]]) -> str:
         components[component_id] = bundle  # before recursing, so a cycle stops here
         bundle["fields"] = _fields(cls, "", set(), components)
         bundle["defaults"] = {} if is_spec(cls) else _values(cls())
+        if is_spec(cls):
+            bundle["role"] = "spec"
         bundle["presets"] = [{**e, "key": k} for k, e in _read_preset_entries(cls).items() if isinstance(e, dict)]
     return component_id
 

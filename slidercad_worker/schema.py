@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
 from slidercad._typing import is_union_type, safe_get_type_hints, unwrap_optional
-from slidercad.params import is_spec
+from slidercad.params import build_spec_instance, is_spec, spec_preset_params
 
 from . import discovery
 
@@ -263,10 +263,18 @@ def introspect_dataclass(
         # Nested dataclass -> explicit collapsible section (toggleable if nullable or has `enabled: bool`)
         if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(default_val):
             nested_cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(default_val)
+            comp_preset = str(meta.get("component_preset") or "").strip()
+            nested_is_spec = is_spec(nested_cls)
+            spec_instance: Any = None
+            if nested_is_spec:
+                if isinstance(default_val, nested_cls):
+                    spec_instance = default_val
+                elif default_val is None and comp_preset:
+                    spec_instance = build_spec_instance(nested_cls, spec_preset_params(nested_cls, comp_preset))
             nested_fields, nested_defaults = introspect_dataclass(
                 nested_cls,
                 prefix=field_path,
-                instance=default_val if is_spec(nested_cls) and isinstance(default_val, nested_cls) else None,
+                instance=spec_instance,
                 current_py_path=current_py_path,
                 component_index=component_index,
             )
@@ -306,12 +314,11 @@ def introspect_dataclass(
                 group_info["component_role"] = comp_link[2]
                 group_info.setdefault("group_defaults", nested_defaults)
             raw_group_params = meta.get("group_params")
-            if isinstance(raw_group_params, dict) and effective_hidden:
+            if not nested_is_spec and isinstance(raw_group_params, dict) and effective_hidden:
                 pinned = {k: v for k, v in raw_group_params.items() if k in effective_hidden}
                 if pinned:
                     group_info["pinned_params"] = serialize_default(pinned)
-            comp_preset = str(meta.get("component_preset") or "").strip()
-            if comp_preset and comp_preset != "base" and not (is_nullable and default_val is None):
+            if comp_preset and comp_preset != "base" and (nested_is_spec or not (is_nullable and default_val is None)):
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):
                 group_info["when"] = serialize_default(meta["when"])
