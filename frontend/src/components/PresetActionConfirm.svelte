@@ -18,9 +18,10 @@
 		danger?: boolean;
 		run: (preset: Preset) => Promise<void>;
 		children: Snippet<[Preset]>;
+		extra?: Snippet<[Preset]>;
 	}
 
-	let { action, title, confirmLabel, busyLabel, danger = false, run, children }: Props = $props();
+	let { action, title, confirmLabel, busyLabel, danger = false, run, children, extra }: Props = $props();
 
 	let busy = $state(false);
 	let formError = $state('');
@@ -29,7 +30,14 @@
 	let open = $derived(preset !== null);
 
 	$effect(() => {
-		if (open) formError = '';
+		const key = preset?.key;
+		if (key !== undefined) formError = '';
+	});
+
+	$effect(() => {
+		if (studio.presetActionTarget?.action === action && !preset && !busy) {
+			studio.presetActionTarget = null;
+		}
 	});
 
 	function closeModal() {
@@ -64,6 +72,9 @@
 	{#if preset}
 		<div class="space-y-3 text-xs">
 			<p>{@render children(preset)}</p>
+			{#if extra}
+				{@render extra(preset)}
+			{/if}
 			{#if formError}
 				<Alert variant="error" compact>{formError}</Alert>
 			{/if}

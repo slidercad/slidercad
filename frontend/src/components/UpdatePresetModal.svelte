@@ -29,6 +29,12 @@
 
 	let isOpen = $derived(studio.updatePresetModalOpen && Boolean(studio.activeModel && preset));
 
+	$effect(() => {
+		if (studio.updatePresetModalOpen && (!studio.activeModel || !preset) && !saving) {
+			studio.updatePresetModalOpen = false;
+		}
+	});
+
 	let wasOpen = false;
 	$effect(() => {
 		if (isOpen && !wasOpen) {

@@ -49,6 +49,7 @@ import {
 	componentPresetValues,
 	deepClone,
 	extractComponentPresetSelections,
+	findUserComponentPresetWarnings,
 	getGroupDefaultsForField,
 	getParamByPath,
 	isPlainObject,
@@ -245,6 +246,7 @@ export class StudioState {
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
+	savingPreset = $state(false);
 	reloadedVisible = $state(false);
 
 	// Models & Explorer tree
@@ -557,25 +559,18 @@ export class StudioState {
 	selectedPreset = $derived(this.presets.find((p) => p.key === this.selectedPresetKey) ?? null);
 
 	/**
-	 * Groups whose picked component preset is a user preset, which a library preset cannot carry
-	 * with it: one warning each, for a save into the library.
+	 * The active model is loaded, matches `activeModelId`, and can be edited and saved.
 	 */
-	userComponentPresetWarnings = $derived.by<string[]>(() => {
-		const warnings: string[] = [];
-		const activeRefs = this.effectiveComponentPresets;
-		for (const f of collectComponentFields(this.fields)) {
-			const refKey = activeRefs[f.path];
-			if (!refKey || refKey === BASE_PRESET_KEY || !f.component_id) continue;
-			const matched = this.components[f.component_id]?.presets.find((p) => p.key === refKey);
-			if (matched?.source === 'user') {
-				const kind = f.component_role === 'spec' ? 'spec' : 'component';
-				warnings.push(
-					`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't part of the library.`,
-				);
-			}
-		}
-		return warnings;
-	});
+	activeModelReady = $derived(
+		Boolean(this.activeModel)
+			&& this.activeModel?.id === this.activeModelId
+			&& !this.modelLoading
+			&& !this.activeModelBroken,
+	);
+
+	private isCurrentModel(modelId: string): boolean {
+		return this.activeModelId === modelId;
+	}
 
 	/** The open model's defaults can be rewritten in its source file (update-defaults). */
 	canUpdateSource = $derived(
@@ -590,6 +585,14 @@ export class StudioState {
 
 	effectiveComponentPresets = $derived.by<Record<string, string>>(() =>
 		normalizeComponentPresetsForSave(this.selectedComponentPresets, this.params, this.defaults, this.fields),
+	);
+
+	/**
+	 * Groups whose picked component preset is a user preset, which a library preset cannot carry
+	 * with it: one warning each, for a save into the library.
+	 */
+	userComponentPresetWarnings = $derived<string[]>(
+		findUserComponentPresetWarnings(this.fields, this.components, this.effectiveComponentPresets),
 	);
 
 	effectivePresetComponentPresets = $derived.by<Record<string, string>>(() =>
@@ -976,7 +979,7 @@ export class StudioState {
 	/** Opens a model with its README showing in place of its parameters. */
 	async viewModelReadme(modelId: string): Promise<void> {
 		if (this.activeModelId === modelId) {
-			this.showTab('readme');
+			this.showReadme(modelId);
 			return;
 		}
 		this.leavePlace();
@@ -1295,6 +1298,17 @@ export class StudioState {
 		}
 	}
 
+	private closeModelModals(): void {
+		this.createPresetModalOpen = false;
+		this.updatePresetModalOpen = false;
+		this.presetDetailsModalOpen = false;
+		this.presetDetailsKey = null;
+		this.managePresetsModalOpen = false;
+		this.updateSourceModalOpen = false;
+		this.exportModalOpen = false;
+		this.presetActionTarget = null;
+	}
+
 	clearActiveModel(): void {
 		this.cancelPendingRender();
 		this.clearHistory();
@@ -1315,13 +1329,7 @@ export class StudioState {
 		this.defaultExportFilename = '';
 		this.exportFilename = '';
 		this.exportFilenameEdited = false;
-		this.presetDetailsModalOpen = false;
-		this.presetActionTarget = null;
-		this.exportModalOpen = false;
-		this.createPresetModalOpen = false;
-		this.updatePresetModalOpen = false;
-		this.managePresetsModalOpen = false;
-		this.updateSourceModalOpen = false;
+		this.closeModelModals();
 		this.lastExportPath = '';
 		this.modelLoadError = '';
 		this.modelLoadTraceback = '';
@@ -1481,6 +1489,7 @@ export class StudioState {
 
 		const isDifferentModel = this.activeModelId !== modelId;
 		if (isDifferentModel) {
+			this.closeModelModals();
 			this.clearHistory();
 			this.nullableGroupMemory.clear();
 			this.modelReferenceOpacities = {};
@@ -1504,6 +1513,7 @@ export class StudioState {
 			const resp = await api.getModel(modelId);
 			if (this.activeModelId !== modelId) return;
 			if (!resp.ok || !resp.model) {
+				this.closeModelModals();
 				this.activeModel = null;
 				this.fields = [];
 				this.defaults = {};
@@ -1522,6 +1532,7 @@ export class StudioState {
 			}
 
 			if (resp.model.parse_error) {
+				this.closeModelModals();
 				this.activeModel = resp.model;
 				this.fields = [];
 				this.defaults = {};
@@ -1589,6 +1600,7 @@ export class StudioState {
 			await this.triggerRender(isDifferentModel, true);
 		} catch (err) {
 			if (this.activeModelId !== modelId) return;
+			this.closeModelModals();
 			this.activeModel = null;
 			this.fields = [];
 			this.defaults = {};
@@ -2003,22 +2015,25 @@ export class StudioState {
 
 	/** Takes in a save's answer: every preset as it now stands, with the saved one selected. */
 	private applySavedPresets(modelId: string, resp: SavePresetResponse, select = true): void {
+		if (resp.presets) {
+			this.syncModelPresetSummaries(modelId, resp.presets);
+		}
+		if (resp.preset_save_scope) {
+			this.config = { ...this.config, preset_save_scope: resp.preset_save_scope };
+		}
+		this.paramMemory.delete(modelId);
+		if (!this.isCurrentModel(modelId)) return;
 		if (resp.components) {
 			this.components = resp.components;
 		}
 		if (resp.presets) {
 			this.presets = resp.presets;
-			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
 		if (select && resp.selected_key) {
 			this.selectedPresetKey = resp.selected_key;
 			const savedPreset = this.presets.find((p) => p.key === resp.selected_key) ?? null;
 			this.selectedComponentPresets = extractComponentPresetSelections(savedPreset, this.fields);
 		}
-		if (resp.preset_save_scope) {
-			this.config = { ...this.config, preset_save_scope: resp.preset_save_scope };
-		}
-		this.paramMemory.delete(modelId);
 	}
 
 	/** Saves the current values as a new preset and selects it; returns its key. */
@@ -2030,7 +2045,7 @@ export class StudioState {
 		tags: string[],
 	): Promise<string> {
 		const modelId = this.activeModelId;
-		if (!modelId) return '';
+		if (!modelId || this.modelLoading || this.activeModel?.id !== modelId) return '';
 		const resp = await api.createPreset(modelId, {
 			label,
 			description,
@@ -2065,7 +2080,7 @@ export class StudioState {
 	/** Saves the current values into an existing preset of the open model. */
 	async updatePreset(key: string, scope: PresetScope, fullSnapshot = false): Promise<void> {
 		const modelId = this.activeModelId;
-		if (!modelId) return;
+		if (!modelId || this.modelLoading || this.activeModel?.id !== modelId) return;
 		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload(fullSnapshot) });
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to update preset');
@@ -2079,6 +2094,8 @@ export class StudioState {
 	 * dialog asks where the update goes.
 	 */
 	async saveSelectedPreset(): Promise<void> {
+		if (!this.activeModelReady || this.savingPreset) return;
+		const modelId = this.activeModelId!;
 		const preset = this.selectedPreset;
 		if (!preset || !this.paramsModified) return;
 		const scopes = this.presetUpdateScopes(preset);
@@ -2086,12 +2103,19 @@ export class StudioState {
 			this.updatePresetModalOpen = true;
 			return;
 		}
+		this.savingPreset = true;
 		try {
 			await this.updatePreset(preset.key, 'user');
-			this.status = { kind: 'message', message: `Updated user preset "${preset.label}"` };
+			if (this.isCurrentModel(modelId)) {
+				this.status = { kind: 'message', message: `Updated user preset "${preset.label}"` };
+			}
 		} catch (err) {
-			const error = err instanceof Error ? err.message : String(err);
-			this.status = { kind: 'error', action: 'Update failed', error };
+			if (this.isCurrentModel(modelId)) {
+				const error = err instanceof Error ? err.message : String(err);
+				this.status = { kind: 'error', action: 'Update failed', error };
+			}
+		} finally {
+			this.savingPreset = false;
 		}
 	}
 
@@ -2128,7 +2152,7 @@ export class StudioState {
 			throw new Error(resp.error || 'Failed to revert preset');
 		}
 		this.applySavedPresets(modelId, resp, false);
-		if (this.selectedPresetKey === key) {
+		if (this.isCurrentModel(modelId) && this.selectedPresetKey === key) {
 			const reverted = this.selectedPreset;
 			this.selectedComponentPresets = extractComponentPresetSelections(reverted, this.fields);
 			this.params = presetValues(reverted, this.defaults);
@@ -2154,7 +2178,10 @@ export class StudioState {
 			throw new Error(resp.error || 'Failed to update preset verification');
 		}
 		if (resp.presets) {
-			this.presets = resp.presets;
+			this.syncModelPresetSummaries(modelId, resp.presets);
+			if (this.isCurrentModel(modelId)) {
+				this.presets = resp.presets;
+			}
 		}
 	}
 
@@ -2167,10 +2194,18 @@ export class StudioState {
 			throw new Error(resp.error || 'Failed to delete preset');
 		}
 		if (resp.presets) {
-			this.presets = resp.presets;
 			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
-		this.applyPreferredKey(resp.preferred_key ?? '');
+		this.applyPreferredKey(resp.preferred_key ?? '', modelId);
+		if (!this.isCurrentModel(modelId)) {
+			if (this.paramMemory.get(modelId)?.selectedPresetKey === key) {
+				this.paramMemory.delete(modelId);
+			}
+			return;
+		}
+		if (resp.presets) {
+			this.presets = resp.presets;
+		}
 		if (this.selectedPresetKey === key) {
 			const stillPresent = this.presets.find((p) => p.key === key);
 			if (stillPresent) {
@@ -2206,16 +2241,25 @@ export class StudioState {
 		if (!resp.ok) {
 			throw new Error(resp.error || 'Failed to rename preset');
 		}
+		const newKey = resp.key || oldKey;
 		if (resp.presets) {
-			this.presets = resp.presets;
 			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
-		const newKey = resp.key || oldKey;
+		if (resp.preferred_key !== undefined) {
+			this.applyPreferredKey(resp.preferred_key, modelId);
+		}
+		if (!this.isCurrentModel(modelId)) {
+			const mem = this.paramMemory.get(modelId);
+			if (mem?.selectedPresetKey === oldKey) {
+				this.paramMemory.set(modelId, { ...mem, selectedPresetKey: newKey });
+			}
+			return newKey;
+		}
+		if (resp.presets) {
+			this.presets = resp.presets;
+		}
 		if (this.selectedPresetKey === oldKey) {
 			this.selectedPresetKey = newKey;
-		}
-		if (resp.preferred_key !== undefined) {
-			this.applyPreferredKey(resp.preferred_key);
 		}
 		return newKey;
 	}
@@ -2706,17 +2750,29 @@ export class StudioState {
 		const wasModified = this.paramsModified;
 		try {
 			const resp = await api.getPresets(modelId);
-			if (this.activeModelId === modelId && resp.ok) {
-				this.presets = resp.presets;
-				if (resp.components) {
-					this.components = resp.components;
-				}
-				if (resp.preferred_key !== undefined) {
-					this.applyPreferredKey(resp.preferred_key);
-				}
-				// If user has no local unsaved edits, re-resolve active preset so updated component presets apply immediately.
-				if (!wasModified) {
-					const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
+			if (!resp.ok) return;
+			this.syncModelPresetSummaries(modelId, resp.presets);
+			if (resp.preferred_key !== undefined) {
+				this.applyPreferredKey(resp.preferred_key, modelId);
+			}
+			if (!this.isCurrentModel(modelId)) return;
+			this.presets = resp.presets;
+			if (resp.components) {
+				this.components = resp.components;
+			}
+			// If user has no local unsaved edits, re-resolve active preset so updated component presets apply immediately.
+			if (!wasModified) {
+				const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
+				const stillExists =
+					activePreset !== null || (this.selectedPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec);
+				if (!stillExists) {
+					const fallback = this.presetAfterLoss();
+					this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
+					this.selectedComponentPresets = extractComponentPresetSelections(fallback, this.fields);
+					this.params = presetValues(fallback, this.defaults);
+					void this.triggerRender(false);
+				} else {
+					this.selectedComponentPresets = extractComponentPresetSelections(activePreset, this.fields);
 					const nextParams = presetValues(activePreset, this.defaults);
 					if (!paramsEqual(this.params, nextParams)) {
 						this.params = nextParams;

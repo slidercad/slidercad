@@ -62,6 +62,12 @@
 
 	let isOpen = $derived(studio.createPresetModalOpen && Boolean(studio.activeModel));
 
+	$effect(() => {
+		if (studio.createPresetModalOpen && !studio.activeModel && !saving) {
+			studio.createPresetModalOpen = false;
+		}
+	});
+
 	let wasOpen = false;
 	$effect(() => {
 		if (isOpen && !wasOpen) {
@@ -91,23 +97,29 @@
 		}
 		saving = true;
 		formError = '';
+		let key = '';
 		try {
-			const key = await studio.createPreset(
+			key = await studio.createPreset(
 				trimmed,
 				description.trim(),
 				scope,
 				!sparseOnly,
 				appendTags(tags, tagDraft),
 			);
-			if (setAsPreferred && key) {
-				await studio.setPreferredPreset(key);
-			}
-			saving = false;
-			closeModal();
 		} catch (err) {
 			formError = err instanceof Error ? err.message : String(err);
+			return;
 		} finally {
 			saving = false;
+		}
+		closeModal();
+		if (setAsPreferred && key) {
+			try {
+				await studio.setPreferredPreset(key);
+			} catch (err) {
+				const error = err instanceof Error ? err.message : String(err);
+				studio.status = { kind: 'error', action: 'Preferred preset failed', error };
+			}
 		}
 	}
 </script>

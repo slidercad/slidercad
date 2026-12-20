@@ -97,7 +97,7 @@
 				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
 				aria-label="Update preset"
 				title={modified ? 'Update Preset (Ctrl+S)' : 'Update Preset (no changes to save)'}
-				disabled={!modified}
+				disabled={!modified || studio.modelLoading || studio.savingPreset}
 				onclick={() => void studio.saveSelectedPreset()}
 			>
 				<LucideSave class="h-3.5 w-3.5" aria-hidden="true" />
@@ -108,6 +108,7 @@
 				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
 				aria-label="Create preset"
 				title="Create Preset… (Ctrl+Shift+S)"
+				disabled={studio.modelLoading}
 				onclick={() => {
 					studio.createPresetModalOpen = true;
 				}}

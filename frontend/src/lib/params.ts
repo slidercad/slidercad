@@ -164,12 +164,37 @@ export function extractComponentPresetSelections(
 ): Record<string, string> {
 	const result: Record<string, string> = {};
 	const compFields = collectComponentFields(fields);
-	const refs = preset?.component_presets;
+	const baseRefs = preset?.component_presets;
+	const layerRefs = preset?.user_layer?.component_presets;
 	for (const f of compFields) {
-		const refKey = refs && hasOwn(refs, f.path) ? String(refs[f.path] ?? '').trim() : '';
-		result[f.path] = refKey || f.component_preset || 'base';
+		const layerKey = layerRefs && hasOwn(layerRefs, f.path) ? String(layerRefs[f.path] ?? '').trim() : '';
+		const baseKey = baseRefs && hasOwn(baseRefs, f.path) ? String(baseRefs[f.path] ?? '').trim() : '';
+		result[f.path] = layerKey || baseKey || f.component_preset || 'base';
 	}
 	return result;
+}
+
+/**
+ * Warnings for component or spec groups whose selected preset is user-only and cannot travel with a library preset.
+ */
+export function findUserComponentPresetWarnings(
+	fields: ParamField[],
+	components: Record<string, ComponentPresetBundle>,
+	refs: Record<string, string>,
+): string[] {
+	const warnings: string[] = [];
+	for (const f of collectComponentFields(fields)) {
+		const refKey = hasOwn(refs, f.path) ? refs[f.path] : '';
+		if (!refKey || refKey === 'base' || !f.component_id || !hasOwn(components, f.component_id)) continue;
+		const matched = components[f.component_id].presets.find((p) => p.key === refKey);
+		if (matched?.source === 'user') {
+			const kind = f.component_role === 'spec' ? 'spec' : 'component';
+			warnings.push(
+				`${f.label} references a user-only ${kind} preset ("${matched.label}") that isn't part of the library.`,
+			);
+		}
+	}
+	return warnings;
 }
 
 /**

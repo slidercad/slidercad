@@ -51,6 +51,12 @@
 	}
 
 	let isOpen = $derived(studio.presetDetailsModalOpen && Boolean(model && preset));
+
+	$effect(() => {
+		if (studio.presetDetailsModalOpen && (!model || !preset) && !saving) {
+			studio.presetDetailsModalOpen = false;
+		}
+	});
 	let modelPath = $derived(
 		model?.rel_path ? (model.library_name ? `${model.library_name}/${model.rel_path}` : model.rel_path) : '',
 	);
