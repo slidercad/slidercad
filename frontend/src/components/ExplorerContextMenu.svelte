@@ -67,9 +67,9 @@
 		void studio.revealPath(path);
 	}
 
-	function handleCopyRelativePath(relPath: string) {
+	function handleCopyPath(path: string) {
 		onClose();
-		void copyText(relPath);
+		void copyText(path);
 	}
 
 	function handleRenameModel(model: ModelInfo) {
@@ -182,11 +182,9 @@
 				<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(filePath)} />
 			{/if}
 
-			<MenuItem
-				icon={LucideCopy}
-				label="Copy Relative Path"
-				onclick={() => handleCopyRelativePath(model.rel_path)}
-			/>
+			{#if filePath}
+				<MenuItem icon={LucideCopy} label="Copy Path" onclick={() => handleCopyPath(filePath)} />
+			{/if}
 
 			<MenuItem
 				icon={LucidePenLine}
@@ -357,12 +355,8 @@
 				/>
 			{/if}
 
-			{#if !isLibrary}
-				<MenuItem
-					icon={LucideCopy}
-					label="Copy Relative Path"
-					onclick={() => handleCopyRelativePath(node.relPath)}
-				/>
+			{#if node.path}
+				<MenuItem icon={LucideCopy} label="Copy Path" onclick={() => handleCopyPath(node.path ?? '')} />
 			{/if}
 
 			{@const libStatus = studio.libraryStatuses[node.libraryId]}
