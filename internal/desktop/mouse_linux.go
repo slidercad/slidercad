@@ -1,4 +1,4 @@
-//go:build linux && !server
+//go:build linux && cgo && !gtk3 && !purego && !server
 
 package desktop
 

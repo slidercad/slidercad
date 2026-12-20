@@ -29,6 +29,13 @@
 		else openModel(other);
 	}
 
+	// Reset before the next README renders so Back waits for it before restoring scroll position.
+	$effect(() => {
+		void model.id;
+		void model.has_readme;
+		renderedId = '';
+	});
+
 	// Going back returns the README to where it was scrolled.
 	$effect(() => {
 		const pane = studio.readmePane;

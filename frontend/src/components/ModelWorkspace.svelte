@@ -5,7 +5,7 @@
 	import { splitFields } from '../lib/params';
 	import { modelReadmeDir } from '../lib/readmeLinks';
 	import { linkedGroups, readmeLinksByPath } from '../lib/readmeParameters';
-	import type { ModelInfo, ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
+	import type { ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -49,22 +49,40 @@
 		[studio.activeModel?.id, ...linkedGroups(studio.fields).map((g) => g.modelId)].join('\n'),
 	);
 
+	let readmeTargetsKey = $derived.by(() => {
+		const ids = new Set(readmeModelIds.split('\n').filter(Boolean));
+		return studio.models
+			.filter((m) => ids.has(m.id) && m.has_readme)
+			.map((m) => `${m.id}\t${m.library_id}\t${modelReadmeDir(m)}`)
+			.sort()
+			.join('\n');
+	});
+
 	$effect(() => {
-		const ids = new Set(readmeModelIds.split('\n'));
-		const withReadme = studio.models.filter((m) => ids.has(m.id) && m.has_readme);
+		const key = readmeTargetsKey;
 		void studio.readmeRevision;
-		let stale = false;
-		void Promise.all(withReadme.map(async (m) => [m.id, await parameterHeadings(m)] as const)).then((entries) => {
-			if (!stale) readmeHeadings = new Map(entries);
+		if (!key) {
+			readmeHeadings = new Map();
+			return;
+		}
+		const targets = key.split('\n').map((line) => {
+			const [id = '', libraryId = '', dir = ''] = line.split('\t');
+			return { id, libraryId, dir };
 		});
+		let stale = false;
+		void Promise.all(targets.map(async (t) => [t.id, await parameterHeadings(t.libraryId, t.dir)] as const)).then(
+			(entries) => {
+				if (!stale) readmeHeadings = new Map(entries);
+			},
+		);
 		return () => {
 			stale = true;
 		};
 	});
 
-	async function parameterHeadings(model: ModelInfo): Promise<ReadmeHeading[]> {
+	async function parameterHeadings(libraryId: string, dir: string): Promise<ReadmeHeading[]> {
 		try {
-			return (await api.getReadme(model.library_id, modelReadmeDir(model))).parameters;
+			return (await api.getReadme(libraryId, dir)).parameters;
 		} catch {
 			return []; // The README's own view reports why it cannot be read.
 		}
