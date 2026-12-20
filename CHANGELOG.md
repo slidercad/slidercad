@@ -8,6 +8,23 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **Removed the "Save only changed parameters" option** from the Create and Update Preset dialogs. Model, component, and user-layer presets now always store sparse diffs; standalone spec presets always store every field.
+
+### Fixed
+
+- **Component and spec presets saved in a user customization** stay selected after saving and are kept on later saves instead of reverting to the library preset's pick.
+- **Dangling spec presets in a user customization** are now flagged on the preset instead of silently falling back to the model's defaults.
+- **Nullable component groups in user customizations** preserve their preset link when re-enabled against a preset that disabled them, and omit spurious `component_presets` entries when disabled.
+- **Spec fields can no longer be overridden from a model's `presets.json`**: validation reports an error and resolution ignores `params` targeting a spec group. `base` update/revert routes are also rejected for specs.
+- **Disabled-by-default specs (`group(Spec, preset="...", enabled=False)`)** keep their declared preset and populate its defaults across the schema, `load_preset`, and `update-defaults`.
+- **Empty and stale-only user customizations** are dropped on save and hidden on read instead of masking the library preset's verification. User customizations over a library spec preset now store only changed fields rather than a full snapshot.
+- **Preset save and modal reliability**: saves wait until a model finishes loading and ignore late responses after switching models; dialogs close cleanly when their target disappears instead of blocking shortcuts; **Create Preset** closes once saved even if pinning as preferred fails; **Move to Library Preset** warns about user-only component/spec presets; and external preset changes refresh the Explorer, component preset selections, and a deleted active preset.
+- **README navigation and refetching**: **View README** on the open model now returns from a borrowed component README, scroll restoration waits until the README finishes rendering after visiting a model without one, and linked README headings stop refetching on unrelated model-list updates.
+- **`slidercad-cli list` and `show`**: `show` picks the inner library when libraries nest and stops reporting a library root `README.md` for flat models; `list --in` skips root-only skipped folders (`tests/`, `exports/`); `list --markdown` skips importing components and specs, groups multi-library output per library, shows errors for broken models, and omits empty catalog tables.
+- **Linux mouse-forwarding build tags** now exclude `!cgo`, `gtk3`, and `purego` builds cleanly.
+
 ## [0.11.0] - 2026-12-19
 
 **Upgrading from 0.10.** Your settings, libraries and presets carry over, and the starter and demo libraries you already have still work. Check these:

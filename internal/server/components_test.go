@@ -257,6 +257,69 @@ func TestFlagSpecPresetRefsMarksOnlyTheDanglingPreset(t *testing.T) {
 	}
 }
 
+func TestFlagSpecPresetRefsChecksAndClonesUserLayer(t *testing.T) {
+	fields := []worker.ParamField{
+		{Name: "magnet", Path: "magnet", Type: "group", ComponentID: "lib/specs/magnet_disc", ComponentRole: "spec"},
+		{Name: "lid", Path: "lid", Type: "group", ComponentID: "lib/components/lid", ComponentRole: "component"},
+	}
+	bundles := map[string]ComponentPresetBundle{
+		"lib/specs/magnet_disc": {
+			ID:   "lib/specs/magnet_disc",
+			Name: "Magnet Disc",
+			Presets: []presets.Preset{
+				{Key: "disc_6x2", Label: "6x2"},
+				{Key: "disc_8x3", Label: "8x3"},
+			},
+		},
+	}
+	origLayer := &presets.Layer{
+		ComponentPresets: map[string]string{"magnet": "gone", "lid": "thin"},
+	}
+	dupLayer := &presets.Layer{
+		ComponentPresets: map[string]string{"magnet": "gone"},
+	}
+	list := []presets.Preset{
+		{
+			Key:              "a",
+			Label:            "A",
+			Source:           "library",
+			ComponentPresets: map[string]string{"magnet": "disc_6x2"},
+			UserLayer:        origLayer,
+		},
+		{
+			Key:              "b",
+			Label:            "B",
+			Source:           "library",
+			ComponentPresets: map[string]string{"magnet": "gone"},
+			UserLayer:        dupLayer,
+		},
+	}
+	flagSpecPresetRefs(list, fields, bundles)
+
+	// Dangling spec ref in user layer is dropped from a clone (original untouched) and flagged on preset.Error.
+	if origLayer.ComponentPresets["magnet"] != "gone" {
+		t.Fatalf("original UserLayer map was mutated: %#v", origLayer.ComponentPresets)
+	}
+	if list[0].UserLayer == origLayer {
+		t.Fatalf("expected cloned UserLayer pointer when modified")
+	}
+	if got := list[0].UserLayer.ComponentPresets; len(got) != 1 || got["lid"] != "thin" {
+		t.Fatalf("expected valid lid pick kept in cloned UserLayer, got %#v", got)
+	}
+	wantMsg := `This preset uses "gone" of spec "Magnet Disc" for "magnet", but the spec has no preset "gone" ` +
+		`(it has: disc_6x2, disc_8x3). Pick a spec preset and save it again to fix it.`
+	if list[0].Error != wantMsg {
+		t.Fatalf("preset a Error = %q, want %q", list[0].Error, wantMsg)
+	}
+	// Identical error message across preset.ComponentPresets and preset.UserLayer.ComponentPresets is deduplicated.
+	if list[1].Error != wantMsg {
+		t.Fatalf("preset b Error = %q, want deduplicated %q", list[1].Error, wantMsg)
+	}
+	if len(list[1].ComponentPresets) != 0 || len(list[1].UserLayer.ComponentPresets) != 0 {
+		t.Fatalf("expected dangling refs dropped from both maps, got %#v / %#v", list[1].ComponentPresets, list[1].UserLayer.ComponentPresets)
+	}
+}
+
 func TestServerSpecHasNoBaseAndKeepsCompletePresets(t *testing.T) {
 	py := findTestPython(t)
 	srv := newTestServer(t, nil)
@@ -345,7 +408,7 @@ def create_holder(params: HolderParams):
 		t.Fatalf("spec fields must carry no default, got %s", rec.Body.String())
 	}
 
-	// A preset saved from the spec is complete, whether or not the client asked for a full snapshot.
+	// A standalone preset saved from the spec is complete (stored in full, since specs have no Base).
 	saveBody, _ := json.Marshal(map[string]any{
 		"label":  "Copy",
 		"scope":  "library",
@@ -367,6 +430,66 @@ def create_holder(params: HolderParams):
 	copied, _ := onDisk.Presets.Get("copy")
 	if got := copied.Params; got["diameter"] != 10.0 || got["thickness"] != 2.0 {
 		t.Fatalf("expected the saved spec preset to be complete, got %#v", got)
+	}
+
+	// A user layer over a library spec preset stores only the fields that differ from it.
+	layerBody, _ := json.Marshal(map[string]any{
+		"scope":  "user",
+		"params": map[string]any{"diameter": 6.0, "thickness": 2.2},
+	})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", bytes.NewReader(layerBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT spec user layer status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var layerResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &layerResp); err != nil {
+		t.Fatal(err)
+	}
+	var disc6x2 *presets.Preset
+	for i := range layerResp.Presets {
+		if layerResp.Presets[i].Key == "disc_6x2" {
+			disc6x2 = &layerResp.Presets[i]
+			break
+		}
+	}
+	if disc6x2 == nil || disc6x2.UserLayer == nil {
+		t.Fatalf("expected disc_6x2 user_layer, got %#v", layerResp.Presets)
+	}
+	if len(disc6x2.UserLayer.Params) != 1 || disc6x2.UserLayer.Params["thickness"] != 2.2 {
+		t.Fatalf("expected sparse spec user_layer {thickness:2.2}, got %#v", disc6x2.UserLayer.Params)
+	}
+	if disc6x2.ResolvedParams["diameter"] != 6.0 || disc6x2.ResolvedParams["thickness"] != 2.2 {
+		t.Fatalf("expected resolved_params {diameter:6, thickness:2.2}, got %#v", disc6x2.ResolvedParams)
+	}
+
+	// Setting the tweaked field back to match the library spec preset drops the user layer.
+	revertBody, _ := json.Marshal(map[string]any{
+		"scope":  "user",
+		"params": map[string]any{"diameter": 6.0, "thickness": 2.0},
+	})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newAPIRequest(http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", bytes.NewReader(revertBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT spec user layer reset status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resetResp struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resetResp); err != nil {
+		t.Fatal(err)
+	}
+	disc6x2 = nil
+	for i := range resetResp.Presets {
+		if resetResp.Presets[i].Key == "disc_6x2" {
+			disc6x2 = &resetResp.Presets[i]
+			break
+		}
+	}
+	if disc6x2 == nil || disc6x2.UserLayer != nil {
+		t.Fatalf("expected disc_6x2 user_layer dropped on zero diff, got %#v", disc6x2)
 	}
 
 	// A model preset naming a spec preset the spec lacks is flagged on that preset alone: the

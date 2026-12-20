@@ -98,3 +98,60 @@ def test_prepare_save_measures_a_user_layer_against_the_preset_below() -> None:
         assert payload["component_presets"] == {}
         assert payload["baseline"]["size"] == 40
         assert payload["baseline"]["lug"]["head"] == 5.0
+
+
+def test_prepare_save_passes_below_values_for_nullable_component_groups() -> None:
+    fields: list[dict[str, Any]] = [
+        {
+            "name": "tab",
+            "path": "tab",
+            "type": "group",
+            "component_id": "lib/tab",
+            "nullable": True,
+            "component_preset": "std",
+            "group_defaults": {"w": 10.0},
+            "children": [{"name": "w", "path": "tab.w", "type": "float"}],
+        }
+    ]
+    defaults = {"tab": None}
+    components = {
+        "lib/tab": {
+            "defaults": {"w": 10.0},
+            "fields": [{"name": "w", "path": "w", "type": "float"}],
+            "presets": [{"key": "std", "params": {"w": 10.0}}, {"key": "wide", "params": {"w": 20.0}}],
+        }
+    }
+    with running_worker_server() as (_, token, port):
+        # Enabling a group that `below` leaves disabled preserves its own preset key.
+        status, payload = _post(
+            port,
+            token,
+            "/presets/prepare-save",
+            {
+                "defaults": defaults,
+                "fields": fields,
+                "components": components,
+                "params": {"tab": {"w": 10.0}},
+                "component_presets": {"tab": "std"},
+                "below": {"key": "off", "params": {}},
+            },
+        )
+        assert status == 200
+        assert payload["component_presets"] == {"tab": "std"}
+
+        # Disabling a group that `below` enables records no component_presets entry.
+        status, payload = _post(
+            port,
+            token,
+            "/presets/prepare-save",
+            {
+                "defaults": defaults,
+                "fields": fields,
+                "components": components,
+                "params": {"tab": None},
+                "component_presets": {},
+                "below": {"key": "on", "component_presets": {"tab": "wide"}, "params": {}},
+            },
+        )
+        assert status == 200
+        assert payload["component_presets"] == {}

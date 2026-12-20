@@ -802,6 +802,54 @@ def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path, capsys:
         state._evict_project_modules()
 
 
+def test_disabled_by_default_spec_schema_populates_group_defaults_and_preset(tmp_path: Path) -> None:
+    lib_dir = tmp_path / "lib"
+    _write(
+        lib_dir / "specs" / "magnet.py",
+        '__role__ = "spec"\n'
+        "from dataclasses import dataclass\n"
+        "from slidercad import param\n"
+        "@dataclass\n"
+        "class MagnetParams:\n"
+        "    diameter: float = param(unit='mm')\n"
+        "    thickness: float = param(unit='mm')\n",
+    )
+    _write(
+        lib_dir / "specs" / "magnet.presets.json",
+        json.dumps(
+            {
+                "presets": {
+                    "d6x2": {"label": "6x2", "params": {"diameter": 6, "thickness": 2}},
+                    "d8x3": {"label": "8x3", "params": {"diameter": 8, "thickness": 3}},
+                }
+            }
+        ),
+    )
+    _write(
+        lib_dir / "models" / "box.py",
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import group\n"
+        "from specs.magnet import MagnetParams\n"
+        "@dataclass\n"
+        "class BoxParams:\n"
+        "    magnet: MagnetParams | None = group(MagnetParams, preset='d6x2', enabled=False)\n"
+        "def create_box(params: BoxParams):\n"
+        "    return params\n",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
+    try:
+        schema = state.get_schema("lib/models/box")
+        magnet = next(f for f in schema["fields"] if f["name"] == "magnet")
+        assert magnet["default"] is None
+        assert magnet["component_preset"] == "d6x2"
+        assert magnet["group_defaults"] == {"diameter": 6.0, "thickness": 2}
+        assert "pinned_params" not in magnet
+    finally:
+        state._evict_project_modules()
+
+
 def test_missing_module_hint_points_at_where_the_module_went(tmp_path: Path) -> None:
     """A broken library import should name its own fix, not just its failure."""
     lib_dir = tmp_path / "lib"

@@ -109,7 +109,13 @@
 		// Save updates the selected preset (Ctrl+S); with Shift it creates a new one.
 		if (mod && !e.altKey && key === 's') {
 			e.preventDefault();
-			if (studio.activeModel && !studio.activeModelBroken && !studio.activeModelIsScript) {
+			if (
+				studio.activeModel
+				&& studio.activeModel.id === studio.activeModelId
+				&& !studio.modelLoading
+				&& !studio.activeModelBroken
+				&& !studio.activeModelIsScript
+			) {
 				if (e.shiftKey) studio.createPresetModalOpen = true;
 				else void studio.saveSelectedPreset();
 			}

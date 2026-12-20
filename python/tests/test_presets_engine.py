@@ -193,22 +193,57 @@ def test_a_user_layer_sits_on_its_preset_so_library_fixes_still_reach_it() -> No
 
 def test_a_user_layer_keeps_only_what_differs_from_the_preset_below() -> None:
     below = {"component_presets": {"pull_tab": "heavy_duty"}, "params": {"core": {"rim_diameter": 75.0}}}
-    # The same pick as the preset below says nothing; going back to the group's own preset does.
-    assert layer_component_presets({"pull_tab": "heavy_duty"}, below, BIN_FIELDS) == {}
-    picks = layer_component_presets({}, below, BIN_FIELDS)
-    assert picks == {"pull_tab": "base"}
-
+    below_values = resolve_preset(BIN_DEFAULTS, BIN_FIELDS, below, BIN_COMPONENTS)
     current = {
         "core": {"rim_diameter": 75.0},
         "pull_tab": {"length": 7.0, "width": 16.0, "hanging_hole": False},
         "gridfinity": None,
     }
+    # The same pick as the preset below says nothing; going back to the group's own preset does.
+    assert layer_component_presets({"pull_tab": "heavy_duty"}, current, below, below_values, BIN_FIELDS) == {}
+    picks = layer_component_presets({}, current, below, below_values, BIN_FIELDS)
+    assert picks == {"pull_tab": "base"}
+
     baseline = save_baseline(BIN_DEFAULTS, BIN_FIELDS, picks, BIN_COMPONENTS, below)
     assert baseline["core"] == {"rim_diameter": 75.0}
     assert baseline["pull_tab"] == {"length": 6.0, "width": 16.0, "hanging_hole": False}
     # Stored as that difference, the layer gives back exactly what the user saved.
     layer = {"component_presets": picks, "params": {"pull_tab": {"length": 7.0}}}
     assert resolve_preset(BIN_DEFAULTS, BIN_FIELDS, {**below, "user_layer": layer}, BIN_COMPONENTS) == current
+
+
+def test_nullable_and_nested_groups_in_normalize_and_layer_component_presets() -> None:
+    nested_fields = [
+        _group(
+            "outer",
+            [_group("outer.inner", [_field("outer.inner.x")], component_id="lib/inner", component_preset="alt")],
+        ),
+        _group("tab", [_field("tab.length")], component_id="lib/pull_tab", nullable=True),
+        _group("spec", [_field("spec.d")], component_id="lib/spec", component_preset="s10", nullable=True),
+    ]
+    defaults = {"outer": None, "tab": {"length": 6.0}, "spec": None}
+    # Disabled ancestor skips nested component link; off-by-default group with no chosen key records own preset.
+    assert normalize_component_presets({"outer.inner": "other", "spec": ""}, defaults, defaults, nested_fields) == {}
+    enabled_current = {"outer": {"inner": {"x": 1}}, "tab": {"length": 6.0}, "spec": {"d": 10.0}}
+    assert normalize_component_presets({}, enabled_current, defaults, nested_fields) == {
+        "outer.inner": "alt",
+        "spec": "s10",
+    }
+
+    # Turning a group OFF emits no component_presets entry in the user layer, even if below had one.
+    below = {"component_presets": {"tab": "heavy_duty"}}
+    below_values = {"outer": None, "tab": {"length": 8.0}, "spec": None}
+    disabled_current = {"outer": None, "tab": None, "spec": None}
+    assert layer_component_presets({}, disabled_current, below, below_values, nested_fields) == {}
+
+    # Turning an off-in-below group ON preserves its picked preset even when picked == own.
+    assert layer_component_presets(
+        {"outer.inner": "alt", "spec": "s10"},
+        enabled_current,
+        below,
+        below_values,
+        nested_fields,
+    ) == {"outer.inner": "alt", "spec": "s10", "tab": "base"}
 
 
 def test_hidden_links_are_skipped_and_shared_specs_resolve_independently() -> None:
@@ -343,6 +378,36 @@ def test_validate_presets_warns_on_bound_fields_and_checks_specs_and_preferred()
     assert ("reserved-preset-key", "error", "base", None) in codes
     assert ("spec-base-preset", "error", "p1", "magnet") in codes
     assert ("bound-param", "warning", "p1", "holder.magnet") in codes
+    assert ("spec-param-override", "error", "p1", "holder.magnet") in codes
+
+    # Spec field overrides are rejected in both validation (via role on field OR bundle) and resolution.
+    bundle_only_fields = [
+        _group(
+            "magnet", [_field("magnet.diameter"), _field("magnet.thickness")], component_id="lib/magnet", nullable=True
+        ),
+    ]
+    override_doc = {"presets": {"bad_override": {"label": "Bad", "params": {"magnet": {"diameter": 9}}}}}
+    override_diags = validate_presets(bundle_only_fields, override_doc, spec_components)
+    assert any(d["code"] == "spec-param-override" and d.get("path") == "magnet" for d in override_diags)
+    # Disabling a nullable spec group with null stays valid.
+    null_doc = {"presets": {"off": {"label": "Off", "params": {"magnet": None}}}}
+    assert not any(d["severity"] == "error" for d in validate_presets(bundle_only_fields, null_doc, spec_components))
+    # Resolution ignores spec field overrides in params, while still honoring component_presets and null.
+    spec_defaults = {"magnet": {"diameter": 6, "thickness": 2}}
+    resolved = resolve_preset(
+        spec_defaults,
+        bundle_only_fields,
+        {"component_presets": {"magnet": "d6x2"}, "params": {"magnet": {"diameter": 99}}},
+        spec_components,
+    )
+    assert resolved["magnet"] == {"diameter": 6, "thickness": 2}
+    assert resolve_preset(spec_defaults, bundle_only_fields, {"params": {"magnet": {"diameter": 99}}}, spec_components)[
+        "magnet"
+    ] == {"diameter": 6, "thickness": 2}
+    assert (
+        resolve_preset(spec_defaults, bundle_only_fields, {"params": {"magnet": None}}, spec_components)["magnet"]
+        is None
+    )
 
     # Spec rules: no base block, must have presets, preferred must name an existing preset.
     bad_spec_doc = {"base": {"label": "Nope"}, "preferred": "missing", "presets": {}}

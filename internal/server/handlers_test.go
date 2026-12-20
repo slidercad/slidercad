@@ -629,7 +629,7 @@ def create_clip_demo(params: ClipDemoParams):
 
 	// 1. Save a local preset, pin as preferred, promote to library, then delete
 	rec = httptest.NewRecorder()
-	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","full_snapshot":false,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
+	savePresetReq := `{"label":"Thin Clip","description":"6mm","scope":"user","params":{"core":{"thickness":6.0,"angle":95.0}}}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(savePresetReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST presets status = %d, body = %s", rec.Code, rec.Body.String())
@@ -662,7 +662,7 @@ def create_clip_demo(params: ClipDemoParams):
 
 	// Save a library preset and pin it
 	rec = httptest.NewRecorder()
-	saveProjReq := `{"label":"Shared Clip","description":"6mm shared","scope":"library","full_snapshot":true,"params":{"core":{"thickness":6.0,"angle":95.0}}}`
+	saveProjReq := `{"label":"Shared Clip","description":"6mm shared","scope":"library","params":{"core":{"thickness":6.0,"angle":95.0}}}`
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("test-lib/models/clip_demo", "/presets"), bytes.NewBufferString(saveProjReq)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST library preset status = %d, body = %s", rec.Code, rec.Body.String())
@@ -4094,5 +4094,55 @@ def create_ro_box(p: RoBoxParams):
 	}
 	if len(clearResp.Presets[1].Tags) != 0 {
 		t.Fatalf("expected cleared tags, got %v", clearResp.Presets[1].Tags)
+	}
+}
+
+func TestSpecRejectsBaseUpdateAndRevert(t *testing.T) {
+	pyExe := findTestPython(t)
+	libDir := filepath.Join(t.TempDir(), "lib")
+	specDir := filepath.Join(libDir, "magnet")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	specSrc := `from __future__ import annotations
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class MagnetParams:
+    diameter: float = param(unit="mm")
+`
+	if err := os.WriteFile(filepath.Join(specDir, "magnet.py"), []byte(specSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(specDir, "presets.json"),
+		[]byte(`{"preferred":"d6","presets":{"d6":{"label":"6mm","params":{"diameter":6.0}}}}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := newTestServer(t, &stubDialogs{})
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+		c.PythonPath = pyExe
+		c.OnboardingCompleted = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+
+	recPut := httptest.NewRecorder()
+	handler.ServeHTTP(recPut, newAPIRequest(http.MethodPut, modelPath("lib/magnet", "/presets/base"), bytes.NewBufferString(`{"scope":"user","params":{"diameter":8.0}}`)))
+	if recPut.Code != http.StatusBadRequest || !strings.Contains(recPut.Body.String(), "invalid_preset_key") || !strings.Contains(recPut.Body.String(), "Specs have no base preset") {
+		t.Fatalf("PUT spec base status=%d body=%s", recPut.Code, recPut.Body.String())
+	}
+
+	recRev := httptest.NewRecorder()
+	handler.ServeHTTP(recRev, newAPIRequest(http.MethodDelete, modelPath("lib/magnet", "/presets/base/user-layer"), nil))
+	if recRev.Code != http.StatusBadRequest || !strings.Contains(recRev.Body.String(), "invalid_preset_key") || !strings.Contains(recRev.Body.String(), "Specs have no base preset") {
+		t.Fatalf("DELETE spec base user-layer status=%d body=%s", recRev.Code, recRev.Body.String())
 	}
 }

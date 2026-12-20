@@ -102,19 +102,19 @@ def normalize_component_presets(
 
     Keeps only visible component groups that are on in ``current``. A group's own preset (the
     one its ``group(preset=...)`` declares, or Base) is implied, so it is left out, except that
-    a group off by default records ``"base"`` to say the preset turns it on.
+    a group off by default records its own preset to say the preset turns it on.
     """
     out: dict[str, str] = {}
     for path, field in component_links(fields).items():
+        if _group_is_disabled(current, path):
+            continue  # a disabled group (or one under a disabled ancestor) carries no component preset
         value = _get_path(current, path)
-        if _has_path(current, path) and value is None:
-            continue  # a disabled group carries no component preset
-        off_by_default = _has_path(defaults, path) and _get_path(defaults, path) is None
+        off_by_default = _group_is_disabled(defaults, path)
         own = (field.get("component_preset") or "").strip() or "base"
         key = (chosen.get(path) or "").strip()
         if not key:
             if off_by_default and value is not None:
-                out[path] = "base"
+                out[path] = own
         elif key != own or off_by_default:
             out[path] = key
     return out
@@ -122,7 +122,9 @@ def normalize_component_presets(
 
 def layer_component_presets(
     kept: Mapping[str, str],
+    current: Mapping[str, Any],
     below: Mapping[str, Any],
+    below_values: Mapping[str, Any],
     fields: Fields,
 ) -> dict[str, str]:
     """The component presets of a user's changes to the preset ``below``: those it picks differently.
@@ -133,10 +135,16 @@ def layer_component_presets(
     below_picks = below.get("component_presets") or {}
     out: dict[str, str] = {}
     for path, field in component_links(fields).items():
+        if _group_is_disabled(current, path):
+            continue  # no bogus component_presets entry for a disabled group
         own = (field.get("component_preset") or "").strip() or "base"
         picked = (kept.get(path) or "").strip() or own
-        if picked != ((below_picks.get(path) or "").strip() or own):
+        if _group_is_disabled(below_values, path):
             out[path] = picked
+        else:
+            below_key = (below_picks.get(path) or "").strip() or own
+            if picked != below_key:
+                out[path] = picked
     return out
 
 
@@ -245,6 +253,15 @@ def _component_values(
     return _merge(resolved, pinned) if pinned else resolved
 
 
+def _is_spec_group(field: Mapping[str, Any], components: Components) -> bool:
+    if field.get("component_role") == "spec":
+        return True
+    comp_id = field.get("component_id")
+    if not comp_id:
+        return False
+    return (components.get(str(comp_id)) or {}).get("role") == "spec"
+
+
 def _layer(
     target: Values,
     fields: Fields,
@@ -270,7 +287,8 @@ def _layer(
             target[name] = None  # the preset disables a nullable group
             continue
         children = field.get("children") or ()
-        override_map = override if isinstance(override, Mapping) else None
+        is_spec_grp = _is_spec_group(field, components)
+        override_map = None if is_spec_grp else (override if isinstance(override, Mapping) else None)
         key = (component_presets.get(field.get("path", "")) or "").strip() if field.get("component_id") else ""
         current = target.get(name)
         if key:
@@ -312,12 +330,16 @@ def _get_path(values: Any, path: str) -> Any:
     return values
 
 
-def _has_path(values: Any, path: str) -> bool:
+def _group_is_disabled(values: Mapping[str, Any], path: str) -> bool:
+    """Return True if ``path`` or any ancestor group is present in ``values`` with value ``None``."""
+    curr: Any = values
     for seg in path.split("."):
-        if not isinstance(values, Mapping) or seg not in values:
+        if not isinstance(curr, Mapping) or seg not in curr:
             return False
-        values = values[seg]
-    return True
+        curr = curr[seg]
+        if curr is None:
+            return True
+    return False
 
 
 def _set_path(values: Values, path: str, value: Any) -> None:
@@ -367,6 +389,7 @@ def _validate_params_map(
     level_fields: Fields,
     preset_key: str,
     diagnostics: list[dict[str, Any]],
+    components: Components,
     *,
     prefix: str = "",
     bound_names: frozenset[str] = frozenset(),
@@ -410,14 +433,26 @@ def _validate_params_map(
                         )
                     )
             elif isinstance(value, Mapping):
-                _validate_params_map(
-                    value,
-                    field.get("children") or (),
-                    preset_key,
-                    diagnostics,
-                    prefix=param_path,
-                    bound_names=frozenset(str(k) for k in (field.get("bind") or {})),
-                )
+                if _is_spec_group(field, components):
+                    diagnostics.append(
+                        _diag(
+                            "spec-param-override",
+                            "error",
+                            f"Preset {preset_key!r} overrides fields of spec group {param_path!r}; edit the spec or pick one of its presets in 'component_presets' instead",
+                            key=preset_key,
+                            path=param_path,
+                        )
+                    )
+                else:
+                    _validate_params_map(
+                        value,
+                        field.get("children") or (),
+                        preset_key,
+                        diagnostics,
+                        components,
+                        prefix=param_path,
+                        bound_names=frozenset(str(k) for k in (field.get("bind") or {})),
+                    )
             else:
                 diagnostics.append(
                     _diag(
@@ -553,7 +588,7 @@ def validate_presets(
                     _diag("invalid-params", "error", f"Preset {key!r} 'params' must be an object", key=key)
                 )
             else:
-                _validate_params_map(params_map, fields, key, diagnostics)
+                _validate_params_map(params_map, fields, key, diagnostics, components)
 
         if "component_presets" in entry and entry["component_presets"] is not None:
             cp_map = entry["component_presets"]

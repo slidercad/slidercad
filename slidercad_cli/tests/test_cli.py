@@ -787,3 +787,143 @@ def test_shared_worker_helpers_stem_links_evict_discovery_and_tags(tmp_path: Pat
 
     # 4. Tag normalization in show.py
     assert show._normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]
+
+
+def test_show_nested_library_picks_inner_and_flat_model_skips_root_readme(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_warmup_done: None
+) -> None:
+    outer = tmp_path / "outer"
+    inner = outer / "inner"
+    inner.mkdir(parents=True)
+    (outer / "README.md").write_text("# Outer Library\n", encoding="utf-8")
+    (outer / "flat_model.py").write_text(
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class FlatModelParams:\n"
+        "    w: float = 10.0\n"
+        "def create_flat_model(p: FlatModelParams):\n"
+        "    return p\n",
+        encoding="utf-8",
+    )
+    inner_model = _write_model(
+        inner,
+        "knob",
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class KnobParams:\n"
+        "    d: float = 12.0\n"
+        "def create_knob(p: KnobParams):\n"
+        "    return p\n",
+    )
+    monkeypatch.setenv(
+        "SLIDERCAD_LIBRARIES_JSON",
+        json.dumps(
+            [
+                {"id": "outer", "name": "Outer", "path": str(outer)},
+                {"id": "inner", "name": "Inner", "path": str(inner)},
+            ]
+        ),
+    )
+
+    knob = show.run_show(str(inner_model))
+    assert knob["library_id"] == "inner"
+    assert knob["id"] == "inner/knob"
+
+    flat = show.run_show(str(outer / "flat_model.py"))
+    assert flat["library_id"] == "outer"
+    assert flat["readme"] == ""
+
+
+def test_list_in_root_skip_dir_skips_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lib = tmp_path / "lib"
+    (lib / "tests" / "nested").mkdir(parents=True)
+    (lib / "tests" / "test_helper.py").write_text("x = 1\n", encoding="utf-8")
+    (lib / "tests" / "nested" / "deep.py").write_text("y = 2\n", encoding="utf-8")
+    (lib / "sub" / "tests").mkdir(parents=True)
+    (lib / "sub" / "tests" / "kept.py").write_text("z = 3\n", encoding="utf-8")
+    monkeypatch.setenv("SLIDERCAD_LIBRARIES_JSON", json.dumps([{"id": "lib", "name": "Lib", "path": str(lib)}]))
+
+    assert listing.run_list(folder=lib / "tests")["items"] == []
+    kept = listing.run_list(folder=lib / "sub" / "tests")["items"]
+    assert [item["id"] for item in kept] == ["lib/sub/tests/kept"]
+
+
+def test_list_markdown_skips_non_model_imports_shows_errors_and_groups_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_warmup_done: None
+) -> None:
+    marker_comp = tmp_path / "imported_comp.txt"
+    marker_spec = tmp_path / "imported_spec.txt"
+
+    lib_a = tmp_path / "lib_a"
+    _write_model(
+        lib_a / "components",
+        "peg",
+        f'"""A peg."""\n__role__ = "component"\nfrom pathlib import Path\n'
+        f"Path({str(marker_comp)!r}).write_text('imported')\n"
+        "from dataclasses import dataclass\n@dataclass\nclass PegParams:\n    d: float = 4.0\n"
+        "def create_peg(p: PegParams):\n    return p\n",
+    )
+    _write_model(
+        lib_a / "specs",
+        "bolt",
+        f'"""Bolt spec."""\n__role__ = "spec"\nfrom pathlib import Path\n'
+        f"Path({str(marker_spec)!r}).write_text('imported')\n"
+        "from dataclasses import dataclass\n@dataclass\nclass BoltParams:\n    d: float = 3.0\n",
+    )
+    _write_model(lib_a, "broken", "def create_broken(:\n")
+
+    lib_b = tmp_path / "lib_b"
+    _write_model(
+        lib_b,
+        "box",
+        '"""Simple box."""\nfrom dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\n'
+        "def create_box(p: BoxParams):\n    return p\n",
+    )
+
+    monkeypatch.setenv("SLIDERCAD_LIBRARIES_JSON", json.dumps([{"id": "a", "name": "Lib A", "path": str(lib_a)}]))
+
+    single_md = listing.format_markdown(listing.run_list(with_links=True))
+    assert not marker_comp.exists()
+    assert not marker_spec.exists()
+    assert single_md.startswith("## Model Catalog\n")
+    assert "| [`broken`](broken/) | Error: " in single_md
+
+    # Error pipe characters are escaped so they don't break the markdown table.
+    error_md = listing.format_markdown(
+        {
+            "libraries": [{"id": "a", "name": "Lib A"}],
+            "items": [
+                {
+                    "id": "a/bad",
+                    "library_id": "a",
+                    "kind": "model",
+                    "file": "bad/bad.py",
+                    "description": "",
+                    "error": "bad | syntax",
+                    "links": [],
+                }
+            ],
+        }
+    )
+    assert "| Error: bad \\| syntax |" in error_md
+
+    assert listing.format_markdown(listing.run_list("libraries", with_links=True)) == ""
+    components_md = listing.format_markdown(listing.run_list("components", with_links=True))
+    assert "Model Catalog" not in components_md
+    assert "### Shared Components" in components_md
+    assert not marker_comp.exists()
+
+    monkeypatch.setenv(
+        "SLIDERCAD_LIBRARIES_JSON",
+        json.dumps(
+            [
+                {"id": "a", "name": "Lib A", "path": str(lib_a)},
+                {"id": "b", "name": "Lib B", "path": str(lib_b)},
+            ]
+        ),
+    )
+    multi_md = listing.format_markdown(listing.run_list(with_links=True))
+    assert "## Lib A\n\n### Model Catalog" in multi_md
+    assert "## Lib B\n\n### Model Catalog" in multi_md
+    assert multi_md.index("## Lib A") < multi_md.index("[`broken`]") < multi_md.index("## Lib B")
+    assert multi_md.index("## Lib B") < multi_md.index("[`box`]")

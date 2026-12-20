@@ -12,9 +12,8 @@ import (
 )
 
 // presetValuesRequest carries the values a preset save stores: the UI's current values and
-// component preset picks, kept as a sparse diff unless full_snapshot asks for every value.
+// component preset picks.
 type presetValuesRequest struct {
-	FullSnapshot     bool              `json:"full_snapshot"`
 	Params           map[string]any    `json:"params"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 }
@@ -46,8 +45,9 @@ func (s *Server) presetValues(
 		return presets.Values{}, err
 	}
 	return presets.Values{
-		// A spec has no defaults to diff against, and every one of its presets is complete.
-		FullSnapshot:     req.FullSnapshot || schema.Model.Role == "spec",
+		// A standalone spec preset has no Base to diff against, so it stores every field;
+		// a user layer over a library spec preset diffs sparsely against the preset below.
+		FullSnapshot:     schema.Model.Role == "spec" && below == nil,
 		CurrentParams:    prepared.Params,
 		Baseline:         prepared.Baseline,
 		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),
@@ -175,6 +175,10 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if key == "base" && schema.Model.Role == "spec" {
+		writeError(w, http.StatusBadRequest, "invalid_preset_key", "Specs have no base preset")
+		return
+	}
 
 	var below *presets.Preset
 	if scope == "user" && key != "base" {
@@ -212,6 +216,10 @@ func (s *Server) handleRevertPreset(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.PathValue("key"))
 	schema, ok := s.presetSchema(w, r, modelID)
 	if !ok {
+		return
+	}
+	if key == "base" && schema.Model.Role == "spec" {
+		writeError(w, http.StatusBadRequest, "invalid_preset_key", "Specs have no base preset")
 		return
 	}
 	err := presets.Revert(modelID, schema.Model.Dir, key)

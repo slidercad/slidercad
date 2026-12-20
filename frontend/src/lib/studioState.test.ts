@@ -1887,7 +1887,7 @@ describe('StudioState tags & browse mode', () => {
 				},
 			],
 		});
-		await state.createPreset('Compact', 'Small', 'user', false, ['Desk']);
+		await state.createPreset('Compact', 'Small', 'user', ['Desk']);
 		expect(mockApi.createPreset).toHaveBeenCalledWith('lib/box', expect.objectContaining({ tags: ['Desk'] }));
 		expect(state.models[0].presets).toEqual([
 			{ key: 'base', label: 'Base', source: 'base' },
@@ -1974,7 +1974,7 @@ describe('StudioState tags & browse mode', () => {
 			expect(mockApi.updatePreset).toHaveBeenCalledWith(
 				'lib/box',
 				'wide',
-				expect.objectContaining({ scope: 'user', full_snapshot: false, params: { width: 25 } }),
+				expect.objectContaining({ scope: 'user', params: { width: 25 } }),
 			);
 		});
 
@@ -2222,5 +2222,366 @@ describe('StudioState tags & browse mode', () => {
 			user_tags: ['Storage'],
 			presets: [{ key: '2x2', label: '2x2', source: 'library', tags: ['Compact'] }],
 		});
+	});
+});
+
+describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
+	let state: StudioState;
+	const box = makeModel('lib/box', '/lib/box/box.py');
+	const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+	const wide: Preset = {
+		key: 'wide',
+		label: 'Wide',
+		description: '',
+		source: 'user',
+		params: { width: 80 },
+		resolved_params: { width: 80 },
+	};
+
+	const invokePresetsChanged = (s: StudioState) =>
+		(s as unknown as { handlePresetsChanged(): Promise<void> }).handlePresetsChanged();
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		localStorage.clear();
+		state = new StudioState();
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '/usr/bin/python3',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/shape' } });
+	});
+
+	afterEach(() => {
+		state.destroy();
+	});
+
+	it('blocks createPreset, updatePreset, and saveSelectedPreset while modelLoading or mismatched', async () => {
+		state.models = [box, cap];
+		mockApi.getModel.mockResolvedValueOnce({
+			...makeDetail(box, 10),
+			presets: [...makeDetail(box, 10).presets!, wide],
+		});
+		await state.selectModel('lib/box', 'wide');
+		state.params = { width: 25 };
+
+		state.modelLoading = true;
+		expect(state.activeModelReady).toBe(false);
+		expect(await state.createPreset('X', '', 'user', [])).toBe('');
+		await state.updatePreset('wide', 'user');
+		await state.saveSelectedPreset();
+		expect(mockApi.createPreset).not.toHaveBeenCalled();
+		expect(mockApi.updatePreset).not.toHaveBeenCalled();
+
+		state.modelLoading = false;
+		state.activeModelId = 'lib/cap';
+		expect(state.activeModelReady).toBe(false);
+		expect(await state.createPreset('X', '', 'user', [])).toBe('');
+		await state.updatePreset('wide', 'user');
+		await state.saveSelectedPreset();
+		expect(mockApi.createPreset).not.toHaveBeenCalled();
+		expect(mockApi.updatePreset).not.toHaveBeenCalled();
+	});
+
+	it('prevents concurrent saveSelectedPreset calls and avoids clobbering status after switching models', async () => {
+		state.models = [box, cap];
+		mockApi.getModel
+			.mockResolvedValueOnce({ ...makeDetail(box, 10), presets: [...makeDetail(box, 10).presets!, wide] })
+			.mockResolvedValueOnce(makeDetail(cap, 30));
+		await state.selectModel('lib/box', 'wide');
+		state.params = { width: 25 };
+
+		let resolveUpdate!: (v: unknown) => void;
+		mockApi.updatePreset.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolveUpdate = resolve;
+				}),
+		);
+
+		const savePromise = state.saveSelectedPreset();
+		expect(state.savingPreset).toBe(true);
+		await state.saveSelectedPreset();
+		expect(mockApi.updatePreset).toHaveBeenCalledTimes(1);
+
+		await state.selectModel('lib/cap');
+		state.status = { kind: 'message', message: 'Cap ready' };
+
+		resolveUpdate({
+			ok: true,
+			selected_key: 'wide',
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
+				{ ...wide, params: { width: 25 }, resolved_params: { width: 25 } },
+			],
+			preset_save_scope: 'user',
+		});
+		await savePromise;
+
+		expect(state.savingPreset).toBe(false);
+		expect(state.config.preset_save_scope).toBe('user');
+		expect(state.status).toEqual({ kind: 'message', message: 'Cap ready' });
+		expect(state.activeModelId).toBe('lib/cap');
+		expect(state.params).toEqual({ width: 30 });
+		expect(state.presets.map((p) => p.key)).toEqual(['base']);
+		expect(state.models[0].presets?.find((p) => p.key === 'wide')).toBeDefined();
+	});
+
+	it('ignores stale active-model mutations for late revert, verify, delete, and rename responses', async () => {
+		const libPreset: Preset = {
+			key: 'tall',
+			label: 'Tall',
+			description: '',
+			source: 'library',
+			user_layer: { params: { width: 55 } },
+			params: { width: 50 },
+			resolved_params: { width: 55 },
+		};
+		state.models = [box, cap];
+		mockApi.getModel
+			.mockResolvedValueOnce({
+				...makeDetail(box, 10),
+				presets: [...makeDetail(box, 10).presets!, libPreset, wide],
+			})
+			.mockResolvedValue(makeDetail(cap, 30));
+
+		// Late revertPreset
+		await state.selectModel('lib/box', 'tall');
+		let resolveRevert!: (v: unknown) => void;
+		mockApi.revertPreset.mockImplementationOnce(() => new Promise((r) => (resolveRevert = r)));
+		const pRevert = state.revertPreset('tall');
+		await state.selectModel('lib/cap');
+		resolveRevert({
+			ok: true,
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
+				{ ...libPreset, user_layer: undefined, resolved_params: { width: 50 } },
+			],
+		});
+		await pRevert;
+		expect(state.params).toEqual({ width: 30 });
+		expect(state.presets.map((p) => p.key)).toEqual(['base']);
+		expect(state.models[0].presets?.find((p) => p.key === 'tall')?.user_layer).toBeFalsy();
+
+		// Late updatePresetVerification
+		await state.selectModel('lib/box', 'wide');
+		let resolveVerify!: (v: unknown) => void;
+		mockApi.setPresetVerification.mockImplementationOnce(() => new Promise((r) => (resolveVerify = r)));
+		const pVerify = state.updatePresetVerification('wide', 'user', 'verified', 'fits');
+		await state.selectModel('lib/cap');
+		resolveVerify({
+			ok: true,
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
+				{ ...wide, verification: { status: 'verified', note: 'fits' } },
+			],
+		});
+		await pVerify;
+		expect(state.presets.map((p) => p.key)).toEqual(['base']);
+		expect(state.models[0].presets?.map((p) => p.key)).toEqual(['base', 'wide']);
+
+		// Late deletePreset
+		await state.selectModel('lib/box', 'wide');
+		let resolveDelete!: (v: unknown) => void;
+		mockApi.deletePreset.mockImplementationOnce(() => new Promise((r) => (resolveDelete = r)));
+		const pDelete = state.deletePreset('wide', 'user');
+		await state.selectModel('lib/cap');
+		resolveDelete({
+			ok: true,
+			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } }],
+			preferred_key: 'base',
+		});
+		await pDelete;
+		expect(state.presets.map((p) => p.key)).toEqual(['base']);
+		expect(state.selectedPresetKey).toBe('base');
+		expect(state.preferredKey).toBe('');
+		expect(state.models[0].preferred_preset).toBe('base');
+		expect(state.models[0].presets).toEqual([]);
+
+		// Late renamePreset
+		await state.selectModel('lib/box', 'wide');
+		let resolveRename!: (v: unknown) => void;
+		mockApi.renamePreset.mockImplementationOnce(() => new Promise((r) => (resolveRename = r)));
+		const pRename = state.renamePreset('wide', 'user', 'Extra Wide', 'Updated');
+		await state.selectModel('lib/cap');
+		resolveRename({
+			ok: true,
+			key: 'extra_wide',
+			preferred_key: 'extra_wide',
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 10 } },
+				{ ...wide, key: 'extra_wide', label: 'Extra Wide', description: 'Updated' },
+			],
+		});
+		expect(await pRename).toBe('extra_wide');
+		expect(state.selectedPresetKey).toBe('base');
+		expect(state.preferredKey).toBe('');
+		expect(state.models[0].preferred_preset).toBe('extra_wide');
+		expect(state.models[0].presets?.find((p) => p.key === 'extra_wide')?.label).toBe('Extra Wide');
+	});
+
+	it('closes model modals when switching models or when loadModel fails', async () => {
+		const openAll = () => {
+			state.createPresetModalOpen = true;
+			state.updatePresetModalOpen = true;
+			state.presetDetailsModalOpen = true;
+			state.presetDetailsKey = 'wide';
+			state.managePresetsModalOpen = true;
+			state.updateSourceModalOpen = true;
+			state.exportModalOpen = true;
+			state.presetActionTarget = { modelId: 'lib/box', key: 'wide', action: 'delete' };
+		};
+		const expectClosed = () => {
+			expect(state.createPresetModalOpen).toBe(false);
+			expect(state.updatePresetModalOpen).toBe(false);
+			expect(state.presetDetailsModalOpen).toBe(false);
+			expect(state.presetDetailsKey).toBeNull();
+			expect(state.managePresetsModalOpen).toBe(false);
+			expect(state.updateSourceModalOpen).toBe(false);
+			expect(state.exportModalOpen).toBe(false);
+			expect(state.presetActionTarget).toBeNull();
+		};
+
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
+		await state.selectModel('lib/box');
+
+		// !resp.ok on same model
+		openAll();
+		mockApi.getModel.mockResolvedValueOnce({ ok: false, error: 'boom' });
+		await state.selectModel('lib/box');
+		expectClosed();
+
+		// parse_error on same model
+		openAll();
+		mockApi.getModel.mockResolvedValueOnce({ ok: true, model: { ...box, parse_error: 'SyntaxError' } });
+		await state.selectModel('lib/box');
+		expectClosed();
+
+		// rejected fetch on same model
+		openAll();
+		mockApi.getModel.mockRejectedValueOnce(new Error('network error'));
+		await state.selectModel('lib/box');
+		expectClosed();
+
+		// switching to a different model closes modals immediately
+		openAll();
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(cap, 20));
+		await state.selectModel('lib/cap');
+		expectClosed();
+	});
+
+	it('handlePresetsChanged syncs summaries, component presets, preferred key, and handles vanished active preset', async () => {
+		const modelWithComp = makeModel('lib/box', '/lib/box/box.py');
+		const detail: ModelDetailResponse = {
+			ok: true,
+			model: modelWithComp,
+			fields: [
+				{
+					name: 'tab',
+					path: 'tab',
+					label: 'Tab',
+					type: 'group',
+					component_id: 'lib/components/tab',
+					default: { length: 6 },
+					description: '',
+					children: [
+						{
+							name: 'length',
+							path: 'tab.length',
+							label: 'Length',
+							type: 'float',
+							default: 6,
+							description: '',
+						},
+					],
+				},
+			],
+			defaults: { tab: { length: 6 } },
+			components: {
+				'lib/components/tab': {
+					id: 'lib/components/tab',
+					name: 'Tab',
+					defaults: { length: 6 },
+					presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
+				},
+			},
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
+				{
+					key: 'tabbed',
+					label: 'Tabbed',
+					description: '',
+					source: 'library',
+					component_presets: { tab: 'short' },
+					params: {},
+					resolved_params: { tab: { length: 8 } },
+				},
+			],
+			preferred_key: 'tabbed',
+		};
+		state.models = [modelWithComp];
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		await state.selectModel('lib/box', 'tabbed');
+		expect(state.selectedComponentPresets).toEqual({ tab: 'short' });
+
+		// Component preset updated via user_layer while clean
+		mockApi.getPresets.mockResolvedValueOnce({
+			ok: true,
+			preferred_key: 'tabbed',
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
+				{
+					key: 'tabbed',
+					label: 'Tabbed',
+					description: 'Updated',
+					source: 'library',
+					component_presets: { tab: 'short' },
+					user_layer: { component_presets: { tab: 'long' } },
+					params: {},
+					resolved_params: { tab: { length: 12 } },
+				},
+			],
+		});
+		await invokePresetsChanged(state);
+		expect(state.selectedComponentPresets).toEqual({ tab: 'long' });
+		expect(state.params).toEqual({ tab: { length: 12 } });
+		expect(state.models[0].presets?.find((p) => p.key === 'tabbed')).toMatchObject({
+			description: 'Updated',
+			user_layer: true,
+		});
+
+		// Active preset vanishes while clean -> falls back to base and refreshes summaries
+		mockApi.getPresets.mockResolvedValueOnce({
+			ok: true,
+			preferred_key: '',
+			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
+		});
+		await invokePresetsChanged(state);
+		expect(state.selectedPresetKey).toBe('base');
+		expect(state.selectedComponentPresets).toEqual({ tab: 'base' });
+		expect(state.params).toEqual({ tab: { length: 6 } });
+		expect(state.preferredKey).toBe('');
+		expect(state.models[0].preferred_preset).toBe('');
+		expect(state.models[0].presets).toEqual([]);
+	});
+
+	it('viewModelReadme returns from a borrowed component README to the active model README', async () => {
+		workspaceLayout.width = 1600;
+		workspaceLayout.setReadmePane(false);
+		state.models = [box, cap];
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
+		await state.selectModel('lib/box');
+
+		state.showReadme('lib/cap');
+		expect(state.readmeIsBorrowed).toBe(true);
+		expect(state.readmeModel?.id).toBe('lib/cap');
+
+		await state.viewModelReadme('lib/box');
+		expect(state.readmeIsBorrowed).toBe(false);
+		expect(state.readmeModel?.id).toBe('lib/box');
+		expect(state.workspaceTab).toBe('readme');
+		expect(state.canGoBack).toBe(true);
 	});
 });

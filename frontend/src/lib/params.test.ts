@@ -6,6 +6,7 @@ import {
 	deepClone,
 	evaluateWhen,
 	extractComponentPresetSelections,
+	findUserComponentPresetWarnings,
 	getParamByPath,
 	mergeWithDefaults,
 	normalizeComponentPresetsForSave,
@@ -574,5 +575,119 @@ describe('a spec has no defaults', () => {
 
 	it('keeps remembered values for declared fields although defaults has no key for them', () => {
 		expect(mergeWithDefaults({}, { diameter: 8, stray: 1 }, fields)).toEqual({ diameter: 8 });
+	});
+});
+
+describe('user-layer component presets and warnings', () => {
+	const fields: ParamField[] = [
+		{
+			name: 'tab',
+			path: 'tab',
+			label: 'Pull Tab',
+			type: 'group',
+			component_id: 'lib/components/tab',
+			component_role: 'component',
+			component_preset: 'standard',
+			default: {},
+			description: '',
+		},
+		{
+			name: 'magnet',
+			path: 'magnet',
+			label: 'Magnet',
+			type: 'group',
+			component_id: 'lib/specs/magnet',
+			component_role: 'spec',
+			default: {},
+			description: '',
+		},
+		{
+			name: 'hidden_link',
+			path: 'hidden_link',
+			label: 'Hidden Link',
+			type: 'group',
+			hidden: true,
+			component_id: 'lib/specs/magnet',
+			component_role: 'spec',
+			default: {},
+			description: '',
+		},
+	];
+
+	const components: Record<string, ComponentPresetBundle> = {
+		'lib/components/tab': {
+			id: 'lib/components/tab',
+			name: 'Pull Tab',
+			defaults: {},
+			presets: [
+				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
+				{ key: 'standard', label: 'Standard', description: '', source: 'library', params: {} },
+				{ key: 'custom_tab', label: 'Custom Tab', description: '', source: 'user', params: {} },
+			],
+		},
+		'lib/specs/magnet': {
+			id: 'lib/specs/magnet',
+			name: 'Magnet',
+			defaults: {},
+			presets: [
+				{ key: 'm6x2', label: '6x2', description: '', source: 'library', params: {} },
+				{ key: 'm6x3_local', label: '6x3 Local', description: '', source: 'user', params: {} },
+			],
+		},
+	};
+
+	it('layers user_layer.component_presets over preset.component_presets and field defaults', () => {
+		const preset: Preset = {
+			key: 'wide',
+			label: 'Wide',
+			description: '',
+			source: 'library',
+			component_presets: { tab: 'standard', magnet: 'm6x2' },
+			user_layer: { component_presets: { tab: 'custom_tab', magnet: '   ' } },
+			params: {},
+		};
+		expect(extractComponentPresetSelections(preset, fields)).toEqual({
+			tab: 'custom_tab',
+			magnet: 'm6x2',
+		});
+
+		const baseFallback: Preset = {
+			key: 'other',
+			label: 'Other',
+			description: '',
+			source: 'library',
+			user_layer: { component_presets: { magnet: 'm6x3_local' } },
+			params: {},
+		};
+		expect(extractComponentPresetSelections(baseFallback, fields)).toEqual({
+			tab: 'standard',
+			magnet: 'm6x3_local',
+		});
+	});
+
+	it('reports warnings only for visible user-scoped component and spec presets', () => {
+		expect(
+			findUserComponentPresetWarnings(fields, components, {
+				tab: 'custom_tab',
+				magnet: 'm6x3_local',
+				hidden_link: 'm6x3_local',
+			}),
+		).toEqual([
+			'Pull Tab references a user-only component preset ("Custom Tab") that isn\'t part of the library.',
+			'Magnet references a user-only spec preset ("6x3 Local") that isn\'t part of the library.',
+		]);
+
+		expect(
+			findUserComponentPresetWarnings(fields, components, {
+				tab: 'base',
+				magnet: 'm6x2',
+			}),
+		).toEqual([]);
+
+		expect(
+			findUserComponentPresetWarnings(fields, components, {
+				tab: 'missing',
+			}),
+		).toEqual([]);
 	});
 });

@@ -209,7 +209,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Full snapshot library save stores all fields
+	// Complete-preset save (as used for standalone specs) stores all fields
 	key2, err := Create("lib/clip", dir, CreateOptions{
 		Label:       "Thin Clip",
 		Description: "Shared full",
@@ -1718,5 +1718,105 @@ func TestReconcileUserPresetsAdoptsTagsOnlyFile(t *testing.T) {
 	summary := LoadModelSummary("lib/new/bracket", "", false)
 	if !slices.Equal(summary.UserTags, []string{"Desk", "Personal"}) {
 		t.Fatalf("adopted UserTags = %v, want [Desk Personal]", summary.UserTags)
+	}
+}
+
+func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
+	setTestPresetEnv(t)
+	dir := makeCanonicalModelDir(t, "lid")
+	const modelID = "lib/lid"
+	defaults := map[string]any{"diameter": 150.0, "height": 10.0}
+	if err := os.WriteFile(
+		filepath.Join(dir, "presets.json"),
+		[]byte(`{
+			"base": {"label": "Standard Lid", "verification": {"status": "verified", "note": "Good base"}},
+			"presets": {
+				"wide": {
+					"label": "Wide",
+					"verification": {"status": "verified", "note": "Good wide"},
+					"params": {"diameter": 180.0}
+				}
+			}
+		}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Zero-diff save on base or library preset when no layer exists writes nothing.
+	zeroBase := Values{CurrentParams: defaults, Baseline: defaults}
+	if err := Update(modelID, dir, "base", "user", zeroBase); err != nil {
+		t.Fatalf("zero-diff Update base: %v", err)
+	}
+	zeroLib := Values{CurrentParams: map[string]any{"diameter": 180.0, "height": 10.0}, Baseline: map[string]any{"diameter": 180.0, "height": 10.0}}
+	if err := Update(modelID, dir, "wide", "user", zeroLib); err != nil {
+		t.Fatalf("zero-diff Update wide: %v", err)
+	}
+	upath, err := userPresetPath(modelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(upath); !os.IsNotExist(err) {
+		t.Fatalf("expected no user preset file written for zero-diff saves, stat err = %v", err)
+	}
+
+	// Saving a real layer then saving back to zero-diff clears base layer and deletes library layer entry.
+	if err := Update(modelID, dir, "base", "user", Values{
+		CurrentParams: map[string]any{"diameter": 150.0, "height": 14.0},
+		Baseline:      defaults,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(modelID, dir, "wide", "user", Values{
+		CurrentParams: map[string]any{"diameter": 185.0, "height": 10.0},
+		Baseline:      map[string]any{"diameter": 180.0, "height": 10.0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(modelID, dir, "base", "user", zeroBase); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(modelID, dir, "wide", "user", zeroLib); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(upath); !os.IsNotExist(err) {
+		t.Fatalf("expected user preset file removed after clearing layers to zero-diff, stat err = %v", err)
+	}
+
+	// A user-only preset updated to zero-diff is kept.
+	if _, err := Create(modelID, dir, CreateOptions{
+		Label:  "Mine",
+		Scope:  "user",
+		Values: Values{CurrentParams: map[string]any{"diameter": 160.0, "height": 10.0}, Baseline: defaults},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(modelID, dir, "mine", "user", zeroBase); err != nil {
+		t.Fatal(err)
+	}
+	if list := List(modelID, dir, defaults, nil); len(list) != 3 || list[2].Key != "mine" {
+		t.Fatalf("expected user-only preset 'mine' kept after zero-diff update, got %#v", list)
+	}
+
+	// Stale-only raw user layers (dropped by FilterParams) leave UserLayer nil and keep library verification.
+	staleUser := []byte(`{
+		"model": "lib/lid",
+		"base": {"params": {"removed_field": 1}, "verification": {"status": "unusable", "note": "Old base"}},
+		"presets": {
+			"wide": {"params": {"removed_field": 2}, "verification": {"status": "unusable", "note": "Old wide"}}
+		}
+	}`)
+	if err := os.MkdirAll(filepath.Dir(upath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(upath, staleUser, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list := List(modelID, dir, defaults, nil)
+	if list[0].UserLayer != nil || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "Good base" {
+		t.Fatalf("expected stale-only base layer ignored and base verification kept, got %#v", list[0])
+	}
+	if list[1].UserLayer != nil || list[1].Verification == nil || list[1].Verification.Status != StatusVerified || list[1].Verification.Note != "Good wide" {
+		t.Fatalf("expected stale-only library layer ignored and library verification kept, got %#v", list[1])
 	}
 }

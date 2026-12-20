@@ -601,7 +601,9 @@ def _plan_component_group(
         return
 
     cur_enabled = default_val is not None
-    cur_preset = str(ch["field_obj"].metadata.get("component_preset") or "").strip() if cur_enabled else ""
+    nested_is_spec = is_spec(nested_cls)
+    declared_preset = str(ch["field_obj"].metadata.get("component_preset") or "").strip()
+    cur_preset = declared_preset if (cur_enabled or nested_is_spec) else ""
     cur_serialized = schema.serialize_default(default_val) if cur_enabled else None
 
     new_enabled = raw_override is not None
@@ -609,9 +611,9 @@ def _plan_component_group(
     new_preset = "" if (not new_enabled or req_preset in ("", "base")) else req_preset
 
     if new_enabled:
-        if is_spec(nested_cls) and not new_preset:
+        if nested_is_spec and not new_preset:
             # A spec has no Base to fall back to: an unchanged selection keeps the group's own preset.
-            new_preset = cur_preset
+            new_preset = declared_preset
         preset_base_inst = load_preset(nested_cls, new_preset or "base")
         raw_dict = raw_override if isinstance(raw_override, dict) else {}
         field_meta = ch["field_obj"].metadata
@@ -623,7 +625,7 @@ def _plan_component_group(
             preset_base_inst,
             skip_fields=hidden_fields or None,
         )
-        if hidden_fields:
+        if hidden_fields and not nested_is_spec:
             preserved_hidden: dict[str, Any] = {}
             raw_group_params = field_meta.get("group_params")
             if isinstance(raw_group_params, dict):
@@ -652,6 +654,8 @@ def _plan_component_group(
         preset_base_inst = None
         new_params_dict = {}
         new_serialized = None
+        if nested_is_spec:
+            new_preset = declared_preset
 
     if not cur_enabled and not new_enabled:
         return

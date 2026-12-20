@@ -61,7 +61,8 @@ def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
     below = _mapping(body.get("below"), "below") or None
     kept = normalize_component_presets(chosen, params, defaults, fields)
     if below is not None:
-        kept = layer_component_presets(kept, below, fields)
+        below_values = resolve_preset(defaults, fields, below, components)
+        kept = layer_component_presets(kept, params, below, below_values, fields)
     return {
         "ok": True,
         "component_presets": kept,

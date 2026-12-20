@@ -696,3 +696,63 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
             group(mod.MagnetParams, preset="partial")
     finally:
         sys.modules.pop("test_magnet_spec", None)
+
+
+def test_class_presets_sets_spec_role_and_disabled_spec_defaults(tmp_path: Path) -> None:
+    from slidercad.class_presets import _fields, load_preset
+
+    _load_spec_module(
+        tmp_path,
+        {
+            "disc": {"params": {"diameter": 6, "thickness": 2}},
+            "big": {"params": {"diameter": 10, "thickness": 3}},
+        },
+    )
+    holder_dir = tmp_path / "models" / "holder"
+    holder_dir.mkdir(parents=True)
+    holder_py = holder_dir / "holder.py"
+    holder_py.write_text(
+        "from __future__ import annotations\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import group\n"
+        "from test_magnet_spec import MagnetParams\n"
+        "@dataclass\n"
+        "class HolderParams:\n"
+        "    magnet: MagnetParams | None = group(MagnetParams, preset='disc', enabled=False)\n",
+        encoding="utf-8",
+    )
+    (holder_dir / "presets.json").write_text(
+        json.dumps(
+            {
+                "presets": {
+                    "on": {"label": "On", "component_presets": {"magnet": "big"}},
+                    "bad_override": {"label": "Bad", "params": {"magnet": {"diameter": 99}}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    holder_spec = importlib.util.spec_from_file_location("test_holder_mod", holder_py)
+    assert holder_spec is not None and holder_spec.loader is not None
+    holder_mod = importlib.util.module_from_spec(holder_spec)
+    sys.modules[holder_spec.name] = holder_mod
+    try:
+        holder_spec.loader.exec_module(holder_mod)
+        components: dict[str, dict[str, object]] = {}
+        schema = _fields(holder_mod.HolderParams, "", set(), components)
+        magnet_field = schema[0]
+        assert magnet_field["component_role"] == "spec"
+        assert magnet_field["component_preset"] == "disc"
+        assert magnet_field["group_defaults"] == {"diameter": 6.0, "thickness": 2}
+        comp_id = str(magnet_field["component_id"])
+        assert components[comp_id]["role"] == "spec"
+
+        loaded_on = load_preset(holder_mod.HolderParams, "on")
+        assert loaded_on.magnet is not None
+        assert (loaded_on.magnet.diameter, loaded_on.magnet.thickness) == (10.0, 3)
+
+        loaded_bad = load_preset(holder_mod.HolderParams, "bad_override")
+        assert loaded_bad.magnet is None
+    finally:
+        sys.modules.pop("test_holder_mod", None)
+        sys.modules.pop("test_magnet_spec", None)
