@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { Preset } from '../lib/types';
-	import { presetDisplayDescription } from '../lib/presetSelection';
+	import { edgeEnabledIndex, nextEnabledIndex, presetDisplayDescription } from '../lib/presetSelection';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
@@ -25,6 +25,8 @@
 		compactTrigger?: boolean;
 		/** A keyboard shortcut to mention in the tooltip. */
 		shortcutHint?: string;
+		/** Presets that cannot be chosen now, by key, with the reason (empty when none was given). */
+		unavailable?: Record<string, string>;
 		onSelect: (key: string) => void;
 	}
 
@@ -38,6 +40,7 @@
 		hideBaseBadge = false,
 		compactTrigger = false,
 		shortcutHint = '',
+		unavailable = {},
 		onSelect,
 	}: Props = $props();
 
@@ -79,6 +82,10 @@
 		const preset = presets[highlightedIndex];
 		return preset ? optionId(preset.key) : undefined;
 	});
+
+	function isUnavailable(preset: Preset | undefined): boolean {
+		return preset !== undefined && preset.key in unavailable;
+	}
 
 	function isPreferredPreset(preset: Preset): boolean {
 		return preferredKey !== '' ? preset.key === preferredKey : preset.key === 'base';
@@ -134,7 +141,7 @@
 		if (presets.length === 0) return;
 		computePosition();
 		const idx = presets.findIndex((p) => p.key === selectedKey);
-		highlightedIndex = idx >= 0 ? idx : 0;
+		highlightedIndex = idx >= 0 ? idx : edgeEnabledIndex(disabledFlags, 'first', 0);
 		open = true;
 		await tick();
 		menuEl?.focus({ preventScroll: true });
@@ -159,15 +166,16 @@
 
 	function selectByIndex(index: number) {
 		const preset = presets[index];
-		if (!preset) return;
+		if (!preset || isUnavailable(preset)) return;
 		onSelect(preset.key);
 		closeMenu(true);
 	}
 
-	function moveHighlight(nextIndex: number) {
+	let disabledFlags = $derived(presets.map((p) => isUnavailable(p)));
+
+	function moveHighlight(direction: -1 | 1) {
 		if (presets.length === 0) return;
-		const count = presets.length;
-		highlightedIndex = ((nextIndex % count) + count) % count;
+		highlightedIndex = nextEnabledIndex(disabledFlags, highlightedIndex, direction);
 		scrollHighlightedIntoView();
 	}
 
@@ -190,23 +198,23 @@
 		switch (e.key) {
 			case 'ArrowDown':
 				e.preventDefault();
-				moveHighlight(highlightedIndex + 1);
+				moveHighlight(1);
 				break;
 			case 'ArrowUp':
 				e.preventDefault();
-				moveHighlight(highlightedIndex - 1);
+				moveHighlight(-1);
 				break;
 			case 'Home':
 				e.preventDefault();
 				if (presets.length > 0) {
-					highlightedIndex = 0;
+					highlightedIndex = edgeEnabledIndex(disabledFlags, 'first', 0);
 					scrollHighlightedIntoView();
 				}
 				break;
 			case 'End':
 				e.preventDefault();
 				if (presets.length > 0) {
-					highlightedIndex = presets.length - 1;
+					highlightedIndex = edgeEnabledIndex(disabledFlags, 'last', presets.length - 1);
 					scrollHighlightedIntoView();
 				}
 				break;
@@ -332,6 +340,7 @@
 			{@const ver = getPresetVerification(preset)}
 			{@const verMeta = getVerificationMeta(ver.status)}
 			{@const showSource = hasSourceBadge(preset)}
+			{@const disabled = isUnavailable(preset)}
 			{@const optionDesc = presetDisplayDescription(preset)}
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div
@@ -339,8 +348,11 @@
 				role="option"
 				tabindex="-1"
 				aria-selected={isSelected}
+				aria-disabled={disabled ? 'true' : undefined}
 				title={optionDesc || undefined}
-				class="flex cursor-pointer items-start gap-2 rounded-field py-1.5 pr-3 pl-2 transition-colors select-none"
+				class="flex items-start gap-2 rounded-field py-1.5 pr-3 pl-2 transition-colors select-none {disabled
+					? 'cursor-not-allowed opacity-50'
+					: 'cursor-pointer'}"
 				class:menu-list__option--active={isSelected}
 				class:menu-list__option--highlighted={isHighlighted}
 				onpointermove={() => {
@@ -361,6 +373,11 @@
 					</div>
 					{#if preset.error}
 						<p class="hint hint--error truncate" title={preset.error}>Needs attention: {preset.error}</p>
+					{/if}
+					{#if disabled}
+						<p class="hint hint--warning truncate" title={unavailable[preset.key]}>
+							{unavailable[preset.key] || 'Does not fit these settings'}
+						</p>
 					{/if}
 					{#if optionDesc}
 						<p class="mt-0.5 truncate text-3xs leading-tight opacity-55">

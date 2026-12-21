@@ -8,6 +8,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Limits and visibility that follow other values**: a model can make a parameter's `min` or `max`, or whether it is shown, depend on other parameters. The slider offers the current limit and a note appears if the value is past it. Values are never changed for you.
+- **Spec pickers grey out presets that do not fit**: a model can mark the presets of a spec that do not suit its current settings. They stay listed but cannot be chosen, with the reason underneath, and a selected preset that stops fitting shows a warning. An optional spec can also offer an **Auto** choice that picks the preset for you and changes as your other settings change.
+
 ### Changed
 
 - **Removed the "Save only changed parameters" option** from the Create and Update Preset dialogs. Model, component, and user-layer presets now always store sparse diffs; standalone spec presets always store every field.

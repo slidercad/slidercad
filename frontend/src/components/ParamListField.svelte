@@ -3,14 +3,8 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamLabel from './ParamLabel.svelte';
-	import {
-		deepClone,
-		evaluateWhen,
-		getParamByPath,
-		isPlainObject,
-		paramsEqual,
-		prefixFieldPaths,
-	} from '../lib/params';
+	import { deepClone, getParamByPath, isPlainObject, paramsEqual, prefixFieldPaths } from '../lib/params';
+	import { isFieldShown } from '../lib/dynamic';
 	import type { ParamField as ParamFieldType, ParamsRecord, ParamUpdateMode } from '../lib/types';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideCopy from '~icons/lucide/copy';
@@ -187,7 +181,7 @@
 			}
 		}
 
-		const visibleChildren = children.filter((c) => evaluateWhen(c.when, rootParams, item));
+		const visibleChildren = children.filter((c) => isFieldShown(c, undefined, rootParams, item));
 		const enumTokens: string[] = [];
 		const priorityNumTokens: string[] = [];
 		const otherNumTokens: string[] = [];

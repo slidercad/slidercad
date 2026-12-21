@@ -4,6 +4,7 @@ import type {
 	LibrariesStatusResponse,
 	LibraryChangeResponse,
 	CancelRenderResponse,
+	DynamicResponse,
 	CliStatus,
 	ConfigResponse,
 	DeletePresetResponse,
@@ -335,6 +336,20 @@ export function renderModel(
 	return fetchJSON<RenderResponse>(`/api/models/${encodeURIComponent(modelId)}/render`, {
 		method: 'POST',
 		body: JSON.stringify(payload),
+		signal,
+	});
+}
+
+/** What the model's functions say about the current values: limits, visibility and fitting presets. */
+export function evaluateDynamic(
+	modelId: string,
+	params: ParamsRecord,
+	specPresets: Record<string, Record<string, ParamsRecord>>,
+	signal?: AbortSignal,
+): Promise<DynamicResponse> {
+	return fetchJSON<DynamicResponse>(`/api/models/${encodeURIComponent(modelId)}/dynamic`, {
+		method: 'POST',
+		body: JSON.stringify({ params, spec_presets: specPresets }),
 		signal,
 	});
 }

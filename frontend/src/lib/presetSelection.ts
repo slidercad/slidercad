@@ -57,3 +57,23 @@ export function describeUserLayerChanges(layer: Preset['user_layer']): string {
 	const count = userLayerChangeCount(layer);
 	return `${count} ${count === 1 ? 'value' : 'values'}`;
 }
+
+/**
+ * The option an arrow key moves the highlight to from `from`: the next enabled one in `direction`,
+ * wrapping round. Stays put when every other option is disabled.
+ */
+export function nextEnabledIndex(disabled: boolean[], from: number, direction: -1 | 1): number {
+	const count = disabled.length;
+	for (let step = 1; step <= count; step++) {
+		const index = (((from + direction * step) % count) + count) % count;
+		if (!disabled[index]) return index;
+	}
+	return from;
+}
+
+/** The first (Home) or last (End) enabled option, or `fallback` when none is enabled. */
+export function edgeEnabledIndex(disabled: boolean[], edge: 'first' | 'last', fallback: number): number {
+	const order = disabled.map((_, i) => i);
+	if (edge === 'last') order.reverse();
+	return order.find((i) => !disabled[i]) ?? fallback;
+}
