@@ -873,6 +873,7 @@
 			{#if hasRange}
 				<input
 					type="range"
+					aria-label={field.label}
 					min={controlBounds.min}
 					max={controlBounds.max}
 					step={stepVal}
