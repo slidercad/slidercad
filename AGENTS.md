@@ -63,9 +63,13 @@
       ships the same Gridfinity bin and components as `slidercad-models`, byte
       for byte, so a user who adds the reference library next finds what the
       demo taught them. Never edit a mirrored file here: change it in
-      `slidercad-models`, validate it there, then run
-      `python tools/sync_demo_library.py`. `tools/sync_demo_library.py --check`
-      reports drift when that checkout is present, and
+      `slidercad-models`, validate it there, commit and push it, then run
+      `python tools/sync_demo_library.py`, which also pins that commit in
+      `tools/slidercad-models.lock`. CI tests against the pinned commit, never
+      the library's moving `main`, so a change here that needs a library change
+      moves the pin in the same PR. `tools/sync_demo_library.py --check` reports
+      drift when that checkout is present, the daily `demo-mirror.yml` reports
+      drift from the library's `main`, and
       `slidercad_worker/tests/test_demo_library_parity.py` checks what can be
       checked from this repository alone. The mirrored set is listed in both.
       `examples/demo_library/AGENTS.md` is this repository's own file and is not

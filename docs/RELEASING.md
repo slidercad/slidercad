@@ -110,8 +110,10 @@ Commit as `chore: release vX.Y.Z`.
    Never raise it without that run: fresh installs and upgrades follow the file,
    and the panel warns about any version above it.
 3. Run the local-only checks CI does not cover:
-    - `python tools/sync_demo_library.py --check` (when `slidercad-models` is
-      checked out beside `slidercad`)
+    - `python tools/sync_demo_library.py` with `slidercad-models` checked out
+      beside `slidercad` at its `main`: it syncs the demo library and pins that
+      commit for CI. Commit any change, so CI tests the release against the
+      library people will download.
     - `python -m slidercad_cli check ../slidercad-models` against a
       [`slidercad/models`](https://github.com/slidercad/models) checkout beside
       `slidercad`: that library's CI runs it only when the library changes
