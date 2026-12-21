@@ -27,6 +27,7 @@ func extractConfigMap(t *testing.T, resp map[string]any) map[string]any {
 // ---------- Area E: Config v1, Presets v1, <stem>.presets.json & Watcher (F8, F9, F10) ----------
 
 func TestT1_F8_01_FreshGetConfigSchema(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	code, resp := srv.getJSON(t, "/api/config")
 	if code != http.StatusOK {
@@ -49,6 +50,7 @@ func TestT1_F8_01_FreshGetConfigSchema(t *testing.T) {
 }
 
 func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	code, _ := srv.postJSON(t, "/api/config", map[string]any{
 		"libraries":          []map[string]string{},
@@ -95,6 +97,7 @@ func TestT1_F8_02_PostConfigPersistenceAcrossRestart(t *testing.T) {
 }
 
 func TestT1_F8_04_ConfigAtomicWriteConcurrency(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	var wg sync.WaitGroup
 	errs := make(chan error, 12)
@@ -133,6 +136,7 @@ func TestT1_F8_04_ConfigAtomicWriteConcurrency(t *testing.T) {
 }
 
 func TestT1_F9_01_02_05_PresetSaveVerifyAndDelete(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -244,6 +248,7 @@ def create_box(params: BoxParams):
 }
 
 func TestT1_F9_03_SharedFolderStemPresetsScoping(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"shared/alpha.py": "",
 		"shared/beta.py":  "",
@@ -287,6 +292,7 @@ func TestT1_F9_03_SharedFolderStemPresetsScoping(t *testing.T) {
 }
 
 func TestT1_F9_04_UserScopedWindowsSafePresetFilenames(t *testing.T) {
+	t.Parallel()
 	modelSrc := `from dataclasses import dataclass
 import build123d as b3d
 
@@ -343,6 +349,7 @@ def create_part(params: PartParams):
 }
 
 func TestT1_F10_01_02_03_04_WatcherSSEAndFiltering(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -410,6 +417,7 @@ def create_box(params: BoxParams):
 // "readonly-library-changed" event naming the library and the file; the same drop into a
 // writable library is not reported.
 func TestT1_F10_05_ReadOnlyLibraryChangeSSE(t *testing.T) {
+	t.Parallel()
 	lockedDir := setupTempModelLib(t, map[string]string{"box/box.py": "x = 1\n"})
 	mineDir := setupTempModelLib(t, map[string]string{"cup/cup.py": "x = 1\n"})
 	srv := startServer(t, serverOpts{useMockCAD: true})
@@ -472,6 +480,7 @@ func TestT1_F10_05_ReadOnlyLibraryChangeSSE(t *testing.T) {
 
 // A model's schema lists the keywords it computes with functions, and /dynamic answers them.
 func TestT1_DynamicLimitsSchemaAndEvaluation(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"dynamic_limits.py":                "",
 		"specs/hinge_screw/hinge_screw.py": "",
@@ -559,6 +568,7 @@ func TestT1_DynamicLimitsSchemaAndEvaluation(t *testing.T) {
 }
 
 func TestT1_F12_01_WorkerKillAutoRecovery(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -585,6 +595,7 @@ func TestT1_F12_01_WorkerKillAutoRecovery(t *testing.T) {
 }
 
 func TestT1_F12_02_CleanShutdownReapsWorker(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -615,6 +626,7 @@ func TestT1_F12_02_CleanShutdownReapsWorker(t *testing.T) {
 }
 
 func TestT1_F12_03_CancelInfiniteLoopAndRecover(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"infinite_loop.py":    "",
 		"stdlib_dataclass.py": "",
@@ -652,6 +664,7 @@ func TestT1_F12_03_CancelInfiniteLoopAndRecover(t *testing.T) {
 }
 
 func TestT1_F12_05_InvalidPythonPathRecovery(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -680,6 +693,7 @@ func TestT1_F12_05_InvalidPythonPathRecovery(t *testing.T) {
 }
 
 func TestT1_F13_02_FreshServerConfigAndSetupProbe(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	code, cfg := srv.getJSON(t, "/api/config")
 	if code != http.StatusOK {
@@ -692,6 +706,7 @@ func TestT1_F13_02_FreshServerConfigAndSetupProbe(t *testing.T) {
 }
 
 func TestT1_F14_01_AllowedHostHeaders(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	hosts := []string{
 		fmt.Sprintf("localhost:%d", srv.port),
@@ -722,6 +737,7 @@ func TestT1_F14_01_AllowedHostHeaders(t *testing.T) {
 }
 
 func TestT1_F14_02_CSPSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	for _, route := range []string{"/", "/api/config"} {
 		resp, _, err := srv.doRaw(http.MethodGet, route, nil, nil, "")
@@ -741,6 +757,7 @@ func TestT1_F14_02_CSPSecurityHeaders(t *testing.T) {
 }
 
 func TestT1_F14_03_StandardizedJSONErrorEnvelope(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -770,6 +787,7 @@ func TestT1_F14_03_StandardizedJSONErrorEnvelope(t *testing.T) {
 }
 
 func TestT1_F14_04_SSEIDs(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -790,6 +808,7 @@ func TestT1_F14_04_SSEIDs(t *testing.T) {
 }
 
 func TestT1_F14_05_06_07_ServerModeDesktopDisabledAndDownload(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -844,6 +863,7 @@ func TestT1_F14_05_06_07_ServerModeDesktopDisabledAndDownload(t *testing.T) {
 }
 
 func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	target := filepath.Join(t.TempDir(), "offline_demo")
 	if err := os.MkdirAll(target, 0o755); err != nil {
@@ -892,6 +912,7 @@ func TestT1_F14_08_ScaffoldOfflineDemo(t *testing.T) {
 }
 
 func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	target := filepath.Join(t.TempDir(), "custom_lib")
 	if err := os.MkdirAll(target, 0o755); err != nil {
@@ -939,6 +960,7 @@ func TestT1_F14_09_ScaffoldNewCustomModel(t *testing.T) {
 // Library downloads, in-place updates and opening links need a desktop, and
 // automatic update checks stay off until someone asks for them.
 func TestT1_F14_10_ServerModeGatesLibraryChangesAndUpdateChecks(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{useMockCAD: true})
 
 	for _, route := range []string{"/api/desktop/open-url", "/api/libraries/models/adopt", "/api/libraries/models/update"} {

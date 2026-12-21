@@ -22,6 +22,7 @@ import (
 
 // T2-01: Direct worker POST with Content-Length exceeding cap (50MB) rejected immediately.
 func TestT2_01_WorkerContentLengthCap(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	w := startWorker(t, py, workerOpts{
@@ -63,6 +64,7 @@ func TestT2_01_WorkerContentLengthCap(t *testing.T) {
 
 // T2-02: Worker rejects missing/empty Host or empty Bearer token.
 func TestT2_02_WorkerMissingHostOrEmptyBearerToken(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{})
 
@@ -99,6 +101,7 @@ func TestT2_02_WorkerMissingHostOrEmptyBearerToken(t *testing.T) {
 
 // T2-03: update-defaults with dry_run=false and missing/empty expected_sha256 rejected.
 func TestT2_03_UpdateDefaultsMissingExpectedSHA256Rejected(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
@@ -132,6 +135,7 @@ func TestT2_03_UpdateDefaultsMissingExpectedSHA256Rejected(t *testing.T) {
 
 // T2-04: update-defaults with stale expected_sha256 rejected (409 / ok=false) and preserves file.
 func TestT2_04_UpdateDefaultsStaleSHA256Rejected(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
@@ -173,6 +177,7 @@ func TestT2_04_UpdateDefaultsStaleSHA256Rejected(t *testing.T) {
 
 // T2-05: update-defaults on UTF-8 BOM model preserves valid UTF-8 and Python AST.
 func TestT2_05_UpdateDefaultsUTF8BOMPreservesAST(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": ""})
 	pyFile := filepath.Join(libDir, "typing_bom.py")
@@ -205,6 +210,7 @@ func TestT2_05_UpdateDefaultsUTF8BOMPreservesAST(t *testing.T) {
 
 // T2-06: bool | None coercion across "", "true", "false", true, null.
 func TestT2_06_BoolUnionCoercionMatrix(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": ""})
 	w := startWorker(t, py, workerOpts{
@@ -238,6 +244,7 @@ func TestT2_06_BoolUnionCoercionMatrix(t *testing.T) {
 
 // T2-07: Render 25+ distinct parameterized geometries exceeding _render_cache budget.
 func TestT2_07_RenderCacheEvictionAndMemoryBound(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	w := startWorker(t, py, workerOpts{
@@ -267,6 +274,7 @@ func TestT2_07_RenderCacheEvictionAndMemoryBound(t *testing.T) {
 
 // T2-08: SyntaxError vs RuntimeError (ZeroDivisionError) isolation.
 func TestT2_08_SyntaxErrorVsRuntimeErrorIsolation(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"syntax_error.py":  "",
@@ -309,6 +317,7 @@ func TestT2_08_SyntaxErrorVsRuntimeErrorIsolation(t *testing.T) {
 
 // T2-09: Empty library directory & non-existent library directory.
 func TestT2_09_EmptyAndMissingLibraryDirs(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	emptyDir := filepath.Join(t.TempDir(), "empty")
 	_ = os.MkdirAll(emptyDir, 0o755)
@@ -335,6 +344,7 @@ func TestT2_09_EmptyAndMissingLibraryDirs(t *testing.T) {
 
 // T2-10: Path-traversal / illegal modelID rejected on both Go and Python routes.
 func TestT2_10_IllegalModelIDRejected(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	w := startWorker(t, py, workerOpts{
@@ -366,6 +376,7 @@ func TestT2_10_IllegalModelIDRejected(t *testing.T) {
 
 // T2-11: Export with invalid format or invalid quality rejected with 400.
 func TestT2_11_InvalidExportFormatOrQualityRejected(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
@@ -392,6 +403,7 @@ func TestT2_11_InvalidExportFormatOrQualityRejected(t *testing.T) {
 
 // T2-12: Corrupt config.json is backed up to config.json.corrupt.<ts>, never silently wiped.
 func TestT2_12_CorruptConfigBackedUpNotWiped(t *testing.T) {
+	t.Parallel()
 	badBytes := []byte("{broken_json")
 	srv := startServer(t, serverOpts{preConfigJSON: badBytes})
 
@@ -422,6 +434,7 @@ func TestT2_12_CorruptConfigBackedUpNotWiped(t *testing.T) {
 
 // T2-13: 20 concurrent goroutines GET + POST /api/config updating a UX field.
 func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	var wg sync.WaitGroup
 	errs := make(chan error, 40)
@@ -474,6 +487,7 @@ func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
 
 // T2-14: Malformed presets.json returns explicit error and preserves original bytes on disk.
 func TestT2_14_MalformedPresetsNotWiped(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -525,6 +539,7 @@ def create_box(params: BoxParams):
 
 // T2-15: Invalid verification.status or invalid preset key rejected with 400; presets.json untouched.
 func TestT2_15_InvalidPresetVerificationOrKeyRejected(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -567,6 +582,7 @@ def create_box(params: BoxParams):
 
 // T2-16: Burst-write 30 edits across .py and *.presets.json within 200ms while SSE connected.
 func TestT2_16_BurstWatcherEditsWithSSE(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -611,6 +627,7 @@ func TestT2_16_BurstWatcherEditsWithSSE(t *testing.T) {
 
 // T2-17: 256 KB single line to stdout AND stderr never deadlocks worker pipe.
 func TestT2_17_LargeStdoutStderrLinesNoDeadlock(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdout_flood.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
@@ -639,6 +656,7 @@ func TestT2_17_LargeStdoutStderrLinesNoDeadlock(t *testing.T) {
 
 // T2-18: SIGKILL worker during active render -> error returned (no hang) + next render auto-respawns.
 func TestT2_18_SIGKILLDuringActiveRenderRecovers(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"infinite_loop.py":    "",
 		"stdlib_dataclass.py": "",
@@ -681,6 +699,7 @@ func TestT2_18_SIGKILLDuringActiveRenderRecovers(t *testing.T) {
 
 // T2-19: POST /api/render/cancel when idle returns 200/204 cleanly.
 func TestT2_19_CancelWhenIdleSafe(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
@@ -701,6 +720,7 @@ func TestT2_19_CancelWhenIdleSafe(t *testing.T) {
 
 // T2-22: Go API request with disallowed Host rejected 403.
 func TestT2_22_DisallowedHostRejected403(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	resp, raw, err := srv.doRaw(http.MethodGet, "/api/config", nil, nil, "attacker.com:8080")
 	if err != nil {
@@ -713,6 +733,7 @@ func TestT2_22_DisallowedHostRejected403(t *testing.T) {
 
 // T2-23: Cross-site Origin / Sec-Fetch-Site rejected 403.
 func TestT2_23_CrossSiteOriginAndSecFetchSiteRejected403(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	for _, hdrs := range []map[string]string{
 		{"Origin": "https://evil.example"},
@@ -730,6 +751,7 @@ func TestT2_23_CrossSiteOriginAndSecFetchSiteRejected403(t *testing.T) {
 
 // T2-24: JSON POST with wrong or omitted Content-Type rejected 415.
 func TestT2_24_InvalidContentTypeRejected415(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	for _, ct := range []string{"text/plain", ""} {
 		req, _ := http.NewRequest(http.MethodPost, srv.baseURL+"/api/config", strings.NewReader(`{"libraries":[]}`))
@@ -750,6 +772,7 @@ func TestT2_24_InvalidContentTypeRejected415(t *testing.T) {
 
 // T2-25: > 2 MiB JSON body rejected 413.
 func TestT2_25_OversizedBodyRejected413(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	bigStr := strings.Repeat("a", (2*1024*1024)+(512*1024))
 	body := []byte(fmt.Sprintf(`{"libraries":[],"editor_command":"%s"}`, bigStr))
@@ -764,6 +787,7 @@ func TestT2_25_OversizedBodyRejected413(t *testing.T) {
 
 // T2-26: Export Content-Disposition filename injection sanitized.
 func TestT2_26_ExportContentDispositionSanitized(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
@@ -791,6 +815,7 @@ func TestT2_26_ExportContentDispositionSanitized(t *testing.T) {
 
 // T2-27: Stalled SSE subscriber alongside rapid events still delivers file-changed control event.
 func TestT2_27_StalledSSESubscriberDoesNotDropControlEvent(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
@@ -837,6 +862,7 @@ func TestT2_27_StalledSSESubscriberDoesNotDropControlEvent(t *testing.T) {
 
 // T2-28: Prototype pollution JSON payload safely ignored by server & Vitest params.ts.
 func TestT2_28_PrototypePollutionPayloadIgnored(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")

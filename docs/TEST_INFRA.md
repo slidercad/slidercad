@@ -51,6 +51,11 @@ verification** for SliderCAD across Features **F1–F18** and **Tiers 1–4**:
   `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) is never mutated, and
   no test writes into a real model library checkout — the reference-library
   tests copy it into a `t.TempDir()` first.
+- **Parallel by Default**: host isolation lets every test call `t.Parallel()`
+  (four at a time on a CI runner), and setup the tests share (the frontend and
+  server builds) runs once behind a `sync.Once`. A test that times something
+  leaves `t.Parallel()` out and says why: Go runs it alone, before the parallel
+  tests start.
 - **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child
   processes through `setProcessGroup` and register `t.Cleanup` handlers that
   terminate, wait for exit, escalate to a kill of the whole tree, and ensure

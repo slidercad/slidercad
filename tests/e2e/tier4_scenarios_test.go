@@ -75,6 +75,7 @@ func assertValid3MFBytes(t *testing.T, data []byte) {
 
 // T4-01: Real-World examples/demo_library End-to-End Maker Workflow
 func TestT4_01_DemoLibraryMakerWorkflow(t *testing.T) {
+	t.Parallel()
 	demoDir := filepath.Join(t.TempDir(), "demo_library")
 	copyDir(t, repoPath("examples", "demo_library"), demoDir)
 
@@ -194,6 +195,7 @@ func TestT4_01_DemoLibraryMakerWorkflow(t *testing.T) {
 // Asserts properties of whatever the reference library contains, never a fixed roster: see the
 // Area F11 comment in tier1_artifacts_test.go.
 func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
+	t.Parallel()
 	libCopy := filepath.Join(t.TempDir(), "reference-library")
 	copyLibraryTree(t, referenceLibraryDir(t), libCopy)
 

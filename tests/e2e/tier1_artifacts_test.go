@@ -23,6 +23,7 @@ import (
 // roster (in a personal sandbox repo, by absolute path) only ever passed on one machine.
 
 func TestT1_F11_04_ReferenceLibraryDiscoversCleanly(t *testing.T) {
+	t.Parallel()
 	libDir := referenceLibraryDir(t)
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{
@@ -68,6 +69,7 @@ func TestT1_F11_04_ReferenceLibraryDiscoversCleanly(t *testing.T) {
 // Checks the frontend build the server embeds: in CI the frontend job's, locally the one in
 // frontend/dist (ensureFrontendDist builds it when there is none).
 func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
+	t.Parallel()
 	ensureFrontendDist(t)
 
 	// The daisyUI theme allowlist in styles.css is what keeps the entry CSS small. Assert the
@@ -154,6 +156,7 @@ func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
 }
 
 func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	resp, body, err := srv.doRaw(http.MethodGet, "/", nil, nil, "")
 	if err != nil {
@@ -181,6 +184,7 @@ func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
 }
 
 func TestT1_F17_02_UXConfigFieldsRoundTrip(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	code, _ := srv.postJSON(t, "/api/config", map[string]any{
 		"libraries":          []map[string]string{},
@@ -204,6 +208,7 @@ func TestT1_F17_02_UXConfigFieldsRoundTrip(t *testing.T) {
 }
 
 func TestT1_F17_03_GlobalWorkerErrorSSEPropagation(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -230,6 +235,7 @@ func TestT1_F17_03_GlobalWorkerErrorSSEPropagation(t *testing.T) {
 }
 
 func TestT1_F17_04_ExportQualityPresetsAcceptedByServer(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"curved_export.py": "",
 	})
@@ -267,6 +273,7 @@ func TestT1_F17_04_ExportQualityPresetsAcceptedByServer(t *testing.T) {
 // the standard, so these files and the SPDX headers on python/slidercad/*.py are checked by
 // licence family rather than by prose, which is free to change.
 func TestT1_F18_06_LicensingLayout(t *testing.T) {
+	t.Parallel()
 	licRaw, err := os.ReadFile(repoPath("LICENSE"))
 	if err != nil {
 		t.Fatalf("missing LICENSE: %v", err)
@@ -311,6 +318,7 @@ func TestT1_F18_06_LicensingLayout(t *testing.T) {
 // the interpreter in config.json. The test runs the built launcher the way a user or an agent
 // would, from another folder with a relative path, against a server sharing its home folders.
 func TestT1_F18_07_CLILauncherChecksDemoLibrary(t *testing.T) {
+	t.Parallel()
 	py := requireRealCAD(t)
 
 	launcher := filepath.Join(t.TempDir(), exeName("slidercad-cli"))
