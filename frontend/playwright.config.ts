@@ -8,7 +8,9 @@ export default defineConfig({
 	testIgnore: process.argv.some((arg) => arg.includes('scratch')) ? [] : '**/scratch/**',
 	globalSetup: './ui-tests/build.ts',
 	outputDir: './ui-tests/results',
-	reporter: 'list',
+	// On GitHub, a failure is also an annotation on the run.
+	reporter: process.env.CI ? [['list'], ['github']] : 'list',
+	forbidOnly: Boolean(process.env.CI),
 	// Each test starts its own server and Python worker.
 	workers: 2,
 	timeout: 60_000,

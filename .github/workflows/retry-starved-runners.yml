@@ -9,7 +9,7 @@ name: Retry Starved Runners
 
 on:
     workflow_run:
-        workflows: [CI, Release]
+        workflows: [CI, Release, UI Tests]
         types: [completed]
 
 permissions:
