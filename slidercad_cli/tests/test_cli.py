@@ -995,3 +995,108 @@ def test_check_warns_when_a_dynamic_function_fails(tmp_path: Path, cad_available
     assert [(c["severity"], c["path"], c["key"]) for c in warnings] == [("warning", "note", "base")]
     assert "[base] note when=: AttributeError" in warnings[0]["message"]
     assert code == 0
+
+
+def test_show_and_check_handle_spec_groups_and_optional_fields(tmp_path: Path) -> None:
+    lib = tmp_path / "lib"
+    spec_dir = lib / "specs" / "screw"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "screw.py").write_text(
+        """__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import group, param
+
+
+@dataclass
+class ScrewHead:
+    diameter: float = param(unit="mm")
+    height: float = param(unit="mm")
+
+
+@dataclass
+class ScrewParams:
+    major_diameter: float = param(unit="mm")
+    pitch: float | None = param(None, unit="mm")
+    socket: ScrewHead | None = group(ScrewHead, enabled=False)
+    flat: ScrewHead | None = group(ScrewHead, enabled=False)
+""",
+        encoding="utf-8",
+    )
+    presets_path = spec_dir / "presets.json"
+    presets_path.write_text(
+        json.dumps(
+            {
+                "preferred": "m3",
+                "presets": {
+                    "m3": {
+                        "label": "M3",
+                        "params": {"major_diameter": 3.0, "socket": {"diameter": 5.5, "height": 3.0}},
+                    },
+                    "m4": {
+                        "label": "M4",
+                        "params": {
+                            "major_diameter": 4.0,
+                            "pitch": 0.7,
+                            "socket": {"diameter": 7.0, "height": 4.0},
+                            "flat": {"diameter": 8.4, "height": 2.7},
+                        },
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code, report = check.run_check([spec_dir / "screw.py"], no_build=True)
+    assert code == 0, report
+    payload = show.run_show("lib/specs/screw", extra_libraries=[lib])
+    text = show.format_text(payload)
+    assert "pitch (mm)  [float, step 0.1, optional]" in text
+    assert "socket.diameter (mm)  [float, step 0.1, optional group]" in text
+    assert "socket.diameter = 5.5, socket.height = 3.0" in text
+    assert "flat.diameter = 8.4, flat.height = 2.7" in text
+
+    # Partial nested variant group fails check cleanly.
+    presets_path.write_text(
+        json.dumps(
+            {
+                "preferred": "m3",
+                "presets": {
+                    "m3": {
+                        "label": "M3",
+                        "params": {"major_diameter": 3.0, "flat": {"diameter": 6.7}},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_code, bad_report = check.run_check([spec_dir / "screw.py"], no_build=True)
+    assert bad_code == 1
+    errors = [c for f in bad_report["files"] for c in f["checks"] if c["severity"] == "error"]
+    assert any("flat.height" in c["message"] for c in errors), errors
+
+    # Non-None default inside a spec fails check cleanly.
+    (spec_dir / "screw.py").write_text(
+        """__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+
+@dataclass
+class ScrewParams:
+    major_diameter: float = param(3.0, unit="mm")
+""",
+        encoding="utf-8",
+    )
+    presets_path.write_text(
+        json.dumps({"preferred": "m3", "presets": {"m3": {"label": "M3", "params": {"major_diameter": 3.0}}}}),
+        encoding="utf-8",
+    )
+    bad_def_code, bad_def_report = check.run_check([spec_dir / "screw.py"], no_build=True)
+    assert bad_def_code == 1
+    assert any(
+        "may only omit a default or default to None" in c["message"]
+        for f in bad_def_report["files"]
+        for c in f["checks"]
+    )

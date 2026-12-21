@@ -31,6 +31,7 @@ func (s *Server) presetValues(
 		req.Params = map[string]any{}
 	}
 	body := map[string]any{
+		"is_spec":           schema.Model.Role == "spec",
 		"defaults":          schema.Defaults,
 		"fields":            schema.Fields,
 		"components":        s.loadComponentBundles(ctx, modelID, schema.Fields),
@@ -123,6 +124,10 @@ func (s *Server) handleCreatePreset(w http.ResponseWriter, r *http.Request) {
 	}
 	values, err := s.presetValues(r.Context(), modelID, schema, req.presetValuesRequest, nil)
 	if err != nil {
+		if errors.Is(err, worker.ErrInvalidPresetValues) {
+			writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
+			return
+		}
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
 	}
@@ -191,6 +196,10 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 	}
 	values, err := s.presetValues(r.Context(), modelID, schema, req.presetValuesRequest, below)
 	if err != nil {
+		if errors.Is(err, worker.ErrInvalidPresetValues) {
+			writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
+			return
+		}
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
 	}

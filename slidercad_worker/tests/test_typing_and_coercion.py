@@ -309,16 +309,16 @@ def test_group_show_hide_schema_marks_hidden_children_and_keeps_defaults() -> No
 
 
 def test_a_spec_has_no_defaults_and_unset_fields_come_from_a_base(monkeypatch: pytest.MonkeyPatch) -> None:
-    module = types.ModuleType("spec_fixture")
+    module = types.ModuleType("magnet")
     module.__role__ = "spec"  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "spec_fixture", module)
+    monkeypatch.setitem(sys.modules, "magnet", module)
 
     @dataclass
     class MagnetParams:
         diameter: float = param(unit="mm")
         thickness: float = param(unit="mm")
 
-    MagnetParams.__module__ = "spec_fixture"
+    MagnetParams.__module__ = "magnet"
 
     fields_schema, defaults = schema.introspect_dataclass(MagnetParams)
     assert defaults == {}
@@ -334,6 +334,8 @@ def test_a_spec_has_no_defaults_and_unset_fields_come_from_a_base(monkeypatch: p
     assert (built.diameter, built.thickness) == (6.0, 3.0)
     with pytest.raises(ValueError, match="MagnetParams needs a value for: diameter"):
         coercion.instantiate_dataclass(MagnetParams, {"thickness": 3})
+    with pytest.raises(ValueError, match="MagnetParams needs a value for: diameter"):
+        coercion.instantiate_dataclass(MagnetParams, {"diameter": None, "thickness": 3})
 
 
 def test_only_a_spec_may_omit_a_default() -> None:

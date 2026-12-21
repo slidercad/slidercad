@@ -93,6 +93,7 @@
 	<ParamField
 		{field}
 		{section}
+		inSpec={studio.activeModelIsSpec}
 		rootParams={studio.params}
 		groupParams={studio.params}
 		presetDefaults={studio.presetDefaults}

@@ -89,16 +89,27 @@ def _read_presets(presets_path: Path, is_spec: bool) -> tuple[list[str], list[di
     return _normalize_tags(doc.get("tags")), presets, ""
 
 
-def _parameters(fields: Sequence[Mapping[str, Any]], prefix: str = "") -> Iterator[dict[str, Any]]:
+def _parameters(
+    fields: Sequence[Mapping[str, Any]],
+    prefix: str = "",
+    optional_group: bool = False,
+) -> Iterator[dict[str, Any]]:
     """Every parameter in order, by path. What a linked component or spec holds is left to its own `show`."""
     for field in fields:
         path = f"{prefix}{field['name']}"
         if field.get("component_id"):
             continue
         if field.get("type") == "group":
-            yield from _parameters(field.get("children") or (), f"{path}.")
+            yield from _parameters(
+                field.get("children") or (),
+                f"{path}.",
+                optional_group=optional_group or bool(field.get("nullable")),
+            )
             continue
-        yield {"path": path, **{key: field[key] for key in PARAMETER_KEYS if field.get(key) is not None}}
+        entry = {"path": path, **{key: field[key] for key in PARAMETER_KEYS if field.get(key) is not None}}
+        if optional_group:
+            entry["optional_group"] = True
+        yield entry
         item = field.get("item")
         if isinstance(item, Mapping) and not item.get("component_id"):
             yield from _parameters(item.get("children") or (), f"{path}[].")
@@ -176,6 +187,10 @@ def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
     unit = parameter.get("unit") or ""
     default = parameter.get("default")
     if is_spec:
+        if parameter.get("optional_group"):
+            details.append("optional group")
+        elif parameter.get("nullable"):
+            details.append("optional")
         value = f" ({unit})" if unit else ""  # Its values are in its presets.
     elif default is None:
         value = f" = None ({unit})" if unit else " = None"
@@ -187,6 +202,18 @@ def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
     return lines
 
 
+def _flat_spec_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
+    """Flatten nested group dicts into `group.field = value` items for spec preset display."""
+    out: list[str] = []
+    for name, value in params.items():
+        path = f"{prefix}{name}"
+        if isinstance(value, Mapping):
+            out.extend(_flat_spec_values(value, f"{path}."))
+        else:
+            out.append(f"{path} = {value}")
+    return out
+
+
 def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     notes = ["opens first"] if preset["preferred"] else []
     if preset["verification"] not in ("", "unverified"):
@@ -195,7 +222,7 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     noted = f" ({', '.join(notes)})" if notes else ""
     lines = [f"  {preset['key']}{noted}  {preset['label']}{about}"]
     if is_spec:
-        lines.append(f"      {', '.join(f'{name} = {value}' for name, value in preset['params'].items())}")
+        lines.append(f"      {', '.join(_flat_spec_values(preset['params']))}")
     return lines
 
 

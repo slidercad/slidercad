@@ -83,7 +83,7 @@ def _spec(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type:
     """A spec class in a module that declares `__role__ = "spec"`, with a presets.json beside it."""
     source = tmp_path / "screw.py"
     source.write_text(
-        '__role__ = "spec"\nfrom dataclasses import dataclass\n@dataclass\nclass Screw:\n    head: float\n',
+        '__role__ = "spec"\nfrom dataclasses import dataclass\n@dataclass\nclass ScrewParams:\n    head: float\n',
         encoding="utf-8",
     )
     (tmp_path / "screw.presets.json").write_text(json.dumps({"presets": {"m3": {"params": {"head": 5.5}}}}))
@@ -92,7 +92,7 @@ def _spec(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type:
     module = importlib.util.module_from_spec(loader_spec)
     monkeypatch.setitem(sys.modules, "dyn_screw_spec", module)
     loader_spec.loader.exec_module(module)
-    return module.Screw
+    return module.ScrewParams
 
 
 def test_compatible_is_for_a_spec_and_takes_the_preset_and_the_params(

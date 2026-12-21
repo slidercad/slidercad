@@ -194,6 +194,16 @@ def instantiate_dataclass(cls: type, overrides: dict[str, Any], base: Any = None
     for name, f in valid_fields.items():
         default_val = getattr(default_instance, name) if default_instance is not None else None
         if name in overrides:
+            if overrides[name] is None:
+                _, is_nullable = schema.unwrap_optional(hints.get(name, f.type))
+                if (
+                    not is_nullable
+                    and default_instance is None
+                    and f.default is dataclasses.MISSING
+                    and f.default_factory is dataclasses.MISSING
+                ):
+                    missing.append(name)
+                    continue
             kwargs[name] = coerce_value(overrides[name], hints.get(name, f.type), default_val)
         elif (
             default_instance is not None

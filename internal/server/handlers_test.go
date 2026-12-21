@@ -4271,3 +4271,100 @@ class MagnetParams:
 		t.Fatalf("DELETE spec base user-layer status=%d body=%s", recRev.Code, recRev.Body.String())
 	}
 }
+
+func TestSpecPresetGroupsSaveAndCompleteness(t *testing.T) {
+	pyExe := findTestPython(t)
+	libDir := filepath.Join(t.TempDir(), "lib")
+	specDir := filepath.Join(libDir, "screw")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	specSrc := `from __future__ import annotations
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import group, param
+
+@dataclass
+class ScrewHead:
+    diameter: float = param(unit="mm")
+    height: float = param(unit="mm")
+
+@dataclass
+class ScrewParams:
+    major_diameter: float = param(unit="mm")
+    pitch: float | None = param(None, unit="mm")
+    socket: ScrewHead | None = group(ScrewHead, enabled=False)
+    flat: ScrewHead | None = group(ScrewHead, enabled=False)
+`
+	if err := os.WriteFile(filepath.Join(specDir, "screw.py"), []byte(specSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(specDir, "presets.json"),
+		[]byte(`{"preferred":"m3","presets":{"m3":{"label":"M3","params":{"major_diameter":3.0,"socket":{"diameter":5.5,"height":3.0}}}}}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := newTestServer(t, &stubDialogs{})
+	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+		c.PythonPath = pyExe
+		c.OnboardingCompleted = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+
+	// Creating with an incomplete variant group fails with 422 and names the missing field.
+	badCreate := `{"label":"M4","scope":"library","params":{"major_diameter":4.0,"flat":{"diameter":8.4}}}`
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, newAPIRequest(http.MethodPost, modelPath("lib/screw", "/presets"), bytes.NewBufferString(badCreate)))
+	if recBad.Code != http.StatusUnprocessableEntity || !strings.Contains(recBad.Body.String(), "Flat · Height") {
+		t.Fatalf("POST incomplete spec preset status=%d body=%s", recBad.Code, recBad.Body.String())
+	}
+
+	// Creating with optional fields/groups omitted succeeds (not treated as missing required fields).
+	omittedCreate := `{"label":"M4","scope":"library","params":{"major_diameter":4.0,"socket":{"diameter":7.0,"height":4.0}}}`
+	recGood := httptest.NewRecorder()
+	handler.ServeHTTP(recGood, newAPIRequest(http.MethodPost, modelPath("lib/screw", "/presets"), bytes.NewBufferString(omittedCreate)))
+	if recGood.Code != http.StatusOK {
+		t.Fatalf("POST valid spec preset (omitted optionals) status=%d body=%s", recGood.Code, recGood.Body.String())
+	}
+
+	// Updating with an incomplete variant group fails with 422.
+	badUpdate := `{"scope":"library","params":{"major_diameter":4.0,"flat":{"diameter":8.4}}}`
+	recBadUp := httptest.NewRecorder()
+	handler.ServeHTTP(recBadUp, newAPIRequest(http.MethodPut, modelPath("lib/screw", "/presets/m4"), bytes.NewBufferString(badUpdate)))
+	if recBadUp.Code != http.StatusUnprocessableEntity || !strings.Contains(recBadUp.Body.String(), "Flat · Height") {
+		t.Fatalf("PUT incomplete spec preset status=%d body=%s", recBadUp.Code, recBadUp.Body.String())
+	}
+
+	// Updating with complete variant group succeeds and persists cleanly.
+	goodUpdate := `{"scope":"library","params":{"major_diameter":4.0,"pitch":0.7,"socket":{"diameter":7.0,"height":4.0},"flat":{"diameter":8.4,"height":2.7}}}`
+	recGoodUp := httptest.NewRecorder()
+	handler.ServeHTTP(recGoodUp, newAPIRequest(http.MethodPut, modelPath("lib/screw", "/presets/m4"), bytes.NewBufferString(goodUpdate)))
+	if recGoodUp.Code != http.StatusOK {
+		t.Fatalf("PUT valid spec preset status=%d body=%s", recGoodUp.Code, recGoodUp.Body.String())
+	}
+	var updated struct {
+		Presets []presets.Preset `json:"presets"`
+	}
+	if err := json.Unmarshal(recGoodUp.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	var m4 *presets.Preset
+	for i := range updated.Presets {
+		if updated.Presets[i].Key == "m4" {
+			m4 = &updated.Presets[i]
+		}
+	}
+	if m4 == nil || m4.ResolvedParams["pitch"] != 0.7 {
+		t.Fatalf("expected updated m4 pitch=0.7, got %+v", m4)
+	}
+	flat, ok := m4.ResolvedParams["flat"].(map[string]any)
+	if !ok || flat["diameter"] != 8.4 || flat["height"] != 2.7 {
+		t.Fatalf("expected updated m4 flat={8.4, 2.7}, got %#v", m4.ResolvedParams["flat"])
+	}
+}

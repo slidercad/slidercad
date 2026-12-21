@@ -784,11 +784,34 @@ type PreparedSave struct {
 	Params map[string]any `json:"params"`
 }
 
+// ErrInvalidPresetValues is returned when the worker rejects preset values before saving (HTTP 422).
+var ErrInvalidPresetValues = errors.New("invalid preset values")
+
+type presetValuesError struct {
+	msg string
+}
+
+func (e presetValuesError) Error() string {
+	if e.msg != "" {
+		return e.msg
+	}
+	return ErrInvalidPresetValues.Error()
+}
+
+func (e presetValuesError) Unwrap() error { return ErrInvalidPresetValues }
+
 // PrepareSave asks the worker which component presets and values a new preset keeps.
 func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, error) {
-	var out PreparedSave
-	if err := m.doJSON(ctx, http.MethodPost, "/presets/prepare-save", body, &out); err != nil {
+	status, raw, err := m.postRaw(ctx, "/presets/prepare-save", body)
+	if err != nil {
 		return nil, err
+	}
+	var out PreparedSave
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("worker HTTP %d: %s", status, string(raw))
+	}
+	if status == http.StatusUnprocessableEntity {
+		return nil, presetValuesError{msg: out.Error}
 	}
 	if !out.OK {
 		return nil, fmt.Errorf("prepare preset save: %s", out.Error)

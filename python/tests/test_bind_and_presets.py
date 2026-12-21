@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from slidercad import param
 
 @dataclass
-class ProfileParams:
+class ProfileSpecParams:
     width: float = param(unit="mm")
     slot: float = param(unit="mm")
 """
@@ -35,11 +35,11 @@ from __future__ import annotations
 __role__ = "component"
 from dataclasses import dataclass
 from slidercad import group, param
-from profile_spec.profile_spec import ProfileParams
+from profile_spec.profile_spec import ProfileSpecParams
 
 @dataclass
 class LugParams:
-    profile: ProfileParams = group(ProfileParams, preset="p15")
+    profile: ProfileSpecParams = group(ProfileSpecParams, preset="p15")
     clearance: float = param(0.2, unit="mm")
     head: float = param(3.0, unit="mm")
 """
@@ -48,12 +48,12 @@ HOOK = """\
 from __future__ import annotations
 from dataclasses import dataclass
 from slidercad import group, param
-from profile_spec.profile_spec import ProfileParams
+from profile_spec.profile_spec import ProfileSpecParams
 from lug.lug import LugParams
 
 @dataclass
 class HookParams:
-    profile: ProfileParams = group(ProfileParams, preset="p15")
+    profile: ProfileSpecParams = group(ProfileSpecParams, preset="p15")
     lug: LugParams = group(LugParams, bind={"profile": "profile"}, hide=("head",))
     reach: float = param(30.0, unit="mm")
 """
@@ -243,7 +243,7 @@ def test_load_preset_layers_presets_like_the_app(library: ModuleType) -> None:
     assert small.reach == 20.0 and small.lug.profile == small.profile
     assert load_preset(library.HookParams, "base") == library.HookParams()
 
-    p20 = load_preset(library.ProfileParams, "p20")
+    p20 = load_preset(library.ProfileSpecParams, "p20")
     hook = library.HookParams(profile=p20)
     assert hook.lug.profile == p20
 
@@ -252,7 +252,7 @@ def test_load_preset_names_the_presets_a_class_has(library: ModuleType) -> None:
     with pytest.raises(ValueError, match=r"HookParams has no preset 'huge' \(its presets: big, small\)"):
         load_preset(library.HookParams, "huge")
     with pytest.raises(ValueError, match="no preset 'base'"):
-        load_preset(library.ProfileParams, "base")
+        load_preset(library.ProfileSpecParams, "base")
 
 
 def test_bind_metadata_reaches_the_class(library: ModuleType) -> None:

@@ -77,6 +77,11 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
     return out
 
 
+def _spec_defaults(cls: type) -> dict[str, Any]:
+    """Optional fields of a spec default to ``None``; required fields have no default."""
+    return {f.name: None for f in fields(cls) if not f.name.startswith("_") and f.default is None}
+
+
 def _add_bundle(cls: type, components: dict[str, dict[str, Any]]) -> str:
     """Register ``cls``'s component bundle once, and return its id."""
     component_id = f"{cls.__module__}.{cls.__qualname__}"
@@ -84,7 +89,7 @@ def _add_bundle(cls: type, components: dict[str, dict[str, Any]]) -> str:
         bundle: dict[str, Any] = {"defaults": {}, "fields": [], "presets": []}
         components[component_id] = bundle  # before recursing, so a cycle stops here
         bundle["fields"] = _fields(cls, "", set(), components)
-        bundle["defaults"] = {} if is_spec(cls) else _values(cls())
+        bundle["defaults"] = _spec_defaults(cls) if is_spec(cls) else _values(cls())
         if is_spec(cls):
             bundle["role"] = "spec"
         bundle["presets"] = [{**e, "key": k} for k, e in _read_preset_entries(cls).items() if isinstance(e, dict)]

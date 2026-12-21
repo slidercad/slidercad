@@ -11,7 +11,7 @@ from typing import Any, Literal, get_args, get_origin
 
 from slidercad._typing import is_union_type, safe_get_type_hints, unwrap_optional
 from slidercad.dynamic import is_dynamic
-from slidercad.params import build_spec_instance, is_spec, spec_preset_params
+from slidercad.params import build_spec_instance, is_spec, spec_preset_params, validate_spec_class
 
 from . import discovery
 
@@ -258,16 +258,20 @@ def introspect_dataclass(
     instance: Any = None,
     current_py_path: Path | None = None,
     component_index: dict[Path, dict[str, Any]] | None = None,
+    in_spec: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Introspect a @dataclass into UI schema fields and canonical default dict.
 
-    A spec's fields have no default, so its fields carry no `default` and `defaults` omits them.
-    `instance` is the value to read defaults from when `cls()` cannot be built, such as the spec
-    preset a model's group was designed around. No other dataclass may leave a field without one.
+    A spec's required fields have no default, so its fields carry no `default` and `defaults`
+    omits them; optional fields default to `None`. `instance` is the value to read defaults
+    from when `cls()` cannot be built, such as the spec preset a model's group was designed
+    around. No other dataclass may leave a field without one.
     """
     hints = safe_get_type_hints(cls)
 
-    spec = is_spec(cls)
+    spec = in_spec or is_spec(cls)
+    if spec and not in_spec:
+        validate_spec_class(cls)
     if instance is None:
         try:
             instance = cls()
@@ -303,20 +307,23 @@ def introspect_dataclass(
             nested_cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(default_val)
             comp_preset = str(meta.get("component_preset") or "").strip()
             nested_is_spec = is_spec(nested_cls)
-            spec_instance: Any = None
+            comp_link = resolve_component_link(nested_cls, current_py_path, component_index)
+            nested_instance: Any = None
             if nested_is_spec:
                 if isinstance(default_val, nested_cls):
-                    spec_instance = default_val
+                    nested_instance = default_val
                 elif default_val is None and comp_preset:
-                    spec_instance = build_spec_instance(nested_cls, spec_preset_params(nested_cls, comp_preset))
+                    nested_instance = build_spec_instance(nested_cls, spec_preset_params(nested_cls, comp_preset))
+            elif spec and isinstance(default_val, nested_cls):
+                nested_instance = default_val
             nested_fields, nested_defaults = introspect_dataclass(
                 nested_cls,
                 prefix=field_path,
-                instance=spec_instance,
+                instance=nested_instance,
                 current_py_path=current_py_path,
                 component_index=component_index,
+                in_spec=spec and not nested_is_spec and comp_link is None,
             )
-            comp_link = resolve_component_link(nested_cls, current_py_path, component_index)
             effective_hidden = hidden_child_names(nested_cls, meta, comp_link)
             for child_field in nested_fields:
                 if child_field.get("name") in effective_hidden:

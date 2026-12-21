@@ -66,10 +66,16 @@ __role__ = "component"  # or "spec"; omit for "model", the default
   models.
 - `__role__ = "spec"` marks a catalog of values describing something real: a
   physical standard, a part you bought. It holds values and nothing else:
-    - Its `*Params` `@dataclass` has **fields without defaults**
-      (`param(unit="mm")`), and its `presets.json` holds every preset
-      **complete**, setting every field, with `preferred` naming the one to open
-      on. There is no Base preset.
+    - Only its `<Stem>Params` `@dataclass` counts as the spec, so plain helper
+      dataclasses for nested groups may live beside it in the same file.
+      **Required fields have no default** (`param(unit="mm")`). Optional plain
+      fields (`T | None = param(None)`) and optional variant groups
+      (`group(Sub, enabled=False)`) default to `None`; required groups
+      (`group(Sub)`) have no default. Non-`None` defaults are errors. Its
+      `presets.json` holds every preset **complete**, setting every required
+      field (including inside any present group), with `preferred` naming the
+      one to open on. There is no Base preset; unset optional fields show
+      `Not set` in the spec view.
     - It must not import `build123d` or define `create_<name>` or
       `preview_<name>`, and it never renders or exports. Computed values such as
       an `@property` are fine. Geometry the values describe goes in a component
@@ -85,12 +91,12 @@ __role__ = "component"  # or "spec"; omit for "model", the default
     Whether something should be a spec at all is covered in
     [`components.md`](components.md#spec-helper-or-plain-parameters).
 
-| Kind          | `__role__`               | Holds     | Fields and presets                                 | `create_<name>` / `build123d` |
-| :------------ | :----------------------- | :-------- | :------------------------------------------------- | :---------------------------- |
-| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets            | Required                      |
-| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets            | Required                      |
-| **Spec**      | `"spec"`                 | Values    | Fields without defaults; complete presets, no Base | Neither                       |
-| **Helper**    | `"helper"`               | Functions | Shared code; never discovered                      | Any                           |
+| Kind          | `__role__`               | Holds     | Fields and presets                                                           | `create_<name>` / `build123d` |
+| :------------ | :----------------------- | :-------- | :--------------------------------------------------------------------------- | :---------------------------- |
+| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets                                      | Required                      |
+| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets                                      | Required                      |
+| **Spec**      | `"spec"`                 | Values    | Required fields without defaults, optional `None`; complete presets, no Base | Neither                       |
+| **Helper**    | `"helper"`               | Functions | Shared code; never discovered                                                | Any                           |
 
 `__role__` sets the sidebar's row icon, sort order (models → components → specs)
 and `is:component` / `is:spec` searches. It does not change whether the file can
