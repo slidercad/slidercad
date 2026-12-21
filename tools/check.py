@@ -3,13 +3,15 @@
     python tools/check.py           # checks for what changed since origin/main
     python tools/check.py --fix     # run the formatters first
     python tools/check.py --full    # every check, as CI runs them on one platform
+    python tools/check.py --ci-jobs # the CI jobs a pull request needs, for GitHub Actions
 
 "What changed" is every file that differs from the merge base with origin/main,
 committed or not, plus untracked files. Each changed path selects check groups
 (formatting, frontend, Python, Go, demo mirror), and the groups run side by side.
 A passing group prints one line; a failing one prints the output of the step that
 failed. CI still runs everything, on every platform, with the race detector and
-the CAD end-to-end suite.
+the CAD end-to-end suite: on a pull request, every job the change can affect
+(--ci-jobs), and once merged, all of them.
 """
 
 from __future__ import annotations
@@ -54,6 +56,16 @@ GO_FILES = ("go.mod", "go.sum")
 
 # Markdown the app embeds and ships; any other .md only needs formatting.
 SHIPPED_DOCS = ("skills/slidercad-modeling/", "examples/demo_library/")
+
+# CI configuration, and the code that picks CI's jobs: a change here runs every job.
+CI_CONFIG = (".github/", "tools/check.py")
+
+# Folders the CAD e2e job never reads. Its suite reads files from across the repository (the
+# frontend bundle, the demo library, the licences), so a pull request skips it only when every
+# change is in one of these, or is prose.
+E2E_UNSEEN = (".agents/", "frontend/ui-tests/", "python/tests/", "slidercad_worker/tests/", "tools/")
+# The exceptions: the e2e job checks the demo mirror against the pinned library.
+E2E_TOOLS = ("tools/slidercad-models.lock", "tools/sync_demo_library.py")
 
 # Frontend files that change what the production bundle is, so the build runs.
 BUILD_INPUTS = ("frontend/package.json", "frontend/package-lock.json", "frontend/index.html", "frontend/vite.config.")
@@ -161,6 +173,26 @@ def fix_steps(files: list[str], full: bool) -> list[Step]:
     return steps
 
 
+def is_prose(path: str) -> bool:
+    """Markdown is prose to every check but formatting, unless the app ships it or it is a licence."""
+    return path.endswith(".md") and not path.startswith(SHIPPED_DOCS) and "LICENSE" not in path
+
+
+def touches_go(path: str) -> bool:
+    return path.endswith(".go") or path in GO_FILES or path.startswith(GO_PREFIXES)
+
+
+def ci_jobs(changed: list[str]) -> dict[str, bool]:
+    """The CI jobs a pull request needs that do not always run, by job id."""
+    if any(p.startswith(CI_CONFIG) for p in changed):
+        return {"go": True, "e2e": True}
+    code = [p for p in changed if not is_prose(p)]
+    return {
+        "go": any(touches_go(p) for p in code),
+        "e2e": any(p in E2E_TOOLS or not p.startswith(E2E_UNSEEN) for p in code),
+    }
+
+
 def pytest_suites(changed: list[str]) -> list[str]:
     """The suites the changed paths can affect, in ALL_SUITES order."""
     wanted = {
@@ -172,15 +204,14 @@ def pytest_suites(changed: list[str]) -> list[str]:
 def plan(changed: list[str], existing: list[str], *, full: bool, dist_exists: bool) -> Plan:
     """Picks the checks for the changed paths. existing is the subset still on disk, for the formatters."""
 
-    # Markdown is prose to every check but formatting, unless the app ships it.
-    code = [p for p in changed if not p.endswith(".md") or p.startswith(SHIPPED_DOCS)]
+    code = [p for p in changed if not is_prose(p)]
 
     def any_path(test) -> bool:
         return full or any(test(p) for p in code)
 
     frontend = any_path(lambda p: p.startswith("frontend/"))
     suites = ALL_SUITES if full else pytest_suites(code)
-    go = any_path(lambda p: p.endswith(".go") or p in GO_FILES or p.startswith(GO_PREFIXES))
+    go = any_path(touches_go)
     e2e = any_path(lambda p: p.startswith("tests/e2e/"))
     mirror = any_path(lambda p: p.startswith("examples/demo_library/"))
     needs_build = any_path(lambda p: p.startswith(BUILD_INPUTS)) or (go and not dist_exists)
@@ -286,7 +317,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="run every check, whatever changed")
     parser.add_argument("--fix", action="store_true", help="run the formatters (writing) before checking")
     parser.add_argument("--base", default="origin/main", help="compare against this ref (default: origin/main)")
+    parser.add_argument(
+        "--ci-jobs", action="store_true", help="print the CI jobs the change needs as id=true|false lines, and exit"
+    )
     args = parser.parse_args(argv)
+
+    if args.ci_jobs:
+        for job, needed in ci_jobs(changed_paths(args.base)).items():
+            print(f"{job}={str(needed).lower()}")
+        return 0
 
     changed: list[str] = []
     if not args.full:

@@ -27,10 +27,10 @@ jobs:
                   repository: slidercad/models
                   path: slidercad-models
 
-            - name: Setup Python 3.12
+            - name: Setup Python 3.14
               uses: actions/setup-python@v7
               with:
-                  python-version: '3.12'
+                  python-version: '3.14'
 
             - name: Check the demo library mirror
               run: python tools/sync_demo_library.py --check --models-repo slidercad-models
