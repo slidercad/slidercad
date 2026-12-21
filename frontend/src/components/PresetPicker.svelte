@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { Preset } from '../lib/types';
 	import { partitionPresets, presetDisplayDescription } from '../lib/presetSelection';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
@@ -54,7 +54,7 @@
 
 	let open = $state(false);
 	let showIncompatible = $state(false);
-	let highlightedIndex = $state(0);
+	let highlightedKey = $state<string | null>(null);
 	let triggerEl: HTMLButtonElement | undefined = $state();
 	let panelEl: HTMLDivElement | undefined = $state();
 	let menuEl: HTMLDivElement | undefined = $state();
@@ -91,11 +91,11 @@
 		incompatiblePresets.length > 0 && (showIncompatible || compatiblePresets.length === 0),
 	);
 
-	const activeOptionId = $derived.by(() => {
-		if (!open || compatiblePresets.length === 0) return undefined;
-		const preset = compatiblePresets[highlightedIndex];
-		return preset ? optionId(preset.key) : undefined;
-	});
+	const highlightedIndex = $derived(
+		highlightedKey !== null ? compatiblePresets.findIndex((p) => p.key === highlightedKey) : -1,
+	);
+	const highlightedPreset = $derived(highlightedIndex >= 0 ? compatiblePresets[highlightedIndex] : null);
+	const activeOptionId = $derived(open && highlightedPreset ? optionId(highlightedPreset.key) : undefined);
 
 	function isPreferredPreset(preset: Preset): boolean {
 		return preferredKey !== '' ? preset.key === preferredKey : preset.key === 'base';
@@ -141,9 +141,8 @@
 	}
 
 	function scrollHighlightedIntoView() {
-		const preset = compatiblePresets[highlightedIndex];
-		if (!preset) return;
-		const el = document.getElementById(optionId(preset.key));
+		if (!highlightedPreset) return;
+		const el = document.getElementById(optionId(highlightedPreset.key));
 		el?.scrollIntoView({ block: 'nearest' });
 	}
 
@@ -151,8 +150,8 @@
 		if (presets.length === 0) return;
 		computePosition();
 		showIncompatible = false;
-		const idx = compatiblePresets.findIndex((p) => p.key === selectedKey);
-		highlightedIndex = idx >= 0 ? idx : 0;
+		const initial = compatiblePresets.find((p) => p.key === selectedKey) ?? compatiblePresets[0] ?? null;
+		highlightedKey = initial?.key ?? null;
 		open = true;
 		await tick();
 		menuEl?.focus({ preventScroll: true });
@@ -175,8 +174,7 @@
 		}
 	}
 
-	function selectCompatible(index: number) {
-		const preset = compatiblePresets[index];
+	function selectPreset(preset: Preset | null) {
 		if (!preset) return;
 		onSelect(preset.key);
 		closeMenu(true);
@@ -185,7 +183,13 @@
 	function moveHighlight(direction: -1 | 1) {
 		const count = compatiblePresets.length;
 		if (count === 0) return;
-		highlightedIndex = (((highlightedIndex + direction) % count) + count) % count;
+		const nextIndex =
+			highlightedIndex < 0
+				? direction === 1
+					? 0
+					: count - 1
+				: (((highlightedIndex + direction) % count) + count) % count;
+		highlightedKey = compatiblePresets[nextIndex]?.key ?? null;
 		scrollHighlightedIntoView();
 	}
 
@@ -228,21 +232,21 @@
 			case 'Home':
 				e.preventDefault();
 				if (compatiblePresets.length > 0) {
-					highlightedIndex = 0;
+					highlightedKey = compatiblePresets[0].key;
 					scrollHighlightedIntoView();
 				}
 				break;
 			case 'End':
 				e.preventDefault();
 				if (compatiblePresets.length > 0) {
-					highlightedIndex = compatiblePresets.length - 1;
+					highlightedKey = compatiblePresets[compatiblePresets.length - 1].key;
 					scrollHighlightedIntoView();
 				}
 				break;
 			case 'Enter':
 			case ' ':
 				e.preventDefault();
-				selectCompatible(highlightedIndex);
+				selectPreset(highlightedPreset);
 				break;
 			case 'Escape':
 				e.preventDefault();
@@ -250,7 +254,9 @@
 				closeMenu(true);
 				break;
 			case 'Tab':
-				if (!e.shiftKey && showFooterToggle) {
+				if (!e.shiftKey && showFooterToggle && incompatibleToggleEl) {
+					e.preventDefault();
+					incompatibleToggleEl.focus({ preventScroll: true });
 					break;
 				}
 				// Return focus to trigger before closing so Tab naturally steps to adjacent controls
@@ -285,15 +291,20 @@
 		}
 	}
 
+	$effect.pre(() => {
+		if (!open || showFooterToggle || presets.length === 0) return;
+		const toggleEl = untrack(() => incompatibleToggleEl);
+		if (toggleEl && document.activeElement === toggleEl) {
+			untrack(() => menuEl)?.focus({ preventScroll: true });
+		}
+	});
+
 	$effect(() => {
 		if (!open) return;
 
 		if (presets.length === 0) {
 			open = false;
 			return;
-		}
-		if (compatiblePresets.length > 0 && highlightedIndex >= compatiblePresets.length) {
-			highlightedIndex = compatiblePresets.length - 1;
 		}
 
 		const onPointerDown = (e: PointerEvent) => {
@@ -366,10 +377,10 @@
 	</button>
 </div>
 
-{#snippet presetOption(preset: Preset, index: number, disabled: boolean)}
+{#snippet presetOption(preset: Preset, disabled: boolean)}
 	{@const isSelected = !disabled && preset.key === selectedKey}
 	{@const isPreferred = isPreferredPreset(preset)}
-	{@const isHighlighted = !disabled && index === highlightedIndex}
+	{@const isHighlighted = !disabled && preset.key === highlightedPreset?.key}
 	{@const ver = getPresetVerification(preset)}
 	{@const verMeta = getVerificationMeta(ver.status)}
 	{@const showSource = hasSourceBadge(preset)}
@@ -388,11 +399,11 @@
 		class:menu-list__option--active={isSelected}
 		class:menu-list__option--highlighted={isHighlighted}
 		onpointermove={() => {
-			if (!disabled && highlightedIndex !== index) highlightedIndex = index;
+			if (!disabled && highlightedKey !== preset.key) highlightedKey = preset.key;
 		}}
 		onmousedown={(e) => e.preventDefault()}
 		onclick={() => {
-			if (!disabled) selectCompatible(index);
+			if (!disabled) selectPreset(preset);
 		}}
 	>
 		<div class="flex h-4 w-3.5 shrink-0 items-center justify-center">
@@ -466,8 +477,8 @@
 			class="min-h-0 flex-1 [scrollbar-gutter:stable] space-y-0.5 overflow-y-auto p-1 focus:outline-none"
 			onkeydown={handleListboxKeydown}
 		>
-			{#each compatiblePresets as preset, index (preset.key)}
-				{@render presetOption(preset, index, false)}
+			{#each compatiblePresets as preset (preset.key)}
+				{@render presetOption(preset, false)}
 			{/each}
 			{#if incompatibleExpanded}
 				<div
@@ -486,7 +497,7 @@
 						Incompatible
 					</div>
 					{#each incompatiblePresets as preset (preset.key)}
-						{@render presetOption(preset, -1, true)}
+						{@render presetOption(preset, true)}
 					{/each}
 				</div>
 			{/if}
@@ -500,6 +511,7 @@
 					aria-expanded={showIncompatible}
 					aria-controls={incompatibleExpanded ? INCOMPATIBLE_GROUP_ID : undefined}
 					class="quiet-action flex min-h-6 w-full cursor-pointer items-center gap-1.5 rounded-field px-2 py-1 text-left text-2xs font-medium hover:bg-base-200 focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
+					onmousedown={(e) => e.preventDefault()}
 					onclick={() => void toggleIncompatible()}
 					onkeydown={handleFooterButtonKeydown}
 				>
