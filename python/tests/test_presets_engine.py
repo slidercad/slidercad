@@ -416,7 +416,69 @@ def test_validate_presets_warns_on_bound_fields_and_checks_specs_and_preferred()
     assert {"spec-base-block", "spec-no-presets", "unknown-preferred"} <= spec_codes
 
     missing_pref_diags = validate_presets(spec_fields, {"presets": {"a": {"label": "A"}}}, {}, is_spec=True)
-    assert [d["code"] for d in missing_pref_diags] == ["missing-preferred"]
+    assert [(d["code"], d.get("path")) for d in missing_pref_diags] == [
+        ("missing-preferred", None),
+        ("spec-missing-field", "diameter"),
+        ("spec-missing-field", "thickness"),
+    ]
+
+
+def test_validate_presets_checks_nested_spec_completeness() -> None:
+    from slidercad.presets import missing_spec_fields
+
+    fields = [
+        {
+            "name": "major_diameter",
+            "path": "major_diameter",
+            "label": "Major Diameter",
+            "type": "float",
+        },
+        {
+            "name": "pitch",
+            "path": "pitch",
+            "label": "Pitch",
+            "type": "float",
+            "default": None,
+            "nullable": True,
+        },
+        {
+            "name": "flat",
+            "path": "flat",
+            "label": "Flat",
+            "type": "group",
+            "default": None,
+            "nullable": True,
+            "children": [
+                {"name": "diameter", "path": "flat.diameter", "label": "Diameter", "type": "float"},
+                {"name": "height", "path": "flat.height", "label": "Height", "type": "float"},
+            ],
+        },
+    ]
+
+    assert missing_spec_fields(fields, {"major_diameter": 3.0}) == []
+    assert missing_spec_fields(fields, {"major_diameter": 3.0, "pitch": None, "flat": None}) == []
+    assert missing_spec_fields(fields, {"major_diameter": 3.0, "flat": {"diameter": 6.0}}) == ["flat.height"]
+    assert missing_spec_fields(fields, {"major_diameter": 3.0, "flat": {"diameter": 6.0}}, use_labels=True) == [
+        "Flat · Height"
+    ]
+    assert missing_spec_fields(fields, {"major_diameter": None, "flat": {"diameter": 6.0, "height": None}}) == [
+        "major_diameter",
+        "flat.height",
+    ]
+
+    doc = {
+        "preferred": "partial",
+        "presets": {
+            "partial": {"label": "Partial", "params": {"major_diameter": 4.0, "flat": {"diameter": 8.0}}},
+            "empty": {"label": "Empty"},
+        },
+    }
+    diags = validate_presets(fields, doc, {}, is_spec=True)
+    missing = [(d["code"], d.get("key"), d.get("path")) for d in diags if d["code"] == "spec-missing-field"]
+    assert missing == [
+        ("spec-missing-field", "partial", "flat.height"),
+        ("spec-missing-field", "empty", "major_diameter"),
+    ]
 
 
 def test_validate_presets_checks_base_label() -> None:

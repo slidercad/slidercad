@@ -9,14 +9,16 @@ Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD
 
 from __future__ import annotations
 
+import enum
 import inspect
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import MISSING, Field, field, fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any, Literal, TypeVar, cast, get_origin, overload
+from typing import Any, Literal, TypeVar, cast, get_args, get_origin, overload
 
+from ._naming import is_params_name
 from ._typing import safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
 from .dynamic import check_function, is_dynamic
@@ -25,10 +27,69 @@ from .when import check_when_shape
 T = TypeVar("T")
 
 
+def _module_stem(module: Any) -> str:
+    """The file stem of ``module``, falling back to the last segment of ``__name__``."""
+    file_path = getattr(module, "__file__", None)
+    if isinstance(file_path, str) and file_path:
+        stem = Path(file_path).stem
+        if stem and stem != "__init__":
+            return stem
+    return str(getattr(module, "__name__", "")).rsplit(".", 1)[-1]
+
+
 def is_spec(cls: type) -> bool:
-    """Whether ``cls`` is defined in a module that declares ``__role__ = "spec"``."""
+    """Whether ``cls`` is the ``<Stem>Params`` class of a module that declares ``__role__ = "spec"``."""
     module = sys.modules.get(getattr(cls, "__module__", ""))
-    return getattr(module, "__role__", None) == "spec"
+    if getattr(module, "__role__", None) != "spec":
+        return False
+    return is_params_name(cls.__name__, _module_stem(module))
+
+
+def _has_required_fields(cls: type) -> bool:
+    """Whether ``cls`` has any field without a default (so ``cls()`` cannot be called)."""
+    return bool(is_dataclass(cls) and required_fields(cls))
+
+
+_DISALLOWED_SPEC_GROUP_KEYS = (
+    "component_preset",
+    "auto_preset",
+    "group_params",
+    "bind",
+    "compatible",
+    "hidden_fields",
+)
+
+
+def validate_spec_class(cls: type, *, _seen: frozenset[type] = frozenset()) -> None:
+    """Raise ValueError if a spec or any group inside it breaks the spec field rules.
+
+    A spec has no Base defaults, so every field either omits its default (required) or uses
+    ``None`` with an optional annotation (``T | None``). Non-``None`` defaults and nested
+    component/spec links are rejected.
+    """
+    if cls in _seen or not is_dataclass(cls):
+        return
+    seen = _seen | {cls}
+    hints = safe_get_type_hints(cls)
+    for f in fields(cls):
+        if f.name.startswith("_"):
+            continue
+        unwrapped, is_nullable = unwrap_optional(hints.get(f.name, f.type))
+        if f.default_factory is not MISSING or (f.default is not MISSING and f.default is not None):
+            raise ValueError(
+                f"{cls.__name__}.{f.name}: a spec has no Base defaults, so fields may only omit a default or default to None"
+            )
+        if f.default is None and not is_nullable:
+            raise ValueError(f"{cls.__name__}.{f.name}: default None requires an optional type (e.g. T | None)")
+        if isinstance(unwrapped, type) and is_dataclass(unwrapped):
+            for key in _DISALLOWED_SPEC_GROUP_KEYS:
+                if key in f.metadata:
+                    raise ValueError(
+                        f"{cls.__name__}.{f.name}: groups inside a spec cannot use {key} or link to another component/spec"
+                    )
+            if is_spec(unwrapped):
+                raise ValueError(f"{cls.__name__}.{f.name}: a spec cannot nest another spec ({unwrapped.__name__})")
+            validate_spec_class(unwrapped, _seen=seen)
 
 
 def required_fields(cls: type) -> list[Field[Any]]:
@@ -150,12 +211,50 @@ def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
     return presets if isinstance(presets, dict) else {}
 
 
+def _missing_spec_fields(
+    cls: type,
+    params: Mapping[str, Any],
+    *,
+    spec_name: str,
+    preset_key: str,
+    prefix: str = "",
+) -> list[str]:
+    """Dotted paths of required fields missing (or null when non-nullable) in a spec preset."""
+    hints = safe_get_type_hints(cls)
+    missing: list[str] = []
+    for f in fields(cls):
+        if f.name.startswith("_"):
+            continue
+        unwrapped, is_nullable = unwrap_optional(hints.get(f.name, f.type))
+        is_required = f.default is MISSING and f.default_factory is MISSING
+        path = f"{prefix}.{f.name}" if prefix else f.name
+        if f.name not in params:
+            if is_required:
+                missing.append(path)
+            continue
+        val = params[f.name]
+        if val is None:
+            if not is_nullable:
+                missing.append(path)
+            continue
+        if isinstance(unwrapped, type) and is_dataclass(unwrapped):
+            if not isinstance(val, Mapping):
+                raise ValueError(
+                    f"Preset {preset_key!r} of spec {spec_name} sets group {path!r} to "
+                    f"{type(val).__name__}, expected an object"
+                )
+            missing.extend(
+                _missing_spec_fields(unwrapped, val, spec_name=spec_name, preset_key=preset_key, prefix=path)
+            )
+    return missing
+
+
 def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
     """The complete values of one library preset of a spec, or ValueError naming what is wrong.
 
-    A spec's catalog lives entirely in its presets.json and every preset sets every field, so a
-    key the file lacks, or a field a preset leaves out, is a mistake to report rather than
-    something to fill in.
+    A spec's catalog lives entirely in its presets.json and every preset sets every required
+    field (including inside any present group), so a key the file lacks, or a field a preset
+    leaves out, is a mistake to report rather than something to fill in.
     """
     name = getattr(spec, "__name__", repr(spec))
     entries = _read_preset_entries(spec)
@@ -165,14 +264,15 @@ def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
     entry = entries[preset_key]
     raw_params = entry.get("params") if isinstance(entry, dict) else None
     params = dict(raw_params) if isinstance(raw_params, dict) else {}
-    missing = [f.name for f in required_fields(spec) if f.name not in params]
+    missing = _missing_spec_fields(spec, params, spec_name=name, preset_key=preset_key)
     if missing:
         raise ValueError(f"Preset {preset_key!r} of spec {name} is missing field(s): {', '.join(missing)}")
     return params
 
 
 def check_spec_presets(spec: Any) -> None:
-    """Raise ValueError unless the spec's presets.json holds at least one preset and every preset is complete."""
+    """Raise ValueError unless the spec class is valid and its presets.json holds at least one complete preset."""
+    validate_spec_class(spec)
     entries = _read_preset_entries(spec)
     if not entries:
         name = getattr(spec, "__name__", repr(spec))
@@ -213,11 +313,20 @@ def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
 
 
 def _coerce_to_hint(value: Any, hint: Any) -> Any:
-    """JSON gives ints for floats and lists for tuples; turn them into what the field declares."""
-    hint, _ = unwrap_optional(hint)
-    if hint is float and isinstance(value, int) and not isinstance(value, bool):
+    """JSON gives ints for floats, lists for tuples, and dicts for nested groups."""
+    tp, _ = unwrap_optional(hint)
+    if value is None:
+        return None
+    if isinstance(tp, type) and is_dataclass(tp):
+        return build_spec_instance(tp, dict(value)) if isinstance(value, Mapping) else value
+    if isinstance(tp, type) and issubclass(tp, enum.Enum):
+        return value if isinstance(value, tp) else tp(value)
+    if get_origin(tp) is list and isinstance(value, list):
+        (item,) = get_args(tp) or (Any,)
+        return [_coerce_to_hint(v, item) for v in value]
+    if tp is float and isinstance(value, int) and not isinstance(value, bool):
         return float(value)
-    if (hint is tuple or get_origin(hint) is tuple) and isinstance(value, list):
+    if (tp is tuple or get_origin(tp) is tuple) and isinstance(value, list):
         return tuple(value)
     return value
 
@@ -443,6 +552,8 @@ def group(
         meta["group_params"] = dict(overrides)
     if not enabled:
         built = field(default=None, metadata=meta)
+    elif not clean_preset and not overrides and is_dataclass(factory) and _has_required_fields(factory):
+        built = field(default=MISSING, metadata=meta)
     elif not clean_preset and not overrides:
         built = field(default_factory=factory, metadata=meta)
     else:

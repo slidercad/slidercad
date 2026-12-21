@@ -6,8 +6,9 @@ import re
 import subprocess
 import sys
 import types
-from dataclasses import dataclass, fields
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -756,3 +757,150 @@ def test_class_presets_sets_spec_role_and_disabled_spec_defaults(tmp_path: Path)
     finally:
         sys.modules.pop("test_holder_mod", None)
         sys.modules.pop("test_magnet_spec", None)
+
+
+def _load_variant_spec_module(tmp_path: Path, presets: dict[str, object], name: str = "test_screw_spec") -> Any:
+    """Write a `machine_screw` spec with a sibling `ScrewHead` group, optional plain field, and optional heads."""
+    spec_dir = tmp_path / "specs" / "machine_screw"
+    spec_dir.mkdir(parents=True, exist_ok=True)
+    (spec_dir / "machine_screw.py").write_text(
+        "from __future__ import annotations\n"
+        "__role__ = 'spec'\n"
+        "from dataclasses import dataclass\n"
+        "from slidercad import group, param\n"
+        "@dataclass\n"
+        "class ScrewHead:\n"
+        "    diameter: float = param(unit='mm')\n"
+        "    height: float = param(unit='mm')\n"
+        "@dataclass\n"
+        "class MachineScrewParams:\n"
+        "    major_diameter: float = param(unit='mm')\n"
+        "    pitch: float | None = param(None, unit='mm')\n"
+        "    socket: ScrewHead | None = group(ScrewHead, enabled=False)\n"
+        "    flat: ScrewHead | None = group(ScrewHead, enabled=False)\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "presets.json").write_text(json.dumps({"presets": presets}), encoding="utf-8")
+    module_spec = importlib.util.spec_from_file_location(name, spec_dir / "machine_screw.py")
+    assert module_spec is not None and module_spec.loader is not None
+    module = importlib.util.module_from_spec(module_spec)
+    sys.modules[name] = module
+    module_spec.loader.exec_module(module)
+    return module
+
+
+def test_is_spec_only_matches_stem_params_class(tmp_path: Path) -> None:
+    from slidercad.params import is_spec
+
+    mod = _load_variant_spec_module(
+        tmp_path,
+        {"m3": {"label": "M3", "params": {"major_diameter": 3.0}}},
+        name="test_screw_is_spec",
+    )
+    try:
+        assert is_spec(mod.MachineScrewParams) is True
+        assert is_spec(mod.ScrewHead) is False
+    finally:
+        sys.modules.pop("test_screw_is_spec", None)
+
+
+def test_spec_groups_build_nested_dataclasses_and_check_completeness(tmp_path: Path) -> None:
+    from slidercad.class_presets import load_preset
+    from slidercad.params import build_spec_instance, check_spec_presets, spec_preset_params, validate_spec_class
+
+    mod = _load_variant_spec_module(
+        tmp_path,
+        {
+            "m3": {"label": "M3", "params": {"major_diameter": 3, "socket": {"diameter": 5.5, "height": 3}}},
+            "m4": {
+                "label": "M4",
+                "params": {
+                    "major_diameter": 4.0,
+                    "pitch": 0.7,
+                    "socket": {"diameter": 7.0, "height": 4.0},
+                    "flat": {"diameter": 8.4, "height": 2.7},
+                },
+            },
+            "partial_head": {
+                "label": "Partial",
+                "params": {"major_diameter": 5.0, "flat": {"diameter": 10.0}},
+            },
+            "bad_group_type": {
+                "label": "Bad Type",
+                "params": {"major_diameter": 5.0, "flat": 10.0},
+            },
+        },
+        name="test_screw_nested",
+    )
+    try:
+        validate_spec_class(mod.MachineScrewParams)
+        m3 = load_preset(mod.MachineScrewParams, "m3")
+        assert isinstance(m3.major_diameter, float) and m3.major_diameter == 3.0
+        assert m3.pitch is None
+        assert isinstance(m3.socket, mod.ScrewHead)
+        assert (m3.socket.diameter, m3.socket.height) == (5.5, 3.0)
+        assert m3.flat is None
+
+        m4 = build_spec_instance(mod.MachineScrewParams, spec_preset_params(mod.MachineScrewParams, "m4"))
+        assert m4.pitch == 0.7
+        assert isinstance(m4.flat, mod.ScrewHead)
+        assert (m4.flat.diameter, m4.flat.height) == (8.4, 2.7)
+
+        with pytest.raises(ValueError, match=r"missing field\(s\): flat\.height"):
+            spec_preset_params(mod.MachineScrewParams, "partial_head")
+        with pytest.raises(ValueError, match=r"group 'flat' to float, expected an object"):
+            spec_preset_params(mod.MachineScrewParams, "bad_group_type")
+        with pytest.raises(ValueError, match="missing field"):
+            check_spec_presets(mod.MachineScrewParams)
+    finally:
+        sys.modules.pop("test_screw_nested", None)
+
+
+def test_validate_spec_class_rejects_bad_defaults_and_required_groups(tmp_path: Path) -> None:
+    from slidercad.params import validate_spec_class
+
+    @dataclass
+    class RequiredSub:
+        diameter: float = param(unit="mm")
+
+    @dataclass
+    class OuterRequired:
+        sub: RequiredSub = group(RequiredSub)
+
+    OuterRequired.__annotations__["sub"] = RequiredSub
+    assert fields(OuterRequired)[0].default is MISSING
+    validate_spec_class(OuterRequired)
+
+    @dataclass
+    class NonNoneDefault:
+        x: float = param(1.0)
+
+    with pytest.raises(ValueError, match="may only omit a default or default to None"):
+        validate_spec_class(NonNoneDefault)
+
+    @dataclass
+    class NonOptionalNone:
+        x: float = param(None)
+
+    with pytest.raises(ValueError, match="default None requires an optional type"):
+        validate_spec_class(NonOptionalNone)
+
+    @dataclass
+    class SubWithDefault:
+        diameter: float = param(5.0)
+
+    @dataclass
+    class OuterBadSub:
+        sub: SubWithDefault | None = group(SubWithDefault, enabled=False)
+
+    OuterBadSub.__annotations__["sub"] = SubWithDefault | None
+    with pytest.raises(ValueError, match="SubWithDefault.diameter.*may only omit a default"):
+        validate_spec_class(OuterBadSub)
+
+    @dataclass
+    class OuterWithBind:
+        sub: RequiredSub = field(default=MISSING, metadata={"bind": {"diameter": "x"}})
+
+    OuterWithBind.__annotations__["sub"] = RequiredSub
+    with pytest.raises(ValueError, match="groups inside a spec cannot use bind"):
+        validate_spec_class(OuterWithBind)

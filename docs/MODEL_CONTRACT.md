@@ -265,22 +265,37 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       parent preset that names it, while choosing a different spec preset in one
       model changes only that model. A spec's preset keys are therefore its
       public API: renaming or removing one breaks the models that name it.
-    - A spec file must define a `@dataclass`-decorated `<Stem>Params` class.
-      **Its fields have no default** (`param(unit="mm")`, no first argument), so
-      Python rejects an incomplete preset and `MagnetDiscParams()` cannot build
-      a meaningless magnet. Only a spec may leave a field without a default; a
-      model or component, or a group dataclass inside one, with such a field is
-      an error naming the field.
+    - A spec file must define a `@dataclass`-decorated `<Stem>Params` class;
+      only that class counts as the spec, so plain helper dataclasses for nested
+      groups may live beside it in the same file. **Required fields have no
+      default** (`param(unit="mm")`, no first argument), so Python rejects an
+      incomplete preset and `MagnetDiscParams()` cannot build a meaningless
+      magnet. Optional plain fields (`T | None = param(None)`) and optional
+      nested groups (`group(Sub, enabled=False)`) default to `None`; required
+      groups (`group(Sub)`) have no default. Non-`None` defaults and nested
+      component/spec links are errors. Only a spec (and the plain groups inside
+      it) may leave a field without a default; a model or component, or a group
+      dataclass inside one, with such a field is an error naming the field.
     - **Its whole catalog lives in `presets.json`, and every preset is
-      complete**: it sets every field. A spec has no Base preset, so no picker,
-      spec view or `component_presets` entry shows or accepts one. The spec's
-      own view opens on its `preferred` preset, else the first in
-      `presets.json`. A new preset in the app starts as a copy of the one on
-      screen.
+      complete**: it sets every required field (including inside any nested
+      group that is present; omitted or `null` optional fields/groups mean
+      `None`). A spec has no Base preset, so no picker, spec view or
+      `component_presets` entry shows or accepts one. The spec's own view opens
+      on its `preferred` preset, else the first in `presets.json`, and shows
+      `Not set` (never `Auto`) for optional unset fields. A new preset in the
+      app starts as a copy of the one on screen.
     - **A spec never defines geometry.** It must not import `build123d` or
       define `create_<stem>` or `preview_<stem>`; computed values such as an
       `@property` stay allowed. A spec never renders or exports, and
       `update-defaults` does not apply to it.
+    - **Catalog entries with variants** (such as a screw thread size with
+      optional socket, pan and flat heads) keep the variant as an optional group
+      on the spec
+      (`socket: ScrewHead | None = group(ScrewHead, enabled=False)`). Models
+      read variants with plain attribute access (`s.socket` or
+      `getattr(s, p.head)`) and grey out entries that lack a needed variant with
+      `compatible=`; a method on the spec class is also fine when multiple
+      models want typed lookup.
     - **A model names the spec preset it was designed around.**
       `group(SpecParams, preset="<key>")` requires `preset=` for a spec, and the
       key must exist in the spec's `presets.json`. A key a parent preset's
@@ -447,8 +462,10 @@ draw it in the model that shows it.
 | `group(Spec, preset="base")`                               | `specs have no Base`                                                                                                                                                                           |
 | `group(Spec)` with `show=`, `hide=`, `params=` or `bind=`  | `group(Spec) cannot use show=, hide=, params= or bind=: a spec's values are edited in the spec. Add a preset to it, or give the model a parameter of its own`                                  |
 | A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                                       |
-| A preset leaves a field out                                | `Preset 'key' of spec Spec is missing field(s): name`                                                                                                                                          |
-| A spec with no presets                                     | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
+| A preset leaves a required field out (or null)             | `Preset 'key' of spec Spec is missing field(s): name` (or `group.field`)                                                                                                                       |
+| A spec field has a non-`None` default                      | `Class.field: a spec has no Base defaults, so fields may only omit a default or default to None`                                                                                               |
+| A spec field defaults to `None` without `T \| None`        | `Class.field: default None requires an optional type (e.g. T \| None)`                                                                                                                         |
+| A spec has no presets                                      | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
 | A non-spec field without a default                         | `Class has no default for field 'name': only a spec's fields may omit one`                                                                                                                     |
 
 ---

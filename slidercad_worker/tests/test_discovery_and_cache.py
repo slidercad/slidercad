@@ -2062,8 +2062,11 @@ def test_only_a_spec_may_leave_a_field_without_a_default(tmp_path: Path, cad_ava
     )
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
     state.discover_models()
-    with pytest.raises(ValueError, match="has no default for field 'width': only a spec's fields may omit one"):
+    with pytest.raises(
+        errors.HttpError, match="has no default for field 'width': only a spec's fields may omit one"
+    ) as exc_info:
         state.get_schema("lib/plain")
+    assert exc_info.value.status == 422
 
 
 def test_main_guard_preview_does_not_mark_script_has_preview(tmp_path: Path) -> None:

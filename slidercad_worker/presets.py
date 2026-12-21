@@ -14,6 +14,7 @@ from typing import Any
 
 from slidercad.presets import (
     layer_component_presets,
+    missing_spec_fields,
     normalize_component_presets,
     resolve_component_preset,
     resolve_preset,
@@ -57,6 +58,10 @@ def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
     """
     defaults, fields, components = _model(body)
     params = _mapping(body.get("params"), "params")
+    if bool(body.get("is_spec")):
+        missing = missing_spec_fields(fields, params, use_labels=True)
+        if missing:
+            raise errors.HttpError(422, f"Fill in required field(s) before saving: {', '.join(missing)}")
     chosen = {str(k): str(v) for k, v in _mapping(body.get("component_presets"), "component_presets").items()}
     below = _mapping(body.get("below"), "below") or None
     kept = normalize_component_presets(chosen, params, defaults, fields)

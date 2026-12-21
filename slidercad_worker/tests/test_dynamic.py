@@ -294,3 +294,80 @@ def test_dynamic_route_validates_and_answers(tmp_path: Path) -> None:
         assert post({"params": []})[0] == 400
         assert post({}, "lib/models/nope")[0] == 404
         worker._evict_project_modules()
+
+
+def test_spec_with_variant_groups_works_with_compatible_and_schema(
+    tmp_path: Path, make_state: Callable[[list[dict[str, Any]]], WorkerState]
+) -> None:
+    variant_spec = """__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import group, param
+
+@dataclass
+class ScrewHead:
+    diameter: float = param(unit="mm")
+    height: float = param(unit="mm")
+
+@dataclass
+class ScrewParams:
+    major_diameter: float = param(unit="mm")
+    pitch: float | None = param(None, unit="mm")
+    socket: ScrewHead | None = group(ScrewHead, enabled=False)
+    flat: ScrewHead | None = group(ScrewHead, enabled=False)
+"""
+    variant_presets = {
+        "preferred": "m3",
+        "presets": {
+            "m3": {"label": "M3", "params": {"major_diameter": 3.0, "socket": {"diameter": 5.5, "height": 3.0}}},
+            "m4": {
+                "label": "M4",
+                "params": {
+                    "major_diameter": 4.0,
+                    "pitch": 0.7,
+                    "socket": {"diameter": 7.0, "height": 4.0},
+                    "flat": {"diameter": 8.4, "height": 2.7},
+                },
+            },
+        },
+    }
+    model = """from __future__ import annotations
+from dataclasses import dataclass
+from typing import Literal
+from slidercad import group, param
+from dynspecs.screw import ScrewParams
+
+@dataclass
+class LatchParams:
+    head: Literal["socket", "flat"] = param("flat")
+    screw: ScrewParams = group(
+        ScrewParams,
+        preset="m4",
+        compatible=lambda s, p: getattr(s, p.head) is not None or f"No {p.head} head listed",
+    )
+
+def create_latch(params: LatchParams):
+    return params
+"""
+    root = tmp_path / "lib"
+    _write(root / "dynspecs" / "screw.py", variant_spec)
+    _write(root / "dynspecs" / "screw.presets.json", json.dumps(variant_presets))
+    _write(root / "models" / "latch.py", model)
+    state = make_state([{"id": "lib", "name": "Lib", "path": str(root)}])
+
+    spec_schema = state.get_schema("lib/dynspecs/screw")
+    assert spec_schema["defaults"] == {"pitch": None, "socket": None, "flat": None}
+    spec_fields = _by_path(spec_schema["fields"])
+    assert "default" not in spec_fields["major_diameter"]
+    assert spec_fields["pitch"]["nullable"] is True
+    assert spec_fields["pitch"]["default"] is None
+    assert spec_fields["flat"]["nullable"] is True
+    assert "default" not in spec_fields["flat.diameter"]
+
+    model_schema = state.get_schema("lib/models/latch")
+    assert model_schema["defaults"]["screw"]["flat"] == {"diameter": 8.4, "height": 2.7}
+
+    candidates = {"screw": {k: v["params"] for k, v in variant_presets["presets"].items()}}
+    flat_eval = state.evaluate_dynamic("lib/models/latch", {"head": "flat"}, candidates)
+    assert flat_eval["fields"]["screw"] == {"compatible": {"m3": "No flat head listed"}}
+    socket_eval = state.evaluate_dynamic("lib/models/latch", {"head": "socket"}, candidates)
+    assert socket_eval["fields"]["screw"] == {"compatible": {}}

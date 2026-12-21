@@ -12,6 +12,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Limits and visibility that follow other values**: a model can make a parameter's `min` or `max`, or whether it is shown, depend on other parameters. The slider offers the current limit and a note appears if the value is past it. Values are never changed for you.
 - **Spec pickers grey out presets that do not fit**: a model can mark the presets of a spec that do not suit its current settings. They stay listed but cannot be chosen, with the reason underneath, and a selected preset that stops fitting shows a warning. An optional spec can also offer an **Auto** choice that picks the preset for you and changes as your other settings change.
+- **Groups and optional fields inside specs**: a spec can declare optional plain fields (`param(None)`) and nested variant groups (such as a screw size's socket and flat heads) in the same file, keeping only `<Stem>Params` as the spec. Presets must fill every required field inside any present group (checked on load and save), and spec views show **Not set** for unset optional fields instead of **Auto**.
 
 ### Changed
 

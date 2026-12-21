@@ -170,6 +170,54 @@ group); its type must match the target's, and a source that can be `None` needs
 a target that can be too. Assigning `params.profile = forty` afterwards does not
 re-bind; build a new instance with `replace()`.
 
+### Catalog specs with optional variants
+
+When a spec represents entries that may have different variants (such as a screw
+thread size and its socket, pan, or flat heads), put the variant dataclass in
+the same spec file and declare each variant as an optional group:
+
+```python
+__role__ = "spec"
+
+from dataclasses import dataclass
+
+from slidercad import group, param
+
+
+@dataclass
+class ScrewHead:
+    diameter: float = param(unit="mm")
+    height: float = param(unit="mm")
+
+
+@dataclass
+class MachineScrewParams:
+    major_diameter: float = param(unit="mm")
+    pitch: float | None = param(None, unit="mm")
+    socket: ScrewHead | None = group(ScrewHead, enabled=False)
+    flat: ScrewHead | None = group(ScrewHead, enabled=False)
+```
+
+Only `<Stem>Params` counts as the spec, so `ScrewHead` stays in the same file.
+Presets omit variants they do not have (or set them to `null`), and fill in all
+required fields of any variant they include. In a model, read variants with
+plain attribute access (`s.socket` or `getattr(s, p.head)`) and grey out presets
+that lack the selected variant with `compatible=`:
+
+```python
+from typing import Literal
+
+head: Literal["socket", "flat"] = param("flat")
+screw: MachineScrewParams = group(
+    MachineScrewParams,
+    preset="m4",
+    compatible=lambda s, p: getattr(s, p.head) is not None or f"No {p.head} head listed",
+)
+```
+
+If several models query the same variants and want typed lookup, a small method
+on the spec class itself is ordinary Python and works too.
+
 ### A spec and the component that draws it
 
 Keep only the real-world standard in the spec, and put the drawing's own

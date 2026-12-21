@@ -155,3 +155,52 @@ def test_prepare_save_passes_below_values_for_nullable_component_groups() -> Non
         )
         assert status == 200
         assert payload["component_presets"] == {}
+
+
+def test_prepare_save_rejects_incomplete_spec_presets() -> None:
+    fields: list[dict[str, Any]] = [
+        {"name": "major_diameter", "path": "major_diameter", "label": "Major Diameter", "type": "float"},
+        {"name": "pitch", "path": "pitch", "label": "Pitch", "type": "float", "default": None, "nullable": True},
+        {
+            "name": "flat",
+            "path": "flat",
+            "label": "Flat",
+            "type": "group",
+            "default": None,
+            "nullable": True,
+            "children": [
+                {"name": "diameter", "path": "flat.diameter", "label": "Diameter", "type": "float"},
+                {"name": "height", "path": "flat.height", "label": "Height", "type": "float"},
+            ],
+        },
+    ]
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(
+            port,
+            token,
+            "/presets/prepare-save",
+            {
+                "is_spec": True,
+                "defaults": {"pitch": None, "flat": None},
+                "fields": fields,
+                "components": {},
+                "params": {"major_diameter": 4.0, "flat": {"diameter": 8.4}},
+            },
+        )
+        assert status == 422
+        assert payload["error"] == "Fill in required field(s) before saving: Flat · Height"
+
+        status, payload = _post(
+            port,
+            token,
+            "/presets/prepare-save",
+            {
+                "is_spec": True,
+                "defaults": {"pitch": None, "flat": None},
+                "fields": fields,
+                "components": {},
+                "params": {"major_diameter": 4.0, "pitch": None, "flat": None},
+            },
+        )
+        assert status == 200
+        assert payload["ok"] is True

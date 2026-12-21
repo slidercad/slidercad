@@ -465,6 +465,38 @@ def _validate_params_map(
                 )
 
 
+def missing_spec_fields(fields: Fields, params: Mapping[str, Any], *, use_labels: bool = False) -> list[str]:
+    """Paths (or display labels) of required spec fields missing or null in ``params``.
+
+    A schema field is required when it carries no ``default`` key. Optional groups that are
+    omitted or ``None`` are skipped; present groups are checked recursively.
+    """
+    sep = " · " if use_labels else "."
+    missing: list[str] = []
+
+    def walk(level_fields: Fields, values: Mapping[str, Any], prefix: str) -> None:
+        for field in level_fields:
+            name = str(field["name"])
+            label = str(field.get("label") or name) if use_labels else name
+            path = f"{prefix}{sep}{label}" if prefix else label
+            is_required = "default" not in field
+            is_nullable = bool(field.get("nullable"))
+            if name not in values:
+                if is_required:
+                    missing.append(path)
+                continue
+            val = values[name]
+            if val is None:
+                if not is_nullable:
+                    missing.append(path)
+                continue
+            if field.get("type") == "group" and isinstance(val, Mapping):
+                walk(field.get("children") or (), val, path)
+
+    walk(fields, params, "")
+    return missing
+
+
 def validate_presets(
     fields: Fields,
     presets_doc: Mapping[str, Any],
@@ -589,6 +621,28 @@ def validate_presets(
                 )
             else:
                 _validate_params_map(params_map, fields, key, diagnostics, components)
+                if is_spec:
+                    for path in missing_spec_fields(fields, params_map):
+                        diagnostics.append(
+                            _diag(
+                                "spec-missing-field",
+                                "error",
+                                f"Preset {key!r} is missing required field {path!r}",
+                                key=key,
+                                path=path,
+                            )
+                        )
+        elif is_spec:
+            for path in missing_spec_fields(fields, {}):
+                diagnostics.append(
+                    _diag(
+                        "spec-missing-field",
+                        "error",
+                        f"Preset {key!r} is missing required field {path!r}",
+                        key=key,
+                        path=path,
+                    )
+                )
 
         if "component_presets" in entry and entry["component_presets"] is not None:
             cp_map = entry["component_presets"]

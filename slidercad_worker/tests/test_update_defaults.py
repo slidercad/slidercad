@@ -563,8 +563,8 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
         "from slidercad import param\n"
         "@dataclass\n"
         "class ProfileParams:\n"
-        "    slot_width: float = param(6.0)\n"
-        "    wall: float = param(2.0)\n",
+        "    slot_width: float = param()\n"
+        "    wall: float = param()\n",
         encoding="utf-8",
     )
     (lib_dir / "specs" / "profile.presets.json").write_text(
@@ -633,8 +633,8 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
         "from slidercad import param\n"
         "@dataclass\n"
         "class ExtrusionParams:\n"
-        "    slot_width: float = param(6.0)\n"
-        "    profile_width: float = param(20.0)\n",
+        "    slot_width: float = param()\n"
+        "    profile_width: float = param()\n",
         encoding="utf-8",
     )
     (lib_dir / "specs" / "extrusion.presets.json").write_text(

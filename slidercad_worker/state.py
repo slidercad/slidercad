@@ -370,7 +370,7 @@ class WorkerState:
                         current_py_path=Path(meta["path"]).resolve(),
                         component_index=comp_index,
                     )
-                except (schema.DynamicInListItem, schema.AutoPresetNotOptional) as exc:
+                except (schema.DynamicInListItem, schema.AutoPresetNotOptional, ValueError) as exc:
                     raise errors.HttpError(422, str(exc)) from exc
                 self._dynamic_plans[model_id] = dynamic.build_plan(params_cls, Path(meta["path"]).resolve(), comp_index)
             else:

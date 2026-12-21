@@ -43,6 +43,8 @@
 		field: ParamField;
 		/** For a group: draw it as a section of the pane rather than a card. */
 		section?: boolean;
+		/** Inside a standalone spec editor, unset fields mean "Not set" (not "Auto") and required fields are marked. */
+		inSpec?: boolean;
 		rootParams: ParamsRecord;
 		groupParams: ParamsRecord;
 		presetDefaults: ParamsRecord;
@@ -66,6 +68,7 @@
 	let {
 		field,
 		section = false,
+		inSpec = false,
 		rootParams,
 		groupParams,
 		presetDefaults,
@@ -112,7 +115,11 @@
 	let currentValue = $derived(rawCurrentValue !== undefined ? rawCurrentValue : field.default);
 	let rawPresetDefaultValue = $derived(getParamByPath(presetDefaults, field.path));
 	let presetDefaultValue = $derived(rawPresetDefaultValue !== undefined ? rawPresetDefaultValue : field.default);
-	let isModified = $derived(field.type !== 'group' && !paramsEqual(currentValue, presetDefaultValue));
+	let isModified = $derived(
+		field.type !== 'group'
+			&& (presetDefaultValue !== undefined || Boolean(field.nullable))
+			&& !paramsEqual(currentValue, presetDefaultValue),
+	);
 
 	let childGroupParams = $derived<ParamsRecord>(
 		isPlainObject(currentValue) ? currentValue : getGroupDefaultsForField(field),
@@ -139,6 +146,7 @@
 	// Component-backed group state
 	let componentId = $derived(field.type === 'group' ? (field.component_id ?? '') : '');
 	let isSpecLink = $derived(isSpecField(field));
+	let nullLabel = $derived(inSpec || isSpecLink ? 'Not set' : 'Auto');
 	let linkKindLabel = $derived(isSpecLink ? 'Spec' : 'Component');
 	let componentExternalLibrary = $derived(componentId ? (externalComponentLibraries[componentId] ?? '') : '');
 	let componentLabel = $derived(field.component_name || field.label);
@@ -207,7 +215,7 @@
 	});
 
 	function formatValueForLabel(value: unknown, targetField: ParamField): string {
-		if (value === null || value === undefined) return 'Auto';
+		if (value === null || value === undefined) return nullLabel;
 		if (targetField.type === 'list' && Array.isArray(value)) {
 			return `${value.length} ${value.length === 1 ? 'item' : 'items'}`;
 		}
@@ -244,7 +252,7 @@
 				const fullLabel = labelPrefix ? `${labelPrefix} · ${child.label}` : child.label;
 				if (child.type === 'group') {
 					if (val === null || val === undefined) {
-						entries.push({ path: child.path, label: fullLabel, value: 'Off' });
+						entries.push({ path: child.path, label: fullLabel, value: isSpecLink ? 'Not set' : 'Off' });
 					} else if (isPlainObject(val)) {
 						collect(child.children ?? [], val, fullLabel);
 					}
@@ -658,6 +666,7 @@
 	{#each bodyChildren as child (child.path)}
 		<Self
 			field={child}
+			{inSpec}
 			{rootParams}
 			groupParams={childGroupParams}
 			presetDefaults={childPresetDefaults}
@@ -733,7 +742,7 @@
 							: 'border-(--field-border-color) btn-ghost'}"
 						onclick={() => onUpdate(field.path, null, 'immediate')}
 					>
-						Auto
+						{nullLabel}
 					</button>
 					<button
 						type="button"
@@ -797,7 +806,7 @@
 					}}
 				>
 					{#if field.nullable}
-						<option value="">Auto</option>
+						<option value="">{nullLabel}</option>
 					{/if}
 					{#each field.choices ?? [] as choice (choice)}
 						<option value={choice}>{choice}</option>
@@ -822,8 +831,8 @@
 						<button
 							type="button"
 							class="btn h-(--param-control-height) min-h-0 w-5 btn-ghost px-0 text-xs opacity-60 btn-xs hover:opacity-100"
-							title="Reset to Auto"
-							aria-label="Reset {field.label} to Auto"
+							title={inSpec ? 'Clear value' : 'Reset to Auto'}
+							aria-label={inSpec ? `Clear ${field.label}` : `Reset ${field.label} to Auto`}
 							onclick={handleClearNullable}
 						>
 							×
@@ -843,7 +852,7 @@
 							aria-describedby={describedBy}
 							type="number"
 							value={numValue === null ? '' : String(numValue)}
-							placeholder={field.nullable ? 'Auto' : ''}
+							placeholder={field.nullable ? nullLabel : inSpec ? 'Required' : ''}
 							step={stepVal}
 							min={field.min}
 							max={field.max}
@@ -909,7 +918,7 @@
 					: typeof currentValue === 'object'
 						? JSON.stringify(currentValue)
 						: String(currentValue)}
-				placeholder={field.nullable ? 'Auto' : ''}
+				placeholder={field.nullable ? nullLabel : inSpec ? 'Required' : ''}
 				class="input-bordered input w-full input-xs"
 				oninput={(e) => {
 					const v = (e.currentTarget as HTMLInputElement).value;
