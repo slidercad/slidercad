@@ -236,3 +236,21 @@ jobs:
                   export E2E_PYTHON_PATH="$RUNNER_TEMP/cad-venv/bin/python"
                   export E2E_LIBRARY_DIR="$GITHUB_WORKSPACE/slidercad-models"
                   go test -tags e2e -v -count=1 ./tests/e2e/...
+
+    # The one check the main branch's ruleset requires, so the jobs above can change without
+    # touching it. It runs whatever happened above: a required check that is skipped counts as
+    # passed, which is what a job that needs a failed one would otherwise be.
+    passed:
+        name: CI passed
+        if: always()
+        needs: [frontend, python, go, cad-e2e]
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Fail unless every job passed
+              env:
+                  RESULTS: ${{ join(needs.*.result, ' ') }}
+              run: |
+                  echo "Job results: $RESULTS"
+                  for result in $RESULTS; do
+                    [ "$result" = success ] || exit 1
+                  done
