@@ -156,22 +156,51 @@ export function applyBindings(params: ParamsRecord, fields: ParamField[]): Param
 }
 
 /**
- * Return the active component preset key for every component-backed group on a preset.
+ * The component preset each linked group is on under `preset` (`null` for the model's defaults),
+ * as the server's preset engine works it out (`component_picks` in `slidercad.presets`). A group
+ * nobody picked for is on what the component around it uses.
  */
 export function extractComponentPresetSelections(
 	preset: Preset | null | undefined,
 	fields: ParamField[],
+	components: Record<string, ComponentPresetBundle>,
+	visited: string[] = [],
 ): Record<string, string> {
-	const result: Record<string, string> = {};
-	const compFields = collectComponentFields(fields);
-	const baseRefs = preset?.component_presets;
-	const layerRefs = preset?.user_layer?.component_presets;
-	for (const f of compFields) {
-		const layerKey = layerRefs && hasOwn(layerRefs, f.path) ? String(layerRefs[f.path] ?? '').trim() : '';
-		const baseKey = baseRefs && hasOwn(baseRefs, f.path) ? String(baseRefs[f.path] ?? '').trim() : '';
-		result[f.path] = layerKey || baseKey || f.component_preset || 'base';
+	const links = collectComponentFields(fields); // outer groups first
+	let picks: Record<string, string> = {};
+	for (const f of links) {
+		if (!hasOwn(picks, f.path)) {
+			picks = withComponentPick(picks, f, f.component_preset || 'base', components, visited);
+		}
 	}
-	return result;
+	for (const named of [preset?.component_presets, preset?.user_layer?.component_presets]) {
+		for (const f of links) {
+			const key = named && hasOwn(named, f.path) ? String(named[f.path] ?? '').trim() : '';
+			if (key) picks = withComponentPick(picks, f, key, components, visited);
+		}
+	}
+	return picks;
+}
+
+/** `picks` with `field` on the preset `key`, and the groups inside it on what that preset uses. */
+export function withComponentPick(
+	picks: Record<string, string>,
+	field: ParamField,
+	key: string,
+	components: Record<string, ComponentPresetBundle>,
+	visited: string[] = [],
+): Record<string, string> {
+	const out = { ...picks, [field.path]: key };
+	const id = field.component_id;
+	if (!id || !hasOwn(components, id) || visited.includes(id)) return out;
+	const bundle = components[id];
+	const preset = bundle.presets.find((p) => p.key === key);
+	const inside = extractComponentPresetSelections(preset, bundle.fields ?? [], components, [...visited, id]);
+	for (const nested of collectComponentFields(field.children ?? [])) {
+		const inner = nested.path.slice(field.path.length + 1);
+		if (hasOwn(inside, inner)) out[nested.path] = inside[inner];
+	}
+	return out;
 }
 
 /**
@@ -198,10 +227,11 @@ export function findUserComponentPresetWarnings(
 }
 
 /**
- * Normalize a map of selected component preset keys against current params & model defaults,
- * matching the server's save-time normalization rules (omits disabled groups and implicit defaults).
+ * The selected component presets that say something about the current values: disabled groups and
+ * a group's own declared preset are left out. For comparing selections; the server decides what a
+ * save stores.
  */
-export function normalizeComponentPresetsForSave(
+export function significantComponentPresets(
 	selected: Record<string, string>,
 	currentParams: ParamsRecord,
 	modelDefaults: ParamsRecord,

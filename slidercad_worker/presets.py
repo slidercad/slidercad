@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from slidercad.presets import (
-    layer_component_presets,
     missing_spec_fields,
     normalize_component_presets,
     resolve_component_preset,
@@ -64,10 +63,7 @@ def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
             raise errors.HttpError(422, f"Fill in required field(s) before saving: {', '.join(missing)}")
     chosen = {str(k): str(v) for k, v in _mapping(body.get("component_presets"), "component_presets").items()}
     below = _mapping(body.get("below"), "below") or None
-    kept = normalize_component_presets(chosen, params, defaults, fields)
-    if below is not None:
-        below_values = resolve_preset(defaults, fields, below, components)
-        kept = layer_component_presets(kept, params, below, below_values, fields)
+    kept = normalize_component_presets(chosen, params, defaults, fields, components, below)
     return {
         "ok": True,
         "component_presets": kept,
