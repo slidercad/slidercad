@@ -470,6 +470,94 @@ func TestT1_F10_05_ReadOnlyLibraryChangeSSE(t *testing.T) {
 
 // ---------- Area G: Supervision, Setup Hardening, Security Middleware, SSE & -tags server (F12, F13, F14) ----------
 
+// A model's schema lists the keywords it computes with functions, and /dynamic answers them.
+func TestT1_DynamicLimitsSchemaAndEvaluation(t *testing.T) {
+	libDir := setupTempModelLib(t, map[string]string{
+		"dynamic_limits.py":                "",
+		"specs/hinge_screw/hinge_screw.py": "",
+		"specs/hinge_screw/presets.json":   "",
+	})
+	srv := startServer(t, serverOpts{useMockCAD: true})
+	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
+
+	code, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "mylib/dynamic_limits", ""))
+	if code != http.StatusOK {
+		t.Fatalf("GET model = %d: %v", code, detail)
+	}
+	dynamicByPath := map[string][]any{}
+	var autoScrew map[string]any
+	for _, f := range jsonSlice(t, detail["fields"], "fields") {
+		fm := jsonMap(t, f, "field")
+		if d, ok := fm["dynamic"].([]any); ok {
+			dynamicByPath[jsonStr(fm, "path")] = d
+		}
+		if jsonStr(fm, "path") == "auto_screw" {
+			autoScrew = fm
+		}
+	}
+	want := map[string]string{"width": "max", "count": "when", "screw": "compatible", "auto_screw": "preset"}
+	if len(dynamicByPath) != len(want) {
+		t.Fatalf("unexpected dynamic fields: %v", dynamicByPath)
+	}
+	for path, keyword := range want {
+		if d := dynamicByPath[path]; len(d) != 1 || d[0] != keyword {
+			t.Fatalf("field %s dynamic = %v, want [%s]", path, d, keyword)
+		}
+	}
+
+	// Auto: a nullable spec group whose preset is chosen by the model, so it names none itself.
+	if autoScrew == nil {
+		t.Fatalf("auto_screw missing from schema fields: %v", detail["fields"])
+	}
+	if nullable, _ := jsonBool(autoScrew, "nullable"); !nullable {
+		t.Fatalf("auto_screw nullable = %v, want true", autoScrew["nullable"])
+	}
+	if preset, present := autoScrew["component_preset"]; present {
+		t.Fatalf("auto_screw component_preset = %v, want absent", preset)
+	}
+
+	hingeScrewPresets := map[string]any{
+		"small": map[string]any{"head_diameter": 4.0, "length": 8.0},
+		"wide":  map[string]any{"head_diameter": 9.0, "length": 12.0},
+	}
+	code, resp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/dynamic_limits", "/dynamic"), map[string]any{
+		"params": map[string]any{
+			"depth": 20.0, "width": 8.0, "solid": true, "count": 3, "ear_width": 6.0,
+			"screw": map[string]any{"head_diameter": 4.0, "length": 8.0},
+		},
+		"spec_presets": map[string]any{
+			"screw":      hingeScrewPresets,
+			"auto_screw": hingeScrewPresets,
+		},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST dynamic = %d: %v", code, resp)
+	}
+	if ok, _ := jsonBool(resp, "ok"); !ok {
+		t.Fatalf("dynamic not ok: %v", resp)
+	}
+	fields := jsonMap(t, resp["fields"], "fields")
+	if got := jsonMap(t, fields["width"], "width")["max"]; got != 10.0 {
+		t.Fatalf("width max = %v, want 10", got)
+	}
+	if got, ok := jsonMap(t, fields["count"], "count")["when"].(bool); !ok || got {
+		t.Fatalf("count when = %v, want false", fields["count"])
+	}
+	compatible := jsonMap(t, jsonMap(t, fields["screw"], "screw")["compatible"], "compatible")
+	if len(compatible) != 1 || compatible["wide"] != "Head too wide for the hinge ear" {
+		t.Fatalf("screw compatible = %v, want only wide with its reason", compatible)
+	}
+
+	if got := jsonMap(t, fields["auto_screw"], "auto_screw")["preset"]; got != "wide" {
+		t.Fatalf("auto_screw preset = %v, want wide", got)
+	}
+
+	code, resp = srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/missing", "/dynamic"), map[string]any{"params": map[string]any{}})
+	if code != http.StatusNotFound {
+		t.Fatalf("POST dynamic for an unknown model = %d: %v", code, resp)
+	}
+}
+
 func TestT1_F12_01_WorkerKillAutoRecovery(t *testing.T) {
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",

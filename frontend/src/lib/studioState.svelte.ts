@@ -39,6 +39,7 @@ import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey } from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
+import { buildSpecPresets, hasDynamicFields, type DynamicState } from './dynamic';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME, normalizeTheme } from './themes';
 import { workspaceLayout } from './workspaceLayout.svelte';
@@ -513,9 +514,94 @@ export class StudioState {
 
 	set params(values: ParamsRecord) {
 		this.#params = applyBindings(values, this.fields);
+		this.requestDynamic();
 	}
 	presets = $state<Preset[]>([]);
-	components = $state<Record<string, ComponentPresetBundle>>({});
+	#components = $state<Record<string, ComponentPresetBundle>>({});
+
+	/** The spec and component bundles the open model uses. A change re-asks which spec presets fit. */
+	get components(): Record<string, ComponentPresetBundle> {
+		return this.#components;
+	}
+
+	set components(bundles: Record<string, ComponentPresetBundle>) {
+		this.#components = bundles;
+		this.requestDynamic();
+	}
+
+	/** What the model's functions said about the current values, by field path. Empty when it has none. */
+	dynamicState = $state<DynamicState>({});
+	private dynamicSeq = new RequestSequence();
+	private dynamicAbort: AbortController | null = null;
+	private dynamicQueued = false;
+	private dynamicInFlight = false;
+	private dynamicRerun = false;
+
+	/**
+	 * Ask the worker to evaluate the model's functions for the values as they now stand. Every
+	 * change of values or bundles comes through here, once per synchronous burst; one request is in
+	 * flight at a time, and a change meanwhile sends one more when it returns.
+	 */
+	private requestDynamic(): void {
+		if (this.dynamicInFlight) {
+			this.dynamicRerun = true;
+			return;
+		}
+		if (this.dynamicQueued) return;
+		this.dynamicQueued = true;
+		queueMicrotask(() => {
+			this.dynamicQueued = false;
+			void this.runDynamic();
+		});
+	}
+
+	/** Forget the model's answers, and any request still on its way. */
+	private resetDynamic(): void {
+		this.dynamicSeq.begin();
+		this.dynamicAbort?.abort();
+		this.dynamicAbort = null;
+		this.dynamicState = {};
+	}
+
+	private async runDynamic(): Promise<void> {
+		if (this.dynamicInFlight) {
+			this.dynamicRerun = true;
+			return;
+		}
+		this.dynamicInFlight = true;
+		try {
+			do {
+				this.dynamicRerun = false;
+				const modelId = this.activeModelId;
+				// While a model loads, the fields belong to the previous one; loading sets the values when done.
+				if (!modelId || this.modelLoading || !hasDynamicFields(this.fields)) {
+					this.resetDynamic();
+					continue;
+				}
+				const ticket = this.dynamicSeq.begin();
+				const abort = new AbortController();
+				this.dynamicAbort = abort;
+				try {
+					const resp = await api.evaluateDynamic(
+						modelId,
+						deepClone(this.params),
+						buildSpecPresets(this.fields, this.components),
+						abort.signal,
+					);
+					if (!this.dynamicSeq.isLatest(ticket) || this.activeModelId !== modelId) continue;
+					// `error` with ok: the values could not even build the params object; a build will say why.
+					if (!resp.ok || resp.error) throw new Error(resp.error || 'The model could not be evaluated');
+					this.dynamicState = resp.fields ?? {};
+				} catch (err) {
+					if (!this.dynamicSeq.isLatest(ticket) || abort.signal.aborted) continue;
+					console.warn("Could not evaluate the model's dynamic limits", err);
+					this.dynamicState = {};
+				}
+			} while (this.dynamicRerun);
+		} finally {
+			this.dynamicInFlight = false;
+		}
+	}
 	selectedComponentPresets = $state<Record<string, string>>({});
 	selectedPresetKey = $state('base');
 	preferredKey = $state('');
@@ -1310,6 +1396,7 @@ export class StudioState {
 	}
 
 	clearActiveModel(): void {
+		this.resetDynamic();
 		this.cancelPendingRender();
 		this.clearHistory();
 		this.latestRenderSeq++;
@@ -1489,6 +1576,7 @@ export class StudioState {
 
 		const isDifferentModel = this.activeModelId !== modelId;
 		if (isDifferentModel) {
+			this.resetDynamic();
 			this.closeModelModals();
 			this.clearHistory();
 			this.nullableGroupMemory.clear();

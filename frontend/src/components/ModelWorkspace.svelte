@@ -100,6 +100,7 @@
 		externalComponentLibraries={crossLibraryComponents}
 		selectedComponentPresets={studio.selectedComponentPresets}
 		presetComponentPresets={studio.presetComponentPresets}
+		dynamicState={studio.dynamicState}
 		onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
 		onPreviewCommit={() => studio.commitPreviewIfStale()}
 		onToggleNullableGroup={(path, f, enabled) => studio.toggleNullableGroup(path, f, enabled)}

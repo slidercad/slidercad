@@ -8,7 +8,6 @@
 	import {
 		componentPresetValues,
 		deepClone,
-		evaluateWhen,
 		getGroupDefaultsForField,
 		getParamByPath,
 		isPlainObject,
@@ -17,6 +16,21 @@
 		setParamByPath,
 		stepNumber,
 	} from '../lib/params';
+	import {
+		activePickerKey,
+		AUTO_PRESET_KEY,
+		autoPresetWarnings,
+		dynamicErrorNotices,
+		effectiveBounds,
+		isAutoSpec,
+		isFieldShown,
+		limitNotice,
+		pickerPresets,
+		selectedPresetMismatch,
+		unavailablePresets,
+		widenToValue,
+		type DynamicState,
+	} from '../lib/dynamic';
 	import type { ReadmeLink } from '../lib/readmeParameters';
 	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode } from '../lib/types';
 	import LucideBookOpen from '~icons/lucide/book-open';
@@ -36,6 +50,8 @@
 		externalComponentLibraries?: Record<string, string>;
 		selectedComponentPresets?: Record<string, string>;
 		presetComponentPresets?: Record<string, string>;
+		/** What the model's functions said about each field, by path: limits, visibility, fitting presets. */
+		dynamicState?: DynamicState;
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
 		onPreviewCommit?: () => void;
 		onToggleNullableGroup?: (path: string, field: ParamField, enabled: boolean) => void;
@@ -57,6 +73,7 @@
 		externalComponentLibraries = {},
 		selectedComponentPresets = {},
 		presetComponentPresets = {},
+		dynamicState = {},
 		onUpdate,
 		onPreviewCommit,
 		onToggleNullableGroup,
@@ -70,7 +87,9 @@
 	let descriptionId = $derived(`param-${field.path}-description`);
 	let describedBy = $derived(field.description ? descriptionId : undefined);
 	let readmeLink = $derived(readmeLinks[field.path]);
-	let isVisible = $derived(evaluateWhen(field.when, rootParams, groupParams));
+	let fieldDynamic = $derived(dynamicState[field.path]);
+	let isVisible = $derived(isFieldShown(field, fieldDynamic, rootParams, groupParams));
+	let errorNotices = $derived(dynamicErrorNotices(fieldDynamic));
 
 	// For group fields
 	let toggleChild = $derived(
@@ -79,7 +98,9 @@
 			: null,
 	);
 	let isNullableGroup = $derived(field.type === 'group' && Boolean(field.nullable));
-	let isToggleableGroup = $derived(toggleChild !== null || isNullableGroup);
+	// An Auto spec is null by default and picks its preset from the model: a picker, never an ON/OFF toggle.
+	let isAuto = $derived(isAutoSpec(field));
+	let isToggleableGroup = $derived(!isAuto && (toggleChild !== null || isNullableGroup));
 
 	let bodyChildren = $derived(
 		field.type === 'group'
@@ -98,11 +119,13 @@
 	);
 
 	let toggleChecked = $derived(
-		toggleChild
-			? Boolean(getParamByPath(rootParams, toggleChild.path))
-			: isNullableGroup
-				? currentValue !== null && currentValue !== undefined
-				: true,
+		isAuto
+			? true
+			: toggleChild
+				? Boolean(getParamByPath(rootParams, toggleChild.path))
+				: isNullableGroup
+					? currentValue !== null && currentValue !== undefined
+					: true,
 	);
 	let toggleDefaultValue = $derived(
 		toggleChild
@@ -127,17 +150,37 @@
 	let componentBundle = $derived<ComponentPresetBundle | null>(
 		componentId && components[componentId] ? components[componentId] : null,
 	);
-	let activeComponentPresetKey = $derived(componentId ? selectedComponentPresets[field.path] || 'base' : '');
-	let savedComponentPresetKey = $derived(componentId ? presetComponentPresets[field.path] || 'base' : '');
-	let activeComponentPreset = $derived(
-		componentBundle?.presets.find((p) => p.key === activeComponentPresetKey) ?? null,
+	let activeComponentPresetKey = $derived(
+		componentId ? activePickerKey(field, currentValue, selectedComponentPresets[field.path] || 'base') : '',
 	);
+	let savedComponentPresetKey = $derived(
+		componentId
+			? presetComponentPresets[field.path] || (isAuto && presetDefaultValue == null ? AUTO_PRESET_KEY : 'base')
+			: '',
+	);
+	let pickerOptions = $derived(componentBundle ? pickerPresets(field, fieldDynamic, componentBundle.presets) : []);
+	let activeComponentPreset = $derived(pickerOptions.find((p) => p.key === activeComponentPresetKey) ?? null);
+	let autoWarnings = $derived(
+		componentBundle
+			? autoPresetWarnings(field, fieldDynamic, componentBundle.presets, activeComponentPresetKey)
+			: [],
+	);
+
+	/** Auto is the group's null, as turning an optional spec off; a preset is that spec's values. */
+	function chooseComponentPreset(key: string) {
+		if (key === AUTO_PRESET_KEY) {
+			if (currentValue !== null && currentValue !== undefined) onToggleNullableGroup?.(field.path, field, false);
+		} else {
+			onSelectComponentPreset?.(field.path, key);
+		}
+	}
 	let isMissingComponentPreset = $derived(
 		Boolean(
 			componentId
 			&& componentBundle
 			&& activeComponentPresetKey
 			&& activeComponentPresetKey !== 'base'
+			&& activeComponentPresetKey !== AUTO_PRESET_KEY
 			&& !activeComponentPreset,
 		),
 	);
@@ -191,11 +234,11 @@
 	}
 
 	let hiddenValueEntries = $derived.by<ReadonlyValueEntry[]>(() => {
-		if (field.type !== 'group' || !componentId || bodyChildren.length > 0) return [];
+		if (field.type !== 'group' || !componentId || bodyChildren.length > 0 || isAuto) return [];
 		const entries: ReadonlyValueEntry[] = [];
 		const collect = (list: ParamField[], groupObj: ParamsRecord, labelPrefix: string) => {
 			for (const child of list) {
-				if (!evaluateWhen(child.when, rootParams, groupObj)) continue;
+				if (!isFieldShown(child, dynamicState[child.path], rootParams, groupObj)) continue;
 				const raw = groupObj[child.name];
 				const val = raw !== undefined ? raw : child.default;
 				const fullLabel = labelPrefix ? `${labelPrefix} · ${child.label}` : child.label;
@@ -218,6 +261,14 @@
 		return entries;
 	});
 
+	let presetMismatch = $derived(
+		selectedPresetMismatch(
+			fieldDynamic,
+			activeComponentPresetKey,
+			activeComponentPreset?.label ?? activeComponentPresetKey,
+		),
+	);
+
 	let detailsOpen = $state(true);
 	let lastToggleState = $state<boolean | null>(null);
 	let valuesPeekOpen = $state(false);
@@ -235,7 +286,10 @@
 	// Numeric helpers
 	let isInt = $derived(field.type === 'int');
 	let stepVal = $derived(field.step ?? (isInt ? 1 : 0.1));
-	let hasRange = $derived(field.min !== undefined && field.max !== undefined);
+	// Values are never rewritten: typing clamps to static bounds only, and the slider and stepper
+	// widen the model's limits to include a value already past them.
+	let bounds = $derived(effectiveBounds(field, fieldDynamic));
+	let hasRange = $derived(bounds.min !== undefined && bounds.max !== undefined);
 	let numValue = $derived<number | null>(
 		typeof currentValue === 'number' && Number.isFinite(currentValue)
 			? currentValue
@@ -245,7 +299,9 @@
 					? Number(currentValue)
 					: null,
 	);
-	let rangeValue = $derived<number>(numValue !== null ? numValue : (field.min ?? 0));
+	let controlBounds = $derived(widenToValue(bounds, numValue));
+	let rangeValue = $derived<number>(numValue !== null ? numValue : (controlBounds.min ?? 0));
+	let notice = $derived(limitNotice(field, bounds, fieldDynamic, numValue));
 
 	function handleNumberInput(raw: string) {
 		const trimmed = raw.trim();
@@ -295,7 +351,7 @@
 	}
 
 	function handleStep(direction: -1 | 1) {
-		const next = stepNumber(numValue, direction, stepVal, isInt, field.min, field.max);
+		const next = stepNumber(numValue, direction, stepVal, isInt, controlBounds.min, controlBounds.max);
 		onUpdate(field.path, next, 'debounced');
 	}
 
@@ -471,7 +527,7 @@
 
 {#snippet componentPresetPicker(bundle: ComponentPresetBundle)}
 	<PresetPicker
-		presets={bundle.presets}
+		presets={pickerOptions}
 		selectedKey={activeComponentPresetKey}
 		preferredKey={field.component_preset ?? 'base'}
 		modified={isComponentGroupOverridden}
@@ -479,7 +535,8 @@
 		fallbackText={isMissingComponentPreset ? `${activeComponentPresetKey} (missing)` : 'Base'}
 		hideBaseBadge={isSpecLink}
 		compactTrigger={isSpecLink}
-		onSelect={(key) => onSelectComponentPreset?.(field.path, key)}
+		unavailable={unavailablePresets(fieldDynamic, activeComponentPresetKey)}
+		onSelect={chooseComponentPreset}
 	/>
 {/snippet}
 
@@ -490,8 +547,8 @@
 		)}
 	{:else if isComponentPresetRefModified}
 		{@render resetIconButton(
-			`Reset ${field.label} preset to ${bundle.presets.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
-			() => onSelectComponentPreset?.(field.path, savedComponentPresetKey),
+			`Reset ${field.label} preset to ${pickerOptions.find((p) => p.key === savedComponentPresetKey)?.label ?? savedComponentPresetKey}`,
+			() => chooseComponentPreset(savedComponentPresetKey),
 		)}
 	{/if}
 {/snippet}
@@ -501,6 +558,12 @@
 		<div class="hint hint--warning flex items-center gap-1">
 			<span>Preset "{activeComponentPresetKey}" not found — using defaults.</span>
 		</div>
+	{/if}
+	{#each autoWarnings as message (message)}
+		<div class="hint hint--warning break-words">{message}</div>
+	{/each}
+	{#if presetMismatch}
+		<div class="hint hint--warning break-words">{presetMismatch}</div>
 	{/if}
 	{#if bundle.presets_error}
 		<div class="hint hint--warning break-words">
@@ -528,7 +591,18 @@
 			{@render componentPresetPicker(componentBundle)}
 			{@render componentPresetWarnings(componentBundle)}
 		{/if}
+		{@render dynamicNotices()}
 	</div>
+{/snippet}
+
+<!-- What the model said about this field: a limit its value is past, or a function that failed. -->
+{#snippet dynamicNotices()}
+	{#if notice}
+		<div class="hint hint--warning">{notice}</div>
+	{/if}
+	{#each errorNotices as message (message)}
+		<div class="hint hint--warning break-words">{message}</div>
+	{/each}
 {/snippet}
 
 {#snippet groupToggle()}
@@ -591,6 +665,7 @@
 			{externalComponentLibraries}
 			{selectedComponentPresets}
 			{presetComponentPresets}
+			{dynamicState}
 			{onUpdate}
 			{onPreviewCommit}
 			{onToggleNullableGroup}
@@ -632,6 +707,7 @@
 			{onPreviewCommit}
 			readmeLink={readmeLinkButton}
 		/>
+		{@render dynamicNotices()}
 	{:else if field.type === 'bool' && field.nullable}
 		<div class="w-full min-w-0 py-0.5">
 			<div
@@ -797,8 +873,9 @@
 			{#if hasRange}
 				<input
 					type="range"
-					min={field.min}
-					max={field.max}
+					aria-label={field.label}
+					min={controlBounds.min}
+					max={controlBounds.max}
 					step={stepVal}
 					value={rangeValue}
 					class="param-range range mt-1 w-full range-primary range-xs"
@@ -812,6 +889,7 @@
 					onblur={(e) => handleRangeCancel((e.currentTarget as HTMLInputElement).value)}
 				/>
 			{/if}
+			{@render dynamicNotices()}
 		</div>
 	{:else}
 		<div class="w-full min-w-0">
@@ -839,5 +917,8 @@
 				}}
 			/>
 		</div>
+	{/if}
+	{#if field.type !== 'int' && field.type !== 'float' && field.type !== 'list' && !isSpecLink}
+		{@render dynamicNotices()}
 	{/if}
 {/if}

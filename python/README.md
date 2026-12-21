@@ -48,16 +48,22 @@ if __name__ == "__main__":
 
 - **`param(default, *, label, description, item_label, unit, min, max, step, when)`**
   — defines a typed dataclass field with standard `dataclasses.Field.metadata`.
+  `min`, `max` and `when` may be functions of the params
+  (`max=lambda p: p.width / 2`); SliderCAD calls them, plain Python never does.
   Leave out `default` for the fields of a spec (`__role__ = "spec"`), which has
   no defaults: its values live in complete presets.
 - **`param_list(factory, *, ...)`** — defines a list-of-items dataclass field
   with structured metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label, description, when, show=None, hide=None, bind=None)`**
+- **`group(factory, *, enabled=True, preset=None, params=None, label, description, when, show=None, hide=None, bind=None, compatible=None)`**
   — embeds a nested parameter group, reusable component, or spec (with optional
   preset, sparse default overrides, `show`/`hide` field scoping, and `bind` to
   sync a nested field to a parent or sibling path on construction and
   `dataclasses.replace()`). `preset` is required for a spec, which has no Base,
-  and must name a preset in its `presets.json`.
+  and must name a preset in its `presets.json`. On an optional spec
+  (`enabled=False`), `preset` may be a function of the params, which means Auto.
+  `compatible=lambda s, p: ...` (spec groups only) greys out presets that do not
+  fit, returning `False` or a reason string for those, and `True` or `None` for
+  the rest.
 - **`load_preset(cls, key)`** — resolves a library preset from `presets.json`
   (with its `component_presets` and bindings applied) into a `cls` instance for
   standalone scripts.

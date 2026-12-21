@@ -2017,6 +2017,131 @@ srv.serve_forever()
 	}
 }
 
+func TestDynamicRelaysWorkerAnswers(t *testing.T) {
+	pyExe := findTestPython(t)
+	setIsolatedTestEnv(t)
+	cfgStore, err := config.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Echoes the request body for lib/echo so the test sees what the worker was sent.
+	stubWorker := `
+import json, os, socketserver
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
+
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def _send(self, obj, code=200):
+        b = json.dumps(obj, separators=(",", ":")).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_GET(self):
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}": return self._send({"ok": False}, 401)
+        if self.path == "/health": return self._send({"ok": True})
+        if self.path == "/models": return self._send({"ok": True, "models": []})
+        self._send({"ok": False}, 404)
+    def do_POST(self):
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}": return self._send({"ok": False}, 401)
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        body = json.loads(self.rfile.read(n)) if n else {}
+        if self.path == "/configure": return self._send({"ok": True, "models": [], "library_errors": {}})
+        if self.path == "/models/lib%2Fecho/dynamic":
+            return self._send({"ok": True, "fields": {"w": {"max": 9.1}}, "echo": body})
+        if self.path == "/models/lib%2Fbroken/dynamic":
+            return self._send({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1"}, 422)
+        if self.path == "/models/lib%2Fcrash/dynamic":
+            return self._send({"ok": False, "error": "boom"}, 500)
+        if self.path == "/models/lib%2Fbad/dynamic":
+            return self._send({"ok": False, "error": "spec_presets must be an object"}, 400)
+        if self.path == "/models/lib%2Fodd/dynamic":
+            return self._send({"ok": False, "error": "odd"}, 418)
+        self._send({"ok": False, "error": "Unknown model: missing"}, 404)
+
+srv = _Server(("127.0.0.1", 0), H)
+print(f"READY {srv.server_address[1]}", flush=True)
+srv.serve_forever()
+`
+	mgr := worker.NewManager(workertest.StubFS(stubWorker))
+	srv := New(cfgStore, mgr, nil)
+	t.Cleanup(func() { srv.Shutdown() })
+
+	libDir := t.TempDir()
+	if _, err := cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+		c.PythonPath = pyExe
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	post := func(id, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath(id, "/dynamic"), bytes.NewBufferString(body)))
+		return rec
+	}
+
+	rec := post("lib/echo", `{"params":{"a":1},"spec_presets":{"screw":{"m5":{"d":5}}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("200 relay status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var ok struct {
+		Fields map[string]map[string]float64 `json:"fields"`
+		Echo   struct {
+			Params      map[string]any `json:"params"`
+			SpecPresets map[string]any `json:"spec_presets"`
+		} `json:"echo"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &ok); err != nil || ok.Fields["w"]["max"] != 9.1 {
+		t.Fatalf("worker body was not relayed unchanged: %s", rec.Body.String())
+	}
+	if ok.Echo.Params["a"] != 1.0 || ok.Echo.SpecPresets["screw"] == nil {
+		t.Fatalf("worker did not get params and spec_presets: %s", rec.Body.String())
+	}
+
+	// Both request keys are optional: the worker still gets objects.
+	rec = post("lib/echo", `{}`)
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"echo":{"params":{},"spec_presets":{}}`)) {
+		t.Fatalf("empty request should send empty objects: %d %s", rec.Code, rec.Body.String())
+	}
+
+	cases := []struct {
+		id     string
+		status int
+		code   string
+	}{
+		{"lib/missing", http.StatusNotFound, "model_not_found"},
+		{"lib/bad", http.StatusBadRequest, "bad_request"},
+		{"lib/broken", http.StatusUnprocessableEntity, "model_error"},
+		{"lib/crash", http.StatusUnprocessableEntity, "model_error"},
+		{"lib/odd", http.StatusBadGateway, "worker_error"},
+	}
+	for _, tc := range cases {
+		rec = post(tc.id, `{"params":{}}`)
+		var env struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &env)
+		if rec.Code != tc.status || env.Code != tc.code {
+			t.Errorf("%s: got %d %q, want %d %q (%s)", tc.id, rec.Code, env.Code, tc.status, tc.code, rec.Body.String())
+		}
+	}
+	if rec = post("lib/broken", `{}`); !bytes.Contains(rec.Body.Bytes(), []byte("tb line 1")) {
+		t.Errorf("422 should carry the traceback: %s", rec.Body.String())
+	}
+}
+
 func TestCancelRenderAndRenderRawStreaming(t *testing.T) {
 	pyExe := findTestPython(t)
 	setIsolatedTestEnv(t)

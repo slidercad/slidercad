@@ -1,0 +1,6 @@
+{
+	"presets": {
+		"small": { "label": "Small", "params": { "head_diameter": 4.0, "length": 8.0 } },
+		"wide": { "label": "Wide", "params": { "head_diameter": 9.0, "length": 12.0 } }
+	}
+}

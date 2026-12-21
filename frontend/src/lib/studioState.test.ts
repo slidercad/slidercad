@@ -8,6 +8,7 @@ const mockApi = vi.hoisted(() => ({
 	listModels: vi.fn(),
 	getModel: vi.fn(),
 	renderModel: vi.fn(),
+	evaluateDynamic: vi.fn(),
 	cancelRender: vi.fn(),
 	exportModel: vi.fn(),
 	getPresets: vi.fn(),
@@ -2583,5 +2584,85 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		expect(state.readmeModel?.id).toBe('lib/box');
 		expect(state.workspaceTab).toBe('readme');
 		expect(state.canGoBack).toBe(true);
+	});
+	describe('dynamic limits', () => {
+		const flush = async () => {
+			for (let i = 0; i < 5; i++) await Promise.resolve();
+		};
+
+		function dynamicDetail(model: ModelInfo): ModelDetailResponse {
+			const detail = makeDetail(model, 50);
+			detail.fields = [{ ...detail.fields![0]!, dynamic: ['max'] }];
+			return detail;
+		}
+
+		async function openDynamicModel() {
+			const box = makeModel('lib/box', '/lib/box/box.py');
+			mockApi.getModel.mockResolvedValueOnce(dynamicDetail(box));
+			mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
+			await state.selectModel('lib/box');
+			await flush();
+		}
+
+		it('evaluates when a model with dynamic fields opens', async () => {
+			mockApi.evaluateDynamic.mockResolvedValue({ ok: true, fields: { width: { max: 9 } } });
+			await openDynamicModel();
+			expect(mockApi.evaluateDynamic).toHaveBeenCalledTimes(1);
+			expect(mockApi.evaluateDynamic.mock.calls[0]!.slice(0, 3)).toEqual(['lib/box', { width: 50 }, {}]);
+			expect(state.dynamicState).toEqual({ width: { max: 9 } });
+		});
+
+		it('does not evaluate a model without dynamic fields', async () => {
+			const box = makeModel('lib/box', '/lib/box/box.py');
+			mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+			mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
+			await state.selectModel('lib/box');
+			await flush();
+			state.updateParam('width', 20, 'preview');
+			await flush();
+			expect(mockApi.evaluateDynamic).not.toHaveBeenCalled();
+		});
+
+		it('evaluates after a preview update and keeps one request in flight', async () => {
+			let release: (value: unknown) => void = () => {};
+			mockApi.evaluateDynamic.mockResolvedValueOnce({ ok: true, fields: {} });
+			await openDynamicModel();
+			mockApi.evaluateDynamic.mockReset();
+			mockApi.evaluateDynamic.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+			mockApi.evaluateDynamic.mockResolvedValueOnce({ ok: true, fields: { width: { max: 3 } } });
+
+			state.updateParam('width', 10, 'preview');
+			await flush();
+			state.updateParam('width', 11, 'preview');
+			state.updateParam('width', 12, 'preview');
+			await flush();
+			expect(mockApi.evaluateDynamic).toHaveBeenCalledTimes(1);
+
+			release({ ok: true, fields: { width: { max: 5 } } });
+			await flush();
+			expect(mockApi.evaluateDynamic).toHaveBeenCalledTimes(2);
+			expect(mockApi.evaluateDynamic.mock.calls[1]![1]).toEqual({ width: 12 });
+			expect(state.dynamicState).toEqual({ width: { max: 3 } });
+		});
+
+		it('falls back to static limits when the request fails', async () => {
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			mockApi.evaluateDynamic.mockResolvedValueOnce({ ok: true, fields: { width: { max: 9 } } });
+			await openDynamicModel();
+			mockApi.evaluateDynamic.mockRejectedValueOnce(new Error('boom'));
+			state.updateParam('width', 10, 'preview');
+			await flush();
+			expect(state.dynamicState).toEqual({});
+			expect(warn).toHaveBeenCalled();
+			warn.mockRestore();
+		});
+
+		it('clears the answers when the model is closed', async () => {
+			mockApi.evaluateDynamic.mockResolvedValue({ ok: true, fields: { width: { max: 9 } } });
+			await openDynamicModel();
+			state.clearActiveModel();
+			await flush();
+			expect(state.dynamicState).toEqual({});
+		});
 	});
 });

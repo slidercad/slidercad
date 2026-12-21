@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 import os
 import shutil
@@ -759,6 +760,31 @@ def test_library_roots_never_shadow_the_standard_library(tmp_path: Path) -> None
     finally:
         sys.modules.pop("utils.helpers", None)
         sys.modules.pop("utils", None)
+        state._evict_project_modules()
+
+
+def test_switching_libraries_takes_nested_namespace_packages_along(tmp_path: Path) -> None:
+    """`specs/pin/` has no __init__.py, so `specs.pin` finds its folder through `specs`.
+
+    Removing `specs` first used to hide where `specs.pin` came from, leaving it behind for the
+    next library to import by mistake.
+    """
+    _write(tmp_path / "a" / "specs" / "pin" / "pin.py", "VALUE = 'a'\n")
+    _write(tmp_path / "b" / "other.py", "VALUE = 'b'\n")
+    state = WorkerState(
+        [
+            {"id": "a", "name": "A", "path": str(tmp_path / "a")},
+            {"id": "b", "name": "B", "path": str(tmp_path / "b")},
+        ]
+    )
+    try:
+        state.libraries.activate("a")
+        assert importlib.import_module("specs.pin.pin").VALUE == "a"
+        state.libraries.activate("b")
+        assert [name for name in sys.modules if name.split(".")[0] == "specs"] == []
+        state.libraries.activate("a")
+        assert sys.modules["specs.pin.pin"].VALUE == "a"
+    finally:
         state._evict_project_modules()
 
 

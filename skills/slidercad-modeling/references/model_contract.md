@@ -198,14 +198,18 @@ previews in `ocp_viewer` / `ocp_vscode` when installed.
 Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`,
-  `description`, `unit`, `min`, `max`, `step`, `item_label` and `when`. Leave
-  out `default` only in a spec; anywhere else a field without a default is an
-  error.
+  `description`, `unit`, `min`, `max`, `step`, `item_label` and `when`. `min`,
+  `max` and `when` can be functions (see
+  [Dynamic limits](#dynamic-limits-and-compatible-presets)). Leave out `default`
+  only in a spec; anywhere else a field without a default is an error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI, except
   for a spec. `preset="<key>"` is required for a spec.
   `bind={"child_field": "path"}` keeps a child field equal to a value of the
-  class declaring the group, and hides it.
+  class declaring the group, and hides it. `compatible=lambda s, p: ...` on a
+  spec group greys out presets that do not fit. On an optional spec
+  (`Spec | None`, `enabled=False`), `preset=<function of the params>` means Auto
+  (see below).
 
 If you need zero third-party imports (not even `slidercad`), plain
 `dataclasses.field(metadata=...)` works identically. See
@@ -315,6 +319,92 @@ class KnobParams:
     core: CoreParams = group(CoreParams)
     hole: HoleParams = group(HoleParams)
 ```
+
+## Dynamic limits and compatible presets
+
+`min`, `max` and `when` accept a function of the params, and a spec group
+accepts `compatible`. Prefer static values. Add a function only where a control
+would otherwise silently do nothing, such as a cutout wider than the layout
+leaves room for.
+
+```python
+@dataclass
+class CutoutParams:
+    width: float = param(16.0, unit="mm", min=3.0, max=lambda p: min(28.0, max_cutout_width(p)))
+    count: int = param(16, min=1, max=24, when=lambda p: p.cutouts.shape != "honeycomb")
+
+
+@dataclass
+class LatchParams:
+    screw: MachineScrewParams = group(
+        MachineScrewParams,
+        preset="no4",
+        compatible=lambda s, p: s.head_diameter <= p.ear_width or "Head too wide for the hinge ear",
+    )
+```
+
+- `min` and `max` return a finite number. `when` returns true or false.
+  `compatible(s, p)` runs once per preset, with `s` the spec built from that
+  preset. It returns `False` or a string (the reason shown) when the preset does
+  not fit, and anything else (`True`, `None`) when it fits, so a helper that
+  returns a problem or `None` works as it is. Only a spec group takes
+  `compatible`.
+- **`p` is the params of the model or component that declares the field.** In a
+  model's own groups and helper groups it is the model's root params
+  (`p.layout.sets`). Inside a linked component it is that component's params. A
+  group's own `when` or `compatible` is declared in the parent and gets the
+  parent's `p`.
+- `p` holds the raw values on screen, never another field's limited value.
+- They run only in SliderCAD, in the worker, on every value change, apart from
+  builds. Keep them **cheap and pure**: arithmetic on parameters, no geometry,
+  no files. Make one call into a helper the geometry also uses, so the limit and
+  the geometry cannot disagree. A plain script never calls them.
+- **Values are never rewritten.** SliderCAD offers the limit and shows a notice
+  if a value is past it; a preset that stops fitting stays selected with its
+  reason. **Clamp or reject in the geometry** too.
+- **Auto**: `preset=lambda p: ...` (or a named function) on an optional spec
+  shows one dropdown with no toggle. The first entry is `Auto (<preset>)`, the
+  preset the function picks now; choosing a preset overrides it and choosing
+  Auto sets the value back to `None`. A static `preset="m5"` on an optional spec
+  still means an ON/OFF feature. **SliderCAD never fills in `None`:** your code
+  resolves it, with the same function the app uses.
+
+    ```python
+    def auto_screw(p: GussetParams) -> str:
+        return p.core.profile.default_bolt  # a preset key of MachineScrewParams
+
+
+    @dataclass
+    class GussetParams:
+        core: GussetCoreParams = group(GussetCoreParams)
+        screw: MachineScrewParams | None = group(
+            MachineScrewParams,
+            preset=auto_screw,
+            enabled=False,
+            compatible=lambda s, p: (
+                s.major_diameter <= p.core.profile.slot_opening
+                or f"Exceeds {p.core.profile.slot_opening:g} mm slot opening"
+            ),
+        )
+
+
+    def create_gusset(params: GussetParams) -> Part:
+        # SliderCAD never fills in None: the model resolves Auto itself,
+        # with the same function the app shows.
+        screw = params.screw or load_preset(MachineScrewParams, auto_screw(params))
+    ```
+
+    The function must return a preset key of the spec; a key it lacks is an
+    error.
+
+- A function that raises, a `min`/`max` that is not a finite number, or a `max`
+  below the field's `min` (a `min` above its `max`) shows an error on the field
+  and is ignored: no limit, field shown, all presets usable. When nothing fits,
+  hide the field with `when=` instead.
+- List items do not support them yet: `param_list(min=fn)` or `max=fn` raises
+  `TypeError`, and a function inside a list item's dataclass fails the model
+  when it loads. `param_list(when=fn)` works.
+- If a model needs many of them, simplify its parameters instead.
 
 ## Defaults SliderCAD can save back
 

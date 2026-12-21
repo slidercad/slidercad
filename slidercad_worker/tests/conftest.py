@@ -19,8 +19,20 @@ for _p in (PYTHON_PKG_DIR, REPO_ROOT):
 
 import pytest
 
-from slidercad_worker import cad_warmup, http_api
+from slidercad_worker import cad_warmup, http_api, library_isolation
 from slidercad_worker.state import WorkerState
+
+
+@pytest.fixture(autouse=True)
+def unload_test_libraries(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Take each test's libraries off sys.path and out of sys.modules: they reuse names such as `specs`."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    yield
+    roots = [tmp_path_factory.getbasetemp()]
+    # Found before any is removed, as a namespace package finds its folders through its parent's.
+    leaving = [n for n, m in list(sys.modules.items()) if library_isolation.module_belongs_to_roots(m, roots)]
+    for name in leaving:
+        del sys.modules[name]
 
 
 @pytest.fixture

@@ -294,6 +294,27 @@ export interface ReadmeHeading {
 
 export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';
 
+export type DynamicKey = 'min' | 'max' | 'when' | 'compatible' | 'preset';
+
+export interface DynamicFieldState {
+	min?: number;
+	max?: number;
+	when?: boolean;
+	/** Spec presets that do not fit, by key, with the model's reason ('' when it gave none). */
+	compatible?: Record<string, string>;
+	/** The preset key an Auto spec stands for right now. */
+	preset?: string;
+	/** Why a function could not be evaluated, by keyword. */
+	errors?: Partial<Record<DynamicKey, string>>;
+}
+
+export interface DynamicResponse {
+	ok: boolean;
+	fields?: Record<string, DynamicFieldState>;
+	error?: string;
+	code?: string;
+}
+
 export interface ParamField {
 	name: string;
 	path: string;
@@ -314,6 +335,8 @@ export interface ParamField {
 	unit?: string;
 	nullable?: boolean;
 	when?: Record<string, unknown>;
+	/** Keywords the model computes from the other values; the static key is then absent. */
+	dynamic?: DynamicKey[];
 	choices?: string[];
 	min?: number;
 	max?: number;

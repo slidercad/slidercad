@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	BASE_DEFAULT_DESCRIPTION,
 	hasCustomBaseMeta,
+	edgeEnabledIndex,
 	isCustomBaseLabel,
+	nextEnabledIndex,
 	openingPresetKey,
 	presetDisplayDescription,
 	userLayerChangeCount,
@@ -68,5 +70,27 @@ describe('userLayerChangeCount', () => {
 		expect(userLayerChangeCount(undefined)).toBe(0);
 		expect(userLayerChangeCount({ params: { width: 2, lid: { depth: 3, label: 'A' } } })).toBe(3);
 		expect(userLayerChangeCount({ component_presets: { tab: 'heavy' }, params: { holes: [1, 2] } })).toBe(2);
+	});
+});
+
+describe('arrow navigation over disabled options', () => {
+	const disabled = [false, true, true, false, true];
+
+	it('steps over disabled options and wraps', () => {
+		expect(nextEnabledIndex(disabled, 0, 1)).toBe(3);
+		expect(nextEnabledIndex(disabled, 3, 1)).toBe(0);
+		expect(nextEnabledIndex(disabled, 0, -1)).toBe(3);
+		expect(nextEnabledIndex(disabled, 3, -1)).toBe(0);
+	});
+
+	it('stays put when nothing else is enabled', () => {
+		expect(nextEnabledIndex([false, true], 0, 1)).toBe(0);
+		expect(nextEnabledIndex([true, true], 1, 1)).toBe(1);
+	});
+
+	it('finds the first and last enabled options', () => {
+		expect(edgeEnabledIndex(disabled, 'first', 0)).toBe(0);
+		expect(edgeEnabledIndex(disabled, 'last', 4)).toBe(3);
+		expect(edgeEnabledIndex([true, true], 'first', 0)).toBe(0);
 	});
 });

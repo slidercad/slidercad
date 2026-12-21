@@ -119,6 +119,8 @@ type ParamField struct {
 	Step        *float64          `json:"step,omitempty"`
 	Children    []ParamField      `json:"children,omitempty"`
 	Item        *ParamField       `json:"item,omitempty"`
+	// Dynamic lists the keywords (min, max, when, compatible) the model computes with a function.
+	Dynamic []string `json:"dynamic,omitempty"`
 }
 
 // ErrorDetail is what the worker adds to a failure beyond its message: the Python

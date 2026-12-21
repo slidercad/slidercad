@@ -129,6 +129,7 @@ def component_links(state: WorkerState, fields: Sequence[Mapping[str, Any]]) -> 
                 "kind": str(node.get("component_role") or meta.get("role") or ""),
                 "file": str(meta.get("rel_path") or ""),
                 "preset": str(node.get("component_preset") or ""),
+                "dynamic": list(node.get("dynamic") or ()),
             }
         )
     return links

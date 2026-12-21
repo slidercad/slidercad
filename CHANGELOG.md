@@ -8,6 +8,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Limits and visibility that follow other values**: a model can make a parameter's `min` or `max`, or whether it is shown, depend on other parameters. The slider offers the current limit and a note appears if the value is past it. Values are never changed for you.
+- **Spec pickers grey out presets that do not fit**: a model can mark the presets of a spec that do not suit its current settings. They stay listed but cannot be chosen, with the reason underneath, and a selected preset that stops fitting shows a warning. An optional spec can also offer an **Auto** choice that picks the preset for you and changes as your other settings change.
+
 ### Changed
 
 - **Removed the "Save only changed parameters" option** from the Create and Update Preset dialogs. Model, component, and user-layer presets now always store sparse diffs; standalone spec presets always store every field.
@@ -23,6 +28,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Preset save and modal reliability**: saves wait until a model finishes loading and ignore late responses after switching models; dialogs close cleanly when their target disappears instead of blocking shortcuts; **Create Preset** closes once saved even if pinning as preferred fails; **Move to Library Preset** warns about user-only component/spec presets; and external preset changes refresh the Explorer, component preset selections, and a deleted active preset.
 - **README navigation and refetching**: **View README** on the open model now returns from a borrowed component README, scroll restoration waits until the README finishes rendering after visiting a model without one, and linked README headings stop refetching on unrelated model-list updates.
 - **`slidercad-cli list` and `show`**: `show` picks the inner library when libraries nest and stops reporting a library root `README.md` for flat models; `list --in` skips root-only skipped folders (`tests/`, `exports/`); `list --markdown` skips importing components and specs, groups multi-library output per library, shows errors for broken models, and omits empty catalog tables.
+- **Switching libraries** now unloads the previous library's nested folders that have no `__init__.py` (such as `specs/pin/`), which another library's model could otherwise import by mistake.
 - **Linux mouse-forwarding build tags** now exclude `!cgo`, `gtk3`, and `purego` builds cleanly.
 
 ## [0.11.0] - 2026-12-19

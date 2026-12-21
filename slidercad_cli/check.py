@@ -18,6 +18,7 @@ from slidercad_worker import (
     discovery,
     export,
     model_loader,
+    schema,
     tessellate,
 )
 from slidercad_worker import errors as worker_errors
@@ -329,6 +330,50 @@ def _check_export_filename(
     add("export-filename", "ok", f"export_filename valid ({len(resolved_cases)} case(s))")
 
 
+def _has_dynamic(fields: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether any field, in any group, takes a function for `min`, `max`, `when` or `compatible`."""
+    return any(f.get("dynamic") or _has_dynamic(f.get("children") or ()) for f in fields)
+
+
+def _check_dynamic(
+    state: WorkerState,
+    model_id: str,
+    fields: Sequence[Mapping[str, Any]],
+    components: Mapping[str, Mapping[str, Any]],
+    resolved_cases: Sequence[tuple[str, dict[str, Any]]],
+    add: _AddCheck,
+) -> None:
+    """Run the model's `min`/`max`/`when`/`compatible` functions on each preset's values.
+
+    A function that fails only costs the app that one answer, so each failure is a warning, not an error.
+    """
+    if not _has_dynamic(fields):
+        return
+    # Every preset of each spec group that filters them, as the app offers them.
+    spec_presets = {
+        group_path: {str(p["key"]): dict(p.get("params") or {}) for p in components[node["component_id"]]["presets"]}
+        for group_path, node in schema.iter_component_links(fields)
+        if node.get("component_role") == "spec" and {"compatible", "preset"} & set(node.get("dynamic") or ())
+    }
+    failures = 0
+    for case_key, resolved_params in resolved_cases:
+        answer = state.evaluate_dynamic(model_id, resolved_params, spec_presets)
+        if answer.get("error"):
+            failures += 1
+            add(
+                "dynamic-error",
+                "warning",
+                f"[{case_key}] dynamic limits not evaluated: {answer['error']}",
+                key=case_key,
+            )
+        for path, field_state in answer["fields"].items():
+            for keyword, message in (field_state.get("errors") or {}).items():
+                failures += 1
+                add("dynamic-error", "warning", f"[{case_key}] {path} {keyword}=: {message}", key=case_key, path=path)
+    if not failures:
+        add("dynamic", "ok", f"dynamic limits evaluated ({len(resolved_cases)} case(s))")
+
+
 def _check_single_entry(
     state: WorkerState,
     entry: Mapping[str, Any],
@@ -469,6 +514,8 @@ def _check_single_entry(
     resolved_cases = [(case_key, resolve_preset(defaults, fields, pentry, components)) for case_key, pentry in cases]
     if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
         return finish(**out_meta)
+
+    _check_dynamic(state, model_id, fields, components, resolved_cases, add)
 
     # Reading the linked components' schemas may have switched to another library; switch back.
     state.load_model_module(model_id)

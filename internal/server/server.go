@@ -399,6 +399,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
 	s.mux.HandleFunc("GET /api/models/{id}", s.handleGetModel)
 	s.mux.HandleFunc("POST /api/models/{id}/render", s.handleRenderModel)
+	s.mux.HandleFunc("POST /api/models/{id}/dynamic", s.handleDynamicModel)
 	s.mux.HandleFunc("POST /api/models/{id}/export", s.handleExportModel)
 	s.mux.HandleFunc("GET /api/models/{id}/presets", s.handleGetPresets)
 	s.mux.HandleFunc("POST /api/models/{id}/presets", s.handleCreatePreset)

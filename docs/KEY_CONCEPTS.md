@@ -166,7 +166,8 @@ helpers from the `slidercad` package (or plain
 
 - **`param(...)` / `param_list(...)`:** Attach labels, units (`mm`, `°`, `deg`),
   bounds (`min`, `max`, `step`), help text (`desc`), and conditional visibility
-  (`when={"shape": ["L", "T"]}`).
+  (`when={"shape": ["L", "T"]}`). `min`, `max` and `when` can also be functions
+  of the params, for a limit or a condition a fixed value cannot express.
 - **`Literal[...]` / `Enum`:** Renders as a dropdown.
 - **`Optional[T]` (`T | None`):** Renders an **Auto** toggle so `create_<stem>`
   can compute a default when left `None`.
@@ -179,7 +180,11 @@ helpers from the `slidercad` package (or plain
       per-model defaults
       (`group(FastenerParams, params={"head_style": "through"})`). A spec has no
       Base, so `preset=` is required for it and must name one of its presets,
-      and it takes no `params=` or `bind=`.
+      and it takes no `params=` or `bind=`. On an optional spec, `preset=` can
+      be a function of the params: the picker then has an **Auto** entry, and
+      your code resolves `None` with the same function.
+    - **`compatible=`:** On a spec group, a function that greys out the presets
+      that do not fit the model's current values, with the reason.
     - **`show=(...)` / `hide=(...)`:** Scope which fields of a nested group
       appear in the parent's UI. A spec takes neither: its values are edited
       only in the spec. Hidden fields still keep their values and participate in
