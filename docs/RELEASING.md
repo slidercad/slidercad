@@ -103,15 +103,18 @@ Commit as `chore: release vX.Y.Z`.
 1. Confirm **CI is green on `main`** (`.github/workflows/ci.yml` runs
    formatting, frontend check/test/build, Python tests, Go `vet`/`-race`/builds
    across Linux, macOS, and Windows, and `cad-e2e` at both `highest` and
-   `lowest-direct`).
+   `lowest-direct`). The release and PyPI workflows do not run the tests again:
+   they wait for CI's run on the tagged commit and stop unless it passed.
 2. To support a newer `build123d` or `ocp_tessellate`, raise the upper bound in
    [`internal/setup/cad-requirements.txt`](../internal/setup/cad-requirements.txt)
    in a PR and verify its `cad-e2e` (`highest`) job passes on the new version.
    Never raise it without that run: fresh installs and upgrades follow the file,
    and the panel warns about any version above it.
 3. Run the local-only checks CI does not cover:
-    - `python tools/sync_demo_library.py --check` (when `slidercad-models` is
-      checked out beside `slidercad`)
+    - `python tools/sync_demo_library.py` with `slidercad-models` checked out
+      beside `slidercad` at its `main`: it syncs the demo library and pins that
+      commit for CI. Commit any change, so CI tests the release against the
+      library people will download.
     - `python -m slidercad_cli check ../slidercad-models` against a
       [`slidercad/models`](https://github.com/slidercad/models) checkout beside
       `slidercad`: that library's CI runs it only when the library changes
@@ -159,8 +162,9 @@ Python is set up.
     git push origin main vX.Y.Z
     ```
 
-3. Wait for `release.yml` to finish. It creates a **draft** GitHub Release with
-   the matching `CHANGELOG.md` section pre-filled as the release notes.
+3. Wait for `release.yml` to finish. It first waits for CI to pass on the
+   release commit, then creates a **draft** GitHub Release with the matching
+   `CHANGELOG.md` section pre-filled as the release notes.
 4. Edit the draft: title it like `vX.Y.Z (Alpha)`, review the pre-filled notes,
    keep the unsigned-app instructions while builds are unsigned, and check the
    assets and `SHA256SUMS.txt`. Then publish.

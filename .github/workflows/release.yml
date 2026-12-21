@@ -22,14 +22,23 @@ concurrency:
 
 jobs:
     prepare:
-        name: Prepare & Validate Web/Worker
+        name: Prepare
         runs-on: ubuntu-24.04
+        permissions:
+            actions: read # the CI run on the tagged commit
+            contents: read
         outputs:
             version: ${{ steps.meta.outputs.version }}
             is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
         steps:
             - name: Checkout
               uses: actions/checkout@v7
+
+            # CI has run every test on every platform for this commit; a release needs it green.
+            # A dry run from the Actions tab builds whatever it is given.
+            - name: Require CI to have passed
+              if: github.ref_type == 'tag'
+              uses: ./.github/actions/require-ci
 
             - name: Resolve release version
               id: meta
@@ -70,18 +79,11 @@ jobs:
               # Fails fast on a tag that is not vX.Y.Z, before three runners spend time building.
               run: python tools/stamp_version.py --check "$APP_VERSION"
 
-            - name: Check, test, and build frontend
+            - name: Build frontend
               working-directory: frontend
               run: |
                   npm ci
-                  npm run check
-                  npm test
                   npm run build
-
-            - name: Validate Python worker & slidercad package
-              run: |
-                  python -m pip install --upgrade pip pytest
-                  pytest -v python/tests slidercad_worker/tests tools
 
             - name: Upload built frontend assets
               uses: actions/upload-artifact@v7
@@ -122,28 +124,6 @@ jobs:
               run: |
                   $PSNativeCommandUseErrorActionPreference = $true
                   python tools/stamp_version.py "$env:APP_VERSION"
-
-            - name: Ensure MinGW gcc on PATH for -race tests
-              shell: pwsh
-              run: |
-                  $PSNativeCommandUseErrorActionPreference = $true
-                  if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
-                    if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
-                      "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-                    } else {
-                      choco install mingw -y
-                    }
-                  }
-
-            - name: Go vet & test (-race)
-              shell: pwsh
-              env:
-                  CGO_ENABLED: '1'
-              run: |
-                  $PSNativeCommandUseErrorActionPreference = $true
-                  go vet ./...
-                  go vet -tags server ./...
-                  go test -race -count=1 ./...
 
             - name: Install Wails v3 CLI
               shell: pwsh
@@ -287,14 +267,6 @@ jobs:
                   APP_VERSION: ${{ needs.prepare.outputs.version }}
               run: python tools/stamp_version.py "$APP_VERSION"
 
-            - name: Go vet & test (-race)
-              env:
-                  CGO_ENABLED: '1'
-              run: |
-                  go vet ./...
-                  go vet -tags server ./...
-                  go test -race -count=1 ./...
-
             - name: Install Wails v3 CLI
               run: |
                   for i in 1 2 3; do
@@ -404,14 +376,6 @@ jobs:
               env:
                   APP_VERSION: ${{ needs.prepare.outputs.version }}
               run: python tools/stamp_version.py "$APP_VERSION"
-
-            - name: Go vet & test (-race)
-              env:
-                  CGO_ENABLED: '1'
-              run: |
-                  go vet ./...
-                  go vet -tags server ./...
-                  go test -race -count=1 ./...
 
             - name: Install Wails v3 CLI
               run: |

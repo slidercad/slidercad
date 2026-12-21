@@ -80,15 +80,6 @@ jobs:
             - name: Run Python pytest suites
               run: pytest -n auto python/tests slidercad_worker/tests slidercad_cli/tests tools
 
-            - name: Checkout the reference library
-              uses: actions/checkout@v7
-              with:
-                  repository: slidercad/models
-                  path: slidercad-models
-
-            - name: Check the demo library mirror
-              run: python tools/sync_demo_library.py --check --models-repo slidercad-models
-
     go:
         name: Go (${{ matrix.os }})
         strategy:
@@ -190,10 +181,17 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v7
 
+            # The commit tools/sync_demo_library.py pinned, never the library's moving main, so a
+            # merge there cannot turn this repository's CI red.
+            - name: Read the pinned slidercad-models commit
+              id: models
+              run: echo "commit=$(grep -xE '[0-9a-f]{40}' tools/slidercad-models.lock)" >> "$GITHUB_OUTPUT"
+
             - name: Checkout the reference library
               uses: actions/checkout@v7
               with:
                   repository: slidercad/models
+                  ref: ${{ steps.models.outputs.commit }}
                   path: slidercad-models
 
             - name: Setup Go
@@ -212,6 +210,9 @@ jobs:
               with:
                   name: frontend-dist
                   path: frontend/dist
+
+            - name: Check the demo library mirror
+              run: python tools/sync_demo_library.py --check --models-repo slidercad-models
 
             - name: Install the CAD packages (${{ matrix.resolution }})
               run: |
@@ -235,3 +236,21 @@ jobs:
                   export E2E_PYTHON_PATH="$RUNNER_TEMP/cad-venv/bin/python"
                   export E2E_LIBRARY_DIR="$GITHUB_WORKSPACE/slidercad-models"
                   go test -tags e2e -v -count=1 ./tests/e2e/...
+
+    # The one check the main branch's ruleset requires, so the jobs above can change without
+    # touching it. It runs whatever happened above: a required check that is skipped counts as
+    # passed, which is what a job that needs a failed one would otherwise be.
+    passed:
+        name: CI passed
+        if: always()
+        needs: [frontend, python, go, cad-e2e]
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Fail unless every job passed
+              env:
+                  RESULTS: ${{ join(needs.*.result, ' ') }}
+              run: |
+                  echo "Job results: $RESULTS"
+                  for result in $RESULTS; do
+                    [ "$result" = success ] || exit 1
+                  done

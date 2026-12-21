@@ -1,0 +1,36 @@
+name: Demo Mirror
+
+# CI tests the slidercad-models commit pinned in tools/slidercad-models.lock, so a change to a
+# mirrored file there no longer turns this repository's CI red, and also no longer shows up in it.
+# This compares the demo library with the library's main branch each day and fails, which emails
+# the repository's owners, when a sync is due: python tools/sync_demo_library.py.
+
+on:
+    schedule:
+        - cron: '17 6 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        name: Demo library matches slidercad-models main
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Checkout the reference library
+              uses: actions/checkout@v7
+              with:
+                  repository: slidercad/models
+                  path: slidercad-models
+
+            - name: Setup Python 3.12
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.12'
+
+            - name: Check the demo library mirror
+              run: python tools/sync_demo_library.py --check --models-repo slidercad-models
