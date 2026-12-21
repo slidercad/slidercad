@@ -186,7 +186,9 @@ def test_a_failing_function_is_reported_for_its_field_only(
 ) -> None:
     fields = state.evaluate_dynamic("lib/models/box", {}, SCREWS)["fields"]
     assert fields["cut.width"] == {"max": 20.0}
-    assert fields["cut.scale"] == {"errors": {"max": "ZeroDivisionError: division by zero"}}
+    assert fields["cut.scale"].keys() == {"errors"}
+    # Only the exception's name is fixed: newer Pythons drop "float" from the message.
+    assert fields["cut.scale"]["errors"]["max"].startswith("ZeroDivisionError: ")
     assert fields["bad"]["errors"] == {
         "min": "returned nan, not a number",
         "max": "returned True, not a number",
