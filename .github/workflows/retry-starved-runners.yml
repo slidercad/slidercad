@@ -2,9 +2,10 @@ name: Retry Starved Runners
 
 # GitHub sometimes has no hosted runner to give a job (macOS arm64 most often). The job waits
 # about 15 minutes and is cancelled with "The job was not acquired by Runner of type hosted even
-# after multiple attempts", failing the run through no fault of the code. This re-runs the failed
-# jobs of such a run once. It ignores real failures and runs cancelled for any other reason, such
-# as CI's concurrency group cancelling a superseded push.
+# after multiple attempts", failing the run through no fault of the code. A runner can also fail
+# to reach github.com to check out ("unable to access 'https://github.com/..."). This re-runs the
+# failed jobs of such a run once. It ignores real failures and runs cancelled for any other
+# reason, such as CI's concurrency group cancelling a superseded push.
 
 on:
     workflow_run:
@@ -17,7 +18,7 @@ permissions:
 
 jobs:
     retry:
-        name: Re-run jobs that never got a runner
+        name: Re-run jobs that never got a runner or reached GitHub
         # Only the first attempt: a run that starves again is left for a person to look at.
         if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
         runs-on: ubuntu-24.04
@@ -33,19 +34,21 @@ jobs:
               run: |
                   set -euo pipefail
 
+                  # Messages GitHub's infrastructure fails with, never the code.
+                  infra="was not acquired by Runner|unable to access 'https://github.com/"
                   starved=""
                   for job in $(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" --paginate \
                       -q '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id'); do
                     if gh api "repos/$REPO/check-runs/$job/annotations" -q '.[].message' \
-                        | grep -q "was not acquired by Runner"; then
+                        | grep -qE "$infra"; then
                       starved="$starved $job"
                     fi
                   done
                   if [ -z "$starved" ]; then
-                    echo "No job was starved of a runner; nothing to re-run."
+                    echo "No job failed for want of a runner or of GitHub; nothing to re-run."
                     exit 0
                   fi
-                  echo "Jobs that never got a runner:$starved"
+                  echo "Jobs that failed for want of a runner or of GitHub:$starved"
 
                   # Re-running a superseded CI run would cancel the newer run in its concurrency group.
                   latest=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" -X GET \

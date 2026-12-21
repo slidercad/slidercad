@@ -119,9 +119,12 @@ jobs:
                   path: ~/.cache/apt-debs
                   key: apt-gtk4-webkit6-ubuntu-24.04-v1
 
+            # The runner's Microsoft package source has failed apt-get update before (an expired
+            # signature), and nothing installed here comes from it.
             - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
               if: runner.os == 'Linux'
               run: |
+                  sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
                   if [ "${{ steps.apt-cache.outputs.cache-hit }}" = "true" ] && compgen -G "$HOME/.cache/apt-debs/*.deb" >/dev/null; then
                     sudo dpkg -i "$HOME/.cache/apt-debs"/*.deb || (sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 -f install -y --no-install-recommends)
                   else
