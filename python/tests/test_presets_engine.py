@@ -10,10 +10,11 @@ PKG_ROOT = Path(__file__).resolve().parents[1]
 if str(PKG_ROOT) not in sys.path:
     sys.path.insert(0, str(PKG_ROOT))
 
+import pytest
 from slidercad.presets import (
     bind_values,
     component_links,
-    layer_component_presets,
+    component_picks,
     normalize_component_presets,
     resolve_component_preset,
     resolve_preset,
@@ -167,12 +168,20 @@ def test_save_keeps_only_component_presets_that_say_something() -> None:
     chosen = {"pull_tab": "base", "gridfinity": "base", "unknown": "foo"}
     current = {**BIN_DEFAULTS, "gridfinity": {"magnets": True, "magnet_diameter": 6.1}}
     # Base is implied for pull_tab, which is on by default; gridfinity is off by default, so "base" turns it on.
-    assert normalize_component_presets(chosen, current, BIN_DEFAULTS, BIN_FIELDS) == {"gridfinity": "base"}
+    assert normalize_component_presets(chosen, current, BIN_DEFAULTS, BIN_FIELDS, BIN_COMPONENTS) == {
+        "gridfinity": "base"
+    }
 
     declared = [BIN_FIELDS[0], {**BIN_FIELDS[1], "component_preset": "heavy_duty"}]
-    assert normalize_component_presets({"pull_tab": "heavy_duty"}, current, BIN_DEFAULTS, declared) == {}
-    assert normalize_component_presets({"pull_tab": "base"}, current, BIN_DEFAULTS, declared) == {"pull_tab": "base"}
-    assert normalize_component_presets({"pull_tab": "heavy_duty"}, {"pull_tab": None}, BIN_DEFAULTS, BIN_FIELDS) == {}
+    assert (
+        normalize_component_presets({"pull_tab": "heavy_duty"}, current, BIN_DEFAULTS, declared, BIN_COMPONENTS) == {}
+    )
+    assert normalize_component_presets({"pull_tab": "base"}, current, BIN_DEFAULTS, declared, BIN_COMPONENTS) == {
+        "pull_tab": "base"
+    }
+    assert (
+        normalize_component_presets({"pull_tab": "heavy_duty"}, {"pull_tab": None}, BIN_DEFAULTS, BIN_FIELDS, {}) == {}
+    )
 
     baseline = save_baseline(BIN_DEFAULTS, BIN_FIELDS, {"pull_tab": "heavy_duty"}, BIN_COMPONENTS)
     assert baseline["pull_tab"] == {"length": 8.0, "width": 20.0, "hanging_hole": False}
@@ -193,15 +202,17 @@ def test_a_user_layer_sits_on_its_preset_so_library_fixes_still_reach_it() -> No
 
 def test_a_user_layer_keeps_only_what_differs_from_the_preset_below() -> None:
     below = {"component_presets": {"pull_tab": "heavy_duty"}, "params": {"core": {"rim_diameter": 75.0}}}
-    below_values = resolve_preset(BIN_DEFAULTS, BIN_FIELDS, below, BIN_COMPONENTS)
     current = {
         "core": {"rim_diameter": 75.0},
         "pull_tab": {"length": 7.0, "width": 16.0, "hanging_hole": False},
         "gridfinity": None,
     }
     # The same pick as the preset below says nothing; going back to the group's own preset does.
-    assert layer_component_presets({"pull_tab": "heavy_duty"}, current, below, below_values, BIN_FIELDS) == {}
-    picks = layer_component_presets({}, current, below, below_values, BIN_FIELDS)
+    unchanged = normalize_component_presets(
+        {"pull_tab": "heavy_duty"}, current, BIN_DEFAULTS, BIN_FIELDS, BIN_COMPONENTS, below
+    )
+    assert unchanged == {}
+    picks = normalize_component_presets({}, current, BIN_DEFAULTS, BIN_FIELDS, BIN_COMPONENTS, below)
     assert picks == {"pull_tab": "base"}
 
     baseline = save_baseline(BIN_DEFAULTS, BIN_FIELDS, picks, BIN_COMPONENTS, below)
@@ -212,7 +223,7 @@ def test_a_user_layer_keeps_only_what_differs_from_the_preset_below() -> None:
     assert resolve_preset(BIN_DEFAULTS, BIN_FIELDS, {**below, "user_layer": layer}, BIN_COMPONENTS) == current
 
 
-def test_nullable_and_nested_groups_in_normalize_and_layer_component_presets() -> None:
+def test_save_handles_nullable_and_nested_groups() -> None:
     nested_fields = [
         _group(
             "outer",
@@ -223,27 +234,104 @@ def test_nullable_and_nested_groups_in_normalize_and_layer_component_presets() -
     ]
     defaults = {"outer": None, "tab": {"length": 6.0}, "spec": None}
     # Disabled ancestor skips nested component link; off-by-default group with no chosen key records own preset.
-    assert normalize_component_presets({"outer.inner": "other", "spec": ""}, defaults, defaults, nested_fields) == {}
+    assert (
+        normalize_component_presets({"outer.inner": "other", "spec": ""}, defaults, defaults, nested_fields, {}) == {}
+    )
     enabled_current = {"outer": {"inner": {"x": 1}}, "tab": {"length": 6.0}, "spec": {"d": 10.0}}
-    assert normalize_component_presets({}, enabled_current, defaults, nested_fields) == {
+    assert normalize_component_presets({}, enabled_current, defaults, nested_fields, {}) == {
         "outer.inner": "alt",
         "spec": "s10",
     }
 
     # Turning a group OFF emits no component_presets entry in the user layer, even if below had one.
     below = {"component_presets": {"tab": "heavy_duty"}}
-    below_values = {"outer": None, "tab": {"length": 8.0}, "spec": None}
     disabled_current = {"outer": None, "tab": None, "spec": None}
-    assert layer_component_presets({}, disabled_current, below, below_values, nested_fields) == {}
+    assert normalize_component_presets({}, disabled_current, defaults, nested_fields, {}, below) == {}
 
     # Turning an off-in-below group ON preserves its picked preset even when picked == own.
-    assert layer_component_presets(
-        {"outer.inner": "alt", "spec": "s10"},
-        enabled_current,
-        below,
-        below_values,
-        nested_fields,
+    assert normalize_component_presets(
+        {"outer.inner": "alt", "spec": "s10"}, enabled_current, defaults, nested_fields, {}, below
     ) == {"outer.inner": "alt", "spec": "s10", "tab": "base"}
+
+
+# A latch whose screw is a spec: `plain` keeps the latch's own m3 screw, `wide` uses m5 and `bare` has none.
+SCREW = {"component_id": "lib/screw", "component_role": "spec", "component_preset": "m3", "nullable": True}
+LATCH_FIELDS = [
+    _group(
+        "latch",
+        [_field("latch.width"), _group("latch.screw", [_field("latch.screw.d")], **SCREW)],
+        component_id="lib/latch",
+    )
+]
+LATCH_DEFAULTS = {"latch": {"width": 10.0, "screw": {"d": 3.0}}}
+LATCH_COMPONENTS = {
+    "lib/latch": {
+        "defaults": LATCH_DEFAULTS["latch"],
+        "fields": [_field("width"), _group("screw", [_field("screw.d")], **SCREW)],
+        "presets": [
+            {"key": "plain", "params": {"width": 15.0}},
+            {"key": "wide", "params": {"width": 20.0}, "component_presets": {"screw": "m5"}},
+            {"key": "bare", "params": {"screw": None}},
+        ],
+    },
+    "lib/screw": {
+        "role": "spec",
+        "defaults": {},
+        "fields": [_field("d")],
+        "presets": [{"key": f"m{d}", "params": {"d": float(d)}} for d in (3, 4, 5)],
+    },
+}
+
+
+def _changed(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    """The sparse params a save stores, as Go diffs them."""
+    out: dict[str, Any] = {}
+    for key, value in current.items():
+        below = baseline.get(key)
+        if value != below:
+            out[key] = _changed(value, below) if isinstance(value, dict) and isinstance(below, dict) else value
+    return out
+
+
+def test_component_picks_follow_the_component_around_them() -> None:
+    def picks(preset: dict[str, Any] | None) -> dict[str, str]:
+        return component_picks(LATCH_FIELDS, LATCH_COMPONENTS, preset)
+
+    assert picks(None) == {"latch": "base", "latch.screw": "m3"}
+    assert picks({"component_presets": {"latch": "wide"}}) == {"latch": "wide", "latch.screw": "m5"}
+    assert picks({"component_presets": {"latch.screw": "m4", "latch": "wide"}})["latch.screw"] == "m4"
+    # Picking the latch again in the user's changes drops the screw picked below it.
+    below = {"component_presets": {"latch": "wide", "latch.screw": "m4"}}
+    assert picks({**below, "user_layer": {"component_presets": {"latch": "plain"}}})["latch.screw"] == "m3"
+
+
+@pytest.mark.parametrize("below", [None, {"latch": "wide"}, {"latch": "plain", "latch.screw": "m4"}, {"latch": "bare"}])
+@pytest.mark.parametrize("latch", ["base", "plain", "wide", "bare"])
+@pytest.mark.parametrize("screw", ["m3", "m4", "m5", None])
+def test_a_saved_pick_inside_a_component_preset_opens_as_it_was(
+    below: dict[str, str] | None, latch: str, screw: str | None
+) -> None:
+    under = {"component_presets": below} if below else None
+    values = resolve_component_preset("lib/latch", latch, LATCH_COMPONENTS)
+    current = {"latch": {**values, "screw": {"d": float(screw[1:])} if screw else None}}
+    chosen = {"latch": latch, "latch.screw": screw or "m3"}
+
+    kept = normalize_component_presets(chosen, current, LATCH_DEFAULTS, LATCH_FIELDS, LATCH_COMPONENTS, under)
+    baseline = save_baseline(LATCH_DEFAULTS, LATCH_FIELDS, kept, LATCH_COMPONENTS, under)
+    saved = {"component_presets": kept, "params": _changed(current, baseline)}
+    preset = {**under, "user_layer": saved} if under else saved
+
+    assert resolve_preset(LATCH_DEFAULTS, LATCH_FIELDS, preset, LATCH_COMPONENTS) == current
+    if screw:
+        assert "screw" not in saved["params"].get("latch", {}), "a spec's values are never stored in a preset"
+        assert component_picks(LATCH_FIELDS, LATCH_COMPONENTS, preset) == chosen
+
+
+def test_a_pick_the_component_preset_already_makes_is_not_saved() -> None:
+    current = {"latch": {"width": 20.0, "screw": {"d": 5.0}}}
+    chosen = {"latch": "wide", "latch.screw": "m5"}
+    kept = normalize_component_presets(chosen, current, LATCH_DEFAULTS, LATCH_FIELDS, LATCH_COMPONENTS)
+    assert kept == {"latch": "wide"}
 
 
 def test_hidden_links_are_skipped_and_shared_specs_resolve_independently() -> None:
@@ -270,7 +358,7 @@ def test_hidden_links_are_skipped_and_shared_specs_resolve_independently() -> No
         "lug": {"profile": dict(spec_defaults)},
     }
     chosen = normalize_component_presets(
-        {"rail_a": "s10", "rail_b": "s15", "lug.profile": "s15"}, defaults, defaults, fields
+        {"rail_a": "s10", "rail_b": "s15", "lug.profile": "s15"}, defaults, defaults, fields, components
     )
     assert chosen == {"rail_a": "s10", "rail_b": "s15"}
     baseline = save_baseline(defaults, fields, chosen, components)

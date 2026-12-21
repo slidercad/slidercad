@@ -55,11 +55,12 @@ import {
 	getParamByPath,
 	isPlainObject,
 	mergeWithDefaults,
-	normalizeComponentPresetsForSave,
 	normalizeParamsWithFields,
 	paramsEqual,
 	presetValues,
 	setParamByPath,
+	significantComponentPresets,
+	withComponentPick,
 } from './params';
 import type {
 	AppearanceConfig,
@@ -666,11 +667,11 @@ export class StudioState {
 	presetDefaults = $derived.by<ParamsRecord>(() => presetValues(this.selectedPreset, this.defaults));
 
 	presetComponentPresets = $derived.by<Record<string, string>>(() =>
-		extractComponentPresetSelections(this.selectedPreset, this.fields),
+		extractComponentPresetSelections(this.selectedPreset, this.fields, this.components),
 	);
 
 	effectiveComponentPresets = $derived.by<Record<string, string>>(() =>
-		normalizeComponentPresetsForSave(this.selectedComponentPresets, this.params, this.defaults, this.fields),
+		significantComponentPresets(this.selectedComponentPresets, this.params, this.defaults, this.fields),
 	);
 
 	/**
@@ -682,7 +683,7 @@ export class StudioState {
 	);
 
 	effectivePresetComponentPresets = $derived.by<Record<string, string>>(() =>
-		normalizeComponentPresetsForSave(this.presetComponentPresets, this.presetDefaults, this.defaults, this.fields),
+		significantComponentPresets(this.presetComponentPresets, this.presetDefaults, this.defaults, this.fields),
 	);
 
 	paramsModified = $derived(
@@ -1652,7 +1653,11 @@ export class StudioState {
 			const mem = this.paramMemory.get(modelId);
 			if (initialPresetKey && explicitPreset !== undefined) {
 				this.selectedPresetKey = explicitPreset?.key ?? BASE_PRESET_KEY;
-				this.selectedComponentPresets = extractComponentPresetSelections(explicitPreset, this.fields);
+				this.selectedComponentPresets = extractComponentPresetSelections(
+					explicitPreset,
+					this.fields,
+					this.components,
+				);
 				this.params = presetValues(explicitPreset, this.defaults);
 			} else if (mem) {
 				const memPreset =
@@ -1663,7 +1668,7 @@ export class StudioState {
 				this.selectedPresetKey = memPreset;
 				const foundMemPreset = this.presets.find((p) => p.key === memPreset) ?? null;
 				this.selectedComponentPresets = {
-					...extractComponentPresetSelections(foundMemPreset, this.fields),
+					...extractComponentPresetSelections(foundMemPreset, this.fields, this.components),
 					...(mem.selectedComponentPresets ?? {}),
 				};
 				this.params = normalizeParamsWithFields(
@@ -1673,7 +1678,7 @@ export class StudioState {
 			} else {
 				const opening = this.openingPreset();
 				this.selectedPresetKey = opening?.key ?? BASE_PRESET_KEY;
-				this.selectedComponentPresets = extractComponentPresetSelections(opening, this.fields);
+				this.selectedComponentPresets = extractComponentPresetSelections(opening, this.fields, this.components);
 				this.params = presetValues(opening, this.defaults);
 			}
 
@@ -1727,7 +1732,7 @@ export class StudioState {
 		this.selectedPresetKey = found ? found.key : BASE_PRESET_KEY;
 		this.exportFilenameEdited = false;
 		this.nullableGroupMemory.clear();
-		this.selectedComponentPresets = extractComponentPresetSelections(found, this.fields);
+		this.selectedComponentPresets = extractComponentPresetSelections(found, this.fields, this.components);
 		this.params = presetValues(found, this.defaults);
 		if (this.activeModelId) {
 			this.paramMemory.delete(this.activeModelId);
@@ -1750,10 +1755,12 @@ export class StudioState {
 		if (!groupField) return;
 		const resolved = componentPresetValues(groupField, normalizedKey, this.components);
 		this.recordUndo();
-		this.selectedComponentPresets = {
-			...this.selectedComponentPresets,
-			[groupPath]: normalizedKey,
-		};
+		this.selectedComponentPresets = withComponentPick(
+			this.selectedComponentPresets,
+			groupField,
+			normalizedKey,
+			this.components,
+		);
 		this.params = setParamByPath(this.params, groupPath, resolved);
 		if (this.debounceTimer) {
 			clearTimeout(this.debounceTimer);
@@ -2093,11 +2100,7 @@ export class StudioState {
 
 	/** The current values and component preset picks, as a preset save sends them. */
 	private presetValuesPayload(): api.PresetValuesPayload {
-		const componentPresets = this.effectiveComponentPresets;
-		return {
-			params: this.params,
-			...(Object.keys(componentPresets).length > 0 ? { component_presets: componentPresets } : {}),
-		};
+		return { params: this.params, component_presets: this.selectedComponentPresets };
 	}
 
 	/** Takes in a save's answer: every preset as it now stands, with the saved one selected. */
@@ -2119,7 +2122,7 @@ export class StudioState {
 		if (select && resp.selected_key) {
 			this.selectedPresetKey = resp.selected_key;
 			const savedPreset = this.presets.find((p) => p.key === resp.selected_key) ?? null;
-			this.selectedComponentPresets = extractComponentPresetSelections(savedPreset, this.fields);
+			this.selectedComponentPresets = extractComponentPresetSelections(savedPreset, this.fields, this.components);
 		}
 	}
 
@@ -2235,7 +2238,7 @@ export class StudioState {
 		this.applySavedPresets(modelId, resp, false);
 		if (this.isCurrentModel(modelId) && this.selectedPresetKey === key) {
 			const reverted = this.selectedPreset;
-			this.selectedComponentPresets = extractComponentPresetSelections(reverted, this.fields);
+			this.selectedComponentPresets = extractComponentPresetSelections(reverted, this.fields, this.components);
 			this.params = presetValues(reverted, this.defaults);
 			void this.triggerRender(false);
 		}
@@ -2290,12 +2293,20 @@ export class StudioState {
 		if (this.selectedPresetKey === key) {
 			const stillPresent = this.presets.find((p) => p.key === key);
 			if (stillPresent) {
-				this.selectedComponentPresets = extractComponentPresetSelections(stillPresent, this.fields);
+				this.selectedComponentPresets = extractComponentPresetSelections(
+					stillPresent,
+					this.fields,
+					this.components,
+				);
 				this.params = presetValues(stillPresent, this.defaults);
 			} else {
 				const fallback = this.presetAfterLoss();
 				this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
-				this.selectedComponentPresets = extractComponentPresetSelections(fallback, this.fields);
+				this.selectedComponentPresets = extractComponentPresetSelections(
+					fallback,
+					this.fields,
+					this.components,
+				);
 				this.params = presetValues(fallback, this.defaults);
 			}
 			this.paramMemory.delete(modelId);
@@ -2456,7 +2467,7 @@ export class StudioState {
 
 			if ((resp.updated ?? 0) > 0) {
 				this.selectedPresetKey = 'base';
-				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields);
+				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields, this.components);
 				this.params = presetValues(null, this.defaults);
 				this.lastRenderedKey = '';
 				this.lastRenderedWithPreview = false;
@@ -2790,7 +2801,7 @@ export class StudioState {
 							}
 							const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
 							this.selectedComponentPresets = {
-								...extractComponentPresetSelections(activePreset, this.fields),
+								...extractComponentPresetSelections(activePreset, this.fields, this.components),
 								...componentEdits,
 							};
 							const base = presetValues(activePreset, this.defaults);
@@ -2849,11 +2860,19 @@ export class StudioState {
 				if (!stillExists) {
 					const fallback = this.presetAfterLoss();
 					this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
-					this.selectedComponentPresets = extractComponentPresetSelections(fallback, this.fields);
+					this.selectedComponentPresets = extractComponentPresetSelections(
+						fallback,
+						this.fields,
+						this.components,
+					);
 					this.params = presetValues(fallback, this.defaults);
 					void this.triggerRender(false);
 				} else {
-					this.selectedComponentPresets = extractComponentPresetSelections(activePreset, this.fields);
+					this.selectedComponentPresets = extractComponentPresetSelections(
+						activePreset,
+						this.fields,
+						this.components,
+					);
 					const nextParams = presetValues(activePreset, this.defaults);
 					if (!paramsEqual(this.params, nextParams)) {
 						this.params = nextParams;

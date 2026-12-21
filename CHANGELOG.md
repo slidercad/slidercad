@@ -22,6 +22,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- **A spec or component picked inside a component** is no longer lost when the preset also picks that component's preset: a Gridfinity base preset with a different magnet reopened with the wrong magnet. Picking a component's preset now also shows the picks inside it as that preset has them.
 - **Component and spec presets saved in a user customization** stay selected after saving and are kept on later saves instead of reverting to the library preset's pick.
 - **Dangling spec presets in a user customization** are now flagged on the preset instead of silently falling back to the model's defaults.
 - **Nullable component groups in user customizations** preserve their preset link when re-enabled against a preset that disabled them, and omit spurious `component_presets` entries when disabled.

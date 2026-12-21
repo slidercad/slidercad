@@ -15,7 +15,8 @@ A preset resolves in layers:
 1. the model's defaults;
 2. for each group the preset names a component preset for (``component_presets``), that
    component's defaults and preset, resolved the same way, then the values the model pins on
-   the group's hidden fields (``group(params=...)``);
+   the group's hidden fields (``group(params=...)``); a component preset named for a group
+   inside that component goes on top;
 3. the preset's own sparse ``params``;
 4. the user's changes to it (``user_layer``), when the app has them: its own
    ``component_presets`` and sparse ``params``, measured against the preset below;
@@ -92,59 +93,44 @@ def save_baseline(
     return baseline
 
 
+def component_picks(fields: Fields, components: Components, preset: Mapping[str, Any] | None = None) -> dict[str, str]:
+    """The component preset each visible linked group is on under ``preset``; ``None`` is the model's defaults.
+
+    A group nobody picked for is on what the component around it uses: the pick of that
+    component's own preset, else the one its ``group(preset=...)`` declares, or Base.
+    """
+    return _picks(fields, components, preset, frozenset())
+
+
 def normalize_component_presets(
     chosen: Mapping[str, str],
     current: Mapping[str, Any],
     defaults: Mapping[str, Any],
     fields: Fields,
+    components: Components,
+    below: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
-    """The ``component_presets`` worth saving from the component presets picked in the UI.
+    """The ``component_presets`` worth saving from the component presets ``chosen`` in the UI.
 
-    Keeps only visible component groups that are on in ``current``. A group's own preset (the
-    one its ``group(preset=...)`` declares, or Base) is implied, so it is left out, except that
-    a group off by default records its own preset to say the preset turns it on.
+    Keeps only visible component groups that are on in ``current``, and of those only the picks
+    that differ from where the group would be without them: on what the preset ``below`` (or the
+    model) and the picks already kept for the groups around it give. A group that would be off
+    records its pick to say the preset turns it on.
     """
+    links = component_links(fields)
+    picked = component_picks(fields, components, {"component_presets": chosen})
+    without = component_picks(fields, components, below)
+    baseline = save_baseline(defaults, fields, {}, components, below)
     out: dict[str, str] = {}
-    for path, field in component_links(fields).items():
+    for path, field in links.items():  # outer groups first
         if _group_is_disabled(current, path):
             continue  # a disabled group (or one under a disabled ancestor) carries no component preset
-        value = _get_path(current, path)
-        off_by_default = _group_is_disabled(defaults, path)
-        own = (field.get("component_preset") or "").strip() or "base"
-        key = (chosen.get(path) or "").strip()
-        if not key:
-            if off_by_default and value is not None:
-                out[path] = own
-        elif key != own or off_by_default:
-            out[path] = key
-    return out
-
-
-def layer_component_presets(
-    kept: Mapping[str, str],
-    current: Mapping[str, Any],
-    below: Mapping[str, Any],
-    below_values: Mapping[str, Any],
-    fields: Fields,
-) -> dict[str, str]:
-    """The component presets of a user's changes to the preset ``below``: those it picks differently.
-
-    ``kept`` is what :func:`normalize_component_presets` keeps from the UI's picks. A group left
-    out of either falls back to its own preset (the one ``group(preset=...)`` declares, or Base).
-    """
-    below_picks = below.get("component_presets") or {}
-    out: dict[str, str] = {}
-    for path, field in component_links(fields).items():
-        if _group_is_disabled(current, path):
-            continue  # no bogus component_presets entry for a disabled group
-        own = (field.get("component_preset") or "").strip() or "base"
-        picked = (kept.get(path) or "").strip() or own
-        if _group_is_disabled(below_values, path):
-            out[path] = picked
-        else:
-            below_key = (below_picks.get(path) or "").strip() or own
-            if picked != below_key:
-                out[path] = picked
+        turned_on = _get_path(current, path) is not None and _group_is_disabled(baseline, path)
+        if picked[path] == without[path] and not turned_on:
+            continue
+        out[path] = picked[path]
+        _pick(without, path, field, picked[path], components, frozenset())
+        baseline = save_baseline(defaults, fields, out, components, below)
     return out
 
 
@@ -192,6 +178,42 @@ def component_links(fields: Fields) -> dict[str, Mapping[str, Any]]:
             links[field["path"]] = field
         links.update(component_links(field.get("children") or ()))
     return links
+
+
+def _picks(
+    fields: Fields, components: Components, preset: Mapping[str, Any] | None, visited: frozenset[str]
+) -> dict[str, str]:
+    links = component_links(fields)  # outer groups first
+    picks: dict[str, str] = {}
+    for path, field in links.items():
+        if path not in picks:
+            own = (field.get("component_preset") or "").strip() or "base"
+            _pick(picks, path, field, own, components, visited)
+    for layer in (preset or {}, (preset or {}).get("user_layer") or {}):
+        named = layer.get("component_presets") or {}
+        for path, field in links.items():
+            if key := (named.get(path) or "").strip():
+                _pick(picks, path, field, key, components, visited)
+    return picks
+
+
+def _pick(
+    picks: dict[str, str],
+    path: str,
+    field: Mapping[str, Any],
+    key: str,
+    components: Components,
+    visited: frozenset[str],
+) -> None:
+    """Put the group at ``path`` on ``key``, and the groups inside it on what that preset uses."""
+    picks[path] = key
+    component_id = field["component_id"]
+    bundle = components.get(component_id)
+    if bundle is None or component_id in visited:
+        return
+    preset = next((p for p in bundle.get("presets") or () if p.get("key") == key), None)
+    inside = _picks(bundle.get("fields") or (), components, preset, visited | {component_id})
+    picks.update({f"{path}.{inner}": inner_key for inner, inner_key in inside.items()})
 
 
 def _resolve(
@@ -296,8 +318,7 @@ def _layer(
             base = _component_values(
                 field["component_id"], key, components, fallback, field.get("pinned_params"), visited
             )
-            if override_map is not None:
-                _layer(base, children, {}, override_map, components, visited)
+            _layer(base, children, component_presets, override_map, components, visited)
             target[name] = base
         elif override_map is not None:
             if isinstance(current, Mapping):

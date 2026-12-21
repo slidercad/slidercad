@@ -9,7 +9,7 @@ import {
 	findUserComponentPresetWarnings,
 	getParamByPath,
 	mergeWithDefaults,
-	normalizeComponentPresetsForSave,
+	significantComponentPresets,
 	normalizeParamsWithFields,
 	paramsEqual,
 	prefixFieldPaths,
@@ -17,6 +17,7 @@ import {
 	setParamByPath,
 	splitFields,
 	stepNumber,
+	withComponentPick,
 } from './params';
 import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
 
@@ -295,14 +296,14 @@ describe('params helpers', () => {
 			params: { core: { rim_diameter: 101.5 }, pull_tab: { hanging_hole: true } },
 		};
 
-		expect(extractComponentPresetSelections(preset, fields)).toEqual({
+		expect(extractComponentPresetSelections(preset, fields, {})).toEqual({
 			pull_tab: 'heavy_duty',
 			gridfinity: 'no_magnets',
 		});
 
 		// Save normalization omits implicit default for enabled pull_tab, preserves explicit default for disabled-by-default gridfinity
 		expect(
-			normalizeComponentPresetsForSave(
+			significantComponentPresets(
 				{ pull_tab: 'base', gridfinity: 'base' },
 				{
 					core: { rim_diameter: 54 },
@@ -320,12 +321,12 @@ describe('params helpers', () => {
 			{ ...fields[1], component_preset: 'heavy_duty' },
 			fields[2],
 		];
-		expect(extractComponentPresetSelections(null, fieldsWithBasePreset)).toEqual({
+		expect(extractComponentPresetSelections(null, fieldsWithBasePreset, {})).toEqual({
 			pull_tab: 'heavy_duty',
 			gridfinity: 'base',
 		});
 		expect(
-			normalizeComponentPresetsForSave(
+			significantComponentPresets(
 				{ pull_tab: 'heavy_duty' },
 				{ pull_tab: { length: 8 } },
 				defaults,
@@ -333,7 +334,7 @@ describe('params helpers', () => {
 			),
 		).toEqual({});
 		expect(
-			normalizeComponentPresetsForSave(
+			significantComponentPresets(
 				{ pull_tab: 'base' },
 				{ pull_tab: { length: 6 } },
 				defaults,
@@ -348,6 +349,52 @@ describe('params helpers', () => {
 		expect(
 			evaluateWhen({ gridfinity: null }, { gridfinity: { magnets: true }, structure: { wall: 3 } }, { wall: 3 }),
 		).toBe(false);
+	});
+
+	it('picking a component preset resets the picks inside it to what that preset uses', () => {
+		const leaf = (path: string): ParamField => ({
+			name: path.split('.').pop()!,
+			path,
+			label: path,
+			type: 'float',
+			default: 3,
+			description: '',
+		});
+		const group = (path: string, componentId: string, children: ParamField[], preset?: string): ParamField => ({
+			...leaf(path),
+			type: 'group',
+			component_id: componentId,
+			component_preset: preset,
+			children,
+		});
+		const preset = (key: string, picks?: Record<string, string>): Preset => ({
+			key,
+			label: key,
+			description: '',
+			source: 'library',
+			params: {},
+			component_presets: picks,
+		});
+		const latch = group('latch', 'latch', [group('latch.screw', 'screw', [leaf('latch.screw.d')], 'm3')]);
+		const components = {
+			latch: {
+				id: 'latch',
+				name: 'Latch',
+				defaults: {},
+				fields: [group('screw', 'screw', [leaf('screw.d')], 'm3')],
+				presets: [preset('plain'), preset('wide', { screw: 'm5' })],
+			},
+			screw: { id: 'screw', name: 'Screw', defaults: {}, fields: [leaf('d')], presets: [preset('m3')] },
+		};
+
+		const stale = { latch: 'base', 'latch.screw': 'm4' };
+		expect(withComponentPick(stale, latch, 'plain', components)).toEqual({ latch: 'plain', 'latch.screw': 'm3' });
+		expect(withComponentPick(stale, latch, 'wide', components)).toEqual({ latch: 'wide', 'latch.screw': 'm5' });
+
+		const opened = (picks: Record<string, string>) =>
+			extractComponentPresetSelections(preset('p', picks), [latch], components);
+		expect(opened({ latch: 'wide' })).toEqual({ latch: 'wide', 'latch.screw': 'm5' });
+		expect(opened({ 'latch.screw': 'm4', latch: 'wide' })).toEqual({ latch: 'wide', 'latch.screw': 'm4' });
 	});
 
 	it('skips hidden nested component links and keeps sibling spec selections independent', () => {
@@ -439,7 +486,7 @@ describe('params helpers', () => {
 		expect(collectComponentFields(fields).map((f) => f.path)).toEqual(['rail_a', 'rail_b', 'lug']);
 
 		// Both sibling spec fields keep independent preset selections and resolve independently
-		expect(extractComponentPresetSelections(null, fields)).toEqual({
+		expect(extractComponentPresetSelections(null, fields, {})).toEqual({
 			rail_a: 's15',
 			rail_b: 's10',
 			lug: 'base',
@@ -646,7 +693,7 @@ describe('user-layer component presets and warnings', () => {
 			user_layer: { component_presets: { tab: 'custom_tab', magnet: '   ' } },
 			params: {},
 		};
-		expect(extractComponentPresetSelections(preset, fields)).toEqual({
+		expect(extractComponentPresetSelections(preset, fields, {})).toEqual({
 			tab: 'custom_tab',
 			magnet: 'm6x2',
 		});
@@ -659,7 +706,7 @@ describe('user-layer component presets and warnings', () => {
 			user_layer: { component_presets: { magnet: 'm6x3_local' } },
 			params: {},
 		};
-		expect(extractComponentPresetSelections(baseFallback, fields)).toEqual({
+		expect(extractComponentPresetSelections(baseFallback, fields, {})).toEqual({
 			tab: 'standard',
 			magnet: 'm6x3_local',
 		});
