@@ -1,0 +1,46 @@
+name: Require CI
+description: >-
+    Wait for the CI workflow's run on this commit and fail unless it passed. A release ships a commit CI has already
+    tested on every platform, so it checks that result instead of running the tests again. The calling job needs the
+    actions: read permission.
+
+runs:
+    using: composite
+    steps:
+        - name: Wait for CI to pass on this commit
+          shell: bash
+          env:
+              GH_TOKEN: ${{ github.token }}
+              REPO: ${{ github.repository }}
+              SHA: ${{ github.sha }}
+          run: |
+              set -euo pipefail
+              # A tag is usually pushed with or just after its commit, so CI may still be running.
+              # A commit CI never ran on (never pushed to main) is refused after a few minutes.
+              missing=0
+              while :; do
+                if [ "$SECONDS" -gt 3600 ]; then
+                  echo "::error::CI has not finished on $SHA after an hour."
+                  exit 1
+                fi
+                state=$(gh run list --repo "$REPO" --workflow CI --commit "$SHA" --limit 1 \
+                    --json status,conclusion \
+                    -q 'if length == 0 then "missing" elif .[0].status == "completed" then .[0].conclusion else "running" end')
+                case "$state" in
+                  success)
+                    echo "CI passed on $SHA."
+                    exit 0 ;;
+                  running)
+                    sleep 20 ;;
+                  missing)
+                    missing=$((missing + 1))
+                    if [ "$missing" -gt 15 ]; then
+                      echo "::error::CI has not run on $SHA. Release a commit on main."
+                      exit 1
+                    fi
+                    sleep 20 ;;
+                  *)
+                    echo "::error::CI did not pass on $SHA ($state). Fix main, then release again."
+                    exit 1 ;;
+                esac
+              done

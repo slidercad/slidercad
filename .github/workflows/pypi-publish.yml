@@ -11,22 +11,27 @@ permissions:
 
 jobs:
     build:
-        name: Test & Build slidercad wheel/sdist
+        name: Build slidercad wheel/sdist
         runs-on: ubuntu-24.04
+        permissions:
+            actions: read # the CI run on the tagged commit
+            contents: read
         steps:
             - name: Checkout
               uses: actions/checkout@v7
+
+            # A tag publishes at once and for good, so only a commit CI has passed.
+            - name: Require CI to have passed
+              if: startsWith(github.ref, 'refs/tags/py-v')
+              uses: ./.github/actions/require-ci
 
             - name: Setup Python 3.12
               uses: actions/setup-python@v7
               with:
                   python-version: '3.12'
 
-            - name: Install build and test tools
-              run: python -m pip install --upgrade pip pytest build twine
-
-            - name: Run slidercad package tests
-              run: pytest -v python/tests
+            - name: Install build tools
+              run: python -m pip install --upgrade pip build twine
 
             - name: Verify tag matches the package's __version__
               if: startsWith(github.ref, 'refs/tags/py-v')
