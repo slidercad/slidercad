@@ -134,10 +134,12 @@ test('spec groups show Not set, reject incomplete saves, save variants, and filt
 	const m2Option = app.page.getByRole('listbox').getByRole('option', { name: /^M2/ });
 	const m3Option = app.page.getByRole('listbox').getByRole('option', { name: /^M3/ });
 	const m4Option = app.page.getByRole('listbox').getByRole('option', { name: /^M4/ });
+	await expect(m3Option).not.toHaveAttribute('aria-disabled', 'true');
+	await expect(m4Option).not.toHaveAttribute('aria-disabled', 'true');
+	await expect(m2Option).toHaveCount(0);
+	await app.page.getByRole('button', { name: 'Show 1 incompatible' }).click();
 	await expect(m2Option).toHaveAttribute('aria-disabled', 'true');
 	await expect(m2Option).toContainText('No flat head listed');
-	await expect(m3Option).toHaveAttribute('aria-disabled', 'false');
-	await expect(m4Option).toHaveAttribute('aria-disabled', 'false');
 	await app.page.keyboard.press('Escape');
 
 	// Hover the Spec link to verify nested variant values render in the summary tooltip.
@@ -148,9 +150,10 @@ test('spec groups show Not set, reject incomplete saves, save variants, and filt
 	// Switch Head to socket: M2 becomes selectable, and its tooltip shows Flat as "Not set".
 	await params.getByRole('combobox', { name: /^Head/ }).selectOption('socket');
 	await screwButton.click();
-	await expect(app.page.getByRole('listbox').getByRole('option', { name: /^M2/ })).toHaveAttribute(
+	await expect(app.page.getByRole('button', { name: /incompatible/ })).toHaveCount(0);
+	await expect(app.page.getByRole('listbox').getByRole('option', { name: /^M2/ })).not.toHaveAttribute(
 		'aria-disabled',
-		'false',
+		'true',
 	);
 	await app.page.getByRole('listbox').getByRole('option', { name: /^M2/ }).click();
 	await params.getByRole('button', { name: /Open Machine Screw spec/ }).hover();
