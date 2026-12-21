@@ -102,7 +102,8 @@ type Server struct {
 	pendingOrigins map[string]config.LibraryOrigin
 
 	// libraryOpMu keeps library list saves (which re-watch folders) from
-	// running while an update swaps a library folder.
+	// running while an update swaps a library folder, and keeps startup from
+	// applying a config that a save has since replaced.
 	libraryOpMu sync.Mutex
 
 	sseMu               sync.Mutex
@@ -263,6 +264,8 @@ func librarySpecs(cfg config.Config) []worker.LibrarySpec {
 // StartServices boots the Python worker and library watcher using persisted config.
 func (s *Server) StartServices() {
 	s.syncCLIFiles()
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	cfg := s.cfgStore.Get()
 	if cfg.NeedsOnboarding() {
 		return

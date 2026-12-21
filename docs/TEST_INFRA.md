@@ -19,11 +19,10 @@ The `cad-e2e` job in `.github/workflows/ci.yml` installs
 `internal/setup/cad-requirements.txt` into a fresh uv venv and runs the whole
 suite on Ubuntu with `E2E_REQUIRE_CAD=1` and `E2E_REQUIRE_LIBRARY=1`, once per
 end of the range (`uv pip install --resolution highest` and
-`--resolution lowest-direct`). It enables the 15s SSE keepalive check on
-`highest` (skipping it on `lowest-direct`) and sets `E2E_SKIP_FRONTEND_BUILD=1`
-to reuse the real `frontend-dist` artifact from the `frontend` job.
-`cad-requirements.txt` is the one place the supported build123d and
-ocp_tessellate range is written: the installer and the "newer than tested"
+`--resolution lowest-direct`). It checks and serves the `frontend-dist` artifact
+the `frontend` job built, and builds the server without cgo, so it needs neither
+Node nor GTK. `cad-requirements.txt` is the one place the supported build123d
+and ocp_tessellate range is written: the installer and the "newer than tested"
 warning read it too, so a version the range allows has passed this job.
 
 ## 1. Purpose & Design Principles
@@ -84,7 +83,7 @@ tests/e2e/
 ├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library discovery, frontend build/CSS/chunks/CSP, SPA asset serving, UX config/SSE/export quality, packaging version sync, licensing layout & the `slidercad-cli` launcher)
 ├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, Host/Origin/415/413, proto guards)
 ├── tier3_interactions_test.go # T3-01 .. T3-06 (pairwise cross-feature workflows)
-├── tier4_scenarios_test.go    # T4-01 .. T4-03 (demo_library, reference-library workflow, both binaries build & server serves)
+├── tier4_scenarios_test.go    # T4-01 .. T4-02 (demo_library, reference-library workflow)
 └── fixtures/
     ├── mock_cad/              # Pure-Python build123d / ocp_tessellate / OCP stubs (control-plane IPC only)
     │   ├── OCP/
@@ -107,14 +106,12 @@ tests/e2e/
 
 ## 3. Environment Variables & Resolution Order
 
-| Variable                  | Default       | Purpose                                                                                              |
-| ------------------------- | ------------- | ---------------------------------------------------------------------------------------------------- |
-| `E2E_PYTHON_PATH`         | Auto-resolved | Explicit Python 3.10+ interpreter path for worker/pytest tests                                       |
-| `E2E_LIBRARY_DIR`         | Auto-resolved | Checkout of the curated `slidercad/models` library used by the reference-library tests               |
-| `E2E_REQUIRE_LIBRARY`     | `0`           | When `"1"`, a missing reference-library checkout fails loudly instead of skipping                    |
-| `E2E_REQUIRE_CAD`         | `0`           | When `"1"`, missing `build123d`/`ocp_tessellate`/`npm` fails loudly (`t.Fatalf`) instead of skipping |
-| `E2E_SKIP_FRONTEND_BUILD` | `0`           | Skip automatic `frontend/dist` build in `ensureFrontendDist` if prebuilt                             |
-| `E2E_SKIP_SSE_KEEPALIVE`  | `0`           | Skip the 15s SSE `: keepalive` wait in `TestT1_F14_04_SSEIDsAndKeepalive` during rapid iteration     |
+| Variable              | Default       | Purpose                                                                                        |
+| --------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `E2E_PYTHON_PATH`     | Auto-resolved | Explicit Python 3.10+ interpreter path for worker/pytest tests                                 |
+| `E2E_LIBRARY_DIR`     | Auto-resolved | Checkout of the curated `slidercad/models` library used by the reference-library tests         |
+| `E2E_REQUIRE_LIBRARY` | `0`           | When `"1"`, a missing reference-library checkout fails loudly instead of skipping              |
+| `E2E_REQUIRE_CAD`     | `0`           | When `"1"`, missing `build123d`/`ocp_tessellate` fails loudly (`t.Fatalf`) instead of skipping |
 
 Python resolution order in `resolvePython(t)`:
 

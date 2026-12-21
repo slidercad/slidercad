@@ -34,15 +34,7 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
-            - name: Check formatting (Prettier, whole repository)
-              run: npm run format:check
-
-            - name: Typecheck & Svelte check
-              run: npm run check
-
-            - name: Run Vitest suite
-              run: npm test
-
+            # Built and uploaded first: the e2e jobs wait for this artifact, not for the checks.
             - name: Build production bundle
               run: npm run build
 
@@ -52,6 +44,15 @@ jobs:
                   name: frontend-dist
                   path: frontend/dist
                   retention-days: 1
+
+            - name: Check formatting (Prettier, whole repository)
+              run: npm run format:check
+
+            - name: Typecheck & Svelte check
+              run: npm run check
+
+            - name: Run Vitest suite
+              run: npm test
 
     python:
         name: Python Worker & slidercad Package (ruff, pytest)
@@ -77,7 +78,7 @@ jobs:
               run: python -m ruff check .
 
             - name: Run Python pytest suites
-              run: pytest -v python/tests slidercad_worker/tests slidercad_cli/tests tools
+              run: pytest -n auto python/tests slidercad_worker/tests slidercad_cli/tests tools
 
             - name: Checkout the reference library
               uses: actions/checkout@v7
@@ -118,9 +119,12 @@ jobs:
                   path: ~/.cache/apt-debs
                   key: apt-gtk4-webkit6-ubuntu-24.04-v1
 
+            # The runner's Microsoft package source has failed apt-get update before (an expired
+            # signature), and nothing installed here comes from it.
             - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
               if: runner.os == 'Linux'
               run: |
+                  sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
                   if [ "${{ steps.apt-cache.outputs.cache-hit }}" = "true" ] && compgen -G "$HOME/.cache/apt-debs/*.deb" >/dev/null; then
                     sudo dpkg -i "$HOME/.cache/apt-debs"/*.deb || (sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 -f install -y --no-install-recommends)
                   else
@@ -203,42 +207,11 @@ jobs:
               with:
                   python-version: '3.12'
 
-            - name: Cache Linux GTK4 & WebKitGTK 6.0 apt packages
-              id: apt-cache
-              uses: actions/cache@v4
-              with:
-                  path: ~/.cache/apt-debs
-                  key: apt-gtk4-webkit6-ubuntu-24.04-v1
-
-            - name: Install Linux GTK4 & WebKitGTK 6.0 dependencies
-              run: |
-                  if [ "${{ steps.apt-cache.outputs.cache-hit }}" = "true" ] && compgen -G "$HOME/.cache/apt-debs/*.deb" >/dev/null; then
-                    sudo dpkg -i "$HOME/.cache/apt-debs"/*.deb || (sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 -f install -y --no-install-recommends)
-                  else
-                    mkdir -p "$HOME/.cache/apt-debs/partial"
-                    sudo apt-get -o Acquire::Retries=3 update
-                    sudo apt-get -o Acquire::Retries=3 -o Dir::Cache::Archives="$HOME/.cache/apt-debs" install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev pkg-config
-                    sudo rm -rf "$HOME/.cache/apt-debs/partial" "$HOME/.cache/apt-debs/lock"
-                    sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/apt-debs"
-                  fi
-
             - name: Download built frontend assets
               uses: actions/download-artifact@v8
               with:
                   name: frontend-dist
                   path: frontend/dist
-
-            # The suite's bundle test runs the frontend build itself.
-            - name: Setup Node.js
-              uses: actions/setup-node@v7
-              with:
-                  node-version: '26'
-                  cache: npm
-                  cache-dependency-path: frontend/package-lock.json
-
-            - name: Install frontend dependencies
-              run: npm ci
-              working-directory: frontend
 
             - name: Install the CAD packages (${{ matrix.resolution }})
               run: |
@@ -249,17 +222,15 @@ jobs:
                   uv pip install --python "$RUNNER_TEMP/cad-venv/bin/python" pytest
                   "$RUNNER_TEMP/cad-venv/bin/python" -c "import importlib.metadata as m; print('build123d', m.version('build123d'), 'ocp_tessellate', m.version('ocp_tessellate'))"
 
-            - name: Run CLI tests and demo library check (${{ matrix.resolution }})
+            # With real CAD installed these include checking and building the demo library.
+            - name: Run CLI tests (${{ matrix.resolution }})
               run: |
-                  "$RUNNER_TEMP/cad-venv/bin/python" -m pytest -v slidercad_cli/tests
-                  "$RUNNER_TEMP/cad-venv/bin/python" -m slidercad_cli check examples/demo_library
+                  "$RUNNER_TEMP/cad-venv/bin/python" -m pytest slidercad_cli/tests
 
             - name: Run the CAD e2e suite
               env:
                   E2E_REQUIRE_CAD: '1'
                   E2E_REQUIRE_LIBRARY: '1'
-                  E2E_SKIP_FRONTEND_BUILD: '1'
-                  E2E_SKIP_SSE_KEEPALIVE: ${{ matrix.resolution == 'highest' && '0' || '1' }}
               run: |
                   export E2E_PYTHON_PATH="$RUNNER_TEMP/cad-venv/bin/python"
                   export E2E_LIBRARY_DIR="$GITHUB_WORKSPACE/slidercad-models"

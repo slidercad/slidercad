@@ -181,7 +181,7 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 		t.Fatalf("expected Health OK=true, got %+v", health)
 	}
 
-	baseURL, token, err := mgr.getConnection()
+	baseURL, token, _, err := mgr.getConnection()
 	if err != nil {
 		t.Fatalf("getConnection: %v", err)
 	}
@@ -611,7 +611,7 @@ srv.serve_forever()
 	if err := mgr.Start(py, nil); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	before, _, err := mgr.getConnection()
+	before, _, _, err := mgr.getConnection()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,8 +621,48 @@ srv.serve_forever()
 	if err := mgr.ConfigureOrRestart(ctx, py, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline error, got %v", err)
 	}
-	after, _, err := mgr.getConnection()
+	after, _, _, err := mgr.getConnection()
 	if err != nil || after != before {
 		t.Fatalf("worker was restarted: before=%s after=%s err=%v", before, after, err)
+	}
+}
+
+// A request cut off by the worker dying returns only once the manager knows the worker is gone,
+// so the server starts a new one for the next request instead of sending it to a dead port.
+func TestRequestCutOffByWorkerDeathReturnsOnceTheExitIsKnown(t *testing.T) {
+	py := findTestPython(t)
+	// A stub that dies part-way through answering a render, as a crash in a build would.
+	stub := `
+import os, socketserver
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+    def do_POST(self):
+        os._exit(1)
+
+# See TestConfigureOrRestartSparesBusyWorker for why server_bind skips the reverse-DNS lookup.
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+srv = _Server(("127.0.0.1", 0), Handler)
+print(f"READY {srv.server_address[1]}", flush=True)
+srv.serve_forever()
+`
+	mgr := NewManager(workertest.StubFS(stub))
+	defer mgr.Stop()
+	if err := mgr.Start(py, nil); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	if _, _, err := mgr.RenderRaw(context.Background(), "lib/box", nil, false); err == nil {
+		t.Fatal("render succeeded although the worker died answering it")
+	}
+	if running, _ := mgr.Status(); running {
+		t.Fatal("the render returned while the manager still took the dead worker for running")
 	}
 }

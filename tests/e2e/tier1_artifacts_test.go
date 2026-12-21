@@ -65,13 +65,10 @@ func TestT1_F11_04_ReferenceLibraryDiscoversCleanly(t *testing.T) {
 
 // ---------- Area H: Frontend Checks, Vitest, Bundle/CSS & 3D Viewport / UX (F15, F16, F17) ----------
 
+// Checks the frontend build the server embeds: in CI the frontend job's, locally the one in
+// frontend/dist (ensureFrontendDist builds it when there is none).
 func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
-	requireNPM(t)
-	cmd := exec.Command("npm", "--prefix", repoPath("frontend"), "run", "build")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("npm --prefix frontend run build failed: %v\n%s", err, string(out))
-	}
+	ensureFrontendDist(t)
 
 	// The daisyUI theme allowlist in styles.css is what keeps the entry CSS small. Assert the
 	// allowlist itself rather than a byte ceiling: a ceiling fires on ordinary style work and says
@@ -353,12 +350,13 @@ func TestT1_F18_07_CLILauncherChecksDemoLibrary(t *testing.T) {
 		t.Fatalf("--version = %d %q", code, out)
 	}
 
-	// The app writes the cli folder as it starts; give it a moment rather than racing it.
+	// The app writes the cli folder as it starts; give it a moment rather than racing it. Building
+	// the models would only repeat the CLI's own real-CAD test: this is about the launcher.
 	var code int
 	var out string
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		code, out = run("check", "demo_library")
+		code, out = run("check", "--no-build", "demo_library")
 		if code != 2 || time.Now().After(deadline) {
 			break
 		}

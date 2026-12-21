@@ -203,8 +203,7 @@ These three principles apply to every language in the repo:
   (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
 - **CI owns the full opaque-box E2E suite.** Do **not** run the full
   `./tests/e2e/...` suite locally; CI's `cad-e2e` job runs it on every PR and
-  push with `E2E_REQUIRE_CAD=1` (including SSE keepalive on `highest`). Locally,
-  run only affected E2E tests by name
+  push with `E2E_REQUIRE_CAD=1`. Locally, run only affected E2E tests by name
   (`go test -tags e2e -run TestName ./tests/e2e/...`) or compile-check with
   `go test -tags e2e -c ./tests/e2e/...`. Still keep `tests/e2e/` up to date in
   the same commit whenever a change alters behaviour the suite asserts, and keep

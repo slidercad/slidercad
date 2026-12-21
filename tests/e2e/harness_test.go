@@ -70,11 +70,10 @@ func fixturePath(parts ...string) string {
 	return filepath.Join(all...)
 }
 
+// ensureFrontendDist builds frontend/dist when there is none, for the server to embed. CI
+// downloads the frontend job's build instead.
 func ensureFrontendDist(t *testing.T) {
 	t.Helper()
-	if os.Getenv("E2E_SKIP_FRONTEND_BUILD") == "1" {
-		return
-	}
 	indexPath := repoPath("frontend", "dist", "index.html")
 	if _, err := os.Stat(indexPath); err == nil {
 		return
@@ -93,6 +92,9 @@ func buildServerBinaryOnce(t *testing.T) string {
 		outPath := filepath.Join(suiteBinDir, exeName("slidercad-server"))
 		cmd := exec.Command("go", "build", "-tags", "server", "-o", outPath, ".")
 		cmd.Dir = suiteRepoRoot
+		// Without cgo the server links no GTK or WebKit, so the suite needs none installed. The
+		// release ships no server binary, and the Go job builds both binaries as they ship.
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			serverBuildErr = fmt.Errorf("go build -tags server failed: %w\n%s", err, string(out))
@@ -284,16 +286,6 @@ func requireRealCAD(t *testing.T) string {
 		t.Skipf("real build123d/ocp_tessellate unavailable in %s; set E2E_PYTHON_PATH and E2E_REQUIRE_CAD=1", py)
 	}
 	return py
-}
-
-func requireNPM(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("npm"); err != nil {
-		if os.Getenv("E2E_REQUIRE_CAD") == "1" {
-			t.Fatalf("E2E_REQUIRE_CAD=1 set, but npm unavailable: %v", err)
-		}
-		t.Skipf("npm unavailable: %v", err)
-	}
 }
 
 func reserveFreePort(t *testing.T) int {
