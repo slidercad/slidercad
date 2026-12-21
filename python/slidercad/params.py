@@ -19,6 +19,7 @@ from typing import Any, Literal, TypeVar, cast, get_origin, overload
 
 from ._typing import safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
+from .dynamic import check_function, is_dynamic
 from .when import check_when_shape
 
 T = TypeVar("T")
@@ -35,6 +36,11 @@ def required_fields(cls: type) -> list[Field[Any]]:
     return [f for f in fields(cls) if f.default is MISSING and f.default_factory is MISSING]
 
 
+def _check_limit(limit: Any, keyword: str) -> Any:
+    """A ``min=``/``max=`` value: kept as given, but a function must take the params object."""
+    return check_function(limit, keyword, 1) if is_dynamic(limit) else limit
+
+
 def param(
     default: Any = MISSING,
     *,
@@ -42,12 +48,15 @@ def param(
     description: str | None = None,
     item_label: str | None = None,
     unit: str | None = None,
-    min: float | None = None,
-    max: float | None = None,
+    min: float | Callable[[Any], float] | None = None,
+    max: float | Callable[[Any], float] | None = None,
     step: float | None = None,
-    when: dict[str, Any] | None = None,
+    when: dict[str, Any] | Callable[[Any], Any] | None = None,
 ) -> Any:
     """Define a parametric dataclass field with structured UI metadata.
+
+    ``min``, ``max`` and ``when`` take a fixed value or a function of the params object
+    (``max=lambda p: p.width / 2``); SliderCAD calls the function, a script never does.
 
     Leave out ``default`` for a spec's fields: a spec has no values of its own, so Python
     itself rejects a preset that does not set every field.
@@ -62,9 +71,9 @@ def param(
     if unit is not None:
         meta["unit"] = unit
     if min is not None:
-        meta["min"] = min
+        meta["min"] = _check_limit(min, "min")
     if max is not None:
-        meta["max"] = max
+        meta["max"] = _check_limit(max, "max")
     if step is not None:
         meta["step"] = step
     if when is not None:
@@ -82,9 +91,13 @@ def param_list(
     min: float | None = None,
     max: float | None = None,
     step: float | None = None,
-    when: dict[str, Any] | None = None,
+    when: dict[str, Any] | Callable[[Any], Any] | None = None,
 ) -> list[T]:
-    """Define a list-of-items parameter field with structured UI metadata."""
+    """Define a list-of-items parameter field with structured UI metadata.
+
+    ``min`` and ``max`` bound each item and must be fixed values; ``when`` may be a function
+    deciding whether the whole list is shown.
+    """
     meta: dict[str, Any] = {}
     if label is not None:
         meta["label"] = label
@@ -94,6 +107,11 @@ def param_list(
         meta["item_label"] = item_label
     if unit is not None:
         meta["unit"] = unit
+    for keyword, limit in (("min", min), ("max", max)):
+        if is_dynamic(limit):
+            raise TypeError(
+                f"param_list {keyword}= bounds each item, and a function is not supported there yet: use a fixed number"
+            )
     if min is not None:
         meta["min"] = min
     if max is not None:
@@ -265,14 +283,15 @@ def group(
     factory: Callable[[], T],
     *,
     enabled: Literal[True] = True,
-    preset: str | None = None,
+    preset: str | Callable[[Any], str] | None = None,
     params: dict[str, Any] | None = None,
     label: str | None = None,
     description: str | None = None,
-    when: dict[str, Any] | None = None,
+    when: dict[str, Any] | Callable[[Any], Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
     bind: dict[str, str] | None = None,
+    compatible: Callable[[T, Any], bool | str] | None = None,
 ) -> T: ...
 
 
@@ -281,14 +300,15 @@ def group(
     factory: Callable[[], T],
     *,
     enabled: Literal[False],
-    preset: str | None = None,
+    preset: str | Callable[[Any], str] | None = None,
     params: dict[str, Any] | None = None,
     label: str | None = None,
     description: str | None = None,
-    when: dict[str, Any] | None = None,
+    when: dict[str, Any] | Callable[[Any], Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
     bind: dict[str, str] | None = None,
+    compatible: Callable[[T, Any], bool | str] | None = None,
 ) -> T | None: ...
 
 
@@ -296,14 +316,15 @@ def group(
     factory: Callable[[], T],
     *,
     enabled: bool = True,
-    preset: str | None = None,
+    preset: str | Callable[[Any], str] | None = None,
     params: dict[str, Any] | None = None,
     label: str | None = None,
     description: str | None = None,
-    when: dict[str, Any] | None = None,
+    when: dict[str, Any] | Callable[[Any], Any] | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
     bind: dict[str, str] | None = None,
+    compatible: Callable[[T, Any], bool | str] | None = None,
 ) -> Any:
     """Define a nested parameter-group dataclass field with optional UI metadata.
 
@@ -315,6 +336,17 @@ def group(
     the nested dataclass appear in the UI. A spec (``__role__ = "spec"``) has no Base,
     so ``preset`` is required for it and must name a preset in the spec's presets.json.
     Its values are edited only in the spec, so it takes no ``show``, ``hide``, ``params`` or ``bind``.
+
+    ``compatible=lambda s, p: ...`` is for a spec only. SliderCAD calls it with each of the
+    spec's presets as ``s`` and the params object as ``p``, and greys out the presets that do
+    not fit: return ``True`` to fit, ``False`` not to, or a string that says why not. It
+    never changes the selected preset or any value.
+
+    ``preset=`` as a function means Auto, and needs an optional spec
+    (``screw: Spec | None = group(Spec, preset=lambda p: "m5", enabled=False)``). ``None`` then
+    means "let the model choose" rather than "off", and the function names the preset Auto
+    stands for. It is only metadata: plain Python gets ``None`` and resolves it itself, ideally
+    by calling the same function.
 
     ``bind`` keeps a nested field equal to a value the parent already has, so a shared
     spec is chosen once: ``bind={"profile": "profile"}`` sets this group's ``profile`` to
@@ -330,6 +362,11 @@ def group(
             f"group({getattr(factory, '__name__', repr(factory))}) cannot use show=, hide=, params= or bind=: a spec's "
             f"values are edited in the spec. Add a preset to it, or give the model a parameter of its own"
         )
+    if compatible is not None and not is_spec(factory):
+        raise ValueError(
+            f"group({getattr(factory, '__name__', repr(factory))}) cannot use compatible=: it applies only to "
+            f"a spec, where it greys out the presets that do not fit"
+        )
     bound = _check_bind(factory, bind, params, show) if bind is not None else {}
 
     meta: dict[str, Any] = {}
@@ -339,6 +376,8 @@ def group(
         meta["description"] = description
     if when is not None:
         meta["when"] = check_when_shape(when)
+    if compatible is not None:
+        meta["compatible"] = check_function(compatible, "compatible", 2)
 
     if show is not None or hide is not None:
         if not is_dataclass(factory):
@@ -366,8 +405,18 @@ def group(
     if bound:
         meta["bind"] = bound
 
+    auto_preset = preset if is_dynamic(preset) else None
+    if auto_preset is not None:
+        if not is_spec(factory) or enabled:
+            raise ValueError(
+                f"group({getattr(factory, '__name__', repr(factory))}, preset=<function>) means Auto and needs an "
+                f"optional spec: screw: Spec | None = group(Spec, preset=lambda p: ..., enabled=False)"
+            )
+        meta["auto_preset"] = check_function(auto_preset, "preset", 1)
     clean_preset = preset.strip() if isinstance(preset, str) else ""
-    if is_spec(factory):
+    if auto_preset is not None:
+        pass  # Auto has no fixed preset to validate or record
+    elif is_spec(factory):
         spec_name = getattr(factory, "__name__", repr(factory))
         if clean_preset == "base":
             raise ValueError(f"group({spec_name}, preset='base'): specs have no Base; name one of its presets")

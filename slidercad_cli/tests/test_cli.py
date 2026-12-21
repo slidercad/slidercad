@@ -927,3 +927,73 @@ def test_list_markdown_skips_non_model_imports_shows_errors_and_groups_libraries
     assert "## Lib B\n\n### Model Catalog" in multi_md
     assert multi_md.index("## Lib A") < multi_md.index("[`broken`]") < multi_md.index("## Lib B")
     assert multi_md.index("## Lib B") < multi_md.index("[`box`]")
+
+
+def _write_dynamic_library(lib: Path) -> None:
+    """A model with a dynamic max, a dynamic when that fails and a spec group that filters its presets."""
+    lib.mkdir()
+    (lib / "library.json").write_text(json.dumps({"id": "lib"}), encoding="utf-8")
+    _write_model(
+        lib / "specs",
+        "pin",
+        """
+__role__ = "spec"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class PinParams:
+    d: float = param()
+""",
+        presets={
+            "preferred": "thin",
+            "presets": {
+                "thin": {"label": "Thin", "params": {"d": 2.0}},
+                "thick": {"label": "Thick", "params": {"d": 9.0}},
+            },
+        },
+    )
+    _write_model(
+        lib,
+        "peg",
+        """
+from dataclasses import dataclass
+from slidercad import group, param
+from specs.pin.pin import PinParams
+
+@dataclass
+class PegParams:
+    width: float = param(10.0, min=1.0, max=lambda p: p.width * 2)
+    note: float = param(1.0, when=lambda p: p.missing)
+    pin: PinParams = group(PinParams, preset="thin", compatible=lambda s, p: s.d < 5 or "too thick")
+    auto_pin: PinParams | None = group(PinParams, preset=lambda p: "thick" if p.width > 5 else "thin", enabled=False)
+
+def create_peg(p: PegParams):
+    return p
+""",
+    )
+
+
+def test_show_describes_dynamic_keywords(tmp_path: Path, cad_warmup_done: None) -> None:
+    _write_dynamic_library(tmp_path / "lib")
+    payload = show.run_show("lib/peg", extra_libraries=[tmp_path / "lib"])
+    by_path = {p["path"]: p for p in payload["parameters"]}
+    assert by_path["width"]["dynamic"] == ["max"]
+    assert "max" not in by_path["width"]
+    assert payload["links"][0]["dynamic"] == ["compatible"]
+    text = show.format_text(payload)
+    assert "[float, at least 1.0, step 0.5, max set by the model]" in text
+    assert "shown when the model says so" in text
+    assert "pin: spec " in text and "(presets filtered by the model)" in text
+    assert "auto_pin: spec " in text and "(Auto: preset chosen by the model)" in text
+
+
+def test_check_warns_when_a_dynamic_function_fails(tmp_path: Path, cad_available: None) -> None:
+    lib = tmp_path / "lib"
+    _write_dynamic_library(lib)
+    code, report = check.run_check([lib], no_build=True)
+    peg = next(f for f in report["files"] if f["file"].endswith("peg.py"))
+    warnings = [c for c in peg["checks"] if c["code"] == "dynamic-error"]
+    assert [(c["severity"], c["path"], c["key"]) for c in warnings] == [("warning", "note", "base")]
+    assert "[base] note when=: AttributeError" in warnings[0]["message"]
+    assert code == 0

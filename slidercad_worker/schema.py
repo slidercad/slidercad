@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
 from slidercad._typing import is_union_type, safe_get_type_hints, unwrap_optional
+from slidercad.dynamic import is_dynamic
 from slidercad.params import build_spec_instance, is_spec, spec_preset_params
 
 from . import discovery
@@ -37,6 +38,51 @@ def _infer_numeric_bounds(name: str, default: float, is_int: bool) -> dict[str, 
         elif abs(default) < 1 and default != 0:
             step = 0.05
     return {"step": step}
+
+
+# The metadata keys that may hold a function, in the order the schema lists them.
+DYNAMIC_KEYWORDS = ("min", "max", "when", "compatible", "preset")
+
+# `group(preset=<function>)` is stored as `auto_preset`: `component_preset` stays the fixed preset.
+_DYNAMIC_METADATA_KEY = {"preset": "auto_preset"}
+
+
+def dynamic_function(metadata: Mapping[str, Any], keyword: str) -> Any:
+    """The function a field or group gave `keyword`, or None when it gave a fixed value or nothing."""
+    value = metadata.get(_DYNAMIC_METADATA_KEY.get(keyword, keyword))
+    return value if is_dynamic(value) else None
+
+
+def dynamic_keywords(metadata: Mapping[str, Any]) -> list[str]:
+    """The keywords of a field or group whose value is a function SliderCAD evaluates, not a fixed value."""
+    return [keyword for keyword in DYNAMIC_KEYWORDS if dynamic_function(metadata, keyword) is not None]
+
+
+def _static_limits(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """The fixed `min`/`max` of a field; a function-valued one is listed under `dynamic` instead."""
+    return {k: metadata[k] for k in ("min", "max") if k in metadata and not is_dynamic(metadata[k])}
+
+
+class AutoPresetNotOptional(ValueError):
+    """A group has `preset=<function>` (Auto) but its annotation is not `| None`."""
+
+
+class DynamicInListItem(ValueError):
+    """A list item's field has a function for `min`, `max`, `when` or `compatible`."""
+
+
+def _reject_dynamic_in_list_item(item_cls: type, item_fields: Sequence[Mapping[str, Any]]) -> None:
+    """Raise DynamicInListItem for a function-valued keyword anywhere inside a list item's fields.
+
+    Items are many and share one schema, so there is no single value for such a function to read.
+    """
+    for field in item_fields:
+        if field.get("dynamic"):
+            raise DynamicInListItem(
+                f"{item_cls.__name__}.{field['path']}: {', '.join(field['dynamic'])}= is a function, and "
+                f"functions are not supported inside list items yet: use a fixed value"
+            )
+        _reject_dynamic_in_list_item(item_cls, field.get("children") or ())
 
 
 def hidden_child_names(
@@ -99,6 +145,7 @@ def _introspect_list_item(
             current_py_path=current_py_path,
             component_index=component_index,
         )
+        _reject_dynamic_in_list_item(elem_unwrapped, item_fields)
         item_doc = inspect.getdoc(elem_unwrapped) or ""
         item_desc = item_doc.splitlines()[0].strip() if item_doc else ""
         item_label = explicit_item_label or discovery.humanize_class_name(elem_unwrapped.__name__)
@@ -158,20 +205,14 @@ def _introspect_list_item(
         default_int = int(meta["min"]) if "min" in meta else 0
         item_info["default"] = None if elem_nullable else default_int
         item_info["step"] = meta.get("step", 1)
-        if "min" in meta:
-            item_info["min"] = meta["min"]
-        if "max" in meta:
-            item_info["max"] = meta["max"]
+        item_info.update(_static_limits(meta))
         return item_info
     if elem_unwrapped is float:
         item_info["type"] = "float"
         default_float = float(meta["min"]) if "min" in meta else 0.0
         item_info["default"] = None if elem_nullable else default_float
         item_info["step"] = meta.get("step", 0.5)
-        if "min" in meta:
-            item_info["min"] = meta["min"]
-        if "max" in meta:
-            item_info["max"] = meta["max"]
+        item_info.update(_static_limits(meta))
         return item_info
     if elem_unwrapped is str:
         item_info["type"] = "str"
@@ -189,10 +230,7 @@ def _introspect_list_item(
             )
             item_info["default"] = None if elem_nullable else default_num
             item_info["step"] = meta.get("step", 0.5 if is_float_union else 1)
-            if "min" in meta:
-                item_info["min"] = meta["min"]
-            if "max" in meta:
-                item_info["max"] = meta["max"]
+            item_info.update(_static_limits(meta))
             return item_info
         if str in members:
             item_info["type"] = "str"
@@ -324,6 +362,13 @@ def introspect_dataclass(
                 group_info["when"] = serialize_default(meta["when"])
             if meta.get("bind"):
                 group_info["bind"] = dict(meta["bind"])
+            if dynamic := dynamic_keywords(meta):
+                if "preset" in dynamic and not is_nullable:
+                    raise AutoPresetNotOptional(
+                        f"{cls.__name__}.{f.name}: preset=<function> means Auto and needs an optional spec: "
+                        f"annotate it `{nested_cls.__name__} | None`"
+                    )
+                group_info["dynamic"] = dynamic
             fields_schema.append(group_info)
             continue
 
@@ -341,6 +386,8 @@ def introspect_dataclass(
             field_info["nullable"] = True
         if "when" in meta and isinstance(meta["when"], dict):
             field_info["when"] = serialize_default(meta["when"])
+        if dynamic := dynamic_keywords(meta):
+            field_info["dynamic"] = dynamic
 
         if origin is list or unwrapped is list:
             elem_args = get_args(unwrapped)
@@ -382,19 +429,13 @@ def introspect_dataclass(
             num_default = int(default_val) if default_val is not None else 0
             bounds = _infer_numeric_bounds(f.name, num_default, is_int=True)
             field_info["step"] = meta.get("step", bounds["step"])
-            if "min" in meta:
-                field_info["min"] = meta["min"]
-            if "max" in meta:
-                field_info["max"] = meta["max"]
+            field_info.update(_static_limits(meta))
         elif unwrapped is float or isinstance(default_val, float):
             field_info["type"] = "float"
             num_default = float(default_val) if default_val is not None else 0.0
             bounds = _infer_numeric_bounds(f.name, num_default, is_int=False)
             field_info["step"] = meta.get("step", bounds["step"])
-            if "min" in meta:
-                field_info["min"] = meta["min"]
-            if "max" in meta:
-                field_info["max"] = meta["max"]
+            field_info.update(_static_limits(meta))
         elif is_union_type(unwrapped) and all(m in (int, float) for m in get_args(unwrapped)):
             members = get_args(unwrapped)
             is_float_union = float in members
@@ -406,10 +447,7 @@ def introspect_dataclass(
             )
             bounds = _infer_numeric_bounds(f.name, num_default, is_int=not is_float_union)
             field_info["step"] = meta.get("step", bounds["step"])
-            if "min" in meta:
-                field_info["min"] = meta["min"]
-            if "max" in meta:
-                field_info["max"] = meta["max"]
+            field_info.update(_static_limits(meta))
         else:
             field_info["type"] = "str"
             field_info["default"] = (

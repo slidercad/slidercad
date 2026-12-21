@@ -78,6 +78,20 @@ working in has its own `AGENTS.md`, its rules take priority.
     changing an existing model, unless the user asks. See
     [Presets](references/model_contract.md#presets).
 
+## Dynamic limits
+
+Use a static `min`, `max` and `when` by default. Use a function
+(`max=lambda p: ...`, `when=lambda p: ...`, or `compatible=lambda s, p: ...` on
+a spec group) only where a control would otherwise silently do nothing. `p` is
+the params of the model or component that declares the field, and the function
+runs only in SliderCAD, on every change, so keep it cheap and pure: one call
+into a helper the geometry also uses. SliderCAD never rewrites values, so the
+geometry must still clamp. Not supported inside list items. For an optional
+spec, `preset=<function>` means Auto: the picker offers `Auto (<preset>)`, the
+value stays `None`, and your code resolves it with the same function
+(`params.screw or load_preset(...)`). Details in
+[`model_contract.md`](references/model_contract.md#dynamic-limits-and-compatible-presets).
+
 ## Which Python to use
 
 `slidercad-cli` (see [Check your work](#check-your-work)) finds its own Python.
@@ -159,11 +173,13 @@ change with it before handing it back:
 1. **`slidercad-cli check <file>`**, until it reports no `FAIL`. It confirms
    that importing the file has no side effects, that the parameters and
    `presets.json` are valid, that the defaults, every preset and
-   `preview_<stem>` build valid, non-empty geometry, and that `export_filename`
-   returns a lowercase `snake_case` stem. Read the warnings too: more than one
-   solid usually means pieces that do not touch, unless the model deliberately
-   returns several printable parts (reference geometry belongs in
-   `preview_<stem>`). Pass a folder to check everything in it.
+   `preview_<stem>` build valid, non-empty geometry, that `export_filename`
+   returns a lowercase `snake_case` stem, and that every function given to
+   `min`, `max`, `when`, `compatible` or `preset` runs on each preset. Read the
+   warnings too: more than one solid usually means pieces that do not touch,
+   unless the model deliberately returns several printable parts (reference
+   geometry belongs in `preview_<stem>`). Pass a folder to check everything in
+   it.
 2. **`slidercad-cli preview <file>`**, adding `--preset <key>` for a preset. It
    draws iso, front, top and right views into one PNG and prints the image's
    path and the printable bounding box. Open the image and compare it, and the

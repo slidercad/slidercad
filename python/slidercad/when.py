@@ -5,14 +5,18 @@
 from __future__ import annotations
 
 import enum
+from collections.abc import Callable
 from dataclasses import fields, is_dataclass
 from typing import Any, Literal, get_args, get_origin
 
 from ._typing import field_hint, is_union_type, safe_get_type_hints, unwrap_optional
+from .dynamic import check_function, is_dynamic
 
 
-def check_when_shape(when: Any) -> dict[str, Any]:
-    """Validate the container shape and keys of ``when=`` at field-definition time."""
+def check_when_shape(when: Any) -> dict[str, Any] | Callable[..., Any]:
+    """Validate ``when=`` at field-definition time: a function must take the params, a dict is checked in full."""
+    if is_dynamic(when):
+        return check_function(when, "when", 1)
     if not isinstance(when, dict):
         raise TypeError(f'when= must be a dict of {{"field": value}}, got {when!r}')
     if not when:
@@ -64,7 +68,7 @@ def _validate_group(
             continue
         field_path = f"{group_path}.{f.name}" if group_path else f.name
         raw_when = f.metadata.get("when")
-        if raw_when is not None:
+        if isinstance(raw_when, dict):  # a function is checked when SliderCAD calls it
             when_map = check_when_shape(raw_when)
             for key, expected in when_map.items():
                 where = f"{root_cls.__name__}.{field_path}: when {key!r}"

@@ -22,7 +22,9 @@ from slidercad.when import validate_when
 
 from . import (
     cad_warmup,
+    coercion,
     discovery,
+    dynamic,
     errors,
     export,
     library_isolation,
@@ -145,6 +147,8 @@ class WorkerState:
         self.loaded_modules: dict[str, Any] = {}
         self._script_captures: dict[str, list[Any]] = {}
         self._script_ref_captures: dict[str, list[Any]] = {}
+        # The functions each loaded model gave min/max/when/compatible; see dynamic.build_plan.
+        self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
         self._render_cache = RenderCache()
@@ -169,6 +173,7 @@ class WorkerState:
             self.loaded_modules.pop(model_id, None)
             self._script_captures.pop(model_id, None)
             self._script_ref_captures.pop(model_id, None)
+            self._dynamic_plans.pop(model_id, None)
             sys.modules.pop(model_loader.module_name(model_id), None)
 
     def _evict_project_modules(self) -> None:
@@ -177,6 +182,7 @@ class WorkerState:
         self.loaded_modules.clear()
         self._script_captures.clear()
         self._script_ref_captures.clear()
+        self._dynamic_plans.clear()
         self.last_build.clear()
         self._render_cache.clear()
         ocp_tess_mod = sys.modules.get("ocp_tessellate.tessellator")
@@ -358,11 +364,15 @@ class WorkerState:
                 except ValueError as exc:
                     raise errors.HttpError(422, str(exc)) from exc
                 comp_index = self._build_component_path_index(meta["library_id"])
-                fields, defaults = schema.introspect_dataclass(
-                    params_cls,
-                    current_py_path=Path(meta["path"]).resolve(),
-                    component_index=comp_index,
-                )
+                try:
+                    fields, defaults = schema.introspect_dataclass(
+                        params_cls,
+                        current_py_path=Path(meta["path"]).resolve(),
+                        component_index=comp_index,
+                    )
+                except (schema.DynamicInListItem, schema.AutoPresetNotOptional) as exc:
+                    raise errors.HttpError(422, str(exc)) from exc
+                self._dynamic_plans[model_id] = dynamic.build_plan(params_cls, Path(meta["path"]).resolve(), comp_index)
             else:
                 fields, defaults = schema.introspect_function_signature(func)
 
@@ -379,6 +389,41 @@ class WorkerState:
                 "fields": fields,
                 "defaults": defaults,
             }
+
+    def evaluate_dynamic(
+        self,
+        model_id: str,
+        params_dict: dict[str, Any],
+        spec_presets: dict[str, dict[str, dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """Run the model's `min`/`max`/`when`/`compatible` functions on `params_dict`.
+
+        `spec_presets` holds, for each spec group with `compatible`, every preset's complete
+        values by key. Answers by field path; see dynamic.evaluate. Holds the lock because the
+        functions are model code and so share the interpreter with builds.
+        """
+        with self.lock:
+            if self.get_model_meta(model_id).get("parametric") is False:
+                return {"ok": True, "fields": {}}  # a plain script has nothing to evaluate; do not run it
+            meta, module = self.load_model_module(model_id)
+            params_cls, _ = model_loader.resolve_entrypoints(meta, module)
+            if params_cls is None:
+                return {"ok": True, "fields": {}}
+            if model_id not in self._dynamic_plans:
+                self._dynamic_plans[model_id] = dynamic.build_plan(
+                    params_cls,
+                    Path(meta["path"]).resolve(),
+                    self._build_component_path_index(meta["library_id"]),
+                )
+            plan = self._dynamic_plans[model_id]
+            if not plan:
+                return {"ok": True, "fields": {}}
+            with model_loader.running(meta, self.libraries):
+                try:
+                    root = coercion.instantiate_dataclass(params_cls, params_dict)
+                except Exception as exc:
+                    return {"ok": True, "fields": {}, "error": str(exc)}
+                return {"ok": True, "fields": dynamic.evaluate(plan, root, spec_presets, model_id)}
 
     def rename_model(
         self,

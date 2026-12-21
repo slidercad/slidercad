@@ -600,6 +600,17 @@ def _plan_component_group(
         plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
         return
 
+    if ch["field_obj"].metadata.get("auto_preset") is not None:
+        # Auto's default is None and the preset comes from the model's function, so only code can change it.
+        if raw_override is not None:
+            plan.refuse(
+                path,
+                "An Auto spec group's preset is chosen by the model's function and cannot be updated automatically",
+                "auto_preset_group",
+                owner_cls,
+            )
+        return
+
     cur_enabled = default_val is not None
     nested_is_spec = is_spec(nested_cls)
     declared_preset = str(ch["field_obj"].metadata.get("component_preset") or "").strip()

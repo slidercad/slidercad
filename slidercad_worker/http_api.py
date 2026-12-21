@@ -80,6 +80,18 @@ def _params(body: dict[str, Any]) -> dict[str, Any]:
     return params
 
 
+def _spec_presets(body: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
+    """The request's candidate spec presets ({} when absent): group path -> preset key -> values."""
+    spec_presets = body.get("spec_presets", {})
+    message = "spec_presets must be a JSON object of objects of objects"
+    if not isinstance(spec_presets, dict):
+        raise errors.HttpError(400, message)
+    for group_presets in spec_presets.values():
+        if not isinstance(group_presets, dict) or not all(isinstance(v, dict) for v in group_presets.values()):
+            raise errors.HttpError(400, message)
+    return spec_presets
+
+
 def make_handler(state: WorkerState, auth_token: str | None = None) -> type[BaseHTTPRequestHandler]:
     """Build the request handler class serving `state`.
 
@@ -265,6 +277,8 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             if action == "render":
                 include_preview = bool(body.get("include_preview", True))
                 self._send_json(state.render(model_id, _params(body), include_preview=include_preview))
+            elif action == "dynamic":
+                self._send_json(state.evaluate_dynamic(model_id, _params(body), _spec_presets(body)))
             elif action == "export-name":
                 self._send_json(state.get_export_filename(model_id, _params(body)))
             elif action == "update-defaults":

@@ -25,8 +25,18 @@ PARAMETER_KEYS = (
     "nullable",
     "hidden",
     "when",
+    "dynamic",
     "description",
 )
+
+# How `show` words a keyword whose value is a function of the model's parameters.
+DYNAMIC_NOTES = {
+    "min": "min set by the model",
+    "max": "max set by the model",
+    "when": "shown when the model says so",
+    "compatible": "presets filtered by the model",
+    "preset": "Auto: preset chosen by the model",
+}
 
 
 def _normalize_tags(raw: Any) -> list[str]:
@@ -161,6 +171,7 @@ def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
         details.append("not shown in the app")
     if isinstance(parameter.get("when"), Mapping):
         details.append(f"only when {_condition(parameter['when'])}")
+    details.extend(DYNAMIC_NOTES[keyword] for keyword in parameter.get("dynamic") or ())
 
     unit = parameter.get("unit") or ""
     default = parameter.get("default")
@@ -190,7 +201,9 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
 
 def _link_line(link: Mapping[str, Any]) -> str:
     preset = f", preset {link['preset']}" if link["preset"] else ""
-    return f"  {link['group']}: {link['kind']} {link['id']}{preset}"
+    notes = [DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset")]
+    filtered = f" ({', '.join(notes)})" if notes else ""
+    return f"  {link['group']}: {link['kind']} {link['id']}{preset}{filtered}"
 
 
 def format_text(payload: Mapping[str, Any]) -> str:

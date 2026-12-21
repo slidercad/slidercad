@@ -512,25 +512,30 @@ automatically installs it into its managed Python environment:
     - `label` (`str`): Override auto-humanized field label.
     - `description` (`str`): Tooltip/help text.
     - `unit` (`str`): Unit badge (`"mm"`, `"in"`, `"°"`, `"U"`, etc.).
-    - `min`, `max`, `step` (`int | float`): Numeric bounds and step increment.
+    - `min`, `max` (`int | float`, or a function of the params, see **Dynamic
+      values** below) and `step` (`int | float`): Numeric bounds and step
+      increment.
     - `item_label` (`str`): Label for items inside a list field.
-    - `when` (`dict[str, Any]`): Conditional visibility rules
-      (`{"mode": "beaded"}`, `{"core.shape": ["round", "oval"]}`). Bare keys
-      resolve relative to the current nested dataclass group then fall back to
-      root `<Model>Params`; dotted keys resolve from root `<Model>Params`. Shape
-      and key syntax are checked when the field is declared, and target paths,
-      `Literal`/`Enum` choices, nullability, and scalar types are validated when
-      the model loads.
+    - `when` (`dict[str, Any]`, or a function of the params): Conditional
+      visibility rules (`{"mode": "beaded"}`,
+      `{"core.shape": ["round", "oval"]}`). Bare keys resolve relative to the
+      current nested dataclass group then fall back to root `<Model>Params`;
+      dotted keys resolve from root `<Model>Params`. Shape and key syntax are
+      checked when the field is declared, and target paths, `Literal`/`Enum`
+      choices, nullability, and scalar types are validated when the model loads.
+      A function is used instead when a dict cannot say it.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with
-  the same UI metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label=None, description=None, when=None, show=None, hide=None, bind=None)`**:
+  the same UI metadata. `when` may be a function. `min` and `max` bound each
+  item, so they must be numbers.
+- **`group(factory, *, enabled=True, preset=None, params=None, label=None, description=None, when=None, show=None, hide=None, bind=None, compatible=None)`**:
   Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a
   nullable group (`SubParams | None`) to make the section optional and disabled
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
-  key from its `presets.json`; **required for a spec**, which has no Base)
-  and/or `params={...}` (sparse per-model overrides) to customize a shared
-  component's defaults. A `preset=` key that the component's `presets.json`
-  lacks fails at import, naming the presets it has.
+  key from its `presets.json`; **required for a spec**, which has no Base; or a
+  function of the params, see **Auto** below) and/or `params={...}` (sparse
+  per-model overrides) to customize a shared component's defaults. A `preset=`
+  key that the component's `presets.json` lacks fails at import, naming the
+  presets it has.
     - Pass `show=("field_a", ...)` (allow-list, or `show=()` for a
       preset-picker-only card) or `hide=("field_b", ...)` (deny-list, or
       `hide=()` to force all fields visible) to scope which fields of the nested
@@ -542,6 +547,17 @@ automatically installs it into its managed Python environment:
       remain in `defaults` and preset resolution; to share a value the parent
       already has, bind it rather than hiding the child's copy and passing the
       value in code.
+    - `preset` is a key (`str`) or a function. A function is allowed only on an
+      optional spec (`Spec | None`, `enabled=False`) and means **Auto**. A
+      static key on an optional spec keeps its meaning: the group is an ON/OFF
+      feature that starts from that preset.
+    - `when` is a dict or a function, as for `param`.
+    - Pass `compatible=lambda s, p: ...` on a **spec** group to grey out the
+      presets that do not fit the model's current values. It runs once per
+      preset, with `s` the spec built from that preset and `p` the params. It
+      returns `True` (fits), `False` (does not fit) or a string (does not fit,
+      and the string is the reason shown). An empty string means no reason. Only
+      a spec takes it. See **Dynamic values** below.
     - Pass `bind={"child_field": "source.path"}` to keep a child field equal to
       a value of the class that declares the group, so a shared spec is chosen
       once: `group(QuarterTurnLugParams, bind={"profile": "profile"})`. A source
@@ -589,6 +605,78 @@ automatically installs it into its managed Python environment:
         fields, such as `clearance`, still appear in the hook as usual. A script
         behaves the same: `TSlotHookParams(profile=forty).lug.profile` is
         `forty`.
+
+- **Dynamic values**: `min`, `max` and `when` can be functions, and a spec group
+  can filter its presets with `compatible`. Use one only when a control would
+  otherwise silently do nothing, such as a cutout that cannot be wider than the
+  layout leaves room for:
+
+    ```python
+    @dataclass
+    class CutoutParams:
+        width: float = param(16.0, unit="mm", min=3.0, max=lambda p: min(28.0, max_cutout_width(p)))
+        count: int = param(16, min=1, max=24, when=lambda p: p.cutouts.shape != "honeycomb")
+
+
+    @dataclass
+    class LatchParams:
+        screw: MachineScrewParams = group(
+            MachineScrewParams,
+            preset="no4",
+            compatible=lambda s, p: s.head_diameter <= p.ear_width or "Head too wide for the hinge ear",
+        )
+    ```
+
+    - **What `p` is**: the params of the model or component that declares the
+      field, as built from the values on screen. In a model's own groups and in
+      helper groups, `p` is the model's root params, so `p.layout.sets` works.
+      Inside a linked component or model, `p` is that component's params, so its
+      functions see the same object on its own or embedded. A group's own `when`
+      or `compatible` is declared in the parent, so it gets the parent's `p`.
+    - **Raw values**: `p` holds the values as typed, never another field's
+      limited value, so the order of fields does not matter.
+    - **When it runs**: in the worker, on every value change, separately from
+      builds. Keep it cheap and pure: arithmetic on parameters, no geometry, no
+      files. It never runs in a plain script: building the dataclass in Python
+      does not call it.
+    - **Values are never rewritten.** A limit changes what the sliders offer and
+      shows a notice when the value is past it. A preset that stops fitting
+      stays selected, with the reason shown. So `create_<stem>` must still clamp
+      or reject values it cannot build.
+    - **Auto** (`preset=<function>` on an optional spec): the spec is one
+      dropdown with no toggle. Its first entry is `Auto (<preset>)`, the preset
+      the function picks right now. Choosing a preset overrides Auto, and
+      choosing Auto sets the value back to `None`. SliderCAD never fills in
+      `None` for the model: your code resolves it, with the same function the
+      app uses. The function returns a preset key of the spec. A key the spec
+      lacks is an error.
+
+        ```python
+        def auto_screw(p: GussetParams) -> str:
+            return p.core.profile.default_bolt  # a preset key of MachineScrewParams
+
+
+        @dataclass
+        class GussetParams:
+            core: GussetCoreParams = group(GussetCoreParams)
+            screw: MachineScrewParams | None = group(MachineScrewParams, preset=auto_screw, enabled=False)
+
+
+        def create_gusset(params: GussetParams) -> Part:
+            screw = params.screw or load_preset(MachineScrewParams, auto_screw(params))
+            ...
+        ```
+
+    - **Errors**: a function that raises, or a `min`/`max` that is not a finite
+      number, is reported on the field, and that one function is ignored: no
+      limit, the field shown, every preset selectable.
+    - **List items**: not supported yet. `param_list(min=fn)` or `max=fn` raises
+      `TypeError`, and a function inside a list item's dataclass fails the model
+      when it loads. `param_list(when=fn)` works.
+    - **Guidance**: prefer static values. Add a function where a control would
+      otherwise do nothing, and keep it to one call into a helper the geometry
+      also uses (`max_cutout_width(p)` above). If a model needs many, simplify
+      its parameters instead.
 
 - **`load_preset(cls, key)`**: The params a preset gives: what SliderCAD shows
   when you pick preset `key` in the app, built in a script. `key` names a preset
@@ -870,6 +958,7 @@ the request is refused for one
 `slidercad-cli check <path>` runs this contract's checks without the app: the
 role and naming rules (§2), side-effect-free imports (§5), the schema (§4), and
 `presets.json` (§6), and the README's parameter headings (§1), then builds the
-defaults, every preset and `preview_<stem>`. `slidercad-cli preview <file>`
-renders a model to a PNG. Commands, options, exit codes and the `--json` shape
-are in [`CLI.md`](CLI.md).
+defaults, every preset and `preview_<stem>`, and runs every dynamic-value
+function on each preset. `slidercad-cli preview <file>` renders a model to a
+PNG. Commands, options, exit codes and the `--json` shape are in
+[`CLI.md`](CLI.md).

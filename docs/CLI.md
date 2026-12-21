@@ -90,12 +90,17 @@ file stops at its first error check:
 5. **Preview** (skipped with `--no-build`): when `preview_<stem>` is defined,
    checks that Base preview geometry builds cleanly and has a non-zero bounding
    box.
-6. **`export_filename`**: when defined, verifies that `export_filename(params)`
+6. **Dynamic limits**: when a model gives `min`, `max`, `when`, `compatible` or
+   an Auto spec's `preset` a function, runs each one on the values of Base and
+   every preset (also with `--no-build`). A function that raises, or a
+   `min`/`max` that returns something other than a number, is a warning naming
+   the preset, field and keyword.
+7. **`export_filename`**: when defined, verifies that `export_filename(params)`
    returns a lowercase `snake_case` stem without whitespace, path separators, or
    `.stl`/`.step`/`.stp`/`.3mf` extensions for every checked preset.
-7. **Specs**: checks that `--preset base` is rejected, every preset coerces into
+8. **Specs**: checks that `--preset base` is rejected, every preset coerces into
    `<Stem>Params`, and no geometry is built.
-8. **Plain scripts**: executes captured `show()` / `show_reference()` or
+9. **Plain scripts**: executes captured `show()` / `show_reference()` or
    top-level geometry and checks validity, bounding box, and solids
    (`script (no sliders)`).
 
@@ -206,13 +211,18 @@ error. Exits `0`, or `2` on invalid arguments.
 Shows one item in full, by the ID that `list` gives it or by its file:
 
 - **Models, components and specs**: the file, README and presets file; every
-  parameter with its default, range, choices and condition; the presets, with
-  any verification status, and for a spec their values; and the components and
-  specs it uses. The parameters of those are left to their own `show`.
+  parameter with its default, range, choices and condition (a limit or condition
+  the model works out from other parameters is noted as set by the model, and a
+  spec group whose presets the model filters, or whose preset is Auto, is marked
+  so); the presets, with any verification status, and for a spec their values;
+  and the components and specs it uses. The parameters of those are left to
+  their own `show`.
 - **Helpers**: the functions and classes they define, with their signatures.
 - **`--json`**: the item as in `list`, with `readme`, `presets_file`,
   `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`, `presets`
-  and `links`, or for a helper `definitions`.
+  and `links`, or for a helper `definitions`. A parameter or link whose `min`,
+  `max`, `when`, `compatible` or `preset` is a function lists those keywords in
+  `dynamic` and omits the fixed keys.
 
 Exits `0`, `1` when the item could not be read in full (its `Error` line says
 why), or `2` when there is no such item.
