@@ -345,8 +345,10 @@ class LatchParams:
 
 - `min` and `max` return a finite number. `when` returns true or false.
   `compatible(s, p)` runs once per preset, with `s` the spec built from that
-  preset, and returns `True` (fits), `False` (does not), or a string (does not
-  fit; the string is the reason shown). Only a spec group takes `compatible`.
+  preset. It returns `False` or a string (the reason shown) when the preset does
+  not fit, and anything else (`True`, `None`) when it fits, so a helper that
+  returns a problem or `None` works as it is. Only a spec group takes
+  `compatible`.
 - **`p` is the params of the model or component that declares the field.** In a
   model's own groups and helper groups it is the model's root params
   (`p.layout.sets`). Inside a linked component it is that component's params. A

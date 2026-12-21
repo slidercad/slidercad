@@ -62,7 +62,8 @@ if __name__ == "__main__":
   and must name a preset in its `presets.json`. On an optional spec
   (`enabled=False`), `preset` may be a function of the params, which means Auto.
   `compatible=lambda s, p: ...` (spec groups only) greys out presets that do not
-  fit, returning `True`, `False` or a reason string.
+  fit, returning `False` or a reason string for those, and `True` or `None` for
+  the rest.
 - **`load_preset(cls, key)`** — resolves a library preset from `presets.json`
   (with its `component_presets` and bindings applied) into a `cls` instance for
   standalone scripts.

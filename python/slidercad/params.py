@@ -339,8 +339,8 @@ def group(
 
     ``compatible=lambda s, p: ...`` is for a spec only. SliderCAD calls it with each of the
     spec's presets as ``s`` and the params object as ``p``, and greys out the presets that do
-    not fit: return ``True`` to fit, ``False`` not to, or a string that says why not. It
-    never changes the selected preset or any value.
+    not fit: return ``False`` or a string that says why for those, and anything else (``True``,
+    ``None``) for the rest. It never changes the selected preset or any value.
 
     ``preset=`` as a function means Auto, and needs an optional spec
     (``screw: Spec | None = group(Spec, preset=lambda p: "m5", enabled=False)``). ``None`` then

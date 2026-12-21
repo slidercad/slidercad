@@ -555,9 +555,11 @@ automatically installs it into its managed Python environment:
     - Pass `compatible=lambda s, p: ...` on a **spec** group to grey out the
       presets that do not fit the model's current values. It runs once per
       preset, with `s` the spec built from that preset and `p` the params. It
-      returns `True` (fits), `False` (does not fit) or a string (does not fit,
-      and the string is the reason shown). An empty string means no reason. Only
-      a spec takes it. See **Dynamic values** below.
+      returns `False` or a string when the preset does not fit (the string is
+      the reason shown; an empty one gives none), and anything else, such as
+      `True` or `None`, when it fits. So a helper that returns a problem or
+      `None` can be passed as it is. Only a spec takes it. See **Dynamic
+      values** below.
     - Pass `bind={"child_field": "source.path"}` to keep a child field equal to
       a value of the class that declares the group, so a shared spec is chosen
       once: `group(QuarterTurnLugParams, bind={"profile": "profile"})`. A source

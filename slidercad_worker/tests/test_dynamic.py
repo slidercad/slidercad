@@ -150,6 +150,17 @@ def test_every_preset_fitting_is_an_empty_object_and_false_or_empty_string_has_n
     assert fits["screw"] == {"compatible": {}}
 
 
+def test_a_helper_returning_a_problem_or_none_can_be_compatible_as_it_is(
+    tmp_path: Path, make_state: Callable[[list[dict[str, Any]]], WorkerState]
+) -> None:
+    model = MODEL.replace(
+        's.head <= p.length / 5 or f"head {s.head} too wide"', '(f"head {s.head} too wide" if s.head > 8 else None)'
+    )
+    state = make_state(_library(tmp_path, model))
+    fields = state.evaluate_dynamic("lib/models/box", {}, SCREWS)["fields"]
+    assert fields["screw"] == {"compatible": {"m5": "head 8.5 too wide"}}
+
+
 def test_a_failing_function_is_reported_for_its_field_only(
     state: WorkerState, capsys: pytest.CaptureFixture[str]
 ) -> None:

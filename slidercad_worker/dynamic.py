@@ -99,10 +99,14 @@ def _number(value: Any) -> float | int:
 
 
 def _fit_reason(verdict: Any) -> str | None:
-    """None when `verdict` says the preset fits, else its reason ("" when it gave none)."""
+    """None when `verdict` says the preset fits, else its reason ("" when it gave none).
+
+    Only False or a string rule a preset out, so a helper that returns a problem or None
+    can be passed as `compatible` as it is.
+    """
     if isinstance(verdict, str):
         return verdict
-    return None if verdict else ""
+    return "" if verdict is False else None
 
 
 def _error_text(exc: Exception) -> str:
