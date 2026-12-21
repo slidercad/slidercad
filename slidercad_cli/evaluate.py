@@ -1,0 +1,290 @@
+"""What a model answers for one set of values: `show --preset KEY --with PATH=VALUE`.
+
+The limits, visibility, Auto choices and unsuitable spec presets that a model's functions work out,
+as the app would show them. Nothing is built.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from slidercad.presets import bind_values, resolve_component_preset
+
+from slidercad_worker.state import WorkerState
+
+from . import workspace
+
+Values = dict[str, Any]
+Field = Mapping[str, Any]
+Bundles = Mapping[str, Mapping[str, Any]]
+
+
+def is_spec_group(field: Field) -> bool:
+    return field.get("type") == "group" and field.get("component_role") == "spec"
+
+
+def evaluate(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    fields: Sequence[Field],
+    preset: str | None,
+    settings: Sequence[str],
+) -> dict[str, Any]:
+    """The answers for `preset` (default Base) with each `PATH=VALUE` of `settings` applied in order.
+
+    Raises SetupError when the preset or a setting is not one the model takes, and ValueError when
+    the params class refuses the values.
+    """
+    bundles = workspace.collect_component_bundles(state, fields)
+    try:
+        [(preset_key, values)] = workspace.resolve_model_cases(state, meta, preset_key=preset)
+    except ValueError as exc:
+        raise workspace.SetupError(str(exc)) from exc
+
+    presets_doc, _ = workspace.read_presets_file(Path(str(meta["presets_path"])))
+    entry = ((presets_doc or {}).get("presets") or {}).get(preset_key) or {}
+    picks = dict(entry.get("component_presets") or {})
+    for setting in settings:
+        _apply_setting(values, fields, bundles, picks, setting)
+    bind_values(values, fields)
+
+    answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
+    if answer.get("error"):
+        raise ValueError(answer["error"])
+    return {
+        "preset": preset_key,
+        "with": list(settings),
+        "fields": list(_field_answers(fields, values, values, answer["fields"], bundles, picks)),
+    }
+
+
+def _apply_setting(
+    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], setting: str
+) -> None:
+    """Change one value, as an edit in the app does. An optional group on the way there is turned on."""
+    path, equals, text = setting.partition("=")
+    path = path.strip()
+    if not equals or not path:
+        raise workspace.SetupError(f"--with takes PATH=VALUE, got {setting!r}")
+
+    *parents, name = path.split(".")
+    level, bound = fields, {}
+    for parent in parents:
+        group = next((f for f in level if f["name"] == parent and f.get("type") == "group"), None)
+        if group is None:
+            raise workspace.SetupError(f"--with {path}: no such parameter")
+        if is_spec_group(group):
+            raise workspace.SetupError(
+                f"--with {path}: a spec's values are edited in the spec; pick a preset with --with {group['path']}=KEY"
+            )
+        if values.get(parent) is None:
+            values[parent] = copy.deepcopy(group.get("group_defaults") or {})
+        values, level, bound = values[parent], group.get("children") or (), group.get("bind") or {}
+
+    field = next((f for f in level if f["name"] == name), None)
+    if field is None:
+        raise workspace.SetupError(f"--with {path}: no such parameter")
+    if name in bound:
+        raise workspace.SetupError(f"--with {path}: bind= sets this from {bound[name]}")
+    if field.get("type") == "group":
+        values[name] = _group_value(field, text, bundles, picks)
+    else:
+        values[name] = _leaf_value(field, text)
+
+
+def _group_value(field: Field, text: str, bundles: Bundles, picks: dict[str, str]) -> Values | None:
+    """`null` for off (or Auto), a preset key for a component or spec, `{}` to turn on any other group."""
+    path = field["path"]
+    if text == "null" and field.get("nullable"):
+        return None
+    component_id = field.get("component_id")
+    if component_id:
+        keys = [str(p["key"]) for p in bundles[component_id]["presets"]]
+        if not is_spec_group(field):
+            keys.insert(0, "base")
+        if text in keys:
+            picks[path] = text
+            return _component_values(field, text, bundles)
+        options = keys
+    else:
+        if text == "{}":
+            return copy.deepcopy(field.get("group_defaults") or field.get("default") or {})
+        options = ["{}"]
+    if field.get("nullable"):
+        options = [*options, "null"]
+    raise workspace.SetupError(f"--with {path}: {text!r} is not one of {', '.join(options)}")
+
+
+def _component_values(field: Field, key: str, bundles: Bundles) -> Values:
+    return resolve_component_preset(
+        field["component_id"], key, bundles, fallback=field.get("group_defaults"), pinned=field.get("pinned_params")
+    )
+
+
+def _leaf_value(field: Field, text: str) -> Any:
+    """`text` as the field's type. The worker would quietly use the default for a value it cannot read."""
+    kind = field["type"]
+    if text == "null" and field.get("nullable"):
+        return None
+    if kind == "str":
+        return text
+    if kind == "enum":
+        if text in field["choices"]:
+            return text
+        raise workspace.SetupError(f"--with {field['path']}: {text!r} is not one of {', '.join(field['choices'])}")
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = None
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    fits = {
+        "bool": isinstance(value, bool),
+        "int": is_number and value == int(value),
+        "float": is_number,
+        "list": isinstance(value, list),
+    }
+    if not fits[kind]:
+        wanted = {"bool": "true or false", "int": "a whole number", "float": "a number", "list": "a JSON list"}
+        raise workspace.SetupError(f"--with {field['path']}: expected {wanted[kind]}, got {text!r}")
+    return int(value) if kind == "int" else value
+
+
+def _field_answers(
+    fields: Sequence[Field],
+    level: Mapping[str, Any],
+    root: Mapping[str, Any],
+    answers: Mapping[str, Mapping[str, Any]],
+    bundles: Bundles,
+    picks: Mapping[str, str],
+    parent_shown: bool = True,
+) -> Iterator[dict[str, Any]]:
+    """An entry for each field and group in order. What an off group holds is left out, as is a spec's."""
+    for field in fields:
+        path, value = field["path"], level.get(field["name"])
+        answer = answers.get(path) or {}
+        shown = parent_shown and not field.get("hidden") and _is_shown(field, answer, root, level)
+        entry: dict[str, Any] = {"path": path, "type": field["type"], "shown": shown}
+        if is_spec_group(field):
+            entry["type"] = "spec"
+            entry.update(_spec_answer(field, value, answer, bundles, picks))
+        elif field["type"] == "group":
+            entry["on"] = value is not None
+        else:
+            entry["value"] = value
+            if field.get("unit"):
+                entry["unit"] = field["unit"]
+            entry.update(_limits(field, answer, value))
+        if answer.get("errors"):
+            entry["errors"] = dict(answer["errors"])
+        yield entry
+        if entry.get("on"):
+            children = field.get("children") or ()
+            yield from _field_answers(children, value or {}, root, answers, bundles, picks, shown)
+
+
+def _spec_answer(
+    field: Field, value: Any, answer: Mapping[str, Any], bundles: Bundles, picks: Mapping[str, str]
+) -> dict[str, Any]:
+    """The preset in use ("" when off), whether Auto chose it, and the presets that do not fit."""
+    is_auto = value is None and "preset" in (field.get("dynamic") or ())
+    preset = str(answer.get("preset") or "") if is_auto else _preset_in_use(field, value, bundles, picks)
+    out: dict[str, Any] = {"preset": preset, "auto": is_auto}
+    if "compatible" in answer:
+        out["incompatible"] = dict(answer["compatible"])
+    return out
+
+
+def _preset_in_use(field: Field, value: Any, bundles: Bundles, picks: Mapping[str, str]) -> str:
+    """The preset whose values the group holds, preferring the one picked when two are the same."""
+    if value is None:
+        return ""
+    keys = [str(p["key"]) for p in bundles[field["component_id"]]["presets"]]
+    first = [key for key in (picks.get(field["path"]), field.get("component_preset")) if key in keys]
+    return next((key for key in [*first, *keys] if _component_values(field, key, bundles) == value), "")
+
+
+def _limits(field: Field, answer: Mapping[str, Any], value: Any) -> dict[str, Any]:
+    """The limits a control offers, and which of them the value is past.
+
+    The model's limits for an int are rounded inwards, as the app does.
+    """
+    dynamic = field.get("dynamic") or ()
+    out: dict[str, Any] = {}
+    for keyword, inwards in (("min", math.ceil), ("max", math.floor)):
+        limit = answer.get(keyword) if keyword in dynamic else field.get(keyword)
+        if limit is not None:
+            out[keyword] = inwards(limit) if keyword in dynamic and field["type"] == "int" else limit
+    if isinstance(value, (int, float)):
+        if "min" in out and value < out["min"]:
+            out["past"] = "min"
+        elif "max" in out and value > out["max"]:
+            out["past"] = "max"
+    return out
+
+
+def _is_shown(field: Field, answer: Mapping[str, Any], root: Mapping[str, Any], level: Mapping[str, Any]) -> bool:
+    """The app's rule (`isFieldShown`): the model's answer, else the fixed condition."""
+    if "when" in (field.get("dynamic") or ()):
+        return answer.get("when") is not False
+    for key, expected in (field.get("when") or {}).items():
+        actual = _at_path(root, key) if "." in key else level.get(key, root.get(key))
+        options = expected if isinstance(expected, list) else [expected]
+        # True == 1 in Python, but not to the app.
+        if not any(actual == option and isinstance(actual, bool) == isinstance(option, bool) for option in options):
+            return False
+    return True
+
+
+def _at_path(values: Any, path: str) -> Any:
+    for name in path.split("."):
+        values = values.get(name) if isinstance(values, Mapping) else None
+    return values
+
+
+def _answer_line(entry: Mapping[str, Any]) -> str:
+    notes: list[str] = []
+    if entry["type"] == "spec":
+        preset = entry["preset"]
+        text = f": Auto ({preset or 'no preset'})" if entry["auto"] else f": {preset or 'off'}"
+        if preset in entry.get("incompatible", {}):
+            notes.append("does not fit")
+    elif entry["type"] == "group":
+        text = ": on" if entry["on"] else ": off"
+    else:
+        text = f" = {entry['value']}"
+        if "unit" in entry and entry["value"] is not None:
+            text += f" {entry['unit']}"
+        if limits := limits_text(entry.get("min"), entry.get("max")):
+            notes.append(limits)
+        if "past" in entry:
+            notes.append(f"past its {entry['past']}")
+    if not entry["shown"]:
+        notes.append("not shown")
+    return f"  {entry['path']}{text}" + (f"  [{', '.join(notes)}]" if notes else "")
+
+
+def limits_text(low: Any, high: Any) -> str:
+    if low is not None and high is not None:
+        return f"{low} to {high}"
+    if low is not None:
+        return f"at least {low}"
+    return "" if high is None else f"at most {high}"
+
+
+def format_lines(entries: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One line for each field, then its unsuitable presets and any function that failed."""
+    lines: list[str] = []
+    for entry in entries:
+        # A group that is on and shown says nothing its fields do not.
+        if entry["type"] != "group" or not entry["on"] or not entry["shown"] or "errors" in entry:
+            lines.append(_answer_line(entry))
+        for key, reason in entry.get("incompatible", {}).items():
+            lines.append(f"      {key} does not fit" + (f": {reason}" if reason else ""))
+        for keyword, message in entry.get("errors", {}).items():
+            lines.append(f"      {keyword}= failed: {message}")
+    return lines

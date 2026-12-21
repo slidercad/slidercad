@@ -182,7 +182,10 @@ change with it before handing it back:
    warnings too: more than one solid usually means pieces that do not touch,
    unless the model deliberately returns several printable parts (reference
    geometry belongs in `preview_<stem>`). Pass a folder to check everything in
-   it.
+   it. If the model has such functions, see what they answer with
+   `slidercad-cli show <file> --preset <key> --with <path>=<value>`: the limits,
+   what is hidden, the Auto choice, and the spec presets that do not fit and
+   why.
 2. **`slidercad-cli preview <file>`**, adding `--preset <key>` for a preset. It
    draws iso, front, top and right views into one PNG and prints the image's
    path and the printable bounding box. Open the image and compare it, and the

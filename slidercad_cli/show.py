@@ -10,7 +10,7 @@ from typing import Any
 
 from slidercad_worker.state import WorkerState
 
-from . import items, workspace
+from . import evaluate, items, workspace
 
 # What a parameter's entry keeps from its schema field, besides its path.
 PARAMETER_KEYS = (
@@ -120,13 +120,26 @@ def _library_root(state: WorkerState, item: Mapping[str, Any]) -> Path:
 
 
 def run_show(
-    target: str, *, extra_libraries: Sequence[str | Path] = (), config_path: Path | None = None
+    target: str,
+    *,
+    preset: str | None = None,
+    settings: Sequence[str] = (),
+    extra_libraries: Sequence[str | Path] = (),
+    config_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Everything about the item at path `target`, or with that ID."""
+    """Everything about the item at path `target`, or with that ID.
+
+    With a `preset` or any `PATH=VALUE` in `settings`, also what the model answers for those values.
+    """
     is_path = Path(target).expanduser().exists()
     state, resolved = workspace.build_workspace([target] if is_path else [], extra_libraries, config_path=config_path)
     item = items.find_item(state, target, resolved[0] if is_path else None)
     path = Path(item["path"])
+    evaluating = preset is not None or bool(settings)
+    if evaluating and item["kind"] not in ("model", "component"):
+        raise workspace.SetupError(
+            f"--preset and --with are for a model or component, and {item['id']} is a {item['kind']}"
+        )
     if item["kind"] == "helper":
         return {"version": 1, **item, "definitions": items.public_definitions(path)}
 
@@ -157,6 +170,13 @@ def run_show(
         return result
     result["parameters"] = list(_parameters(fields))
     result["links"] = items.component_links(state, fields)
+    if evaluating and not result["error"]:
+        try:
+            result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings)
+        except workspace.SetupError:
+            raise
+        except Exception as exc:
+            result["error"] = f"Could not evaluate these values: {exc}"
     return result
 
 
@@ -172,10 +192,8 @@ def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
     if "choices" in parameter:
         details.append(" | ".join(map(str, parameter["choices"])))
     low, high, step = (parameter.get(key) for key in ("min", "max", "step"))
-    if low is not None and high is not None:
-        details.append(f"{low} to {high}")
-    elif low is not None or high is not None:
-        details.append(f"at least {low}" if high is None else f"at most {high}")
+    if limits := evaluate.limits_text(low, high):
+        details.append(limits)
     if step is not None and parameter["type"] == "float":
         details.append(f"step {step}")
     if parameter.get("hidden"):
@@ -269,11 +287,14 @@ def format_text(payload: Mapping[str, Any]) -> str:
             if line.strip()
         ],
     )
+    if evaluated := payload.get("evaluated"):
+        title = ", ".join([f"WITH PRESET {evaluated['preset']}", *evaluated["with"]])
+        section(title, evaluate.format_lines(evaluated["fields"]))
     return "\n".join(lines)
 
 
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli show`: 1 when the item could not be read in full."""
-    payload = run_show(args.target, extra_libraries=args.library)
+    payload = run_show(args.target, preset=args.preset, settings=args.settings, extra_libraries=args.library)
     print(json.dumps(payload, indent=2, ensure_ascii=False) if args.json else format_text(payload))
     return 1 if payload["error"] else 0

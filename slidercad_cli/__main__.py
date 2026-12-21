@@ -92,6 +92,17 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         epilog="Note: shows library presets only; user-scope presets are not included.",
     )
     show_parser.add_argument("target", help="An ID from `list`, or a file")
+    show_parser.add_argument(
+        "--preset", default=None, help="Also show the limits, visibility and spec presets this preset gives"
+    )
+    show_parser.add_argument(
+        "--with",
+        dest="settings",
+        action="append",
+        default=[],
+        metavar="PATH=VALUE",
+        help="The same as if this value were changed, on top of --preset or Base; saves nothing (repeatable)",
+    )
     show_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     show_parser.add_argument(
         "--library",

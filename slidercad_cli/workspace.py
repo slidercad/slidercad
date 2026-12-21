@@ -316,6 +316,17 @@ def collect_component_bundles(
     return bundles
 
 
+def spec_candidates(
+    fields: Sequence[Mapping[str, Any]], bundles: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Every preset of each spec group that filters them or has an Auto, as the app offers them."""
+    return {
+        group_path: {str(p["key"]): dict(p.get("params") or {}) for p in bundles[node["component_id"]]["presets"]}
+        for group_path, node in schema.iter_component_links(fields)
+        if node.get("component_role") == "spec" and {"compatible", "preset"} & set(node.get("dynamic") or ())
+    }
+
+
 def display_path(py_path: Path, lib_root: Path | None = None) -> str:
     """Format a file path cleanly relative to cwd or its library root when possible."""
     resolved = py_path.resolve()

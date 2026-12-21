@@ -12,7 +12,7 @@ SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 ```bash
 slidercad-cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
-slidercad-cli show <id or file> [--json] [--library DIR]...
+slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
@@ -224,8 +224,31 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   `max`, `when`, `compatible` or `preset` is a function lists those keywords in
   `dynamic` and omits the fixed keys.
 
-Exits `0`, `1` when the item could not be read in full (its `Error` line says
-why), or `2` when there is no such item.
+**`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
+model or component answers for one set of values, without building it or
+changing any file: every value with its limits, what is not shown, the preset
+each Auto stands for, and the spec presets that do not fit, with their reasons.
+
+```bash
+slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
+```
+
+- Values start from the preset, or Base without `--preset`. Each `--with` is
+  then applied in order, as an edit in the app would be. Setting a value inside
+  an optional group that is off turns the group on.
+- `VALUE` is a number, text, `true` or `false`, or a JSON list. A component or
+  spec group takes a preset key, any other group takes `{}` to turn it on, and
+  anything optional takes `null` (for an Auto spec, back to Auto).
+- With `--json` the answers are in `evaluated`: `preset`, `with` and `fields`,
+  an entry for each field and group with its `path`, `type` and `shown`. A
+  parameter adds `value`, `min`, `max` and, when it is outside them, `past`
+  (`min` or `max`). A group adds `on`. A spec adds `preset`, `auto` and
+  `incompatible` (reasons by preset key). A function that failed is in `errors`
+  by keyword.
+
+Exits `0`, `1` when the item could not be read in full or its values not
+evaluated (its `Error` line says why), or `2` when there is no such item, preset
+or parameter, or the parameter does not take that value.
 
 ---
 
