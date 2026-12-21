@@ -16,6 +16,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **Removed the "Save only changed parameters" option** from the Create and Update Preset dialogs. Model, component, and user-layer presets now always store sparse diffs; standalone spec presets always store every field.
+- **Python 3.11 or newer is now required**, for the `slidercad` package and for an existing Python environment SliderCAD uses: Python 3.10 has reached its end of life. The environment SliderCAD sets up for you is unaffected.
 
 ### Fixed
 

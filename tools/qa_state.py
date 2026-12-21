@@ -25,7 +25,7 @@ import os
 import sys
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -155,7 +155,7 @@ def set_app_update(config_dir: Path, available: bool) -> str:
     cache_path = config_dir / UPDATE_CACHE_FILE
     cache = read_json(cache_path) if cache_path.exists() else {}
     if available:
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         cache["app_release"] = {
             "tag_name": FAKE_RELEASE_TAG,
             "html_url": FAKE_RELEASE_URL,

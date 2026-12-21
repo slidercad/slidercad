@@ -22,7 +22,7 @@ class OtherFinish(enum.Enum):
     MATTE = "matte"
 
 
-class StrMode(str, enum.Enum):
+class StrMode(str, enum.Enum):  # noqa: UP042 - the classic str mixin, which models still use
     SLOT = "slot"
     HOLE = "hole"
 

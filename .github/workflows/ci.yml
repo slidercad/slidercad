@@ -95,13 +95,13 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v7
 
-            # The slidercad package promises 3.10 to people running models in their own
+            # The slidercad package promises 3.11 to people running models in their own
             # environments. Set up first, so 3.14 is the default.
-            - name: Setup Python 3.10
-              id: py310
+            - name: Setup Python 3.11
+              id: py311
               uses: actions/setup-python@v7
               with:
-                  python-version: '3.10'
+                  python-version: '3.11'
 
             # The app runs on the managed environment's Python, and is tested only on it.
             - name: Setup Python 3.14
@@ -123,12 +123,12 @@ jobs:
             - name: Run Python pytest suites
               run: pytest -n auto python/tests slidercad_worker/tests slidercad_cli/tests tools
 
-            - name: Run the slidercad package's tests on Python 3.10
+            - name: Run the slidercad package's tests on Python 3.11
               env:
-                  PY310: ${{ steps.py310.outputs.python-path }}
+                  PY311: ${{ steps.py311.outputs.python-path }}
               run: |
-                  "$PY310" -m pip install pytest
-                  "$PY310" -m pytest python/tests
+                  "$PY311" -m pip install pytest
+                  "$PY311" -m pytest python/tests
 
     go:
         name: Go (${{ matrix.os }})

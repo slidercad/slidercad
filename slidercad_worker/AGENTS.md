@@ -5,7 +5,7 @@
 
 ## Language & Tooling
 
-- Target Python 3.10+ (`from __future__ import annotations`, PEP 604 `X | Y`
+- Target Python 3.11+ (`from __future__ import annotations`, PEP 604 `X | Y`
   types), Ruff formatting and lint (`ruff.toml`, version pinned in
   `requirements-dev.txt`), and explicit type annotations.
 - Keep `slidercad_worker` stdlib-only outside optional

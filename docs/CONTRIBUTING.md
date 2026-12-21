@@ -27,7 +27,7 @@ still settling. That shapes what helps most:
 
 - **Go** `1.26+` (see [`go.mod`](../go.mod))
 - **Node.js** `22+` and `npm`
-- **Python** `3.10+` (`pytest` for worker unit tests; `build123d` +
+- **Python** `3.11+` (`pytest` for worker unit tests; `build123d` +
   `ocp_tessellate` for live 3D rendering and strict E2E geometry tests)
 - **Wails v3** (`wails3`) for desktop dev/packaging
     - **Linux**: `libgtk-4-dev`, `libwebkitgtk-6.0-dev`, `pkg-config`
@@ -189,7 +189,7 @@ Formatting is owned by tools; run them rather than formatting by hand.
 
 - Start with [`slidercad_worker/README.md`](../slidercad_worker/README.md): what
   each module owns, and where to look for a given problem.
-- Target Python `3.10+` (`from __future__ import annotations`, PEP 604 `X | Y`
+- Target Python `3.11+` (`from __future__ import annotations`, PEP 604 `X | Y`
   unions), Ruff formatting and lint, and explicit type annotations.
 - Keep the `slidercad_worker` package stdlib-only outside optional
   `build123d`/`ocp_tessellate` imports.

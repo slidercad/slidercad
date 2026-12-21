@@ -329,6 +329,21 @@ func TestBuild123dVersionFloor(t *testing.T) {
 	}
 }
 
+func TestPythonVersionOKFollowsTheFloor(t *testing.T) {
+	for version, want := range map[string]bool{
+		"3.10.14": false,
+		"3.11.0":  true,
+		"3.14.2":  true,
+		"4.0.0":   true,
+		"2.7.18":  false,
+		"":        false,
+	} {
+		if got := pythonVersionOK(version); got != want {
+			t.Errorf("pythonVersionOK(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
 func TestFindVersionedPythons(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"python3.9", "python3.10", "python3.11", "python3.12", "python3.13", "python3.14", "python3.15", "python3.14-config", "python3"} {
@@ -343,7 +358,6 @@ func TestFindVersionedPythons(t *testing.T) {
 		filepath.Join(dir, "python3.13"),
 		filepath.Join(dir, "python3.12"),
 		filepath.Join(dir, "python3.11"),
-		filepath.Join(dir, "python3.10"),
 		filepath.Join(dir, "python3.15"),
 	}
 	if len(got) != len(want) {
@@ -467,7 +481,7 @@ func TestProbeExecutablePopulatesEnsurePipAndBrokenVenvIsRecreated(t *testing.T)
 		t.Fatalf("ProbeExecutable(%q) failed: %s", py, cand.Error)
 	}
 	if cand.Version == "" || !cand.VersionOK {
-		t.Fatalf("expected valid Python 3.10+ version, got %+v", cand)
+		t.Fatalf("expected valid Python 3.11+ version, got %+v", cand)
 	}
 
 	// Create a broken venv directory containing a sentinel marker file and an empty/invalid python binary

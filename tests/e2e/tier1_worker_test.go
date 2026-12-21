@@ -301,7 +301,7 @@ func TestT1_F2_01_02_03_UpdateDefaultsDryRunApplyAndSyntax(t *testing.T) {
 	}
 }
 
-// ---------- Area B: Python 3.10-3.14 Typing, BOM & Render Performance (F3, F4) ----------
+// ---------- Area B: Python 3.11-3.14 Typing, BOM & Render Performance (F3, F4) ----------
 
 func TestT1_F3_01_02_03_04_05_TypingAndUTF8BOM(t *testing.T) {
 	t.Parallel()

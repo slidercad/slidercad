@@ -145,7 +145,7 @@ v5 + `three-cad-viewer`**, backed by a **persistent supervised Python worker**.
 - **Go** `1.26+` and **Wails v3** (`wails3`) for desktop builds (Linux requires
   `libgtk-4-dev` and `libwebkitgtk-6.0-dev`)
 - **Node.js** `22+` (for the Svelte 5 frontend)
-- **Python** `3.10+` with `build123d >= 0.12` and `ocp_tessellate` (the
+- **Python** `3.11+` with `build123d >= 0.12` and `ocp_tessellate` (the
   first-launch onboarding wizard can detect existing venvs or provision an
   environment via `uv`)
 
