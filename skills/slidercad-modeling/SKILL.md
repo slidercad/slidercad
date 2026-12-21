@@ -85,8 +85,11 @@ Use a static `min`, `max` and `when` by default. Use a function
 a spec group) only where a control would otherwise silently do nothing. `p` is
 the params of the model or component that declares the field, and the function
 runs only in SliderCAD, on every change, so keep it cheap and pure: one call
-into a helper the geometry also uses. SliderCAD never rewrites values, so the
-geometry must still clamp. Not supported inside list items. For an optional
+into a helper the geometry also uses. The helper may come later in the file, as
+the function runs only when called. If it must try other values (the widest
+setting that still changes the part), have the layout code take them as
+arguments rather than read them from `p`. SliderCAD never rewrites values, so
+the geometry must still clamp. Not supported inside list items. For an optional
 spec, `preset=<function>` means Auto: the picker offers `Auto (<preset>)`, the
 value stays `None`, and your code resolves it with the same function
 (`params.screw or load_preset(...)`). Details in
