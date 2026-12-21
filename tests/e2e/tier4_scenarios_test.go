@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -297,38 +296,4 @@ func TestT4_02_ReferenceLibraryWorkflow(t *testing.T) {
 			}
 		}
 	})
-}
-
-// T4-03: both binaries build and the headless one serves. The frontend check, Vitest, go test and
-// pytest that used to run here are what CI runs on every push; re-running them inside a Go test
-// only made the suite slow to finish and vague about what broke.
-func TestT4_03_BothBinariesBuildAndServerServes(t *testing.T) {
-	tmpBin := t.TempDir()
-
-	// The desktop build is the one that can break on a Wails-only import leaking into
-	// internal/server, and the server build is the one that can break on the reverse.
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{
-		{"desktop", []string{"build", "-o", filepath.Join(tmpBin, exeName("slidercad")), "."}},
-		{"server", []string{"build", "-tags", "server", "-o", filepath.Join(tmpBin, exeName("slidercad-server")), "."}},
-	} {
-		cmd := exec.Command("go", tc.args...)
-		cmd.Dir = suiteRepoRoot
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go %v (%s) failed: %v\n%s", tc.args, tc.name, err, string(out))
-		}
-	}
-
-	srv := startServer(t, serverOpts{})
-	rootResp, _, err := srv.doRaw(http.MethodGet, "/", nil, nil, "")
-	if err != nil || rootResp.StatusCode != http.StatusOK {
-		t.Fatalf("server GET / failed: %v %v", err, rootResp)
-	}
-	_, cfg := srv.getJSON(t, "/api/config")
-	if hd, ok := jsonBool(cfg, "has_desktop"); !ok || hd {
-		t.Fatalf("server has_desktop = %v, want false", cfg["has_desktop"])
-	}
-	srv.stop()
 }

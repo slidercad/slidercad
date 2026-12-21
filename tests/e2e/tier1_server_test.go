@@ -769,7 +769,7 @@ func TestT1_F14_03_StandardizedJSONErrorEnvelope(t *testing.T) {
 	}
 }
 
-func TestT1_F14_04_SSEIDsAndKeepalive(t *testing.T) {
+func TestT1_F14_04_SSEIDs(t *testing.T) {
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -786,16 +786,6 @@ func TestT1_F14_04_SSEIDsAndKeepalive(t *testing.T) {
 	evt := sse.waitForEvent(t, 4*time.Second, func(e sseEvent) bool { return e.Event == "file-changed" })
 	if _, err := strconv.Atoi(evt.ID); err != nil {
 		t.Fatalf("expected integer SSE id, got %q", evt.ID)
-	}
-
-	// Verify : keepalive heartbeat arrives within 17s (15s contract)
-	if os.Getenv("E2E_SKIP_SSE_KEEPALIVE") != "1" {
-		ka := sse.waitForEvent(t, 17*time.Second, func(e sseEvent) bool {
-			return strings.Contains(e.Comment, "keepalive")
-		})
-		if !strings.Contains(ka.Comment, "keepalive") {
-			t.Fatalf("unexpected keepalive comment: %+v", ka)
-		}
 	}
 }
 

@@ -103,7 +103,7 @@ Commit as `chore: release vX.Y.Z`.
 1. Confirm **CI is green on `main`** (`.github/workflows/ci.yml` runs
    formatting, frontend check/test/build, Python tests, Go `vet`/`-race`/builds
    across Linux, macOS, and Windows, and `cad-e2e` at both `highest` and
-   `lowest-direct` with SSE keepalive enabled on `highest`).
+   `lowest-direct`).
 2. To support a newer `build123d` or `ocp_tessellate`, raise the upper bound in
    [`internal/setup/cad-requirements.txt`](../internal/setup/cad-requirements.txt)
    in a PR and verify its `cad-e2e` (`highest`) job passes on the new version.
