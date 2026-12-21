@@ -395,8 +395,10 @@ class LatchParams:
     The function must return a preset key of the spec; a key it lacks is an
     error.
 
-- A function that raises, or a `min`/`max` that is not a finite number, shows an
-  error on the field and is ignored: no limit, field shown, all presets usable.
+- A function that raises, a `min`/`max` that is not a finite number, or a `max`
+  below the field's `min` (a `min` above its `max`) shows an error on the field
+  and is ignored: no limit, field shown, all presets usable. When nothing fits,
+  hide the field with `when=` instead.
 - List items do not support them yet: `param_list(min=fn)` or `max=fn` raises
   `TypeError`, and a function inside a list item's dataclass fails the model
   when it loads. `param_list(when=fn)` works.

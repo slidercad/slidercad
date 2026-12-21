@@ -669,9 +669,11 @@ automatically installs it into its managed Python environment:
             ...
         ```
 
-    - **Errors**: a function that raises, or a `min`/`max` that is not a finite
-      number, is reported on the field, and that one function is ignored: no
-      limit, the field shown, every preset selectable.
+    - **Errors**: a function that raises, a `min`/`max` that is not a finite
+      number, or one that crosses the field's other limit (a `max` below its
+      `min`; when both are functions, `max` is blamed) is reported on the field,
+      and that one function is ignored: no limit, the field shown, every preset
+      selectable. When nothing fits, hide the field with `when=` instead.
     - **List items**: not supported yet. `param_list(min=fn)` or `max=fn` raises
       `TypeError`, and a function inside a list item's dataclass fails the model
       when it loads. `param_list(when=fn)` works.

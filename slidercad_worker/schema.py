@@ -58,7 +58,7 @@ def dynamic_keywords(metadata: Mapping[str, Any]) -> list[str]:
     return [keyword for keyword in DYNAMIC_KEYWORDS if dynamic_function(metadata, keyword) is not None]
 
 
-def _static_limits(metadata: Mapping[str, Any]) -> dict[str, Any]:
+def static_limits(metadata: Mapping[str, Any]) -> dict[str, Any]:
     """The fixed `min`/`max` of a field; a function-valued one is listed under `dynamic` instead."""
     return {k: metadata[k] for k in ("min", "max") if k in metadata and not is_dynamic(metadata[k])}
 
@@ -205,14 +205,14 @@ def _introspect_list_item(
         default_int = int(meta["min"]) if "min" in meta else 0
         item_info["default"] = None if elem_nullable else default_int
         item_info["step"] = meta.get("step", 1)
-        item_info.update(_static_limits(meta))
+        item_info.update(static_limits(meta))
         return item_info
     if elem_unwrapped is float:
         item_info["type"] = "float"
         default_float = float(meta["min"]) if "min" in meta else 0.0
         item_info["default"] = None if elem_nullable else default_float
         item_info["step"] = meta.get("step", 0.5)
-        item_info.update(_static_limits(meta))
+        item_info.update(static_limits(meta))
         return item_info
     if elem_unwrapped is str:
         item_info["type"] = "str"
@@ -230,7 +230,7 @@ def _introspect_list_item(
             )
             item_info["default"] = None if elem_nullable else default_num
             item_info["step"] = meta.get("step", 0.5 if is_float_union else 1)
-            item_info.update(_static_limits(meta))
+            item_info.update(static_limits(meta))
             return item_info
         if str in members:
             item_info["type"] = "str"
@@ -429,13 +429,13 @@ def introspect_dataclass(
             num_default = int(default_val) if default_val is not None else 0
             bounds = _infer_numeric_bounds(f.name, num_default, is_int=True)
             field_info["step"] = meta.get("step", bounds["step"])
-            field_info.update(_static_limits(meta))
+            field_info.update(static_limits(meta))
         elif unwrapped is float or isinstance(default_val, float):
             field_info["type"] = "float"
             num_default = float(default_val) if default_val is not None else 0.0
             bounds = _infer_numeric_bounds(f.name, num_default, is_int=False)
             field_info["step"] = meta.get("step", bounds["step"])
-            field_info.update(_static_limits(meta))
+            field_info.update(static_limits(meta))
         elif is_union_type(unwrapped) and all(m in (int, float) for m in get_args(unwrapped)):
             members = get_args(unwrapped)
             is_float_union = float in members
@@ -447,7 +447,7 @@ def introspect_dataclass(
             )
             bounds = _infer_numeric_bounds(f.name, num_default, is_int=not is_float_union)
             field_info["step"] = meta.get("step", bounds["step"])
-            field_info.update(_static_limits(meta))
+            field_info.update(static_limits(meta))
         else:
             field_info["type"] = "str"
             field_info["default"] = (

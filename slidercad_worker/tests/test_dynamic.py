@@ -150,6 +150,26 @@ def test_every_preset_fitting_is_an_empty_object_and_false_or_empty_string_has_n
     assert fits["screw"] == {"compatible": {}}
 
 
+@pytest.mark.parametrize(
+    ("limits", "expected"),
+    [
+        ("min=2, max=lambda p: p.length / 20", {"max": "returned 1.5, below the minimum of 2"}),
+        ("min=lambda p: p.length / 2, max=10", {"min": "returned 15, above the maximum of 10"}),
+        ("min=lambda p: p.length / 2, max=lambda p: p.length / 4", {"max": "returned 7.5, below the minimum of 15"}),
+    ],
+)
+def test_a_limit_that_crosses_the_other_is_the_models_error(
+    tmp_path: Path,
+    make_state: Callable[[list[dict[str, Any]]], WorkerState],
+    limits: str,
+    expected: dict[str, str],
+) -> None:
+    state = make_state(_library(tmp_path, MODEL.replace("min=2, max=lambda p: p.length / 2", limits)))
+    width = state.evaluate_dynamic("lib/models/box", {"length": 30}, {})["fields"]["cut.width"]
+    assert width["errors"] == expected
+    assert not set(expected) & set(width)  # the crossed limit is not sent
+
+
 def test_a_helper_returning_a_problem_or_none_can_be_compatible_as_it_is(
     tmp_path: Path, make_state: Callable[[list[dict[str, Any]]], WorkerState]
 ) -> None:

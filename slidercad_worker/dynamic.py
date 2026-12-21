@@ -30,6 +30,7 @@ class DynamicEntry:
     function: Callable[..., Any]
     scope_path: str  # the group whose instance is `p`; "" is the model's own params
     spec_cls: type | None  # for `compatible`: the spec whose presets are tried
+    fixed_limits: Mapping[str, Any]  # the field's fixed `min`/`max`, which a dynamic one must not cross
 
 
 def build_plan(
@@ -56,9 +57,9 @@ def build_plan(
             is_group = isinstance(nested, type) and dataclasses.is_dataclass(nested)
             for keyword in schema.dynamic_keywords(f.metadata):
                 spec_cls = nested if keyword in ("compatible", "preset") and is_group and is_spec(nested) else None
-                plan.append(
-                    DynamicEntry(path, keyword, schema.dynamic_function(f.metadata, keyword), scope_path, spec_cls)
-                )
+                function = schema.dynamic_function(f.metadata, keyword)
+                limits = schema.static_limits(f.metadata)
+                plan.append(DynamicEntry(path, keyword, function, scope_path, spec_cls, limits))
             if not is_group:
                 continue
             link = schema.resolve_component_link(nested, current_py_path, component_index)
@@ -153,7 +154,31 @@ def evaluate(
                 _evaluate_compatible(entry, scope, spec_presets.get(entry.path), record)
         except Exception as exc:
             record(entry, error=_error_text(exc))
+    _reject_crossed_limits(plan, fields, record)
     return fields
+
+
+def _reject_crossed_limits(
+    plan: list[DynamicEntry], fields: dict[str, dict[str, Any]], record: Callable[..., None]
+) -> None:
+    """Turn a `max` below the field's `min`, or a `min` above its `max`, into that keyword's error.
+
+    No value could meet both, so the answer is the model's mistake, reported like any other.
+    When both limits are functions, `max` takes the blame.
+    """
+    for entry in plan:
+        state = fields.get(entry.path, {})
+        if entry.keyword not in state or entry.keyword not in ("min", "max"):
+            continue
+        if entry.keyword == "min" and "max" in state:
+            continue
+        low = state.get("min", entry.fixed_limits.get("min"))
+        high = state.get("max", entry.fixed_limits.get("max"))
+        if low is None or high is None or high >= low:
+            continue
+        value = state.pop(entry.keyword)
+        bound = f"below the minimum of {low:g}" if entry.keyword == "max" else f"above the maximum of {high:g}"
+        record(entry, error=f"returned {value:g}, {bound}")
 
 
 def _auto_preset(entry: DynamicEntry, scope: Any, candidates: Mapping[str, Any] | None) -> str:
