@@ -147,12 +147,11 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v7
 
-            # Restoring Go's cache took about 30s on Windows, which is slow with many small files.
             - name: Setup Go
               uses: actions/setup-go@v7
               with:
                   go-version-file: go.mod
-                  cache: ${{ runner.os != 'Windows' }}
+                  cache: true
 
             - name: Setup Python 3.14
               uses: actions/setup-python@v7
