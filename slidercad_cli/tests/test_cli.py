@@ -986,6 +986,127 @@ def test_show_describes_dynamic_keywords(tmp_path: Path, cad_warmup_done: None) 
     assert "auto_pin: spec " in text and "(Auto: preset chosen by the model)" in text
 
 
+def test_show_evaluates_a_preset_and_set_values(
+    tmp_path: Path, cad_warmup_done: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib = tmp_path / "lib"
+    _write_dynamic_library(lib)
+    (lib / "peg" / "presets.json").write_text(
+        json.dumps({"presets": {"slim": {"label": "Slim", "params": {"width": 4.0}}}}), encoding="utf-8"
+    )
+
+    def evaluated(*args: str) -> dict[str, dict[str, object]]:
+        assert cli_main(["show", "lib/peg", "--library", str(lib), "--json", *args]) == 0
+        return {f["path"]: f for f in json.loads(capsys.readouterr().out)["evaluated"]["fields"]}
+
+    slim = evaluated("--preset", "slim")
+    assert (slim["width"]["value"], slim["width"]["min"], slim["width"]["max"]) == (4.0, 1.0, 8.0)
+    assert slim["pin"]["preset"] == "thin"
+    assert slim["pin"]["incompatible"] == {"thick": "too thick"}
+    assert (slim["auto_pin"]["preset"], slim["auto_pin"]["auto"]) == ("thin", True)
+    assert "AttributeError" in slim["note"]["errors"]["when"]
+
+    # --with goes on top of the preset, and picks a spec's preset by its key.
+    changed = evaluated("--preset", "slim", "--with", "width=6", "--with", "pin=thick", "--with", "auto_pin=thin")
+    assert changed["width"]["max"] == 12.0
+    assert changed["pin"]["preset"] == "thick"
+    assert (changed["auto_pin"]["preset"], changed["auto_pin"]["auto"]) == ("thin", False)
+
+    assert cli_main(["show", "lib/peg", "--library", str(lib), "--with", "width=0.5", "--with", "pin=thick"]) == 0
+    text = capsys.readouterr().out
+    assert "WITH PRESET base, width=0.5, pin=thick\n  width = 0.5  [1.0 to 1.0, past its min]" in text
+    assert "  pin: thick  [does not fit]\n      thick does not fit: too thick" in text
+    assert "  auto_pin: Auto (thin)" in text
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--preset", "nope"], "Unknown preset 'nope'"),
+        (["--with", "width"], "PATH=VALUE"),
+        (["--with", "widht=3"], "--with widht: no such parameter"),
+        (["--with", "width=wide"], "--with width: expected a number"),
+        (["--with", "pin=m9"], "'m9' is not one of thin, thick"),
+        (["--with", "pin.d=3"], "pick a preset with --with pin=KEY"),
+    ],
+)
+def test_show_refuses_values_the_model_does_not_take(
+    tmp_path: Path, cad_warmup_done: None, capsys: pytest.CaptureFixture[str], args: list[str], message: str
+) -> None:
+    _write_dynamic_library(tmp_path / "lib")
+    assert cli_main(["show", "lib/peg", "--library", str(tmp_path / "lib"), *args]) == 2
+    assert message in capsys.readouterr().err
+
+
+def test_show_evaluates_groups_components_and_fixed_conditions(tmp_path: Path, cad_warmup_done: None) -> None:
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "library.json").write_text(json.dumps({"id": "lib"}), encoding="utf-8")
+    _write_model(
+        lib / "components",
+        "clip",
+        """
+__role__ = "component"
+from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class ClipParams:
+    wall: float = param(2.0)
+    teeth: int = param(4, max=lambda p: p.wall * 2.75)
+
+def create_clip(p: ClipParams):
+    return p
+""",
+        presets={"presets": {"heavy": {"label": "Heavy", "params": {"wall": 4.0}}}},
+    )
+    _write_model(
+        lib,
+        "case",
+        """
+from dataclasses import dataclass
+from typing import Literal
+from slidercad import group, param
+from components.clip.clip import ClipParams
+
+@dataclass
+class LidParams:
+    lip: float = param(1.0)
+
+@dataclass
+class CaseParams:
+    wall: float = param(2.0)
+    style: Literal["plain", "ribbed"] = param("plain")
+    ribs: int = param(3, when={"style": "ribbed"})
+    lid: LidParams | None = group(LidParams, enabled=False)
+    clip: ClipParams = group(ClipParams, bind={"wall": "wall"})
+    spare: ClipParams | None = group(ClipParams, enabled=False)
+
+def create_case(p: CaseParams):
+    return p
+""",
+    )
+
+    def evaluated(*settings: str) -> dict[str, dict[str, object]]:
+        payload = show.run_show("lib/case", settings=settings, extra_libraries=[lib])
+        assert payload["error"] == ""
+        return {f["path"]: f for f in payload["evaluated"]["fields"]}
+
+    base = evaluated("style=plain")
+    assert base["ribs"]["shown"] is False
+    assert (base["lid"]["on"], "lid.lip" in base) == (False, False)
+    assert base["clip.teeth"]["max"] == 5  # 5.5, rounded inwards for an int
+
+    changed = evaluated("style=ribbed", "wall=1", "lid.lip=3", "spare=heavy")
+    assert changed["ribs"]["shown"] is True
+    assert (changed["lid"]["on"], changed["lid.lip"]["value"]) == (True, 3)
+    assert (changed["clip.teeth"]["max"], changed["clip.teeth"]["past"]) == (2, "max")  # wall is bound
+    assert changed["spare.teeth"]["max"] == 11
+    assert evaluated("lid={}", "lid=null")["lid"]["on"] is False
+    with pytest.raises(workspace.SetupError, match="bind= sets this from wall"):
+        evaluated("clip.wall=3")
+
+
 def test_check_warns_when_a_dynamic_function_fails(tmp_path: Path, cad_available: None) -> None:
     lib = tmp_path / "lib"
     _write_dynamic_library(lib)

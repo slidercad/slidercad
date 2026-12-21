@@ -18,7 +18,6 @@ from slidercad_worker import (
     discovery,
     export,
     model_loader,
-    schema,
     tessellate,
 )
 from slidercad_worker import errors as worker_errors
@@ -349,12 +348,7 @@ def _check_dynamic(
     """
     if not _has_dynamic(fields):
         return
-    # Every preset of each spec group that filters them, as the app offers them.
-    spec_presets = {
-        group_path: {str(p["key"]): dict(p.get("params") or {}) for p in components[node["component_id"]]["presets"]}
-        for group_path, node in schema.iter_component_links(fields)
-        if node.get("component_role") == "spec" and {"compatible", "preset"} & set(node.get("dynamic") or ())
-    }
+    spec_presets = workspace.spec_candidates(fields, components)
     failures = 0
     for case_key, resolved_params in resolved_cases:
         answer = state.evaluate_dynamic(model_id, resolved_params, spec_presets)
