@@ -70,7 +70,7 @@ test('limits, visibility and spec presets follow the other values', async ({ app
 	const params = app.parameters;
 
 	// The width slider stops at half the depth; a width already past it stays, with a notice.
-	const widthSlider = params.getByRole('slider', { name: 'Width' });
+	const widthSlider = params.getByRole('slider', { name: 'Width', exact: true });
 	await expect(widthSlider).toHaveAttribute('max', '10');
 	const depth = params.getByRole('spinbutton', { name: /^Depth/ });
 	await depth.fill('30');
