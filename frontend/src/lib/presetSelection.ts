@@ -58,22 +58,25 @@ export function describeUserLayerChanges(layer: Preset['user_layer']): string {
 	return `${count} ${count === 1 ? 'value' : 'values'}`;
 }
 
-/**
- * The option an arrow key moves the highlight to from `from`: the next enabled one in `direction`,
- * wrapping round. Stays put when every other option is disabled.
- */
-export function nextEnabledIndex(disabled: boolean[], from: number, direction: -1 | 1): number {
-	const count = disabled.length;
-	for (let step = 1; step <= count; step++) {
-		const index = (((from + direction * step) % count) + count) % count;
-		if (!disabled[index]) return index;
-	}
-	return from;
+export interface PartitionedPresets {
+	compatible: Preset[];
+	incompatible: Preset[];
 }
 
-/** The first (Home) or last (End) enabled option, or `fallback` when none is enabled. */
-export function edgeEnabledIndex(disabled: boolean[], edge: 'first' | 'last', fallback: number): number {
-	const order = disabled.map((_, i) => i);
-	if (edge === 'last') order.reverse();
-	return order.find((i) => !disabled[i]) ?? fallback;
+/**
+ * Split presets into selectable ones first and unavailable ones second, preserving each group's
+ * original order. A preset in `unavailable` lands in `incompatible`; everything else stays in
+ * `compatible` (including the selected preset, which callers omit from `unavailable`).
+ */
+export function partitionPresets(presets: Preset[], unavailable: Record<string, string>): PartitionedPresets {
+	const compatible: Preset[] = [];
+	const incompatible: Preset[] = [];
+	for (const preset of presets) {
+		if (preset.key in unavailable) {
+			incompatible.push(preset);
+		} else {
+			compatible.push(preset);
+		}
+	}
+	return { compatible, incompatible };
 }

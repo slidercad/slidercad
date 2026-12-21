@@ -88,9 +88,11 @@ test('limits, visibility and spec presets follow the other values', async ({ app
 	await params.getByRole('checkbox', { name: /^Solid/ }).check();
 	await expect(count).toBeHidden();
 
-	// A preset that does not fit stays listed, cannot be picked, and says why.
+	// A preset that does not fit is collapsed behind the footer toggle and stays unselectable with its reason.
 	await params.getByRole('button', { name: /^Screw preset/ }).click();
 	const wide = app.page.getByRole('listbox').getByRole('option', { name: /Wide/ });
+	await expect(wide).toHaveCount(0);
+	await app.page.getByRole('button', { name: 'Show 1 incompatible' }).click();
 	await expect(wide).toHaveAttribute('aria-disabled', 'true');
 	await expect(wide).toContainText('Head too wide for the hinge ear');
 	await wide.click({ force: true });

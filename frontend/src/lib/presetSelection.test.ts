@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	BASE_DEFAULT_DESCRIPTION,
 	hasCustomBaseMeta,
-	edgeEnabledIndex,
 	isCustomBaseLabel,
-	nextEnabledIndex,
 	openingPresetKey,
+	partitionPresets,
 	presetDisplayDescription,
 	userLayerChangeCount,
 } from './presetSelection';
@@ -73,24 +72,28 @@ describe('userLayerChangeCount', () => {
 	});
 });
 
-describe('arrow navigation over disabled options', () => {
-	const disabled = [false, true, true, false, true];
+describe('partitionPresets', () => {
+	const presets = [preset('auto'), preset('m2'), preset('m3'), preset('m4'), preset('m5')];
 
-	it('steps over disabled options and wraps', () => {
-		expect(nextEnabledIndex(disabled, 0, 1)).toBe(3);
-		expect(nextEnabledIndex(disabled, 3, 1)).toBe(0);
-		expect(nextEnabledIndex(disabled, 0, -1)).toBe(3);
-		expect(nextEnabledIndex(disabled, 3, -1)).toBe(0);
+	it('keeps all presets in compatible when unavailable is empty', () => {
+		expect(partitionPresets(presets, {})).toEqual({ compatible: presets, incompatible: [] });
 	});
 
-	it('stays put when nothing else is enabled', () => {
-		expect(nextEnabledIndex([false, true], 0, 1)).toBe(0);
-		expect(nextEnabledIndex([true, true], 1, 1)).toBe(1);
+	it('puts compatible presets first and unavailable second, preserving order in each group', () => {
+		const result = partitionPresets(presets, { m2: 'Too small', m4: 'No flat head listed' });
+		expect(result.compatible.map((p) => p.key)).toEqual(['auto', 'm3', 'm5']);
+		expect(result.incompatible.map((p) => p.key)).toEqual(['m2', 'm4']);
 	});
 
-	it('finds the first and last enabled options', () => {
-		expect(edgeEnabledIndex(disabled, 'first', 0)).toBe(0);
-		expect(edgeEnabledIndex(disabled, 'last', 4)).toBe(3);
-		expect(edgeEnabledIndex([true, true], 'first', 0)).toBe(0);
+	it('keeps presets omitted from unavailable (such as a selected mismatch or auto) in compatible', () => {
+		const withAuto = [preset('(auto)'), preset('m2'), preset('m3')];
+		const result = partitionPresets(withAuto, { m3: 'Too wide' });
+		expect(result.compatible.map((p) => p.key)).toEqual(['(auto)', 'm2']);
+		expect(result.incompatible.map((p) => p.key)).toEqual(['m3']);
+	});
+
+	it('puts every preset in incompatible when all are unavailable', () => {
+		const two = [preset('m2'), preset('m3')];
+		expect(partitionPresets(two, { m2: 'No', m3: 'No' })).toEqual({ compatible: [], incompatible: two });
 	});
 });
