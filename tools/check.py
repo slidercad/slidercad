@@ -101,9 +101,15 @@ def _from_frontend(paths: Iterable[str]) -> list[str]:
     return [f"../{p}" for p in paths]
 
 
+def _ruff_formatted(files: list[str]) -> list[str]:
+    """The files Ruff formats: Python, and the Python code blocks in Markdown."""
+    return [f for f in files if f.endswith((".py", ".md"))]
+
+
 def format_group(files: list[str], full: bool) -> Group | None:
     """Prettier, Ruff and gofmt over the changed files, or the whole repository with full."""
     py = [f for f in files if f.endswith(".py")]
+    ruff_formatted = _ruff_formatted(files)
     go = [f for f in files if f.endswith(".go")]
     steps: list[Step] = []
     if full:
@@ -118,8 +124,9 @@ def format_group(files: list[str], full: bool) -> Group | None:
                 _prettier("--check", "--log-level", "warn", "--ignore-unknown", *_from_frontend(files)), cwd="frontend"
             )
         )
+    if ruff_formatted:
+        steps.append(Step(["ruff", "format", "--check", "--quiet", "--force-exclude", *ruff_formatted]))
     if py:
-        steps.append(Step(["ruff", "format", "--check", "--quiet", "--force-exclude", *py]))
         steps.append(Step(["ruff", "check", "--quiet", "--force-exclude", *py]))
     if go:
         steps.append(Step(["gofmt", "-l", *go], fail_on_output=True))
@@ -136,6 +143,7 @@ def fix_steps(files: list[str], full: bool) -> list[Step]:
             Step(["gofmt", "-w", "."]),
         ]
     py = [f for f in files if f.endswith(".py")]
+    ruff_formatted = _ruff_formatted(files)
     go = [f for f in files if f.endswith(".go")]
     steps: list[Step] = []
     if files:
@@ -144,8 +152,9 @@ def fix_steps(files: list[str], full: bool) -> list[Step]:
                 _prettier("--write", "--log-level", "warn", "--ignore-unknown", *_from_frontend(files)), cwd="frontend"
             )
         )
+    if ruff_formatted:
+        steps.append(Step(["ruff", "format", "--quiet", "--force-exclude", *ruff_formatted]))
     if py:
-        steps.append(Step(["ruff", "format", "--quiet", "--force-exclude", *py]))
         steps.append(Step(["ruff", "check", "--fix", "--quiet", "--force-exclude", *py]))
     if go:
         steps.append(Step(["gofmt", "-w", *go]))
