@@ -4325,12 +4325,12 @@ class ScrewParams:
 		t.Fatalf("POST incomplete spec preset status=%d body=%s", recBad.Code, recBad.Body.String())
 	}
 
-	// Creating with optional fields/groups omitted/null succeeds.
-	goodCreate := `{"label":"M4","scope":"library","params":{"major_diameter":4.0,"pitch":null,"socket":{"diameter":7.0,"height":4.0},"flat":null}}`
+	// Creating with optional fields/groups omitted succeeds (not treated as missing required fields).
+	omittedCreate := `{"label":"M4","scope":"library","params":{"major_diameter":4.0,"socket":{"diameter":7.0,"height":4.0}}}`
 	recGood := httptest.NewRecorder()
-	handler.ServeHTTP(recGood, newAPIRequest(http.MethodPost, modelPath("lib/screw", "/presets"), bytes.NewBufferString(goodCreate)))
+	handler.ServeHTTP(recGood, newAPIRequest(http.MethodPost, modelPath("lib/screw", "/presets"), bytes.NewBufferString(omittedCreate)))
 	if recGood.Code != http.StatusOK {
-		t.Fatalf("POST valid spec preset status=%d body=%s", recGood.Code, recGood.Body.String())
+		t.Fatalf("POST valid spec preset (omitted optionals) status=%d body=%s", recGood.Code, recGood.Body.String())
 	}
 
 	// Updating with an incomplete variant group fails with 422.

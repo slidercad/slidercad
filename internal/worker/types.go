@@ -95,17 +95,17 @@ type MissingRequirement struct {
 }
 
 type ParamField struct {
-	Name            string         `json:"name"`
-	Path            string         `json:"path"`
-	Label           string         `json:"label"`
-	Type            string         `json:"type"`              // bool, int, float, str, enum, group, list
-	Default         any            `json:"default,omitempty"` // absent for a spec field, which has none
-	GroupDefaults   map[string]any `json:"group_defaults,omitempty"`
-	ComponentID     string         `json:"component_id,omitempty"`
-	ComponentName   string         `json:"component_name,omitempty"`
-	ComponentRole   string         `json:"component_role,omitempty"`
-	ComponentPreset string         `json:"component_preset,omitempty"`
-	PinnedParams    map[string]any `json:"pinned_params,omitempty"`
+	Name            string          `json:"name"`
+	Path            string          `json:"path"`
+	Label           string          `json:"label"`
+	Type            string          `json:"type"`              // bool, int, float, str, enum, group, list
+	Default         json.RawMessage `json:"default,omitempty"` // absent for a required spec field; RawMessage keeps explicit null
+	GroupDefaults   map[string]any  `json:"group_defaults,omitempty"`
+	ComponentID     string          `json:"component_id,omitempty"`
+	ComponentName   string          `json:"component_name,omitempty"`
+	ComponentRole   string          `json:"component_role,omitempty"`
+	ComponentPreset string          `json:"component_preset,omitempty"`
+	PinnedParams    map[string]any  `json:"pinned_params,omitempty"`
 	// Bind maps a child field to the path of the value it copies, from group(bind=...).
 	Bind        map[string]string `json:"bind,omitempty"`
 	Hidden      bool              `json:"hidden,omitempty"`
