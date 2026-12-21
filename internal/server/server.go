@@ -109,6 +109,8 @@ type Server struct {
 	sseMu               sync.Mutex
 	sseClients          map[*sseClient]struct{}
 	sseKeepaliveTimeout time.Duration
+	sseDone             chan struct{} // closed to end every event stream
+	sseDoneOnce         sync.Once
 
 	setupMu     sync.Mutex
 	setupCancel context.CancelFunc
@@ -223,6 +225,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		desktopRunner:       defaultDesktopRunner,
 		cli:                 defaultCLIEnv(),
 		sseClients:          make(map[*sseClient]struct{}),
+		sseDone:             make(chan struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",
 	}
@@ -306,9 +309,16 @@ func (s *Server) syncCLIFiles() {
 	}
 }
 
+// CloseEventStreams ends every /events stream, and any opened later. A stream lasts as long as its
+// browser tab, so an HTTP server that waits for its requests to finish would wait for the tab.
+func (s *Server) CloseEventStreams() {
+	s.sseDoneOnce.Do(func() { close(s.sseDone) })
+}
+
 // Shutdown stops any in-flight setup task, the file watcher, and the Python worker cleanly.
 func (s *Server) Shutdown() {
 	s.shuttingDown.Store(true)
+	s.CloseEventStreams()
 	s.readOnly.stop()
 	s.cancelSetupTask()
 	if s.watcher != nil {
@@ -655,6 +665,8 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		}
 		select {
 		case <-ctx.Done():
+			return
+		case <-s.sseDone:
 			return
 		case <-client.notify:
 			// drained at top of loop

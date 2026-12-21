@@ -36,6 +36,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Linux mouse-forwarding build tags** now exclude `!cgo`, `gtk3`, and `purego` builds cleanly.
 - **Library changes saved while SliderCAD is starting** are no longer undone by startup, and no file edit is missed while it starts: startup used to restart the file watcher, sometimes on the libraries it had read before the save.
 - **A render right after the Python worker crashes** starts a new worker instead of sometimes failing with "connection refused".
+- **Server mode quits at once** when a browser tab is still open on it, instead of waiting 30 seconds and ending with an error.
 
 ## [0.11.0] - 2026-12-19
 
