@@ -2,12 +2,13 @@
 
 ## 0. When to run it
 
-**CI runs the full suite on every change, and green CI on `main` is the release
-gate.** Contributors do **not** run the full `./tests/e2e/...` suite locally;
-locally, run only affected tests by name (`-run`) or compile-check (`-c`), while
-still **keeping `tests/e2e/` current**: a change that alters behaviour the suite
-asserts updates the affected tests in the same commit. The failure mode this
-avoids is a release gate that nobody can tell apart from accumulated drift.
+**CI runs the full suite on every pull request it can affect and on every push
+to `main`, and green CI on `main` is the release gate.** Contributors do **not**
+run the full `./tests/e2e/...` suite locally; locally, run only affected tests
+by name (`-run`) or compile-check (`-c`), while still **keeping `tests/e2e/`
+current**: a change that alters behaviour the suite asserts updates the affected
+tests in the same commit. The failure mode this avoids is a release gate that
+nobody can tell apart from accumulated drift.
 
 > **Platform note:** the suite compiles and runs on Windows, Linux and macOS.
 > Process-group teardown lives behind `tests/e2e/procgroup_unix_test.go` and
@@ -19,11 +20,13 @@ The `cad-e2e` job in `.github/workflows/ci.yml` installs
 `internal/setup/cad-requirements.txt` into a fresh uv venv and runs the whole
 suite on Ubuntu with `E2E_REQUIRE_CAD=1` and `E2E_REQUIRE_LIBRARY=1`, once per
 end of the range (`uv pip install --resolution highest` and
-`--resolution lowest-direct`). It checks and serves the `frontend-dist` artifact
-the `frontend` job built, and builds the server without cgo, so it needs neither
-Node nor GTK. `cad-requirements.txt` is the one place the supported build123d
-and ocp_tessellate range is written: the installer and the "newer than tested"
-warning read it too, so a version the range allows has passed this job.
+`--resolution lowest-direct`). It also runs the CLI tests marked `cad`, which
+need real `build123d`; the Python job runs the rest. It checks and serves the
+`frontend-dist` artifact the `frontend` job built, and builds the server without
+cgo, so it needs neither Node nor GTK. `cad-requirements.txt` is the one place
+the supported build123d and ocp_tessellate range is written: the installer and
+the "newer than tested" warning read it too, so a version the range allows has
+passed this job.
 
 ## 1. Purpose & Design Principles
 
@@ -51,6 +54,11 @@ verification** for SliderCAD across Features **F1–F18** and **Tiers 1–4**:
   `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) is never mutated, and
   no test writes into a real model library checkout — the reference-library
   tests copy it into a `t.TempDir()` first.
+- **Parallel by Default**: host isolation lets every test call `t.Parallel()`
+  (four at a time on a CI runner), and setup the tests share (the frontend and
+  server builds) runs once behind a `sync.Once`. A test that times something
+  leaves `t.Parallel()` out and says why: Go runs it alone, before the parallel
+  tests start.
 - **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child
   processes through `setProcessGroup` and register `t.Cleanup` handlers that
   terminate, wait for exit, escalate to a kill of the whole tree, and ensure

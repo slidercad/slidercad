@@ -31,6 +31,9 @@ var (
 	suiteRepoRoot string
 	suiteBinDir   string
 
+	frontendBuildOnce sync.Once
+	frontendBuildErr  error
+
 	serverBuildOnce sync.Once
 	serverBinPath   string
 	serverBuildErr  error
@@ -70,18 +73,21 @@ func fixturePath(parts ...string) string {
 	return filepath.Join(all...)
 }
 
-// ensureFrontendDist builds frontend/dist when there is none, for the server to embed. CI
-// downloads the frontend job's build instead.
+// ensureFrontendDist builds frontend/dist when there is none, for the server to embed, once for
+// all the tests running side by side. CI downloads the frontend job's build instead.
 func ensureFrontendDist(t *testing.T) {
 	t.Helper()
-	indexPath := repoPath("frontend", "dist", "index.html")
-	if _, err := os.Stat(indexPath); err == nil {
-		return
-	}
-	cmd := exec.Command("npm", "--prefix", repoPath("frontend"), "run", "build")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("failed to build frontend/dist prerequisite: %v\n%s", err, string(out))
+	frontendBuildOnce.Do(func() {
+		if _, err := os.Stat(repoPath("frontend", "dist", "index.html")); err == nil {
+			return
+		}
+		cmd := exec.Command("npm", "--prefix", repoPath("frontend"), "run", "build")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			frontendBuildErr = fmt.Errorf("failed to build frontend/dist prerequisite: %w\n%s", err, out)
+		}
+	})
+	if frontendBuildErr != nil {
+		t.Fatalf("%v", frontendBuildErr)
 	}
 }
 

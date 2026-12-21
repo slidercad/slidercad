@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -17,7 +16,6 @@ from slidercad_worker import errors as worker_errors
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEMO_DIR = REPO_ROOT / "examples" / "demo_library"
-HAS_REAL_BUILD123D = importlib.util.find_spec("build123d") is not None
 
 
 @dataclass
@@ -671,7 +669,7 @@ def test_piped_output_is_utf8_whatever_the_system_uses(shared_lib: Path) -> None
     assert "90° corners" in result.stdout.decode("utf-8")
 
 
-@pytest.mark.skipif(not HAS_REAL_BUILD123D, reason="build123d not installed")
+@pytest.mark.cad
 def test_real_cad_check_demo_library_and_failures(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli_main(["check", str(DEMO_DIR)]) == 0
     out = capsys.readouterr().out

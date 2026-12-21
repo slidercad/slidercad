@@ -17,6 +17,7 @@ import (
 
 // T3-01: Concurrent Preset Mutations + SSE (F9 + F10 + F14)
 func TestT3_01_ConcurrentPresetMutationsAndSSE(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -107,6 +108,7 @@ def create_box(params: BoxParams):
 
 // T3-02: Config Reload + Worker Reconfigure + Auth (F1 + F8 + F12 + F14)
 func TestT3_02_ConfigReloadWorkerReconfigureAndRecovery(t *testing.T) {
+	t.Parallel()
 	libA := setupTempModelLib(t, map[string]string{
 		"part_a.py": `from dataclasses import dataclass
 import build123d as b3d
@@ -168,6 +170,7 @@ def create_part_b(params: PartBParams):
 
 // T3-03: Scaffold -> Discover -> Render -> Export -> Preset Verify (F5 + F6 + F7 + F9 + F14)
 func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	libDir := filepath.Join(t.TempDir(), "fresh_lib")
 	_ = os.MkdirAll(libDir, 0o755)
@@ -229,6 +232,7 @@ func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 
 // T3-04: update-defaults -> Watcher -> Cache Invalidation -> Render (F2 + F4 + F5 + F10)
 func TestT3_04_UpdateDefaultsWatcherCacheInvalidationRender(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
 	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
 
@@ -278,6 +282,7 @@ func TestT3_04_UpdateDefaultsWatcherCacheInvalidationRender(t *testing.T) {
 
 // T3-05: Infinite-Loop Build Cancel -> Respawn -> Subsequent Render & SSE Health
 func TestT3_05_InfiniteLoopCancelRespawnAndSSEHealth(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"infinite_loop.py":    "",
 		"stdlib_dataclass.py": "",
@@ -330,6 +335,7 @@ func TestT3_05_InfiniteLoopCancelRespawnAndSSEHealth(t *testing.T) {
 
 // T3-06: UTF-8 BOM + PEP 604 + Optional[bool] "" + Presets Round-Trip
 func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": ""})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
@@ -370,6 +376,7 @@ func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
 // T3-07: A user's update to a library preset is a layer on it: a later fix to the library's
 // preset still reaches the values the user did not change, and Revert gives the library's back.
 func TestT3_07_UserLayerFollowsLibraryPresetFixes(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"box/box.py": `from dataclasses import dataclass
 

@@ -256,7 +256,10 @@ decides where work goes.
   that only happens when a release is cut.
 - Fill out the PR template (`.github/pull_request_template.md`) with what
   changed, why, and how you verified it.
-- Ensure all CI checks pass before requesting review.
+- Ensure CI passes before requesting review. `main` accepts a PR only once the
+  **CI passed** check is green. A PR runs the jobs its change can affect
+  (`python tools/check.py --ci-jobs` decides, so a docs-only PR skips the Go and
+  e2e jobs) and leaves macOS to `main`, whose own run does everything.
 
 ---
 
@@ -286,16 +289,17 @@ with `npm --prefix frontend ci` done, and Go.
 | demo mirror    | `examples/demo_library/`                                      | `python tools/sync_demo_library.py --check`                                                                   |
 
 `go test` runs without `-race` and `-count=1`, so packages you did not touch
-come from Go's cache. CI runs the full set on Linux, macOS and Windows, with the
-race detector, plus the binary builds:
+come from Go's cache. CI runs the full set on Linux and Windows, on macOS too
+once merged, with the race detector, plus the binary builds:
 
 ```bash
 go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .
 ```
 
-The opaque-box E2E suite is a release gate (not required on every routine PR,
-though changes that alter behaviour the suite asserts must update the affected
-E2E tests in the same commit; see [`docs/TEST_INFRA.md`](TEST_INFRA.md)):
+CI runs the opaque-box E2E suite on every PR it can affect. Run it whole locally
+only when you have a reason, though changes that alter behaviour the suite
+asserts must update the affected E2E tests in the same commit; see
+[`docs/TEST_INFRA.md`](TEST_INFRA.md):
 
 ```bash
 go test -tags e2e -v -count=1 ./tests/e2e/...

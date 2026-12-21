@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import struct
 import zlib
@@ -18,7 +17,6 @@ from slidercad_cli import preview as cli_preview
 from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker.state import WorkerState
 
-_HAS_BUILD123D = importlib.util.find_spec("build123d") is not None
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -389,7 +387,8 @@ def test_cli_preview_mocked(
     assert cli_main(["preview", str(model_py), "--size", "16"]) == 2
 
 
-@pytest.mark.skipif(np is None or not _HAS_BUILD123D, reason="numpy/build123d is not installed")
+@pytest.mark.cad
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
     demo_lib = _REPO_ROOT / "examples" / "demo_library"
     demo_bin = demo_lib / "gridfinity_bin" / "gridfinity_bin.py"

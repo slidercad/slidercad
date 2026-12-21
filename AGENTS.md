@@ -199,20 +199,21 @@ These three principles apply to every language in the repo:
   root (`--fix` runs the formatters first). It checks what differs from
   `origin/main`, runs the relevant checks in parallel and prints output only for
   failures. Run nothing else unless it fails. `--full` runs every check, for a
-  change to shared tooling or before a release; CI runs everything on every
-  platform regardless. The commands it runs are listed in
+  change to shared tooling or before a release. CI runs every job a pull request
+  can affect (macOS only once merged), and everything on `main`. The commands it
+  runs are listed in
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#6-validation-checklist).
 - When modifying `main.go`, `embed.go`, `internal/desktop/`, or packaging:
   verify both binaries build
   (`go build -o bin/slidercad . && go build -tags server -o bin/slidercad-server .`).
 - **CI owns the full opaque-box E2E suite.** Do **not** run the full
-  `./tests/e2e/...` suite locally; CI's `cad-e2e` job runs it on every PR and
-  push with `E2E_REQUIRE_CAD=1`. Locally, run only affected E2E tests by name
-  (`go test -tags e2e -run TestName ./tests/e2e/...`) or compile-check with
-  `go test -tags e2e -c ./tests/e2e/...`. Still keep `tests/e2e/` up to date in
-  the same commit whenever a change alters behaviour the suite asserts, and keep
-  it free of checks that only restate what a file says or re-run
-  `npm run check`, `npm test`, or `pytest`.
+  `./tests/e2e/...` suite locally; CI's `cad-e2e` job runs it on every PR it can
+  affect and every push to `main`, with `E2E_REQUIRE_CAD=1`. Locally, run only
+  affected E2E tests by name (`go test -tags e2e -run TestName ./tests/e2e/...`)
+  or compile-check with `go test -tags e2e -c ./tests/e2e/...`. Still keep
+  `tests/e2e/` up to date in the same commit whenever a change alters behaviour
+  the suite asserts, and keep it free of checks that only restate what a file
+  says or re-run `npm run check`, `npm test`, or `pytest`.
 - **Do not watch CI after pushing** unless explicitly asked.
 - **Run the UI tests sparingly**, for behaviour and not for styling; see
   [`frontend/AGENTS.md`](frontend/AGENTS.md#verification). When a check does

@@ -82,3 +82,31 @@ def test_gofmt_output_is_a_failure(monkeypatch):
     monkeypatch.setattr(check.shutil, "which", lambda name: name)
     assert check.run_step(check.Step(["gofmt", "-l", "x.go"], fail_on_output=True)) == (False, "internal/x.go")
     assert check.run_step(check.Step(["go", "vet"]))[0] is True
+
+
+def test_ci_skips_go_and_e2e_for_docs():
+    assert check.ci_jobs(["docs/CLI.md", "CHANGELOG.md", "frontend/AGENTS.md"]) == {"go": False, "e2e": False}
+
+
+def test_ci_runs_e2e_for_the_frontend_but_not_go():
+    assert check.ci_jobs(["frontend/src/lib/api.ts"]) == {"go": False, "e2e": True}
+
+
+def test_ci_runs_both_for_embedded_python():
+    assert check.ci_jobs(["slidercad_worker/server.py"]) == {"go": True, "e2e": True}
+
+
+def test_ci_skips_both_for_python_tests_and_tools():
+    assert check.ci_jobs(["python/tests/test_params.py", "tools/qa_state.py"]) == {"go": False, "e2e": False}
+
+
+def test_ci_runs_e2e_for_what_it_reads_outside_the_code():
+    assert check.ci_jobs(["tools/slidercad-models.lock"])["e2e"]
+    assert check.ci_jobs(["LICENSE-EXCEPTIONS.md"])["e2e"]
+    assert check.ci_jobs(["docs/LICENSE"])["e2e"]
+    assert check.ci_jobs(["slidercad_cli/tests/test_cli.py"])["e2e"]
+
+
+def test_ci_runs_everything_when_ci_itself_changes():
+    for path in [".github/workflows/ci.yml", ".github/actions/require-ci/action.yml", "tools/check.py"]:
+        assert check.ci_jobs([path]) == {"go": True, "e2e": True}

@@ -119,6 +119,7 @@ func findField(fields []any, id string) map[string]any {
 // ---------- Area A: Worker IPC Security & Safe Source Updates (F1, F2) ----------
 
 func TestT1_F1_01_WorkerStartupHandshake(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{})
 	if w.port <= 0 || w.port > 65535 {
@@ -130,6 +131,7 @@ func TestT1_F1_01_WorkerStartupHandshake(t *testing.T) {
 }
 
 func TestT1_F1_02_ValidBearerAndLoopbackHealth(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{})
 	status, body := w.getJSON(t, "/health")
@@ -147,6 +149,7 @@ func TestT1_F1_02_ValidBearerAndLoopbackHealth(t *testing.T) {
 }
 
 func TestT1_F1_03_AlternateLoopbackHosts(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{})
 	hosts := []string{
@@ -166,6 +169,7 @@ func TestT1_F1_03_AlternateLoopbackHosts(t *testing.T) {
 }
 
 func TestT1_F1_04_MissingOrWrongBearerTokenRejected(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{})
 
@@ -207,6 +211,7 @@ func TestT1_F1_04_MissingOrWrongBearerTokenRejected(t *testing.T) {
 }
 
 func TestT1_F1_05_NonLoopbackHostRejected(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	w := startWorker(t, py, workerOpts{})
 	resp, raw, err := w.doRaw(http.MethodGet, "/health", nil, nil, "evil.example:8080")
@@ -219,6 +224,7 @@ func TestT1_F1_05_NonLoopbackHostRejected(t *testing.T) {
 }
 
 func TestT1_F2_01_02_03_UpdateDefaultsDryRunApplyAndSyntax(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
@@ -298,6 +304,7 @@ func TestT1_F2_01_02_03_UpdateDefaultsDryRunApplyAndSyntax(t *testing.T) {
 // ---------- Area B: Python 3.10-3.14 Typing, BOM & Render Performance (F3, F4) ----------
 
 func TestT1_F3_01_02_03_04_05_TypingAndUTF8BOM(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"typing_bom.py": "",
@@ -379,6 +386,7 @@ func TestT1_F3_01_02_03_04_05_TypingAndUTF8BOM(t *testing.T) {
 }
 
 func TestT1_F4_01_RenderCacheHitAndDeterministicCacheTag(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
@@ -420,6 +428,7 @@ func TestT1_F4_01_RenderCacheHitAndDeterministicCacheTag(t *testing.T) {
 }
 
 func TestT1_F4_02_GoRawJSONRenderForwarding(t *testing.T) {
+	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
 	})
@@ -442,6 +451,7 @@ func TestT1_F4_02_GoRawJSONRenderForwarding(t *testing.T) {
 }
 
 func TestT1_F4_03_RealCADEdgeDeduplication(t *testing.T) {
+	t.Parallel()
 	py := requireRealCAD(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"stdlib_dataclass.py": "",
@@ -461,6 +471,7 @@ func TestT1_F4_03_RealCADEdgeDeduplication(t *testing.T) {
 	}
 }
 
+// Not parallel: it times a render, and other tests' work would slow it.
 func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 	py := requireRealCAD(t)
 	demoCopy := filepath.Join(t.TempDir(), "demo")
@@ -492,6 +503,7 @@ func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 // ---------- Area C: Progressive Discovery, slidercad Package & Contract Doc (F5, F6) ----------
 
 func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"arbitrary_script.py": "",
@@ -689,6 +701,7 @@ def preview_spec_consumer(params: SpecConsumerParams):
 }
 
 func TestT1_F6_01_ScaffoldUsesBundledSlidercadPackage(t *testing.T) {
+	t.Parallel()
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	targetDir := filepath.Join(t.TempDir(), "scaffolded_lib")
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
@@ -721,6 +734,7 @@ func TestT1_F6_01_ScaffoldUsesBundledSlidercadPackage(t *testing.T) {
 }
 
 func TestT1_F6_03_04_SlidercadPackageStandaloneRuntime(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	sdkRoot := repoPath("python")
 	script := `
@@ -758,6 +772,7 @@ print("OK")
 // ---------- Area D: Canonical modelID, Export Quality Presets & Worker pytest (F7) ----------
 
 func TestT1_F7_01_CanonicalModelIDPercent2FRouting(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"sub/widget.py": "",
@@ -795,6 +810,7 @@ func TestT1_F7_01_CanonicalModelIDPercent2FRouting(t *testing.T) {
 }
 
 func TestT1_F7_02_ExportNameStemHook(t *testing.T) {
+	t.Parallel()
 	py := resolvePython(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"sub/widget.py": "",
@@ -815,6 +831,7 @@ func TestT1_F7_02_ExportNameStemHook(t *testing.T) {
 }
 
 func TestT1_F7_03_RealCADSTLExport(t *testing.T) {
+	t.Parallel()
 	py := requireRealCAD(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"curved_export.py": "",
@@ -843,6 +860,7 @@ func TestT1_F7_03_RealCADSTLExport(t *testing.T) {
 }
 
 func TestT1_F7_04_RealCADSTEPAnd3MFExport(t *testing.T) {
+	t.Parallel()
 	py := requireRealCAD(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"curved_export.py": "",
@@ -894,6 +912,7 @@ func TestT1_F7_04_RealCADSTEPAnd3MFExport(t *testing.T) {
 }
 
 func TestT1_F7_05_RealCADExportQualityPresetsOrdering(t *testing.T) {
+	t.Parallel()
 	py := requireRealCAD(t)
 	libDir := setupTempModelLib(t, map[string]string{
 		"curved_export.py": "",

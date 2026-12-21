@@ -16,14 +16,16 @@ runs:
           run: |
               set -euo pipefail
               # A tag is usually pushed with or just after its commit, so CI may still be running.
-              # A commit CI never ran on (never pushed to main) is refused after a few minutes.
+              # A commit CI never ran on (never pushed to main) is refused after a few minutes. Only
+              # the run for the push to main counts: a pull request's run skips the jobs its change
+              # cannot affect, and only main's runs include macOS.
               missing=0
               while :; do
                 if [ "$SECONDS" -gt 3600 ]; then
                   echo "::error::CI has not finished on $SHA after an hour."
                   exit 1
                 fi
-                state=$(gh run list --repo "$REPO" --workflow CI --commit "$SHA" --limit 1 \
+                state=$(gh run list --repo "$REPO" --workflow CI --event push --commit "$SHA" --limit 1 \
                     --json status,conclusion \
                     -q 'if length == 0 then "missing" elif .[0].status == "completed" then .[0].conclusion else "running" end')
                 case "$state" in
