@@ -381,8 +381,10 @@ class LatchParams:
             MachineScrewParams,
             preset=auto_screw,
             enabled=False,
-            compatible=lambda s, p: s.major_diameter <= p.core.profile.slot_opening
-            or f"Exceeds {p.core.profile.slot_opening:g} mm slot opening",
+            compatible=lambda s, p: (
+                s.major_diameter <= p.core.profile.slot_opening
+                or f"Exceeds {p.core.profile.slot_opening:g} mm slot opening"
+            ),
         )
 
 
@@ -425,26 +427,26 @@ from build123d import *
 
 @dataclass
 class SpacerParams:
-  diameter: float = field(default=20.0, metadata={"unit": "mm", "min": 5.0, "step": 0.1})
-  height: float = field(default=5.0, metadata={"unit": "mm", "min": 1.0, "step": 0.1})
-  hole: float = field(default=4.2, metadata={"unit": "mm", "min": 0.0, "step": 0.1, "description": "0 for no hole"})
+    diameter: float = field(default=20.0, metadata={"unit": "mm", "min": 5.0, "step": 0.1})
+    height: float = field(default=5.0, metadata={"unit": "mm", "min": 1.0, "step": 0.1})
+    hole: float = field(default=4.2, metadata={"unit": "mm", "min": 0.0, "step": 0.1, "description": "0 for no hole"})
 
 
 def create_spacer(params: SpacerParams) -> Part:
-  with BuildPart() as spacer:
-      Cylinder(radius=params.diameter / 2, height=params.height)
-      if params.hole > 0:
-          Cylinder(radius=params.hole / 2, height=params.height, mode=Mode.SUBTRACT)
-  return spacer.part
+    with BuildPart() as spacer:
+        Cylinder(radius=params.diameter / 2, height=params.height)
+        if params.hole > 0:
+            Cylinder(radius=params.hole / 2, height=params.height, mode=Mode.SUBTRACT)
+    return spacer.part
 
 
 def export_filename(params: SpacerParams) -> str:
-  return f"spacer_{params.diameter:g}x{params.height:g}mm"
+    return f"spacer_{params.diameter:g}x{params.height:g}mm"
 
 
 if __name__ == "__main__":
-  params = SpacerParams()
-  export_stl(create_spacer(params), f"{export_filename(params)}.stl")
+    params = SpacerParams()
+    export_stl(create_spacer(params), f"{export_filename(params)}.stl")
 ```
 
 ## Presets
