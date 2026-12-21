@@ -355,9 +355,11 @@ def _check_dynamic(
         for group_path, node in schema.iter_component_links(fields)
         if node.get("component_role") == "spec" and {"compatible", "preset"} & set(node.get("dynamic") or ())
     }
+    failures = 0
     for case_key, resolved_params in resolved_cases:
         answer = state.evaluate_dynamic(model_id, resolved_params, spec_presets)
         if answer.get("error"):
+            failures += 1
             add(
                 "dynamic-error",
                 "warning",
@@ -366,7 +368,10 @@ def _check_dynamic(
             )
         for path, field_state in answer["fields"].items():
             for keyword, message in (field_state.get("errors") or {}).items():
+                failures += 1
                 add("dynamic-error", "warning", f"[{case_key}] {path} {keyword}=: {message}", key=case_key, path=path)
+    if not failures:
+        add("dynamic", "ok", f"dynamic limits evaluated ({len(resolved_cases)} case(s))")
 
 
 def _check_single_entry(
