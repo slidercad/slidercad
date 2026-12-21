@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import sys
 import threading
 from collections.abc import Iterator
@@ -14,6 +15,21 @@ for _p in (PYTHON_PKG_DIR, REPO_ROOT):
 import pytest
 
 from slidercad_worker import cad_warmup, library_isolation
+
+HAS_BUILD123D = importlib.util.find_spec("build123d") is not None
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "cad: needs real build123d; CI's e2e job runs only these, with -m cad")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if HAS_BUILD123D:
+        return
+    skip = pytest.mark.skip(reason="build123d is not installed")
+    for item in items:
+        if item.get_closest_marker("cad"):
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)
