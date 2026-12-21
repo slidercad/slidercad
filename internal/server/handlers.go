@@ -1934,6 +1934,36 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, includePreview)
+	relayWorkerAnswer(w, r, statusCode, raw, err, "model_build_error", "render")
+}
+
+// handleDynamicModel relays the evaluation of a model's dynamic limits: the bounds, visibility and
+// spec-preset compatibility its functions give for the current values.
+func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Params      map[string]any `json:"params"`
+		SpecPresets map[string]any `json:"spec_presets"`
+	}
+	if !decodeJSON(w, r, &req, true) {
+		return
+	}
+	if err := s.ensureWorkerRunning(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+		return
+	}
+
+	statusCode, raw, err := s.worker.DynamicRaw(r.Context(), modelID, req.Params, req.SpecPresets)
+	relayWorkerAnswer(w, r, statusCode, raw, err, "model_error", "dynamic evaluation")
+}
+
+// relayWorkerAnswer passes a worker's 200 answer through unread and turns any other into the
+// server's error shape. A failure of the model itself (422, or 500 from an exception in its code)
+// becomes a 422 with modelErrorCode; what names the request in a message the worker left empty.
+func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, raw []byte, err error, modelErrorCode, what string) {
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
@@ -1941,7 +1971,6 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
 	}
-
 	if statusCode == http.StatusOK {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
@@ -1956,7 +1985,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(raw, &errPayload)
 	msg := errPayload.Error
 	if msg == "" {
-		msg = fmt.Sprintf("worker render failed (HTTP %d)", statusCode)
+		msg = fmt.Sprintf("worker %s failed (HTTP %d)", what, statusCode)
 	}
 	switch statusCode {
 	case http.StatusNotFound:
@@ -1964,7 +1993,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	case http.StatusBadRequest:
 		writeWorkerError(w, http.StatusBadRequest, "bad_request", msg, errPayload.ErrorDetail)
 	case http.StatusUnprocessableEntity, http.StatusInternalServerError:
-		writeWorkerError(w, http.StatusUnprocessableEntity, "model_build_error", msg, errPayload.ErrorDetail)
+		writeWorkerError(w, http.StatusUnprocessableEntity, modelErrorCode, msg, errPayload.ErrorDetail)
 	default:
 		writeWorkerError(w, http.StatusBadGateway, "worker_error", msg, errPayload.ErrorDetail)
 	}

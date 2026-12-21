@@ -772,10 +772,6 @@ func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, err
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
 // and JSON response body without unmarshaling or re-marshaling large geometry buffers.
 func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool) (int, []byte, error) {
-	base, token, err := m.getConnection()
-	if err != nil {
-		return 0, nil, err
-	}
 	if params == nil {
 		params = map[string]any{}
 	}
@@ -783,12 +779,34 @@ func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[stri
 	if !includePreview {
 		payload["include_preview"] = false
 	}
+	return m.postRaw(ctx, "/models/"+url.PathEscape(modelID)+"/render", payload)
+}
+
+// DynamicRaw asks the worker to evaluate a model's dynamic limits and returns the raw HTTP status
+// code and JSON body. specPresets maps a spec group path to its candidate presets' values.
+func (m *Manager) DynamicRaw(ctx context.Context, modelID string, params map[string]any, specPresets map[string]any) (int, []byte, error) {
+	if params == nil {
+		params = map[string]any{}
+	}
+	if specPresets == nil {
+		specPresets = map[string]any{}
+	}
+	payload := map[string]any{"params": params, "spec_presets": specPresets}
+	return m.postRaw(ctx, "/models/"+url.PathEscape(modelID)+"/dynamic", payload)
+}
+
+// postRaw POSTs payload as JSON to the worker and returns its status code and body as they came,
+// for routes whose answer the server relays without reading.
+func (m *Manager) postRaw(ctx context.Context, path string, payload any) (int, []byte, error) {
+	base, token, err := m.getConnection()
+	if err != nil {
+		return 0, nil, err
+	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return 0, nil, err
 	}
-	p := "/models/" + url.PathEscape(modelID) + "/render"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+p, bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return 0, nil, err
 	}
