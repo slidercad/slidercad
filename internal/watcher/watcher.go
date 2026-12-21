@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ var skipDirs = map[string]bool{
 }
 
 type watchSession struct {
+	roots    []string
 	fsw      *fsnotify.Watcher
 	stopCh   chan struct{}
 	stopped  bool
@@ -136,10 +138,9 @@ func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDi
 	return hasPy, hasPreset
 }
 
-// Watch starts watching all valid directories in roots (stopping any previous watch first).
+// Watch watches every available folder in roots, replacing any earlier watch. Asked for the roots
+// it already watches, it keeps that watch: replacing it would miss changes made in between.
 func (w *Watcher) Watch(roots []string) error {
-	w.Stop()
-
 	cleanRoots := make([]string, 0, len(roots))
 	seen := make(map[string]struct{}, len(roots))
 	for _, r := range roots {
@@ -160,6 +161,15 @@ func (w *Watcher) Watch(roots []string) error {
 		cleanRoots = append(cleanRoots, clean)
 	}
 
+	w.mu.Lock()
+	current := w.session
+	unchanged := current != nil && !current.stopped && slices.Equal(current.roots, cleanRoots)
+	w.mu.Unlock()
+	if unchanged {
+		return nil
+	}
+	w.Stop()
+
 	if len(cleanRoots) == 0 {
 		return nil
 	}
@@ -177,6 +187,7 @@ func (w *Watcher) Watch(roots []string) error {
 
 	stopCh := make(chan struct{})
 	sess := &watchSession{
+		roots:  cleanRoots,
 		fsw:    fsw,
 		stopCh: stopCh,
 	}

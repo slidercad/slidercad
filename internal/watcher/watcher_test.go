@@ -401,3 +401,30 @@ func TestWatcherReportsReadmeChanges(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 }
+
+// A second Watch of the same roots, as when startup applies the config a request has just saved,
+// must keep the running watch: replacing it would miss a change made in between.
+func TestWatchKeepsTheWatchWhenTheRootsAreUnchanged(t *testing.T) {
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	w := New(func(string) {}, func(string) {})
+	defer w.Stop()
+
+	if err := w.Watch([]string{rootA}); err != nil {
+		t.Fatal(err)
+	}
+	first := w.session
+	if err := w.Watch([]string{rootA + string(os.PathSeparator), rootA}); err != nil {
+		t.Fatal(err)
+	}
+	if w.session != first {
+		t.Fatal("watching the same root again replaced the watch")
+	}
+
+	if err := w.Watch([]string{rootA, rootB}); err != nil {
+		t.Fatal(err)
+	}
+	if w.session == first || !first.stopped {
+		t.Fatal("watching a different set of roots kept the old watch")
+	}
+}

@@ -30,6 +30,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli list` and `show`**: `show` picks the inner library when libraries nest and stops reporting a library root `README.md` for flat models; `list --in` skips root-only skipped folders (`tests/`, `exports/`); `list --markdown` skips importing components and specs, groups multi-library output per library, shows errors for broken models, and omits empty catalog tables.
 - **Switching libraries** now unloads the previous library's nested folders that have no `__init__.py` (such as `specs/pin/`), which another library's model could otherwise import by mistake.
 - **Linux mouse-forwarding build tags** now exclude `!cgo`, `gtk3`, and `purego` builds cleanly.
+- **Library changes saved while SliderCAD is starting** are no longer undone by startup, and no file edit is missed while it starts: startup used to restart the file watcher, sometimes on the libraries it had read before the save.
 
 ## [0.11.0] - 2026-12-19
 
