@@ -24,6 +24,10 @@ const (
 	MinBuild123dMajor   = 0
 	MinBuild123dMinor   = 12
 	MinBuild123dVersion = "0.12"
+
+	// MinPythonMinor is the oldest Python 3 SliderCAD runs models on: the floor of the slidercad
+	// package it puts on every interpreter's path.
+	MinPythonMinor = 11
 )
 
 // PythonCandidate describes a discovered Python interpreter and its CAD readiness.
@@ -67,7 +71,6 @@ print(json.dumps({
     "executable": sys.executable,
     "sys_prefix": sys.prefix,
     "version": "%d.%d.%d" % sys.version_info[:3],
-    "version_ok": sys.version_info >= (3, 10),
     "has_build123d": importlib.util.find_spec("build123d") is not None,
     "build123d_version": _ver("build123d"),
     "has_ocp_tessellate": importlib.util.find_spec("ocp_tessellate") is not None,
@@ -77,7 +80,6 @@ type probeJSON struct {
 	Executable       string `json:"executable"`
 	SysPrefix        string `json:"sys_prefix"`
 	Version          string `json:"version"`
-	VersionOK        bool   `json:"version_ok"`
 	HasBuild123d     bool   `json:"has_build123d"`
 	Build123dVersion string `json:"build123d_version"`
 	HasOCPTessellate bool   `json:"has_ocp_tessellate"`
@@ -320,7 +322,7 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 		cand.Path = parsed.Executable
 	}
 	cand.Version = parsed.Version
-	cand.VersionOK = parsed.VersionOK
+	cand.VersionOK = pythonVersionOK(parsed.Version)
 	cand.HasBuild123d = parsed.HasBuild123d
 	cand.Build123dVersion = parsed.Build123dVersion
 	cand.Build123dVersionOK = cand.Build123dSupported()
@@ -360,7 +362,7 @@ func (c PythonCandidate) Build123dSupported() bool {
 }
 
 // pythonMinorPriority ranks Python versions by build123d/OCP compatibility
-// (managed target 3.14 > 3.13 > 3.12 > 3.11 > 3.10 > newer untargeted minors).
+// (managed target 3.14 > 3.13 > 3.12 > 3.11 > newer untargeted minors).
 func pythonMinorPriority(major, minor int) int {
 	if major < 3 {
 		return -200
@@ -377,13 +379,17 @@ func pythonMinorPriority(major, minor int) int {
 		return 90
 	case minor == 11:
 		return 85
-	case minor == 10:
-		return 80
 	case minor >= 15:
 		return 40
 	default:
 		return -100
 	}
+}
+
+// pythonVersionOK reports whether a Python version such as "3.14.2" meets MinPythonMinor.
+func pythonVersionOK(version string) bool {
+	major, minor, ok := parseMajorMinor(version)
+	return ok && (major > 3 || major == 3 && minor >= MinPythonMinor)
 }
 
 func parseMajorMinor(version string) (int, int, bool) {
@@ -400,7 +406,7 @@ func parseMajorMinor(version string) (int, int, bool) {
 }
 
 // findVersionedPythons scans directories for python3.<minor> binaries
-// and returns them ordered by tested compatibility priority (3.12 > 3.13 > 3.11 > 3.10 > 3.14 > 3.15+).
+// and returns them ordered by pythonMinorPriority (3.14 > 3.13 > 3.12 > 3.11 > 3.15+).
 func findVersionedPythons(dirs []string) []string {
 	type entry struct {
 		path  string
@@ -427,7 +433,7 @@ func findVersionedPythons(dirs []string) []string {
 				continue
 			}
 			minor, err := strconv.Atoi(m[1])
-			if err != nil || minor < 10 {
+			if err != nil || minor < MinPythonMinor {
 				continue
 			}
 			full := filepath.Join(dir, e.Name())

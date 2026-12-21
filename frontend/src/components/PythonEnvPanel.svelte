@@ -407,7 +407,7 @@
 								{selectedCandidate.path}
 							</div>
 							{#if !selectedCandidate.version_ok}
-								<div class="hint hint--error">Python 3.10 or newer is required by build123d.</div>
+								<div class="hint hint--error">SliderCAD needs Python 3.11 or newer.</div>
 							{/if}
 						{:else if selectedCandidate?.error}
 							<div class="hint hint--error font-mono break-all">

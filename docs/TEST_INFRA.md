@@ -116,7 +116,7 @@ tests/e2e/
 
 | Variable              | Default       | Purpose                                                                                        |
 | --------------------- | ------------- | ---------------------------------------------------------------------------------------------- |
-| `E2E_PYTHON_PATH`     | Auto-resolved | Explicit Python 3.10+ interpreter path for worker/pytest tests                                 |
+| `E2E_PYTHON_PATH`     | Auto-resolved | Explicit Python 3.11+ interpreter path for worker/pytest tests                                 |
 | `E2E_LIBRARY_DIR`     | Auto-resolved | Checkout of the curated `slidercad/models` library used by the reference-library tests         |
 | `E2E_REQUIRE_LIBRARY` | `0`           | When `"1"`, a missing reference-library checkout fails loudly instead of skipping              |
 | `E2E_REQUIRE_CAD`     | `0`           | When `"1"`, missing `build123d`/`ocp_tessellate` fails loudly (`t.Fatalf`) instead of skipping |
@@ -127,8 +127,7 @@ Python resolution order in `resolvePython(t)`:
 2. `<repo>/.venv/bin/python`
 3. SliderCAD's own managed venv (`~/.local/share/slidercad/venv/bin/python`, or
    the macOS `~/Library/Caches/slidercad/venv/bin/python` equivalent)
-4. `python3.14`, `python3.13`, `python3.12`, `python3.11`, `python3.10`,
-   `python3` in `PATH`.
+4. `python3.14`, `python3.13`, `python3.12`, `python3.11`, `python3` in `PATH`.
 
 Reference-library resolution order in `referenceLibraryDir(t)`:
 

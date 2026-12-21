@@ -95,13 +95,13 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v7
 
-            # The slidercad package promises 3.10 to people running models in their own
+            # The slidercad package promises 3.11 to people running models in their own
             # environments. Set up first, so 3.14 is the default.
-            - name: Setup Python 3.10
-              id: py310
+            - name: Setup Python 3.11
+              id: py311
               uses: actions/setup-python@v7
               with:
-                  python-version: '3.10'
+                  python-version: '3.11'
 
             # The app runs on the managed environment's Python, and is tested only on it.
             - name: Setup Python 3.14
@@ -123,12 +123,12 @@ jobs:
             - name: Run Python pytest suites
               run: pytest -n auto python/tests slidercad_worker/tests slidercad_cli/tests tools
 
-            - name: Run the slidercad package's tests on Python 3.10
+            - name: Run the slidercad package's tests on Python 3.11
               env:
-                  PY310: ${{ steps.py310.outputs.python-path }}
+                  PY311: ${{ steps.py311.outputs.python-path }}
               run: |
-                  "$PY310" -m pip install pytest
-                  "$PY310" -m pytest python/tests
+                  "$PY311" -m pip install pytest
+                  "$PY311" -m pytest python/tests
 
     go:
         name: Go (${{ matrix.os }})
@@ -280,10 +280,15 @@ jobs:
                   uv pip install --python "$RUNNER_TEMP/cad-venv/bin/python" pytest
                   "$RUNNER_TEMP/cad-venv/bin/python" -c "import importlib.metadata as m; print('build123d', m.version('build123d'), 'ocp_tessellate', m.version('ocp_tessellate'))"
 
-            # The rest run in the Python job. These check and build the demo library.
-            - name: Run the CLI tests that need CAD (${{ matrix.resolution }})
+            # The rest run in the Python job. These check and build the demo library, and run beside
+            # the e2e suite, which leaves cores idle while it waits on servers.
+            - name: Start the CLI tests that need CAD (${{ matrix.resolution }})
+              id: start-cli
               run: |
-                  "$RUNNER_TEMP/cad-venv/bin/python" -m pytest -m cad slidercad_cli/tests
+                  ( set +e
+                    "$RUNNER_TEMP/cad-venv/bin/python" -m pytest -m cad slidercad_cli/tests
+                    echo $? > "$RUNNER_TEMP/cli-tests.status"
+                  ) > "$RUNNER_TEMP/cli-tests.log" 2>&1 < /dev/null &
 
             - name: Run the CAD e2e suite
               env:
@@ -293,6 +298,14 @@ jobs:
                   export E2E_PYTHON_PATH="$RUNNER_TEMP/cad-venv/bin/python"
                   export E2E_LIBRARY_DIR="$GITHUB_WORKSPACE/slidercad-models"
                   go test -tags e2e -v -count=1 ./tests/e2e/...
+
+            - name: Finish the CLI tests that need CAD (${{ matrix.resolution }})
+              if: ${{ !cancelled() && steps.start-cli.outcome == 'success' }}
+              timeout-minutes: 10
+              run: |
+                  until [ -f "$RUNNER_TEMP/cli-tests.status" ]; do sleep 1; done
+                  cat "$RUNNER_TEMP/cli-tests.log"
+                  exit "$(cat "$RUNNER_TEMP/cli-tests.status")"
 
     # The one check the main branch's ruleset requires, so the jobs above can change without
     # touching it. It runs whatever happened above: a required check that is skipped counts as

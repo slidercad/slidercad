@@ -1,7 +1,7 @@
 # Formatting and lint for the slidercad package, the worker and repository tools.
 # The version is pinned in requirements-dev.txt; formatting can change between releases.
 
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 
 extend-exclude = [
@@ -12,7 +12,7 @@ extend-exclude = [
 ]
 
 [lint]
-# The defaults, plus import sorting and modern syntax for Python 3.10.
+# The defaults, plus import sorting and modern syntax for Python 3.11.
 extend-select = ["I", "UP"]
 ignore = [
     # A validator or worker that must keep going and report each failure catches broadly on purpose.

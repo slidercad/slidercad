@@ -117,7 +117,7 @@ func BuildSDKWheel(sdkFS fs.FS, outDir string) (string, string, error) {
 			"Version: %s\n"+
 			"Summary: Parameter metadata, cross-library imports, and standalone export helpers for SliderCAD build123d models.\n"+
 			"License: Apache-2.0\n"+
-			"Requires-Python: >=3.10\n",
+			"Requires-Python: >=3.11\n",
 		version,
 	)
 	if err := writeEntry(distInfo+"/METADATA", []byte(metadata)); err != nil {

@@ -121,7 +121,7 @@ func resolvePython(t *testing.T) string {
 			t.Fatalf("E2E_PYTHON_PATH=%q is invalid: %v", envPy, err)
 		}
 		if !usablePython(envPy) {
-			t.Fatalf("E2E_PYTHON_PATH=%q is not a working Python 3.10+ interpreter", envPy)
+			t.Fatalf("E2E_PYTHON_PATH=%q is not a working Python 3.11+ interpreter", envPy)
 		}
 		return envPy
 	}
@@ -139,7 +139,7 @@ func resolvePython(t *testing.T) string {
 			return c
 		}
 	}
-	for _, name := range []string{"python3.14", "python3.13", "python3.12", "python3.11", "python3.10", "python3", "python"} {
+	for _, name := range []string{"python3.14", "python3.13", "python3.12", "python3.11", "python3", "python"} {
 		p, err := exec.LookPath(name)
 		if err != nil {
 			continue
@@ -150,11 +150,11 @@ func resolvePython(t *testing.T) string {
 			return p
 		}
 	}
-	t.Fatalf("no working Python 3.10+ interpreter found on host; set E2E_PYTHON_PATH")
+	t.Fatalf("no working Python 3.11+ interpreter found on host; set E2E_PYTHON_PATH")
 	return ""
 }
 
-// usablePython reports whether path is an interpreter that runs and is at least 3.10.
+// usablePython reports whether path is an interpreter that runs and is at least 3.11.
 func usablePython(path string) bool {
 	cmd := exec.Command(path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])")
 	out, err := cmd.Output()
@@ -170,7 +170,7 @@ func usablePython(path string) bool {
 	if err1 != nil || err2 != nil {
 		return false
 	}
-	return major > 3 || (major == 3 && minor >= 10)
+	return major > 3 || (major == 3 && minor >= 11)
 }
 
 // userConfigRoot mirrors os.UserConfigDir for the harness's isolated environment.
