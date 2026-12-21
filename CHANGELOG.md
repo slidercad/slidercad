@@ -31,6 +31,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Switching libraries** now unloads the previous library's nested folders that have no `__init__.py` (such as `specs/pin/`), which another library's model could otherwise import by mistake.
 - **Linux mouse-forwarding build tags** now exclude `!cgo`, `gtk3`, and `purego` builds cleanly.
 - **Library changes saved while SliderCAD is starting** are no longer undone by startup, and no file edit is missed while it starts: startup used to restart the file watcher, sometimes on the libraries it had read before the save.
+- **A render right after the Python worker crashes** starts a new worker instead of sometimes failing with "connection refused".
 
 ## [0.11.0] - 2026-12-19
 

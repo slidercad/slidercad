@@ -25,6 +25,10 @@ import (
 
 const workerStartupTimeout = 30 * time.Second
 
+// exitGrace bounds how long a request that failed in transit waits to learn whether the worker
+// died, which takes the reaper a moment.
+const exitGrace = 2 * time.Second
+
 // Manager supervises the persistent Python worker process and provides typed HTTP calls.
 type Manager struct {
 	lifecycleMu sync.Mutex // serializes Start / CancelAndRestart / ConfigureOrRestart / Stop
@@ -353,8 +357,10 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 		ioWG.Wait()
 		waitErr := cmd.Wait()
 		proc.close()
-		close(doneCh)
+		// Recorded before doneCh closes: send waits on doneCh and then expects the manager to
+		// know the worker is gone.
 		m.onProcessExited(cmd, waitErr)
+		close(doneCh)
 	}()
 
 	timer := time.NewTimer(workerStartupTimeout)
@@ -579,42 +585,43 @@ func (m *Manager) Starting() bool {
 	return m.starting
 }
 
-func (m *Manager) getConnection() (string, string, error) {
+// getConnection returns the running worker's address and token, and the channel that closes
+// when it exits.
+func (m *Manager) getConnection() (string, string, <-chan struct{}, error) {
 	m.stateMu.RLock()
 	base := m.baseURL
 	token := m.authToken
+	done := m.doneCh
 	lastErr := m.lastErr
 	m.stateMu.RUnlock()
 
 	if base == "" {
 		if lastErr != "" {
-			return "", "", errors.New(lastErr)
+			return "", "", nil, errors.New(lastErr)
 		}
-		return "", "", errors.New("python worker is not running")
+		return "", "", nil, errors.New("python worker is not running")
 	}
-	return base, token, nil
+	return base, token, done, nil
 }
 
-func (m *Manager) doJSON(ctx context.Context, method, path string, reqBody any, dst any) error {
-	base, token, err := m.getConnection()
+// send makes one request to the worker, with body as JSON when it is not nil. When the request
+// fails because the worker died, send returns only once the manager knows it is gone, so the
+// caller's next request starts a new worker rather than reaching for the dead one's port.
+func (m *Manager) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	base, token, done, err := m.getConnection()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	var body io.Reader
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
 	}
-
-	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if reqBody != nil {
+	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if token != "" {
@@ -622,6 +629,26 @@ func (m *Manager) doJSON(ctx context.Context, method, path string, reqBody any, 
 	}
 
 	resp, err := m.httpClient.Do(req)
+	if err != nil && ctx.Err() == nil && done != nil {
+		select {
+		case <-done:
+		case <-time.After(exitGrace):
+		}
+	}
+	return resp, err
+}
+
+func (m *Manager) doJSON(ctx context.Context, method, path string, reqBody any, dst any) error {
+	var body []byte
+	if reqBody != nil {
+		b, err := json.Marshal(reqBody)
+		if err != nil {
+			return err
+		}
+		body = b
+	}
+
+	resp, err := m.send(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
@@ -798,24 +825,11 @@ func (m *Manager) DynamicRaw(ctx context.Context, modelID string, params map[str
 // postRaw POSTs payload as JSON to the worker and returns its status code and body as they came,
 // for routes whose answer the server relays without reading.
 func (m *Manager) postRaw(ctx context.Context, path string, payload any) (int, []byte, error) {
-	base, token, err := m.getConnection()
-	if err != nil {
-		return 0, nil, err
-	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return 0, nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	resp, err := m.httpClient.Do(req)
+	resp, err := m.send(ctx, http.MethodPost, path, bodyBytes)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -978,25 +992,12 @@ func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[s
 
 // ExportBytesWithOptions exports a model and returns raw bytes using configurable tessellation quality options.
 func (m *Manager) ExportBytesWithOptions(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
-	base, token, err := m.getConnection()
-	if err != nil {
-		return nil, err
-	}
 	opts.OutputPath = ""
 	b, err := json.Marshal(buildExportPayload(params, opts))
 	if err != nil {
 		return nil, err
 	}
-	p := "/models/" + url.PathEscape(modelID) + "/export"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+p, bytes.NewReader(b))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := m.httpClient.Do(req)
+	resp, err := m.send(ctx, http.MethodPost, "/models/"+url.PathEscape(modelID)+"/export", b)
 	if err != nil {
 		return nil, err
 	}
