@@ -218,6 +218,19 @@ def _is_library_module(mod: Any, roots: list[Path]) -> bool:
     return bool(getattr(mod, _library_imports.NAMESPACE_MARKER, False)) or module_belongs_to_roots(mod, roots)
 
 
+def _library_module_names(roots: list[Path]) -> list[str]:
+    """The loaded library modules under `roots`, leaving out model modules.
+
+    All are found before any is removed: a namespace package such as `specs.pin` finds its
+    folders through its parent's, so once `specs` is gone nothing says where it came from.
+    """
+    return [
+        name
+        for name, mod in list(sys.modules.items())
+        if not name.startswith(MODEL_MODULE_PREFIX) and _is_library_module(mod, roots)
+    ]
+
+
 class Libraries:
     """The configured model libraries, and the import isolation between them.
 
@@ -440,12 +453,8 @@ class Libraries:
         #    cross-library modules imported while the outgoing library was active)
         if self._active_id is not None:
             snapshot = self._snapshots.setdefault(self._active_id, {})
-            for mod_name, mod in list(sys.modules.items()):
-                if mod_name.startswith(MODEL_MODULE_PREFIX):
-                    continue
-                if _is_library_module(mod, all_roots):
-                    snapshot[mod_name] = mod
-                    sys.modules.pop(mod_name, None)
+            for mod_name in _library_module_names(all_roots):
+                snapshot[mod_name] = sys.modules.pop(mod_name)
             remove_from_sys_path(all_roots)
         else:
             # Clear any stray local modules belonging to other libraries before first activation
@@ -454,11 +463,8 @@ class Libraries:
                 if other_id != library_id:
                     other_roots.extend(other_lib["import_roots"])
             if other_roots:
-                for mod_name, mod in list(sys.modules.items()):
-                    if mod_name.startswith(MODEL_MODULE_PREFIX):
-                        continue
-                    if _is_library_module(mod, other_roots):
-                        sys.modules.pop(mod_name, None)
+                for mod_name in _library_module_names(other_roots):
+                    sys.modules.pop(mod_name, None)
                 remove_from_sys_path(other_roots)
 
         # 2. Install incoming library roots on sys.path & restore its module snapshot
