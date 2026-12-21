@@ -28,9 +28,10 @@ def isolated_slidercad_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(sys, "path", list(sys.path))
     yield
-    for name, module in list(sys.modules.items()):
-        if library_isolation.module_belongs_to_roots(module, [tmp_path]):
-            del sys.modules[name]
+    # Found before any is removed, as a namespace package finds its folders through its parent's.
+    leaving = [n for n, m in list(sys.modules.items()) if library_isolation.module_belongs_to_roots(m, [tmp_path])]
+    for name in leaving:
+        del sys.modules[name]
 
 
 @pytest.fixture
