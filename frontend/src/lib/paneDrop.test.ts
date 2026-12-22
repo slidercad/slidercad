@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrangementOnScreen, DEFAULT_ARRANGEMENT, movePane, type Arrangement, type PaneId } from './layout';
+import { DEFAULT_ARRANGEMENT, movePane, type Arrangement, type PaneId } from './layout';
 import { dropAt, type TabArea } from './paneDrop';
 
 const WORKSPACE = { width: 1600, height: 900 };
@@ -11,15 +11,15 @@ const tab = (pane: PaneId, left: number, width: number): TabArea => ({
 const TABS = [tab('explorer', 12, 60), tab('params', 1292, 80), tab('readme', 1384, 50)];
 
 function drop(pane: PaneId, x: number, y: number, from: Arrangement = DEFAULT_ARRANGEMENT, width = WORKSPACE.width) {
-	return dropAt(arrangementOnScreen(from, width), pane, x, y, { ...WORKSPACE, width }, TABS);
+	return dropAt(from, pane, x, y, { ...WORKSPACE, width }, TABS);
 }
 
-// The Explorer spans 0 to 210, and the parameters, with the README's tab, 1280 to 1600.
+// The Explorer spans 0 to 280, and the parameters, with the README's tab, 1280 to 1600.
 describe('dropAt', () => {
 	it('gives a pane a column of its own on the half of the 3D view it is dropped on', () => {
 		expect(drop('readme', 300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 211, top: 0, width: 360, height: 900 },
+			area: { left: 281, top: 0, width: 360, height: 900 },
 		});
 		expect(drop('readme', 1200, 450)).toEqual({
 			to: { place: 'column', side: 'right' },
@@ -32,10 +32,10 @@ describe('dropAt', () => {
 			to: { place: 'column', side: 'left', outside: 'explorer' },
 			area: { left: 0, top: 0, width: 360, height: 900 },
 		});
-		expect(drop('readme', 205, 450)?.to).toEqual({ place: 'column', side: 'left' });
+		expect(drop('readme', 275, 450)?.to).toEqual({ place: 'column', side: 'left' });
 		expect(drop('explorer', 1595, 450)).toEqual({
 			to: { place: 'column', side: 'right', outside: 'params' },
-			area: { left: 1390, top: 0, width: 210, height: 900 },
+			area: { left: 1320, top: 0, width: 280, height: 900 },
 		});
 		const outermost = movePane(DEFAULT_ARRANGEMENT, 'readme', {
 			place: 'column',
@@ -46,7 +46,7 @@ describe('dropAt', () => {
 	});
 
 	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
-		const whole = { left: 0, top: 0, width: 210, height: 900 };
+		const whole = { left: 0, top: 0, width: 280, height: 900 };
 		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
 		expect(drop('params', 100, 100)).toEqual({
 			to: { place: 'above', pane: 'explorer' },

@@ -1,16 +1,18 @@
 import {
 	arrangementFits,
 	arrangementOnScreen,
+	foldToFit,
 	hasPane,
 	movePane,
+	newSlotHeight,
 	sameArrangement,
 	slotHeights,
 	SPLITTER_SIZE,
-	startHeight,
 	type Arrangement,
 	type Column,
 	type Destination,
 	type PaneId,
+	type PaneSizes,
 	type Side,
 } from './layout';
 
@@ -54,18 +56,19 @@ const SPLIT_SHARE = 0.3;
  * tab after the others, and the top and bottom split the slot.
  */
 export function dropAt(
-	screen: Arrangement,
+	arrangement: Arrangement,
 	pane: PaneId,
 	x: number,
 	y: number,
 	workspace: Size,
 	tabs: TabArea[],
 ): Drop | null {
+	const screen = arrangementOnScreen(arrangement, workspace.width);
 	const columns = columnAreas(screen, workspace);
 	const hit = columns.find(({ area }) => x >= area.left && x <= area.left + area.width);
 	const drop = hit ? dropInColumn(screen, pane, x, y, hit, tabs) : dropInView(columns, x, workspace);
 	if (!drop) return null;
-	const result = movePane(screen, pane, drop.to);
+	const result = movePane(foldToFit(arrangement, workspace.width), pane, drop.to);
 	if (sameArrangement(result, screen) || !arrangementFits(result, workspace.width)) return null;
 	if (drop.area) return { ...drop, area: drop.area };
 	const landed = columnAreas(arrangementOnScreen(result, workspace.width), workspace);
@@ -115,7 +118,7 @@ function dropInColumn(
 	const edge = Math.min(COLUMN_EDGE, area.width / 5);
 	if (fromOuterSide < edge) return newColumnOutside(screen[side][index], pane, side);
 	if (fromOuterSide > area.width - edge) return newColumnOutside(screen[side][index + 1], pane, side);
-	return dropInSlot(pane, y, slot);
+	return dropInSlot(pane, y, slot, screen.sizes);
 }
 
 /** A new column on the outer side of another, or beside the 3D view when there is no other. */
@@ -156,14 +159,14 @@ function dropAmongTabs(pane: PaneId, x: number, panes: PaneId[], tabs: TabArea[]
 	};
 }
 
-function dropInSlot(pane: PaneId, y: number, { panes, area }: PlacedSlot): Target {
+function dropInSlot(pane: PaneId, y: number, { panes, area }: PlacedSlot, sizes?: PaneSizes): Target {
 	const others = panes.filter((other) => other !== pane);
 	if (others.length === 0) return null;
 	const beside = others[others.length - 1];
 
 	const underHeader = (y - area.top - SLOT_HEADER) / (area.height - SLOT_HEADER);
-	const share = startHeight([pane]) / (startHeight([pane]) + startHeight(others));
-	const height = Math.round(area.height * share);
+	const [own, theirs] = [newSlotHeight([pane], sizes), newSlotHeight(others, sizes)];
+	const height = Math.round((area.height * own) / (own + theirs));
 	if (underHeader < SPLIT_SHARE) {
 		return { to: { place: 'above', pane: beside }, area: { ...area, height } };
 	}

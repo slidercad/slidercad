@@ -3,11 +3,14 @@ import {
 	columnMaxWidth,
 	columnWidth,
 	DEFAULT_ARRANGEMENT,
+	foldToFit,
 	LAYOUTS,
 	moveOptions,
 	movePane,
 	parseArrangement,
+	rememberHeights,
 	sameArrangement,
+	setPaneSize,
 	shareHeight,
 	SLOT_MIN_HEIGHT,
 	slotHeights,
@@ -88,7 +91,7 @@ class WorkspaceLayout {
 	/** Moves a pane from where it is on screen, and shows it there unless only the order of its tabs changes. */
 	move(pane: PaneId, to: Destination): void {
 		const reorders = to.place === 'tab' && this.tabsWith(pane).includes(to.pane);
-		this.setArrangement(movePane(this.screen, pane, to));
+		this.setArrangement(movePane(foldToFit(this.arrangement, this.width), pane, to));
 		if (!reorders) this.show(pane);
 	}
 
@@ -96,7 +99,7 @@ class WorkspaceLayout {
 
 	/** Drags a pane to a point in the workspace, whose `tabs` are where they are on screen. It stays put until `endDrag`. */
 	dragPane(pane: PaneId, x: number, y: number, tabs: TabArea[]): void {
-		this.drag = { pane, x, y, drop: dropAt(this.screen, pane, x, y, this, tabs) };
+		this.drag = { pane, x, y, drop: dropAt(this.arrangement, pane, x, y, this, tabs) };
 	}
 
 	/** Lets go of the dragged pane, or with `cancel` puts it back. */
@@ -111,6 +114,8 @@ class WorkspaceLayout {
 		const screen = this.screen;
 		const column = screen[side][index];
 		const max = columnMaxWidth(screen, column, this.width);
+		// Not those behind a tab, which may have had another width to themselves.
+		const resized = column.slots.map((slot) => this.frontOf(slot.panes[0]));
 		return (distance) => {
 			const wanted = column.width + (side === 'left' ? distance : -distance);
 			const dragged = Math.max(columnWidth(column, 'minWidth'), Math.min(max, wanted));
@@ -118,6 +123,7 @@ class WorkspaceLayout {
 				// Keep every column at its width on screen, so no other one moves during the drag.
 				for (const s of ['left', 'right'] as const) screen[s].forEach((c, i) => (next[s][i].width = c.width));
 				next[side][index].width = dragged;
+				setPaneSize(next, resized, 'width', dragged);
 			});
 		};
 	}
@@ -134,6 +140,7 @@ class WorkspaceLayout {
 				heights.forEach((height, i) => (slots[i].height = height));
 				slots[slot].height += moved;
 				slots[slot + 1].height -= moved;
+				rememberHeights(next, next[side][column]);
 			});
 		};
 	}
@@ -142,6 +149,8 @@ class WorkspaceLayout {
 		this.edit((next) => {
 			const column = next[side][index];
 			column.width = columnWidth(column, 'width');
+			const panes = column.slots.flatMap((slot) => slot.panes);
+			setPaneSize(next, panes, 'width');
 		});
 		this.save();
 	}
@@ -150,6 +159,7 @@ class WorkspaceLayout {
 	resetSlots(side: Side, column: number, slot: number): void {
 		this.edit((next) => {
 			const { slots } = next[side][column];
+			setPaneSize(next, [...slots[slot].panes, ...slots[slot + 1].panes], 'height');
 			shareHeight(slots[slot], slots[slot + 1]);
 		});
 		this.save();

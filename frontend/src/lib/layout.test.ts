@@ -30,7 +30,7 @@ const README_BESIDE = move(DEFAULT_ARRANGEMENT, ['readme', { place: 'column', si
 describe('workspaceGrid', () => {
 	it('lays out the title bar layouts', () => {
 		const right = grid(layout('Right Parameters'));
-		expect(right.templateColumns).toBe('210px 1px minmax(0, 1fr) 1px 320px');
+		expect(right.templateColumns).toBe('280px 1px minmax(0, 1fr) 1px 320px');
 		expect(right.panes.params).toEqual({ column: 5, top: 0, height: undefined });
 		expect(right.panes.readme).toEqual(right.panes.params);
 		expect(right.viewport).toEqual({ column: 3 });
@@ -38,7 +38,7 @@ describe('workspaceGrid', () => {
 		expect(right.corner).toEqual(['params', 'readme']);
 
 		const side = grid(layout('Side by Side'));
-		expect(side.templateColumns).toBe('210px 1px 320px 1px minmax(0, 1fr)');
+		expect(side.templateColumns).toBe('280px 1px 320px 1px minmax(0, 1fr)');
 		expect(side.corner).toEqual([]);
 
 		const single = grid(layout('Single Column'));
@@ -55,7 +55,7 @@ describe('workspaceGrid', () => {
 			['explorer', { place: 'column', side: 'right' }],
 		);
 		const { templateColumns, slotSplitters, columnSplitters, corner } = grid(stacked);
-		expect(templateColumns).toBe('minmax(0, 1fr) 1px 360px 1px 360px');
+		expect(templateColumns).toBe('minmax(0, 1fr) 1px 280px 1px 360px');
 		expect(slotSplitters.map((s) => s.placement.column)).toEqual([5]);
 		expect(columnSplitters.map((s) => [s.side, s.column, s.name, s.placement.column])).toEqual([
 			['right', 1, 'the Explorer', 2],
@@ -105,12 +105,24 @@ describe('movePane', () => {
 		expect(JSON.stringify(from)).toBe(before);
 	});
 
-	it('widens a column for a pane that joins it, and keeps the width of one that moves whole', () => {
+	it('widens a column for a pane that joins it, until it leaves', () => {
 		expect(move(from, ['readme', { place: 'below', pane: 'explorer' }]).left[0].width).toBe(360);
 		const wide = structuredClone(from);
 		wide.left[0].width = 500;
 		expect(move(wide, ['readme', { place: 'below', pane: 'explorer' }]).left[0].width).toBe(500);
-		expect(move(wide, ['explorer', { place: 'column', side: 'right' }]).right[1].width).toBe(500);
+		const visited = move(
+			from,
+			['readme', { place: 'below', pane: 'explorer' }],
+			['readme', { place: 'tab', pane: 'params' }],
+		);
+		expect(visited.left[0].width).toBe(280);
+	});
+
+	it('gives a pane the size it was last dragged to', () => {
+		const sized = { ...from, sizes: { explorer: { width: 400, height: 6 } } };
+		const joined = move(sized, ['explorer', { place: 'above', pane: 'params' }]);
+		expect(joined.right[0].slots.map((slot) => slot.height)).toEqual([1.5, 0.5]);
+		expect(move(joined, ['explorer', { place: 'column', side: 'left' }]).left[0].width).toBe(400);
 	});
 
 	it('gets back to a title bar layout one move at a time', () => {
@@ -173,7 +185,7 @@ describe('sizes on screen', () => {
 
 	it('stop a drag where the 3D view reaches its minimum', () => {
 		const screen = arrangementOnScreen(DEFAULT_ARRANGEMENT, 1200);
-		expect(columnMaxWidth(screen, screen.right[0], 1200)).toBe(1200 - 420 - 2 - 210);
+		expect(columnMaxWidth(screen, screen.right[0], 1200)).toBe(1200 - 420 - 2 - 280);
 	});
 
 	it('fold the column beside the 3D view into tabs while it does not fit', () => {
@@ -192,7 +204,8 @@ describe('sizes on screen', () => {
 
 describe('parseArrangement', () => {
 	it('reads back what was saved', () => {
-		expect(parseArrangement(JSON.stringify(README_BESIDE))).toEqual(README_BESIDE);
+		const saved = { ...README_BESIDE, sizes: { explorer: { width: 300 } } };
+		expect(parseArrangement(JSON.stringify(saved))).toEqual(saved);
 	});
 
 	it('falls back to the default for anything it cannot show whole', () => {
@@ -209,7 +222,9 @@ describe('parseArrangement', () => {
 			'{broken',
 			'null',
 			'{"mode":"right"}',
-			...[without, twice, sizeless].map((a) => JSON.stringify(a)),
+			...[without, twice, sizeless, { ...DEFAULT_ARRANGEMENT, sizes: { explorer: { width: 'wide' } } }].map((a) =>
+				JSON.stringify(a),
+			),
 		]) {
 			expect(parseArrangement(bad)).toBe(DEFAULT_ARRANGEMENT);
 		}
