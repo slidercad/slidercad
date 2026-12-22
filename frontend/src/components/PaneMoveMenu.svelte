@@ -4,20 +4,23 @@
 	import LucideAppWindow from '~icons/lucide/app-window';
 	import LucidePanelBottom from '~icons/lucide/panel-bottom';
 	import LucidePanelLeft from '~icons/lucide/panel-left';
+	import LucidePanelLeftClose from '~icons/lucide/panel-left-close';
 	import LucidePanelRight from '~icons/lucide/panel-right';
+	import LucidePanelRightClose from '~icons/lucide/panel-right-close';
 	import LucidePanelTop from '~icons/lucide/panel-top';
 	import ContextMenu from './ContextMenu.svelte';
 	import MenuItem from './MenuItem.svelte';
 
-	/** The right-click menu of a pane's header: everything dragging the header does, for the keyboard too. */
+	/** The right-click menu of a pane's header: where dragging the header can take it, for the keyboard too. */
 	interface Props {
 		pane: PaneId;
 		x: number;
 		y: number;
+		onCollapse: () => void;
 		onClose: () => void;
 	}
 
-	let { pane, x, y, onClose }: Props = $props();
+	let { pane, x, y, onCollapse, onClose }: Props = $props();
 
 	function iconFor(to: Destination) {
 		if (to.place === 'column') return to.side === 'left' ? LucidePanelLeft : LucidePanelRight;
@@ -25,12 +28,17 @@
 	}
 
 	function move(to: Destination) {
-		workspaceLayout.move(pane, to);
+		workspaceLayout.move([pane], to);
 		onClose();
+	}
+
+	function collapse() {
+		onClose();
+		onCollapse();
 	}
 </script>
 
-<ContextMenu open {x} {y} label="Move {PANES[pane].title}" {onClose}>
+<ContextMenu open {x} {y} label="{PANES[pane].title} pane" {onClose}>
 	{#each workspaceLayout.moveOptions(pane) as { to, label, fits } (label)}
 		<MenuItem
 			icon={iconFor(to)}
@@ -40,4 +48,9 @@
 			onclick={() => move(to)}
 		/>
 	{/each}
+	<MenuItem
+		icon={workspaceLayout.sideOf(pane) === 'left' ? LucidePanelLeftClose : LucidePanelRightClose}
+		label="Collapse"
+		onclick={collapse}
+	/>
 </ContextMenu>

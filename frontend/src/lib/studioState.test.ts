@@ -636,7 +636,7 @@ describe('StudioState', () => {
 		});
 
 		it('with the README beside the parameters, counts only a change of README or model', async () => {
-			workspaceLayout.move('readme', { place: 'column', side: 'right' });
+			workspaceLayout.move(['readme'], { place: 'column', side: 'right' });
 			await state.selectModel('lib/box');
 			state.showReadme('lib/box', 'readme-width');
 			expect(state.canGoBack).toBe(false);
@@ -651,13 +651,34 @@ describe('StudioState', () => {
 			await state.selectModel('lib/box');
 			state.showTab('readme');
 			state.showTab('params');
-			workspaceLayout.move('readme', { place: 'column', side: 'right' });
+			workspaceLayout.move(['readme'], { place: 'column', side: 'right' });
 			state.goBack();
 			expect(await place()).toEqual(['lib/cap', 'readme', 'lib/cap']);
 		});
 
+		it('leaves a collapsed section closed, which a README opens again', async () => {
+			await state.selectModel('lib/box');
+			state.showTab('readme');
+			await state.selectModel('lib/cap');
+			state.togglePane('readme');
+			expect(workspaceLayout.isCollapsed('params')).toBe(true);
+
+			state.goBack();
+			await place();
+			expect(state.activeModelId).toBe('lib/box');
+			expect(workspaceLayout.isCollapsed('params')).toBe(true);
+			// Before it was the same model with the parameters in front, which looks no different now.
+			expect(state.canGoBack).toBe(false);
+
+			state.showReadme('lib/cap');
+			expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+			state.togglePane('readme');
+			state.togglePane('readme');
+			expect(state.readmeModel?.id).toBe('lib/cap');
+		});
+
 		it('returns to the Explorer when the README was opened over it', async () => {
-			workspaceLayout.move('readme', { place: 'tab', pane: 'explorer' });
+			workspaceLayout.move(['readme'], { place: 'tab', pane: 'explorer' });
 			state.showTab('explorer');
 			await state.selectModel('lib/box');
 			const steps = state.canGoBack;
@@ -2602,7 +2623,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		await state.viewModelReadme('lib/box');
 		expect(state.readmeIsBorrowed).toBe(false);
 		expect(state.readmeModel?.id).toBe('lib/box');
-		expect(workspaceLayout.isInFront('readme')).toBe(true);
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
 		expect(state.canGoBack).toBe(true);
 	});
 	describe('dynamic limits', () => {

@@ -1073,16 +1073,22 @@ export class StudioState {
 	}
 
 	/**
-	 * Brings a pane to the front of its slot. Beside the README's tab that is a step to go back from, and
-	 * the README then opens on the open model's own.
+	 * Puts a pane on screen. Beside the README's tab, changing which is in front is a step to go back from,
+	 * and the README then opens on the open model's own.
 	 */
 	showTab(pane: PaneId): void {
-		if (workspaceLayout.isInFront(pane)) return;
-		if (workspaceLayout.tabsWith(pane).includes('readme')) {
+		if (workspaceLayout.isOnScreen(pane)) return;
+		if (workspaceLayout.frontOf(pane) !== pane && workspaceLayout.tabsWith(pane).includes('readme')) {
 			this.leavePlace();
 			this.readmeModelId = null;
 		}
 		workspaceLayout.show(pane);
+	}
+
+	/** Puts a pane on screen, or collapses its slot when it already is. */
+	togglePane(pane: PaneId): void {
+		if (workspaceLayout.isOnScreen(pane)) workspaceLayout.collapse(pane);
+		else this.showTab(pane);
 	}
 
 	/**
@@ -1091,7 +1097,7 @@ export class StudioState {
 	 */
 	showReadme(modelId: string, headingId?: string): void {
 		const sameReadme = modelId === this.readmeModel?.id;
-		if (!sameReadme || !workspaceLayout.isInFront('readme')) this.leavePlace();
+		if (!sameReadme || !workspaceLayout.isOnScreen('readme')) this.leavePlace();
 		workspaceLayout.show('readme');
 		this.readmeModelId = modelId;
 		this.readmeTarget = headingId ? { modelId, headingId } : { modelId, top: 0 };
@@ -1132,7 +1138,9 @@ export class StudioState {
 		const otherReadme =
 			place.readmeModelId !== (this.readmeModelId ?? this.activeModelId)
 			&& this.models.some((m) => m.id === place.readmeModelId);
-		return !workspaceLayout.isInFront(place.tab) || (otherReadme && workspaceLayout.isInFront('readme'));
+		// What is collapsed stays so, and looks the same whichever tab it has in front.
+		const otherTab = !workspaceLayout.isCollapsed(place.tab) && !workspaceLayout.isOnScreen(place.tab);
+		return otherTab || (otherReadme && workspaceLayout.isOnScreen('readme'));
 	}
 
 	private goTo(place: Place | null): void {
@@ -1143,7 +1151,7 @@ export class StudioState {
 			// Unsaved edits are remembered with their preset, and naming one would discard them.
 			void this.loadModel(modelId, this.paramMemory.has(modelId) ? undefined : place.presetKey);
 		}
-		workspaceLayout.show(place.tab);
+		workspaceLayout.bringToFront(place.tab);
 		this.readmeModelId = readmeModelId;
 		this.parametersTarget = { modelId, top: place.parametersTop };
 		this.readmeTarget = { modelId: readmeModelId, top: place.readmeTop };
