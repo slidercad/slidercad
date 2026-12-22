@@ -1709,6 +1709,7 @@ dialog.studio-dialog {
 		cursor: grab;
 		touch-action: none;
 		user-select: none;
+		-webkit-user-select: none;
 	}
 
 	.nav-pane__title-row--dragging {
