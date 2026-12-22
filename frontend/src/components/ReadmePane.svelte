@@ -22,7 +22,6 @@
 				label="Edit README"
 				title="Edit README.md in your editor"
 				icon={LucidePencil}
-				quiet
 				onclick={() =>
 					void studio.openModelInEditor(libraryFilePath(studio.readmeModel?.dir ?? '', 'README.md'))}
 			/>

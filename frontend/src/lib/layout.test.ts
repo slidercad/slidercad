@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
 	arrangementOnScreen,
+	collapsedSlots,
 	columnMaxWidth,
 	DEFAULT_ARRANGEMENT,
+	foldToFit,
 	LAYOUTS,
-	moveOptions,
-	movePane,
+	moveFromScreen,
+	movePanes,
 	parseArrangement,
 	sameArrangement,
 	slotHeights,
+	slotOf,
 	workspaceGrid,
 	type Arrangement,
 	type Destination,
+	type IconPlace,
 	type PaneId,
 } from './layout';
 
@@ -23,7 +27,7 @@ const shape = ({ left, right }: Arrangement) =>
 	[left, right].map((side) => side.map((c) => c.slots.map((slot) => slot.panes.join('+')).join('/')));
 
 const move = (from: Arrangement, ...moves: [PaneId, Destination][]) =>
-	moves.reduce((arrangement, [pane, to]) => movePane(arrangement, pane, to), from);
+	moves.reduce((arrangement, [pane, to]) => movePanes(arrangement, [pane], to), from);
 
 const README_BESIDE = move(DEFAULT_ARRANGEMENT, ['readme', { place: 'column', side: 'right' }]);
 
@@ -65,7 +69,7 @@ describe('workspaceGrid', () => {
 	});
 });
 
-describe('movePane', () => {
+describe('movePanes', () => {
 	const from = DEFAULT_ARRANGEMENT;
 
 	it('gives a pane a column of its own beside the 3D view, or a place at another slot', () => {
@@ -97,6 +101,13 @@ describe('movePane', () => {
 
 		const between = move(from, ['explorer', { place: 'tab', pane: 'readme', before: true }]);
 		expect(shape(between)).toEqual([[], ['params+explorer+readme']]);
+	});
+
+	it('moves the panes of a slot together', () => {
+		const together = (to: Destination) => shape(movePanes(from, ['params', 'readme'], to));
+		expect(together({ place: 'below', pane: 'explorer' })).toEqual([['explorer/params+readme'], []]);
+		expect(together({ place: 'tab', pane: 'explorer', before: true })).toEqual([['params+readme+explorer'], []]);
+		expect(together({ place: 'column', side: 'left' })).toEqual([['explorer', 'params+readme'], []]);
 	});
 
 	it('leaves the arrangement it was given alone', () => {
@@ -136,28 +147,88 @@ describe('movePane', () => {
 	});
 });
 
-describe('moveOptions', () => {
-	const labels = (screen: Arrangement, pane: PaneId, width = 1600) =>
-		moveOptions(screen, pane, width).map((option) => option.label + (option.fits ? '' : ' (no room)'));
+/** With the slots of these panes collapsed. */
+const collapse = (from: Arrangement, ...panes: PaneId[]) => {
+	const next = structuredClone(from);
+	for (const pane of panes) slotOf(next, pane).collapsed = true;
+	return next;
+};
 
-	it('offers every other place, without saying the same thing twice', () => {
-		expect(labels(DEFAULT_ARRANGEMENT, 'readme')).toEqual([
-			'Move Left of 3D View',
-			'Move Right of 3D View',
-			'Move Below Explorer',
-			'Move Below Parameters',
-			'Tab with Explorer',
-		]);
-		expect(labels(DEFAULT_ARRANGEMENT, 'explorer')).toEqual([
-			'Move Right of 3D View',
-			'Move Below Parameters and README',
-			'Tab with Parameters and README',
-		]);
+describe('a collapsed slot', () => {
+	it('leaves its room to the rest of its column, or to the 3D view', () => {
+		const single = grid(collapse(layout('Single Column'), 'explorer'));
+		expect(single.panes).toEqual({
+			params: { column: 1, top: 0, height: undefined },
+			readme: { column: 1, top: 0, height: undefined },
+		});
+		expect(single.slotSplitters).toEqual([]);
+		expect(grid(collapse(DEFAULT_ARRANGEMENT, 'explorer')).templateColumns).toBe('minmax(0, 1fr) 1px 320px');
 	});
 
-	it('marks the places the window has no room for', () => {
-		expect(labels(DEFAULT_ARRANGEMENT, 'readme', 1113)).toContain('Move Right of 3D View');
-		expect(labels(DEFAULT_ARRANGEMENT, 'readme', 1112)).toContain('Move Right of 3D View (no room)');
+	it('needs no room, so another column need not fold', () => {
+		expect(shape(arrangementOnScreen(README_BESIDE, 1000))).toEqual([['explorer'], ['params+readme']]);
+		const without = arrangementOnScreen(collapse(README_BESIDE, 'explorer'), 1000);
+		expect(shape(without)).toEqual([[], ['params', 'readme']]);
+	});
+
+	it('keeps its place while others move or fold', () => {
+		const from = collapse(layout('Side by Side'), 'params');
+		const moved = move(from, ['explorer', { place: 'column', side: 'right' }]);
+		expect(shape(moved)).toEqual([['params+readme'], ['explorer']]);
+		expect(slotOf(moved, 'readme').collapsed).toBe(true);
+
+		const stacked = collapse(move(README_BESIDE, ['explorer', { place: 'above', pane: 'readme' }]), 'explorer');
+		expect(shape(foldToFit(stacked, 900))).toEqual([[], ['params+readme', 'explorer']]);
+	});
+
+	it('does not count as another arrangement', () => {
+		expect(sameArrangement(collapse(DEFAULT_ARRANGEMENT, 'explorer'), DEFAULT_ARRANGEMENT)).toBe(true);
+	});
+});
+
+describe('moving icons', () => {
+	const icons = (arrangement: Arrangement) =>
+		(['left', 'right'] as const).map((side) => collapsedSlots(arrangement, side));
+	const place = (from: Arrangement, moved: PaneId[], to: Omit<IconPlace, 'place'>) =>
+		moveFromScreen(from, moved, { place: 'icon', ...to }, 1600);
+
+	it('changes their order and not where they open', () => {
+		const from = collapse(layout('Side by Side'), 'explorer', 'params');
+		expect(icons(from)).toEqual([[['explorer'], ['params', 'readme']], []]);
+		const after = place(from, ['explorer'], { side: 'left', beside: 'params', before: false });
+		expect(icons(after)).toEqual([[['params', 'readme'], ['explorer']], []]);
+		expect(shape(after)).toEqual(shape(from));
+		const back = place(after, ['params', 'readme'], { side: 'left', beside: 'explorer', before: false });
+		expect(icons(back)).toEqual(icons(from));
+		expect(slotOf(back, 'params')).toEqual(slotOf(from, 'params'));
+	});
+
+	it('takes a tab out into a slot of its own, on the side of the others its icon is on', () => {
+		const from = collapse(DEFAULT_ARRANGEMENT, 'params');
+		const above = place(from, ['readme'], { side: 'right', beside: 'params', before: true });
+		expect(icons(above)).toEqual([[], [['readme'], ['params']]]);
+		expect(shape(above)).toEqual([['explorer'], ['readme/params']]);
+		const below = place(from, ['readme'], { side: 'right', beside: 'params', before: false });
+		expect(shape(below)).toEqual([['explorer'], ['params/readme']]);
+	});
+
+	it('collapses a pane that is on screen, and leaves the tabs it was with', () => {
+		const from = collapse(DEFAULT_ARRANGEMENT, 'explorer');
+		const docked = place(from, ['readme'], { side: 'left', beside: 'explorer', before: false });
+		expect(icons(docked)).toEqual([[['explorer'], ['readme']], []]);
+		expect(shape(docked)).toEqual([['explorer', 'readme'], ['params']]);
+	});
+
+	it('goes to a side without any, together or one at a time', () => {
+		const from = collapse(DEFAULT_ARRANGEMENT, 'params');
+		expect(icons(place(from, ['params', 'readme'], { side: 'left' }))).toEqual([[['params', 'readme']], []]);
+		expect(icons(place(from, ['params'], { side: 'left' }))).toEqual([[['params']], [['readme']]]);
+	});
+
+	it('joins the box of another slot, which stays collapsed', () => {
+		const from = collapse(DEFAULT_ARRANGEMENT, 'explorer', 'params');
+		const joined = moveFromScreen(from, ['readme'], { place: 'tab', pane: 'explorer' }, 1600);
+		expect(icons(joined)).toEqual([[['explorer', 'readme']], [['params']]]);
 	});
 });
 
@@ -203,7 +274,11 @@ describe('sizes on screen', () => {
 
 describe('parseArrangement', () => {
 	it('reads back what was saved', () => {
-		const saved = { ...README_BESIDE, widths: { explorer: 300 } };
+		const saved = {
+			...collapse(README_BESIDE, 'explorer'),
+			widths: { explorer: 300 },
+			iconOrder: ['readme', 'params', 'explorer'],
+		};
 		expect(parseArrangement(JSON.stringify(saved))).toEqual(saved);
 	});
 
@@ -221,9 +296,13 @@ describe('parseArrangement', () => {
 			'{broken',
 			'null',
 			'{"mode":"right"}',
-			...[without, twice, sizeless, { ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } }].map((a) =>
-				JSON.stringify(a),
-			),
+			...[
+				without,
+				twice,
+				sizeless,
+				{ ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } },
+				{ ...DEFAULT_ARRANGEMENT, iconOrder: ['readme', 'params'] },
+			].map((a) => JSON.stringify(a)),
 		]) {
 			expect(parseArrangement(bad)).toBe(DEFAULT_ARRANGEMENT);
 		}

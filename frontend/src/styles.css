@@ -622,11 +622,21 @@ dialog.studio-dialog {
 		--splitter-dot-radius: 1px;
 		--splitter-dot-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
 		--splitter-dot-active-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+		/* The strip of icons for collapsed panes. Its background is the title bar's. */
+		--pane-rail-bg: var(--color-base-200);
+		--pane-rail-pad: var(--spacing);
+		--pane-rail-gap: calc(var(--spacing) * 2);
+		--pane-rail-box-bg: var(--color-base-100);
+		--pane-rail-box-border-color: var(--pane-line-color);
+		--pane-rail-box-hover-border-color: var(--color-primary);
+		--pane-rail-box-radius: var(--radius-field);
+		--pane-rail-grip-size: calc(var(--spacing) * 3.5);
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
 		--pane-drop-area-radius: var(--radius-box);
 		--pane-drop-line-bg: var(--color-primary);
+		--pane-drop-strip-opacity: 0.85;
 		--pane-drag-label-bg: var(--color-base-100);
 		--pane-drag-label-border-color: var(--dropdown-border-color);
 		--pane-drag-label-radius: var(--radius-field);
@@ -725,6 +735,10 @@ dialog.studio-dialog {
 		--nav-pane-title-gap: var(--spacing);
 		--nav-pane-tabs-gap: calc(var(--spacing) * 3);
 		--nav-pane-tab-height: calc(var(--spacing) * 6);
+		/* An IconButton in the header, daisyUI's btn-xs. */
+		--nav-pane-action-width: calc(var(--spacing) * 6);
+		--nav-pane-actions-gap: calc(var(--spacing) * 0.5);
+		--nav-pane-tab-icon-size: var(--icon-button-icon-size);
 		--nav-pane-band-bg: var(--color-base-200);
 		--nav-pane-band-hover-bg: var(--color-base-300);
 		--nav-pane-band-top-color: color-mix(in oklab, var(--pane-line-color) 40%, transparent);
@@ -1072,7 +1086,7 @@ dialog.studio-dialog {
 @layer utilities {
 	/*
 	 * A pane header's tabs (Parameters / README): Settings' underlined tabs, on one line, with no side
-	 * padding so the first label sits on the gutter like a title. PaneTabs hides those that do not fit.
+	 * padding so the first label sits on the gutter like a title. PaneTabs shows icons when they do not all fit.
 	 */
 	.nav-pane__tabs {
 		position: relative;
@@ -1087,10 +1101,20 @@ dialog.studio-dialog {
 		--tab-p: 0px;
 		flex: 0 1 auto;
 		flex-wrap: nowrap;
+		min-width: 0;
 		height: var(--nav-pane-tab-height);
 	}
 
-	.nav-pane__tabs > .nav-pane__tab--hidden {
+	.nav-pane__tab-icon {
+		width: var(--nav-pane-tab-icon-size);
+		height: var(--nav-pane-tab-icon-size);
+	}
+
+	.nav-pane__tabs--icons > .tab {
+		flex-basis: var(--nav-pane-tab-height);
+	}
+
+	.nav-pane__tabs--icons .nav-pane__tab-label {
 		position: absolute;
 		visibility: hidden;
 	}
@@ -1713,8 +1737,13 @@ dialog.studio-dialog {
 		-webkit-user-select: none;
 	}
 
-	.nav-pane__title-row--dragging {
-		cursor: grabbing;
+	.nav-pane__actions {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--nav-pane-actions-gap);
+		min-width: calc(var(--buttons) * (var(--nav-pane-action-width) + var(--nav-pane-actions-gap)));
 	}
 
 	.nav-pane__body {
@@ -2589,19 +2618,81 @@ dialog.studio-dialog {
 
 	.workspace-pane {
 		flex-direction: column;
+		max-width: 100%;
 	}
 
-	/* Behind another tab of its slot. It keeps its layout, and with it its scroll position. */
-	.workspace-pane--behind {
+	/* Behind another tab of its slot, or collapsed. It keeps its layout, and with it its scroll position. */
+	.workspace-pane--hidden {
 		visibility: hidden;
 	}
 
+	/* While a pane is dragged, by its header or its icon, the workspace has the pointer. */
+	.workspace--dragging {
+		cursor: grabbing;
+	}
+
+	/* The icons of collapsed panes, at a side of the window. */
+	.pane-rail {
+		display: flex;
+		flex-shrink: 0;
+		flex-direction: column;
+		gap: var(--pane-rail-gap);
+		padding: var(--pane-rail-pad);
+		background-color: var(--pane-rail-bg);
+		touch-action: none;
+	}
+
+	/* What opens together: a slot, with an icon for each of its tabs. */
+	.pane-rail__box {
+		display: flex;
+		flex-direction: column;
+		border: var(--border) solid var(--pane-rail-box-border-color);
+		border-radius: var(--pane-rail-box-radius);
+		background-color: var(--pane-rail-box-bg);
+	}
+
+	.pane-rail__grip {
+		display: flex;
+		justify-content: center;
+		opacity: var(--icon-button-quiet-opacity);
+		cursor: grab;
+	}
+
+	.pane-rail__grip:hover {
+		opacity: 1;
+	}
+
+	.pane-rail__grip > svg {
+		width: var(--pane-rail-grip-size);
+		height: var(--pane-rail-grip-size);
+	}
+
+	.pane-rail__box:hover,
+	.pane-rail__box:has(:focus-visible) {
+		border-color: var(--pane-rail-box-hover-border-color);
+	}
+
+	.pane-rail--left {
+		border-right: var(--border) solid var(--pane-line-color);
+	}
+
+	.pane-rail--right {
+		border-left: var(--border) solid var(--pane-line-color);
+	}
+
 	/* Over the panes, the 3D view and the splitters between them. */
+	.pane-drop-strip,
 	.pane-drop-area,
 	.pane-drag-label {
 		position: absolute;
 		z-index: 20;
 		pointer-events: none;
+	}
+
+	/* Where a side without icons takes one. */
+	.pane-drop-strip {
+		background-color: var(--pane-rail-bg);
+		opacity: var(--pane-drop-strip-opacity);
 	}
 
 	.pane-drop-area {

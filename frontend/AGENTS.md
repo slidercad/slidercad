@@ -69,9 +69,9 @@ a style plays a role in more than one place it becomes a component, a role class
   set only when Lucide has nothing that fits, and add that set's license to
   `THIRD_PARTY_NOTICES.txt` (Octicons supply the git branch library icon, Tabler
   the cloud and cloud download icons). Never hand-write an `<svg>` for a
-  standard icon: only drawings of SliderCAD's own (`BrandLogo`,
-  `LayoutModeIcon`, the window controls, the resize grip) are inline. Icons are
-  compiled into the bundle, never fetched at runtime.
+  standard icon: only drawings of SliderCAD's own (`BrandLogo`, `LayoutIcon`,
+  the window controls, the resize grip) are inline. Icons are compiled into the
+  bundle, never fetched at runtime.
 - **Shared UI components** — reach for these before writing markup: `FormField`
   (label, help, control), `PathInput` (monospace path or file name with an
   optional suffix or joined button), `ExportFolderField`, `ColorField` (hex code
@@ -79,12 +79,12 @@ a style plays a role in more than one place it becomes a component, a role class
   `iconButtonClass()` where it must be a `<div>`), `ToolbarButton` (small
   outlined text button in a list header), `Pane` (one of the workspace's panes:
   its place in the grid, and a header with its slot's tabs and its buttons, by
-  which it is dragged), `Splitter` (the draggable line between panes),
-  `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `RowBadge`,
-  `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list row with its
-  buttons at the right), and the text role classes `.hint` (`.hint--error`,
-  `.hint--warning`), `.path-text`, and `.quiet-action`. Extend a shared
-  component rather than restyling a copy.
+  which it is dragged and collapsed), `Splitter` (the draggable line between
+  panes), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
+  `RowBadge`, `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list
+  row with its buttons at the right), and the text role classes `.hint`
+  (`.hint--error`, `.hint--warning`), `.path-text`, and `.quiet-action`. Extend
+  a shared component rather than restyling a copy.
 - **Badges, notice dots and counts:** Use `Badge`, `NoticeDot`, `RowBadge`, and
   `RowIcon`, never a hand-styled `<span>`. `Badge` defaults to the house style
   (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant` (`solid`,

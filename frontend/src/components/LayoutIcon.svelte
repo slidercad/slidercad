@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { Arrangement, Column } from '../lib/layout';
+	import { withoutCollapsed, type Arrangement, type Column } from '../lib/layout';
 
 	/**
 	 * A diagram of an arrangement of the panes: a line beside each column and one under each slot but the
-	 * last. Drawn here because no icon set has these exact arrangements.
+	 * last, for those that are not collapsed. Drawn here because no icon set has these exact arrangements.
 	 */
 	let { arrangement, class: className = '' }: { arrangement: Arrangement; class?: string } = $props();
 
@@ -12,7 +12,8 @@
 	const TOP = 4;
 	const BOTTOM = 20;
 
-	let columnWidth = $derived(arrangement.left.length + arrangement.right.length > 2 ? 4 : 5);
+	let shown = $derived(withoutCollapsed(arrangement));
+	let columnWidth = $derived(shown.left.length + shown.right.length > 2 ? 4 : 5);
 
 	/** The lines of a column between `outer`, its side at the window's edge, and `inner`. */
 	function columnPath({ slots }: Column, outer: number, inner: number): string {
@@ -22,10 +23,8 @@
 
 	let path = $derived(
 		[
-			...arrangement.left.map((column, i) =>
-				columnPath(column, LEFT + i * columnWidth, LEFT + (i + 1) * columnWidth),
-			),
-			...arrangement.right.map((column, i) =>
+			...shown.left.map((column, i) => columnPath(column, LEFT + i * columnWidth, LEFT + (i + 1) * columnWidth)),
+			...shown.right.map((column, i) =>
 				columnPath(column, RIGHT - i * columnWidth, RIGHT - (i + 1) * columnWidth),
 			),
 		].join(''),

@@ -11,6 +11,8 @@ export interface Slot {
 	panes: PaneId[];
 	/** Its share of the column, relative to the other slots' heights. */
 	height: number;
+	/** Left out on screen, where it is a box of icons at the side of the window. It keeps its place and size. */
+	collapsed?: boolean;
 }
 
 export interface Column {
@@ -25,6 +27,8 @@ export interface Arrangement {
 	right: Column[];
 	/** The width each pane was last dragged to, if any, for when it has a column to itself again. */
 	widths?: Partial<Record<PaneId, number>>;
+	/** Every pane, in the order their icons have when collapsed, once the user has moved one. */
+	iconOrder?: PaneId[];
 }
 
 export type Side = 'left' | 'right';
@@ -33,16 +37,22 @@ interface PaneInfo {
 	title: string;
 	/** What it is called in a sentence, after "the". */
 	noun: string;
+	/** The digit that with Ctrl or ⌘ shows it, or collapses it when it is on screen. */
+	digit: string;
 	minWidth: number;
 	/** The width it starts with. */
 	width: number;
+	/** The most buttons its header can have. */
+	headerButtons: number;
 }
 
 export const PANES: Record<PaneId, PaneInfo> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 150, width: 280 },
-	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320 },
-	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360 },
+	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 150, width: 280, headerButtons: 4 },
+	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
+	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 2 },
 };
+
+export const PANE_IDS = Object.keys(PANES) as PaneId[];
 
 /** What a slot with tabs asks for, whichever panes they are, so putting them in another order resizes nothing. */
 const TABS_WIDTH = { minWidth: 220, width: 320 };
@@ -84,7 +94,49 @@ export const LAYOUTS: { label: string; arrangement: Arrangement }[] = [
 
 export const DEFAULT_ARRANGEMENT = LAYOUTS[2].arrangement;
 
-/** Whether two arrangements put every pane in the same place, whatever their sizes. */
+export function hasPane({ slots }: Column, pane: PaneId): boolean {
+	return slots.some((slot) => slot.panes.includes(pane));
+}
+
+export function columnOf({ left, right }: Arrangement, pane: PaneId): Column {
+	return [...left, ...right].find((column) => hasPane(column, pane))!;
+}
+
+export function slotOf(arrangement: Arrangement, pane: PaneId): Slot {
+	return columnOf(arrangement, pane).slots.find((slot) => slot.panes.includes(pane))!;
+}
+
+export function sideOf(arrangement: Arrangement, pane: PaneId): Side {
+	return arrangement.left.includes(columnOf(arrangement, pane)) ? 'left' : 'right';
+}
+
+/** An arrangement's columns and slots that are not collapsed. */
+export function withoutCollapsed(arrangement: Arrangement): Arrangement {
+	const [left, right] = SIDES.map((side) =>
+		arrangement[side]
+			.map((column) => ({ ...column, slots: column.slots.filter((slot) => !slot.collapsed) }))
+			.filter((column) => column.slots.length > 0),
+	);
+	return { ...arrangement, left, right };
+}
+
+/** Every slot in the order of their icons, which until the user moves one goes from the window's edge in and down. */
+function slotsByIcon({ left, right, iconOrder }: Arrangement): Slot[] {
+	const slots = [...left, ...right].flatMap((column) => column.slots);
+	if (!iconOrder) return slots;
+	const place = (slot: Slot) => Math.min(...slot.panes.map((pane) => iconOrder.indexOf(pane)));
+	return slots.sort((a, b) => place(a) - place(b));
+}
+
+/** The panes of each slot collapsed on a side, in the order of their icons. */
+export function collapsedSlots(arrangement: Arrangement, side: Side): PaneId[][] {
+	return slotsByIcon(arrangement)
+		.filter((slot) => slot.collapsed)
+		.map((slot) => slot.panes)
+		.filter(([pane]) => sideOf(arrangement, pane) === side);
+}
+
+/** Whether two arrangements put every pane in the same place, whatever their sizes and what is collapsed. */
 export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
 	const places = ({ left, right }: Arrangement) =>
 		JSON.stringify([left, right].map((side) => side.map((column) => column.slots.map((slot) => slot.panes))));
@@ -96,7 +148,7 @@ export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'm
 	return Math.max(...slots.map(({ panes }) => (panes.length > 1 ? TABS_WIDTH : PANES[panes[0]])[size]));
 }
 
-function sum(values: number[]): number {
+export function sum(values: number[]): number {
 	return values.reduce((total, value) => total + value, 0);
 }
 
@@ -105,8 +157,9 @@ function sideRoom(columnCount: number, workspaceWidth: number): number {
 	return workspaceWidth - VIEWPORT_MIN_WIDTH - columnCount * SPLITTER_SIZE;
 }
 
-/** Whether every column fits at its smallest beside a usable 3D view. */
-export function arrangementFits({ left, right }: Arrangement, workspaceWidth: number): boolean {
+/** Whether every column on screen fits at its smallest beside a usable 3D view. */
+export function arrangementFits(arrangement: Arrangement, workspaceWidth: number): boolean {
+	const { left, right } = withoutCollapsed(arrangement);
 	const columns = [...left, ...right];
 	return sum(columns.map((c) => columnWidth(c, 'minWidth'))) <= sideRoom(columns.length, workspaceWidth);
 }
@@ -126,21 +179,25 @@ function shrinkToFit(wanted: number[], least: number[], room: number): number[] 
 export function foldToFit(arrangement: Arrangement, workspaceWidth: number): Arrangement {
 	const folded = structuredClone(arrangement);
 	while (!arrangementFits(folded, workspaceWidth)) {
-		const side = folded.left.length >= folded.right.length ? folded.left : folded.right;
-		if (side.length < 2) break;
-		const column = side.pop()!;
-		const { slots } = side[side.length - 1];
-		slots[slots.length - 1].panes.push(...column.slots.flatMap((slot) => slot.panes));
+		const shown = withoutCollapsed(folded);
+		const side = shown.left.length >= shown.right.length ? 'left' : 'right';
+		const [outer, inner] = shown[side].slice(-2);
+		if (!inner) break;
+		const panes = inner.slots.flatMap((slot) => slot.panes);
+		// What is collapsed there keeps its place.
+		takePanes(folded, panes);
+		slotOf(folded, outer.slots[outer.slots.length - 1].panes[0]).panes.push(...panes);
 	}
 	return folded;
 }
 
 /**
- * The arrangement as a window this wide shows it: folded to fit, and with the widths on screen. Every
- * column gives up some of its own when there is too little room, and gets it back when there is more.
+ * The arrangement as a window this wide shows it: folded to fit, without what is collapsed, and with the
+ * widths on screen. Every column gives up some of its own when there is too little room, and gets it back
+ * when there is more.
  */
 export function arrangementOnScreen(arrangement: Arrangement, workspaceWidth: number): Arrangement {
-	const screen = foldToFit(arrangement, workspaceWidth);
+	const screen = withoutCollapsed(foldToFit(arrangement, workspaceWidth));
 	const columns = [...screen.left, ...screen.right];
 	const least = columns.map((column) => columnWidth(column, 'minWidth'));
 	const wanted = columns.map((column, i) => Math.max(least[i], column.width));
@@ -178,14 +235,60 @@ export type Destination =
 	| { place: 'tab'; pane: PaneId; before?: boolean }
 	| { place: 'column'; side: Side; outside?: PaneId };
 
-export function hasPane({ slots }: Column, pane: PaneId): boolean {
-	return slots.some((slot) => slot.panes.includes(pane));
+/**
+ * Among the icons of collapsed panes on a side: in a box of its own, before or after the one that has
+ * another pane's icon if there are any. To join that box is to become a tab of its slot.
+ */
+export interface IconPlace {
+	place: 'icon';
+	side: Side;
+	beside?: PaneId;
+	before?: boolean;
 }
 
-export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination): Arrangement {
+/**
+ * Moves one pane, or all those of a slot together, from where a window this wide has them. A move among
+ * the icons leaves the rest as the user arranged it.
+ */
+export function moveFromScreen(
+	arrangement: Arrangement,
+	moved: PaneId[],
+	to: Destination | IconPlace,
+	workspaceWidth: number,
+): Arrangement {
+	if (to.place === 'icon') return moveIcons(arrangement, moved, to);
+	const joinsIcons = to.place === 'tab' && slotOf(arrangement, to.pane).collapsed;
+	return movePanes(joinsIcons ? arrangement : foldToFit(arrangement, workspaceWidth), moved, to);
+}
+
+/**
+ * Collapses panes to a box of their own. They keep their place in the arrangement if they can: next to the
+ * tabs they leave they get a slot, and on the other side a column.
+ */
+function moveIcons(arrangement: Arrangement, moved: PaneId[], { side, beside, before }: IconPlace): Arrangement {
+	const iconOrder = slotsByIcon(arrangement)
+		.flatMap((slot) => slot.panes)
+		.filter((pane) => !moved.includes(pane));
+	const box = beside ? iconOrder.filter((pane) => slotOf(arrangement, beside).panes.includes(pane)) : iconOrder;
+	iconOrder.splice(iconOrder.indexOf(box[0]) + (before ? 0 : box.length), 0, ...moved);
+
+	const left = slotOf(arrangement, moved[0]).panes.find((pane) => !moved.includes(pane));
+	let next = structuredClone(arrangement);
+	if (sideOf(arrangement, moved[0]) !== side) {
+		next = movePanes(arrangement, moved, { place: 'column', side });
+	} else if (left) {
+		const above = iconOrder.indexOf(moved[0]) < iconOrder.indexOf(left);
+		next = movePanes(arrangement, moved, { place: above ? 'above' : 'below', pane: left });
+	}
+	slotOf(next, moved[0]).collapsed = true;
+	return { ...next, iconOrder };
+}
+
+/** Moves one pane, or all those of a slot together. */
+export function movePanes(arrangement: Arrangement, moved: PaneId[], to: Destination): Arrangement {
 	const next = structuredClone(arrangement);
-	const from = takePane(next, pane);
-	const joined = to.place === 'column' ? addColumn(next, pane, to) : joinColumn(next, pane, to);
+	const from = takePanes(next, moved);
+	const joined = to.place === 'column' ? addColumn(next, moved, to) : joinColumn(next, moved, to);
 	if (joined !== from) joined.width = Math.max(joined.width, columnWidth(joined, 'width'));
 	// A pane that now has a column to itself gets the width it was last dragged to.
 	for (const column of [from, joined]) {
@@ -195,10 +298,10 @@ export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination
 	return next;
 }
 
-/** Takes a pane out, along with the slot or column it leaves empty, and returns the column it was in. */
-function takePane(arrangement: Arrangement, pane: PaneId): Column {
-	const from = [...arrangement.left, ...arrangement.right].find((column) => hasPane(column, pane))!;
-	for (const slot of from.slots) slot.panes = slot.panes.filter((other) => other !== pane);
+/** Takes panes out of their column, along with the slots or the column they leave empty, and returns it. */
+function takePanes(arrangement: Arrangement, taken: PaneId[]): Column {
+	const from = columnOf(arrangement, taken[0]);
+	for (const slot of from.slots) slot.panes = slot.panes.filter((pane) => !taken.includes(pane));
 	from.slots = from.slots.filter((slot) => slot.panes.length > 0);
 	for (const side of SIDES) arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
 	return from;
@@ -206,68 +309,26 @@ function takePane(arrangement: Arrangement, pane: PaneId): Column {
 
 function addColumn(
 	arrangement: Arrangement,
-	pane: PaneId,
+	added: PaneId[],
 	{ side, outside }: Extract<Destination, { place: 'column' }>,
 ): Column {
 	const columns = arrangement[side];
-	const column = newColumn([pane]);
-	columns.splice(outside ? columns.findIndex((c) => hasPane(c, outside)) : columns.length, 0, column);
+	const column = newColumn(added);
+	columns.splice(outside ? columns.indexOf(columnOf(arrangement, outside)) : columns.length, 0, column);
 	return column;
 }
 
-function joinColumn(arrangement: Arrangement, pane: PaneId, to: Exclude<Destination, { place: 'column' }>): Column {
-	const column = [...arrangement.left, ...arrangement.right].find((c) => hasPane(c, to.pane))!;
-	const index = column.slots.findIndex((slot) => slot.panes.includes(to.pane));
-	const target = column.slots[index];
+function joinColumn(arrangement: Arrangement, added: PaneId[], to: Exclude<Destination, { place: 'column' }>): Column {
+	const column = columnOf(arrangement, to.pane);
+	const target = slotOf(arrangement, to.pane);
+	const index = column.slots.indexOf(target);
 	if (to.place === 'tab') {
-		target.panes.splice(target.panes.indexOf(to.pane) + (to.before ? 0 : 1), 0, pane);
+		target.panes.splice(target.panes.indexOf(to.pane) + (to.before ? 0 : 1), 0, ...added);
 		return column;
 	}
 	target.height /= 2;
-	const added: Slot = { panes: [pane], height: target.height };
-	column.slots.splice(to.place === 'above' ? index : index + 1, 0, added);
+	column.slots.splice(to.place === 'above' ? index : index + 1, 0, { panes: added, height: target.height });
 	return column;
-}
-
-export interface MoveOption {
-	to: Destination;
-	label: string;
-	/** Whether the window has room for the result. */
-	fits: boolean;
-}
-
-/**
- * Where a pane can go from its menu. There is no "above", which is the other pane moved below: the menu
- * is the short way to every arrangement, and dragging is the direct one.
- */
-export function moveOptions(screen: Arrangement, pane: PaneId, workspaceWidth: number): MoveOption[] {
-	const others = [...screen.left, ...[...screen.right].reverse()]
-		.flatMap((column) => column.slots)
-		.map((slot) => ({
-			shared: slot.panes.includes(pane),
-			panes: slot.panes.filter((other) => other !== pane),
-		}))
-		.filter(({ panes }) => panes.length > 0)
-		.map((slot) => ({ ...slot, names: slot.panes.map((other) => PANES[other].title).join(' and ') }));
-	const options: { to: Destination; label: string }[] = [
-		{ to: { place: 'column', side: 'left' }, label: 'Move Left of 3D View' },
-		{ to: { place: 'column', side: 'right' }, label: 'Move Right of 3D View' },
-		...others.map(({ panes, names }) => ({
-			to: { place: 'below', pane: panes[0] } as const,
-			label: `Move Below ${names}`,
-		})),
-		...others
-			.filter(({ shared }) => !shared)
-			.map(({ panes, names }) => ({
-				to: { place: 'tab', pane: panes[panes.length - 1] } as const,
-				label: `Tab with ${names}`,
-			})),
-	];
-	return options.flatMap((option) => {
-		const result = movePane(screen, pane, option.to);
-		if (sameArrangement(result, screen)) return [];
-		return [{ ...option, fits: arrangementFits(result, workspaceWidth) }];
-	});
 }
 
 /** Where something goes in the workspace's CSS grid, which has one row. */
@@ -276,13 +337,15 @@ export interface Placement {
 	/** In px, for anything that shares its column with others. The lowest is as tall as what is left. */
 	top?: number;
 	height?: number;
+	/** In px, for anything not as wide as its column. */
+	width?: number;
 }
 
 export interface WorkspaceGrid {
 	templateColumns: string;
 	viewport: Placement;
-	/** Panes in the same slot have the same place. */
-	panes: Record<PaneId, Placement>;
+	/** Panes in the same slot have the same place. One that is not on screen has none. */
+	panes: Partial<Record<PaneId, Placement>>;
 	/** The vertical splitter that resizes each column, on the side facing the 3D view. */
 	columnSplitters: { side: Side; column: number; name: string; placement: Placement }[];
 	/** The horizontal splitter under each slot but the last, numbered by the slot above it. */
@@ -295,7 +358,7 @@ export interface WorkspaceGrid {
 export function workspaceGrid(screen: Arrangement, workspaceHeight: number): WorkspaceGrid {
 	const tracks: string[] = [];
 	const addTrack = (track: string): number => tracks.push(track);
-	const panes: Partial<Record<PaneId, Placement>> = {};
+	const panes: WorkspaceGrid['panes'] = {};
 	const columnSplitters: WorkspaceGrid['columnSplitters'] = [];
 	const slotSplitters: WorkspaceGrid['slotSplitters'] = [];
 	const nameOf = (slots: Slot[]) => `the ${slots.map((slot) => PANES[slot.panes[0]].noun).join(' and ')}`;
@@ -333,7 +396,7 @@ export function workspaceGrid(screen: Arrangement, workspaceHeight: number): Wor
 	return {
 		templateColumns: tracks.join(' '),
 		viewport,
-		panes: panes as Record<PaneId, Placement>,
+		panes,
 		columnSplitters,
 		slotSplitters,
 		corner: outermost[outermost.length - 1]?.panes ?? [],
@@ -341,9 +404,12 @@ export function workspaceGrid(screen: Arrangement, workspaceHeight: number): Wor
 }
 
 /** The inline style for a placement; with no height, the element reaches the bottom of the workspace. */
-export function placementStyle({ column, top = 0, height }: Placement): string {
-	const place = `grid-area: 1 / ${column}; margin-top: ${top}px;`;
-	return height === undefined ? place : `${place} height: ${height}px; align-self: start;`;
+export function placementStyle({ column, top = 0, height, width }: Placement): string {
+	return [
+		`grid-area: 1 / ${column}; margin-top: ${top}px;`,
+		height === undefined ? '' : ` height: ${height}px; align-self: start;`,
+		width === undefined ? '' : ` width: ${width}px; justify-self: start;`,
+	].join('');
 }
 
 /** Reads a saved arrangement, or the default when it is missing, malformed or lacks a pane. */
@@ -355,24 +421,29 @@ export function parseArrangement(raw: string | null): Arrangement {
 		return DEFAULT_ARRANGEMENT;
 	}
 	if (!isArrangement(stored)) return DEFAULT_ARRANGEMENT;
-	const { left, right, widths } = stored;
-	return { left, right, widths };
+	const { left, right, widths, iconOrder } = stored;
+	return { left, right, widths, iconOrder };
 }
 
 function isArrangement(value: unknown): value is Arrangement {
-	const { left, right, widths } = (value ?? {}) as Record<string, unknown>;
-	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths)) return false;
+	const { left, right, widths, iconOrder = PANE_IDS } = (value ?? {}) as Record<string, unknown>;
+	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths) || !isEveryPane(iconOrder)) return false;
 	const columns: unknown[] = [...left, ...right];
 	const panes = columns.flatMap((column) => {
 		const { slots, width } = (column ?? {}) as Record<string, unknown>;
 		if (!isSize(width) || !Array.isArray(slots) || slots.length === 0) return [null];
 		return slots.flatMap((slot: unknown) => {
-			const { panes, height } = (slot ?? {}) as Record<string, unknown>;
+			const { panes, height, collapsed } = (slot ?? {}) as Record<string, unknown>;
+			if (collapsed !== undefined && typeof collapsed !== 'boolean') return [null];
 			return isSize(height) && Array.isArray(panes) && panes.length > 0 ? panes : [null];
 		});
 	});
-	// Every pane once, and nothing else.
-	return JSON.stringify([...panes].sort()) === JSON.stringify(Object.keys(PANES).sort());
+	return isEveryPane(panes);
+}
+
+/** Whether a list has every pane once, and nothing else. */
+function isEveryPane(value: unknown): boolean {
+	return Array.isArray(value) && JSON.stringify([...value].sort()) === JSON.stringify([...PANE_IDS].sort());
 }
 
 function areWidths(value: unknown): boolean {

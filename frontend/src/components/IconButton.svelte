@@ -10,6 +10,7 @@
 	 * by the --icon-button-* tokens.
 	 */
 	interface Props {
+		id?: string;
 		label: string;
 		/** Tooltip, when it should say more than the accessible name (e.g. a shortcut). */
 		title?: string;
@@ -24,9 +25,11 @@
 		class?: string;
 		children?: Snippet;
 		onclick: () => void;
+		onpointerdown?: (evt: PointerEvent) => void;
 	}
 
 	let {
+		id,
 		label,
 		title,
 		icon: Icon,
@@ -38,10 +41,12 @@
 		class: className = '',
 		children,
 		onclick,
+		onpointerdown,
 	}: Props = $props();
 </script>
 
 <button
+	{id}
 	type="button"
 	class="{iconButtonClass({ size, danger, quiet })} {className}"
 	title={title ?? label}
@@ -49,6 +54,7 @@
 	aria-pressed={pressed}
 	{disabled}
 	{onclick}
+	{onpointerdown}
 >
 	{#if Icon}
 		<Icon aria-hidden="true" />

@@ -10,6 +10,7 @@
 	import ModelWorkspace from './components/ModelWorkspace.svelte';
 	import OnboardingModal from './components/OnboardingModal.svelte';
 	import PaneDragPreview from './components/PaneDragPreview.svelte';
+	import PaneRail from './components/PaneRail.svelte';
 	import ReadmePane from './components/ReadmePane.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
 	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
@@ -20,6 +21,7 @@
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { placementStyle } from './lib/layout';
+	import { paneForKey } from './lib/paneHints';
 	import { studio } from './lib/studioState.svelte';
 	import { isTextEntry } from './lib/textEntry';
 	import { shouldShowWindowResizeHandles } from './lib/windowResize';
@@ -92,6 +94,14 @@
 				searchEl?.focus();
 				searchEl?.select();
 			});
+			return;
+		}
+
+		// Shows a pane or collapses it (Ctrl+1 to Ctrl+3). In a browser the keys switch between its own tabs.
+		const pane = studio.hasDesktop ? paneForKey(e) : undefined;
+		if (pane) {
+			e.preventDefault();
+			studio.togglePane(pane);
 			return;
 		}
 
@@ -205,48 +215,58 @@
 	</div>
 {/if}
 
-<div
-	id="workspace-root"
-	bind:this={workspaceEl}
-	class="workspace relative grid min-h-0 flex-1 grid-rows-1 overflow-hidden"
-	class:workspace--cards={studio.sectionStyle === 'cards'}
-	style="grid-template-columns: {grid.templateColumns};"
->
-	<!-- Each pane places itself in the grid, so the order here never changes and nothing is remounted by a move. -->
-	<ModelSidebar />
-	<ModelWorkspace />
-	{#if workspaceLayout.isInFront('readme')}
-		<ReadmePane />
-	{/if}
-	<div
-		class="workspace-viewport"
-		class:workspace-viewport--corner={showWindowResizeHandles && grid.corner.length === 0}
-		style={placementStyle(grid.viewport)}
-	>
-		<CadViewport />
-	</div>
+<div class="flex min-h-0 flex-1">
+	<PaneRail side="left" />
+	<!-- What a drag shows may reach over the icons beside the workspace. -->
+	<div class="relative flex min-w-0 flex-1">
+		<div
+			id="workspace-root"
+			bind:this={workspaceEl}
+			class="workspace relative grid min-h-0 min-w-0 flex-1 grid-rows-1 overflow-hidden"
+			class:workspace--cards={studio.sectionStyle === 'cards'}
+			class:workspace--dragging={workspaceLayout.drag !== null}
+			style="grid-template-columns: {grid.templateColumns};"
+		>
+			<!-- Each pane places itself in the grid, so the order here never changes and nothing is remounted by a move. -->
+			<ModelSidebar />
+			<ModelWorkspace />
+			{#if workspaceLayout.frontOf('readme') === 'readme'}
+				<ReadmePane />
+			{/if}
+			<div
+				class="workspace-viewport"
+				class:workspace-viewport--corner={showWindowResizeHandles
+					&& workspaceLayout.hasWindowCorner
+					&& grid.corner.length === 0}
+				style={placementStyle(grid.viewport)}
+			>
+				<CadViewport />
+			</div>
 
-	{#each grid.slotSplitters as { side, column, slot, name, placement } (`${side}-${column}-${slot}`)}
-		<Splitter
-			orientation="horizontal"
-			pane={name}
-			style={placementStyle(placement)}
-			onStart={() => workspaceLayout.startSlotResize(side, column, slot)}
-			onEnd={() => workspaceLayout.save()}
-			onReset={() => workspaceLayout.resetSlots(side, column, slot)}
-		/>
-	{/each}
-	{#each grid.columnSplitters as { side, column, name, placement } (`${side}-${column}`)}
-		<Splitter
-			orientation="vertical"
-			pane={name}
-			style={placementStyle(placement)}
-			onStart={() => workspaceLayout.startColumnResize(side, column)}
-			onEnd={() => workspaceLayout.save()}
-			onReset={() => workspaceLayout.resetColumn(side, column)}
-		/>
-	{/each}
-	<PaneDragPreview />
+			{#each grid.slotSplitters as { side, column, slot, name, placement } (`${side}-${column}-${slot}`)}
+				<Splitter
+					orientation="horizontal"
+					pane={name}
+					style={placementStyle(placement)}
+					onStart={() => workspaceLayout.startSlotResize(side, column, slot)}
+					onEnd={() => workspaceLayout.save()}
+					onReset={() => workspaceLayout.resetSlots(side, column, slot)}
+				/>
+			{/each}
+			{#each grid.columnSplitters as { side, column, name, placement } (`${side}-${column}`)}
+				<Splitter
+					orientation="vertical"
+					pane={name}
+					style={placementStyle(placement)}
+					onStart={() => workspaceLayout.startColumnResize(side, column)}
+					onEnd={() => workspaceLayout.save()}
+					onReset={() => workspaceLayout.resetColumn(side, column)}
+				/>
+			{/each}
+		</div>
+		<PaneDragPreview />
+	</div>
+	<PaneRail side="right" />
 </div>
 
 <OnboardingModal />

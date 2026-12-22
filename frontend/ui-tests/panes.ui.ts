@@ -67,33 +67,100 @@ test('tabs are dragged into another order', async ({ app }) => {
 	await expect(tabs).toHaveText(['Parameters', 'README']);
 });
 
-test('tabs stay on one line, and those without room are in a menu', async ({ app }) => {
+test('a collapsed pane leaves its room to the others, and comes back where it was', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
-	await app.explorer.getByText('Explorer', { exact: true }).click({ button: 'right' });
-	await app.menu.getByRole('menuitem', { name: 'Tab with Parameters and README' }).click();
+	const view = page.locator('#cad-viewer-root');
+	const [explorer, viewBefore] = [await boxOf(app.explorer), await boxOf(view)];
+
+	await page.getByRole('button', { name: 'Collapse Explorer' }).click();
+	await expect(app.explorer).toBeHidden();
+	await expect.poll(async () => (await boxOf(view)).width).toBeGreaterThan(viewBefore.width + 200);
+
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Collapse Parameters' })).toBeVisible();
+	await expect(app.explorer).toBeHidden();
+	await page.getByRole('button', { name: 'Show Explorer' }).click();
+	await expect(app.explorer).toBeVisible();
+	await expect.poll(() => boxOf(app.explorer)).toEqual(explorer);
+
+	// In a stack the room goes to the pane that is left.
+	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.2);
+	const [above, below] = [await boxOf(app.explorer), await boxOf(app.parameters)];
+	expect(above.y).toBeLessThan(below.y);
+	await app.explorer.getByText('Explorer', { exact: true }).dblclick();
+	await expect(app.explorer).toBeHidden();
+	await expect.poll(async () => (await boxOf(app.parameters)).y).toBe(above.y);
+	await page.getByRole('button', { name: 'Show Explorer' }).click();
+	await expect.poll(() => boxOf(app.explorer)).toEqual(above);
+	expect(await boxOf(app.parameters)).toEqual(below);
+});
+
+test('tabs collapse to one box of icons, which can be moved and opened together', async ({ app }) => {
+	const { page } = app;
+	await app.open('Gridfinity Bin');
+	const icon = (name: string) => page.getByRole('button', { name: `Show ${name}` });
+	const docks = page.getByRole('group', { name: 'Collapsed panes' });
+	const view = page.locator('#cad-viewer-root');
+	await page.getByRole('button', { name: 'Collapse Parameters and README' }).click();
+	await expect(app.parameters).toBeHidden();
+
+	// Across to a side that has no icons yet, together.
+	const grip = page.locator('.pane-rail__grip');
+	await drag(page, grip, app.explorer, 0.05, 0.5);
+	await expect(docks).toHaveCount(1);
+	expect((await boxOf(docks)).x).toBeLessThan((await boxOf(app.explorer)).x);
+
+	// Out of the box, below the other.
+	await drag(page, icon('Parameters'), docks, 0.5, 0.5);
+	await expect(grip).toBeHidden();
+	expect((await boxOf(icon('Parameters'))).y).toBeGreaterThan((await boxOf(icon('README'))).y);
+
+	// And into it again, then all back on screen.
+	await drag(page, icon('Parameters'), icon('README'), 0.5, 0.5);
+	await expect(grip).toBeVisible();
+	await drag(page, grip, view, 0.9, 0.5);
+	await expect(docks).toHaveCount(0);
+	await expect(page.getByRole('tablist', { name: 'Panes' }).getByRole('tab')).toHaveText(['README', 'Parameters']);
+	await expect(app.parameters).toBeVisible();
+});
+
+test('tabs are all names or all icons, whichever is in front', async ({ app }) => {
+	const { page } = app;
+	await app.open('Gridfinity Bin');
+	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.5);
 	await expect(app.parameters).toBeHidden();
 
 	const row = page.getByRole('tablist', { name: 'Panes' });
+	const names = ['Parameters', 'README', 'Explorer'];
+	const tabBoxes = () => Promise.all(names.map((name) => boxOf(row.getByRole('tab', { name }))));
 	const splitter = page.getByTitle('Drag to resize the parameters. ');
-	for (const pixels of [0, 60, 200]) {
+	for (const { wider, asNames } of [
+		{ wider: 200, asNames: true },
+		{ wider: -400, asNames: false },
+	]) {
 		await splitter.hover();
 		await page.mouse.down();
-		await page.mouse.move((await boxOf(splitter)).x + pixels, 400);
+		await page.mouse.move((await boxOf(splitter)).x - wider, 400);
 		await page.mouse.up();
-		const { y, height } = await boxOf(row);
-		for (const tab of await row.getByRole('tab').all()) {
-			const box = await boxOf(tab);
-			expect(box.y, `with the column ${pixels}px narrower`).toBeGreaterThanOrEqual(y);
+		const before = await tabBoxes();
+		for (const name of names) {
+			await row.getByRole('tab', { name }).click();
+			await expect(row.getByRole('tab', { selected: true })).toHaveText(name);
+			for (const each of names) await expect(row.getByText(each)).toBeVisible({ visible: asNames });
+			expect(await tabBoxes(), `with ${name} in front`).toEqual(before);
+		}
+		const { x, y, width, height } = await boxOf(row);
+		for (const box of before) {
+			expect(box.y).toBeGreaterThanOrEqual(y);
 			expect(box.y + box.height).toBeLessThanOrEqual(y + height);
+			expect(box.x + box.width).toBeLessThanOrEqual(x + width + 1);
 		}
 	}
-	await page.getByRole('button', { name: 'More panes' }).click();
-	await app.menu.getByRole('menuitem', { name: 'Parameters' }).click();
-	await expect(app.explorer).toBeHidden();
-	await expect(app.parameters).toBeVisible();
 
 	// The search shortcut brings the Explorer forward.
+	await row.getByRole('tab', { name: 'README' }).click();
+	await expect(app.explorer).toBeHidden();
 	await page.keyboard.press('Control+f');
 	await expect(page.locator('#model-search-input')).toBeFocused();
 });

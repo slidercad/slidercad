@@ -1,21 +1,26 @@
 import {
 	arrangementOnScreen,
+	collapsedSlots,
 	columnMaxWidth,
+	columnOf,
 	columnWidth,
 	DEFAULT_ARRANGEMENT,
-	foldToFit,
 	LAYOUTS,
-	moveOptions,
-	movePane,
+	moveFromScreen,
 	parseArrangement,
 	sameArrangement,
+	sideOf,
 	SLOT_MIN_HEIGHT,
 	slotHeights,
+	slotOf,
+	sum,
 	workspaceGrid,
 	type Arrangement,
+	type Column,
 	type Destination,
-	type MoveOption,
+	type IconPlace,
 	type PaneId,
+	type Placement,
 	type Side,
 } from './layout';
 import { dropAt, type Drop, type TabArea } from './paneDrop';
@@ -30,9 +35,9 @@ function loadArrangement(): Arrangement {
 	}
 }
 
-/** A pane being dragged by its header: where the pointer is in the workspace, and what a drop there does. */
+/** A pane being dragged by its header or icon, or a slot's panes by their box: where the pointer is in the workspace, and what a drop there does. */
 interface PaneDrag {
-	pane: PaneId;
+	panes: PaneId[];
 	x: number;
 	y: number;
 	drop: Drop | null;
@@ -55,25 +60,69 @@ class WorkspaceLayout {
 
 	/** The panes that share a slot with this one, itself included: more than one makes them tabs. */
 	tabsWith(pane: PaneId): PaneId[] {
-		const slots = [...this.screen.left, ...this.screen.right].flatMap((column) => column.slots);
-		return slots.find((slot) => slot.panes.includes(pane))?.panes ?? [pane];
+		return slotOf(this.isCollapsed(pane) ? this.arrangement : this.screen, pane).panes;
 	}
 
-	/** The pane on screen in the slot this one is in. */
+	sideOf(pane: PaneId): Side {
+		return sideOf(this.arrangement, pane);
+	}
+
+	/**
+	 * Where a pane is in the grid. One that is collapsed is laid out over the 3D view, unseen, at about the
+	 * size it had, which keeps its scroll position.
+	 */
+	placementOf(pane: PaneId): Placement {
+		const onScreen = this.grid.panes[pane];
+		if (onScreen) return onScreen;
+		const column = columnOf(this.arrangement, pane);
+		const slot = column.slots.indexOf(slotOf(this.arrangement, pane));
+		return { ...this.grid.viewport, width: column.width, height: slotHeights(column, this.height)[slot] };
+	}
+
+	/** The pane shown in the slot this one is in, when that is not collapsed. */
 	frontOf(pane: PaneId): PaneId {
 		const tabs = this.tabsWith(pane);
 		return this.shown.find((other) => tabs.includes(other)) ?? pane;
 	}
 
-	/** Whether a pane is on screen, rather than behind another in its slot. */
-	isInFront(pane: PaneId): boolean {
-		return this.frontOf(pane) === pane;
+	/** Whether a pane is on screen, rather than collapsed or behind another in its slot. */
+	isOnScreen(pane: PaneId): boolean {
+		return !this.isCollapsed(pane) && this.frontOf(pane) === pane;
 	}
 
-	/** Brings a pane to the front of its slot. */
-	show(pane: PaneId): void {
+	/** Brings a pane to the front of its slot, which stays collapsed if it is. */
+	bringToFront(pane: PaneId): void {
 		this.shown = [pane, ...this.shown.filter((other) => other !== pane)];
 	}
+
+	/** Puts a pane on screen: in front of its slot, which opens if it is collapsed. */
+	show(pane: PaneId): void {
+		this.bringToFront(pane);
+		if (!this.isCollapsed(pane)) return;
+		this.edit((next) => delete slotOf(next, pane).collapsed);
+		this.save();
+	}
+
+	isCollapsed(pane: PaneId): boolean {
+		return slotOf(this.arrangement, pane).collapsed === true;
+	}
+
+	/** Collapses the slot a pane is in, with all its tabs, to a box of icons at its side of the window. */
+	collapse(pane: PaneId): void {
+		const panes = this.tabsWith(pane);
+		this.edit((next) => {
+			for (const each of panes) slotOf(next, each).collapsed = true;
+		});
+		this.save();
+	}
+
+	/** The panes of each slot collapsed on a side, in the order of their icons. */
+	collapsedSlots(side: Side): PaneId[][] {
+		return collapsedSlots(this.arrangement, side);
+	}
+
+	/** Whether the workspace reaches the window's bottom right corner, where the resize grip is. */
+	hasWindowCorner = $derived(this.collapsedSlots('right').length === 0);
 
 	/** Puts the panes where one of the title bar layouts has them, at the sizes it starts with. */
 	setArrangement(arrangement: Arrangement): void {
@@ -81,29 +130,28 @@ class WorkspaceLayout {
 		this.save();
 	}
 
-	moveOptions(pane: PaneId): MoveOption[] {
-		return moveOptions(this.screen, pane, this.width);
-	}
-
-	/** Moves a pane from where it is on screen, and shows it there unless only the order of its tabs changes. */
-	move(pane: PaneId, to: Destination): void {
-		const reorders = to.place === 'tab' && this.tabsWith(pane).includes(to.pane);
-		this.setArrangement(movePane(foldToFit(this.arrangement, this.width), pane, to));
-		if (!reorders) this.show(pane);
+	/**
+	 * Moves a pane, or all those of a slot, from where they are on screen or their icons. They go in front of
+	 * the slot they join, unless only the order of its tabs changes.
+	 */
+	move(moved: PaneId[], to: Destination | IconPlace): void {
+		const reorders = to.place === 'tab' && this.tabsWith(moved[0]).includes(to.pane);
+		this.setArrangement(moveFromScreen(this.arrangement, moved, to, this.width));
+		if (!reorders) this.bringToFront(this.shown.find((pane) => moved.includes(pane))!);
 	}
 
 	drag = $state.raw<PaneDrag | null>(null);
 
-	/** Drags a pane to a point in the workspace, whose `tabs` are where they are on screen. It stays put until `endDrag`. */
-	dragPane(pane: PaneId, x: number, y: number, tabs: TabArea[]): void {
-		this.drag = { pane, x, y, drop: dropAt(this.arrangement, pane, x, y, this, tabs) };
+	/** Drags panes to a point in the workspace. `tabs` and `icons` are where they are on screen. They stay put until `endDrag`. */
+	dragTo(panes: PaneId[], x: number, y: number, tabs: TabArea[], icons: TabArea[]): void {
+		this.drag = { panes, x, y, drop: dropAt(this.arrangement, panes, x, y, this, tabs, icons) };
 	}
 
-	/** Lets go of the dragged pane, or with `cancel` puts it back. */
+	/** Lets go of the dragged panes, or with `cancel` puts them back. */
 	endDrag(cancel = false): void {
 		const { drag } = this;
 		this.drag = null;
-		if (drag?.drop && !cancel) this.move(drag.pane, drag.drop.to);
+		if (drag?.drop && !cancel) this.move(drag.panes, drag.drop.to);
 	}
 
 	/** Starts dragging a column's splitter. Call the result with the distance dragged so far, in px. */
@@ -118,8 +166,8 @@ class WorkspaceLayout {
 			const dragged = Math.max(columnWidth(column, 'minWidth'), Math.min(max, wanted));
 			this.edit((next) => {
 				// Keep every column at its width on screen, so no other one moves during the drag.
-				for (const s of ['left', 'right'] as const) screen[s].forEach((c, i) => (next[s][i].width = c.width));
-				next[side][index].width = dragged;
+				for (const shown of [...screen.left, ...screen.right]) ownColumn(next, shown).width = shown.width;
+				ownColumn(next, column).width = dragged;
 				next.widths = { ...next.widths, ...Object.fromEntries(resized.map((pane) => [pane, dragged])) };
 			});
 		};
@@ -127,23 +175,26 @@ class WorkspaceLayout {
 
 	/** Starts dragging the splitter under a slot, which takes height from the slot below it or gives it some. */
 	startSlotResize(side: Side, column: number, slot: number): (distance: number) => void {
+		const { slots } = this.screen[side][column];
 		const heights = slotHeights(this.screen[side][column], this.height);
+		// Heights stay on the scale they had, to compare with those of slots that are collapsed.
+		const scale = sum(slots.map(({ height }) => height)) / sum(heights);
 		const least = SLOT_MIN_HEIGHT - heights[slot];
 		const most = heights[slot + 1] - SLOT_MIN_HEIGHT;
 		return (distance) => {
 			const moved = Math.max(least, Math.min(most, distance));
 			this.edit((next) => {
-				const { slots } = next[side][column];
-				heights.forEach((height, i) => (slots[i].height = height));
-				slots[slot].height += moved;
-				slots[slot + 1].height -= moved;
+				const dragged = [...heights];
+				dragged[slot] += moved;
+				dragged[slot + 1] -= moved;
+				slots.forEach(({ panes }, i) => (slotOf(next, panes[0]).height = dragged[i] * scale));
 			});
 		};
 	}
 
 	resetColumn(side: Side, index: number): void {
 		this.edit((next) => {
-			const column = next[side][index];
+			const column = ownColumn(next, this.screen[side][index]);
 			column.width = columnWidth(column, 'width');
 			for (const pane of column.slots.flatMap((slot) => slot.panes)) delete next.widths?.[pane];
 		});
@@ -153,8 +204,9 @@ class WorkspaceLayout {
 	/** Divides the height of the slots above and below a splitter evenly, as when one is dropped on the other. */
 	resetSlots(side: Side, column: number, slot: number): void {
 		this.edit((next) => {
-			const { slots } = next[side][column];
-			const [upper, lower] = [slots[slot], slots[slot + 1]];
+			const [upper, lower] = this.screen[side][column].slots
+				.slice(slot, slot + 2)
+				.map(({ panes }) => slotOf(next, panes[0]));
 			upper.height = lower.height = (upper.height + lower.height) / 2;
 		});
 		this.save();
@@ -168,15 +220,20 @@ class WorkspaceLayout {
 		}
 	}
 
-	/**
-	 * Changes sizes in the user's own arrangement. Its columns and slots are numbered as those on screen:
-	 * folding for a narrow window only takes away the columns nearest the 3D view.
-	 */
+	/** Changes sizes or what is collapsed in the user's own arrangement. */
 	private edit(change: (next: Arrangement) => void): void {
 		const next = structuredClone(this.arrangement);
 		change(next);
 		this.arrangement = next;
 	}
+}
+
+/**
+ * The user's own column for one on screen, where others may be missing. The first pane of a slot on
+ * screen is always its own: any that a narrow window folds into it come after.
+ */
+function ownColumn(arrangement: Arrangement, { slots }: Column): Column {
+	return columnOf(arrangement, slots[0].panes[0]);
 }
 
 export const workspaceLayout = new WorkspaceLayout();
