@@ -118,10 +118,9 @@ describe('movePane', () => {
 		expect(visited.left[0].width).toBe(280);
 	});
 
-	it('gives a pane the size it was last dragged to', () => {
-		const sized = { ...from, sizes: { explorer: { width: 400, height: 6 } } };
-		const joined = move(sized, ['explorer', { place: 'above', pane: 'params' }]);
-		expect(joined.right[0].slots.map((slot) => slot.height)).toEqual([1.5, 0.5]);
+	it('splits a slot in half, and gives a pane alone in its column the width it was last dragged to', () => {
+		const joined = move({ ...from, widths: { explorer: 400 } }, ['explorer', { place: 'above', pane: 'params' }]);
+		expect(joined.right[0].slots.map((slot) => slot.height)).toEqual([1, 1]);
 		expect(move(joined, ['explorer', { place: 'column', side: 'left' }]).left[0].width).toBe(400);
 	});
 
@@ -204,7 +203,7 @@ describe('sizes on screen', () => {
 
 describe('parseArrangement', () => {
 	it('reads back what was saved', () => {
-		const saved = { ...README_BESIDE, sizes: { explorer: { width: 300 } } };
+		const saved = { ...README_BESIDE, widths: { explorer: 300 } };
 		expect(parseArrangement(JSON.stringify(saved))).toEqual(saved);
 	});
 
@@ -222,7 +221,7 @@ describe('parseArrangement', () => {
 			'{broken',
 			'null',
 			'{"mode":"right"}',
-			...[without, twice, sizeless, { ...DEFAULT_ARRANGEMENT, sizes: { explorer: { width: 'wide' } } }].map((a) =>
+			...[without, twice, sizeless, { ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } }].map((a) =>
 				JSON.stringify(a),
 			),
 		]) {

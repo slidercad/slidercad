@@ -23,11 +23,9 @@ export interface Column {
 export interface Arrangement {
 	left: Column[];
 	right: Column[];
-	sizes?: PaneSizes;
+	/** The width each pane was last dragged to, if any, for when it has a column to itself again. */
+	widths?: Partial<Record<PaneId, number>>;
 }
-
-/** The size each pane was last dragged to, if any, for when it is moved. A height is relative, as in PANES. */
-export type PaneSizes = Partial<Record<PaneId, { width?: number; height?: number }>>;
 
 export type Side = 'left' | 'right';
 
@@ -36,7 +34,7 @@ interface PaneInfo {
 	/** What it is called in a sentence, after "the". */
 	noun: string;
 	minWidth: number;
-	/** The width and the relative height it starts with. */
+	/** The width it starts with, and its height relative to others in the title bar layouts. */
 	width: number;
 	height: number;
 }
@@ -56,13 +54,8 @@ export const SLOT_MIN_HEIGHT = 100;
 
 const SIDES: readonly Side[] = ['left', 'right'];
 
-/** The relative height a slot with these panes gets when it is new. */
-export function newSlotHeight(panes: PaneId[], sizes?: PaneSizes): number {
-	return Math.max(...panes.map((pane) => sizes?.[pane]?.height ?? PANES[pane].height));
-}
-
 function newSlot(panes: PaneId[]): Slot {
-	return { panes, height: newSlotHeight(panes) };
+	return { panes, height: PANES[panes[0]].height };
 }
 
 function newColumn(...slots: PaneId[][]): Column {
@@ -176,31 +169,6 @@ export function slotHeights({ slots }: Column, workspaceHeight: number): number[
 	);
 }
 
-/** Divides the height two slots have between them as it is when they are new. */
-export function shareHeight(upper: Slot, lower: Slot, sizes?: PaneSizes): void {
-	const total = upper.height + lower.height;
-	const [upperPart, lowerPart] = [upper, lower].map((slot) => newSlotHeight(slot.panes, sizes));
-	upper.height = (total * upperPart) / (upperPart + lowerPart);
-	lower.height = total - upper.height;
-}
-
-/** Remembers a size some panes were dragged to, or without one forgets it. */
-export function setPaneSize(
-	arrangement: Arrangement,
-	panes: PaneId[],
-	dimension: 'width' | 'height',
-	size?: number,
-): void {
-	const sizes = (arrangement.sizes ??= {});
-	for (const pane of panes) sizes[pane] = { ...sizes[pane], [dimension]: size };
-}
-
-/** Remembers the heights of a column's slots, scaled so that they compare with those of panes never resized. */
-export function rememberHeights(arrangement: Arrangement, { slots }: Column): void {
-	const scale = sum(slots.map((slot) => newSlotHeight(slot.panes))) / sum(slots.map((slot) => slot.height));
-	for (const slot of slots) setPaneSize(arrangement, slot.panes, 'height', slot.height * scale);
-}
-
 /**
  * Somewhere a pane can go: above or below another pane's slot, into that slot as the tab after or before
  * that pane's, or a column of its own. That goes on the outer side of the column with the pane named, or
@@ -223,7 +191,7 @@ export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination
 	// A pane that now has a column to itself gets the width it was last dragged to.
 	for (const column of [from, joined]) {
 		const panes = column.slots.flatMap((slot) => slot.panes);
-		if (panes.length === 1) column.width = next.sizes?.[panes[0]]?.width ?? PANES[panes[0]].width;
+		if (panes.length === 1) column.width = next.widths?.[panes[0]] ?? PANES[panes[0]].width;
 	}
 	return next;
 }
@@ -256,9 +224,8 @@ function joinColumn(arrangement: Arrangement, pane: PaneId, to: Exclude<Destinat
 		target.panes.splice(target.panes.indexOf(to.pane) + (to.before ? 0 : 1), 0, pane);
 		return column;
 	}
-	const added: Slot = { panes: [pane], height: 0 };
-	if (to.place === 'above') shareHeight(added, target, arrangement.sizes);
-	else shareHeight(target, added, arrangement.sizes);
+	target.height /= 2;
+	const added: Slot = { panes: [pane], height: target.height };
 	column.slots.splice(to.place === 'above' ? index : index + 1, 0, added);
 	return column;
 }
@@ -389,13 +356,13 @@ export function parseArrangement(raw: string | null): Arrangement {
 		return DEFAULT_ARRANGEMENT;
 	}
 	if (!isArrangement(stored)) return DEFAULT_ARRANGEMENT;
-	const { left, right, sizes } = stored;
-	return { left, right, sizes };
+	const { left, right, widths } = stored;
+	return { left, right, widths };
 }
 
 function isArrangement(value: unknown): value is Arrangement {
-	const { left, right, sizes } = (value ?? {}) as Record<string, unknown>;
-	if (!Array.isArray(left) || !Array.isArray(right) || !isPaneSizes(sizes)) return false;
+	const { left, right, widths } = (value ?? {}) as Record<string, unknown>;
+	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths)) return false;
 	const columns: unknown[] = [...left, ...right];
 	const panes = columns.flatMap((column) => {
 		const { slots, width } = (column ?? {}) as Record<string, unknown>;
@@ -409,13 +376,9 @@ function isArrangement(value: unknown): value is Arrangement {
 	return JSON.stringify([...panes].sort()) === JSON.stringify(Object.keys(PANES).sort());
 }
 
-function isPaneSizes(value: unknown): boolean {
+function areWidths(value: unknown): boolean {
 	if (value === undefined) return true;
-	if (typeof value !== 'object' || value === null) return false;
-	return Object.values(value).every((size: unknown) => {
-		const { width, height } = (size ?? {}) as Record<string, unknown>;
-		return [width, height].every((given) => given === undefined || isSize(given));
-	});
+	return typeof value === 'object' && value !== null && Object.values(value).every(isSize);
 }
 
 function isSize(value: unknown): value is number {

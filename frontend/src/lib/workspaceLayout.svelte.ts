@@ -8,10 +8,7 @@ import {
 	moveOptions,
 	movePane,
 	parseArrangement,
-	rememberHeights,
 	sameArrangement,
-	setPaneSize,
-	shareHeight,
 	SLOT_MIN_HEIGHT,
 	slotHeights,
 	workspaceGrid,
@@ -123,7 +120,7 @@ class WorkspaceLayout {
 				// Keep every column at its width on screen, so no other one moves during the drag.
 				for (const s of ['left', 'right'] as const) screen[s].forEach((c, i) => (next[s][i].width = c.width));
 				next[side][index].width = dragged;
-				setPaneSize(next, resized, 'width', dragged);
+				next.widths = { ...next.widths, ...Object.fromEntries(resized.map((pane) => [pane, dragged])) };
 			});
 		};
 	}
@@ -140,7 +137,6 @@ class WorkspaceLayout {
 				heights.forEach((height, i) => (slots[i].height = height));
 				slots[slot].height += moved;
 				slots[slot + 1].height -= moved;
-				rememberHeights(next, next[side][column]);
 			});
 		};
 	}
@@ -149,18 +145,17 @@ class WorkspaceLayout {
 		this.edit((next) => {
 			const column = next[side][index];
 			column.width = columnWidth(column, 'width');
-			const panes = column.slots.flatMap((slot) => slot.panes);
-			setPaneSize(next, panes, 'width');
+			for (const pane of column.slots.flatMap((slot) => slot.panes)) delete next.widths?.[pane];
 		});
 		this.save();
 	}
 
-	/** Divides the height of the slots above and below a splitter as it is when they are new. */
+	/** Divides the height of the slots above and below a splitter evenly, as when one is dropped on the other. */
 	resetSlots(side: Side, column: number, slot: number): void {
 		this.edit((next) => {
 			const { slots } = next[side][column];
-			setPaneSize(next, [...slots[slot].panes, ...slots[slot + 1].panes], 'height');
-			shareHeight(slots[slot], slots[slot + 1]);
+			const [upper, lower] = [slots[slot], slots[slot + 1]];
+			upper.height = lower.height = (upper.height + lower.height) / 2;
 		});
 		this.save();
 	}

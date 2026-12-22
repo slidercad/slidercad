@@ -50,11 +50,11 @@ describe('dropAt', () => {
 		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
 		expect(drop('params', 100, 100)).toEqual({
 			to: { place: 'above', pane: 'explorer' },
-			area: { ...whole, height: 600 },
+			area: { ...whole, height: 450 },
 		});
 		expect(drop('params', 100, 850)).toEqual({
 			to: { place: 'below', pane: 'explorer' },
-			area: { ...whole, top: 300, height: 600 },
+			area: { ...whole, top: 450, height: 450 },
 		});
 	});
 

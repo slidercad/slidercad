@@ -5,7 +5,7 @@ import { workspaceLayout } from './workspaceLayout.svelte';
 const widths = () => workspaceLayout.grid.templateColumns.match(/\d{3}px/g)?.map(parseFloat);
 const resizeColumn = (side: 'left' | 'right', distance: number) => workspaceLayout.startColumnResize(side, 0)(distance);
 
-describe('the size of a pane that is moved', () => {
+describe('the width of a pane that is moved', () => {
 	beforeEach(() => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 901;
@@ -13,7 +13,7 @@ describe('the size of a pane that is moved', () => {
 		workspaceLayout.show('params');
 	});
 
-	it('is the width it had, once it has a column to itself again', () => {
+	it('is the one it had, once it has a column to itself again', () => {
 		resizeColumn('left', 70);
 		expect(widths()).toEqual([350, 320]);
 		workspaceLayout.move('explorer', { place: 'tab', pane: 'readme' });
@@ -28,19 +28,6 @@ describe('the size of a pane that is moved', () => {
 		resizeColumn('right', -200);
 		workspaceLayout.move('explorer', { place: 'column', side: 'left' });
 		expect(widths()).toEqual([350, 520]);
-	});
-
-	it('is the height it had, once it is beside the same pane again', () => {
-		const height = () => workspaceLayout.grid.panes.explorer.height!;
-		workspaceLayout.move('explorer', { place: 'above', pane: 'params' });
-		const before = height();
-		workspaceLayout.startSlotResize('right', 0, 0)(150);
-		const dragged = height();
-		expect(dragged).toBeGreaterThan(before + 140);
-		workspaceLayout.move('explorer', { place: 'column', side: 'left' });
-		workspaceLayout.move('explorer', { place: 'above', pane: 'params' });
-		// Heights are whole pixels.
-		expect(Math.abs(height() - dragged)).toBeLessThanOrEqual(1);
 	});
 
 	it('is not lost to a move while the window is too narrow for it', () => {
@@ -58,5 +45,25 @@ describe('the size of a pane that is moved', () => {
 		workspaceLayout.resetColumn('left', 0);
 		workspaceLayout.move('explorer', { place: 'column', side: 'right' });
 		expect(workspaceLayout.arrangement.right[1].width).toBe(280);
+	});
+});
+
+describe('the height of a pane that is moved', () => {
+	it('is half of the slot it is dropped on, whatever it had before', () => {
+		workspaceLayout.height = 901;
+		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		const drop = () => workspaceLayout.move('explorer', { place: 'above', pane: 'params' });
+		const height = () => workspaceLayout.grid.panes.explorer.height;
+		drop();
+		expect(height()).toBe(450);
+		workspaceLayout.startSlotResize('right', 0, 0)(150);
+		expect(height()).toBe(600);
+		workspaceLayout.move('explorer', { place: 'column', side: 'left' });
+		drop();
+		expect(height()).toBe(450);
+
+		workspaceLayout.startSlotResize('right', 0, 0)(150);
+		workspaceLayout.resetSlots('right', 0, 0);
+		expect(height()).toBe(450);
 	});
 });

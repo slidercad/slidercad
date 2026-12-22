@@ -4,7 +4,6 @@ import {
 	foldToFit,
 	hasPane,
 	movePane,
-	newSlotHeight,
 	sameArrangement,
 	slotHeights,
 	SPLITTER_SIZE,
@@ -12,7 +11,6 @@ import {
 	type Column,
 	type Destination,
 	type PaneId,
-	type PaneSizes,
 	type Side,
 } from './layout';
 
@@ -53,7 +51,7 @@ const SPLIT_SHARE = 0.3;
  * Where a pane dropped at a point goes, or null where it would not move or the window has no room for it.
  * Either half of the 3D view, and the sides of a column, take a new column. A slot's header takes a tab
  * between the ones there, which `tabs` has for every slot on screen. Under the header, the middle takes a
- * tab after the others, and the top and bottom split the slot.
+ * tab after the others, and the top and bottom split the slot in half.
  */
 export function dropAt(
 	arrangement: Arrangement,
@@ -118,7 +116,7 @@ function dropInColumn(
 	const edge = Math.min(COLUMN_EDGE, area.width / 5);
 	if (fromOuterSide < edge) return newColumnOutside(screen[side][index], pane, side);
 	if (fromOuterSide > area.width - edge) return newColumnOutside(screen[side][index + 1], pane, side);
-	return dropInSlot(pane, y, slot, screen.sizes);
+	return dropInSlot(pane, y, slot);
 }
 
 /** A new column on the outer side of another, or beside the 3D view when there is no other. */
@@ -159,14 +157,13 @@ function dropAmongTabs(pane: PaneId, x: number, panes: PaneId[], tabs: TabArea[]
 	};
 }
 
-function dropInSlot(pane: PaneId, y: number, { panes, area }: PlacedSlot, sizes?: PaneSizes): Target {
+function dropInSlot(pane: PaneId, y: number, { panes, area }: PlacedSlot): Target {
 	const others = panes.filter((other) => other !== pane);
 	if (others.length === 0) return null;
 	const beside = others[others.length - 1];
 
 	const underHeader = (y - area.top - SLOT_HEADER) / (area.height - SLOT_HEADER);
-	const [own, theirs] = [newSlotHeight([pane], sizes), newSlotHeight(others, sizes)];
-	const height = Math.round((area.height * own) / (own + theirs));
+	const height = Math.round(area.height / 2);
 	if (underHeader < SPLIT_SHARE) {
 		return { to: { place: 'above', pane: beside }, area: { ...area, height } };
 	}
