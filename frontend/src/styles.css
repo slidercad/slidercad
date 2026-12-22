@@ -702,7 +702,10 @@ dialog.studio-dialog {
 		--param-group-field-gap: 0.625rem;
 		--param-group-chevron-size: 0.875rem;
 		--param-group-chevron-opacity: 0.65;
-		--pane-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
+		/* A card on the window is darker than it, and a card inside that one is as light as the window again. */
+		--pane-card-bg: var(--color-base-200);
+		--pane-card-section-bg: var(--color-base-100);
+		--param-group-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
 		--pane-card-border-color: var(--pane-line-color);
 		--pane-card-rule-color: color-mix(in oklab, var(--pane-line-color) 70%, transparent);
 		--pane-card-radius: var(--radius-box);
@@ -1832,7 +1835,19 @@ dialog.studio-dialog {
 	.param-group--card {
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
+	}
+
+	.workspace--cards .nav-pane__sections > .nav-pane__section,
+	.workspace--cards .explorer-filter-drawer {
+		background-color: var(--pane-card-section-bg);
+	}
+
+	.workspace--cards .viewport-status-bar {
 		background-color: var(--pane-card-bg);
+	}
+
+	.param-group--card {
+		background-color: var(--param-group-card-bg);
 	}
 
 	.workspace--cards .nav-pane__sections > .nav-pane__section > .nav-pane__band {
@@ -1872,6 +1887,7 @@ dialog.studio-dialog {
 	.workspace--cards {
 		--splitter-color: transparent;
 		--viewport-stage-pad: var(--pane-card-margin);
+		--markdown-table-head-bg: var(--pane-card-section-bg);
 	}
 
 	/*
@@ -1899,11 +1915,11 @@ dialog.studio-dialog {
 		overflow: hidden;
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
+		background-color: var(--pane-card-bg);
 	}
 
 	.workspace--cards .nav-pane__header {
 		border-bottom-color: var(--pane-card-border-color);
-		background-color: var(--pane-card-bg);
 	}
 
 	/* When it can be resized, its splitter is in the gap below it. */
