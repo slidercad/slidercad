@@ -129,7 +129,8 @@ test('a layout is saved, picked again, renamed and deleted', async ({ app }) => 
 	const { page } = app;
 	const menuEntry = async (name: string) => {
 		await page.getByRole('button', { name: 'Layout view' }).click();
-		await page.getByText(name, { exact: true }).click();
+		// Dialogs stay in the page when they are closed, and one of them lists the layouts too.
+		await page.getByText(name, { exact: true }).filter({ visible: true }).click();
 	};
 	await app.open('Gridfinity Bin');
 	await drag(page, page.getByRole('tab', { name: 'Parameters' }), app.explorer, 0.5, 0.95);
@@ -137,7 +138,7 @@ test('a layout is saved, picked again, renamed and deleted', async ({ app }) => 
 	const saved = await boxOf(app.parameters);
 
 	await menuEntry('Save Current Layout…');
-	await page.getByLabel('Name', { exact: true }).fill('Mine');
+	await page.getByRole('dialog', { name: 'Save Layout' }).getByLabel('Name').fill('Mine');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('dialog')).toBeHidden();
 
