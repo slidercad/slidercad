@@ -18,8 +18,6 @@
 	import LucideBadgeCheck from '~icons/lucide/badge-check';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
 	import LucideBookOpen from '~icons/lucide/book-open';
-	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
-	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideCode from '~icons/lucide/code';
 	import LucideCopy from '~icons/lucide/copy';
 	import LucideDownload from '~icons/lucide/download';
@@ -138,15 +136,6 @@
 	function handleRefreshLibraries() {
 		onClose();
 		void studio.refreshModels();
-	}
-
-	function handleCollapseOrExpand(node: TreeFolderNode) {
-		onClose();
-		if (studio.isFolderCollapsed(node.key)) {
-			studio.expandAllFolders([node]);
-		} else {
-			studio.collapseAll([node]);
-		}
 	}
 
 	function handleUpdateLibrary(libraryId: string) {
@@ -321,7 +310,6 @@
 		{:else}
 			{@const node = target.node}
 			{@const isLibrary = node.nodeType === 'library'}
-			{@const collapsed = studio.isFolderCollapsed(node.key)}
 
 			{#if isLibrary}
 				<MenuItem
@@ -377,14 +365,6 @@
 			{#if isLibrary}
 				<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
 			{/if}
-
-			<MenuItem
-				icon={collapsed ? LucideChevronsUpDown : LucideChevronsDownUp}
-				label={collapsed ? 'Expand All' : 'Collapse All'}
-				title={collapsed ? 'Open this and every folder in it' : 'Close this and everything in it'}
-				disabled={!collapsed && !studio.hasExpandedNodes([node])}
-				onclick={() => handleCollapseOrExpand(node)}
-			/>
 		{/if}
 	</ContextMenu>
 {/if}

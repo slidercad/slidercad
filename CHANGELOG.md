@@ -14,12 +14,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Collapse a pane to an icon.** The button at the right of a pane's header, or a double-click on the header, shrinks it to an icon at that side of the window. Any tabs beside it go along, in one box of icons. The panes above and below take its room, or the 3D view does. Click an icon and its box opens in the same place at the same size, with that tab in front. Drag an icon, or a box by its grip, to change the order, to move it to the other side of the window, or to drop it back among the panes. In the desktop app **Ctrl+1**, **Ctrl+2** and **Ctrl+3** (**⌘** on macOS) do the same for the Explorer, Parameters and README.
 - **Save your own layouts.** **Save Current Layout…** in the title bar's layout menu keeps where each pane is, its size and which are collapsed, under a name you choose. It joins the menu, and saving again under the same name updates it. **Manage Layouts…** renames and deletes them. They are kept in SliderCAD's settings file.
 - **Left Stack and Right**, a fourth layout in the title bar, has two panes one above the other on the left and one on the right: the README stays on screen beside the parameters without a column of its own.
+- **Collapse every section of the parameters at once.** A button in the Parameters header closes them all, and opens them again once they are closed. A group that is switched off stays closed.
 
 ### Changed
 
 - **The title bar's layouts are now starting points.** Picking one, even the one in use, puts every pane back in its place at its usual size. The new arrangements are stored differently, so your layout starts over once at **Left and Right**, the new name of Right Parameters. Panes one above the other now start at the same height.
 - **Side by Side is no longer in the layout menu.** For the same view, pick **Left and Right**, drag the Parameters and then the README to the left, and save it as a layout of your own.
 - **The README moves like any other pane.** Dragging its tab replaces the button that moved it between a tab and a pane of its own.
+- **The Explorer's Collapse All button is in its header**, where the one for the parameters is. Collapse All and Expand All are gone from the right-click menu of libraries and folders.
 - The Explorer starts wider, at 280 pixels instead of 210.
 
 ## [0.12.0] - 2026-12-21

@@ -315,7 +315,13 @@ export class StudioState {
 		});
 	});
 
-	hasExpandedTreeNodes = $derived(this.hasExpandedNodes());
+	/** Whether any folder or list of presets in the Explorer is open. */
+	hasExpandedTreeNodes = $derived(
+		(!this.isFiltering && collectFolderKeys(this.modelTree).some((key) => !this.isFolderCollapsed(key)))
+			|| collectPresetModelNodes(this.modelTree).some(
+				(node) => !this.isNodeCollapsed(node.key, !node.presetsExpandedByDefault),
+			),
+	);
 	canExpandFolders = $derived(!this.isFiltering && this.modelTree.length > 0 && !this.hasExpandedTreeNodes);
 
 	toggleRoleFilter(role: ExplorerRole): void {
@@ -422,36 +428,26 @@ export class StudioState {
 		this.saveCollapsedFolders();
 	}
 
-	/** Whether any folder or list of presets in `nodes`, by default the whole Explorer, is open. */
-	hasExpandedNodes(nodes: TreeNode[] = this.modelTree): boolean {
-		return (
-			(!this.isFiltering && collectFolderKeys(nodes).some((key) => !this.isFolderCollapsed(key)))
-			|| collectPresetModelNodes(nodes).some(
-				(node) => !this.isNodeCollapsed(node.key, !node.presetsExpandedByDefault),
-			)
-		);
-	}
-
-	expandAllFolders(nodes: TreeNode[] = this.modelTree): void {
+	expandAllFolders(): void {
 		const next = { ...this.collapsedFolders };
-		for (const key of collectFolderKeys(nodes)) {
+		for (const key of collectFolderKeys(this.modelTree)) {
 			delete next[key];
 		}
 		this.collapsedFolders = next;
 		this.saveCollapsedFolders();
 	}
 
-	collapseAll(nodes: TreeNode[] = this.modelTree): void {
+	collapseAll(): void {
 		if (!this.isFiltering) {
 			const nextFolders = { ...this.collapsedFolders };
-			for (const key of collectFolderKeys(nodes)) {
+			for (const key of collectFolderKeys(this.modelTree)) {
 				nextFolders[key] = true;
 			}
 			this.collapsedFolders = nextFolders;
 			this.saveCollapsedFolders();
 		}
 
-		const presetModels = collectPresetModelNodes(nodes);
+		const presetModels = collectPresetModelNodes(this.modelTree);
 		if (presetModels.length > 0) {
 			const nextNodes = { ...this.nodeCollapseOverrides };
 			for (const node of presetModels) {
