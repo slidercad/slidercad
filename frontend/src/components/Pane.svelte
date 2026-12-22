@@ -81,38 +81,40 @@
 	class:workspace-pane--lowest={placement.height === undefined}
 	style={placementStyle(placement)}
 >
-	<div class="nav-pane__header flex shrink-0 flex-col gap-2">
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div
-			class="nav-pane__title-row"
-			onpointerdown={startDrag}
-			ondblclick={(evt) => {
-				if (!isOnControl(evt.target)) void collapse();
-			}}
-		>
-			{#if tabs.length > 1}
-				<PaneTabs {tabs} front={pane} onSelect={(tab) => void showTab(tab)} />
-			{:else}
-				<span
-					class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase opacity-70"
-					title={PANES[pane].title}
-					data-pane={pane}
-				>
-					{PANES[pane].title}
-				</span>
-			{/if}
-			<div class="nav-pane__actions" style:--buttons={reservedButtons}>
-				{@render actions?.()}
-				<IconButton
-					id="pane-collapse-{pane}"
-					icon={workspaceLayout.sideOf(pane) === 'left' ? LucidePanelLeftClose : LucidePanelRightClose}
-					label={collapseLabel}
-					title={withPaneShortcut(collapseLabel, pane, studio)}
-					onclick={() => void collapse()}
-				/>
+	<div class="workspace-pane__content">
+		<div class="nav-pane__header flex shrink-0 flex-col gap-2">
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="nav-pane__title-row"
+				onpointerdown={startDrag}
+				ondblclick={(evt) => {
+					if (!isOnControl(evt.target)) void collapse();
+				}}
+			>
+				{#if tabs.length > 1}
+					<PaneTabs {tabs} front={pane} onSelect={(tab) => void showTab(tab)} />
+				{:else}
+					<span
+						class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase opacity-70"
+						title={PANES[pane].title}
+						data-pane={pane}
+					>
+						{PANES[pane].title}
+					</span>
+				{/if}
+				<div class="nav-pane__actions" style:--buttons={reservedButtons}>
+					{@render actions?.()}
+					<IconButton
+						id="pane-collapse-{pane}"
+						icon={workspaceLayout.sideOf(pane) === 'left' ? LucidePanelLeftClose : LucidePanelRightClose}
+						label={collapseLabel}
+						title={withPaneShortcut(collapseLabel, pane, studio)}
+						onclick={() => void collapse()}
+					/>
+				</div>
 			</div>
+			{@render toolbar?.()}
 		</div>
-		{@render toolbar?.()}
+		{@render children()}
 	</div>
-	{@render children()}
 </section>

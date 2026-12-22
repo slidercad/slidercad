@@ -22,7 +22,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Side by Side is no longer in the layout menu.** For the same view, pick **Left and Right**, drag the Parameters and then the README to the left, and save it as a layout of your own.
 - **The README moves like any other pane.** Dragging its tab replaces the button that moved it between a tab and a pane of its own.
 - **The Explorer's Collapse All button is in its header**, where the one for the parameters is. Collapse All and Expand All are gone from the right-click menu of libraries and folders.
-- **In Cards, each pane is a card of its own**, with its title and tools as the top of it and its sections inside. They used to be separate cards with nothing to show that they belong together.
+- **In Cards, each pane is a card of its own**, with its title and tools as the top of it and its sections inside, and it is as tall as what is in it. They used to be separate cards with nothing to show that they belong together.
 - **The dots between panes in Cards are gone.** Point at the gap and a line lights up along it, as it does with full-width sections.
 - The Explorer starts wider, at 280 pixels instead of 210.
 

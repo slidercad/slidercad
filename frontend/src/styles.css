@@ -1827,7 +1827,6 @@ dialog.studio-dialog {
 	}
 
 	.workspace--cards .nav-pane__sections > .nav-pane__section,
-	.workspace--cards .workspace-pane::before,
 	.workspace--cards .explorer-filter-drawer,
 	.workspace--cards .viewport-status-bar,
 	.param-group--card {
@@ -1876,39 +1875,34 @@ dialog.studio-dialog {
 	}
 
 	/*
-	 * A border that does not show is the gap around the card: above it, toward the window's side, and
-	 * below the lowest one. The card itself is drawn inside, as the pane's own margin says where it is.
+	 * The gap around the card is above it, toward the window's side, and below the lowest one. The card
+	 * is as tall as what is in it, until that fills the pane's place and scrolls.
 	 */
 	.workspace--cards .workspace-pane {
-		position: relative;
-		border: solid transparent;
-		border-width: var(--pane-card-margin) 0 0 var(--pane-card-margin);
-		padding: var(--border);
+		padding: var(--pane-card-margin) 0 0 var(--pane-card-margin);
 	}
 
 	.workspace--cards .workspace-pane--right {
-		border-width: var(--pane-card-margin) var(--pane-card-margin) 0 0;
+		padding-inline: 0 var(--pane-card-margin);
 	}
 
 	.workspace--cards .workspace-pane--lowest {
-		border-bottom-width: var(--pane-card-margin);
+		padding-bottom: var(--pane-card-margin);
 	}
 
 	.workspace--cards .workspace-pane--corner {
-		padding-bottom: calc(var(--window-resize-corner-size) - var(--pane-card-margin));
+		padding-bottom: var(--window-resize-corner-size);
 	}
 
-	.workspace--cards .workspace-pane::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background-color: transparent;
-		pointer-events: none;
+	.workspace--cards .workspace-pane__content {
+		flex: 0 1 auto;
+		overflow: hidden;
+		border: var(--border) solid var(--pane-card-border-color);
+		border-radius: var(--pane-card-radius);
 	}
 
 	.workspace--cards .nav-pane__header {
 		border-bottom-color: var(--pane-card-border-color);
-		border-radius: calc(var(--pane-card-radius) - var(--border)) calc(var(--pane-card-radius) - var(--border)) 0 0;
 		background-color: var(--pane-card-bg);
 	}
 
@@ -1924,7 +1918,7 @@ dialog.studio-dialog {
 	/*
 	 * Cards fade out under the header, so one that is cut off does not look joined to it.
 	 * The fade grows with the first pixels scrolled (scrollOffset.ts), leaving the first card whole at
-	 * rest. At the bottom it only ever covers the padding once everything is scrolled into view.
+	 * rest. The bottom needs no fade: the pane's card ends there.
 	 * The scrollbar fills the margin beside the cards, which is always kept free for it, and shows while
 	 * the pointer is over the pane. Chromium ignores these parts unless scrollbar-color is unset.
 	 */
@@ -1933,14 +1927,12 @@ dialog.studio-dialog {
 		scrollbar-color: auto;
 		--pane-scrollbar-color: transparent;
 		transition: --pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease;
-		padding-bottom: var(--nav-pane-fade-size);
-		scroll-padding-block: var(--nav-pane-fade-size);
+		padding-bottom: var(--pane-card-margin);
+		scroll-padding-block: var(--nav-pane-fade-size) var(--pane-card-margin);
 		mask-image: linear-gradient(
 			to bottom,
 			transparent,
-			black min(var(--scroll-offset, 0px), var(--nav-pane-fade-size)),
-			black calc(100% - var(--nav-pane-fade-size)),
-			transparent
+			black min(var(--scroll-offset, 0px), var(--nav-pane-fade-size))
 		);
 	}
 
@@ -2563,6 +2555,13 @@ dialog.studio-dialog {
 		max-width: 100%;
 	}
 
+	.workspace-pane__content {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+	}
+
 	/* Behind another tab of its slot, or collapsed. It keeps its layout, and with it its scroll position. */
 	.workspace-pane--hidden {
 		visibility: hidden;
@@ -2621,8 +2620,9 @@ dialog.studio-dialog {
 		border-left: var(--border) solid var(--pane-line-color);
 	}
 
-	/* In Cards it is a card as well, and what is beside it brings the gap on that side. */
+	/* In Cards it is a card as well, as tall as its icons. What is beside it brings the gap on that side. */
 	.pane-rail--cards {
+		align-self: flex-start;
 		--pane-rail-box-radius: calc(var(--pane-card-radius) - var(--pane-rail-pad));
 		margin: var(--pane-card-margin);
 		border: var(--border) solid var(--pane-card-border-color);
