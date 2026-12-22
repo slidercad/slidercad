@@ -1,7 +1,11 @@
 <script lang="ts">
+	import type { Side } from '../lib/layout';
+
 	/** A draggable line between panes. It is named for the pane it resizes; double-click resets that pane. */
 	interface Props {
 		orientation: 'vertical' | 'horizontal';
+		/** The side of the 3D view it is on. */
+		side: Side;
 		/** The pane it resizes, as in "Drag to resize the parameters". */
 		pane: string;
 		style?: string;
@@ -11,7 +15,7 @@
 		onReset: () => void;
 	}
 
-	let { orientation, pane, style = '', onStart, onEnd, onReset }: Props = $props();
+	let { orientation, side, pane, style = '', onStart, onEnd, onReset }: Props = $props();
 
 	let dragging = $state(false);
 
@@ -41,6 +45,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="splitter {orientation === 'vertical' ? 'splitter-v' : 'splitter-h'}"
+	class:splitter-v--right={orientation === 'vertical' && side === 'right'}
 	class:dragging
 	{style}
 	title="Drag to resize {pane}. Double-click to reset."

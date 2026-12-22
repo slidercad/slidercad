@@ -248,6 +248,7 @@
 			{#each grid.slotSplitters as { side, column, slot, name, placement } (`${side}-${column}-${slot}`)}
 				<Splitter
 					orientation="horizontal"
+					{side}
 					pane={name}
 					style={placementStyle(placement)}
 					onStart={() => workspaceLayout.startSlotResize(side, column, slot)}
@@ -258,6 +259,7 @@
 			{#each grid.columnSplitters as { side, column, name, placement } (`${side}-${column}`)}
 				<Splitter
 					orientation="vertical"
+					{side}
 					pane={name}
 					style={placementStyle(placement)}
 					onStart={() => workspaceLayout.startColumnResize(side, column)}

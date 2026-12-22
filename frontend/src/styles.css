@@ -200,12 +200,11 @@ html body input[type='radio'] {
 	margin: 0 0 2px 0 !important;
 	overflow: visible !important;
 	z-index: 200;
-	border-color: var(--viewport-toolbar-border-color) !important;
+	border-color: var(--pane-card-border-color) !important;
 }
 
-/* In Cards, the viewer's toolbar is a card like the headers beside it */
+/* In Cards, the viewer's toolbar is a card, as the panes beside it are */
 .workspace--cards #cad-viewer-root .tcv_cad_toolbar {
-	border-color: var(--pane-card-border-color) !important;
 	border-radius: var(--pane-card-radius) !important;
 	background-color: var(--pane-card-bg) !important;
 }
@@ -406,80 +405,20 @@ input.no-spinner {
 	background: linear-gradient(to right, var(--glow)) 0 var(--glow-offset) / 100% var(--splitter-glow-width) no-repeat;
 }
 
-/* In Cards there is no line at rest, and the grab area is the gap between the cards, short of the scrollbar. */
-.workspace--cards .splitter {
-	--grab-before: var(--splitter-cards-grab-before);
-	--grab-after: var(--splitter-cards-grab-after);
-}
-
 /*
- * Between two panes in Cards, a handle of dots shows where to drag. The glow starts from each end of it.
- * The dots are two columns (or rows) of one repeated dot.
+ * In Cards there is no line at rest. The grab area is the gap between two cards, which is after the
+ * splitter, or before it on the right of the 3D view. The glow is in the middle of the gap.
  */
-.workspace--cards > .splitter {
-	--glow-gap: calc(var(--splitter-handle-length) / 2);
-	--glow:
-		transparent calc(50% - var(--splitter-handle-glow-reach)),
-		var(--splitter-glow-color) calc(50% - var(--glow-gap)), transparent calc(50% - var(--glow-gap)),
-		transparent calc(50% + var(--glow-gap)), var(--splitter-glow-color) calc(50% + var(--glow-gap)),
-		transparent calc(50% + var(--splitter-handle-glow-reach));
-	--dot: radial-gradient(
-		circle at 2px 2px,
-		currentColor var(--splitter-dot-radius),
-		transparent calc(var(--splitter-dot-radius) + 0.35px)
-	);
-	--handle-start: round(50% - var(--splitter-handle-length) / 2, 1px);
-	--handle-side: calc(50% - var(--splitter-handle-width) / 2 + var(--shift));
+.workspace--cards .splitter {
+	--grab-before: var(--splitter-cards-grab-card);
+	--grab-after: var(--pane-card-margin);
+	--shift: calc(var(--pane-card-margin) / 2);
 }
 
-.workspace--cards > .splitter::after {
-	content: '';
-	position: absolute;
-	pointer-events: none;
-	border: var(--border) solid transparent;
-	border-radius: var(--splitter-handle-radius);
-	color: var(--splitter-dot-color);
-	transition:
-		color 120ms ease,
-		border-color 120ms ease;
-}
-
-.workspace--cards > .splitter:hover::after,
-.workspace--cards > .splitter.dragging::after {
-	border-color: var(--splitter-handle-border-color);
-	color: var(--splitter-dot-active-color);
-	transition-delay: var(--splitter-hover-delay);
-}
-
-.workspace--cards > .splitter.dragging::after {
-	transition-delay: 0s;
-}
-
-.workspace--cards > .splitter-v::after {
-	top: var(--handle-start);
-	left: var(--handle-side);
-	width: var(--splitter-handle-width);
-	height: var(--splitter-handle-length);
-	padding-block: var(--splitter-handle-pad);
-	background:
-		var(--dot) 1px 0 / 4px 5px repeat-y content-box,
-		var(--dot) 6px 0 / 4px 5px repeat-y content-box;
-}
-
-/* The pane above fades out right down to the splitter, so its handle and glow move into the clear space below. */
-.workspace--cards > .splitter-h {
-	--shift: calc(var(--grab-after) / 2);
-}
-
-.workspace--cards > .splitter-h::after {
-	top: var(--handle-side);
-	left: var(--handle-start);
-	width: var(--splitter-handle-length);
-	height: var(--splitter-handle-width);
-	padding-inline: var(--splitter-handle-pad);
-	background:
-		var(--dot) 0 1px / 5px 4px repeat-x content-box,
-		var(--dot) 0 6px / 5px 4px repeat-x content-box;
+.workspace--cards .splitter-v--right {
+	--grab-before: var(--pane-card-margin);
+	--grab-after: var(--splitter-cards-grab-card);
+	--shift: calc(var(--pane-card-margin) / -2);
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
@@ -589,9 +528,11 @@ dialog.studio-dialog {
 @layer base {
 	/* Declared on every themed container as well as :root: a token that reads another (--hint-warning-color
 	   reads --warning-text-color) resolves where it is declared, so a nested data-theme needs its own copy
-	   to follow its own overrides. A theme, and so a preview of one, can then apply to any subtree. */
+	   to follow its own overrides. A theme, and so a preview of one, can then apply to any subtree.
+	   Only SliderCAD's themes: three-cad-viewer sets "light" or "dark" on itself, and has to inherit the
+	   overrides of the theme around it. */
 	:root,
-	[data-theme] {
+	[data-theme^='slider-'] {
 		/* App-wide */
 		--app-font-family: var(--font-sans);
 		--app-bg: var(--color-base-100);
@@ -602,26 +543,14 @@ dialog.studio-dialog {
 		--pane-line-color: var(--color-base-300);
 		--splitter-color: var(--pane-line-color);
 		--splitter-active-color: var(--color-primary);
-		/* How far to each side a splitter can be grabbed. In Cards the shorter side is where a pane's scrollbar is. */
+		/* How far to each side a splitter can be grabbed. In Cards it is the gap beside it, and this much of the card. */
 		--splitter-grab: 3px;
-		--splitter-cards-grab-before: calc(var(--spacing) * 0.5);
-		--splitter-cards-grab-after: var(--pane-card-margin);
+		--splitter-cards-grab-card: calc(var(--spacing) * 0.5);
 		--splitter-glow-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
 		--splitter-glow-width: 3px;
 		/* How much of the line lights up, its faded ends included */
 		--splitter-glow-length: 80%;
 		--splitter-hover-delay: 60ms;
-		/* Cards: the handle, and how far the glow reaches from the middle of it. Five pairs of dots fit it on
-		   whole pixels, centred on a 1px line: an odd width, an even length. */
-		--splitter-handle-width: 13px;
-		--splitter-handle-length: 30px;
-		--splitter-handle-pad: 2px;
-		--splitter-handle-glow-reach: 10rem;
-		--splitter-handle-radius: var(--radius-sm);
-		--splitter-handle-border-color: var(--field-border-color);
-		--splitter-dot-radius: 1px;
-		--splitter-dot-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
-		--splitter-dot-active-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
 		/* The strip of icons for collapsed panes. Its background is the title bar's. */
 		--pane-rail-bg: var(--color-base-200);
 		--pane-rail-pad: var(--spacing);
@@ -760,8 +689,6 @@ dialog.studio-dialog {
 		--window-resize-corner-size: 1rem;
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
-		/* Edged like a field, since it floats on the view with nothing beside it to set it apart. */
-		--viewport-toolbar-border-color: var(--field-border-color);
 		--viewport-status-bar-pad-x: 0.75rem;
 		--viewport-status-bar-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
 
@@ -774,7 +701,11 @@ dialog.studio-dialog {
 		--param-group-field-gap: 0.625rem;
 		--param-group-chevron-size: 0.875rem;
 		--param-group-chevron-opacity: 0.65;
-		--pane-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
+		/* A card on the window is darker than it, and a card inside that one is as light as the window again. */
+		--pane-card-bg: var(--color-base-200);
+		--pane-card-section-bg: var(--color-base-100);
+		--param-group-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
+		--param-group-card-border-color: var(--pane-line-color);
 		--pane-card-border-color: var(--pane-line-color);
 		--pane-card-rule-color: color-mix(in oklab, var(--pane-line-color) 70%, transparent);
 		--pane-card-radius: var(--radius-box);
@@ -1019,8 +950,8 @@ dialog.studio-dialog {
 
 	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
 	   the defaults above and win their specificity tie. They apply to any element with the theme's
-	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Dark needs
-	   only a brighter error: its other fills are pale enough to read as text, which is the default. */
+	   data-theme. Dark needs only a brighter error: its other fills are pale enough to read as text,
+	   which is the default. */
 	[data-theme='slider-light'] {
 		--pane-line-color: color-mix(in oklab, var(--color-base-300) 97%, black);
 		--primary-text-color: oklch(44% 0.114 245);
@@ -1039,6 +970,8 @@ dialog.studio-dialog {
 	[data-theme='slider-dark'] {
 		/* Lighter than the pane: there is too little room below these bases for a darker line to show. */
 		--pane-line-color: color-mix(in oklab, var(--color-base-content) 7%, var(--color-base-100));
+		/* As far from the window's colour as in gray. */
+		--pane-card-border-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
 		--error-text-color: oklch(76% 0.17 24.43);
 	}
 
@@ -1885,6 +1818,7 @@ dialog.studio-dialog {
 		display: flex;
 		flex-direction: column;
 		gap: var(--pane-card-gap);
+		padding-top: var(--pane-card-margin);
 		padding-inline: var(--pane-card-margin) 0;
 	}
 
@@ -1898,14 +1832,25 @@ dialog.studio-dialog {
 	}
 
 	.workspace--cards .nav-pane__sections > .nav-pane__section,
-	.workspace--cards .nav-pane__header,
-	.workspace--cards .nav-pane__body,
 	.workspace--cards .explorer-filter-drawer,
 	.workspace--cards .viewport-status-bar,
 	.param-group--card {
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
+	}
+
+	.workspace--cards .nav-pane__sections > .nav-pane__section,
+	.workspace--cards .explorer-filter-drawer {
+		background-color: var(--pane-card-section-bg);
+	}
+
+	.workspace--cards .viewport-status-bar {
 		background-color: var(--pane-card-bg);
+	}
+
+	.param-group--card {
+		border-color: var(--param-group-card-border-color);
+		background-color: var(--param-group-card-bg);
 	}
 
 	.workspace--cards .nav-pane__sections > .nav-pane__section > .nav-pane__band {
@@ -1939,40 +1884,50 @@ dialog.studio-dialog {
 	}
 
 	/*
-	 * In Cards the window has no lines between panes: each pane is a column of cards on one surface,
-	 * and a splitter shows only under the pointer. The header is a card that stays put, with the usual
-	 * gap below it.
+	 * In Cards the window has no lines between panes, and a splitter shows only under the pointer. Each
+	 * pane is a card on one surface, with its header as the top of it and its sections as cards inside.
 	 */
 	.workspace--cards {
 		--splitter-color: transparent;
 		--viewport-stage-pad: var(--pane-card-margin);
+		--markdown-table-head-bg: var(--pane-card-section-bg);
+	}
+
+	/*
+	 * The gap around the card is above it, toward the window's side, and below the lowest one. The card
+	 * is as tall as what is in it, until that fills the pane's place and scrolls.
+	 */
+	.workspace--cards .workspace-pane {
+		padding: var(--pane-card-margin) 0 0 var(--pane-card-margin);
+	}
+
+	.workspace--cards .workspace-pane--right {
+		padding-inline: 0 var(--pane-card-margin);
+	}
+
+	.workspace--cards .workspace-pane--lowest {
+		padding-bottom: var(--pane-card-margin);
+	}
+
+	.workspace--cards .workspace-pane--corner {
+		padding-bottom: var(--window-resize-corner-size);
+	}
+
+	.workspace--cards .workspace-pane__content {
+		flex: 0 1 auto;
+		overflow: hidden;
+		border: var(--border) solid var(--pane-card-border-color);
+		border-radius: var(--pane-card-radius);
+		background-color: var(--pane-card-bg);
 	}
 
 	.workspace--cards .nav-pane__header {
-		margin: var(--pane-card-margin) var(--pane-card-margin) var(--pane-card-gap);
+		border-bottom-color: var(--pane-card-border-color);
 	}
 
+	/* When it can be resized, its splitter is in the gap below it. */
 	.workspace--cards .explorer-filter-drawer {
-		margin: 0 var(--pane-card-margin) var(--pane-card-gap);
-	}
-
-	/* Its splitter sits in the gap below it. */
-	.workspace--cards .explorer-filter-drawer--resizable {
-		margin-bottom: 0;
-	}
-
-	.workspace--cards .explorer-filter-drawer--resizable + .splitter {
-		margin-bottom: calc(var(--pane-card-gap) - var(--border));
-	}
-
-	.workspace--cards .nav-pane__body {
-		margin-left: var(--pane-card-margin);
-	}
-
-	/* Text on its own lines up with the text in the header card. */
-	.workspace--cards .nav-pane__notice--text {
-		padding-inline: calc(var(--pane-card-margin) + var(--nav-pane-gutter));
-		padding-block: 0;
+		margin: var(--pane-card-margin) var(--pane-card-margin) 0;
 	}
 
 	.workspace--cards .viewport-status-bar {
@@ -1980,9 +1935,9 @@ dialog.studio-dialog {
 	}
 
 	/*
-	 * Cards fade out before the gap below the header, so one that is cut off does not look joined to it.
+	 * Cards fade out under the header, so one that is cut off does not look joined to it.
 	 * The fade grows with the first pixels scrolled (scrollOffset.ts), leaving the first card whole at
-	 * rest. At the bottom it only ever covers the padding once everything is scrolled into view.
+	 * rest. The bottom needs no fade: the pane's card ends there.
 	 * The scrollbar fills the margin beside the cards, which is always kept free for it, and shows while
 	 * the pointer is over the pane. Chromium ignores these parts unless scrollbar-color is unset.
 	 */
@@ -1991,14 +1946,12 @@ dialog.studio-dialog {
 		scrollbar-color: auto;
 		--pane-scrollbar-color: transparent;
 		transition: --pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease;
-		padding-bottom: var(--nav-pane-fade-size);
-		scroll-padding-block: var(--nav-pane-fade-size);
+		padding-bottom: var(--pane-card-margin);
+		scroll-padding-block: var(--nav-pane-fade-size) var(--pane-card-margin);
 		mask-image: linear-gradient(
 			to bottom,
 			transparent,
-			black min(var(--scroll-offset, 0px), var(--nav-pane-fade-size)),
-			black calc(100% - var(--nav-pane-fade-size)),
-			transparent
+			black min(var(--scroll-offset, 0px), var(--nav-pane-fade-size))
 		);
 	}
 
@@ -2621,6 +2574,13 @@ dialog.studio-dialog {
 		max-width: 100%;
 	}
 
+	.workspace-pane__content {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+	}
+
 	/* Behind another tab of its slot, or collapsed. It keeps its layout, and with it its scroll position. */
 	.workspace-pane--hidden {
 		visibility: hidden;
@@ -2667,8 +2627,7 @@ dialog.studio-dialog {
 		height: var(--pane-rail-grip-size);
 	}
 
-	.pane-rail__box:hover,
-	.pane-rail__box:has(:focus-visible) {
+	.pane-rail__box:hover {
 		border-color: var(--pane-rail-box-hover-border-color);
 	}
 
@@ -2678,6 +2637,24 @@ dialog.studio-dialog {
 
 	.pane-rail--right {
 		border-left: var(--border) solid var(--pane-line-color);
+	}
+
+	/* In Cards it is a card as well, as tall as its icons. What is beside it brings the gap on that side. */
+	.pane-rail--cards {
+		align-self: flex-start;
+		--pane-rail-box-radius: calc(var(--pane-card-radius) - var(--pane-rail-pad));
+		margin: var(--pane-card-margin);
+		border: var(--border) solid var(--pane-card-border-color);
+		border-radius: var(--pane-card-radius);
+		background-color: var(--pane-card-bg);
+	}
+
+	.pane-rail--cards.pane-rail--left {
+		margin-right: 0;
+	}
+
+	.pane-rail--cards.pane-rail--right {
+		margin-left: 0;
 	}
 
 	/* Over the panes, the 3D view and the splitters between them. */
@@ -2693,6 +2670,10 @@ dialog.studio-dialog {
 	.pane-drop-strip {
 		background-color: var(--pane-rail-bg);
 		opacity: var(--pane-drop-strip-opacity);
+	}
+
+	.pane-drop-strip--cards {
+		border-radius: var(--pane-card-radius);
 	}
 
 	.pane-drop-area {

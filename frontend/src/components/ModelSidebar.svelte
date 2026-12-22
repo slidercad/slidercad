@@ -241,7 +241,7 @@
 					title={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
 					pressed={studio.filterDrawerOpen || studio.hasActiveFilterDrawer}
 					class={studio.filterDrawerOpen || studio.hasActiveFilterDrawer
-						? 'bg-base-200 text-primary-text'
+						? 'bg-base-content/10 text-primary-text'
 						: ''}
 					onclick={() => {
 						studio.filterDrawerOpen = !studio.filterDrawerOpen;
