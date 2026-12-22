@@ -42,6 +42,7 @@ import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } fro
 import { buildSpecPresets, hasDynamicFields, type DynamicState } from './dynamic';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME, normalizeTheme } from './themes';
+import type { PaneId } from './layout';
 import { workspaceLayout } from './workspaceLayout.svelte';
 import {
 	applyBindings,
@@ -498,8 +499,6 @@ export class StudioState {
 	// Active model workspace
 	activeModelId = $state<string | null>(null);
 	activeModel = $state<ModelInfo | null>(null);
-	/** The right pane's choice of tab, kept as the user moves between models. */
-	workspaceTab = $state<'parameters' | 'readme'>('parameters');
 	modelLoading = $state(false);
 	modelLoadError = $state('');
 	modelLoadTraceback = $state('');
@@ -635,8 +634,6 @@ export class StudioState {
 			&& this.readmeModelId !== this.activeModelId
 			&& this.readmeModel?.id === this.readmeModelId,
 	);
-	/** The right pane shows the active model's README, or how to add one, rather than its parameters. */
-	showingReadme = $derived(this.workspaceTab === 'readme' && Boolean(this.activeModel));
 
 	/** The active model sits in a read-only library: only user-scope presets can change. */
 	activeLibraryReadOnly = $derived(
@@ -1063,35 +1060,39 @@ export class StudioState {
 		this.agentPromptLibraryId = libraryId;
 	}
 
-	/** Opens a model with its README showing in place of its parameters. */
+	/** Opens a model with its README showing. */
 	async viewModelReadme(modelId: string): Promise<void> {
 		if (this.activeModelId === modelId) {
 			this.showReadme(modelId);
 			return;
 		}
 		this.leavePlace();
-		if (!workspaceLayout.readmePaneOpen) this.workspaceTab = 'readme';
+		workspaceLayout.show('readme');
 		this.revealModelInExplorer(modelId);
 		await this.loadModel(modelId);
 	}
 
-	/** Switches the right pane's tab, as a step to go back from. The README tab opens on the open model's own. */
-	showTab(tab: Place['tab']): void {
-		if (tab === this.workspaceTab || workspaceLayout.readmePaneOpen) return;
-		this.leavePlace();
-		this.workspaceTab = tab;
-		this.readmeModelId = null;
+	/**
+	 * Brings a pane to the front of its slot. Beside the README's tab that is a step to go back from, and
+	 * the README then opens on the open model's own.
+	 */
+	showTab(pane: PaneId): void {
+		if (workspaceLayout.isInFront(pane)) return;
+		if (workspaceLayout.tabsWith(pane).includes('readme')) {
+			this.leavePlace();
+			this.readmeModelId = null;
+		}
+		workspaceLayout.show(pane);
 	}
 
 	/**
-	 * Shows a README in its tab or its pane, at one of its headings or from the top, while the open
-	 * model stays open: its own, or that of a component or spec it uses.
+	 * Shows a README at one of its headings or from the top, while the open model stays open: its own, or
+	 * that of a component or spec it uses.
 	 */
 	showReadme(modelId: string, headingId?: string): void {
 		const sameReadme = modelId === this.readmeModel?.id;
-		const onScreen = workspaceLayout.readmePaneOpen || this.workspaceTab === 'readme';
-		if (!sameReadme || !onScreen) this.leavePlace();
-		if (!workspaceLayout.readmePaneOpen) this.workspaceTab = 'readme';
+		if (!sameReadme || !workspaceLayout.isInFront('readme')) this.leavePlace();
+		workspaceLayout.show('readme');
 		this.readmeModelId = modelId;
 		this.readmeTarget = headingId ? { modelId, headingId } : { modelId, top: 0 };
 	}
@@ -1110,7 +1111,7 @@ export class StudioState {
 		const loaded = this.activeModel?.id === this.activeModelId && !this.modelLoading;
 		return {
 			modelId: this.activeModelId,
-			tab: this.workspaceTab,
+			tab: workspaceLayout.frontOf('readme'),
 			readmeModelId: this.readmeModelId ?? this.activeModelId,
 			presetKey: loaded ? this.selectedPresetKey : undefined,
 			parametersTop: this.parametersPane?.scrollTop ?? 0,
@@ -1131,8 +1132,7 @@ export class StudioState {
 		const otherReadme =
 			place.readmeModelId !== (this.readmeModelId ?? this.activeModelId)
 			&& this.models.some((m) => m.id === place.readmeModelId);
-		if (workspaceLayout.readmePaneOpen) return otherReadme;
-		return place.tab !== this.workspaceTab || (place.tab === 'readme' && otherReadme);
+		return !workspaceLayout.isInFront(place.tab) || (otherReadme && workspaceLayout.isInFront('readme'));
 	}
 
 	private goTo(place: Place | null): void {
@@ -1143,7 +1143,7 @@ export class StudioState {
 			// Unsaved edits are remembered with their preset, and naming one would discard them.
 			void this.loadModel(modelId, this.paramMemory.has(modelId) ? undefined : place.presetKey);
 		}
-		this.workspaceTab = place.tab;
+		workspaceLayout.show(place.tab);
 		this.readmeModelId = readmeModelId;
 		this.parametersTarget = { modelId, top: place.parametersTop };
 		this.readmeTarget = { modelId: readmeModelId, top: place.readmeTop };

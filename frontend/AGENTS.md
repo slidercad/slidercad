@@ -77,12 +77,14 @@ a style plays a role in more than one place it becomes a component, a role class
   optional suffix or joined button), `ExportFolderField`, `ColorField` (hex code
   and sliders; never `<input type="color">`), `IconButton` (icon-only buttons;
   `iconButtonClass()` where it must be a `<div>`), `ToolbarButton` (small
-  outlined text button in a list header), `Splitter` (the draggable line between
-  panes), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
-  `RowBadge`, `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list
-  row with its buttons at the right), and the text role classes `.hint`
-  (`.hint--error`, `.hint--warning`), `.path-text`, and `.quiet-action`. Extend
-  a shared component rather than restyling a copy.
+  outlined text button in a list header), `Pane` (one of the workspace's panes:
+  its place in the grid, and a header with its slot's tabs and its buttons, by
+  which it is dragged), `Splitter` (the draggable line between panes),
+  `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`, `RowBadge`,
+  `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list row with its
+  buttons at the right), and the text role classes `.hint` (`.hint--error`,
+  `.hint--warning`), `.path-text`, and `.quiet-action`. Extend a shared
+  component rather than restyling a copy.
 - **Badges, notice dots and counts:** Use `Badge`, `NoticeDot`, `RowBadge`, and
   `RowIcon`, never a hand-styled `<span>`. `Badge` defaults to the house style
   (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant` (`solid`,

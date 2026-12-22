@@ -8,21 +8,12 @@
 	import type { ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
-	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import Alert from './Alert.svelte';
-	import ModelReadme from './ModelReadme.svelte';
+	import Pane from './Pane.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamGroup from './ParamGroup.svelte';
 	import PresetBar from './PresetBar.svelte';
-	import ReadmeActions from './ReadmeActions.svelte';
 
-	const TABS = [
-		{ tab: 'parameters', label: 'Parameters' },
-		{ tab: 'readme', label: 'README' },
-	] as const;
-
-	// The README is a tab here unless it has a pane of its own.
-	let showingReadme = $derived(studio.showingReadme && !workspaceLayout.readmePaneOpen);
 	let split = $derived(splitFields(studio.fields));
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
 	// Load and parse failures leave no parameters; build and action failures keep them editable.
@@ -113,40 +104,13 @@
 	/>
 {/snippet}
 
-<section id="model-workspace" class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100">
-	<!-- Parameters Header & Presets -->
-	<div class="nav-pane__header shrink-0 space-y-2">
-		<div class="flex min-h-6 items-center justify-between gap-1">
-			{#if studio.activeModel && !workspaceLayout.readmePaneOpen}
-				<div role="tablist" aria-label="Model panes" class="nav-pane__tabs tabs-border tabs tabs-xs">
-					{#each TABS as pane (pane.tab)}
-						{@const selected = (pane.tab === 'readme') === showingReadme}
-						<button
-							type="button"
-							role="tab"
-							aria-selected={selected}
-							class="tab text-xs font-semibold tracking-wider uppercase {selected ? 'tab-active' : ''}"
-							onclick={() => studio.showTab(pane.tab)}
-						>
-							{pane.label}
-						</button>
-					{/each}
-				</div>
-				{#if showingReadme}
-					<ReadmeActions />
-				{/if}
-			{:else}
-				<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Parameters </span>
-			{/if}
-		</div>
-		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript && !showingReadme}
+<Pane pane="params" id="model-workspace">
+	{#snippet toolbar()}
+		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript}
 			<PresetBar />
 		{/if}
-	</div>
-
-	{#if showingReadme && studio.readmeModel}
-		<ModelReadme model={studio.readmeModel} />
-	{:else if studio.modelLoading && !studio.activeModel}
+	{/snippet}
+	{#if studio.modelLoading && !studio.activeModel}
 		<div class="nav-pane__notice nav-pane__notice--text flex items-center gap-2">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>Loading model...</span>
@@ -205,4 +169,4 @@
 			{/if}
 		</div>
 	{/if}
-</section>
+</Pane>

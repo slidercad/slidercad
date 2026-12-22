@@ -622,6 +622,18 @@ dialog.studio-dialog {
 		--splitter-dot-radius: 1px;
 		--splitter-dot-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
 		--splitter-dot-active-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+		/* Dragging a pane: the place it would take, and its name at the pointer */
+		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
+		--pane-drop-area-border-color: var(--color-primary);
+		--pane-drop-area-radius: var(--radius-box);
+		--pane-drop-line-bg: var(--color-primary);
+		--pane-drag-label-bg: var(--color-base-100);
+		--pane-drag-label-border-color: var(--dropdown-border-color);
+		--pane-drag-label-radius: var(--radius-field);
+		--pane-drag-label-font-size: var(--text-xs);
+		--pane-drag-label-pad: var(--spacing) calc(var(--spacing) * 2);
+		--pane-drag-label-offset: calc(var(--spacing) * 3);
+		--pane-drag-label-nowhere-opacity: 0.6;
 		/* The edge of anything you type in or pick from: daisyUI's own tint for inputs and selects, for the
 		   parts it does not draw (stepper buttons, a suffix) and for what drops open from them. A list often
 		   opens over a pane of its own colour, so a base shade would not show. */
@@ -710,7 +722,8 @@ dialog.studio-dialog {
 		--nav-pane-scrollbar-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
 		--nav-pane-scrollbar-inset: calc(var(--spacing) * 0.5);
 		--nav-pane-scrollbar-fade: 200ms;
-		--nav-pane-tabs-gap: calc(var(--spacing) * 4);
+		--nav-pane-title-gap: var(--spacing);
+		--nav-pane-tabs-gap: calc(var(--spacing) * 3);
 		--nav-pane-tab-height: calc(var(--spacing) * 6);
 		--nav-pane-band-bg: var(--color-base-200);
 		--nav-pane-band-hover-bg: var(--color-base-300);
@@ -1054,6 +1067,35 @@ dialog.studio-dialog {
 	/* Scrolls itself: the app locks html and body to the window, and a Settings preview will sit in a pane. */
 }
 
+/* These change what daisyUI's tab classes set, and its layers are inside utilities, so rules in the
+   components layer would lose to them. */
+@layer utilities {
+	/*
+	 * A pane header's tabs (Parameters / README): Settings' underlined tabs, on one line, with no side
+	 * padding so the first label sits on the gutter like a title. PaneTabs hides those that do not fit.
+	 */
+	.nav-pane__tabs {
+		position: relative;
+		flex: 1 1 0;
+		flex-wrap: nowrap;
+		min-width: 0;
+		gap: var(--nav-pane-tabs-gap);
+	}
+
+	.nav-pane__tabs > .tab {
+		/* With its unit: daisyUI works out the underline from it. */
+		--tab-p: 0px;
+		flex: 0 1 auto;
+		flex-wrap: nowrap;
+		height: var(--nav-pane-tab-height);
+	}
+
+	.nav-pane__tabs > .nav-pane__tab--hidden {
+		position: absolute;
+		visibility: hidden;
+	}
+}
+
 /* daisyUI has alert-info, -success, -warning and -error but no alert-primary, -secondary or -accent.
    These set the same three properties alert-info does, in the same nested daisyUI layer (daisyUI
    nests its layers inside utilities), so soft
@@ -1259,6 +1301,8 @@ dialog.studio-dialog {
 		font-size: var(--markdown-font-size);
 		line-height: var(--markdown-line-height);
 		overflow-wrap: anywhere;
+		/* A pane can be dragged wider than prose reads well. */
+		max-width: var(--markdown-max-width);
 	}
 	.markdown > * + * {
 		margin-top: var(--markdown-block-gap);
@@ -1654,17 +1698,23 @@ dialog.studio-dialog {
 		overflow-y: auto;
 	}
 
-	/*
-	 * A pane header's tabs (Parameters / README): Settings' underlined tabs,
-	 * with no side padding so the first label sits on the gutter like a title.
-	 */
-	.nav-pane__tabs {
-		gap: var(--nav-pane-tabs-gap);
+	/* A pane header's top row, by which the pane is dragged. It reaches over the header's padding. */
+	.nav-pane__title-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--nav-pane-title-gap);
+		margin: calc(-1 * var(--nav-pane-header-pad-y)) calc(-1 * var(--nav-pane-gutter)) 0;
+		padding: var(--nav-pane-header-pad-y) var(--nav-pane-gutter) 0;
+		min-height: calc(var(--nav-pane-tab-height) + var(--nav-pane-header-pad-y));
+		cursor: grab;
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
 	}
 
-	.nav-pane__tabs > .tab {
-		--tab-p: 0;
-		height: var(--nav-pane-tab-height);
+	.nav-pane__title-row--dragging {
+		cursor: grabbing;
 	}
 
 	.nav-pane__body {
@@ -2528,25 +2578,68 @@ dialog.studio-dialog {
 		opacity: 1;
 	}
 
-	/* A pane's place in the workspace grid; what is inside fills it. */
-	.workspace-pane {
+	/* The workspace grid's items: a pane, whose header stays put over what scrolls, and the 3D view. */
+	.workspace-pane,
+	.workspace-viewport {
 		display: flex;
 		min-width: 0;
 		min-height: 0;
 		overflow: hidden;
 	}
 
-	/* A pane can be dragged wider than prose reads well. */
-	.workspace-pane .markdown {
-		max-width: var(--markdown-max-width);
+	.workspace-pane {
+		flex-direction: column;
 	}
 
-	/* The pane in the window's bottom right corner leaves room for the resize grip. */
-	.workspace-pane--corner > #model-workspace {
+	/* Behind another tab of its slot. It keeps its layout, and with it its scroll position. */
+	.workspace-pane--behind {
+		visibility: hidden;
+	}
+
+	/* Over the panes, the 3D view and the splitters between them. */
+	.pane-drop-area,
+	.pane-drag-label {
+		position: absolute;
+		z-index: 20;
+		pointer-events: none;
+	}
+
+	.pane-drop-area {
+		border: var(--border) solid var(--pane-drop-area-border-color);
+		border-radius: var(--pane-drop-area-radius);
+		background-color: var(--pane-drop-area-bg);
+		transition: 100ms ease;
+		transition-property: left, top, width, height;
+	}
+
+	/* Where a tab would go. */
+	.pane-drop-area--line {
+		border: 0;
+		border-radius: 0;
+		background-color: var(--pane-drop-line-bg);
+	}
+
+	.pane-drag-label {
+		margin: var(--pane-drag-label-offset);
+		border: var(--border) solid var(--pane-drag-label-border-color);
+		border-radius: var(--pane-drag-label-radius);
+		background-color: var(--pane-drag-label-bg);
+		padding: var(--pane-drag-label-pad);
+		font-size: var(--pane-drag-label-font-size);
+		white-space: nowrap;
+		box-shadow: var(--dropdown-shadow);
+	}
+
+	.pane-drag-label--nowhere {
+		opacity: var(--pane-drag-label-nowhere-opacity);
+	}
+
+	/* What is in the window's bottom right corner leaves room for the resize grip. */
+	.workspace-pane--corner {
 		padding-bottom: var(--window-resize-corner-size);
 	}
 
-	.workspace-pane--corner .viewport-status-bar {
+	.workspace-viewport--corner .viewport-status-bar {
 		padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
 	}
 }

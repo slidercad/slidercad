@@ -2,20 +2,22 @@
 	import type { Snippet } from 'svelte';
 
 	/**
-	 * A right-click menu at (x, y): kept inside the window, closed by a click
-	 * elsewhere, Escape, scrolling or the window losing focus, and walked with
-	 * the arrow keys. Put MenuItems in it.
+	 * A right-click menu at (x, y), or one opened by a button: kept inside the
+	 * window, closed by a click elsewhere, Escape, scrolling or the window losing
+	 * focus, and walked with the arrow keys. Put MenuItems in it.
 	 */
 	interface Props {
 		open: boolean;
 		x: number;
 		y: number;
 		label: string;
+		/** The button that opens it, if one does. Pressing it again is left to the button. */
+		trigger?: HTMLElement;
 		onClose: () => void;
 		children: Snippet;
 	}
 
-	let { open, x, y, label, onClose, children }: Props = $props();
+	let { open, x, y, label, trigger, onClose, children }: Props = $props();
 
 	const VIEWPORT_MARGIN = 8;
 	let menuEl: HTMLDivElement | undefined = $state();
@@ -46,13 +48,8 @@
 	$effect(() => {
 		if (!open) return;
 
-		const handleOutsidePointerDown = (e: PointerEvent) => {
-			if (menuEl && e.target instanceof Node && menuEl.contains(e.target)) return;
-			onClose();
-		};
-
-		const handleOutsideClick = (e: MouseEvent) => {
-			if (menuEl && e.target instanceof Node && menuEl.contains(e.target)) return;
+		const handleOutsidePress = (e: MouseEvent) => {
+			if (e.target instanceof Node && (menuEl?.contains(e.target) || trigger?.contains(e.target))) return;
 			onClose();
 		};
 
@@ -94,8 +91,8 @@
 			onClose();
 		};
 
-		window.addEventListener('pointerdown', handleOutsidePointerDown, true);
-		window.addEventListener('click', handleOutsideClick, true);
+		window.addEventListener('pointerdown', handleOutsidePress, true);
+		window.addEventListener('click', handleOutsidePress, true);
 		window.addEventListener('keydown', handleKeyDown, true);
 		window.addEventListener('scroll', handleScroll, true);
 		window.addEventListener('blur', handleWindowDismiss);
@@ -106,8 +103,8 @@
 		});
 
 		return () => {
-			window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-			window.removeEventListener('click', handleOutsideClick, true);
+			window.removeEventListener('pointerdown', handleOutsidePress, true);
+			window.removeEventListener('click', handleOutsidePress, true);
 			window.removeEventListener('keydown', handleKeyDown, true);
 			window.removeEventListener('scroll', handleScroll, true);
 			window.removeEventListener('blur', handleWindowDismiss);
