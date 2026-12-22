@@ -13,9 +13,10 @@
 
 	/**
 	 * One of the workspace's panes, in its place in the workspace's grid. Its header has the tabs of the
-	 * slot it is in, or its title when it has the slot to itself. Dragging the title or a tab moves that
-	 * pane. The header's button, or a double-click on it, collapses the slot with all its tabs. Behind
-	 * another tab or collapsed, the pane stays mounted and laid out, so it keeps its scroll position.
+	 * slot it is in, or its title when it has the slot to itself. Dragging a tab moves that pane, and
+	 * dragging the header anywhere else moves the slot with all its tabs. The header's button, or a
+	 * double-click on it, collapses the slot. Behind another tab or collapsed, the pane stays mounted and
+	 * laid out, so it keeps its scroll position.
 	 */
 	interface Props {
 		pane: PaneId;
@@ -43,12 +44,6 @@
 
 	onDestroy(() => cancelDrag?.());
 
-	/** The pane an event in the header is about: the one whose tab it is on, or this one. */
-	function paneOf(target: EventTarget | null): PaneId {
-		const tab = target instanceof Element ? target.closest<HTMLElement>('[data-pane]') : null;
-		return (tab?.dataset.pane as PaneId | undefined) ?? pane;
-	}
-
 	async function showTab(tab: PaneId) {
 		studio.showTab(tab);
 		// Every pane draws the tabs in its own header, so focus follows to the same tab in the one now in front.
@@ -68,7 +63,9 @@
 	}
 
 	function startDrag(evt: PointerEvent) {
-		if (evt.button === 0 && !isOnControl(evt.target)) cancelDrag = startPaneDrag(evt, [paneOf(evt.target)]);
+		if (evt.button !== 0 || isOnControl(evt.target)) return;
+		const tab = evt.target instanceof Element ? evt.target.closest<HTMLElement>('[data-pane]') : null;
+		cancelDrag = startPaneDrag(evt, tab ? [tab.dataset.pane as PaneId] : tabs);
 	}
 </script>
 

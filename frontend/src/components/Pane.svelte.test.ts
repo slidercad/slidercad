@@ -75,6 +75,21 @@ describe('Pane', () => {
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
 	});
 
+	it('moves with all its tabs by dragging the rest of its header, and keeps the same one in front', async () => {
+		const params = mountPane('params');
+		tabs(params)[1].click();
+		await tick();
+		pointer('pointerdown', params.querySelector('[role="tablist"]')!, 1500, 20);
+		pointer('pointermove', params, 100, 850);
+		expect(workspaceLayout.drag?.panes).toEqual(['params', 'readme']);
+		pointer('pointerup', params, 100, 850);
+		expect(workspaceLayout.arrangement.left[0].slots.map((slot) => slot.panes)).toEqual([
+			['explorer'],
+			['params', 'readme'],
+		]);
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+	});
+
 	it('puts its tabs in another order by dragging one past the next, and keeps the same one in front', () => {
 		const [params, readme] = tabs(mountPane('params'));
 		params.getBoundingClientRect = () => new DOMRect(1292, 8, 80, 24);

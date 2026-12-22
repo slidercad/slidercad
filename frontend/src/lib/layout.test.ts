@@ -141,6 +141,15 @@ describe('movePanes', () => {
 		expect(move(joined, ['explorer', { place: 'column', side: 'left' }]).left[0].width).toBe(400);
 	});
 
+	it('keeps the width of a column that moves whole', () => {
+		const narrow = structuredClone(from);
+		narrow.right[0].width = 260;
+		const together = movePanes(narrow, ['params', 'readme'], { place: 'column', side: 'left' });
+		expect(shape(together)).toEqual([['explorer', 'params+readme'], []]);
+		expect(together.left[1].width).toBe(260);
+		expect(move(narrow, ['params', { place: 'column', side: 'left' }]).left[1].width).toBe(320);
+	});
+
 	it('gets back to a title bar layout one move at a time', () => {
 		const back = move(README_BESIDE, ['readme', { place: 'tab', pane: 'params' }]);
 		expect(sameArrangement(back, from)).toBe(true);
@@ -235,6 +244,17 @@ describe('moving icons', () => {
 		const from = collapse(DEFAULT_ARRANGEMENT, 'explorer', 'params');
 		const joined = moveFromScreen(from, ['readme'], { place: 'tab', pane: 'explorer' }, 1600);
 		expect(icons(joined)).toEqual([[['explorer', 'readme']], [['params']]]);
+	});
+
+	it('takes tabs along that share a slot only because the window is narrow', () => {
+		const from = collapse(README_BESIDE, 'explorer');
+		const moved: PaneId[] = ['params', 'readme'];
+		expect(shape(arrangementOnScreen(from, 900))).toEqual([[], ['params+readme']]);
+		const beside = { place: 'icon', side: 'left', beside: 'explorer', before: false } as const;
+		expect(icons(moveFromScreen(from, moved, beside, 900))).toEqual([[['explorer'], moved], []]);
+		const joined = moveFromScreen(from, moved, { place: 'tab', pane: 'explorer' }, 900);
+		expect(icons(joined)).toEqual([[['explorer', ...moved]], []]);
+		expect(shape(joined)).toEqual([['explorer+params+readme'], []]);
 	});
 });
 

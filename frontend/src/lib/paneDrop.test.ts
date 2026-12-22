@@ -111,6 +111,28 @@ describe('dropAt', () => {
 		});
 	});
 
+	it('takes all the tabs of a slot together, and nowhere in the slot itself', () => {
+		const together = (x: number, y: number) =>
+			dropAt(DEFAULT_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, []);
+		expect(together(300, 450)).toEqual({
+			to: { place: 'column', side: 'left' },
+			area: { left: 281, top: 0, width: 320, height: 900 },
+		});
+		expect(together(100, 450)?.to).toEqual({ place: 'tab', pane: 'explorer' });
+		expect(together(100, 880)?.to).toEqual({ place: 'below', pane: 'explorer' });
+		for (const [x, y] of [
+			[1200, 450],
+			[1285, 450],
+			[1595, 450],
+			[1400, 20],
+			[1400, 100],
+			[1400, 450],
+			[1400, 880],
+		]) {
+			expect(together(x, y), `${x}, ${y}`).toBeNull();
+		}
+	});
+
 	it('refuses a place the window has no room for', () => {
 		expect(drop('readme', 300, 450, DEFAULT_ARRANGEMENT, 1138)).toBeNull();
 		expect(drop('readme', 300, 450, DEFAULT_ARRANGEMENT, 1139)).not.toBeNull();

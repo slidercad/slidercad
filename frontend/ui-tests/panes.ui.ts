@@ -50,7 +50,7 @@ test('a pane is dragged to a new place and is still there after a reload', async
 	await expectBelowExplorer();
 });
 
-test('tabs are dragged into another order', async ({ app }) => {
+test('tabs are dragged into another order, or all together by their header', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
 	const tabs = page.getByRole('tablist', { name: 'Panes' }).getByRole('tab');
@@ -65,6 +65,16 @@ test('tabs are dragged into another order', async ({ app }) => {
 
 	await drag(page, readmeTab, parametersTab, 0.8, 0.5);
 	await expect(tabs).toHaveText(['Parameters', 'README']);
+
+	// The header beside them moves them all.
+	const row = await boxOf(page.getByRole('tablist', { name: 'Panes' }));
+	const explorer = await boxOf(app.explorer);
+	await page.mouse.move(row.x + row.width - 4, row.y + row.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(explorer.x + explorer.width / 2, explorer.y + explorer.height * 0.95, { steps: 5 });
+	await page.mouse.up();
+	await expect(tabs).toHaveText(['Parameters', 'README']);
+	expect((await boxOf(app.parameters)).x).toBe(explorer.x);
 });
 
 test('a collapsed pane leaves its room to the others, and comes back where it was', async ({ app }) => {
