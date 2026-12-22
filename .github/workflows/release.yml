@@ -481,7 +481,14 @@ jobs:
               with:
                   draft: true
                   prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-                  body: ${{ steps.changelog.outputs.body }}
+                  # Drop the Installing section once builds are signed. Its link names the tag, so it
+                  # still leads to the steps for that release when the README has moved on.
+                  body: |
+                      ${{ steps.changelog.outputs.body }}
+
+                      ### Installing
+
+                      Builds are not code-signed yet, so Windows and macOS warn you the first time you open SliderCAD. The [README](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#alpha-builds-are-unsigned) shows how to get past each warning.
                   generate_release_notes: ${{ steps.changelog.outputs.body == '' }}
                   files: dist/*
                   fail_on_unmatched_files: true
