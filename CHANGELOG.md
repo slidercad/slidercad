@@ -8,6 +8,15 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-21
+
+**Upgrading from 0.11.** Your settings, libraries and presets carry over. Check these:
+
+- **Presets that pick a component's preset and something inside it**, such as a Gridfinity base preset and a different magnet. 0.11 ignored the inner choice when it opened the preset. It now applies, so such a preset can open with a different part than before, or with an older choice you had since replaced. Check the part inside, and save the preset again if it is wrong.
+- **Presets that change a spec's own values.** If a model's `presets.json` sets values inside a spec, they are now ignored and `slidercad-cli check` reports an error. Add a preset to the spec for that size, and pick it in the model's preset.
+- **Python 3.10.** If you pointed SliderCAD at a Python of your own, it must be 3.11 or newer. Choose another in **Settings → Python**, or let SliderCAD set one up.
+- **The `slidercad-modeling` skill.** If an AI agent writes your models, update the skill in **Settings → AI Agents** so it knows about this release's features.
+
 ### Added
 
 - **Limits and visibility that follow other values**: a model can make a parameter's `min` or `max`, or whether it is shown, depend on other parameters. The slider offers the current limit and a note appears if the value is past it. Values are never changed for you.
@@ -392,7 +401,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/slidercad/slidercad/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/slidercad/slidercad/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/slidercad/slidercad/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/slidercad/slidercad/compare/v0.8.0...v0.9.0
