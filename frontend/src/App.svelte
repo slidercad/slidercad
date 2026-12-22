@@ -9,6 +9,7 @@
 	import ModelSidebar from './components/ModelSidebar.svelte';
 	import ModelWorkspace from './components/ModelWorkspace.svelte';
 	import OnboardingModal from './components/OnboardingModal.svelte';
+	import PaneDragPreview from './components/PaneDragPreview.svelte';
 	import ReadmePane from './components/ReadmePane.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
 	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
@@ -207,7 +208,7 @@
 <div
 	id="workspace-root"
 	bind:this={workspaceEl}
-	class="workspace grid min-h-0 flex-1 grid-rows-1 overflow-hidden"
+	class="workspace relative grid min-h-0 flex-1 grid-rows-1 overflow-hidden"
 	class:workspace--cards={studio.sectionStyle === 'cards'}
 	style="grid-template-columns: {grid.templateColumns};"
 >
@@ -245,6 +246,7 @@
 			onReset={() => workspaceLayout.resetColumn(side, column)}
 		/>
 	{/each}
+	<PaneDragPreview />
 </div>
 
 <OnboardingModal />

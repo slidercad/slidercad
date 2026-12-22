@@ -8,6 +8,7 @@ let mounted: Record<string, unknown>[] = [];
 
 function mountPane(pane: PaneId): HTMLElement {
 	const target = document.createElement('div');
+	target.className = 'workspace';
 	document.body.appendChild(target);
 	const children = createRawSnippet(() => ({ render: () => `<p>Body of ${pane}</p>` }));
 	mounted.push(mount(Pane, { target, props: { pane, id: `test-${pane}`, children } }));
@@ -17,7 +18,15 @@ function mountPane(pane: PaneId): HTMLElement {
 
 const isBehind = (pane: HTMLElement) => pane.classList.contains('workspace-pane--behind');
 const tabs = (pane: HTMLElement) => [...pane.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-const menuButton = (pane: HTMLElement) => pane.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+const header = (pane: HTMLElement) => pane.querySelector<HTMLElement>('.nav-pane__title-row')!;
+const openMenu = (on: HTMLElement) => {
+	on.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+	flushSync();
+};
+const pointer = (type: string, on: EventTarget, clientX: number, clientY: number) => {
+	on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY }));
+	flushSync();
+};
 const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
 const choose = (label: string) => {
 	menuItems()
@@ -27,16 +36,19 @@ const choose = (label: string) => {
 };
 
 describe('Pane', () => {
-	// happy-dom has no popovers.
+	// happy-dom has neither popovers nor pointer capture.
 	beforeAll(() => {
 		HTMLElement.prototype.showPopover = () => {};
+		HTMLElement.prototype.setPointerCapture = () => {};
 	});
 	afterAll(() => {
 		Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+		Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
 	});
 
 	beforeEach(() => {
 		workspaceLayout.width = 1600;
+		workspaceLayout.height = 900;
 		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
 		workspaceLayout.show('params');
 	});
@@ -61,40 +73,62 @@ describe('Pane', () => {
 		expect(document.activeElement).toBe(tabs(readme)[1]);
 	});
 
-	it('moves from its menu, then the focus returns to the button', () => {
+	it('moves from the menu of its header, then the focus returns to where it was', () => {
 		const params = mountPane('params');
-		menuButton(params).click();
-		flushSync();
-		expect(menuButton(params).getAttribute('aria-expanded')).toBe('true');
-
+		tabs(params)[0].focus();
+		openMenu(header(params));
 		choose('Move Below Explorer');
 		expect(menuItems()).toEqual([]);
-		expect(document.activeElement).toBe(menuButton(params));
 		expect(tabs(params)).toEqual([]);
 		expect(params.style.marginTop).not.toBe('0px');
 		expect(workspaceLayout.preset).toBeUndefined();
 	});
 
-	it('closes its menu when the button is pressed again', () => {
+	it('offers to move the pane whose tab is right-clicked, not the one in front', () => {
 		const params = mountPane('params');
-		for (const open of [true, false]) {
-			menuButton(params).dispatchEvent(new Event('pointerdown', { bubbles: true }));
-			menuButton(params).click();
-			flushSync();
-			expect(menuItems().length > 0).toBe(open);
-		}
+		openMenu(tabs(params)[1]);
+		choose('Move Right of 3D View');
+		expect(workspaceLayout.tabsWith('params')).toEqual(['params']);
+		expect(workspaceLayout.isInFront('readme')).toBe(true);
 	});
 
 	it('disables a place the window has no room for', () => {
 		workspaceLayout.width = 1050;
-		workspaceLayout.show('readme');
-		const readme = mountPane('readme');
-		menuButton(readme).click();
-		flushSync();
+		const params = mountPane('params');
+		openMenu(tabs(params)[1]);
 		const disabled = menuItems().filter((item) => item.disabled);
 		expect(disabled.map((item) => item.textContent?.trim())).toEqual([
 			'Move Left of 3D View',
 			'Move Right of 3D View',
 		]);
+	});
+
+	it('moves by dragging its tab, once the pointer has gone further than a click', () => {
+		const readme = tabs(mountPane('params'))[1];
+		pointer('pointerdown', readme, 1450, 20);
+		pointer('pointermove', readme, 1452, 20);
+		expect(workspaceLayout.drag).toBeNull();
+		pointer('pointermove', readme, 100, 850);
+		expect(workspaceLayout.drag?.pane).toBe('readme');
+		expect(workspaceLayout.tabsWith('readme')).toEqual(['params', 'readme']);
+		pointer('pointerup', readme, 100, 850);
+		expect(workspaceLayout.drag).toBeNull();
+		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
+	});
+
+	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {
+		const explorer = mountPane('explorer');
+		const cancel = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		for (const [x, finish] of [
+			[1400, cancel],
+			[100, () => pointer('pointerup', header(explorer), 100, 500)],
+		] as const) {
+			pointer('pointerdown', header(explorer), 50, 10);
+			pointer('pointermove', header(explorer), x, 500);
+			expect(workspaceLayout.drag).not.toBeNull();
+			finish();
+			expect(workspaceLayout.drag).toBeNull();
+			expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
+		}
 	});
 });

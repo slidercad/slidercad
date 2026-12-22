@@ -169,19 +169,32 @@ export function shareHeight(upper: Slot, lower: Slot): void {
 	lower.height = total - upper.height;
 }
 
-/** Somewhere a pane can go: a column of its own beside the 3D view, or a place at another pane's slot. */
-export type Destination = { place: 'column'; side: Side } | { place: 'above' | 'below' | 'tab'; pane: PaneId };
+/**
+ * Somewhere a pane can go: a place at another pane's slot, or a column of its own. That goes on the outer
+ * side of the column with the pane named, or beside the 3D view when none is.
+ */
+export type Destination =
+	{ place: 'above' | 'below' | 'tab'; pane: PaneId } | { place: 'column'; side: Side; outside?: PaneId };
+
+export function hasPane({ slots }: Column, pane: PaneId): boolean {
+	return slots.some((slot) => slot.panes.includes(pane));
+}
 
 export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination): Arrangement {
 	const next = structuredClone(arrangement);
 	const from = takePane(next, pane);
 	if (to.place === 'column') {
+		const columns = next[to.side];
+		const { outside } = to;
+		const index = outside ? columns.findIndex((c) => hasPane(c, outside)) : columns.length;
+		const column = newColumn([pane]);
 		// A column of its own moves with it, so it keeps its width.
-		next[to.side].push(from.slots.length === 0 ? { ...newColumn([pane]), width: from.width } : newColumn([pane]));
+		if (from.slots.length === 0) column.width = from.width;
+		columns.splice(index, 0, column);
 		return next;
 	}
 
-	const column = [...next.left, ...next.right].find((c) => c.slots.some((slot) => slot.panes.includes(to.pane)))!;
+	const column = [...next.left, ...next.right].find((c) => hasPane(c, to.pane))!;
 	const index = column.slots.findIndex((slot) => slot.panes.includes(to.pane));
 	const target = column.slots[index];
 	if (to.place === 'tab') {
@@ -198,9 +211,7 @@ export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination
 
 /** Takes a pane out, along with the slot or column it leaves empty, and returns the column it was in. */
 function takePane(arrangement: Arrangement, pane: PaneId): Column {
-	const from = [...arrangement.left, ...arrangement.right].find((column) =>
-		column.slots.some((slot) => slot.panes.includes(pane)),
-	)!;
+	const from = [...arrangement.left, ...arrangement.right].find((column) => hasPane(column, pane))!;
 	for (const slot of from.slots) slot.panes = slot.panes.filter((other) => other !== pane);
 	from.slots = from.slots.filter((slot) => slot.panes.length > 0);
 	for (const side of SIDES) arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
@@ -214,20 +225,30 @@ export interface MoveOption {
 	fits: boolean;
 }
 
-/** Everywhere else a pane can go, in the order the slots stand on screen. */
+/**
+ * Where a pane can go from its menu. There is no "above", which is the other pane moved below: the menu
+ * is the short way to every arrangement, and dragging is the direct one.
+ */
 export function moveOptions(screen: Arrangement, pane: PaneId, workspaceWidth: number): MoveOption[] {
+	const others = [...screen.left, ...[...screen.right].reverse()]
+		.flatMap((column) => column.slots)
+		.map((slot) => ({
+			shared: slot.panes.includes(pane),
+			panes: slot.panes.filter((other) => other !== pane),
+		}))
+		.filter(({ panes }) => panes.length > 0)
+		.map((slot) => ({ ...slot, names: slot.panes.map((other) => PANES[other].title).join(' and ') }));
 	const options: { to: Destination; label: string }[] = [
 		{ to: { place: 'column', side: 'left' }, label: 'Move Left of 3D View' },
 		{ to: { place: 'column', side: 'right' }, label: 'Move Right of 3D View' },
+		...others.map(({ panes, names }) => ({
+			to: { place: 'below', pane: panes[0] } as const,
+			label: `Move Below ${names}`,
+		})),
+		...others
+			.filter(({ shared }) => !shared)
+			.map(({ panes, names }) => ({ to: { place: 'tab', pane: panes[0] } as const, label: `Tab with ${names}` })),
 	];
-	for (const { panes } of [...screen.left, ...[...screen.right].reverse()].flatMap((column) => column.slots)) {
-		const others = panes.filter((other) => other !== pane);
-		if (others.length === 0) continue;
-		const names = others.map((other) => PANES[other].title).join(' and ');
-		options.push({ to: { place: 'above', pane: others[0] }, label: `Move Above ${names}` });
-		options.push({ to: { place: 'below', pane: others[0] }, label: `Move Below ${names}` });
-		if (!panes.includes(pane)) options.push({ to: { place: 'tab', pane: others[0] }, label: `Tab with ${names}` });
-	}
 	return options.flatMap((option) => {
 		const result = movePane(screen, pane, option.to);
 		if (sameArrangement(result, screen)) return [];

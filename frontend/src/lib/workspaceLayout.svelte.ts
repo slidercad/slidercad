@@ -18,6 +18,7 @@ import {
 	type PaneId,
 	type Side,
 } from './layout';
+import { dropAt, type Drop } from './paneDrop';
 
 const LAYOUT_STORAGE_KEY = 'slidercad-layout';
 
@@ -27,6 +28,14 @@ function loadArrangement(): Arrangement {
 	} catch {
 		return DEFAULT_ARRANGEMENT;
 	}
+}
+
+/** A pane being dragged by its header: where the pointer is in the workspace, and what a drop there does. */
+interface PaneDrag {
+	pane: PaneId;
+	x: number;
+	y: number;
+	drop: Drop | null;
 }
 
 /** The workspace's panes and their sizes. Kept per machine in localStorage, not in settings. */
@@ -80,6 +89,20 @@ class WorkspaceLayout {
 	move(pane: PaneId, to: Destination): void {
 		this.setArrangement(movePane(this.screen, pane, to));
 		this.show(pane);
+	}
+
+	drag = $state.raw<PaneDrag | null>(null);
+
+	/** Drags a pane to a point in the workspace. It stays where it is until `endDrag`. */
+	dragPane(pane: PaneId, x: number, y: number): void {
+		this.drag = { pane, x, y, drop: dropAt(this.screen, pane, x, y, this) };
+	}
+
+	/** Lets go of the dragged pane, or with `cancel` puts it back. */
+	endDrag(cancel = false): void {
+		const { drag } = this;
+		this.drag = null;
+		if (drag?.drop && !cancel) this.move(drag.pane, drag.drop.to);
 	}
 
 	/** Starts dragging a column's splitter. Call the result with the distance dragged so far, in px. */

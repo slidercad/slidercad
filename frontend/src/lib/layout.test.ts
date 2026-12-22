@@ -114,19 +114,16 @@ describe('moveOptions', () => {
 	const labels = (screen: Arrangement, pane: PaneId, width = 1600) =>
 		moveOptions(screen, pane, width).map((option) => option.label + (option.fits ? '' : ' (no room)'));
 
-	it('offers every other place, in the order the panes stand on screen', () => {
+	it('offers every other place, without saying the same thing twice', () => {
 		expect(labels(DEFAULT_ARRANGEMENT, 'readme')).toEqual([
 			'Move Left of 3D View',
 			'Move Right of 3D View',
-			'Move Above Explorer',
 			'Move Below Explorer',
-			'Tab with Explorer',
-			'Move Above Parameters',
 			'Move Below Parameters',
+			'Tab with Explorer',
 		]);
 		expect(labels(DEFAULT_ARRANGEMENT, 'explorer')).toEqual([
 			'Move Right of 3D View',
-			'Move Above Parameters and README',
 			'Move Below Parameters and README',
 			'Tab with Parameters and README',
 		]);

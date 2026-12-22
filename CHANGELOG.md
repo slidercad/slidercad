@@ -10,13 +10,13 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **Arrange the panes your way.** The **⋮** button at the top of the Explorer, Parameters and README moves that pane: to a column of its own on either side of the 3D view, above or below another pane, or into a tab beside one. The arrangement and its sizes are remembered, and a pane that no longer fits a narrower window becomes a tab until there is room again.
+- **Arrange the panes your way.** Drag the Explorer, Parameters or README by its title or tab: to either side of the 3D view or of another column for a column of its own, to the top or bottom of another pane to split its place, or to its middle or header to share it as a tab. The place it would take lights up, and Escape puts it back. Right-clicking a pane's header offers the same moves. The arrangement and its sizes are remembered, and a pane that no longer fits a narrower window becomes a tab until there is room again.
 - **README Under Explorer**, a fourth layout in the title bar, keeps the README on screen beside the parameters without a column of its own.
 
 ### Changed
 
 - **The title bar's layouts are now starting points.** Picking one, even the one in use, puts every pane back in its place at its usual size. The new arrangements are stored differently, so your layout starts over once at **Right Parameters**.
-- **The README moves like any other pane.** Its **⋮** menu replaces the button that moved it between a tab and a pane of its own.
+- **The README moves like any other pane.** Dragging its tab replaces the button that moved it between a tab and a pane of its own.
 
 ## [0.12.0] - 2026-12-21
 
