@@ -706,6 +706,7 @@ dialog.studio-dialog {
 		--pane-card-bg: var(--color-base-200);
 		--pane-card-section-bg: var(--color-base-100);
 		--param-group-card-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
+		--param-group-card-border-color: var(--pane-line-color);
 		--pane-card-border-color: var(--pane-line-color);
 		--pane-card-rule-color: color-mix(in oklab, var(--pane-line-color) 70%, transparent);
 		--pane-card-radius: var(--radius-box);
@@ -970,6 +971,8 @@ dialog.studio-dialog {
 	[data-theme='slider-dark'] {
 		/* Lighter than the pane: there is too little room below these bases for a darker line to show. */
 		--pane-line-color: color-mix(in oklab, var(--color-base-content) 7%, var(--color-base-100));
+		/* As far from the window's colour as in gray. */
+		--pane-card-border-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
 		--error-text-color: oklch(76% 0.17 24.43);
 	}
 
@@ -1847,6 +1850,7 @@ dialog.studio-dialog {
 	}
 
 	.param-group--card {
+		border-color: var(--param-group-card-border-color);
 		background-color: var(--param-group-card-bg);
 	}
 
