@@ -8,22 +8,27 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-22
+
+**Upgrading from 0.12.** Your settings, libraries and presets carry over. Only the panes start over:
+
+- **Your pane layout resets once**, to **Left and Right**, the new name of Right Parameters. Arrange the panes as you like and SliderCAD remembers them from then on.
+- **Side by Side is no longer in the layout menu.** For the same view, pick **Left and Right**, drag the Parameters and then the README to the left, and save it as a layout of your own.
+
 ### Added
 
-- **Arrange the panes your way.** Drag the Explorer, Parameters or README by its title or tab, or all the tabs of a section by the rest of its header: to either side of the 3D view or of another column for a column of its own, to the top or bottom of another pane to split its place in half, or to its middle or header to share it as a tab. Drag a tab along its header to change the order; a header too narrow for the names of all its tabs shows them as icons. The place it would take lights up, and Escape puts it back. The arrangement and its sizes are remembered, a pane that gets a column to itself again has the width you gave it, and one that no longer fits a narrower window becomes a tab until there is room again.
-- **Collapse a pane to an icon.** The button at the right of a pane's header, or a double-click on the header, shrinks it to an icon at that side of the window. Any tabs beside it go along, in one box of icons. The panes above and below take its room, or the 3D view does. Click an icon and its box opens in the same place at the same size, with that tab in front. Drag an icon, or a box by its grip, to change the order, to move it to the other side of the window, or to drop it back among the panes. In the desktop app **Ctrl+1**, **Ctrl+2** and **Ctrl+3** (**⌘** on macOS) do the same for the Explorer, Parameters and README.
-- **Save your own layouts.** **Save Current Layout…** in the title bar's layout menu keeps where each pane is, its size and which are collapsed, under a name you choose. It joins the menu, and saving again under the same name updates it. **Manage Layouts…** renames and deletes them. They are kept in SliderCAD's settings file.
-- **Left Stack and Right**, a fourth layout in the title bar, has two panes one above the other on the left and one on the right: the README stays on screen beside the parameters without a column of its own.
-- **Collapse every section of the parameters at once.** A button in the Parameters header closes them all, and opens them again once they are closed. A group that is switched off stays closed.
+- **Arrange the panes your way.** Drag the Explorer, Parameters or README by its title or tab, or a whole section by the rest of its header. Drop it beside another pane, above or below one, or onto one to share its place as tabs. The place it would take lights up, and Escape cancels. Your arrangement and its sizes are remembered.
+- **Collapse a pane to an icon** at the side of the window, with the button at the right of its header or a double-click on the header. Click the icon to bring it back, along with any tabs that were beside it. Icons can be dragged to a new place too. In the desktop app, **Ctrl+1**, **Ctrl+2** and **Ctrl+3** (**⌘** on macOS) show or collapse the Explorer, Parameters and README.
+- **Save your own layouts.** **Save Current Layout…** in the title bar's layout menu keeps where each pane is, its size and which are collapsed, under a name you choose. **Manage Layouts…** renames and deletes them.
+- **Left Stack and Right**, a new layout in the title bar, keeps the README on screen under the Explorer, with the parameters on the right.
+- **Collapse All for the parameters.** A button in the Parameters header closes every section, and opens them again. A group that is switched off stays closed.
 
 ### Changed
 
-- **The title bar's layouts are now starting points.** Picking one, even the one in use, puts every pane back in its place at its usual size. The new arrangements are stored differently, so your layout starts over once at **Left and Right**, the new name of Right Parameters. Panes one above the other now start at the same height.
-- **Side by Side is no longer in the layout menu.** For the same view, pick **Left and Right**, drag the Parameters and then the README to the left, and save it as a layout of your own.
+- **The title bar's layouts are now starting points.** Picking one, even the one in use, puts every pane back in its place at its usual size.
 - **The README moves like any other pane.** Dragging its tab replaces the button that moved it between a tab and a pane of its own.
-- **The Explorer's Collapse All button is in its header**, where the one for the parameters is. Collapse All and Expand All are gone from the right-click menu of libraries and folders.
-- **In Cards, each pane is a card of its own**, with its title and tools as the top of it and its sections inside, and it is as tall as what is in it. It is a shade darker than the window, and the sections in it are lighter. They used to be separate cards with nothing to show that they belong together.
-- **The dots between panes in Cards are gone.** Point at the gap and a line lights up along it, as it does with full-width sections.
+- **The Explorer's Collapse All button is in its header**, as it is for the parameters, and no longer in the right-click menu of libraries and folders.
+- **The Cards style shows what belongs together.** Each pane is now one card, with its title and tools at the top and its sections inside. The dots between panes are gone: drag the gap between two cards to resize them. Outlines are clearer in the dark theme.
 - The Explorer starts wider, at 280 pixels instead of 210.
 
 ### Fixed
@@ -423,7 +428,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/slidercad/slidercad/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/slidercad/slidercad/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/slidercad/slidercad/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/slidercad/slidercad/compare/v0.9.0...v0.10.0
