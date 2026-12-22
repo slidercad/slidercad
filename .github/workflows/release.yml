@@ -24,21 +24,12 @@ jobs:
     prepare:
         name: Prepare
         runs-on: ubuntu-24.04
-        permissions:
-            actions: read # the CI run on the tagged commit
-            contents: read
         outputs:
             version: ${{ steps.meta.outputs.version }}
             is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
         steps:
             - name: Checkout
               uses: actions/checkout@v7
-
-            # CI has run every test on every platform for this commit; a release needs it green.
-            # A dry run from the Actions tab builds whatever it is given.
-            - name: Require CI to have passed
-              if: github.ref_type == 'tag'
-              uses: ./.github/actions/require-ci
 
             - name: Resolve release version
               id: meta
@@ -421,14 +412,24 @@ jobs:
         needs: [prepare, build-windows, build-macos, build-linux]
         runs-on: ubuntu-24.04
         permissions:
+            actions: read # the CI run on the tagged commit
             contents: write
         steps:
             # Check out first: checkout cleans the workspace, so running it after the download
             # deleted dist/ and the v0.3.0 draft was created with no assets.
             - uses: actions/checkout@v7
               with:
-                  sparse-checkout: CHANGELOG.md
+                  sparse-checkout: |
+                      CHANGELOG.md
+                      .github/actions/require-ci
                   sparse-checkout-cone-mode: false
+
+            # CI runs every test on every platform for this commit, and a release needs it green. It is
+            # checked here and not before the builds, so that CI's wait for a macOS runner and the macOS
+            # build's own overlap. A dry run from the Actions tab builds whatever it is given.
+            - name: Require CI to have passed
+              if: github.ref_type == 'tag'
+              uses: ./.github/actions/require-ci
 
             - name: Download platform artifacts
               uses: actions/download-artifact@v8
@@ -480,7 +481,14 @@ jobs:
               with:
                   draft: true
                   prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-                  body: ${{ steps.changelog.outputs.body }}
+                  # Drop the Installing section once builds are signed. Its link names the tag, so it
+                  # still leads to the steps for that release when the README has moved on.
+                  body: |
+                      ${{ steps.changelog.outputs.body }}
+
+                      ### Installing
+
+                      Builds are not code-signed yet, so Windows and macOS warn you the first time you open SliderCAD. The [README](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#alpha-builds-are-unsigned) shows how to get past each warning.
                   generate_release_notes: ${{ steps.changelog.outputs.body == '' }}
                   files: dist/*
                   fail_on_unmatched_files: true

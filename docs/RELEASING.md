@@ -104,7 +104,7 @@ Commit as `chore: release vX.Y.Z`.
    formatting, frontend check/test/build, Python tests, Go `vet`/`-race`/builds
    across Linux, macOS, and Windows, and `cad-e2e` at both `highest` and
    `lowest-direct`). The release and PyPI workflows do not run the tests again:
-   they wait for CI's run on the tagged commit and stop unless it passed.
+   they publish nothing until CI's run on the tagged commit has passed.
 2. To support a newer `build123d` or `ocp_tessellate`, raise the upper bound in
    [`internal/setup/cad-requirements.txt`](../internal/setup/cad-requirements.txt)
    in a PR and verify its `cad-e2e` (`highest`) job passes on the new version.
@@ -162,12 +162,15 @@ Python is set up.
     git push origin main vX.Y.Z
     ```
 
-3. Wait for `release.yml` to finish. It first waits for CI to pass on the
-   release commit, then creates a **draft** GitHub Release with the matching
-   `CHANGELOG.md` section pre-filled as the release notes.
+3. Wait for `release.yml` to finish. It builds the installers while CI is still
+   running, and once CI has passed on the release commit it creates a **draft**
+   GitHub Release. The release notes are pre-filled with the matching
+   `CHANGELOG.md` section and a link to the README's steps for opening an
+   unsigned app. If it stops with _"CI did not pass"_, get CI green on that
+   commit (re-run its failed jobs if a runner was the problem), then re-run the
+   release's failed jobs: the installers already built are kept.
 4. Edit the draft: title it like `vX.Y.Z (Alpha)`, review the pre-filled notes,
-   keep the unsigned-app instructions while builds are unsigned, and check the
-   assets and `SHA256SUMS.txt`. Then publish.
+   and check the assets and `SHA256SUMS.txt`. Then publish.
 5. If this release includes the Python package, push its `py-vX.Y.Z` tag now.
    That tag publishes to PyPI by itself, so it waits until the app's release is
    out.

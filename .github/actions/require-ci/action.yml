@@ -19,7 +19,10 @@ runs:
               # A commit CI never ran on (never pushed to main) is refused after a few minutes. Only
               # the run for the push to main counts: a pull request's run skips the jobs its change
               # cannot affect, and only main's runs include macOS.
+              # A failure stands only after two minutes: retry-starved-runners.yml re-runs CI within
+              # one when all that failed was GitHub finding a runner.
               missing=0
+              failed=0
               while :; do
                 if [ "$SECONDS" -gt 3600 ]; then
                   echo "::error::CI has not finished on $SHA after an hour."
@@ -42,7 +45,11 @@ runs:
                     fi
                     sleep 20 ;;
                   *)
-                    echo "::error::CI did not pass on $SHA ($state). Fix main, then release again."
-                    exit 1 ;;
+                    failed=$((failed + 1))
+                    if [ "$failed" -gt 6 ]; then
+                      echo "::error::CI did not pass on $SHA ($state). Fix main, then release again."
+                      exit 1
+                    fi
+                    sleep 20 ;;
                 esac
               done
