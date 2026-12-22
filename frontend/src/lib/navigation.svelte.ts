@@ -1,7 +1,10 @@
+import type { PaneId } from './layout';
+
 /** Somewhere the user can go back to: an open model and how its panes were left. */
 export interface Place {
 	modelId: string;
-	tab: 'parameters' | 'readme';
+	/** The pane on screen in the README's slot: the README, or one it is a tab beside. */
+	tab: PaneId;
 	/** Whose README was showing: the open model's, or that of a component or spec it uses. */
 	readmeModelId: string;
 	/** The preset that was selected, when the model had finished loading. */

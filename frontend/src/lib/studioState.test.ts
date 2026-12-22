@@ -58,7 +58,15 @@ import type { CadViewportController } from './cadViewer';
 import { ApiRequestError } from './api';
 import { collectPresetModelNodes, type TreeFolderNode } from './modelTree';
 import { StudioState } from './studioState.svelte';
+import { DEFAULT_ARRANGEMENT } from './layout';
 import { workspaceLayout } from './workspaceLayout.svelte';
+
+/** Puts the README back in a tab behind the parameters, with room to move it. */
+function resetPanes(): void {
+	workspaceLayout.width = 1600;
+	workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+	workspaceLayout.show('params');
+}
 
 function makeModel(id: string, pyPath: string): ModelInfo {
 	const [libId, ...rest] = id.split('/');
@@ -544,8 +552,7 @@ describe('StudioState', () => {
 		};
 
 		beforeEach(() => {
-			workspaceLayout.width = 1600;
-			workspaceLayout.setReadmePane(false);
+			resetPanes();
 			state.models = [box, cap];
 			mockApi.getModel.mockImplementation(async (id: string) => {
 				const detail = makeDetail(id === box.id ? box : cap, id === box.id ? 50 : 20);
@@ -555,14 +562,14 @@ describe('StudioState', () => {
 		});
 
 		afterEach(() => {
-			workspaceLayout.setReadmePane(false);
+			resetPanes();
 			mockApi.getModel.mockReset();
 		});
 
 		/** Where the user is, once the model has loaded. */
 		async function place() {
 			await vi.waitFor(() => expect(state.modelLoading).toBe(false));
-			return [state.activeModelId, state.workspaceTab, state.readmeModel?.id];
+			return [state.activeModelId, workspaceLayout.frontOf('readme'), state.readmeModel?.id];
 		}
 
 		it('returns to a model with its preset, and forward again', async () => {
@@ -572,12 +579,12 @@ describe('StudioState', () => {
 			await state.selectModel('lib/cap');
 
 			state.goBack();
-			expect(await place()).toEqual(['lib/box', 'parameters', 'lib/box']);
+			expect(await place()).toEqual(['lib/box', 'params', 'lib/box']);
 			expect(state.selectedPresetKey).toBe('wide');
 			expect(state.canGoBack).toBe(false);
 
 			state.goForward();
-			expect(await place()).toEqual(['lib/cap', 'parameters', 'lib/cap']);
+			expect(await place()).toEqual(['lib/cap', 'params', 'lib/cap']);
 			expect(state.canGoForward).toBe(false);
 		});
 
@@ -623,30 +630,44 @@ describe('StudioState', () => {
 			state.goBack();
 			expect(await place()).toEqual(['lib/box', 'readme', 'lib/box']);
 			state.goBack();
-			expect(await place()).toEqual(['lib/box', 'parameters', 'lib/box']);
+			expect(await place()).toEqual(['lib/box', 'params', 'lib/box']);
 			expect(state.params.width).toBe(123);
 			expect(mockApi.getModel).toHaveBeenCalledTimes(1);
 		});
 
 		it('with the README beside the parameters, counts only a change of README or model', async () => {
-			workspaceLayout.setReadmePane(true);
+			workspaceLayout.move('readme', { place: 'column', side: 'right' });
 			await state.selectModel('lib/box');
 			state.showReadme('lib/box', 'readme-width');
 			expect(state.canGoBack).toBe(false);
 			state.showReadme('lib/cap');
 			expect(state.canGoBack).toBe(true);
 			state.goBack();
-			expect(await place()).toEqual(['lib/box', 'parameters', 'lib/box']);
+			expect(await place()).toEqual(['lib/box', 'readme', 'lib/box']);
 		});
 
 		it('passes over tab switches once the README has its own pane', async () => {
 			await state.selectModel('lib/cap');
 			await state.selectModel('lib/box');
 			state.showTab('readme');
-			state.showTab('parameters');
-			workspaceLayout.setReadmePane(true);
+			state.showTab('params');
+			workspaceLayout.move('readme', { place: 'column', side: 'right' });
 			state.goBack();
-			expect(await place()).toEqual(['lib/cap', 'parameters', 'lib/cap']);
+			expect(await place()).toEqual(['lib/cap', 'readme', 'lib/cap']);
+		});
+
+		it('returns to the Explorer when the README was opened over it', async () => {
+			workspaceLayout.move('readme', { place: 'tab', pane: 'explorer' });
+			state.showTab('explorer');
+			await state.selectModel('lib/box');
+			const steps = state.canGoBack;
+			state.showTab('params');
+			expect(state.canGoBack).toBe(steps);
+
+			await state.viewModelReadme('lib/box');
+			expect(await place()).toEqual(['lib/box', 'readme', 'lib/box']);
+			state.goBack();
+			expect(await place()).toEqual(['lib/box', 'explorer', 'lib/box']);
 		});
 
 		it('skips deleted models, follows renamed ones, and forgets forward on a new step', async () => {
@@ -2569,8 +2590,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 	});
 
 	it('viewModelReadme returns from a borrowed component README to the active model README', async () => {
-		workspaceLayout.width = 1600;
-		workspaceLayout.setReadmePane(false);
+		resetPanes();
 		state.models = [box, cap];
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
 		await state.selectModel('lib/box');
@@ -2582,7 +2602,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		await state.viewModelReadme('lib/box');
 		expect(state.readmeIsBorrowed).toBe(false);
 		expect(state.readmeModel?.id).toBe('lib/box');
-		expect(state.workspaceTab).toBe('readme');
+		expect(workspaceLayout.isInFront('readme')).toBe(true);
 		expect(state.canGoBack).toBe(true);
 	});
 	describe('dynamic limits', () => {

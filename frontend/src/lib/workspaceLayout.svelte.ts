@@ -1,91 +1,152 @@
 import {
-	arrange,
-	arrangementFits,
-	clampExplorerHeight,
+	arrangementOnScreen,
 	columnMaxWidth,
-	columnMinWidth,
-	DEFAULT_LAYOUT,
-	parseLayout,
-	resolveWidths,
+	columnWidth,
+	DEFAULT_ARRANGEMENT,
+	LAYOUTS,
+	moveOptions,
+	movePane,
+	parseArrangement,
+	sameArrangement,
+	shareHeight,
+	SLOT_MIN_HEIGHT,
+	slotHeights,
 	workspaceGrid,
-	type Column,
-	type LayoutMode,
-	type StoredLayout,
+	type Arrangement,
+	type Destination,
+	type MoveOption,
+	type PaneId,
+	type Side,
 } from './layout';
 
 const LAYOUT_STORAGE_KEY = 'slidercad-layout';
 
-function loadLayout(): StoredLayout {
+function loadArrangement(): Arrangement {
 	try {
-		return parseLayout(localStorage.getItem(LAYOUT_STORAGE_KEY));
+		return parseArrangement(localStorage.getItem(LAYOUT_STORAGE_KEY));
 	} catch {
-		return { ...DEFAULT_LAYOUT };
+		return DEFAULT_ARRANGEMENT;
 	}
 }
 
 /** The workspace's panes and their sizes. Kept per machine in localStorage, not in settings. */
 class WorkspaceLayout {
-	private stored = $state<StoredLayout>(loadLayout());
+	/** As the user arranged it. Replaced whole, never changed in place. */
+	arrangement = $state.raw<Arrangement>(loadArrangement());
+	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
+	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme']);
 	width = $state(1200);
 	height = $state(760);
 
-	mode = $derived(this.stored.mode);
-	/** Whether the window has room for the README in a pane of its own. */
-	readmePaneFits = $derived(arrangementFits(arrange(this.stored.mode, true), this.width));
-	/** The README's own pane is on screen. When it does not fit, the README is a tab until it does. */
-	readmePaneOpen = $derived(this.stored.readmePane && this.readmePaneFits);
+	/** As the window has room for it. */
+	private screen = $derived(arrangementOnScreen(this.arrangement, this.width));
+	grid = $derived(workspaceGrid(this.screen, this.height));
+	/** The title bar layout in use, unless panes have been moved since. */
+	preset = $derived(LAYOUTS.find((layout) => sameArrangement(layout.arrangement, this.arrangement)));
 
-	private arrangement = $derived(arrange(this.stored.mode, this.readmePaneOpen));
-	private widths = $derived(resolveWidths(this.arrangement, this.stored, this.width));
-	private explorerHeight = $derived(clampExplorerHeight(this.stored.modelsHeight, this.height));
-	grid = $derived(workspaceGrid(this.arrangement, this.widths, this.explorerHeight));
+	/** The panes that share a slot with this one, itself included: more than one makes them tabs. */
+	tabsWith(pane: PaneId): PaneId[] {
+		const slots = [...this.screen.left, ...this.screen.right].flatMap((column) => column.slots);
+		return slots.find((slot) => slot.panes.includes(pane))?.panes ?? [pane];
+	}
 
-	setMode(mode: LayoutMode): void {
-		this.stored.mode = mode;
+	/** The pane on screen in the slot this one is in. */
+	frontOf(pane: PaneId): PaneId {
+		const tabs = this.tabsWith(pane);
+		return this.shown.find((other) => tabs.includes(other)) ?? pane;
+	}
+
+	/** Whether a pane is on screen, rather than behind another in its slot. */
+	isInFront(pane: PaneId): boolean {
+		return this.frontOf(pane) === pane;
+	}
+
+	/** Brings a pane to the front of its slot. */
+	show(pane: PaneId): void {
+		this.shown = [pane, ...this.shown.filter((other) => other !== pane)];
+	}
+
+	/** Puts the panes where one of the title bar layouts has them, at the sizes it starts with. */
+	setArrangement(arrangement: Arrangement): void {
+		this.arrangement = arrangement;
 		this.save();
 	}
 
-	setReadmePane(open: boolean): void {
-		this.stored.readmePane = open;
-		this.save();
+	moveOptions(pane: PaneId): MoveOption[] {
+		return moveOptions(this.screen, pane, this.width);
+	}
+
+	/** Moves a pane from where it is on screen, and shows it there. */
+	move(pane: PaneId, to: Destination): void {
+		this.setArrangement(movePane(this.screen, pane, to));
+		this.show(pane);
 	}
 
 	/** Starts dragging a column's splitter. Call the result with the distance dragged so far, in px. */
-	startColumnResize(column: Column, side: 'left' | 'right'): (distance: number) => void {
-		const widths = { ...this.widths };
-		const start = widths[column.width] ?? DEFAULT_LAYOUT[column.width];
-		const max = columnMaxWidth(this.arrangement, column, widths, this.width);
+	startColumnResize(side: Side, index: number): (distance: number) => void {
+		const screen = this.screen;
+		const column = screen[side][index];
+		const max = columnMaxWidth(screen, column, this.width);
 		return (distance) => {
-			const wanted = start + (side === 'left' ? distance : -distance);
-			const dragged = Math.max(columnMinWidth(column), Math.min(max, wanted));
-			// Keep every column at its width on screen, so no other one moves during the drag.
-			Object.assign(this.stored, widths, { [column.width]: dragged });
+			const wanted = column.width + (side === 'left' ? distance : -distance);
+			const dragged = Math.max(columnWidth(column, 'minWidth'), Math.min(max, wanted));
+			this.edit((next) => {
+				// Keep every column at its width on screen, so no other one moves during the drag.
+				for (const s of ['left', 'right'] as const) screen[s].forEach((c, i) => (next[s][i].width = c.width));
+				next[side][index].width = dragged;
+			});
 		};
 	}
 
-	startExplorerResize(): (distance: number) => void {
-		const start = this.explorerHeight;
+	/** Starts dragging the splitter under a slot, which takes height from the slot below it or gives it some. */
+	startSlotResize(side: Side, column: number, slot: number): (distance: number) => void {
+		const heights = slotHeights(this.screen[side][column], this.height);
+		const least = SLOT_MIN_HEIGHT - heights[slot];
+		const most = heights[slot + 1] - SLOT_MIN_HEIGHT;
 		return (distance) => {
-			this.stored.modelsHeight = clampExplorerHeight(start + distance, this.height);
+			const moved = Math.max(least, Math.min(most, distance));
+			this.edit((next) => {
+				const { slots } = next[side][column];
+				heights.forEach((height, i) => (slots[i].height = height));
+				slots[slot].height += moved;
+				slots[slot + 1].height -= moved;
+			});
 		};
 	}
 
-	resetColumn(column: Column): void {
-		this.stored[column.width] = DEFAULT_LAYOUT[column.width];
+	resetColumn(side: Side, index: number): void {
+		this.edit((next) => {
+			const column = next[side][index];
+			column.width = columnWidth(column, 'width');
+		});
 		this.save();
 	}
 
-	resetExplorerHeight(): void {
-		this.stored.modelsHeight = DEFAULT_LAYOUT.modelsHeight;
+	/** Divides the height of the slots above and below a splitter as it is when they are new. */
+	resetSlots(side: Side, column: number, slot: number): void {
+		this.edit((next) => {
+			const { slots } = next[side][column];
+			shareHeight(slots[slot], slots[slot + 1]);
+		});
 		this.save();
 	}
 
 	save(): void {
 		try {
-			localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(this.stored));
+			localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(this.arrangement));
 		} catch {
 			// ignore storage errors
 		}
+	}
+
+	/**
+	 * Changes sizes in the user's own arrangement. Its columns and slots are numbered as those on screen:
+	 * folding for a narrow window only takes away the columns nearest the 3D view.
+	 */
+	private edit(change: (next: Arrangement) => void): void {
+		const next = structuredClone(this.arrangement);
+		change(next);
+		this.arrangement = next;
 	}
 }
 

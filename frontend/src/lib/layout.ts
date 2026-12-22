@@ -1,226 +1,343 @@
 /**
- * How the workspace is arranged: which panes share a column, which side of the viewport each
- * column is on, and how wide it may be. Pure functions; workspaceLayout.svelte.ts holds the state.
+ * How the workspace is arranged. Columns stand on each side of the 3D view; a column holds slots from
+ * top to bottom, and a slot holds one or more panes as tabs. Pure functions; workspaceLayout.svelte.ts
+ * holds the state.
  */
-
-/** The arrangements offered in the title bar. */
-export type LayoutMode = 'stacked' | 'side-by-side' | 'right';
 
 export type PaneId = 'explorer' | 'params' | 'readme';
 
-/** Stored sizes in px. One column keeps its own width in each arrangement that shares it. */
-export interface PaneSizes {
-	/** The column holding the Explorer over the parameters. */
-	sidebarWidth: number;
-	/** The Explorer in a column of its own. */
-	modelsWidth: number;
-	paramsWidth: number;
-	readmeWidth: number;
-	/** The Explorer's height when it sits over the parameters. */
-	modelsHeight: number;
-}
-
-export type WidthKey = Exclude<keyof PaneSizes, 'modelsHeight'>;
-
-/** Panes stacked top to bottom, sharing one stored width. */
-export interface Column {
+export interface Slot {
+	/** Shown as tabs when there are several. The first decides how much room the slot asks for. */
 	panes: PaneId[];
-	width: WidthKey;
+	/** Its share of the column, relative to the other slots' heights. */
+	height: number;
 }
 
-/** The columns on each side of the viewport, from left to right. */
+export interface Column {
+	slots: Slot[];
+	/** In px. */
+	width: number;
+}
+
+/** The columns on each side, from the window's edge in towards the 3D view. */
 export interface Arrangement {
 	left: Column[];
 	right: Column[];
 }
 
-export interface StoredLayout extends PaneSizes {
-	mode: LayoutMode;
-	/** Whether the README has a pane of its own rather than a tab over the parameters. */
-	readmePane: boolean;
+export type Side = keyof Arrangement;
+
+interface PaneInfo {
+	title: string;
+	/** What it is called in a sentence, after "the". */
+	noun: string;
+	minWidth: number;
+	/** The width and the relative height it starts with. */
+	width: number;
+	height: number;
 }
 
-export const DEFAULT_LAYOUT: StoredLayout = {
-	mode: 'right',
-	readmePane: false,
-	sidebarWidth: 320,
-	modelsWidth: 210,
-	paramsWidth: 320,
-	readmeWidth: 360,
-	modelsHeight: 220,
+export const PANES: Record<PaneId, PaneInfo> = {
+	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 150, width: 210, height: 1 },
+	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320, height: 2 },
+	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, height: 2 },
 };
+
+/** What a slot with tabs needs at least, whichever pane is first. */
+const TABS_WIDTH = { minWidth: 220, width: 320 };
 
 export const SPLITTER_SIZE = 1;
 export const VIEWPORT_MIN_WIDTH = 420;
-const MIN_PANE_WIDTH: Record<PaneId, number> = { explorer: 150, params: 220, readme: 320 };
-const MIN_EXPLORER_HEIGHT = 100;
+export const SLOT_MIN_HEIGHT = 100;
 
-const LAYOUT_MODES: readonly string[] = ['stacked', 'side-by-side', 'right'] satisfies LayoutMode[];
+const SIDES: readonly Side[] = ['left', 'right'];
 
-const EXPLORER: Column = { panes: ['explorer'], width: 'modelsWidth' };
-const PARAMS: Column = { panes: ['params'], width: 'paramsWidth' };
-const README: Column = { panes: ['readme'], width: 'readmeWidth' };
-const EXPLORER_OVER_PARAMS: Column = { panes: ['explorer', 'params'], width: 'sidebarWidth' };
-
-/** The README goes between the parameters and the viewport, so opening it moves neither other pane. */
-export function arrange(mode: LayoutMode, readmePane: boolean): Arrangement {
-	const readme = readmePane ? [README] : [];
-	switch (mode) {
-		case 'stacked':
-			return { left: [EXPLORER_OVER_PARAMS, ...readme], right: [] };
-		case 'side-by-side':
-			return { left: [EXPLORER, PARAMS, ...readme], right: [] };
-		case 'right':
-			return { left: [EXPLORER], right: [...readme, PARAMS] };
-	}
+function newSlot(panes: PaneId[]): Slot {
+	return { panes, height: PANES[panes[0]].height };
 }
 
-export function columnMinWidth(column: Column): number {
-	return Math.max(...column.panes.map((pane) => MIN_PANE_WIDTH[pane]));
+function newColumn(...slots: PaneId[][]): Column {
+	const column = { slots: slots.map(newSlot), width: 0 };
+	return { ...column, width: columnWidth(column, 'width') };
 }
 
-/** What the side columns may share once the viewport and splitters have their room. */
-function sideWidth(columns: Column[], workspaceWidth: number): number {
-	return workspaceWidth - VIEWPORT_MIN_WIDTH - columns.length * SPLITTER_SIZE;
+/** The arrangements offered in the title bar. */
+export const LAYOUTS: { label: string; arrangement: Arrangement }[] = [
+	{
+		label: 'Single Column',
+		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
+	},
+	{
+		label: 'Side by Side',
+		arrangement: { left: [newColumn(['explorer']), newColumn(['params', 'readme'])], right: [] },
+	},
+	{
+		label: 'Right Parameters',
+		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
+	},
+	{
+		label: 'README Under Explorer',
+		arrangement: { left: [newColumn(['explorer'], ['readme'])], right: [newColumn(['params'])] },
+	},
+];
+
+export const DEFAULT_ARRANGEMENT = LAYOUTS[2].arrangement;
+
+/** Whether two arrangements put every pane in the same place, whatever their sizes. */
+export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
+	const places = ({ left, right }: Arrangement) =>
+		JSON.stringify([left, right].map((side) => side.map((column) => column.slots.map((slot) => slot.panes))));
+	return places(a) === places(b);
+}
+
+/** The width a column starts with, or the least it can have. */
+export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'minWidth'): number {
+	return Math.max(
+		...slots.map(({ panes }) => Math.max(PANES[panes[0]][size], panes.length > 1 ? TABS_WIDTH[size] : 0)),
+	);
 }
 
 function sum(values: number[]): number {
 	return values.reduce((total, value) => total + value, 0);
 }
 
-/** Whether every column fits at its smallest beside a usable viewport. */
+/** What the side columns may share once the 3D view and splitters have their room. */
+function sideRoom(columnCount: number, workspaceWidth: number): number {
+	return workspaceWidth - VIEWPORT_MIN_WIDTH - columnCount * SPLITTER_SIZE;
+}
+
+/** Whether every column fits at its smallest beside a usable 3D view. */
 export function arrangementFits({ left, right }: Arrangement, workspaceWidth: number): boolean {
 	const columns = [...left, ...right];
-	return sum(columns.map(columnMinWidth)) <= sideWidth(columns, workspaceWidth);
+	return sum(columns.map((c) => columnWidth(c, 'minWidth'))) <= sideRoom(columns.length, workspaceWidth);
+}
+
+/** Sizes as wanted when they fit in `room`; otherwise each gives up the same share of what it has above its least. */
+function shrinkToFit(wanted: number[], least: number[], room: number): number[] {
+	const spare = sum(wanted) - sum(least);
+	const excess = sum(wanted) - room;
+	const share = excess > 0 && spare > 0 ? Math.min(1, excess / spare) : 0;
+	return wanted.map((size, i) => Math.floor(size - (size - least[i]) * share));
 }
 
 /**
- * Each column's width on screen. Stored widths are used as they are when they fit; otherwise every
- * column gives up the same share of what it has above its minimum, and gets it back when there is room.
+ * The arrangement as a window this wide shows it. While its columns do not fit, the one beside the 3D
+ * view folds into the bottom slot of the next one out, as tabs. Widths are then those on screen: every
+ * column gives up some of its own when there is too little room, and gets it back when there is more.
  */
-export function resolveWidths(
-	{ left, right }: Arrangement,
-	sizes: PaneSizes,
-	workspaceWidth: number,
-): Partial<Record<WidthKey, number>> {
-	const columns = [...left, ...right];
-	const wanted = columns.map((column) => Math.max(columnMinWidth(column), sizes[column.width]));
-	const spare = sum(wanted) - sum(columns.map(columnMinWidth));
-	const excess = sum(wanted) - sideWidth(columns, workspaceWidth);
-	const shrink = excess > 0 && spare > 0 ? Math.min(1, excess / spare) : 0;
-	const widths: Partial<Record<WidthKey, number>> = {};
-	columns.forEach((column, i) => {
-		const min = columnMinWidth(column);
-		widths[column.width] = Math.floor(wanted[i] - (wanted[i] - min) * shrink);
+export function arrangementOnScreen(arrangement: Arrangement, workspaceWidth: number): Arrangement {
+	const screen = structuredClone(arrangement);
+	while (!arrangementFits(screen, workspaceWidth)) {
+		const side = screen.left.length >= screen.right.length ? screen.left : screen.right;
+		if (side.length < 2) break;
+		const folded = side.pop()!;
+		const { slots } = side[side.length - 1];
+		slots[slots.length - 1].panes.push(...folded.slots.flatMap((slot) => slot.panes));
+	}
+	const columns = [...screen.left, ...screen.right];
+	const least = columns.map((column) => columnWidth(column, 'minWidth'));
+	const wanted = columns.map((column, i) => Math.max(least[i], column.width));
+	const widths = shrinkToFit(wanted, least, sideRoom(columns.length, workspaceWidth));
+	columns.forEach((column, i) => (column.width = widths[i]));
+	return screen;
+}
+
+/** The widest a column on screen can be dragged while the others keep their width. */
+export function columnMaxWidth(screen: Arrangement, column: Column, workspaceWidth: number): number {
+	const columns = [...screen.left, ...screen.right];
+	const others = sum(columns.filter((other) => other !== column).map((other) => other.width));
+	return Math.max(columnWidth(column, 'minWidth'), sideRoom(columns.length, workspaceWidth) - others);
+}
+
+/** Each slot's height on screen, in px. */
+export function slotHeights({ slots }: Column, workspaceHeight: number): number[] {
+	const room = workspaceHeight - (slots.length - 1) * SPLITTER_SIZE;
+	const total = sum(slots.map((slot) => slot.height));
+	const wanted = slots.map((slot) => Math.max(SLOT_MIN_HEIGHT, (slot.height / total) * room));
+	return shrinkToFit(
+		wanted,
+		slots.map(() => SLOT_MIN_HEIGHT),
+		room,
+	);
+}
+
+/** Divides the height two slots have between them as it is when they are new. */
+export function shareHeight(upper: Slot, lower: Slot): void {
+	const total = upper.height + lower.height;
+	const [upperPart, lowerPart] = [upper, lower].map((slot) => PANES[slot.panes[0]].height);
+	upper.height = (total * upperPart) / (upperPart + lowerPart);
+	lower.height = total - upper.height;
+}
+
+/** Somewhere a pane can go: a column of its own beside the 3D view, or a place at another pane's slot. */
+export type Destination = { place: 'column'; side: Side } | { place: 'above' | 'below' | 'tab'; pane: PaneId };
+
+export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination): Arrangement {
+	const next = structuredClone(arrangement);
+	const from = takePane(next, pane);
+	if (to.place === 'column') {
+		// A column of its own moves with it, so it keeps its width.
+		next[to.side].push(from.slots.length === 0 ? { ...newColumn([pane]), width: from.width } : newColumn([pane]));
+		return next;
+	}
+
+	const column = [...next.left, ...next.right].find((c) => c.slots.some((slot) => slot.panes.includes(to.pane)))!;
+	const index = column.slots.findIndex((slot) => slot.panes.includes(to.pane));
+	const target = column.slots[index];
+	if (to.place === 'tab') {
+		target.panes.push(pane);
+	} else {
+		const added: Slot = { panes: [pane], height: 0 };
+		if (to.place === 'above') shareHeight(added, target);
+		else shareHeight(target, added);
+		column.slots.splice(to.place === 'above' ? index : index + 1, 0, added);
+	}
+	column.width = Math.max(column.width, columnWidth(column, 'width'));
+	return next;
+}
+
+/** Takes a pane out, along with the slot or column it leaves empty, and returns the column it was in. */
+function takePane(arrangement: Arrangement, pane: PaneId): Column {
+	const from = [...arrangement.left, ...arrangement.right].find((column) =>
+		column.slots.some((slot) => slot.panes.includes(pane)),
+	)!;
+	for (const slot of from.slots) slot.panes = slot.panes.filter((other) => other !== pane);
+	from.slots = from.slots.filter((slot) => slot.panes.length > 0);
+	for (const side of SIDES) arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
+	return from;
+}
+
+export interface MoveOption {
+	to: Destination;
+	label: string;
+	/** Whether the window has room for the result. */
+	fits: boolean;
+}
+
+/** Everywhere else a pane can go, in the order the slots stand on screen. */
+export function moveOptions(screen: Arrangement, pane: PaneId, workspaceWidth: number): MoveOption[] {
+	const options: { to: Destination; label: string }[] = [
+		{ to: { place: 'column', side: 'left' }, label: 'Move Left of 3D View' },
+		{ to: { place: 'column', side: 'right' }, label: 'Move Right of 3D View' },
+	];
+	for (const { panes } of [...screen.left, ...[...screen.right].reverse()].flatMap((column) => column.slots)) {
+		const others = panes.filter((other) => other !== pane);
+		if (others.length === 0) continue;
+		const names = others.map((other) => PANES[other].title).join(' and ');
+		options.push({ to: { place: 'above', pane: others[0] }, label: `Move Above ${names}` });
+		options.push({ to: { place: 'below', pane: others[0] }, label: `Move Below ${names}` });
+		if (!panes.includes(pane)) options.push({ to: { place: 'tab', pane: others[0] }, label: `Tab with ${names}` });
+	}
+	return options.flatMap((option) => {
+		const result = movePane(screen, pane, option.to);
+		if (sameArrangement(result, screen)) return [];
+		return [{ ...option, fits: arrangementFits(result, workspaceWidth) }];
 	});
-	return widths;
 }
 
-/** The widest a column can be dragged while the others keep their width on screen. */
-export function columnMaxWidth(
-	{ left, right }: Arrangement,
-	column: Column,
-	widths: Partial<Record<WidthKey, number>>,
-	workspaceWidth: number,
-): number {
-	const columns = [...left, ...right];
-	const others = sum(columns.filter((c) => c.width !== column.width).map((c) => widths[c.width] ?? 0));
-	return Math.max(columnMinWidth(column), sideWidth(columns, workspaceWidth) - others);
-}
-
-export function clampExplorerHeight(height: number, workspaceHeight: number): number {
-	const max = Math.max(120, Math.floor(workspaceHeight * 0.7));
-	return Math.max(MIN_EXPLORER_HEIGHT, Math.min(max, height));
-}
-
-/** Where one pane or splitter goes in the workspace's CSS grid. */
+/** Where something goes in the workspace's CSS grid, which has one row. */
 export interface Placement {
 	column: number;
-	/** Omitted for anything as tall as the workspace. */
-	row?: number;
+	/** In px, for anything that shares its column with others. The lowest is as tall as what is left. */
+	top?: number;
+	height?: number;
 }
 
 export interface WorkspaceGrid {
 	templateColumns: string;
-	templateRows: string;
-	panes: Partial<Record<PaneId | 'viewport', Placement>>;
-	/** The vertical splitter that resizes each column, on the side facing the viewport. */
-	columnSplitters: { column: Column; placement: Placement; side: 'left' | 'right' }[];
-	/** The horizontal splitter under the Explorer, when something is stacked below it. */
-	explorerSplitter: Placement | null;
-	/** The pane in the window's bottom right corner, which leaves room for the resize grip. */
-	corner: PaneId | 'viewport';
+	viewport: Placement;
+	/** Panes in the same slot have the same place. */
+	panes: Record<PaneId, Placement>;
+	/** The vertical splitter that resizes each column, on the side facing the 3D view. */
+	columnSplitters: { side: Side; column: number; name: string; placement: Placement }[];
+	/** The horizontal splitter under each slot but the last, numbered by the slot above it. */
+	slotSplitters: { side: Side; column: number; slot: number; name: string; placement: Placement }[];
+	/** The panes in the window's bottom right corner, which leave room for the resize grip. */
+	corner: PaneId[];
 }
 
-export function workspaceGrid(
-	{ left, right }: Arrangement,
-	widths: Partial<Record<WidthKey, number>>,
-	explorerHeight: number,
-): WorkspaceGrid {
+/** Lays out an arrangement whose widths are those on screen. */
+export function workspaceGrid(screen: Arrangement, workspaceHeight: number): WorkspaceGrid {
 	const tracks: string[] = [];
 	const addTrack = (track: string): number => tracks.push(track);
-	const grid: WorkspaceGrid = {
-		templateColumns: '',
-		templateRows: 'minmax(0, 1fr)',
-		panes: {},
-		columnSplitters: [],
-		explorerSplitter: null,
-		corner: 'viewport',
+	const panes: Partial<Record<PaneId, Placement>> = {};
+	const columnSplitters: WorkspaceGrid['columnSplitters'] = [];
+	const slotSplitters: WorkspaceGrid['slotSplitters'] = [];
+	const nameOf = (slots: Slot[]) => `the ${slots.map((slot) => PANES[slot.panes[0]].noun).join(' and ')}`;
+
+	const placeColumn = (side: Side, index: number): void => {
+		const column = screen[side][index];
+		const track = addTrack(`${column.width}px`);
+		const heights = slotHeights(column, workspaceHeight);
+		let top = 0;
+		column.slots.forEach((slot, i) => {
+			const last = i === column.slots.length - 1;
+			for (const pane of slot.panes) panes[pane] = { column: track, top, height: last ? undefined : heights[i] };
+			top += heights[i];
+			if (last) return;
+			const placement = { column: track, top, height: SPLITTER_SIZE };
+			slotSplitters.push({ side, column: index, slot: i, name: nameOf([slot]), placement });
+			top += SPLITTER_SIZE;
+		});
+	};
+	const placeSplitter = (side: Side, index: number): void => {
+		const placement = { column: addTrack(`${SPLITTER_SIZE}px`) };
+		columnSplitters.push({ side, column: index, name: nameOf(screen[side][index].slots), placement });
 	};
 
-	const placePanes = (column: Column): void => {
-		const track = addTrack(`${widths[column.width] ?? 0}px`);
-		if (column.panes.length === 1) {
-			grid.panes[column.panes[0]] = { column: track };
-			return;
-		}
-		// Only the Explorer is ever stacked over another pane.
-		const [top, bottom] = column.panes;
-		grid.templateRows = `${explorerHeight}px ${SPLITTER_SIZE}px minmax(0, 1fr)`;
-		grid.panes[top] = { column: track, row: 1 };
-		grid.explorerSplitter = { column: track, row: 2 };
-		grid.panes[bottom] = { column: track, row: 3 };
-	};
-	const placeSplitter = (column: Column, side: 'left' | 'right'): void => {
-		const track = addTrack(`${SPLITTER_SIZE}px`);
-		grid.columnSplitters.push({ column, side, placement: { column: track } });
-	};
-
-	for (const column of left) {
-		placePanes(column);
-		placeSplitter(column, 'left');
+	screen.left.forEach((_, i) => {
+		placeColumn('left', i);
+		placeSplitter('left', i);
+	});
+	const viewport = { column: addTrack('minmax(0, 1fr)') };
+	for (let i = screen.right.length - 1; i >= 0; i--) {
+		placeSplitter('right', i);
+		placeColumn('right', i);
 	}
-	grid.panes.viewport = { column: addTrack('minmax(0, 1fr)') };
-	for (const column of right) {
-		placeSplitter(column, 'right');
-		placePanes(column);
-		grid.corner = column.panes[column.panes.length - 1];
-	}
-	grid.templateColumns = tracks.join(' ');
-	return grid;
+	const outermost = screen.right[0]?.slots ?? [];
+	return {
+		templateColumns: tracks.join(' '),
+		viewport,
+		panes: panes as Record<PaneId, Placement>,
+		columnSplitters,
+		slotSplitters,
+		corner: outermost[outermost.length - 1]?.panes ?? [],
+	};
 }
 
-/** The inline style for a placement; with none given, the element is as tall as the workspace. */
-export function placementStyle(placement: Placement | undefined): string {
-	return placement ? `grid-column: ${placement.column}; grid-row: ${placement.row ?? '1 / -1'}` : '';
+/** The inline style for a placement; with no height, the element reaches the bottom of the workspace. */
+export function placementStyle({ column, top = 0, height }: Placement): string {
+	const place = `grid-area: 1 / ${column}; margin-top: ${top}px;`;
+	return height === undefined ? place : `${place} height: ${height}px; align-self: start;`;
 }
 
-/** Reads a saved layout, keeping the default for anything missing or malformed. */
-export function parseLayout(raw: string | null): StoredLayout {
-	const layout = { ...DEFAULT_LAYOUT };
+/** Reads a saved arrangement, or the default when it is missing, malformed or lacks a pane. */
+export function parseArrangement(raw: string | null): Arrangement {
 	let stored: unknown;
 	try {
 		stored = JSON.parse(raw ?? '');
 	} catch {
-		return layout;
+		return DEFAULT_ARRANGEMENT;
 	}
-	if (typeof stored !== 'object' || stored === null) return layout;
-	const { mode, readmePane, ...sizes } = stored as Record<string, unknown>;
-	if (typeof mode === 'string' && LAYOUT_MODES.includes(mode)) layout.mode = mode as LayoutMode;
-	if (typeof readmePane === 'boolean') layout.readmePane = readmePane;
-	for (const key of ['sidebarWidth', 'modelsWidth', 'paramsWidth', 'readmeWidth', 'modelsHeight'] as const) {
-		const size = sizes[key];
-		if (typeof size === 'number' && Number.isFinite(size)) layout[key] = size;
-	}
-	return layout;
+	return isArrangement(stored) ? { left: stored.left, right: stored.right } : DEFAULT_ARRANGEMENT;
+}
+
+function isArrangement(value: unknown): value is Arrangement {
+	const { left, right } = (value ?? {}) as Record<string, unknown>;
+	if (!Array.isArray(left) || !Array.isArray(right)) return false;
+	const columns: unknown[] = [...left, ...right];
+	const panes = columns.flatMap((column) => {
+		const { slots, width } = (column ?? {}) as Record<string, unknown>;
+		if (!isSize(width) || !Array.isArray(slots) || slots.length === 0) return [null];
+		return slots.flatMap((slot: unknown) => {
+			const { panes, height } = (slot ?? {}) as Record<string, unknown>;
+			return isSize(height) && Array.isArray(panes) && panes.length > 0 ? panes : [null];
+		});
+	});
+	// Every pane once, and nothing else.
+	return JSON.stringify([...panes].sort()) === JSON.stringify(Object.keys(PANES).sort());
+}
+
+function isSize(value: unknown): value is number {
+	return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }

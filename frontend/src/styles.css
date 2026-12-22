@@ -1259,6 +1259,8 @@ dialog.studio-dialog {
 		font-size: var(--markdown-font-size);
 		line-height: var(--markdown-line-height);
 		overflow-wrap: anywhere;
+		/* A pane can be dragged wider than prose reads well. */
+		max-width: var(--markdown-max-width);
 	}
 	.markdown > * + * {
 		margin-top: var(--markdown-block-gap);
@@ -1657,13 +1659,17 @@ dialog.studio-dialog {
 	/*
 	 * A pane header's tabs (Parameters / README): Settings' underlined tabs,
 	 * with no side padding so the first label sits on the gutter like a title.
+	 * In a narrow pane their labels are cut short rather than wrapped.
 	 */
 	.nav-pane__tabs {
+		flex-wrap: nowrap;
+		min-width: 0;
 		gap: var(--nav-pane-tabs-gap);
 	}
 
 	.nav-pane__tabs > .tab {
 		--tab-p: 0;
+		min-width: 0;
 		height: var(--nav-pane-tab-height);
 	}
 
@@ -2528,25 +2534,30 @@ dialog.studio-dialog {
 		opacity: 1;
 	}
 
-	/* A pane's place in the workspace grid; what is inside fills it. */
-	.workspace-pane {
+	/* The workspace grid's items: a pane, whose header stays put over what scrolls, and the 3D view. */
+	.workspace-pane,
+	.workspace-viewport {
 		display: flex;
 		min-width: 0;
 		min-height: 0;
 		overflow: hidden;
 	}
 
-	/* A pane can be dragged wider than prose reads well. */
-	.workspace-pane .markdown {
-		max-width: var(--markdown-max-width);
+	.workspace-pane {
+		flex-direction: column;
 	}
 
-	/* The pane in the window's bottom right corner leaves room for the resize grip. */
-	.workspace-pane--corner > #model-workspace {
+	/* Behind another tab of its slot. It keeps its layout, and with it its scroll position. */
+	.workspace-pane--behind {
+		visibility: hidden;
+	}
+
+	/* What is in the window's bottom right corner leaves room for the resize grip. */
+	.workspace-pane--corner {
 		padding-bottom: var(--window-resize-corner-size);
 	}
 
-	.workspace-pane--corner .viewport-status-bar {
+	.workspace-viewport--corner .viewport-status-bar {
 		padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
 	}
 }

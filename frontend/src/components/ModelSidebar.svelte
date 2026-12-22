@@ -31,6 +31,7 @@
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import IconButton from './IconButton.svelte';
 	import NoticeDot from './NoticeDot.svelte';
+	import Pane from './Pane.svelte';
 	import XIcon from './XIcon.svelte';
 
 	const TAG_HEIGHT_STORAGE_KEY = 'slidercad-explorer-tag-height';
@@ -180,44 +181,37 @@
 	);
 </script>
 
-<section
-	id="models-pane"
-	bind:this={sidebarEl}
-	class="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-base-100"
->
-	<div class="nav-pane__header shrink-0 space-y-2">
-		<div class="flex min-h-6 items-center justify-between gap-1">
-			<span class="truncate text-xs font-semibold tracking-wider uppercase opacity-70"> Explorer </span>
-			<div class="flex shrink-0 items-center gap-0.5">
-				{#if studio.hasLibraries}
-					<IconButton icon={LucideFilePlus} label="Create New" onclick={() => openNewModel()} />
-				{/if}
+<Pane pane="explorer" id="models-pane" bind:element={sidebarEl}>
+	{#snippet actions()}
+		{#if studio.hasLibraries}
+			<IconButton icon={LucideFilePlus} label="Create New" onclick={() => openNewModel()} />
+		{/if}
 
-				<IconButton
-					label="Refresh libraries and models"
-					title="Refresh libraries & models"
-					disabled={studio.modelsLoading}
-					onclick={() => studio.refreshModels()}
-				>
-					<LucideRotateCw class={studio.modelsLoading ? 'animate-spin' : ''} aria-hidden="true" />
-				</IconButton>
+		<IconButton
+			label="Refresh libraries and models"
+			title="Refresh libraries & models"
+			disabled={studio.modelsLoading}
+			onclick={() => studio.refreshModels()}
+		>
+			<LucideRotateCw class={studio.modelsLoading ? 'animate-spin' : ''} aria-hidden="true" />
+		</IconButton>
 
-				<IconButton
-					label="Manage libraries"
-					title={studio.hasMissingRequires
-						? 'Manage libraries (a library needs another library)'
-						: studio.hasLibraryUpdates
-							? 'Manage libraries (library update available)'
-							: 'Manage libraries'}
-					onclick={() => studio.openManageLibraries()}
-				>
-					{#if studio.hasLibraryUpdates || studio.hasMissingRequires}
-						<NoticeDot />
-					{/if}
-					<LucideFolderPlus aria-hidden="true" />
-				</IconButton>
-			</div>
-		</div>
+		<IconButton
+			label="Manage libraries"
+			title={studio.hasMissingRequires
+				? 'Manage libraries (a library needs another library)'
+				: studio.hasLibraryUpdates
+					? 'Manage libraries (library update available)'
+					: 'Manage libraries'}
+			onclick={() => studio.openManageLibraries()}
+		>
+			{#if studio.hasLibraryUpdates || studio.hasMissingRequires}
+				<NoticeDot />
+			{/if}
+			<LucideFolderPlus aria-hidden="true" />
+		</IconButton>
+	{/snippet}
+	{#snippet toolbar()}
 		{#if studio.hasLibraries}
 			<div class="flex items-center gap-1">
 				<input
@@ -309,7 +303,7 @@
 				{/if}
 			</div>
 		{/if}
-	</div>
+	{/snippet}
 
 	{#if studio.hasLibraries && studio.filterDrawerOpen}
 		<div class="explorer-filter-drawer shrink-0" class:explorer-filter-drawer--resizable={hasTagContent}>
@@ -463,7 +457,7 @@
 			<ModelTreeNodes nodes={studio.modelTree} onContextMenu={handleContextMenu} />
 		{/if}
 	</div>
-</section>
+</Pane>
 
 <ExplorerContextMenu
 	open={contextMenu.open}

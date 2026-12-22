@@ -4,11 +4,11 @@
 	import * as api from '../lib/api';
 	import { THEME_OPTIONS } from '../lib/themes';
 	import { studio } from '../lib/studioState.svelte';
-	import type { LayoutMode } from '../lib/layout';
+	import { LAYOUTS, type Arrangement } from '../lib/layout';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import BrandLogo from './BrandLogo.svelte';
 	import Badge from './Badge.svelte';
-	import LayoutModeIcon from './LayoutModeIcon.svelte';
+	import LayoutIcon from './LayoutIcon.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 	import LucideArrowLeft from '~icons/lucide/arrow-left';
 	import LucideArrowRight from '~icons/lucide/arrow-right';
@@ -18,12 +18,6 @@
 	import MenuItem from './MenuItem.svelte';
 	import IconButton from './IconButton.svelte';
 	import { iconButtonClass } from '../lib/iconButton';
-
-	const LAYOUT_OPTIONS: { mode: LayoutMode; label: string }[] = [
-		{ mode: 'stacked', label: 'Single Column' },
-		{ mode: 'side-by-side', label: 'Side by Side' },
-		{ mode: 'right', label: 'Right Parameters' },
-	];
 
 	let isMac = $derived(studio.os === 'darwin');
 	let settingsTitle = $derived(
@@ -95,8 +89,8 @@
 		}
 	});
 
-	function selectLayout(mode: LayoutMode) {
-		workspaceLayout.setMode(mode);
+	function selectLayout(arrangement: Arrangement) {
+		workspaceLayout.setArrangement(arrangement);
 		if (document.activeElement instanceof HTMLElement) {
 			document.activeElement.blur();
 		}
@@ -154,14 +148,19 @@
 				title="Layout view"
 				aria-label="Layout view"
 			>
-				<LayoutModeIcon mode={workspaceLayout.mode} />
+				<LayoutIcon arrangement={workspaceLayout.arrangement} />
 			</div>
-			<ul class="menu-list dropdown-content w-48">
-				{#each LAYOUT_OPTIONS as { mode, label } (mode)}
+			<ul class="menu-list dropdown-content w-52">
+				{#each LAYOUTS as { label, arrangement } (label)}
 					<li>
-						<MenuItem {label} selected={workspaceLayout.mode === mode} onclick={() => selectLayout(mode)}>
+						<MenuItem
+							{label}
+							title="Put every pane back where this layout has it, at its usual size"
+							selected={workspaceLayout.preset?.label === label}
+							onclick={() => selectLayout(arrangement)}
+						>
 							{#snippet leading()}
-								<LayoutModeIcon {mode} class="menu-list__icon" />
+								<LayoutIcon {arrangement} class="menu-list__icon" />
 							{/snippet}
 						</MenuItem>
 					</li>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, type Snippet } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Alert from './components/Alert.svelte';
 	import CadViewport from './components/CadViewport.svelte';
 	import ExportModal from './components/ExportModal.svelte';
@@ -18,7 +18,7 @@
 	import Splitter from './components/Splitter.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
-	import { placementStyle, type PaneId, type WidthKey } from './lib/layout';
+	import { placementStyle } from './lib/layout';
 	import { studio } from './lib/studioState.svelte';
 	import { isTextEntry } from './lib/textEntry';
 	import { shouldShowWindowResizeHandles } from './lib/windowResize';
@@ -29,13 +29,6 @@
 	let showWindowResizeHandles = $derived(
 		shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
 	);
-
-	const COLUMN_NAMES: Record<WidthKey, string> = {
-		sidebarWidth: 'the Explorer and parameters',
-		modelsWidth: 'the Explorer',
-		paramsWidth: 'the parameters',
-		readmeWidth: 'the README',
-	};
 
 	function dialogOpen(): boolean {
 		return (
@@ -92,6 +85,7 @@
 		if (mod && !e.altKey && key === 'f') {
 			e.preventDefault();
 			if (!studio.hasLibraries) return;
+			studio.showTab('explorer');
 			void tick().then(() => {
 				const searchEl = document.getElementById('model-search-input') as HTMLInputElement | null;
 				searchEl?.focus();
@@ -210,54 +204,45 @@
 	</div>
 {/if}
 
-{#snippet pane(id: PaneId | 'viewport', content: Snippet)}
-	<div
-		class="workspace-pane"
-		class:workspace-pane--corner={showWindowResizeHandles && grid.corner === id}
-		style={placementStyle(grid.panes[id])}
-	>
-		{@render content()}
-	</div>
-{/snippet}
-
-{#snippet explorer()}<ModelSidebar />{/snippet}
-{#snippet params()}<ModelWorkspace />{/snippet}
-{#snippet readme()}<ReadmePane />{/snippet}
-{#snippet viewport()}<CadViewport />{/snippet}
-
 <div
 	id="workspace-root"
 	bind:this={workspaceEl}
-	class="workspace grid min-h-0 flex-1 overflow-hidden"
+	class="workspace grid min-h-0 flex-1 grid-rows-1 overflow-hidden"
 	class:workspace--cards={studio.sectionStyle === 'cards'}
-	style="grid-template-columns: {grid.templateColumns}; grid-template-rows: {grid.templateRows};"
+	style="grid-template-columns: {grid.templateColumns};"
 >
-	<!-- The grid places these, so the order here never changes and the viewport is never remounted. -->
-	{@render pane('explorer', explorer)}
-	{@render pane('params', params)}
-	{#if grid.panes.readme}
-		{@render pane('readme', readme)}
+	<!-- Each pane places itself in the grid, so the order here never changes and nothing is remounted by a move. -->
+	<ModelSidebar />
+	<ModelWorkspace />
+	{#if workspaceLayout.isInFront('readme')}
+		<ReadmePane />
 	{/if}
-	{@render pane('viewport', viewport)}
+	<div
+		class="workspace-viewport"
+		class:workspace-viewport--corner={showWindowResizeHandles && grid.corner.length === 0}
+		style={placementStyle(grid.viewport)}
+	>
+		<CadViewport />
+	</div>
 
-	{#if grid.explorerSplitter}
+	{#each grid.slotSplitters as { side, column, slot, name, placement } (`${side}-${column}-${slot}`)}
 		<Splitter
 			orientation="horizontal"
-			pane="the Explorer"
-			style={placementStyle(grid.explorerSplitter)}
-			onStart={() => workspaceLayout.startExplorerResize()}
+			pane={name}
+			style={placementStyle(placement)}
+			onStart={() => workspaceLayout.startSlotResize(side, column, slot)}
 			onEnd={() => workspaceLayout.save()}
-			onReset={() => workspaceLayout.resetExplorerHeight()}
+			onReset={() => workspaceLayout.resetSlots(side, column, slot)}
 		/>
-	{/if}
-	{#each grid.columnSplitters as { column, placement, side } (column.width)}
+	{/each}
+	{#each grid.columnSplitters as { side, column, name, placement } (`${side}-${column}`)}
 		<Splitter
 			orientation="vertical"
-			pane={COLUMN_NAMES[column.width]}
+			pane={name}
 			style={placementStyle(placement)}
-			onStart={() => workspaceLayout.startColumnResize(column, side)}
+			onStart={() => workspaceLayout.startColumnResize(side, column)}
 			onEnd={() => workspaceLayout.save()}
-			onReset={() => workspaceLayout.resetColumn(column)}
+			onReset={() => workspaceLayout.resetColumn(side, column)}
 		/>
 	{/each}
 </div>

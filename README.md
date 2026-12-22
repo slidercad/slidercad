@@ -108,8 +108,8 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
   timer, Cancel Build support, crash auto-recovery, and clean process-group
   teardown.
 - **Interactive 3D CAD Viewport**: Lazy-loaded, permanently mounted
-  `three-cad-viewer` across 3 resizable layouts (`Single Column`,
-  `Side by Side`, `Right Parameters`) preserving camera pose, clipping planes,
+  `three-cad-viewer` beside panes you can move, stack, tab and resize (or reset
+  to one of 4 layouts), preserving camera pose, clipping planes,
   ortho/perspective mode, grid/axes, transparency, black edges, and part-tree
   visibility across parameter edits, presets, layout switches, and hot reloads,
   with optional `preview_<stem>` / `show_reference(...)` context geometry
