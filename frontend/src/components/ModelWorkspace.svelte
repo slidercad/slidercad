@@ -3,12 +3,14 @@
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
+	import { paramSections } from '../lib/paramSections.svelte';
 	import { modelReadmeDir } from '../lib/readmeLinks';
 	import { linkedGroups, readmeLinksByPath } from '../lib/readmeParameters';
 	import type { ParamField as ParamFieldType, ReadmeHeading } from '../lib/types';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
+	import CollapseAllButton from './CollapseAllButton.svelte';
 	import Pane from './Pane.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamGroup from './ParamGroup.svelte';
@@ -105,6 +107,14 @@
 {/snippet}
 
 <Pane pane="params" id="model-workspace">
+	{#snippet actions()}
+		<CollapseAllButton
+			anyOpen={paramSections.anyOpen}
+			canExpand={paramSections.canExpand}
+			onCollapse={() => paramSections.collapseAll()}
+			onExpand={() => paramSections.expandAll()}
+		/>
+	{/snippet}
 	{#snippet toolbar()}
 		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript}
 			<PresetBar />

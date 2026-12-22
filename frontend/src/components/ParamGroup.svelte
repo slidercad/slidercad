@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { paramSections } from '../lib/paramSections.svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import ParamLabel from './ParamLabel.svelte';
 
@@ -39,6 +40,21 @@
 	const descriptionId = $props.id();
 	let groupClass = $derived(`param-group ${section ? 'nav-pane__section' : 'param-group--card'}`);
 	let headerClass = $derived(`param-group__header ${section ? 'nav-pane__band' : ''}`);
+
+	$effect(() => {
+		if (!section || !collapsible) return;
+		return paramSections.add({
+			get open() {
+				return open;
+			},
+			set open(value) {
+				open = value;
+			},
+			get inactive() {
+				return inactive;
+			},
+		});
+	});
 </script>
 
 {#snippet header()}

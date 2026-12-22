@@ -47,15 +47,21 @@ interface PaneInfo {
 }
 
 export const PANES: Record<PaneId, PaneInfo> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 150, width: 280, headerButtons: 4 },
-	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
+	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 5 },
+	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 2 },
 	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 2 },
 };
 
 export const PANE_IDS = Object.keys(PANES) as PaneId[];
 
-/** What a slot with tabs asks for, whichever panes they are, so putting them in another order resizes nothing. */
-const TABS_WIDTH = { minWidth: 220, width: 320 };
+/**
+ * What a slot with two or three tabs asks for, whichever panes they are, so putting them in another order
+ * resizes nothing. At its least it has room for their icons and the most buttons a header can have.
+ */
+const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
+	2: { minWidth: 220, width: 320 },
+	3: { minWidth: 256, width: 320 },
+};
 
 export const SPLITTER_SIZE = 1;
 export const VIEWPORT_MIN_WIDTH = 420;
@@ -147,7 +153,7 @@ export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
 
 /** The width a column starts with, or the least it can have. */
 export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'minWidth'): number {
-	return Math.max(...slots.map(({ panes }) => (panes.length > 1 ? TABS_WIDTH : PANES[panes[0]])[size]));
+	return Math.max(...slots.map(({ panes }) => (TABS_WIDTH[panes.length] ?? PANES[panes[0]])[size]));
 }
 
 export function sum(values: number[]): number {

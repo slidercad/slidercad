@@ -5,6 +5,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import Alert from './Alert.svelte';
+	import CollapseAllButton from './CollapseAllButton.svelte';
 	import ExplorerContextMenu, { type ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
 	import AgentPromptModal from './AgentPromptModal.svelte';
@@ -26,8 +27,6 @@
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideListFilter from '~icons/lucide/list-filter';
 	import LucideTable2 from '~icons/lucide/table-2';
-	import LucideChevronsDownUp from '~icons/lucide/chevrons-down-up';
-	import LucideChevronsUpDown from '~icons/lucide/chevrons-up-down';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import IconButton from './IconButton.svelte';
 	import NoticeDot from './NoticeDot.svelte';
@@ -210,6 +209,15 @@
 			{/if}
 			<LucideFolderPlus aria-hidden="true" />
 		</IconButton>
+
+		{#if studio.hasLibraries}
+			<CollapseAllButton
+				anyOpen={studio.hasExpandedTreeNodes}
+				canExpand={studio.canExpandFolders}
+				onCollapse={() => studio.collapseAll()}
+				onExpand={() => studio.expandAllFolders()}
+			/>
+		{/if}
 	{/snippet}
 	{#snippet toolbar()}
 		{#if studio.hasLibraries}
@@ -239,22 +247,6 @@
 						studio.filterDrawerOpen = !studio.filterDrawerOpen;
 					}}
 				/>
-				{#if studio.canExpandFolders}
-					<IconButton
-						icon={LucideChevronsUpDown}
-						label="Expand all folders"
-						title="Expand all folders"
-						onclick={() => studio.expandAllFolders()}
-					/>
-				{:else}
-					<IconButton
-						icon={LucideChevronsDownUp}
-						label="Collapse all"
-						title={studio.isFiltering ? 'Collapse all presets' : 'Collapse all folders and presets'}
-						disabled={!studio.hasExpandedTreeNodes}
-						onclick={() => studio.collapseAll()}
-					/>
-				{/if}
 			</div>
 		{/if}
 		{#if studio.hasLibraries && !studio.filterDrawerOpen && studio.hasActiveFilterDrawer}

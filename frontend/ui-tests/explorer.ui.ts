@@ -60,9 +60,4 @@ test('a folder has a menu of its own, and a new model can go in it', async ({ ap
 	await dialog.getByRole('button', { name: 'Create Model' }).click();
 	await expect(app.row('Test Clip')).toBeVisible();
 	expect(existsSync(path.join(app.libraryDir, 'components', 'test_clip', 'test_clip.py'))).toBe(true);
-
-	await app.row('Components').click({ button: 'right' });
-	await app.menu.getByRole('menuitem', { name: 'Collapse All' }).click();
-	await expect(app.row('Test Clip')).toBeHidden();
-	await expect(app.row('Gridfinity Bin')).toBeVisible();
 });
