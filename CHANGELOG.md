@@ -28,7 +28,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
-- In Cards, the outline of the 3D view's toolbar has the same color as the other cards.
+- The outline of the 3D view's toolbar has the color of the theme's other outlines.
 
 ## [0.12.0] - 2026-12-21
 

@@ -200,12 +200,11 @@ html body input[type='radio'] {
 	margin: 0 0 2px 0 !important;
 	overflow: visible !important;
 	z-index: 200;
-	border-color: var(--viewport-toolbar-border-color) !important;
+	border-color: var(--pane-card-border-color) !important;
 }
 
 /* In Cards, the viewer's toolbar is a card, as the panes beside it are */
 .workspace--cards #cad-viewer-root .tcv_cad_toolbar {
-	border-color: var(--pane-card-border-color) !important;
 	border-radius: var(--pane-card-radius) !important;
 	background-color: var(--pane-card-bg) !important;
 }
@@ -690,8 +689,6 @@ dialog.studio-dialog {
 		--window-resize-corner-size: 1rem;
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
-		/* Edged like a field, since it floats on the view with nothing beside it to set it apart. */
-		--viewport-toolbar-border-color: var(--field-border-color);
 		--viewport-status-bar-pad-x: 0.75rem;
 		--viewport-status-bar-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
 
