@@ -34,15 +34,14 @@ interface PaneInfo {
 	/** What it is called in a sentence, after "the". */
 	noun: string;
 	minWidth: number;
-	/** The width it starts with, and its height relative to others in the title bar layouts. */
+	/** The width it starts with. */
 	width: number;
-	height: number;
 }
 
 export const PANES: Record<PaneId, PaneInfo> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 150, width: 280, height: 1 },
-	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320, height: 2 },
-	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, height: 2 },
+	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 150, width: 280 },
+	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320 },
+	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360 },
 };
 
 /** What a slot with tabs asks for, whichever panes they are, so putting them in another order resizes nothing. */
@@ -55,7 +54,7 @@ export const SLOT_MIN_HEIGHT = 100;
 const SIDES: readonly Side[] = ['left', 'right'];
 
 function newSlot(panes: PaneId[]): Slot {
-	return { panes, height: PANES[panes[0]].height };
+	return { panes, height: 1 };
 }
 
 function newColumn(...slots: PaneId[][]): Column {
@@ -63,7 +62,7 @@ function newColumn(...slots: PaneId[][]): Column {
 	return { ...column, width: columnWidth(column, 'width') };
 }
 
-/** The arrangements offered in the title bar. */
+/** The arrangements offered in the title bar, named for where they have panes and not for which ones. */
 export const LAYOUTS: { label: string; arrangement: Arrangement }[] = [
 	{
 		label: 'Single Column',
@@ -74,11 +73,11 @@ export const LAYOUTS: { label: string; arrangement: Arrangement }[] = [
 		arrangement: { left: [newColumn(['explorer']), newColumn(['params', 'readme'])], right: [] },
 	},
 	{
-		label: 'Right Parameters',
+		label: 'Left and Right',
 		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
 	},
 	{
-		label: 'README Under Explorer',
+		label: 'Left Stack and Right',
 		arrangement: { left: [newColumn(['explorer'], ['readme'])], right: [newColumn(['params'])] },
 	},
 ];

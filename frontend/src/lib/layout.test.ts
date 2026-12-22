@@ -29,7 +29,7 @@ const README_BESIDE = move(DEFAULT_ARRANGEMENT, ['readme', { place: 'column', si
 
 describe('workspaceGrid', () => {
 	it('lays out the title bar layouts', () => {
-		const right = grid(layout('Right Parameters'));
+		const right = grid(layout('Left and Right'));
 		expect(right.templateColumns).toBe('280px 1px minmax(0, 1fr) 1px 320px');
 		expect(right.panes.params).toEqual({ column: 5, top: 0, height: undefined });
 		expect(right.panes.readme).toEqual(right.panes.params);
@@ -43,14 +43,14 @@ describe('workspaceGrid', () => {
 
 		const single = grid(layout('Single Column'));
 		expect(single.templateColumns).toBe('320px 1px minmax(0, 1fr)');
-		expect(single.panes.explorer).toEqual({ column: 1, top: 0, height: 300 });
-		expect(single.slotSplitters).toMatchObject([{ name: 'the Explorer', placement: { top: 300, height: 1 } }]);
-		expect(single.panes.params).toEqual({ column: 1, top: 301, height: undefined });
+		expect(single.panes.explorer).toEqual({ column: 1, top: 0, height: 450 });
+		expect(single.slotSplitters).toMatchObject([{ name: 'the Explorer', placement: { top: 450, height: 1 } }]);
+		expect(single.panes.params).toEqual({ column: 1, top: 451, height: undefined });
 	});
 
 	it('gives each column its own slots, and a splitter on the side facing the 3D view', () => {
 		const stacked = move(
-			layout('README Under Explorer'),
+			layout('Left Stack and Right'),
 			['readme', { place: 'below', pane: 'params' }],
 			['explorer', { place: 'column', side: 'right' }],
 		);
@@ -120,7 +120,7 @@ describe('movePane', () => {
 
 	it('splits a slot in half, and gives a pane alone in its column the width it was last dragged to', () => {
 		const joined = move({ ...from, widths: { explorer: 400 } }, ['explorer', { place: 'above', pane: 'params' }]);
-		expect(joined.right[0].slots.map((slot) => slot.height)).toEqual([1, 1]);
+		expect(joined.right[0].slots.map((slot) => slot.height)).toEqual([0.5, 0.5]);
 		expect(move(joined, ['explorer', { place: 'column', side: 'left' }]).left[0].width).toBe(400);
 	});
 
