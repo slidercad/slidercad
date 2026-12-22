@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { PANES } from '../lib/layout';
 	import { iconStrip, type Area } from '../lib/paneDrop';
+	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 
 	/**
@@ -21,7 +22,12 @@
 
 {#if drag}
 	{#each strips as side (side)}
-		<div class="pane-drop-strip" style={areaStyle(iconStrip(side, workspaceLayout))} aria-hidden="true"></div>
+		<div
+			class="pane-drop-strip"
+			class:pane-drop-strip--cards={studio.sectionStyle === 'cards'}
+			style={areaStyle(iconStrip(side, workspaceLayout))}
+			aria-hidden="true"
+		></div>
 	{/each}
 	{#if drag.drop}
 		<div

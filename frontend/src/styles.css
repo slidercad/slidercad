@@ -2591,8 +2591,7 @@ dialog.studio-dialog {
 		height: var(--pane-rail-grip-size);
 	}
 
-	.pane-rail__box:hover,
-	.pane-rail__box:has(:focus-visible) {
+	.pane-rail__box:hover {
 		border-color: var(--pane-rail-box-hover-border-color);
 	}
 
@@ -2602,6 +2601,23 @@ dialog.studio-dialog {
 
 	.pane-rail--right {
 		border-left: var(--border) solid var(--pane-line-color);
+	}
+
+	/* In Cards it is a card as well, and what is beside it brings the gap on that side. */
+	.pane-rail--cards {
+		--pane-rail-box-radius: calc(var(--pane-card-radius) - var(--pane-rail-pad));
+		margin: var(--pane-card-margin);
+		border: var(--border) solid var(--pane-card-border-color);
+		border-radius: var(--pane-card-radius);
+		background-color: var(--pane-card-bg);
+	}
+
+	.pane-rail--cards.pane-rail--left {
+		margin-right: 0;
+	}
+
+	.pane-rail--cards.pane-rail--right {
+		margin-left: 0;
 	}
 
 	/* Over the panes, the 3D view and the splitters between them. */
@@ -2617,6 +2633,10 @@ dialog.studio-dialog {
 	.pane-drop-strip {
 		background-color: var(--pane-rail-bg);
 		opacity: var(--pane-drop-strip-opacity);
+	}
+
+	.pane-drop-strip--cards {
+		border-radius: var(--pane-card-radius);
 	}
 
 	.pane-drop-area {

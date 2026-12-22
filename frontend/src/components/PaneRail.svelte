@@ -30,7 +30,12 @@
 </script>
 
 {#if slots.length > 0}
-	<div class="pane-rail pane-rail--{side}" role="group" aria-label="Collapsed panes">
+	<div
+		class="pane-rail pane-rail--{side}"
+		class:pane-rail--cards={studio.sectionStyle === 'cards'}
+		role="group"
+		aria-label="Collapsed panes"
+	>
 		{#each slots as panes (panes.join())}
 			<div class="pane-rail__box">
 				{#if panes.length > 1}
