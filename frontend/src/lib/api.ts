@@ -27,6 +27,7 @@ import type {
 	RenamePresetResponse,
 	RenderResponse,
 	ResolvedLibrarySource,
+	SavedLayout,
 	SavePresetResponse,
 	ReadOnlyLibraryChange,
 	ScaffoldRequest,
@@ -157,6 +158,14 @@ export function saveAppearance(change: Partial<AppearanceConfig>): Promise<void>
 	return fetchJSON<void>('/api/config/appearance', {
 		method: 'POST',
 		body: JSON.stringify(change),
+	});
+}
+
+/** Saves the user's own pane layouts, all of them at once. */
+export function saveLayouts(layouts: SavedLayout[]): Promise<void> {
+	return fetchJSON<void>('/api/config/layouts', {
+		method: 'POST',
+		body: JSON.stringify({ layouts }),
 	});
 }
 

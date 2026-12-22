@@ -5,10 +5,8 @@ import {
 	columnOf,
 	columnWidth,
 	DEFAULT_ARRANGEMENT,
-	LAYOUTS,
 	moveFromScreen,
 	parseArrangement,
-	sameArrangement,
 	sideOf,
 	SLOT_MIN_HEIGHT,
 	slotHeights,
@@ -55,8 +53,6 @@ class WorkspaceLayout {
 	/** As the window has room for it. */
 	private screen = $derived(arrangementOnScreen(this.arrangement, this.width));
 	grid = $derived(workspaceGrid(this.screen, this.height));
-	/** The title bar layout in use, unless panes have been moved since. */
-	preset = $derived(LAYOUTS.find((layout) => sameArrangement(layout.arrangement, this.arrangement)));
 
 	/** The panes that share a slot with this one, itself included: more than one makes them tabs. */
 	tabsWith(pane: PaneId): PaneId[] {
@@ -124,7 +120,7 @@ class WorkspaceLayout {
 	/** Whether the workspace reaches the window's bottom right corner, where the resize grip is. */
 	hasWindowCorner = $derived(this.collapsedSlots('right').length === 0);
 
-	/** Puts the panes where one of the title bar layouts has them, at the sizes it starts with. */
+	/** Puts the panes where another arrangement has them, at its sizes. */
 	setArrangement(arrangement: Arrangement): void {
 		this.arrangement = arrangement;
 		this.save();

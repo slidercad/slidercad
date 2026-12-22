@@ -4,11 +4,9 @@
 	import * as api from '../lib/api';
 	import { THEME_OPTIONS } from '../lib/themes';
 	import { studio } from '../lib/studioState.svelte';
-	import { LAYOUTS, type Arrangement } from '../lib/layout';
-	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import BrandLogo from './BrandLogo.svelte';
 	import Badge from './Badge.svelte';
-	import LayoutIcon from './LayoutIcon.svelte';
+	import LayoutMenu from './LayoutMenu.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 	import LucideArrowLeft from '~icons/lucide/arrow-left';
 	import LucideArrowRight from '~icons/lucide/arrow-right';
@@ -89,13 +87,6 @@
 		}
 	});
 
-	function selectLayout(arrangement: Arrangement) {
-		workspaceLayout.setArrangement(arrangement);
-		if (document.activeElement instanceof HTMLElement) {
-			document.activeElement.blur();
-		}
-	}
-
 	function selectTheme(themeId: string) {
 		// The theme applies either way; Settings is where a failed save is reported.
 		studio.setTheme(themeId).catch(() => {});
@@ -139,34 +130,7 @@
 	</div>
 
 	<div class="flex flex-none items-center gap-1" class:titlebar-no-drag={studio.hasDesktop}>
-		<!-- Layout Switcher Dropdown -->
-		<div class="dropdown dropdown-end">
-			<div
-				tabindex="0"
-				role="button"
-				class={iconButtonClass({ size: 'titlebar' })}
-				title="Layout view"
-				aria-label="Layout view"
-			>
-				<LayoutIcon arrangement={workspaceLayout.arrangement} />
-			</div>
-			<ul class="menu-list dropdown-content w-52">
-				{#each LAYOUTS as { label, arrangement } (label)}
-					<li>
-						<MenuItem
-							{label}
-							title="Put every pane back where this layout has it, at its usual size"
-							selected={workspaceLayout.preset?.label === label}
-							onclick={() => selectLayout(arrangement)}
-						>
-							{#snippet leading()}
-								<LayoutIcon {arrangement} class="menu-list__icon" />
-							{/snippet}
-						</MenuItem>
-					</li>
-				{/each}
-			</ul>
-		</div>
+		<LayoutMenu />
 
 		<!-- Theme Switcher Dropdown -->
 		<div class="dropdown dropdown-end">

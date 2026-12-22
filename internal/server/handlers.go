@@ -413,6 +413,25 @@ func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleSaveLayouts saves the user's own pane layouts, all of them at once.
+func (s *Server) handleSaveLayouts(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Layouts []config.Layout `json:"layouts"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if !config.ValidLayouts(req.Layouts) {
+		writeError(w, http.StatusBadRequest, "invalid_layouts", "Every layout needs an arrangement and a name of its own")
+		return
+	}
+	if _, err := s.cfgStore.Update(func(c *config.Config) { c.Layouts = req.Layouts }); err != nil {
+		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	running, lastErr := s.worker.Status()
 	starting := s.worker.Starting()

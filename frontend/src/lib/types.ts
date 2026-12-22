@@ -35,6 +35,12 @@ export interface AppearanceConfig {
 	theme_colors?: Record<string, AccentColors>;
 }
 
+/** A pane layout the user saved. The arrangement is as it was saved, which may be by another version. */
+export interface SavedLayout {
+	name: string;
+	arrangement: unknown;
+}
+
 export interface Config extends AppearanceConfig {
 	libraries: Library[];
 	python_path: string;
@@ -48,6 +54,7 @@ export interface Config extends AppearanceConfig {
 	export_quality?: ExportQuality;
 	dismissed_skill_hash?: string;
 	custom_skill_dirs?: string[];
+	layouts?: SavedLayout[];
 	/** Unset means the mode's default; read `ConfigResponse.updates_check_enabled` for the effective value. */
 	check_for_updates?: boolean;
 	/** Release (without "v") whose update notice the user has seen. */

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,27 @@ func (t ThemeColors) Valid() bool {
 	return true
 }
 
+// Layout is an arrangement of the window's panes that the user saved under a name. The arrangement is
+// the frontend's own JSON, kept as it is.
+type Layout struct {
+	Name        string          `json:"name"`
+	Arrangement json.RawMessage `json:"arrangement"`
+}
+
+// ValidLayouts reports whether every layout has an arrangement and a name no other has, whatever its case.
+func ValidLayouts(layouts []Layout) bool {
+	seen := make(map[string]struct{}, len(layouts))
+	for _, layout := range layouts {
+		name := strings.ToLower(layout.Name)
+		_, taken := seen[name]
+		if taken || name == "" || name != strings.TrimSpace(name) || !bytes.HasPrefix(layout.Arrangement, []byte("{")) {
+			return false
+		}
+		seen[name] = struct{}{}
+	}
+	return true
+}
+
 // Config holds persisted user settings for SliderCAD.
 type Config struct {
 	Libraries    []Library `json:"libraries"`
@@ -80,6 +102,7 @@ type Config struct {
 	SectionStyle string    `json:"section_style,omitempty"` // empty means full width
 	// ThemeColors is keyed by theme id.
 	ThemeColors         map[string]ThemeColors `json:"theme_colors,omitempty"`
+	Layouts             []Layout               `json:"layouts,omitempty"`
 	PresetSaveScope     string                 `json:"preset_save_scope,omitempty"` // "user" or "library"
 	OnboardingCompleted bool                   `json:"onboarding_completed,omitempty"`
 	OnboardingSkipped   bool                   `json:"onboarding_skipped,omitempty"`
@@ -152,6 +175,7 @@ func cloneConfig(src Config) Config {
 		copy(out.CustomSkillDirs, src.CustomSkillDirs)
 	}
 	out.ThemeColors = maps.Clone(src.ThemeColors)
+	out.Layouts = slices.Clone(src.Layouts)
 	if src.CheckForUpdates != nil {
 		v := *src.CheckForUpdates
 		out.CheckForUpdates = &v
