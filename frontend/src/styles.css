@@ -412,74 +412,9 @@ input.no-spinner {
 	--grab-after: var(--splitter-cards-grab-after);
 }
 
-/*
- * Between two panes in Cards, a handle of dots shows where to drag. The glow starts from each end of it.
- * The dots are two columns (or rows) of one repeated dot.
- */
-.workspace--cards > .splitter {
-	--glow-gap: calc(var(--splitter-handle-length) / 2);
-	--glow:
-		transparent calc(50% - var(--splitter-handle-glow-reach)),
-		var(--splitter-glow-color) calc(50% - var(--glow-gap)), transparent calc(50% - var(--glow-gap)),
-		transparent calc(50% + var(--glow-gap)), var(--splitter-glow-color) calc(50% + var(--glow-gap)),
-		transparent calc(50% + var(--splitter-handle-glow-reach));
-	--dot: radial-gradient(
-		circle at 2px 2px,
-		currentColor var(--splitter-dot-radius),
-		transparent calc(var(--splitter-dot-radius) + 0.35px)
-	);
-	--handle-start: round(50% - var(--splitter-handle-length) / 2, 1px);
-	--handle-side: calc(50% - var(--splitter-handle-width) / 2 + var(--shift));
-}
-
-.workspace--cards > .splitter::after {
-	content: '';
-	position: absolute;
-	pointer-events: none;
-	border: var(--border) solid transparent;
-	border-radius: var(--splitter-handle-radius);
-	color: var(--splitter-dot-color);
-	transition:
-		color 120ms ease,
-		border-color 120ms ease;
-}
-
-.workspace--cards > .splitter:hover::after,
-.workspace--cards > .splitter.dragging::after {
-	border-color: var(--splitter-handle-border-color);
-	color: var(--splitter-dot-active-color);
-	transition-delay: var(--splitter-hover-delay);
-}
-
-.workspace--cards > .splitter.dragging::after {
-	transition-delay: 0s;
-}
-
-.workspace--cards > .splitter-v::after {
-	top: var(--handle-start);
-	left: var(--handle-side);
-	width: var(--splitter-handle-width);
-	height: var(--splitter-handle-length);
-	padding-block: var(--splitter-handle-pad);
-	background:
-		var(--dot) 1px 0 / 4px 5px repeat-y content-box,
-		var(--dot) 6px 0 / 4px 5px repeat-y content-box;
-}
-
-/* The pane above fades out right down to the splitter, so its handle and glow move into the clear space below. */
+/* The pane above fades out right down to the splitter, so its glow moves into the clear space below. */
 .workspace--cards > .splitter-h {
 	--shift: calc(var(--grab-after) / 2);
-}
-
-.workspace--cards > .splitter-h::after {
-	top: var(--handle-side);
-	left: var(--handle-start);
-	width: var(--splitter-handle-length);
-	height: var(--splitter-handle-width);
-	padding-inline: var(--splitter-handle-pad);
-	background:
-		var(--dot) 0 1px / 5px 4px repeat-x content-box,
-		var(--dot) 0 6px / 5px 4px repeat-x content-box;
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
@@ -611,17 +546,6 @@ dialog.studio-dialog {
 		/* How much of the line lights up, its faded ends included */
 		--splitter-glow-length: 80%;
 		--splitter-hover-delay: 60ms;
-		/* Cards: the handle, and how far the glow reaches from the middle of it. Five pairs of dots fit it on
-		   whole pixels, centred on a 1px line: an odd width, an even length. */
-		--splitter-handle-width: 13px;
-		--splitter-handle-length: 30px;
-		--splitter-handle-pad: 2px;
-		--splitter-handle-glow-reach: 10rem;
-		--splitter-handle-radius: var(--radius-sm);
-		--splitter-handle-border-color: var(--field-border-color);
-		--splitter-dot-radius: 1px;
-		--splitter-dot-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
-		--splitter-dot-active-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
 		/* The strip of icons for collapsed panes. Its background is the title bar's. */
 		--pane-rail-bg: var(--color-base-200);
 		--pane-rail-pad: var(--spacing);
