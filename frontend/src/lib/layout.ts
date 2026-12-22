@@ -256,7 +256,7 @@ export interface IconPlace {
 
 /**
  * Moves one pane, or all those of a slot together, from where a window this wide has them. A move among
- * the icons leaves the rest as the user arranged it.
+ * the icons leaves the rest as the user arranged it, unless only this window has what moves in one slot.
  */
 export function moveFromScreen(
 	arrangement: Arrangement,
@@ -264,9 +264,11 @@ export function moveFromScreen(
 	to: Destination | IconPlace,
 	workspaceWidth: number,
 ): Arrangement {
-	if (to.place === 'icon') return moveIcons(arrangement, moved, to);
-	const joinsIcons = to.place === 'tab' && slotOf(arrangement, to.pane).collapsed;
-	return movePanes(joinsIcons ? arrangement : foldToFit(arrangement, workspaceWidth), moved, to);
+	const amongIcons = to.place === 'icon' || (to.place === 'tab' && slotOf(arrangement, to.pane).collapsed);
+	const { panes } = slotOf(arrangement, moved[0]);
+	const inOneSlot = moved.every((pane) => panes.includes(pane));
+	const from = amongIcons && inOneSlot ? arrangement : foldToFit(arrangement, workspaceWidth);
+	return to.place === 'icon' ? moveIcons(from, moved, to) : movePanes(from, moved, to);
 }
 
 /**
@@ -297,7 +299,9 @@ export function movePanes(arrangement: Arrangement, moved: PaneId[], to: Destina
 	const next = structuredClone(arrangement);
 	const from = takePanes(next, moved);
 	const joined = to.place === 'column' ? addColumn(next, moved, to) : joinColumn(next, moved, to);
-	if (joined !== from) joined.width = Math.max(joined.width, columnWidth(joined, 'width'));
+	const movesColumn = to.place === 'column' && from.slots.length === 0;
+	if (movesColumn) joined.width = from.width;
+	else if (joined !== from) joined.width = Math.max(joined.width, columnWidth(joined, 'width'));
 	// A pane that now has a column to itself gets the width it was last dragged to.
 	for (const column of [from, joined]) {
 		const panes = column.slots.flatMap((slot) => slot.panes);

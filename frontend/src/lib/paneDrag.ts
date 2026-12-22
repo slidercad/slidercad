@@ -6,8 +6,8 @@ import { workspaceLayout } from './workspaceLayout.svelte';
 const DRAG_THRESHOLD = 5;
 
 /**
- * Lets a press on a pane's title, tab or icon drag that pane, or on the grip of a box of icons all of its
- * panes, once the pointer has gone further than a click. Returns what cancels it.
+ * Lets a press on a pane's title, tab or icon drag that pane, or on the rest of a header or the grip of a
+ * box of icons all the panes there, once the pointer has gone further than a click. Returns what cancels it.
  */
 export function startPaneDrag(evt: PointerEvent, panes: PaneId[]): () => void {
 	const workspace = document.querySelector('.workspace')!;

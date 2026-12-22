@@ -33,7 +33,10 @@ function loadArrangement(): Arrangement {
 	}
 }
 
-/** A pane being dragged by its header or icon, or a slot's panes by their box: where the pointer is in the workspace, and what a drop there does. */
+/**
+ * A pane being dragged by its tab or icon, or all those of a slot by their header or box: where the pointer
+ * is in the workspace, and what a drop there does.
+ */
 interface PaneDrag {
 	panes: PaneId[];
 	x: number;
