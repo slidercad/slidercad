@@ -529,9 +529,11 @@ dialog.studio-dialog {
 @layer base {
 	/* Declared on every themed container as well as :root: a token that reads another (--hint-warning-color
 	   reads --warning-text-color) resolves where it is declared, so a nested data-theme needs its own copy
-	   to follow its own overrides. A theme, and so a preview of one, can then apply to any subtree. */
+	   to follow its own overrides. A theme, and so a preview of one, can then apply to any subtree.
+	   Only SliderCAD's themes: three-cad-viewer sets "light" or "dark" on itself, and has to inherit the
+	   overrides of the theme around it. */
 	:root,
-	[data-theme] {
+	[data-theme^='slider-'] {
 		/* App-wide */
 		--app-font-family: var(--font-sans);
 		--app-bg: var(--color-base-100);
@@ -951,8 +953,8 @@ dialog.studio-dialog {
 
 	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
 	   the defaults above and win their specificity tie. They apply to any element with the theme's
-	   data-theme (three-cad-viewer only sets "light" or "dark", so ids cannot collide). Dark needs
-	   only a brighter error: its other fills are pale enough to read as text, which is the default. */
+	   data-theme. Dark needs only a brighter error: its other fills are pale enough to read as text,
+	   which is the default. */
 	[data-theme='slider-light'] {
 		--pane-line-color: color-mix(in oklab, var(--color-base-300) 97%, black);
 		--primary-text-color: oklch(44% 0.114 245);

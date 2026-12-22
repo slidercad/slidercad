@@ -26,6 +26,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **The dots between panes in Cards are gone.** Point at the gap and a line lights up along it, as it does with full-width sections.
 - The Explorer starts wider, at 280 pixels instead of 210.
 
+### Fixed
+
+- In Cards, the outline of the 3D view's toolbar has the same color as the other cards.
+
 ## [0.12.0] - 2026-12-21
 
 **Upgrading from 0.11.** Your settings, libraries and presets carry over. Check these:
