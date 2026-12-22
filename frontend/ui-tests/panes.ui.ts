@@ -128,8 +128,7 @@ test('tabs collapse to one box of icons, which can be moved and opened together'
 test('tabs are all names or all icons, whichever is in front', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
-	await app.explorer.getByText('Explorer', { exact: true }).click({ button: 'right' });
-	await app.menu.getByRole('menuitem', { name: 'Tab with Parameters and README' }).click();
+	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.5);
 	await expect(app.parameters).toBeHidden();
 
 	const row = page.getByRole('tablist', { name: 'Panes' });

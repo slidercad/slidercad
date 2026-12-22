@@ -4,21 +4,18 @@
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { withPaneShortcut } from '../lib/paneHints';
 	import { studio } from '../lib/studioState.svelte';
-	import { isTextEntry } from '../lib/textEntry';
 	import { shouldShowWindowResizeHandles } from '../lib/windowResize';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucidePanelLeftClose from '~icons/lucide/panel-left-close';
 	import LucidePanelRightClose from '~icons/lucide/panel-right-close';
 	import IconButton from './IconButton.svelte';
-	import PaneMoveMenu from './PaneMoveMenu.svelte';
 	import PaneTabs from './PaneTabs.svelte';
 
 	/**
 	 * One of the workspace's panes, in its place in the workspace's grid. Its header has the tabs of the
 	 * slot it is in, or its title when it has the slot to itself. Dragging the title or a tab moves that
-	 * pane, and right-clicking the header offers the same places. Its button, or a double-click on the
-	 * header, collapses the slot with all its tabs. Behind another tab or collapsed, the pane stays mounted and laid out, so
-	 * it keeps its scroll position.
+	 * pane. The header's button, or a double-click on it, collapses the slot with all its tabs. Behind
+	 * another tab or collapsed, the pane stays mounted and laid out, so it keeps its scroll position.
 	 */
 	interface Props {
 		pane: PaneId;
@@ -42,7 +39,6 @@
 			&& workspaceLayout.grid.corner.includes(pane)
 			&& shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
 	);
-	let menu = $state<{ pane: PaneId; x: number; y: number; focused: Element | null } | null>(null);
 	let cancelDrag: (() => void) | undefined;
 
 	onDestroy(() => cancelDrag?.());
@@ -68,18 +64,7 @@
 
 	/** Whether a press in the header's top row is on something of its own there, and not on the title or a tab. */
 	function isOnControl(target: EventTarget | null): boolean {
-		return target instanceof Element && target.closest('button:not([data-pane]), [role="menu"]') !== null;
-	}
-
-	function openMenu(evt: MouseEvent) {
-		if (evt.defaultPrevented || (evt.target instanceof Element && isTextEntry(evt.target))) return;
-		evt.preventDefault();
-		menu = { pane: paneOf(evt.target), x: evt.clientX, y: evt.clientY, focused: document.activeElement };
-	}
-
-	function closeMenu() {
-		if (menu?.focused instanceof HTMLElement) menu.focused.focus();
-		menu = null;
+		return target instanceof Element && target.closest('button:not([data-pane])') !== null;
 	}
 
 	function startDrag(evt: PointerEvent) {
@@ -96,8 +81,8 @@
 	class:workspace-pane--corner={atResizeGrip}
 	style={placementStyle(workspaceLayout.placementOf(pane))}
 >
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="nav-pane__header flex shrink-0 flex-col gap-2" oncontextmenu={openMenu}>
+	<div class="nav-pane__header flex shrink-0 flex-col gap-2">
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
 			class="nav-pane__title-row"
 			onpointerdown={startDrag}
@@ -131,7 +116,3 @@
 	</div>
 	{@render children()}
 </section>
-
-{#if menu}
-	<PaneMoveMenu pane={menu.pane} x={menu.x} y={menu.y} onCollapse={() => void collapse()} onClose={closeMenu} />
-{/if}

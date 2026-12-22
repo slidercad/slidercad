@@ -331,47 +331,6 @@ function joinColumn(arrangement: Arrangement, added: PaneId[], to: Exclude<Desti
 	return column;
 }
 
-export interface MoveOption {
-	to: Destination;
-	label: string;
-	/** Whether the window has room for the result. */
-	fits: boolean;
-}
-
-/**
- * Where a pane can go from its menu. There is no "above", which is the other pane moved below: the menu
- * is the short way to every arrangement, and dragging is the direct one.
- */
-export function moveOptions(screen: Arrangement, pane: PaneId, workspaceWidth: number): MoveOption[] {
-	const others = [...screen.left, ...[...screen.right].reverse()]
-		.flatMap((column) => column.slots)
-		.map((slot) => ({
-			shared: slot.panes.includes(pane),
-			panes: slot.panes.filter((other) => other !== pane),
-		}))
-		.filter(({ panes }) => panes.length > 0)
-		.map((slot) => ({ ...slot, names: slot.panes.map((other) => PANES[other].title).join(' and ') }));
-	const options: { to: Destination; label: string }[] = [
-		{ to: { place: 'column', side: 'left' }, label: 'Move Left of 3D View' },
-		{ to: { place: 'column', side: 'right' }, label: 'Move Right of 3D View' },
-		...others.map(({ panes, names }) => ({
-			to: { place: 'below', pane: panes[0] } as const,
-			label: `Move Below ${names}`,
-		})),
-		...others
-			.filter(({ shared }) => !shared)
-			.map(({ panes, names }) => ({
-				to: { place: 'tab', pane: panes[panes.length - 1] } as const,
-				label: `Tab with ${names}`,
-			})),
-	];
-	return options.flatMap((option) => {
-		const result = movePanes(screen, [pane], option.to);
-		if (sameArrangement(result, screen)) return [];
-		return [{ ...option, fits: arrangementFits(result, workspaceWidth) }];
-	});
-}
-
 /** Where something goes in the workspace's CSS grid, which has one row. */
 export interface Placement {
 	column: number;

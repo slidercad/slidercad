@@ -7,7 +7,6 @@ import {
 	foldToFit,
 	LAYOUTS,
 	moveFromScreen,
-	moveOptions,
 	movePanes,
 	parseArrangement,
 	sameArrangement,
@@ -230,31 +229,6 @@ describe('moving icons', () => {
 		const from = collapse(DEFAULT_ARRANGEMENT, 'explorer', 'params');
 		const joined = moveFromScreen(from, ['readme'], { place: 'tab', pane: 'explorer' }, 1600);
 		expect(icons(joined)).toEqual([[['explorer', 'readme']], [['params']]]);
-	});
-});
-
-describe('moveOptions', () => {
-	const labels = (screen: Arrangement, pane: PaneId, width = 1600) =>
-		moveOptions(screen, pane, width).map((option) => option.label + (option.fits ? '' : ' (no room)'));
-
-	it('offers every other place, without saying the same thing twice', () => {
-		expect(labels(DEFAULT_ARRANGEMENT, 'readme')).toEqual([
-			'Move Left of 3D View',
-			'Move Right of 3D View',
-			'Move Below Explorer',
-			'Move Below Parameters',
-			'Tab with Explorer',
-		]);
-		expect(labels(DEFAULT_ARRANGEMENT, 'explorer')).toEqual([
-			'Move Right of 3D View',
-			'Move Below Parameters and README',
-			'Tab with Parameters and README',
-		]);
-	});
-
-	it('marks the places the window has no room for', () => {
-		expect(labels(DEFAULT_ARRANGEMENT, 'readme', 1113)).toContain('Move Right of 3D View');
-		expect(labels(DEFAULT_ARRANGEMENT, 'readme', 1112)).toContain('Move Right of 3D View (no room)');
 	});
 });
 

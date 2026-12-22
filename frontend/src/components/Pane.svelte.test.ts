@@ -20,30 +20,16 @@ function mountPane(pane: PaneId): HTMLElement {
 const isHidden = (pane: HTMLElement) => pane.classList.contains('workspace-pane--hidden');
 const tabs = (pane: HTMLElement) => [...pane.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 const header = (pane: HTMLElement) => pane.querySelector<HTMLElement>('.nav-pane__title-row')!;
-const openMenu = (on: HTMLElement) => {
-	on.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-	flushSync();
-};
 const pointer = (type: string, on: EventTarget, clientX: number, clientY: number) => {
 	on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY }));
 	flushSync();
 };
-const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-const choose = (label: string) => {
-	menuItems()
-		.find((item) => item.textContent?.trim() === label)!
-		.click();
-	flushSync();
-};
-
 describe('Pane', () => {
-	// happy-dom has neither popovers nor pointer capture.
+	// happy-dom has no pointer capture.
 	beforeAll(() => {
-		HTMLElement.prototype.showPopover = () => {};
 		HTMLElement.prototype.setPointerCapture = () => {};
 	});
 	afterAll(() => {
-		Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
 		Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
 	});
 
@@ -74,36 +60,6 @@ describe('Pane', () => {
 		await tick();
 		expect([explorer, params, readme].map(isHidden)).toEqual([false, true, false]);
 		expect(document.activeElement).toBe(tabs(readme)[1]);
-	});
-
-	it('moves from the menu of its header, then the focus returns to where it was', () => {
-		const params = mountPane('params');
-		tabs(params)[0].focus();
-		openMenu(header(params));
-		choose('Move Below Explorer');
-		expect(menuItems()).toEqual([]);
-		expect(tabs(params)).toEqual([]);
-		expect(params.style.marginTop).not.toBe('0px');
-		expect(workspaceLayout.preset).toBeUndefined();
-	});
-
-	it('offers to move the pane whose tab is right-clicked, not the one in front', () => {
-		const params = mountPane('params');
-		openMenu(tabs(params)[1]);
-		choose('Move Right of 3D View');
-		expect(workspaceLayout.tabsWith('params')).toEqual(['params']);
-		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
-	});
-
-	it('disables a place the window has no room for', () => {
-		workspaceLayout.width = 1050;
-		const params = mountPane('params');
-		openMenu(tabs(params)[1]);
-		const disabled = menuItems().filter((item) => item.disabled);
-		expect(disabled.map((item) => item.textContent?.trim())).toEqual([
-			'Move Left of 3D View',
-			'Move Right of 3D View',
-		]);
 	});
 
 	it('moves by dragging its tab, once the pointer has gone further than a click', () => {
@@ -142,7 +98,7 @@ describe('Pane', () => {
 		expect(selects()).toBe(true);
 	});
 
-	it('collapses from its button, a double-click or its menu, and opens again from its icon', async () => {
+	it('collapses from its button or a double-click, and opens again from its icon', async () => {
 		const explorer = mountPane('explorer');
 		mounted.push(mount(PaneRail, { target: document.body, props: { side: 'left' } }));
 		flushSync();
@@ -151,10 +107,6 @@ describe('Pane', () => {
 		for (const collapse of [
 			() => button('Collapse Explorer')!.click(),
 			() => header(explorer).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
-			() => {
-				openMenu(header(explorer));
-				choose('Collapse');
-			},
 		]) {
 			collapse();
 			await tick();

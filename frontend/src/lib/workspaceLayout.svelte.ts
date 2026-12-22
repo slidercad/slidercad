@@ -7,7 +7,6 @@ import {
 	DEFAULT_ARRANGEMENT,
 	LAYOUTS,
 	moveFromScreen,
-	moveOptions,
 	parseArrangement,
 	sameArrangement,
 	sideOf,
@@ -20,7 +19,6 @@ import {
 	type Column,
 	type Destination,
 	type IconPlace,
-	type MoveOption,
 	type PaneId,
 	type Placement,
 	type Side,
@@ -130,10 +128,6 @@ class WorkspaceLayout {
 	setArrangement(arrangement: Arrangement): void {
 		this.arrangement = arrangement;
 		this.save();
-	}
-
-	moveOptions(pane: PaneId): MoveOption[] {
-		return moveOptions(this.screen, pane, this.width);
 	}
 
 	/**
