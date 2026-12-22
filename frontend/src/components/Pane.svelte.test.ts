@@ -116,6 +116,29 @@ describe('Pane', () => {
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
 	});
 
+	it('puts its tabs in another order by dragging one past the next, and keeps the same one in front', () => {
+		const [params, readme] = tabs(mountPane('params'));
+		params.getBoundingClientRect = () => new DOMRect(1292, 8, 80, 24);
+		readme.getBoundingClientRect = () => new DOMRect(1384, 8, 50, 24);
+		pointer('pointerdown', readme, 1400, 20);
+		pointer('pointermove', readme, 1300, 20);
+		pointer('pointerup', readme, 1300, 20);
+		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme', 'params']);
+		expect(workspaceLayout.isInFront('params')).toBe(true);
+	});
+
+	it('selects no text while the pointer is down on its header', () => {
+		const explorer = mountPane('explorer');
+		const selects = () => explorer.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
+		expect(selects()).toBe(true);
+		pointer('pointerdown', header(explorer), 50, 10);
+		expect(selects()).toBe(false);
+		pointer('pointermove', header(explorer), 400, 500);
+		expect(selects()).toBe(false);
+		pointer('pointerup', header(explorer), 50, 500);
+		expect(selects()).toBe(true);
+	});
+
 	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {
 		const explorer = mountPane('explorer');
 		const cancel = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

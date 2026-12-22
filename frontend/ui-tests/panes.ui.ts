@@ -34,6 +34,7 @@ test('a pane is dragged to a new place and is still there after a reload', async
 
 	await drag(page, parametersTab, app.explorer, 0.5, 0.95);
 	await expectBelowExplorer();
+	expect(await page.evaluate(() => getSelection()?.toString()), 'dragging selected no text').toBe('');
 	expect(await viewer!.evaluate((el) => el.isConnected), 'the 3D view was not drawn anew').toBe(true);
 
 	const { height } = await boxOf(app.explorer);
@@ -47,6 +48,23 @@ test('a pane is dragged to a new place and is still there after a reload', async
 	await page.reload();
 	await expect(app.row('Gridfinity Bin')).toBeVisible();
 	await expectBelowExplorer();
+});
+
+test('tabs are dragged into another order', async ({ app }) => {
+	const { page } = app;
+	await app.open('Gridfinity Bin');
+	const tabs = page.getByRole('tablist', { name: 'Panes' }).getByRole('tab');
+	const [parametersTab, readmeTab] = ['Parameters', 'README'].map((name) => page.getByRole('tab', { name }));
+	await expect(tabs).toHaveText(['Parameters', 'README']);
+	const before = await boxOf(app.parameters);
+
+	await drag(page, readmeTab, parametersTab, 0.2, 0.5);
+	await expect(tabs).toHaveText(['README', 'Parameters']);
+	await expect(app.parameters).toBeVisible();
+	expect(await boxOf(app.parameters)).toEqual(before);
+
+	await drag(page, readmeTab, parametersTab, 0.8, 0.5);
+	await expect(tabs).toHaveText(['Parameters', 'README']);
 });
 
 test('tabs stay on one line, and those without room are in a menu', async ({ app }) => {

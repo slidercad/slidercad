@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { arrangementOnScreen, DEFAULT_ARRANGEMENT, movePane, type Arrangement, type PaneId } from './layout';
-import { dropAt } from './paneDrop';
+import { dropAt, type TabArea } from './paneDrop';
 
 const WORKSPACE = { width: 1600, height: 900 };
 
+const tab = (pane: PaneId, left: number, width: number): TabArea => ({
+	pane,
+	area: { left, top: 8, width, height: 24 },
+});
+const TABS = [tab('explorer', 12, 60), tab('params', 1292, 80), tab('readme', 1384, 50)];
+
 function drop(pane: PaneId, x: number, y: number, from: Arrangement = DEFAULT_ARRANGEMENT, width = WORKSPACE.width) {
-	return dropAt(arrangementOnScreen(from, width), pane, x, y, { ...WORKSPACE, width });
+	return dropAt(arrangementOnScreen(from, width), pane, x, y, { ...WORKSPACE, width }, TABS);
 }
 
 // The Explorer spans 0 to 210, and the parameters, with the README's tab, 1280 to 1600.
@@ -39,9 +45,8 @@ describe('dropAt', () => {
 		expect(outermost.left.map((column) => column.slots[0].panes)).toEqual([['readme'], ['explorer']]);
 	});
 
-	it('takes a tab on a header or in the middle, and splits the slot at its top and bottom', () => {
+	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
 		const whole = { left: 0, top: 0, width: 210, height: 900 };
-		expect(drop('params', 100, 10)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
 		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
 		expect(drop('params', 100, 100)).toEqual({
 			to: { place: 'above', pane: 'explorer' },
@@ -53,6 +58,31 @@ describe('dropAt', () => {
 		});
 	});
 
+	it('takes a tab between those in a header, with a line where it goes', () => {
+		const line = (left: number) => ({ area: { left, top: 8, width: 2, height: 24 }, line: true });
+		// The middles of the tabs are at 42, 1332 and 1409.
+		expect(drop('explorer', 1285, 10)).toEqual({
+			to: { place: 'tab', pane: 'params', before: true },
+			...line(1285),
+		});
+		expect(drop('explorer', 1340, 10)).toEqual({
+			to: { place: 'tab', pane: 'readme', before: true },
+			...line(1377),
+		});
+		expect(drop('explorer', 1590, 10)).toEqual({
+			to: { place: 'tab', pane: 'readme', before: false },
+			...line(1439),
+		});
+		expect(drop('params', 5, 10)?.to).toEqual({ place: 'tab', pane: 'explorer', before: true });
+	});
+
+	it('puts the tabs of a slot in another order, once the pointer is past the middle of the next one', () => {
+		expect(drop('readme', 1331, 10)?.to).toEqual({ place: 'tab', pane: 'params', before: true });
+		expect(drop('readme', 1333, 10)).toBeNull();
+		expect(drop('params', 1410, 10)?.to).toEqual({ place: 'tab', pane: 'readme', before: false });
+		expect(drop('params', 1408, 10)).toBeNull();
+	});
+
 	it('finds the slot under the pointer in a split column', () => {
 		const split = movePane(DEFAULT_ARRANGEMENT, 'readme', { place: 'below', pane: 'params' });
 		expect(drop('explorer', 1400, 200, split)?.to).toEqual({ place: 'tab', pane: 'params' });
@@ -62,7 +92,8 @@ describe('dropAt', () => {
 	it('refuses a place the pane is already in', () => {
 		expect(drop('explorer', 100, 450)).toBeNull();
 		expect(drop('explorer', 300, 450)).toBeNull();
-		expect(drop('params', 1400, 10)).toBeNull();
+		expect(drop('params', 1400, 450)).toBeNull();
+		expect(drop('explorer', 100, 10)).toBeNull();
 		expect(drop('readme', 1400, 850)?.to).toEqual({ place: 'below', pane: 'params' });
 	});
 

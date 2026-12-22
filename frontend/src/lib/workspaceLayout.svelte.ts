@@ -18,7 +18,7 @@ import {
 	type PaneId,
 	type Side,
 } from './layout';
-import { dropAt, type Drop } from './paneDrop';
+import { dropAt, type Drop, type TabArea } from './paneDrop';
 
 const LAYOUT_STORAGE_KEY = 'slidercad-layout';
 
@@ -85,17 +85,18 @@ class WorkspaceLayout {
 		return moveOptions(this.screen, pane, this.width);
 	}
 
-	/** Moves a pane from where it is on screen, and shows it there. */
+	/** Moves a pane from where it is on screen, and shows it there unless only the order of its tabs changes. */
 	move(pane: PaneId, to: Destination): void {
+		const reorders = to.place === 'tab' && this.tabsWith(pane).includes(to.pane);
 		this.setArrangement(movePane(this.screen, pane, to));
-		this.show(pane);
+		if (!reorders) this.show(pane);
 	}
 
 	drag = $state.raw<PaneDrag | null>(null);
 
-	/** Drags a pane to a point in the workspace. It stays where it is until `endDrag`. */
-	dragPane(pane: PaneId, x: number, y: number): void {
-		this.drag = { pane, x, y, drop: dropAt(this.screen, pane, x, y, this) };
+	/** Drags a pane to a point in the workspace, whose `tabs` are where they are on screen. It stays put until `endDrag`. */
+	dragPane(pane: PaneId, x: number, y: number, tabs: TabArea[]): void {
+		this.drag = { pane, x, y, drop: dropAt(this.screen, pane, x, y, this, tabs) };
 	}
 
 	/** Lets go of the dragged pane, or with `cancel` puts it back. */

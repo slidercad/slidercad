@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, tick, type Snippet } from 'svelte';
 	import { PANES, placementStyle, type PaneId } from '../lib/layout';
+	import type { TabArea } from '../lib/paneDrop';
 	import { studio } from '../lib/studioState.svelte';
 	import { isTextEntry } from '../lib/textEntry';
 	import { shouldShowWindowResizeHandles } from '../lib/windowResize';
@@ -11,7 +12,7 @@
 	/**
 	 * One of the workspace's panes, in its place in the workspace's grid. Its header has the tabs of the
 	 * slot it is in, or its title when it has the slot to itself. Dragging the title or a tab moves that
-	 * pane, and right-clicking the header offers the same moves. Behind another tab it stays mounted and
+	 * pane, and right-clicking the header offers the same places. Behind another tab it stays mounted and
 	 * laid out, so it keeps its scroll position.
 	 */
 	interface Props {
@@ -65,12 +66,24 @@
 		menu = null;
 	}
 
+	/** Where the tabs and titles on screen are in the workspace. */
+	function tabsOnScreen(workspace: Element): TabArea[] {
+		const origin = workspace.getBoundingClientRect();
+		const shown = '.workspace-pane:not(.workspace-pane--behind) [data-pane]:not(.nav-pane__tab--hidden)';
+		return [...workspace.querySelectorAll<HTMLElement>(shown)].map((tab) => {
+			const { left, top, width, height } = tab.getBoundingClientRect();
+			return { pane: paneOf(tab), area: { left: left - origin.left, top: top - origin.top, width, height } };
+		});
+	}
+
 	function startDrag(evt: PointerEvent) {
 		const target = evt.target as Element;
 		if (evt.button !== 0 || target.closest('button:not([data-pane]), [role="menu"]')) return;
 		const row = evt.currentTarget as HTMLElement;
 		const moved = paneOf(target);
-		const workspace = row.closest('.workspace')!.getBoundingClientRect();
+		const workspace = row.closest('.workspace')!;
+		const origin = workspace.getBoundingClientRect();
+		const tabAreas = tabsOnScreen(workspace);
 		const listeners = new AbortController();
 		const options = { signal: listeners.signal, capture: true };
 
@@ -93,7 +106,7 @@
 				dragging = true;
 				row.setPointerCapture(evt.pointerId);
 			}
-			workspaceLayout.dragPane(moved, e.clientX - workspace.left, e.clientY - workspace.top);
+			workspaceLayout.dragPane(moved, e.clientX - origin.left, e.clientY - origin.top, tabAreas);
 		};
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (!dragging || e.key !== 'Escape') return;
@@ -102,6 +115,8 @@
 			end(true);
 		};
 		window.addEventListener('pointermove', onMove, options);
+		// WebKit selects the text the pointer passes over, even when the press was on text that cannot be selected.
+		window.addEventListener('selectstart', (e) => e.preventDefault(), options);
 		window.addEventListener('pointerup', () => end(false), options);
 		window.addEventListener('pointercancel', () => end(true), options);
 		window.addEventListener('keydown', onKeyDown, options);
@@ -124,8 +139,9 @@
 				<PaneTabs {tabs} front={pane} onSelect={(tab) => void showTab(tab)} />
 			{:else}
 				<span
-					class="min-w-0 flex-1 truncate text-xs font-semibold tracking-wider uppercase opacity-70"
+					class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase opacity-70"
 					title="Drag to move the {PANES[pane].noun}. Right-click for a menu."
+					data-pane={pane}
 				>
 					{PANES[pane].title}
 				</span>

@@ -626,6 +626,7 @@ dialog.studio-dialog {
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
 		--pane-drop-area-radius: var(--radius-box);
+		--pane-drop-line-bg: var(--color-primary);
 		--pane-drag-label-bg: var(--color-base-100);
 		--pane-drag-label-border-color: var(--dropdown-border-color);
 		--pane-drag-label-radius: var(--radius-field);
@@ -2609,6 +2610,13 @@ dialog.studio-dialog {
 		background-color: var(--pane-drop-area-bg);
 		transition: 100ms ease;
 		transition-property: left, top, width, height;
+	}
+
+	/* Where a tab would go. */
+	.pane-drop-area--line {
+		border: 0;
+		border-radius: 0;
+		background-color: var(--pane-drop-line-bg);
 	}
 
 	.pane-drag-label {

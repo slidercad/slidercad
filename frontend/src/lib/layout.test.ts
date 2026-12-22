@@ -84,6 +84,21 @@ describe('movePane', () => {
 		]);
 	});
 
+	it('puts a tab before or after another, in its own slot without resizing the column', () => {
+		const narrow = structuredClone(from);
+		narrow.right[0].width = 230;
+		const swapped = move(narrow, ['readme', { place: 'tab', pane: 'params', before: true }]);
+		expect(shape(swapped)).toEqual([['explorer'], ['readme+params']]);
+		expect(swapped.right).toMatchObject([
+			{ width: 230, slots: narrow.right[0].slots.map(({ height }) => ({ height })) },
+		]);
+		expect(arrangementOnScreen(swapped, 1600).right[0].width).toBe(230);
+		expect(shape(move(swapped, ['readme', { place: 'tab', pane: 'params' }]))).toEqual(shape(from));
+
+		const between = move(from, ['explorer', { place: 'tab', pane: 'readme', before: true }]);
+		expect(shape(between)).toEqual([[], ['params+explorer+readme']]);
+	});
+
 	it('leaves the arrangement it was given alone', () => {
 		const before = JSON.stringify(from);
 		move(from, ['params', { place: 'tab', pane: 'explorer' }]);

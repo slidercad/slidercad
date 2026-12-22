@@ -7,7 +7,7 @@
 export type PaneId = 'explorer' | 'params' | 'readme';
 
 export interface Slot {
-	/** Shown as tabs when there are several. The first decides how much room the slot asks for. */
+	/** Shown as tabs, in this order, when there are several. */
 	panes: PaneId[];
 	/** Its share of the column, relative to the other slots' heights. */
 	height: number;
@@ -43,7 +43,7 @@ export const PANES: Record<PaneId, PaneInfo> = {
 	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, height: 2 },
 };
 
-/** What a slot with tabs needs at least, whichever pane is first. */
+/** What a slot with tabs asks for, whichever panes they are, so putting them in another order resizes nothing. */
 const TABS_WIDTH = { minWidth: 220, width: 320 };
 
 export const SPLITTER_SIZE = 1;
@@ -52,8 +52,13 @@ export const SLOT_MIN_HEIGHT = 100;
 
 const SIDES: readonly Side[] = ['left', 'right'];
 
+/** The relative height a slot with these panes starts with. */
+export function startHeight(panes: PaneId[]): number {
+	return Math.max(...panes.map((pane) => PANES[pane].height));
+}
+
 function newSlot(panes: PaneId[]): Slot {
-	return { panes, height: PANES[panes[0]].height };
+	return { panes, height: startHeight(panes) };
 }
 
 function newColumn(...slots: PaneId[][]): Column {
@@ -92,9 +97,7 @@ export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
 
 /** The width a column starts with, or the least it can have. */
 export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'minWidth'): number {
-	return Math.max(
-		...slots.map(({ panes }) => Math.max(PANES[panes[0]][size], panes.length > 1 ? TABS_WIDTH[size] : 0)),
-	);
+	return Math.max(...slots.map(({ panes }) => (panes.length > 1 ? TABS_WIDTH : PANES[panes[0]])[size]));
 }
 
 function sum(values: number[]): number {
@@ -164,17 +167,20 @@ export function slotHeights({ slots }: Column, workspaceHeight: number): number[
 /** Divides the height two slots have between them as it is when they are new. */
 export function shareHeight(upper: Slot, lower: Slot): void {
 	const total = upper.height + lower.height;
-	const [upperPart, lowerPart] = [upper, lower].map((slot) => PANES[slot.panes[0]].height);
+	const [upperPart, lowerPart] = [upper, lower].map((slot) => startHeight(slot.panes));
 	upper.height = (total * upperPart) / (upperPart + lowerPart);
 	lower.height = total - upper.height;
 }
 
 /**
- * Somewhere a pane can go: a place at another pane's slot, or a column of its own. That goes on the outer
- * side of the column with the pane named, or beside the 3D view when none is.
+ * Somewhere a pane can go: above or below another pane's slot, into that slot as the tab after or before
+ * that pane's, or a column of its own. That goes on the outer side of the column with the pane named, or
+ * beside the 3D view when none is.
  */
 export type Destination =
-	{ place: 'above' | 'below' | 'tab'; pane: PaneId } | { place: 'column'; side: Side; outside?: PaneId };
+	| { place: 'above' | 'below'; pane: PaneId }
+	| { place: 'tab'; pane: PaneId; before?: boolean }
+	| { place: 'column'; side: Side; outside?: PaneId };
 
 export function hasPane({ slots }: Column, pane: PaneId): boolean {
 	return slots.some((slot) => slot.panes.includes(pane));
@@ -189,7 +195,7 @@ export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination
 		const index = outside ? columns.findIndex((c) => hasPane(c, outside)) : columns.length;
 		const column = newColumn([pane]);
 		// A column of its own moves with it, so it keeps its width.
-		if (from.slots.length === 0) column.width = from.width;
+		if (from.column.slots.length === 0) column.width = from.column.width;
 		columns.splice(index, 0, column);
 		return next;
 	}
@@ -198,7 +204,9 @@ export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination
 	const index = column.slots.findIndex((slot) => slot.panes.includes(to.pane));
 	const target = column.slots[index];
 	if (to.place === 'tab') {
-		target.panes.push(pane);
+		target.panes.splice(target.panes.indexOf(to.pane) + (to.before ? 0 : 1), 0, pane);
+		// Its tabs are in another order, but nothing joined the column, so it keeps its width.
+		if (target === from.slot) return next;
 	} else {
 		const added: Slot = { panes: [pane], height: 0 };
 		if (to.place === 'above') shareHeight(added, target);
@@ -209,13 +217,14 @@ export function movePane(arrangement: Arrangement, pane: PaneId, to: Destination
 	return next;
 }
 
-/** Takes a pane out, along with the slot or column it leaves empty, and returns the column it was in. */
-function takePane(arrangement: Arrangement, pane: PaneId): Column {
-	const from = [...arrangement.left, ...arrangement.right].find((column) => hasPane(column, pane))!;
-	for (const slot of from.slots) slot.panes = slot.panes.filter((other) => other !== pane);
-	from.slots = from.slots.filter((slot) => slot.panes.length > 0);
-	for (const side of SIDES) arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
-	return from;
+/** Takes a pane out, along with the slot or column it leaves empty, and returns the ones it was in. */
+function takePane(arrangement: Arrangement, pane: PaneId): { column: Column; slot: Slot } {
+	const column = [...arrangement.left, ...arrangement.right].find((c) => hasPane(c, pane))!;
+	const slot = column.slots.find((s) => s.panes.includes(pane))!;
+	slot.panes = slot.panes.filter((other) => other !== pane);
+	column.slots = column.slots.filter((s) => s.panes.length > 0);
+	for (const side of SIDES) arrangement[side] = arrangement[side].filter((c) => c.slots.length > 0);
+	return { column, slot };
 }
 
 export interface MoveOption {
@@ -247,7 +256,10 @@ export function moveOptions(screen: Arrangement, pane: PaneId, workspaceWidth: n
 		})),
 		...others
 			.filter(({ shared }) => !shared)
-			.map(({ panes, names }) => ({ to: { place: 'tab', pane: panes[0] } as const, label: `Tab with ${names}` })),
+			.map(({ panes, names }) => ({
+				to: { place: 'tab', pane: panes[panes.length - 1] } as const,
+				label: `Tab with ${names}`,
+			})),
 	];
 	return options.flatMap((option) => {
 		const result = movePane(screen, pane, option.to);
