@@ -205,6 +205,49 @@ func TestSaveAppearance(t *testing.T) {
 	}
 }
 
+func TestSaveLayouts(t *testing.T) {
+	srv := newTestServer(t, &stubDialogs{})
+	save := func(body string) int {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/config/layouts", bytes.NewBufferString(body)))
+		return rec.Code
+	}
+
+	if code := save(`{"layouts":[{"name":"Wide","arrangement":{"left":[],"extra":1}},{"name":"Tall","arrangement":{}}]}`); code != http.StatusNoContent {
+		t.Fatalf("saving two layouts: status = %d", code)
+	}
+	for _, bad := range []string{
+		`{"layouts":[{"name":"Wide","arrangement":{}},{"name":"wide","arrangement":{}}]}`,
+		`{"layouts":[{"name":"","arrangement":{}}]}`,
+		`{"layouts":[{"name":" Wide","arrangement":{}}]}`,
+		`{"layouts":[{"name":"Wide"}]}`,
+		`{"layouts":[{"name":"Wide","arrangement":[]}]}`,
+	} {
+		if code := save(bad); code != http.StatusBadRequest {
+			t.Errorf("saving %s: status = %d, want 400", bad, code)
+		}
+	}
+
+	// What the frontend sent comes back whole, also after a restart.
+	reloaded, err := config.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cfg := range []config.Config{srv.cfgStore.Get(), reloaded.Get()} {
+		if len(cfg.Layouts) != 2 || cfg.Layouts[0].Name != "Wide" || cfg.Layouts[1].Name != "Tall" {
+			t.Fatalf("saved layouts = %+v", cfg.Layouts)
+		}
+		var arrangement map[string]any
+		if err := json.Unmarshal(cfg.Layouts[0].Arrangement, &arrangement); err != nil || arrangement["extra"] != 1.0 {
+			t.Fatalf("saved arrangement = %s (%v)", cfg.Layouts[0].Arrangement, err)
+		}
+	}
+
+	if code := save(`{"layouts":[]}`); code != http.StatusNoContent || len(srv.cfgStore.Get().Layouts) != 0 {
+		t.Fatalf("deleting the last layout: status = %d, left %+v", code, srv.cfgStore.Get().Layouts)
+	}
+}
+
 func TestConfigAndThemeHandlers(t *testing.T) {
 	dialogs := &stubDialogs{dirPath: "/tmp/example-project", filePath: "/usr/bin/python3"}
 	srv := newTestServer(t, dialogs)

@@ -72,27 +72,29 @@ function newColumn(...slots: PaneId[][]): Column {
 	return { ...column, width: columnWidth(column, 'width') };
 }
 
-/** The arrangements offered in the title bar, named for where they have panes and not for which ones. */
-export const LAYOUTS: { label: string; arrangement: Arrangement }[] = [
+/** An arrangement in the title bar's layout menu. */
+export interface NamedLayout {
+	name: string;
+	arrangement: Arrangement;
+}
+
+/** SliderCAD's own layouts, the default first. They are named for where they have panes, not for which ones. */
+export const BUILT_IN_LAYOUTS: NamedLayout[] = [
 	{
-		label: 'Single Column',
-		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
-	},
-	{
-		label: 'Side by Side',
-		arrangement: { left: [newColumn(['explorer']), newColumn(['params', 'readme'])], right: [] },
-	},
-	{
-		label: 'Left and Right',
+		name: 'Left and Right',
 		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
 	},
 	{
-		label: 'Left Stack and Right',
+		name: 'Left Stack and Right',
 		arrangement: { left: [newColumn(['explorer'], ['readme'])], right: [newColumn(['params'])] },
+	},
+	{
+		name: 'Single Column',
+		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
 	},
 ];
 
-export const DEFAULT_ARRANGEMENT = LAYOUTS[2].arrangement;
+export const DEFAULT_ARRANGEMENT = BUILT_IN_LAYOUTS[0].arrangement;
 
 export function hasPane({ slots }: Column, pane: PaneId): boolean {
 	return slots.some((slot) => slot.panes.includes(pane));
@@ -412,17 +414,20 @@ export function placementStyle({ column, top = 0, height, width }: Placement): s
 	].join('');
 }
 
-/** Reads a saved arrangement, or the default when it is missing, malformed or lacks a pane. */
+/** A saved arrangement, or null when it is malformed or lacks a pane. */
+export function readArrangement(value: unknown): Arrangement | null {
+	if (!isArrangement(value)) return null;
+	const { left, right, widths, iconOrder } = value;
+	return { left, right, widths, iconOrder };
+}
+
+/** The arrangement in a stored text, or the default when there is none that can be used. */
 export function parseArrangement(raw: string | null): Arrangement {
-	let stored: unknown;
 	try {
-		stored = JSON.parse(raw ?? '');
+		return readArrangement(JSON.parse(raw ?? '')) ?? DEFAULT_ARRANGEMENT;
 	} catch {
 		return DEFAULT_ARRANGEMENT;
 	}
-	if (!isArrangement(stored)) return DEFAULT_ARRANGEMENT;
-	const { left, right, widths, iconOrder } = stored;
-	return { left, right, widths, iconOrder };
 }
 
 function isArrangement(value: unknown): value is Arrangement {

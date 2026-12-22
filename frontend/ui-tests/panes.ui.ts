@@ -125,6 +125,39 @@ test('tabs collapse to one box of icons, which can be moved and opened together'
 	await expect(app.parameters).toBeVisible();
 });
 
+test('a layout is saved, picked again, renamed and deleted', async ({ app }) => {
+	const { page } = app;
+	const menuEntry = async (name: string) => {
+		await page.getByRole('button', { name: 'Layout view' }).click();
+		await page.getByText(name, { exact: true }).click();
+	};
+	await app.open('Gridfinity Bin');
+	await drag(page, page.getByRole('tab', { name: 'Parameters' }), app.explorer, 0.5, 0.95);
+	await page.getByRole('button', { name: 'Collapse Explorer' }).click();
+	const saved = await boxOf(app.parameters);
+
+	await menuEntry('Save Current Layout…');
+	await page.getByLabel('Name', { exact: true }).fill('Mine');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog')).toBeHidden();
+
+	await menuEntry('Left and Right');
+	await expect(app.explorer).toBeVisible();
+	await page.reload();
+	await expect(app.row('Gridfinity Bin')).toBeVisible();
+	await menuEntry('Mine');
+	await expect(app.explorer).toBeHidden();
+	await expect.poll(() => boxOf(app.parameters)).toEqual(saved);
+
+	await menuEntry('Manage Layouts…');
+	await page.getByRole('button', { name: 'Rename Mine' }).click();
+	await page.getByLabel('New name for Mine').fill('Tall');
+	await page.keyboard.press('Enter');
+	await page.getByRole('button', { name: 'Delete Tall' }).click();
+	await page.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(page.getByText('No saved layouts.')).toBeVisible();
+});
+
 test('tabs are all names or all icons, whichever is in front', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');

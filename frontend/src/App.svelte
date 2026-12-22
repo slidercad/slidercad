@@ -4,6 +4,7 @@
 	import CadViewport from './components/CadViewport.svelte';
 	import ExportModal from './components/ExportModal.svelte';
 	import Header from './components/Header.svelte';
+	import ManageLayoutsModal from './components/ManageLayoutsModal.svelte';
 	import ManageLibrariesModal from './components/ManageLibrariesModal.svelte';
 	import ManagePresetsModal from './components/ManagePresetsModal.svelte';
 	import ModelSidebar from './components/ModelSidebar.svelte';
@@ -16,6 +17,7 @@
 	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
 	import CreatePresetModal from './components/CreatePresetModal.svelte';
 	import UpdatePresetModal from './components/UpdatePresetModal.svelte';
+	import SaveLayoutModal from './components/SaveLayoutModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
 	import Splitter from './components/Splitter.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
@@ -272,6 +274,8 @@
 <OnboardingModal />
 <SettingsModal />
 <ManageLibrariesModal />
+<SaveLayoutModal />
+<ManageLayoutsModal />
 <PresetDetailsModal />
 <CreatePresetModal />
 <UpdatePresetModal />

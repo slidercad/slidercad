@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
 	arrangementOnScreen,
 	collapsedSlots,
+	BUILT_IN_LAYOUTS,
 	columnMaxWidth,
 	DEFAULT_ARRANGEMENT,
 	foldToFit,
-	LAYOUTS,
 	moveFromScreen,
 	movePanes,
 	parseArrangement,
@@ -19,7 +19,7 @@ import {
 	type PaneId,
 } from './layout';
 
-const layout = (label: string) => LAYOUTS.find((l) => l.label === label)!.arrangement;
+const layout = (name: string) => BUILT_IN_LAYOUTS.find((l) => l.name === name)!.arrangement;
 const grid = (arrangement: Arrangement, width = 1600) => workspaceGrid(arrangementOnScreen(arrangement, width), 901);
 
 /** Each side's columns as their slots, from the window's edge in: "explorer/params+readme" is two slots. */
@@ -29,6 +29,12 @@ const shape = ({ left, right }: Arrangement) =>
 const move = (from: Arrangement, ...moves: [PaneId, Destination][]) =>
 	moves.reduce((arrangement, [pane, to]) => movePanes(arrangement, [pane], to), from);
 
+/** The Explorer, and beside it the parameters with the README's tab, both on the left. */
+const LEFT_COLUMNS = move(
+	layout('Single Column'),
+	['params', { place: 'column', side: 'left' }],
+	['readme', { place: 'tab', pane: 'params' }],
+);
 const README_BESIDE = move(DEFAULT_ARRANGEMENT, ['readme', { place: 'column', side: 'right' }]);
 
 describe('workspaceGrid', () => {
@@ -41,7 +47,7 @@ describe('workspaceGrid', () => {
 		expect(right.slotSplitters).toEqual([]);
 		expect(right.corner).toEqual(['params', 'readme']);
 
-		const side = grid(layout('Side by Side'));
+		const side = grid(LEFT_COLUMNS);
 		expect(side.templateColumns).toBe('280px 1px 320px 1px minmax(0, 1fr)');
 		expect(side.corner).toEqual([]);
 
@@ -172,7 +178,7 @@ describe('a collapsed slot', () => {
 	});
 
 	it('keeps its place while others move or fold', () => {
-		const from = collapse(layout('Side by Side'), 'params');
+		const from = collapse(LEFT_COLUMNS, 'params');
 		const moved = move(from, ['explorer', { place: 'column', side: 'right' }]);
 		expect(shape(moved)).toEqual([['params+readme'], ['explorer']]);
 		expect(slotOf(moved, 'readme').collapsed).toBe(true);
@@ -193,7 +199,7 @@ describe('moving icons', () => {
 		moveFromScreen(from, moved, { place: 'icon', ...to }, 1600);
 
 	it('changes their order and not where they open', () => {
-		const from = collapse(layout('Side by Side'), 'explorer', 'params');
+		const from = collapse(LEFT_COLUMNS, 'explorer', 'params');
 		expect(icons(from)).toEqual([[['explorer'], ['params', 'readme']], []]);
 		const after = place(from, ['explorer'], { side: 'left', beside: 'params', before: false });
 		expect(icons(after)).toEqual([[['params', 'readme'], ['explorer']], []]);

@@ -365,6 +365,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	s.mux.HandleFunc("POST /api/config", s.handleSaveConfig)
 	s.mux.HandleFunc("POST /api/config/appearance", s.handleSaveAppearance)
+	s.mux.HandleFunc("POST /api/config/layouts", s.handleSaveLayouts)
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 
 	// Onboarding & Environment Setup
