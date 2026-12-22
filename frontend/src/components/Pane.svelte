@@ -40,6 +40,7 @@
 			&& workspaceLayout.grid.corner.includes(pane)
 			&& shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
 	);
+	let placement = $derived(workspaceLayout.placementOf(pane));
 	let cancelDrag: (() => void) | undefined;
 
 	onDestroy(() => cancelDrag?.());
@@ -76,7 +77,9 @@
 	class="workspace-pane bg-base-100"
 	class:workspace-pane--hidden={!workspaceLayout.isOnScreen(pane)}
 	class:workspace-pane--corner={atResizeGrip}
-	style={placementStyle(workspaceLayout.placementOf(pane))}
+	class:workspace-pane--right={workspaceLayout.sideOf(pane) === 'right'}
+	class:workspace-pane--lowest={placement.height === undefined}
+	style={placementStyle(placement)}
 >
 	<div class="nav-pane__header flex shrink-0 flex-col gap-2">
 		<!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -203,7 +203,7 @@ html body input[type='radio'] {
 	border-color: var(--viewport-toolbar-border-color) !important;
 }
 
-/* In Cards, the viewer's toolbar is a card like the headers beside it */
+/* In Cards, the viewer's toolbar is a card, as the panes beside it are */
 .workspace--cards #cad-viewer-root .tcv_cad_toolbar {
 	border-color: var(--pane-card-border-color) !important;
 	border-radius: var(--pane-card-radius) !important;
@@ -406,15 +406,20 @@ input.no-spinner {
 	background: linear-gradient(to right, var(--glow)) 0 var(--glow-offset) / 100% var(--splitter-glow-width) no-repeat;
 }
 
-/* In Cards there is no line at rest, and the grab area is the gap between the cards, short of the scrollbar. */
+/*
+ * In Cards there is no line at rest. The grab area is the gap between two cards, which is after the
+ * splitter, or before it on the right of the 3D view. The glow is in the middle of the gap.
+ */
 .workspace--cards .splitter {
-	--grab-before: var(--splitter-cards-grab-before);
-	--grab-after: var(--splitter-cards-grab-after);
+	--grab-before: var(--splitter-cards-grab-card);
+	--grab-after: var(--pane-card-margin);
+	--shift: calc(var(--pane-card-margin) / 2);
 }
 
-/* The pane above fades out right down to the splitter, so its glow moves into the clear space below. */
-.workspace--cards > .splitter-h {
-	--shift: calc(var(--grab-after) / 2);
+.workspace--cards .splitter-v--right {
+	--grab-before: var(--pane-card-margin);
+	--grab-after: var(--splitter-cards-grab-card);
+	--shift: calc(var(--pane-card-margin) / -2);
 }
 
 /* Native modal dialog scroll containment & zero-transition backdrop for smooth WebGL compositing */
@@ -537,10 +542,9 @@ dialog.studio-dialog {
 		--pane-line-color: var(--color-base-300);
 		--splitter-color: var(--pane-line-color);
 		--splitter-active-color: var(--color-primary);
-		/* How far to each side a splitter can be grabbed. In Cards the shorter side is where a pane's scrollbar is. */
+		/* How far to each side a splitter can be grabbed. In Cards it is the gap beside it, and this much of the card. */
 		--splitter-grab: 3px;
-		--splitter-cards-grab-before: calc(var(--spacing) * 0.5);
-		--splitter-cards-grab-after: var(--pane-card-margin);
+		--splitter-cards-grab-card: calc(var(--spacing) * 0.5);
 		--splitter-glow-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
 		--splitter-glow-width: 3px;
 		/* How much of the line lights up, its faded ends included */
@@ -1809,6 +1813,7 @@ dialog.studio-dialog {
 		display: flex;
 		flex-direction: column;
 		gap: var(--pane-card-gap);
+		padding-top: var(--pane-card-margin);
 		padding-inline: var(--pane-card-margin) 0;
 	}
 
@@ -1822,8 +1827,7 @@ dialog.studio-dialog {
 	}
 
 	.workspace--cards .nav-pane__sections > .nav-pane__section,
-	.workspace--cards .nav-pane__header,
-	.workspace--cards .nav-pane__body,
+	.workspace--cards .workspace-pane::before,
 	.workspace--cards .explorer-filter-drawer,
 	.workspace--cards .viewport-status-bar,
 	.param-group--card {
@@ -1863,40 +1867,54 @@ dialog.studio-dialog {
 	}
 
 	/*
-	 * In Cards the window has no lines between panes: each pane is a column of cards on one surface,
-	 * and a splitter shows only under the pointer. The header is a card that stays put, with the usual
-	 * gap below it.
+	 * In Cards the window has no lines between panes, and a splitter shows only under the pointer. Each
+	 * pane is a card on one surface, with its header as the top of it and its sections as cards inside.
 	 */
 	.workspace--cards {
 		--splitter-color: transparent;
 		--viewport-stage-pad: var(--pane-card-margin);
 	}
 
+	/*
+	 * A border that does not show is the gap around the card: above it, toward the window's side, and
+	 * below the lowest one. The card itself is drawn inside, as the pane's own margin says where it is.
+	 */
+	.workspace--cards .workspace-pane {
+		position: relative;
+		border: solid transparent;
+		border-width: var(--pane-card-margin) 0 0 var(--pane-card-margin);
+		padding: var(--border);
+	}
+
+	.workspace--cards .workspace-pane--right {
+		border-width: var(--pane-card-margin) var(--pane-card-margin) 0 0;
+	}
+
+	.workspace--cards .workspace-pane--lowest {
+		border-bottom-width: var(--pane-card-margin);
+	}
+
+	.workspace--cards .workspace-pane--corner {
+		padding-bottom: calc(var(--window-resize-corner-size) - var(--pane-card-margin));
+	}
+
+	.workspace--cards .workspace-pane::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background-color: transparent;
+		pointer-events: none;
+	}
+
 	.workspace--cards .nav-pane__header {
-		margin: var(--pane-card-margin) var(--pane-card-margin) var(--pane-card-gap);
+		border-bottom-color: var(--pane-card-border-color);
+		border-radius: calc(var(--pane-card-radius) - var(--border)) calc(var(--pane-card-radius) - var(--border)) 0 0;
+		background-color: var(--pane-card-bg);
 	}
 
+	/* When it can be resized, its splitter is in the gap below it. */
 	.workspace--cards .explorer-filter-drawer {
-		margin: 0 var(--pane-card-margin) var(--pane-card-gap);
-	}
-
-	/* Its splitter sits in the gap below it. */
-	.workspace--cards .explorer-filter-drawer--resizable {
-		margin-bottom: 0;
-	}
-
-	.workspace--cards .explorer-filter-drawer--resizable + .splitter {
-		margin-bottom: calc(var(--pane-card-gap) - var(--border));
-	}
-
-	.workspace--cards .nav-pane__body {
-		margin-left: var(--pane-card-margin);
-	}
-
-	/* Text on its own lines up with the text in the header card. */
-	.workspace--cards .nav-pane__notice--text {
-		padding-inline: calc(var(--pane-card-margin) + var(--nav-pane-gutter));
-		padding-block: 0;
+		margin: var(--pane-card-margin) var(--pane-card-margin) 0;
 	}
 
 	.workspace--cards .viewport-status-bar {
@@ -1904,7 +1922,7 @@ dialog.studio-dialog {
 	}
 
 	/*
-	 * Cards fade out before the gap below the header, so one that is cut off does not look joined to it.
+	 * Cards fade out under the header, so one that is cut off does not look joined to it.
 	 * The fade grows with the first pixels scrolled (scrollOffset.ts), leaving the first card whole at
 	 * rest. At the bottom it only ever covers the padding once everything is scrolled into view.
 	 * The scrollbar fills the margin beside the cards, which is always kept free for it, and shows while

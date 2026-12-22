@@ -2,12 +2,14 @@ import { expect, test } from './app';
 
 test.use({ settings: { section_style: 'cards' } });
 
-test('cards line up with the header above them', async ({ app }) => {
+test('cards have the same room on both sides under the header of their pane', async ({ app }) => {
 	await app.open('Gridfinity Bin');
 	for (const pane of [app.explorer, app.parameters]) {
 		const header = (await pane.locator('.nav-pane__header').boundingBox())!;
 		const card = (await pane.locator('.nav-pane__section').first().boundingBox())!;
-		expect([card.x, card.width]).toEqual([header.x, header.width]);
+		const before = card.x - header.x;
+		expect(before).toBeGreaterThan(0);
+		expect(header.x + header.width - (card.x + card.width)).toBe(before);
 	}
 });
 
