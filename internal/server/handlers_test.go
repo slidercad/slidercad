@@ -1837,6 +1837,25 @@ func TestConfigPartialUpdateAndCorruptInfo(t *testing.T) {
 	}
 }
 
+func TestCloseEventStreamsLetsTheServerStop(t *testing.T) {
+	srv := newTestServer(t, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := ts.Client().Get(ts.URL + "/events")
+	if err != nil {
+		t.Fatalf("connect /events: %v", err)
+	}
+	defer resp.Body.Close()
+
+	srv.CloseEventStreams()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := ts.Config.Shutdown(ctx); err != nil {
+		t.Fatalf("the server still waits for the event stream: %v", err)
+	}
+}
+
 func TestSSEReliableControlEventsKeepaliveAndWorkerCrash(t *testing.T) {
 	srv := newTestServer(t, nil)
 	srv.sseKeepaliveTimeout = 30 * time.Millisecond

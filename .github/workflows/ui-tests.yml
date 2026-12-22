@@ -1,0 +1,85 @@
+name: UI Tests
+
+# Browser tests of the whole app (docs/CONTRIBUTING.md, "UI tests"). A workflow of its own, so a
+# failure shows red on the pull request or commit without failing CI, which merges and releases
+# require. Once these have run clean for a while, they belong in ci.yml, under "CI passed".
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+        # What the app is made of; nothing else can change how it behaves in a browser.
+        paths:
+            - 'frontend/**'
+            - '!frontend/**/*.md'
+            - '**.go'
+            - 'go.mod'
+            - 'go.sum'
+            - 'internal/**'
+            - 'python/slidercad/**'
+            - 'slidercad_worker/*.py'
+            - 'examples/demo_library/**'
+            - '.github/workflows/ui-tests.yml'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ui-tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+    cancel-in-progress: true
+
+jobs:
+    ui-tests:
+        name: UI tests (Chrome)
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v7
+              with:
+                  node-version: '26'
+                  cache: npm
+                  cache-dependency-path: frontend/package-lock.json
+
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+                  cache: true
+
+            - name: Setup Python 3.14
+              uses: actions/setup-python@v7
+              with:
+                  python-version: '3.14'
+
+            - name: Install the CAD packages
+              run: |
+                  python -m pip install uv
+                  uv venv --python 3.14 "$RUNNER_TEMP/cad-venv"
+                  uv pip install --python "$RUNNER_TEMP/cad-venv/bin/python" -r internal/setup/cad-requirements.txt
+
+            - name: Install frontend dependencies
+              working-directory: frontend
+              run: npm ci
+
+            # The runner image has Chrome. The tests build the frontend and the server themselves;
+            # without cgo, as in the e2e suite, the server does not need GTK.
+            - name: Run the UI tests
+              working-directory: frontend
+              env:
+                  CGO_ENABLED: '0'
+              run: E2E_PYTHON_PATH="$RUNNER_TEMP/cad-venv/bin/python" npm run test:ui
+
+            - name: Upload screenshots of failed tests
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: ui-test-results
+                  path: frontend/ui-tests/results
+                  if-no-files-found: ignore
+                  retention-days: 7

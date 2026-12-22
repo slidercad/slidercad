@@ -5,8 +5,10 @@ package desktop
 import (
 	"log"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/slidercad/slidercad/internal/server"
@@ -39,6 +41,7 @@ func New(opts Options) *application.App {
 
 	log.Printf("Starting SliderCAD server mode on http://%s:%d", host, port)
 
+	closeStreamsOnQuit(opts.Server)
 	return application.New(application.Options{
 		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
@@ -52,6 +55,17 @@ func New(opts Options) *application.App {
 			WriteTimeout: 5 * time.Minute,
 		},
 	})
+}
+
+// closeStreamsOnQuit ends the event streams as soon as the process is told to quit. Wails gets the
+// same signal and waits up to 30 seconds for open requests, before it runs any OnShutdown hook.
+func closeStreamsOnQuit(srv *server.Server) {
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-quit
+		srv.CloseEventStreams()
+	}()
 }
 
 // AttachWindow is a no-op in headless server builds.

@@ -328,8 +328,12 @@ accessible name is tested too. Never click at a place on the screen: a
 Wait with `expect`, not with a fixed delay. When a test fails, its folder in
 `ui-tests/results/` has a screenshot and the page's contents by role and name.
 
-CI does not run these yet, so before opening a pull request that changes how the
-UI behaves, run the files it affects. Judge styling and layout by eye instead.
+The **UI Tests** workflow runs them all on `main` and on each pull request that
+can affect the app. It is separate from **CI passed** until it has run clean for
+a while, so a failure shows red but does not block a merge or a release: look at
+it anyway, with the screenshots in its `ui-test-results` artifact. Before
+opening a pull request that changes how the UI behaves, run the files it
+affects. Judge styling and layout by eye instead.
 
 ### Staging states for manual testing
 
