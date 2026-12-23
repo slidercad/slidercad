@@ -20,6 +20,8 @@ export default defineConfig({
 		channel: 'chrome',
 		viewport: { width: 1400, height: 900 },
 		screenshot: 'only-on-failure',
+		// Panes are measured as soon as they are dropped, not while they slide.
+		contextOptions: { reducedMotion: 'reduce' },
 		launchOptions: {
 			args: ['--enable-unsafe-swiftshader'],
 			// Playwright hides scrollbars, but panes lay out around theirs.

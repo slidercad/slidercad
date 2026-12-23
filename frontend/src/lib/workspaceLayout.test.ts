@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_ARRANGEMENT, type PaneId } from './layout';
+import { DEFAULT_ARRANGEMENT, PANE_IDS, type PaneId } from './layout';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 const widths = () => workspaceLayout.grid.templateColumns.match(/\d{3}px/g)?.map(parseFloat);
@@ -69,6 +69,7 @@ describe('the height of a pane that is moved', () => {
 });
 
 describe('collapsing', () => {
+	const collapsed = () => PANE_IDS.filter((pane) => workspaceLayout.isCollapsed(pane));
 	const height = (pane: PaneId) => workspaceLayout.placementOf(pane).height;
 
 	beforeEach(() => {
@@ -81,15 +82,14 @@ describe('collapsing', () => {
 	it('takes a slot off the screen with its tabs, and opens it on the one asked for', () => {
 		workspaceLayout.collapse('params');
 		expect(widths()).toEqual([280]);
-		expect(workspaceLayout.collapsedSlots('right')).toEqual([['params', 'readme']]);
-		expect(workspaceLayout.collapsedSlots('left')).toEqual([]);
+		expect(collapsed()).toEqual(['params', 'readme']);
 		expect(workspaceLayout.isOnScreen('params')).toBe(false);
 		expect(workspaceLayout.tabsWith('params')).toEqual(['params', 'readme']);
 
 		workspaceLayout.show('readme');
 		expect(widths()).toEqual([280, 320]);
 		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
-		expect(workspaceLayout.collapsedSlots('right')).toEqual([]);
+		expect(collapsed()).toEqual([]);
 	});
 
 	it('ends for what is dropped back on screen, with the same tab in front', () => {
@@ -102,7 +102,7 @@ describe('collapsing', () => {
 		workspaceLayout.collapse('readme');
 		workspaceLayout.move(['params'], { place: 'column', side: 'right' });
 		expect(workspaceLayout.isOnScreen('params')).toBe(true);
-		expect(workspaceLayout.collapsedSlots('left')).toEqual([['readme']]);
+		expect(collapsed()).toEqual(['readme']);
 	});
 
 	it('gives a slot back the height it had, whatever was resized meanwhile', () => {
@@ -123,5 +123,44 @@ describe('collapsing', () => {
 		expect(widths()).toEqual([280, 400]);
 		workspaceLayout.show('params');
 		expect(widths()).toEqual([280, 400, 320]);
+	});
+});
+
+describe('a drag', () => {
+	const dock = { area: { left: -36, top: 0, width: 36, height: 901 }, icons: [], isSource: false };
+	const dragTo = (pane: PaneId, x: number, y: number) => workspaceLayout.dragTo([pane], x, y, [], dock);
+
+	beforeEach(() => {
+		workspaceLayout.width = 1600;
+		workspaceLayout.height = 901;
+		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		workspaceLayout.show('params');
+	});
+
+	it('shows the layout that letting go leaves, and is undone when it is cancelled', () => {
+		dragTo('readme', 100, 850);
+		const during = workspaceLayout.grid;
+		expect(during.panes.explorer).toMatchObject({ column: 1, height: 450 });
+		expect(during.panes.readme).toMatchObject({ column: 1, top: 451 });
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+		workspaceLayout.endDrag(true);
+		expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
+		expect(workspaceLayout.isOnScreen('readme')).toBe(false);
+
+		dragTo('readme', 100, 850);
+		workspaceLayout.endDrag();
+		expect(workspaceLayout.grid).toEqual(during);
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+	});
+
+	it('lays the panes out anew only when it would end elsewhere', () => {
+		dragTo('readme', 100, 850);
+		const { drag } = workspaceLayout;
+		dragTo('readme', 110, 840);
+		expect(workspaceLayout.drag).toBe(drag);
+		expect(workspaceLayout.pointer).toEqual({ x: 110, y: 840 });
+		dragTo('readme', -10, 840);
+		expect(workspaceLayout.isCollapsed('readme')).toBe(true);
+		workspaceLayout.endDrag(true);
 	});
 });

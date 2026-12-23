@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
 	import { PANES, sum, type PaneId } from '../lib/layout';
 	import { PANE_ICONS } from '../lib/paneIcons';
+	import { slideDuration } from '../lib/paneMotion';
 
 	/**
 	 * The tabs of a slot, on one line in the header of the pane in front. When there is no room for all of
@@ -51,6 +53,7 @@
 		{@const selected = tab === front}
 		{@const Icon = PANE_ICONS[tab]}
 		<button
+			animate:flip={{ duration: slideDuration() }}
 			id={selected ? `pane-tab-${tab}` : undefined}
 			type="button"
 			role="tab"

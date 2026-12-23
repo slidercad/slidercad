@@ -1,13 +1,5 @@
 import { PANE_IDS, PANES, type PaneId } from './layout';
 
-/** The tooltip of a collapsed pane's icon, in the box of its slot's `panes`. */
-export function paneIconHint(pane: PaneId, panes: PaneId[], app: { hasDesktop: boolean; os: string }): string {
-	const { title, noun } = PANES[pane];
-	const others = panes.filter((other) => other !== pane).map((other) => PANES[other].title);
-	const together = others.length > 0 ? ` together with ${others.join(' and ')}` : '';
-	return `${withPaneShortcut(`Show ${title}${together}`, pane, app)}. Drag to move ${together ? 'only ' : ''}the ${noun}.`;
-}
-
 /** A button's tooltip with the keys that show or collapse a pane, which only the desktop app has. */
 export function withPaneShortcut(text: string, pane: PaneId, app: { hasDesktop: boolean; os: string }): string {
 	if (!app.hasDesktop) return text;

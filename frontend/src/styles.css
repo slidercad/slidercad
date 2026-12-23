@@ -552,20 +552,16 @@ dialog.studio-dialog {
 		--splitter-glow-length: 80%;
 		--splitter-hover-delay: 60ms;
 		/* The strip of icons for collapsed panes. Its background is the title bar's. */
-		--pane-rail-bg: var(--color-base-200);
-		--pane-rail-pad: var(--spacing);
-		--pane-rail-gap: calc(var(--spacing) * 2);
-		--pane-rail-box-bg: var(--color-base-100);
-		--pane-rail-box-border-color: var(--pane-line-color);
-		--pane-rail-box-hover-border-color: var(--color-primary);
-		--pane-rail-box-radius: var(--radius-field);
-		--pane-rail-grip-size: calc(var(--spacing) * 3.5);
+		--pane-dock-bg: var(--color-base-200);
+		--pane-dock-pad: var(--spacing);
+		--pane-dock-gap: var(--spacing);
+		--pane-dock-icon-opacity: 0.55;
+		--pane-dock-icon-lit-color: var(--color-primary-text);
+		--pane-dock-icon-lit-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
 		--pane-drop-area-radius: var(--radius-box);
-		--pane-drop-line-bg: var(--color-primary);
-		--pane-drop-strip-opacity: 0.85;
 		--pane-drag-label-bg: var(--color-base-100);
 		--pane-drag-label-border-color: var(--dropdown-border-color);
 		--pane-drag-label-radius: var(--radius-field);
@@ -2591,74 +2587,28 @@ dialog.studio-dialog {
 		cursor: grabbing;
 	}
 
-	/* The icons of collapsed panes, at a side of the window. */
-	.pane-rail {
+	.pane-dock {
 		display: flex;
 		flex-shrink: 0;
 		flex-direction: column;
-		gap: var(--pane-rail-gap);
-		padding: var(--pane-rail-pad);
-		background-color: var(--pane-rail-bg);
+		gap: var(--pane-dock-gap);
+		border-right: var(--border) solid var(--pane-line-color);
+		background-color: var(--pane-dock-bg);
+		padding: var(--pane-dock-pad);
 		touch-action: none;
 	}
 
-	/* What opens together: a slot, with an icon for each of its tabs. */
-	.pane-rail__box {
-		display: flex;
-		flex-direction: column;
-		border: var(--border) solid var(--pane-rail-box-border-color);
-		border-radius: var(--pane-rail-box-radius);
-		background-color: var(--pane-rail-box-bg);
-	}
-
-	.pane-rail__grip {
-		display: flex;
-		justify-content: center;
-		opacity: var(--icon-button-quiet-opacity);
-		cursor: grab;
-	}
-
-	.pane-rail__grip:hover {
-		opacity: 1;
-	}
-
-	.pane-rail__grip > svg {
-		width: var(--pane-rail-grip-size);
-		height: var(--pane-rail-grip-size);
-	}
-
-	.pane-rail__box:hover {
-		border-color: var(--pane-rail-box-hover-border-color);
-	}
-
-	.pane-rail--left {
-		border-right: var(--border) solid var(--pane-line-color);
-	}
-
-	.pane-rail--right {
-		border-left: var(--border) solid var(--pane-line-color);
-	}
-
 	/* In Cards it is a card as well, as tall as its icons. What is beside it brings the gap on that side. */
-	.pane-rail--cards {
+	.pane-dock--cards {
 		align-self: flex-start;
-		--pane-rail-box-radius: calc(var(--pane-card-radius) - var(--pane-rail-pad));
 		margin: var(--pane-card-margin);
+		margin-right: 0;
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
 		background-color: var(--pane-card-bg);
 	}
 
-	.pane-rail--cards.pane-rail--left {
-		margin-right: 0;
-	}
-
-	.pane-rail--cards.pane-rail--right {
-		margin-left: 0;
-	}
-
 	/* Over the panes, the 3D view and the splitters between them. */
-	.pane-drop-strip,
 	.pane-drop-area,
 	.pane-drag-label {
 		position: absolute;
@@ -2666,29 +2616,10 @@ dialog.studio-dialog {
 		pointer-events: none;
 	}
 
-	/* Where a side without icons takes one. */
-	.pane-drop-strip {
-		background-color: var(--pane-rail-bg);
-		opacity: var(--pane-drop-strip-opacity);
-	}
-
-	.pane-drop-strip--cards {
-		border-radius: var(--pane-card-radius);
-	}
-
 	.pane-drop-area {
 		border: var(--border) solid var(--pane-drop-area-border-color);
 		border-radius: var(--pane-drop-area-radius);
 		background-color: var(--pane-drop-area-bg);
-		transition: 100ms ease;
-		transition-property: left, top, width, height;
-	}
-
-	/* Where a tab would go. */
-	.pane-drop-area--line {
-		border: 0;
-		border-radius: 0;
-		background-color: var(--pane-drop-line-bg);
 	}
 
 	.pane-drag-label {
