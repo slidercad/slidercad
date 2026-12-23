@@ -1,15 +1,19 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import { agentSession } from '../lib/agentSession.svelte';
 	import { AGENT_GUIDE_URL, starterPrompt } from '../lib/agentSkills';
 	import { copyText } from '../lib/clipboard';
+	import { PANE_IDS } from '../lib/layout';
 	import { studio } from '../lib/studioState.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import DocLink from './DocLink.svelte';
 
 	/**
 	 * A first request for the user's AI agent to make a model in one library,
-	 * shown in full so they can read it and describe their part before copying.
+	 * shown in full so they can read it and describe their part first. It goes to
+	 * the AI Agent pane's prompt, or by copying to an agent anywhere else.
 	 */
+	const hasAgentPane = PANE_IDS.includes('agent');
 	let library = $derived(studio.config.libraries.find((l) => l.id === studio.agentPromptLibraryId));
 	let prompt = $state('');
 	let copied = $state(false);
@@ -27,6 +31,16 @@
 
 	function close(): void {
 		studio.agentPromptLibraryId = null;
+	}
+
+	async function ask(): Promise<void> {
+		const libraryId = library?.id;
+		close();
+		await tick();
+		// A dialog that closes gives up the focus a moment later, and then the terminal can have it.
+		requestAnimationFrame(() => {
+			if (libraryId) agentSession.ask(prompt, libraryId);
+		});
 	}
 
 	async function copy(): Promise<void> {
@@ -47,8 +61,12 @@
 >
 	<div class="space-y-3 text-xs">
 		<p class="opacity-80">
-			Paste this into your AI agent, with SliderCAD's folder open in it. Describe your part in place of the
-			brackets, here or after pasting.
+			{#if hasAgentPane}
+				Describe your part in place of the brackets. Nothing is sent until you press Enter in the AI Agent pane.
+			{:else}
+				Paste this into your AI agent, with SliderCAD's folder open in it. Describe your part in place of the
+				brackets, here or after pasting.
+			{/if}
 		</p>
 		<textarea
 			bind:value={prompt}
@@ -64,9 +82,18 @@
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
 			<button type="button" class="btn btn-ghost btn-sm" onclick={close}>Close</button>
-			<button type="button" class="btn btn-primary btn-sm" onclick={() => void copy()}>
+			<button
+				type="button"
+				class="btn btn-sm {hasAgentPane ? 'btn-ghost' : 'btn-primary'}"
+				onclick={() => void copy()}
+			>
 				{copied ? 'Copied' : 'Copy Prompt'}
 			</button>
+			{#if hasAgentPane}
+				<button type="button" class="btn btn-primary btn-sm" onclick={() => void ask()}>
+					Insert in AI Agent
+				</button>
+			{/if}
 		</div>
 	{/snippet}
 </DialogShell>

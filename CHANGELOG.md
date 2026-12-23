@@ -8,6 +8,13 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Your AI agent, inside SliderCAD.** The new AI Agent pane runs the coding agent you already use, such as Claude Code, Codex, Gemini CLI or GitHub Copilot, in a terminal beside your model, with your own account. Open it with the icon at the right of the window or **Ctrl+4** (**⌘4** on macOS), and pick your agent once. It works in the library of the model you have open, and keeps working while the pane is collapsed. Desktop app only.
+- **Tell the agent what you are looking at.** Buttons in the pane type the open model's path, or its preset and the values you changed, into the agent's prompt. Nothing is sent until you press Enter.
+- **Ask AI Agent puts its request in the pane.** You can still copy it for an agent somewhere else.
+- **Left Stack and Wide Right**, a new layout in the title bar of the desktop app, has the AI agent at the right and the other panes at the left.
+
 ## [0.13.0] - 2026-12-22
 
 **Upgrading from 0.12.** Your settings, libraries and presets carry over. Only the panes start over:

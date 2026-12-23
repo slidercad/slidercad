@@ -14,10 +14,11 @@ models: browse a library, dial in the exact millimeters, and export `.3mf`,
 a note saying whether the part actually printed.
 
 It is not an editor. Keep writing models in VS Code, Cursor or your coding agent
-of choice — SliderCAD watches the files and re-renders on save. It ships an
-agent skill ([`slidercad-modeling`](#ai-agent-skill)) so your agent writes real,
-dimensioned geometry that SliderCAD can open, and the model standard is
-permanently Apache-2.0, so nothing you author is locked to this app.
+of choice, which can also run in a pane beside the model — SliderCAD watches the
+files and re-renders on save. It ships an agent skill
+([`slidercad-modeling`](#ai-agent-skill)) so your agent writes real, dimensioned
+geometry that SliderCAD can open, and the model standard is permanently
+Apache-2.0, so nothing you author is locked to this app.
 
 > **Status: Alpha**
 > [![Latest release](https://img.shields.io/github/v/release/slidercad/slidercad?include_prereleases&label=latest)](https://github.com/slidercad/slidercad/releases)

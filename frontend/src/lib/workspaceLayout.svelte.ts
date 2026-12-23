@@ -49,7 +49,7 @@ class WorkspaceLayout {
 	/** As the user arranged it. Replaced whole, never changed in place. */
 	arrangement = $state.raw<Arrangement>(loadArrangement());
 	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
-	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme']);
+	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme', 'agent']);
 	width = $state(1200);
 	height = $state(760);
 

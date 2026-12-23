@@ -4,7 +4,9 @@
  * holds the state.
  */
 
-export type PaneId = 'explorer' | 'params' | 'readme';
+import { inDesktopWindow } from './desktopWindow';
+
+export type PaneId = 'explorer' | 'params' | 'readme' | 'agent';
 
 export interface Slot {
 	/** Shown as tabs, in this order, when there are several. */
@@ -46,21 +48,24 @@ interface PaneInfo {
 	headerButtons: number;
 }
 
-export const PANES: Record<PaneId, PaneInfo> = {
+export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
 	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 5 },
 	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 2 },
 	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 2 },
+	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 520, headerButtons: 3 },
 };
 
-export const PANE_IDS = Object.keys(PANES) as PaneId[];
+/** The panes this window has. The AI agent runs programs, so only the desktop app has it, never a browser. */
+export const PANE_IDS = (Object.keys(PANES) as PaneId[]).filter((pane) => pane !== 'agent' || inDesktopWindow());
 
 /**
- * What a slot with two or three tabs asks for, whichever panes they are, so putting them in another order
+ * What a slot with several tabs asks for, whichever panes they are, so putting them in another order
  * resizes nothing. At its least it has room for their icons and the most buttons a header can have.
  */
 const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
 	2: { minWidth: 220, width: 320 },
 	3: { minWidth: 256, width: 320 },
+	4: { minWidth: 292, width: 320 },
 };
 
 export const SPLITTER_SIZE = 1;
@@ -85,7 +90,7 @@ export interface NamedLayout {
 }
 
 /** SliderCAD's own layouts, the default first. They are named for where they have panes, not for which ones. */
-export const BUILT_IN_LAYOUTS: NamedLayout[] = [
+export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane([
 	{
 		name: 'Left and Right',
 		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
@@ -98,7 +103,44 @@ export const BUILT_IN_LAYOUTS: NamedLayout[] = [
 		name: 'Single Column',
 		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
 	},
-];
+	...(PANE_IDS.includes('agent')
+		? [
+				{
+					name: 'Left Stack and Wide Right',
+					arrangement: {
+						left: [newColumn(['explorer'], ['params', 'readme'])],
+						right: [newColumn(['agent'])],
+					},
+				},
+			]
+		: []),
+]);
+
+function withEveryPane(layouts: NamedLayout[]): NamedLayout[] {
+	return layouts.map(({ name, arrangement }) => ({ name, arrangement: withPanesOfWindow(arrangement) }));
+}
+
+/**
+ * An arrangement with the panes this window has. It may come from another version, or have been saved in the
+ * desktop app and be read in a browser. One it lacks is added at the window's right edge, collapsed.
+ */
+function withPanesOfWindow(arrangement: Arrangement): Arrangement {
+	const next = structuredClone(arrangement);
+	const panes = panesOf(next);
+	for (const pane of panes) if (!PANE_IDS.includes(pane)) takePanes(next, [pane]);
+	const missing = PANE_IDS.filter((pane) => !panes.includes(pane));
+	for (const pane of missing) {
+		const column = newColumn([pane]);
+		column.slots[0].collapsed = true;
+		next.right.unshift(column);
+	}
+	if (next.iconOrder) next.iconOrder = [...next.iconOrder.filter((pane) => PANE_IDS.includes(pane)), ...missing];
+	return next;
+}
+
+function panesOf({ left, right }: Arrangement): PaneId[] {
+	return [...left, ...right].flatMap((column) => column.slots.flatMap((slot) => slot.panes));
+}
 
 export const DEFAULT_ARRANGEMENT = BUILT_IN_LAYOUTS[0].arrangement;
 
@@ -153,7 +195,13 @@ export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
 
 /** The width a column starts with, or the least it can have. */
 export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'minWidth'): number {
-	return Math.max(...slots.map(({ panes }) => (TABS_WIDTH[panes.length] ?? PANES[panes[0]])[size]));
+	return Math.max(...slots.map((slot) => slotWidth(slot, size)));
+}
+
+/** Text in a terminal does not wrap well, so the AI agent asks for its own width whatever its tabs are. */
+function slotWidth({ panes }: Slot, size: 'width' | 'minWidth'): number {
+	const { [size]: width } = TABS_WIDTH[panes.length] ?? PANES[panes[0]];
+	return panes.includes('agent') ? Math.max(width, PANES.agent[size]) : width;
 }
 
 export function sum(values: number[]): number {
@@ -424,11 +472,11 @@ export function placementStyle({ column, top = 0, height, width }: Placement): s
 	].join('');
 }
 
-/** A saved arrangement, or null when it is malformed or lacks a pane. */
+/** A saved arrangement with the panes this window has, or null when it is malformed. */
 export function readArrangement(value: unknown): Arrangement | null {
 	if (!isArrangement(value)) return null;
 	const { left, right, widths, iconOrder } = value;
-	return { left, right, widths, iconOrder };
+	return withPanesOfWindow({ left, right, widths, iconOrder });
 }
 
 /** The arrangement in a stored text, or the default when there is none that can be used. */
@@ -441,8 +489,8 @@ export function parseArrangement(raw: string | null): Arrangement {
 }
 
 function isArrangement(value: unknown): value is Arrangement {
-	const { left, right, widths, iconOrder = PANE_IDS } = (value ?? {}) as Record<string, unknown>;
-	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths) || !isEveryPane(iconOrder)) return false;
+	const { left, right, widths, iconOrder } = (value ?? {}) as Record<string, unknown>;
+	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths)) return false;
 	const columns: unknown[] = [...left, ...right];
 	const panes = columns.flatMap((column) => {
 		const { slots, width } = (column ?? {}) as Record<string, unknown>;
@@ -453,12 +501,17 @@ function isArrangement(value: unknown): value is Arrangement {
 			return isSize(height) && Array.isArray(panes) && panes.length > 0 ? panes : [null];
 		});
 	});
-	return isEveryPane(panes);
+	return arePanes(panes) && (iconOrder === undefined || (arePanes(iconOrder) && iconOrder.length === panes.length));
 }
 
-/** Whether a list has every pane once, and nothing else. */
-function isEveryPane(value: unknown): boolean {
-	return Array.isArray(value) && JSON.stringify([...value].sort()) === JSON.stringify([...PANE_IDS].sort());
+/** Whether a list has panes, each of them once. */
+function arePanes(value: unknown): value is PaneId[] {
+	return (
+		Array.isArray(value)
+		&& value.length > 0
+		&& new Set(value).size === value.length
+		&& value.every((pane) => Object.keys(PANES).includes(pane as string))
+	);
 }
 
 function areWidths(value: unknown): boolean {

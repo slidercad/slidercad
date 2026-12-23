@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { agentSession } from '../lib/agentSession.svelte';
 	import { PANES, sum, type PaneId } from '../lib/layout';
 	import { PANE_ICONS } from '../lib/paneIcons';
+	import NoticeDot from './NoticeDot.svelte';
 
 	/**
 	 * The tabs of a slot, on one line in the header of the pane in front. When there is no room for all of
@@ -67,6 +69,9 @@
 			<span class="nav-pane__tab-label truncate">
 				{PANES[tab].title}
 			</span>
+			{#if tab === 'agent' && agentSession.unseen}
+				<NoticeDot tone="info" />
+			{/if}
 		</button>
 	{/each}
 </div>

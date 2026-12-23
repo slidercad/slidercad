@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
+	import { agentSession } from '../lib/agentSession.svelte';
 	import { PANES, type PaneId, type Side } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { paneIconHint } from '../lib/paneHints';
@@ -8,6 +9,7 @@
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucideGripHorizontal from '~icons/lucide/grip-horizontal';
 	import IconButton from './IconButton.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 
 	/**
 	 * The strip at a side of the window with a box for each slot collapsed there, or nothing while none is.
@@ -60,7 +62,11 @@
 						onpointerdown={(evt) => {
 							if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane]);
 						}}
-					/>
+					>
+						{#if pane === 'agent' && agentSession.unseen}
+							<NoticeDot tone="info" />
+						{/if}
+					</IconButton>
 				{/each}
 			</div>
 		{/each}
