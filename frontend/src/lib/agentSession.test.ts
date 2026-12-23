@@ -176,7 +176,7 @@ describe('agentSession', () => {
 		page.onState({ ...found, session: running });
 		agentSession.notice();
 		expect(agentSession.unseen).toBe(false);
-		workspaceLayout.collapse('agent');
+		workspaceLayout.collapse(['agent']);
 		page.onState({ ...found, session: { ...running, running: false } });
 		expect(agentSession.unseen).toBe(true);
 	});

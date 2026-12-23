@@ -17,12 +17,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Your agent can find and change your own presets**, and SliderCAD shows the change at once. `slidercad-cli` now includes the presets you saved for yourself, and your changes to a library's, in `show`, `check`, `preview` and `export`. Before, it saw only the library's.
 - **`slidercad-cli check` warns when a preset you saved has gone stale**, because a parameter it sets was renamed or removed, or no longer has that choice. Such a value used to be dropped without a word. A preset of your own never fails the check of its library.
 - **Left Stack and Wide Right**, a new layout in the title bar of the desktop app, has the AI agent at the right and the other panes at the left.
+- **Collapse every section at once** to give the 3D view the whole window, with **Collapse All Panes** in the layout menu or **Ctrl+0** (**⌘0** on macOS) in the desktop app. The same again opens the ones you had.
 - **Create a library in Manage Libraries.** The new-folder button asks only for a name, and makes the library in SliderCAD's own folder in your Documents when you save.
 
 ### Changed
 
 - **Dragging a section shows the layout you will get.** The other sections, tabs and dock icons slide aside as you move, and the new place lights up. Let go to keep it, or press Escape to put everything back.
-- **One dock, always at the left of the window.** It has an icon for every section, lit while the section is on screen. Click one to open or collapse it, drop a section on the dock to collapse it, or drag the icons into the order you like. Before, icons came and went on either side as sections were collapsed.
+- **One dock, always at the left of the window.** It has an icon for every section, bright while the section is on screen. Click one to open or collapse that section alone, with the tabs beside it left as they are. Drop a section on the dock to collapse it, or drag the icons into the order you like. Before, icons came and went on either side as sections were collapsed.
+- **One button collapses a whole column**, in its top section's header. Lower sections have none; collapse those from the dock, or with a double-click on the header as before. Sections you had collapsed in 0.13 are open again after the update.
 
 ### Fixed
 

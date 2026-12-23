@@ -14,8 +14,8 @@
 
 	/**
 	 * The strip at the left of the window with an icon for every pane, lit while the pane is on screen. A click
-	 * shows a pane where it was, or collapses it with the tabs beside it. Dragging an icon moves its pane, or
-	 * pushes the other icons aside. A pane dropped here collapses.
+	 * shows a pane where it was, or collapses it and leaves the tabs beside it open. Dragging an icon moves its
+	 * pane, or pushes the other icons aside. What is dropped here collapses.
 	 */
 
 	let cancelDrag: (() => void) | undefined;
@@ -37,9 +37,7 @@
 				id="pane-dock-{pane}"
 				icon={PANE_ICONS[pane]}
 				size="titlebar"
-				class={lit
-					? 'bg-(--pane-dock-icon-lit-bg) text-(--pane-dock-icon-lit-color)'
-					: 'opacity-(--pane-dock-icon-opacity) hover:opacity-100 focus-visible:opacity-100'}
+				class="pane-dock__icon"
 				label={PANES[pane].title}
 				title={withPaneShortcut(PANES[pane].title, pane, studio)}
 				pressed={lit}

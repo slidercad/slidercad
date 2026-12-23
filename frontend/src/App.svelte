@@ -25,7 +25,7 @@
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { reportOpenModel } from './lib/api';
 	import { PANE_IDS, placementStyle } from './lib/layout';
-	import { paneForKey } from './lib/paneHints';
+	import { isAllPanesKey, paneForKey } from './lib/paneHints';
 	import { noteBeforeSlide } from './lib/paneMotion';
 	import { studio } from './lib/studioState.svelte';
 	import { isTextEntry } from './lib/textEntry';
@@ -109,6 +109,13 @@
 				searchEl?.focus();
 				searchEl?.select();
 			});
+			return;
+		}
+
+		// Collapses all panes or opens them again (Ctrl+0). In a browser the key resets its zoom.
+		if (studio.hasDesktop && isAllPanesKey(e)) {
+			e.preventDefault();
+			workspaceLayout.toggleAll();
 			return;
 		}
 

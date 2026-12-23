@@ -6,7 +6,9 @@ import {
 	columnMaxWidth,
 	DEFAULT_ARRANGEMENT,
 	foldToFit,
+	isCollapsed,
 	movePanes,
+	openPanes,
 	parseArrangement,
 	sameArrangement,
 	slotHeights,
@@ -160,68 +162,53 @@ describe('movePanes', () => {
 	});
 });
 
-/** With the slots of these panes collapsed. */
-const collapse = (from: Arrangement, ...panes: PaneId[]) => {
-	const next = structuredClone(from);
-	for (const pane of panes) slotOf(next, pane).collapsed = true;
-	return next;
-};
-
-describe('a collapsed slot', () => {
+describe('a collapsed pane', () => {
 	it('leaves its room to the rest of its column, or to the 3D view', () => {
-		const single = grid(collapse(layout('Single Column'), 'explorer'));
+		const single = grid(collapsePanes(layout('Single Column'), ['explorer']));
 		expect(single.panes).toEqual({
 			params: { column: 1, top: 0, height: undefined },
 			readme: { column: 1, top: 0, height: undefined },
 		});
 		expect(single.slotSplitters).toEqual([]);
-		expect(grid(collapse(DEFAULT_ARRANGEMENT, 'explorer')).templateColumns).toBe('minmax(0, 1fr) 1px 320px');
+		expect(grid(collapsePanes(DEFAULT_ARRANGEMENT, ['explorer'])).templateColumns).toBe('minmax(0, 1fr) 1px 320px');
 	});
 
 	it('needs no room, so another column need not fold', () => {
 		expect(shape(arrangementOnScreen(README_BESIDE, 1000))).toEqual([['explorer'], ['params+readme']]);
-		const without = arrangementOnScreen(collapse(README_BESIDE, 'explorer'), 1000);
+		const without = arrangementOnScreen(collapsePanes(README_BESIDE, ['explorer']), 1000);
 		expect(shape(without)).toEqual([[], ['params', 'readme']]);
 	});
 
 	it('keeps its place while others move or fold', () => {
-		const from = collapse(LEFT_COLUMNS, 'params');
+		const from = collapsePanes(LEFT_COLUMNS, ['params', 'readme']);
 		const moved = move(from, ['explorer', { place: 'column', side: 'right' }]);
 		expect(shape(moved)).toEqual([['params+readme'], ['explorer']]);
-		expect(slotOf(moved, 'readme').collapsed).toBe(true);
+		expect(isCollapsed(moved, 'readme')).toBe(true);
 
-		const stacked = collapse(move(README_BESIDE, ['explorer', { place: 'above', pane: 'readme' }]), 'explorer');
+		const stacked = collapsePanes(move(README_BESIDE, ['explorer', { place: 'above', pane: 'readme' }]), [
+			'explorer',
+		]);
 		expect(shape(foldToFit(stacked, 900))).toEqual([[], ['params+readme', 'explorer']]);
 	});
 
 	it('does not count as another arrangement', () => {
-		expect(sameArrangement(collapse(DEFAULT_ARRANGEMENT, 'explorer'), DEFAULT_ARRANGEMENT)).toBe(true);
+		expect(sameArrangement(collapsePanes(DEFAULT_ARRANGEMENT, ['explorer']), DEFAULT_ARRANGEMENT)).toBe(true);
 	});
 });
 
-describe('collapsePanes', () => {
-	const collapsed = (arrangement: Arrangement) =>
-		(['explorer', 'params', 'readme'] as const).filter((pane) => slotOf(arrangement, pane).collapsed);
+describe('collapsing one tab of several', () => {
+	const one = collapsePanes(DEFAULT_ARRANGEMENT, ['params']);
 
-	it('keeps the place of a whole slot', () => {
-		const after = collapsePanes(DEFAULT_ARRANGEMENT, ['params', 'readme']);
-		expect(after).toEqual(collapse(DEFAULT_ARRANGEMENT, 'params'));
+	it('leaves the others on screen, and opens where it was among them', () => {
+		expect(shape(arrangementOnScreen(one, 1600))).toEqual([['explorer'], ['readme']]);
+		expect(shape(arrangementOnScreen(openPanes(one, ['params']), 1600))).toEqual([['explorer'], ['params+readme']]);
 	});
 
-	it('gives one tab of several a slot of its own, on the side of the others it was on', () => {
-		const first = collapsePanes(DEFAULT_ARRANGEMENT, ['params']);
-		expect(shape(first)).toEqual([['explorer'], ['params/readme']]);
-		expect(collapsed(first)).toEqual(['params']);
-		const last = collapsePanes(DEFAULT_ARRANGEMENT, ['readme']);
-		expect(shape(last)).toEqual([['explorer'], ['params/readme']]);
-		expect(collapsed(last)).toEqual(['readme']);
-	});
-
-	it('leaves panes apart that share a slot only because the window is narrow', () => {
-		expect(shape(arrangementOnScreen(README_BESIDE, 900))).toEqual([['explorer'], ['params+readme']]);
-		const after = collapsePanes(README_BESIDE, ['params', 'readme']);
-		expect(shape(after)).toEqual(shape(README_BESIDE));
-		expect(collapsed(after)).toEqual(['params', 'readme']);
+	it('leaves it where it was when the others move, and opens it when it is moved', () => {
+		const without = move(one, ['readme', { place: 'below', pane: 'explorer' }]);
+		expect(shape(without)).toEqual([['explorer/readme'], ['params']]);
+		expect(isCollapsed(without, 'params')).toBe(true);
+		expect(isCollapsed(move(one, ['params', { place: 'tab', pane: 'readme' }]), 'params')).toBe(false);
 	});
 });
 
@@ -270,7 +257,7 @@ describe('sizes on screen', () => {
 describe('parseArrangement', () => {
 	it('reads back what was saved', () => {
 		const saved = {
-			...collapse(README_BESIDE, 'explorer'),
+			...collapsePanes(README_BESIDE, ['explorer']),
 			widths: { explorer: 300 },
 		};
 		expect(parseArrangement(JSON.stringify(saved))).toEqual(saved);
@@ -281,7 +268,7 @@ describe('parseArrangement', () => {
 		without.right[0].slots[0].panes = ['params'];
 		const read = parseArrangement(JSON.stringify(without));
 		expect(shape(read)).toEqual([['explorer'], ['readme', 'params']]);
-		expect(slotOf(read, 'readme').collapsed).toBe(true);
+		expect(isCollapsed(read, 'readme')).toBe(true);
 	});
 
 	it('leaves out the AI agent in a browser, which does not have it', () => {
@@ -306,9 +293,13 @@ describe('parseArrangement', () => {
 			'{broken',
 			'null',
 			'{"mode":"right"}',
-			...[unknown, twice, sizeless, { ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } }].map((a) =>
-				JSON.stringify(a),
-			),
+			...[
+				unknown,
+				twice,
+				sizeless,
+				{ ...DEFAULT_ARRANGEMENT, collapsed: 'params' },
+				{ ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } },
+			].map((a) => JSON.stringify(a)),
 		]) {
 			expect(parseArrangement(bad)).toBe(DEFAULT_ARRANGEMENT);
 		}
@@ -330,19 +321,17 @@ describe('in the desktop app', () => {
 	it('has the AI agent in every layout, open in one of them', async () => {
 		const desktop = await desktopLayout();
 		expect(desktop.PANE_IDS).toEqual(['explorer', 'params', 'readme', 'agent']);
-		const open = desktop.BUILT_IN_LAYOUTS.filter(
-			({ arrangement }) => !desktop.slotOf(arrangement, 'agent').collapsed,
-		);
+		const open = desktop.BUILT_IN_LAYOUTS.filter(({ arrangement }) => !desktop.isCollapsed(arrangement, 'agent'));
 		expect(open.map(({ name }) => name)).toEqual(['Left Stack and Wide Right']);
 	});
 
 	it('keeps what was saved before there was an AI agent', async () => {
 		const desktop = await desktopLayout();
-		const saved = collapse(README_BESIDE, 'explorer');
+		const saved = collapsePanes(README_BESIDE, ['explorer']);
 		const read = desktop.parseArrangement(JSON.stringify(saved));
 		expect(read.left).toEqual(saved.left);
 		expect(read.right.slice(1)).toEqual(saved.right);
-		expect(slotOf(read, 'agent').collapsed).toBe(true);
+		expect(isCollapsed(read, 'agent')).toBe(true);
 	});
 
 	it('gives tabs the width the AI agent needs', async () => {

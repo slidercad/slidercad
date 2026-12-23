@@ -24,6 +24,7 @@ describe('terminalKey', () => {
 
 	it('keeps the way out of the terminal', () => {
 		expect(press('Ctrl+1')).toBe('app');
+		expect(press('Ctrl+0')).toBe('app');
 		expect(press('Ctrl+,')).toBe('app');
 		expect(press('Cmd+1', { mac: true })).toBe('app');
 		expect(press('Cmd+s', { mac: true })).toBe('app');

@@ -22,7 +22,7 @@ describe('saved layouts', () => {
 
 	it('put the panes back as they were saved, with their sizes and what was collapsed', async () => {
 		workspaceLayout.startColumnResize('left', 0)(70);
-		workspaceLayout.collapse('params');
+		workspaceLayout.collapse(['params']);
 		await layouts.save('Mine');
 		expect(layouts.inUse?.name).toBe('Mine');
 

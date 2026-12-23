@@ -555,9 +555,10 @@ dialog.studio-dialog {
 		--pane-dock-bg: var(--color-base-200);
 		--pane-dock-pad: var(--spacing);
 		--pane-dock-gap: var(--spacing);
-		--pane-dock-icon-opacity: 0.55;
-		--pane-dock-icon-lit-color: var(--color-primary-text);
-		--pane-dock-icon-lit-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
+		/* Only how bright an icon is says whether its pane is on screen, so the pointer does not make one that is
+		   off look as if it were on. */
+		--pane-dock-icon-off-opacity: 0.5;
+		--pane-dock-icon-off-hover-opacity: 0.75;
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
@@ -2785,6 +2786,14 @@ dialog.studio-dialog {
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
 		background-color: var(--pane-card-bg);
+	}
+
+	.pane-dock__icon[aria-pressed='false'] {
+		opacity: var(--pane-dock-icon-off-opacity);
+	}
+
+	.pane-dock__icon[aria-pressed='false']:is(:hover, :focus-visible) {
+		opacity: var(--pane-dock-icon-off-hover-opacity);
 	}
 
 	/* Over the panes, the 3D view and the splitters between them. */
