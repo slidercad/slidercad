@@ -11,6 +11,7 @@
 	import * as api from '../lib/api';
 	import { copyText } from '../lib/clipboard';
 	import { studio } from '../lib/studioState.svelte';
+	import { endTerminal } from '../lib/terminalEnd';
 	import { terminalKey } from '../lib/terminalKeys';
 	import { submit } from '../lib/terminalSubmit';
 	import { readTerminalTheme } from '../lib/terminalTheme';
@@ -27,7 +28,8 @@
 	/** The least contrast text gets on whatever the agent puts behind it, which it chose without knowing the theme. */
 	const MIN_CONTRAST = 4.5;
 
-	const FULL_RESET = '\x1bc';
+	/** A reset leaves the cursor hidden if it was. */
+	const FULL_RESET = '\x1bc\x1b[?25h';
 
 	let host: HTMLDivElement;
 	const fit = new FitAddon();
@@ -164,6 +166,7 @@
 				shown.write('', () => (replaying = true));
 				shown.write(output, () => (replaying = false));
 			},
+			end: () => endTerminal(shown),
 			submit: (text) =>
 				submit(
 					shown,

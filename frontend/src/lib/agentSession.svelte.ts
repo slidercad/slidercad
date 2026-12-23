@@ -12,6 +12,8 @@ export interface AgentTerminal {
 	clear(): void;
 	/** Shows what was printed before, without answering again what it asked the terminal. */
 	replay(output: Uint8Array): void;
+	/** Leaves what is there to be read, once the agent has ended. */
+	end(): void;
 	/** Types text and sends it once it shows in the prompt. False when it does not, and is not sent. */
 	submit(text: string): Promise<boolean>;
 	focus(): void;
@@ -89,6 +91,7 @@ class AgentSession {
 				// Whatever was asked for before this connection may never have arrived.
 				this.starting = false;
 				if (this.running) void this.resize();
+				else if (this.session) terminal.end();
 			},
 			onOutput: (output) => terminal.write(output),
 		});
@@ -104,7 +107,10 @@ class AgentSession {
 		const isNew = state.session?.id !== before?.id;
 		if (isNew) this.terminal?.clear();
 		if (isNew || state.error) this.starting = false;
-		if (!isNew && before?.running && !state.session?.running) this.notice();
+		if (!isNew && before?.running && !state.session?.running) {
+			this.terminal?.end();
+			this.notice();
+		}
 		this.state = state;
 		this.startWanted();
 	}

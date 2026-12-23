@@ -20,6 +20,7 @@ const terminal = {
 	write: () => {},
 	clear: () => {},
 	replay: () => {},
+	end: () => {},
 	submit: () => Promise.resolve(true),
 	focus: () => {},
 };
