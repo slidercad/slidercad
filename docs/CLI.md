@@ -13,6 +13,7 @@ SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 slidercad-cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
+slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
@@ -38,6 +39,9 @@ once to finish setup._ Only `--version` works before that.
 From a `slidercad` repository checkout (development, or CI with the checkout on
 `PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
 
+Only the launcher can tell whether SliderCAD is running, so `show --current`
+needs it.
+
 Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
 `slidercad_worker.bootstrap.ensure_bundled_sdk`, matching the app worker.
@@ -55,9 +59,13 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 - **Ad-hoc paths**: any target path outside every configured and `--library`
   root is treated as its own library, rooted at the nearest ancestor containing
   `library.json` (or the target folder / parent directory if none exists).
-- **Library presets only**: only `presets.json` (and `<stem>.presets.json` for
-  standalone scripts) beside each model are validated or shown. Personal
-  user-scope presets stored in SliderCAD's config directory are ignored.
+- **Presets**: a model has the presets SliderCAD shows for it: the library's, in
+  `presets.json` (`<stem>.presets.json` for standalone scripts) beside the
+  model, and the user's own presets and changes to the library's, which
+  SliderCAD keeps in its config directory
+  ([`MODEL_CONTRACT.md`](MODEL_CONTRACT.md#6-presetsjson--per-model-scoping)).
+  Commands apply the user's changes and say so. Only a library that is in
+  SliderCAD has user presets, so there are none in CI or for ad-hoc paths.
 
 ---
 
@@ -77,12 +85,12 @@ file stops at its first error check:
    writes to `stdout`. Import errors include `import_diagnostics` hints.
 3. **Schema & presets**: runs `WorkerState.get_schema` (`check_spec_presets`,
    `validate_bindings`, `validate_when`) and
-   `slidercad.presets.validate_presets` (stale `params` keys, dangling
-   `component_presets`, `"base"` on a spec, missing labels, invalid `preferred`,
-   and warnings for `bind=`-overwritten fields or missing/generic `base.label`
-   when a non-spec model defines presets). Also warns (`readme-heading`) about a
-   `###` heading under `## Parameters` in the model's README that names no
-   parameter, or several.
+   `slidercad.presets.validate_presets` (stale `params` keys, choices a
+   parameter no longer has, dangling `component_presets`, `"base"` on a spec,
+   missing labels, invalid `preferred`, and warnings for `bind=`-overwritten
+   fields or missing/generic `base.label` when a non-spec model defines
+   presets). Also warns (`readme-heading`) about a `###` heading under
+   `## Parameters` in the model's README that names no parameter, or several.
 4. **Build** (skipped with `--no-build` and for specs): builds `Base` and every
    preset (or `--preset KEY`) through `resolve_preset`, requiring `is_valid`, at
    least one solid, positive volume (when exposed), and a non-zero bounding box.
@@ -103,11 +111,19 @@ file stops at its first error check:
 9. **Plain scripts**: executes captured `show()` / `show_reference()` or
    top-level geometry and checks validity, bounding box, and solids
    (`script (no sliders)`).
+10. **User presets**: checks the user's own presets, and their changes to the
+    library's, in the same way. Their lines start with `user presets:`. The
+    steps above check the library as it ships, without anything of the user's.
+
+Problems in user presets are only warnings, and `--strict` does not count them,
+so what a user has saved never fails a library's check. With `--preset KEY`,
+that preset is what is being checked, and its problems count like any other.
 
 #### Exit Codes
 
 - `0`: all checks passed (`errors == 0`; warnings allowed unless `--strict`).
-- `1`: one or more check errors (or warnings with `--strict`).
+- `1`: one or more check errors (or, with `--strict`, warnings that are not
+  about user presets).
 - `2`: invalid arguments, missing path/`--library`, no models found, or missing
   `build123d` when building.
 
@@ -149,7 +165,8 @@ file stops at its first error check:
 ```
 
 Check `severity` is `"ok"`, `"warning"`, or `"error"`. `key` (preset key) and
-`path` (dotted parameter/group path) are included when applicable.
+`path` (dotted parameter/group path) are included when applicable. `scope` is
+`"user"` on a check of the user's presets, and left out otherwise.
 
 ---
 
@@ -210,19 +227,23 @@ error. Exits `0`, or `2` on invalid arguments.
 
 Shows one item in full, by the ID that `list` gives it or by its file:
 
-- **Models, components and specs**: the file, README and presets file; every
-  parameter with its default, range, choices and condition (a limit or condition
-  the model works out from other parameters is noted as set by the model, and a
-  spec group whose presets the model filters, or whose preset is Auto, is marked
-  so); the presets, with any verification status, and for a spec their values;
-  and the components and specs it uses. The parameters of those are left to
-  their own `show`.
+- **Models, components and specs**: the file and README; the library's presets
+  file and the user's, whether or not there is one yet, and which of them
+  SliderCAD would save a new preset to; every parameter with its default, range,
+  choices and condition (a limit or condition the model works out from other
+  parameters is noted as set by the model, and a spec group whose presets the
+  model filters, or whose preset is Auto, is marked so); the presets, with any
+  verification status, whose they are, the user's changes to them, and for a
+  spec their values; and the components and specs it uses. The parameters of
+  those are left to their own `show`.
 - **Helpers**: the functions and classes they define, with their signatures.
-- **`--json`**: the item as in `list`, with `readme`, `presets_file`,
-  `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`, `presets`
-  and `links`, or for a helper `definitions`. A parameter or link whose `min`,
-  `max`, `when`, `compatible` or `preset` is a function lists those keywords in
-  `dynamic` and omits the fixed keys.
+- **`--json`**: the item as in `list`, with `readme`, `presets_file` (empty when
+  there is none), `user_presets_file` and `new_presets_file` (paths that may not
+  exist yet), `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`,
+  `presets` and `links`, or for a helper `definitions`. A preset's `source` is
+  `base`, `library` or `user`, and `user_layer` holds the user's changes to it.
+  A parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
+  function lists those keywords in `dynamic` and omits the fixed keys.
 
 **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
 model or component answers for one set of values, without building it or
@@ -246,6 +267,25 @@ slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
   `incompatible` (reasons by preset key). A function that failed is in `errors`
   by keyword.
 
+**`--current`**, in place of an ID or file, shows the model that is open in the
+SliderCAD desktop app, with its preset and the values on screen applied as
+above. It starts with what is open:
+
+```text
+Current model in SliderCAD: Cable Tray
+File:           /path/to/my_library/cable_tray/cable_tray.py
+Preset:         wide, "Wide", with user changes
+Changed values: height=30, tab=heavy
+```
+
+- `Changed values` are those the user has changed from the preset and not saved,
+  each in the form `--with` takes. Any `--with` goes on top of them.
+- With `--json` they are in `current`: `preset` and `changed`.
+- When several SliderCAD windows are open, it is the one whose model or values
+  changed last.
+- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and
+  exits `2` when there is nothing to show.
+
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why), or `2` when there is no such item, preset
 or parameter, or the parameter does not take that value.
@@ -258,17 +298,18 @@ Exports a parametric model, component, or plain script to STL, STEP, or 3MF
 using the worker's export pipeline and `export_filename(params)` naming when
 defined:
 
-- **`--preset KEY`**: export the named library preset instead of Base.
-- **`--all-presets`**: export Base and every library preset in `presets.json`
-  (colliding stems are disambiguated with `_<preset_key>`).
+- **`--preset KEY`**: export the named preset instead of Base.
+- **`--all-presets`**: export Base and every other preset, the library's and the
+  user's (colliding stems are disambiguated with `_<preset_key>`).
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
   for STL and 3MF exports.
 - **`--out DIR`** (default `<library_root>/exports/`): destination directory.
 
-Prints each written file path to `stdout`. Exit codes: `0` on success, `1` on
-preset/build/export error (specs and unknown presets fail), `2` on invalid
+Prints each written file path to `stdout`, and a note to `stderr` for each
+preset exported with the user's changes to it. Exit codes: `0` on success, `1`
+on preset/build/export error (specs and unknown presets fail), `2` on invalid
 arguments or missing `build123d`.
 
 ---
@@ -278,7 +319,7 @@ arguments or missing `build123d`.
 Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
 one shared scale with flat Lambert shading and B-Rep edges:
 
-- **`--preset KEY`**: preview the named library preset instead of Base.
+- **`--preset KEY`**: preview the named preset instead of Base.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library).
 - **`--size PX`** (default `1024`, range `64`–`4096`): output square image size
@@ -287,5 +328,6 @@ one shared scale with flat Lambert shading and B-Rep edges:
   geometry, which is otherwise drawn in the colour and opacity the app uses.
 
 Prints the PNG path, view layout, scale (`px/mm`), and printable bounding box
-(`dx x dy x dz mm`) to `stdout`. Exit codes: `0` on success, `1` on preset/build
-error, `2` on invalid arguments or missing `build123d`.
+(`dx x dy x dz mm`) to `stdout`, and whether the preset is the user's or has
+their changes. Exit codes: `0` on success, `1` on preset/build error, `2` on
+invalid arguments or missing `build123d`.

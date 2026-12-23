@@ -275,6 +275,15 @@ export interface ModelInfo {
 	preferred_preset?: string;
 }
 
+/** The model on screen, as the page reports it for `slidercad-cli show --current`. An empty `model` is none. */
+export interface OpenModelReport {
+	model: string;
+	/** Left out, like the values, while the model loads or when it cannot be read. */
+	preset?: string;
+	params?: ParamsRecord;
+	component_presets?: Record<string, string>;
+}
+
 export interface ModelsResponse {
 	ok: boolean;
 	libraries: Library[];

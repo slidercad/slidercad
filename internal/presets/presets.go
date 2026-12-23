@@ -322,8 +322,8 @@ func LibraryPresetPathForScript(pyPath string) string {
 	return filepath.Join(dir, "presets.json")
 }
 
-// userPresetsRoot returns the directory holding every library's user-scope preset files.
-func userPresetsRoot() (string, error) {
+// UserRoot returns the directory holding every library's user-scope preset files.
+func UserRoot() (string, error) {
 	cfgDir, err := config.ConfigDir()
 	if err != nil {
 		return "", err
@@ -345,7 +345,7 @@ func splitModelID(modelID string) (libID, relLocal string) {
 // userPresetPath resolves a model's user-scope preset file. It creates nothing: writePresetFile
 // makes the directory on demand, so a read never leaves an empty folder behind.
 func userPresetPath(modelID string) (string, error) {
-	baseDir, err := userPresetsRoot()
+	baseDir, err := UserRoot()
 	if err != nil {
 		return "", err
 	}
@@ -1484,7 +1484,7 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 
 	res := ReconcileResult{Adopted: map[string]string{}}
 
-	root, err := userPresetsRoot()
+	root, err := UserRoot()
 	if err != nil {
 		return res, err
 	}

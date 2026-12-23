@@ -2540,6 +2540,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 			preferred_key: 'tabbed',
 		};
 		state.models = [modelWithComp];
+		mockApi.listModels.mockImplementation(async () => ({ ok: true, models: state.models }));
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		await state.selectModel('lib/box', 'tabbed');
 		expect(state.selectedComponentPresets).toEqual({ tab: 'short' });
@@ -2583,6 +2584,37 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		expect(state.preferredKey).toBe('');
 		expect(state.models[0].preferred_preset).toBe('');
 		expect(state.models[0].presets).toEqual([]);
+	});
+
+	it("lists another model's new presets when they change on disk", async () => {
+		const withPreset = { ...cap, presets: [{ key: 'wide', label: 'Wide', source: 'user' }] };
+		state.models = [box, cap];
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [box, withPreset] });
+		await invokePresetsChanged(state);
+		expect(state.models[1].presets).toEqual(withPreset.presets);
+	});
+
+	it('reports what is on screen: the model, then its preset and values once it has loaded', async () => {
+		expect(state.openModelReport).toEqual({ model: '' });
+
+		let load!: (detail: ModelDetailResponse) => void;
+		mockApi.getModel.mockReturnValueOnce(new Promise((resolve) => (load = resolve)));
+		const opened = state.selectModel('lib/box', 'wide');
+		expect(state.openModelReport).toEqual({ model: 'lib/box' });
+		load({ ...makeDetail(box, 10), presets: [wide] });
+		await opened;
+		state.updateParam('width', 81, 'preview');
+		expect(state.openModelReport).toEqual({
+			model: 'lib/box',
+			preset: 'wide',
+			params: { width: 81 },
+			component_presets: {},
+		});
+
+		// The values left over from the last model are not this one's.
+		mockApi.getModel.mockResolvedValueOnce({ ok: true, model: { ...cap, parse_error: 'SyntaxError' } });
+		await state.selectModel('lib/cap');
+		expect(state.openModelReport).toEqual({ model: 'lib/cap' });
 	});
 
 	it('viewModelReadme returns from a borrowed component README to the active model README', async () => {

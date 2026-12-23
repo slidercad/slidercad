@@ -70,7 +70,9 @@ def run(args: argparse.Namespace) -> int:
         return 1
 
     used_stems: set[str] = set()
-    for case_key, params_dict in cases:
+    for case_key, params_dict, preset in cases:
+        if preset.get("user_layer"):
+            print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
         try:
             _, _, _, raw_stem = state.build_shape(model_id, params_dict)
             stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/openmodel"
 )
 
 // The test binary doubles as the Python interpreter: with fakePythonEnv set it reports what it
@@ -28,17 +30,23 @@ type fakeReport struct {
 	PythonPath string   `json:"pythonpath"`
 	SafePath   string   `json:"safepath"`
 	ConfigPath string   `json:"config_path"`
+	OpenModel  *string  `json:"open_model"`
 	Version    string   `json:"version"`
 }
 
 func fakePython(args []string) int {
 	cwd, _ := os.Getwd()
+	var openModel *string
+	if value, ok := os.LookupEnv("SLIDERCAD_OPEN_MODEL_FILE"); ok {
+		openModel = &value
+	}
 	_ = json.NewEncoder(os.Stdout).Encode(fakeReport{
 		Args:       args,
 		Cwd:        cwd,
 		PythonPath: os.Getenv("PYTHONPATH"),
 		SafePath:   os.Getenv("PYTHONSAFEPATH"),
 		ConfigPath: os.Getenv("SLIDERCAD_CONFIG_PATH"),
+		OpenModel:  openModel,
 		Version:    os.Getenv("SLIDERCAD_VERSION"),
 	})
 	fmt.Fprintln(os.Stderr, "fake python stderr")
@@ -71,13 +79,14 @@ func newFixture(t *testing.T, python string, withCLI bool) fixture {
 	t.Setenv(fakePythonEnv, "1")
 	f := fixture{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
 	f.l = launcher{
-		configPath: cfgPath,
-		cliDir:     cliDir,
-		version:    "v9.9.9",
-		environ:    append(os.Environ(), "PYTHONPATH="+filepath.Join(root, "user-path")),
-		stdin:      strings.NewReader(""),
-		stdout:     f.stdout,
-		stderr:     f.stderr,
+		configPath:    cfgPath,
+		cliDir:        cliDir,
+		openModelsDir: filepath.Join(root, "data", "open-models"),
+		version:       "v9.9.9",
+		environ:       append(os.Environ(), "PYTHONPATH="+filepath.Join(root, "user-path")),
+		stdin:         strings.NewReader(""),
+		stdout:        f.stdout,
+		stderr:        f.stderr,
 	}
 	return f
 }
@@ -126,6 +135,38 @@ func TestRunPassesArgumentsStreamsAndEnvironment(t *testing.T) {
 	}
 	if !strings.Contains(f.stderr.String(), "fake python stderr") {
 		t.Fatalf("stderr not passed through: %q", f.stderr)
+	}
+}
+
+// The empty value matters: it is how the CLI tells an app that is not running from a launcher too old to say.
+func TestRunSaysWhereTheRunningAppKeepsItsOpenModel(t *testing.T) {
+	f := newFixture(t, testBinary(t), true)
+	openModel := func() string {
+		t.Helper()
+		f.stdout.Reset()
+		if code := f.l.run([]string{"show", "--current"}); code != 0 {
+			t.Fatalf("exit code = %d, stderr: %s", code, f.stderr)
+		}
+		var got fakeReport
+		if err := json.Unmarshal(f.stdout.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.OpenModel == nil {
+			t.Fatal("SLIDERCAD_OPEN_MODEL_FILE is not set")
+		}
+		return *got.OpenModel
+	}
+
+	if got := openModel(); got != "" {
+		t.Fatalf("with no app running, the file = %q", got)
+	}
+	app, err := openmodel.Publish(f.l.openModelsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if got := openModel(); filepath.Dir(got) != f.l.openModelsDir {
+		t.Fatalf("the running app's file = %q", got)
 	}
 }
 

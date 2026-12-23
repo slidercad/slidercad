@@ -1075,6 +1075,10 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
 - Import a component or spec instead of copying it. Import only from libraries listed under
   "requires" in the current library's library.json, and ask the user before adding one: it may be
   there only to browse.
+- If the user does not say which model they mean, run slidercad-cli show --current: it prints the one
+  open in SliderCAD, with the preset and values on screen.
+- If a parameter already does what the user asks for, name it and ask before changing defaults or
+  code. "Update this preset" changes the preset, never the code.
 - Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ across libraries.
 - Work in one library at a time and follow its AGENTS.md if it has one.
 
@@ -1183,6 +1187,13 @@ from its path. These are conventions, not rules:
 components/ earns a root slot because its name appears in import statements. If a file's name
 appears in an import, its folder is part of its name, so moving it means updating whatever imports
 it. Models are loaded by path and move freely.
+
+## Before changing a model
+
+- If the user does not say which model they mean, run slidercad-cli show --current: it prints the one
+  open in SliderCAD, with the preset and values on screen.
+- If a parameter already does what the user asks for, name it and ask before changing defaults or
+  code. "Update this preset" changes the preset, never the code.
 
 ## Before writing a model
 

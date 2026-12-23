@@ -467,6 +467,16 @@ func cliDirForOS(goos string, getenv func(string) string, userHome func() (strin
 	return filepath.Join(base, "cli"), nil
 }
 
+// OpenModelsDir returns the folder where running apps say which model they have open, for
+// slidercad-cli to read (see internal/openmodel).
+func OpenModelsDir() (string, error) {
+	base, err := studioDataDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "open-models"), nil
+}
+
 // StudioToolsDir returns the OS-native path to SliderCAD's managed helper binaries directory (e.g. uv).
 func StudioToolsDir() (string, error) {
 	return studioToolsDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)

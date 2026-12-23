@@ -19,6 +19,7 @@ import type {
 	Library,
 	ModelDetailResponse,
 	ModelsResponse,
+	OpenModelReport,
 	ReadmeResponse,
 	ParamsRecord,
 	PresetsResponse,
@@ -347,6 +348,11 @@ export function renderModel(
 		body: JSON.stringify(payload),
 		signal,
 	});
+}
+
+/** Says which model is on screen, for `slidercad-cli show --current`. Desktop only. */
+export function reportOpenModel(report: OpenModelReport): Promise<void> {
+	return fetchJSON<void>('/api/open-model', { method: 'PUT', body: JSON.stringify(report) });
 }
 
 /** What the model's functions say about the current values: limits, visibility and fitting presets. */

@@ -11,6 +11,72 @@ components, specs and shared patterns, read
 [`references/components.md`](references/components.md). If the folder you are
 working in has its own `AGENTS.md`, its rules take priority.
 
+## Which model the user means
+
+When a request does not say which model it is about ("make the walls thicker",
+"save this as a preset"), run `slidercad-cli show --current`. It prints the
+model that is open in SliderCAD: its file, the preset the user has selected, and
+the values they have changed but not saved, then everything `show` prints. Run
+it again for each such request, as the user may have opened something else
+since. Do not run it when the request names a model. If it says that SliderCAD
+is not running or that no model is open, ask which model they mean.
+
+Then look for what they ask among the parameters it lists. **If a parameter
+already does it, the code does not need to change.** Name the parameter and the
+value you suggest, and ask whether to put it in a preset or make it the model's
+new default. Do not change defaults or code before they answer. A request that
+says which it wants, such as "update this preset" or "change the default", is
+the answer.
+
+## The user's presets
+
+A model has presets in two places. `slidercad-cli show` lists them together and
+prints the path of each file:
+
+| Line in `show`  | File                                                                          | Holds                                                                                                            |
+| :-------------- | :---------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `Presets file:` | `presets.json` beside the model                                               | The library's presets, which everyone who has the library gets.                                                  |
+| `User presets:` | One file per model in SliderCAD's own folder, outside the library. May be new | The user's own presets, and their changes to a library preset. This is where SliderCAD saves unless told not to. |
+
+- **Add a preset** to the file that `New presets:` names, unless the user says
+  where. It follows their choice in SliderCAD, and never names a read-only
+  library.
+- **"Update this preset"** changes the preset's entry, never the model's code. A
+  preset marked `user preset` or `with user changes` is updated in the user
+  presets file, and so is `base`, whose own values are the model's code. Any
+  other goes where new ones go. If that is the user presets file, add their
+  changes to it there and leave the library's entry alone.
+- **To save what is on screen**, write the `Changed values:` of
+  `show --current`. A component or spec group with a preset's key (`tab=heavy`)
+  goes in `component_presets`, and everything else in `params`, nested by group.
+- **Edit the user presets file like `presets.json`**, creating it and its folder
+  if there is none. It takes one more key, `model`, with the model's ID:
+
+    ```json
+    {
+    	"model": "my-models/cable_tray",
+    	"base": { "params": { "wall": 2.4 } },
+    	"presets": {
+    		"my_desk": { "label": "My Desk", "params": { "width": 80 } },
+    		"wide": { "params": { "height": 30 } }
+    	}
+    }
+    ```
+
+    `my_desk` is the user's own preset. `wide` is also a key in the library's
+    `presets.json`, so here it is the user's changes to that preset: only the
+    values that differ from it, with no label. `base` works the same way for the
+    model's defaults. Keep every other key the file has.
+
+- **Never give a new preset a key the other file has.** It would become a change
+  to that preset.
+- **When you change a preset's values, remove the `status` of its
+  `verification`** and keep the `note`: it was about the old values. Tell the
+  user.
+
+SliderCAD shows the change as soon as you save the file. Check it with
+`slidercad-cli check <file> --preset <key>`.
+
 ## Before you write a model
 
 1. **Decide what should be adjustable.** If the request does not say which
@@ -181,17 +247,21 @@ change with it before handing it back:
    `min`, `max`, `when`, `compatible` or `preset` runs on each preset. Read the
    warnings too: more than one solid usually means pieces that do not touch,
    unless the model deliberately returns several printable parts (reference
-   geometry belongs in `preview_<stem>`). Pass a folder to check everything in
-   it. If the model has such functions, see what they answer with
+   geometry belongs in `preview_<stem>`). Lines that start with `user presets:`
+   are about what the user saved for the model. They are only warnings, as they
+   are not the library's fault, but if you renamed or removed a parameter that
+   one of them sets, carry its value over in the user presets file. Pass a
+   folder to check everything in it. If the model has such functions, see what
+   they answer with
    `slidercad-cli show <file> --preset <key> --with <path>=<value>`: the limits,
    what is hidden, the Auto choice, and the spec presets that do not fit and
    why.
-2. **`slidercad-cli preview <file>`**, adding `--preset <key>` for a preset. It
-   draws iso, front, top and right views into one PNG and prints the image's
-   path and the printable bounding box. Open the image and compare it, and the
-   box, with what the user asked for. Reference geometry should show without
-   hiding the part. `check` proves the model builds; only the picture shows it
-   is the right part.
+2. **`slidercad-cli preview <file>`**, adding `--preset <key>` for a preset, the
+   library's or the user's. It draws iso, front, top and right views into one
+   PNG and prints the image's path and the printable bounding box. Open the
+   image and compare it, and the box, with what the user asked for. Reference
+   geometry should show without hiding the part. `check` proves the model
+   builds; only the picture shows it is the right part.
 
 - **Iterate fast on slow or multi-part models:** `--preset <key>` checks one
   preset (`base` is the defaults), and `--no-build` checks everything but the

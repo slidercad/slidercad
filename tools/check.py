@@ -37,6 +37,8 @@ PYTEST_SUITES = {
     "slidercad_worker/": ["slidercad_worker/tests", "slidercad_cli/tests"],
     "examples/": ["slidercad_worker/tests", "slidercad_cli/tests"],
     "slidercad_cli/": ["slidercad_cli/tests"],
+    # Cases the CLI's preset reading shares with Go.
+    "internal/presets/testdata/": ["slidercad_cli/tests"],
     "tools/": ["tools"],
 }
 

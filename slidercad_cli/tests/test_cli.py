@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from slidercad_cli import check, listing, show, workspace
+from slidercad_cli import check, listing, presets, show, workspace
 from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker import errors as worker_errors
 
@@ -784,7 +784,7 @@ def test_shared_worker_helpers_stem_links_evict_discovery_and_tags(tmp_path: Pat
     assert model_loader.module_name("lib/box") not in sys.modules
 
     # 4. Tag normalization in show.py
-    assert show._normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]
+    assert presets.normalize_tags(["  Gridfinity ", "gridfinity", "B-2", "Alpha", ""]) == ["Alpha", "B-2", "Gridfinity"]
 
 
 def test_show_nested_library_picks_inner_and_flat_model_skips_root_readme(

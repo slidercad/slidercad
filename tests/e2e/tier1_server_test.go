@@ -411,6 +411,14 @@ def create_box(params: BoxParams):
 	_ = sse.waitForEvent(t, 4*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
 	_ = os.WriteFile(filepath.Join(libDir, "shared", "alpha.presets.json"), []byte(`{"schema_version":1,"presets":{}}`), 0o644)
 	_ = sse.waitForEvent(t, 4*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
+
+	// T1-F10-06: so does an edit to the user's own presets, which are outside every library
+	userDir := filepath.Join(srv.userConfigDir, "slidercad", "presets", "mylib")
+	if err := os.MkdirAll(userDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(userDir, "box--00000000.json"), []byte(`{"model":"mylib/box","presets":{}}`), 0o644)
+	_ = sse.waitForEvent(t, 4*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
 }
 
 // T1-F10-05: a file dropped into a read-only library is reported once, as a

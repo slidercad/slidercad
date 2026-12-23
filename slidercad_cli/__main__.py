@@ -30,8 +30,8 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         prog="slidercad-cli",
         description="Validate and inspect SliderCAD model libraries without launching the desktop app.",
         epilog=(
-            "Note: only library presets (presets.json / <stem>.presets.json) are checked; "
-            "user-scope presets stored in SliderCAD's config folder are ignored."
+            "Presets are the ones SliderCAD shows: the library's (presets.json / <stem>.presets.json), "
+            "and the user's own, which it keeps in its settings folder."
         ),
     )
     parser.add_argument("--version", action="store_true", help="Print the SliderCAD CLI version and exit")
@@ -42,8 +42,8 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "check",
         help="Validate discovery, side-effect-free imports, schemas, presets, and geometry",
         epilog=(
-            "Note: checks library presets beside each model only; user-scope presets stored "
-            "in SliderCAD's config folder are not checked."
+            "Problems in the user's own presets are warnings that never fail the check, unless "
+            "--preset names the preset."
         ),
     )
     check_parser.add_argument("paths", nargs="+", help="Model file(s) or library folder(s) to check")
@@ -89,9 +89,13 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     show_parser = subparsers.add_parser(
         "show",
         help="Show one item in full: its parameters, presets and links, or what a helper defines",
-        epilog="Note: shows library presets only; user-scope presets are not included.",
     )
-    show_parser.add_argument("target", help="An ID from `list`, or a file")
+    show_parser.add_argument("target", nargs="?", help="An ID from `list`, or a file")
+    show_parser.add_argument(
+        "--current",
+        action="store_true",
+        help="Show the model that is open in SliderCAD, with the preset and values on screen",
+    )
     show_parser.add_argument(
         "--preset", default=None, help="Also show the limits, visibility and spec presets this preset gives"
     )
@@ -101,7 +105,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="PATH=VALUE",
-        help="The same as if this value were changed, on top of --preset or Base; saves nothing (repeatable)",
+        help="The same as if this value were changed, on top of --preset, --current or Base; saves nothing (repeatable)",
     )
     show_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     show_parser.add_argument(
@@ -115,15 +119,11 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     export_parser = subparsers.add_parser(
         "export",
         help="Export a model to STL, STEP, or 3MF",
-        epilog=(
-            "Note: uses library presets beside the model only; user-scope presets stored "
-            "in SliderCAD's config folder are not used."
-        ),
     )
     export_parser.add_argument("file", help="Model file to export")
     export_preset = export_parser.add_mutually_exclusive_group()
     export_preset.add_argument("--preset", default=None, help="Preset key to export (default: base)")
-    export_preset.add_argument("--all-presets", action="store_true", help="Export Base and all library presets")
+    export_preset.add_argument("--all-presets", action="store_true", help="Export Base and every other preset")
     export_parser.add_argument(
         "--format",
         dest="formats",
@@ -155,10 +155,6 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     preview_parser = subparsers.add_parser(
         "preview",
         help="Render a 2x2 orthographic PNG contact sheet of a model",
-        epilog=(
-            "Note: uses library presets beside the model only; user-scope presets stored "
-            "in SliderCAD's config folder are not used."
-        ),
     )
     preview_parser.add_argument("file", help="Model file to preview")
     preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/openmodel"
 )
 
 // appVersion is stamped with the same -ldflags "-X main.appVersion=..." as the app.
@@ -31,13 +32,14 @@ const (
 
 // launcher holds everything run reads from the machine, so tests can point it at a temp folder.
 type launcher struct {
-	configPath string
-	cliDir     string
-	version    string
-	environ    []string
-	stdin      io.Reader
-	stdout     io.Writer
-	stderr     io.Writer
+	configPath    string
+	cliDir        string
+	openModelsDir string
+	version       string
+	environ       []string
+	stdin         io.Reader
+	stdout        io.Writer
+	stderr        io.Writer
 }
 
 func main() {
@@ -54,6 +56,9 @@ func main() {
 	var err error
 	if l.configPath, err = config.FilePath(); err == nil {
 		l.cliDir, err = config.CLIDir()
+	}
+	if err == nil {
+		l.openModelsDir, err = config.OpenModelsDir()
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "slidercad-cli: %v\n", err)
@@ -113,7 +118,9 @@ func (l launcher) fail(msg string) int {
 // pythonEnv puts the CLI folder on the import path without changing the working directory,
 // so paths in the arguments stay relative to where the user ran the command. PYTHONSAFEPATH
 // (Python 3.11+) keeps that working directory off sys.path, so a library folder cannot shadow
-// the CLI. Python also reads config.json from the very file checked above.
+// the CLI. Python also reads config.json from the very file checked above, and the open model
+// from the running app's file: only this side can tell that the app is still running, and an
+// empty value says that it is not.
 func (l launcher) pythonEnv() []string {
 	pythonPath := l.cliDir
 	if existing := lookupEnv(l.environ, "PYTHONPATH"); existing != "" {
@@ -125,6 +132,7 @@ func (l launcher) pythonEnv() []string {
 		{"PYTHONSAFEPATH", "1"},
 		{"SLIDERCAD_SDK_DIR", l.cliDir},
 		{"SLIDERCAD_CONFIG_PATH", l.configPath},
+		{"SLIDERCAD_OPEN_MODEL_FILE", openmodel.Latest(l.openModelsDir)},
 		{"SLIDERCAD_VERSION", l.version},
 	} {
 		env = setEnv(env, kv[0], kv[1])
