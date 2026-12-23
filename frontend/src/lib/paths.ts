@@ -79,6 +79,14 @@ export function joinPath(base: string, rel: string): string {
 	return [base.replace(/[\\/]+$/, ''), ...rel.split('/')].join(sep);
 }
 
+/** The folder a new library of this name gets, such as `my-brackets`. `''` when no letter or digit is left. */
+export function libraryFolderName(name: string): string {
+	return name
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, '-')
+		.replace(/^-|-$/g, '');
+}
+
 /**
  * Returns the parent directory name (second-to-last segment) for disambiguating
  * colliding library names, or `''` if none exists.

@@ -2,7 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { hasLibraryFromSource, isMissingRequirement } from '../lib/libraryStatus';
-	import { pathsEqual } from '../lib/paths';
+	import { joinPath, libraryFolderName, pathDirname, pathsEqual } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Library } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -18,6 +18,7 @@
 	import RowNotice from './RowNotice.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 	import TablerCloudDownload from '~icons/tabler/cloud-download';
+	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideRefreshCw from '~icons/lucide/refresh-cw';
 
 	const formId = $props.id();
@@ -81,6 +82,47 @@
 				hasAgentsMD: info.info.has_agents_md,
 			};
 		});
+	}
+
+	// New library: the box is open, the name typed in it, and SliderCAD's folder for libraries.
+	let createOpen = $state(false);
+	let createName = $state('');
+	let createParent = $state('');
+	let createPath = $derived.by(() => {
+		const folder = libraryFolderName(createName);
+		return createParent && folder ? joinPath(createParent, folder) : '';
+	});
+
+	async function toggleCreate(): Promise<void> {
+		createOpen = !createOpen;
+		installOpen = false;
+		if (!createOpen || createParent) return;
+		try {
+			createParent = pathDirname((await api.getSetupDefaults()).default_my_models_dir);
+		} catch (err) {
+			formError = err instanceof Error ? err.message : String(err);
+		}
+	}
+
+	/** Adds a library to the draft. Its folder is made on Save, so Cancel leaves nothing behind. */
+	async function addNewLibrary(): Promise<void> {
+		const path = createPath;
+		if (!path) return;
+		formError = '';
+		const inspected = await api.inspectSetupDir(path).catch(() => null);
+		const inList = libraries.some((l) => pathsEqual(l.path, path, studio.os));
+		if (inList || (inspected?.ok && inspected.info.exists)) {
+			formError = inList
+				? 'That library is already added.'
+				: `There already is a folder ${path}. Add it as a library folder, or pick another name.`;
+			return;
+		}
+		libraries = [
+			...libraries,
+			{ uid: nextLibraryDraftUid(), id: '', name: createName.trim(), path, modelCount: 0, isNew: true },
+		];
+		createOpen = false;
+		createName = '';
 	}
 
 	const STARTER_SOURCE = 'github.com/slidercad/models';
@@ -152,6 +194,8 @@
 			untrack(() => {
 				initializeLibraries();
 				checkError = '';
+				createOpen = false;
+				createName = '';
 				installOpen = false;
 				installInput = '';
 				installSource = '';
@@ -179,6 +223,11 @@
 		saving = true;
 		formError = '';
 		try {
+			for (const lib of libraries) {
+				if (!lib.isNew) continue;
+				await api.createLibrary(lib.path);
+				lib.isNew = false;
+			}
 			const payloadLibs = buildPayloadLibraries();
 			const resp = await api.saveConfig(payloadLibs, studio.config.python_path ?? '', studio.config.export_dir);
 			if (addLibraryContext && librariesNeedingContext.length > 0) {
@@ -248,11 +297,59 @@
 						size="header"
 						pressed={installOpen}
 						disabled={busy}
-						onclick={() => (installOpen = !installOpen)}
+						onclick={() => {
+							installOpen = !installOpen;
+							createOpen = false;
+						}}
 					/>
 				{/if}
+				<IconButton
+					icon={LucideFolderPlus}
+					label="New library…"
+					size="header"
+					pressed={createOpen}
+					disabled={busy}
+					onclick={() => void toggleCreate()}
+				/>
 			{/snippet}
 			{#snippet headerPanel()}
+				{#if createOpen}
+					<div>
+						<div class="join w-full">
+							<!-- svelte-ignore a11y_autofocus -->
+							<input
+								type="text"
+								bind:value={createName}
+								autofocus
+								disabled={busy}
+								aria-label="Library name"
+								placeholder="Library name"
+								class="input-bordered input join-item min-w-0 flex-1 text-xs input-sm"
+								onkeydown={(e) => {
+									if (e.key !== 'Enter') return;
+									// Not Save, which Enter is in the rest of the form.
+									e.preventDefault();
+									void addNewLibrary();
+								}}
+							/>
+							<button
+								type="button"
+								class="btn join-item btn-sm"
+								disabled={busy || !createPath}
+								onclick={() => void addNewLibrary()}
+							>
+								Add
+							</button>
+						</div>
+						<p class="hint mt-1 break-all">
+							{#if createPath}
+								Save creates <code>{createPath}</code>
+							{:else}
+								A folder of your own in <code>{createParent || '…'}</code>
+							{/if}
+						</p>
+					</div>
+				{/if}
 				{#if installOpen || offerStarter || installSource}
 					<div class="space-y-2">
 						{#if installOpen}
@@ -323,9 +420,9 @@
 			{/snippet}
 			{#snippet emptyState()}
 				<div class="rounded-box border border-dashed border-base-300 p-3 text-center text-xs opacity-70">
-					No libraries configured yet. {studio.hasDesktop
-						? 'Add a folder with the folder button above'
-						: 'Enter a folder path below'}, or run the Setup Wizard to try the offline demo or starter
+					No libraries configured yet. Create one with the button above, {studio.hasDesktop
+						? 'add a folder you have with the one beside it'
+						: 'enter a folder path below'}, or run the Setup Wizard to try the offline demo or starter
 					library.
 				</div>
 			{/snippet}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	joinPath,
 	findFolderClash,
+	libraryFolderName,
 	normalizePathKey,
 	pathBasename,
 	pathDirname,
@@ -195,5 +196,13 @@ describe('joinPath', () => {
 		expect(joinPath('/home/me/lib', 'parts/clips')).toBe('/home/me/lib/parts/clips');
 		expect(joinPath('/home/me/lib/', 'parts')).toBe('/home/me/lib/parts');
 		expect(joinPath('C:\\Models', 'parts/clips')).toBe('C:\\Models\\parts\\clips');
+	});
+});
+
+describe('libraryFolderName', () => {
+	it('makes a plain folder name of whatever a library is called', () => {
+		expect(libraryFolderName(' My Brackets & Clips! ')).toBe('my-brackets-clips');
+		expect(libraryFolderName('Étagère_2')).toBe('étagère-2');
+		expect(libraryFolderName('../..')).toBe('');
 	});
 });

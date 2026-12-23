@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Create a library in Manage Libraries.** The new-folder button asks only for a name, and makes the library in SliderCAD's own folder in your Documents when you save.
+
 ## [0.13.0] - 2026-12-22
 
 **Upgrading from 0.12.** Your settings, libraries and presets carry over. Only the panes start over:
