@@ -140,7 +140,7 @@ jobs:
                 # A pull request leaves macOS to main and the nightly run: its runners are often
                 # unavailable for many minutes, which would hold up every merge.
                 os:
-                    ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-latest", "macos-latest"]' ||
+                    ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-latest"]' ||
                     '["ubuntu-24.04", "windows-latest", "macos-latest"]') }}
         runs-on: ${{ matrix.os }}
         steps:
