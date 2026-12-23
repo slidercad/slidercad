@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -23,6 +24,12 @@ import (
 
 // roleVariable makes this test program play another part when a test starts it.
 const roleVariable = "SLIDERCAD_AGENT_TEST_ROLE"
+
+// A flood is more than may wait for a page or is kept for one, in lines too long for the terminal of the tests.
+const (
+	floodLines = 1 << 14
+	floodWidth = 100
+)
 
 func TestMain(m *testing.M) {
 	switch os.Getenv(roleVariable) {
@@ -54,8 +61,8 @@ func fakeAgent() {
 			_ = child.Start()
 			fmt.Printf("child is %d.\n", child.Process.Pid)
 		case "flood":
-			for range 1 << 16 {
-				fmt.Println(strings.Repeat("x", 100))
+			for i := range floodLines {
+				fmt.Printf("#%d:%s\n", i, strings.Repeat("x", floodWidth))
 			}
 		case "exit":
 			code, _ := strconv.Atoi(argument)
@@ -321,13 +328,24 @@ func TestPageThatHangsDoesNotHoldUpTheRest(t *testing.T) {
 	}
 }
 
+// notText is what a terminal acts on instead of showing. Windows draws the agent's screen anew, so it moves
+// the cursor and breaks long lines in its own ways.
+var notText = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\s`)
+
 func TestLongOutputArrivesWhole(t *testing.T) {
 	_, p := started(t)
 	p.enter("flood")
 	p.enter("say done")
 	_, output := p.waitFor("end of the flood", func(_ State, output string) bool { return strings.Contains(output, "said done") })
-	if lines := strings.Count(output, strings.Repeat("x", 100)); lines != 1<<16 {
-		t.Errorf("got %d lines of %d", lines, 1<<16)
+	lines := regexp.MustCompile(`#(\d+):(x*)`).FindAllStringSubmatch(notText.ReplaceAllString(output, ""), -1)
+	if len(lines) != floodLines {
+		t.Errorf("got %d lines of %d", len(lines), floodLines)
+	}
+	for i, line := range lines {
+		if line[1] != strconv.Itoa(i) || len(line[2]) != floodWidth {
+			at := strings.Index(output, "#"+line[1]+":")
+			t.Fatalf("line %d is number %s with %d characters, in %q", i, line[1], len(line[2]), output[max(0, at-300):min(len(output), at+500)])
+		}
 	}
 }
 
