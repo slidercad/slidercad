@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slidercad/slidercad/internal/proctree"
 	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
 
@@ -32,7 +33,7 @@ func findTestPython(t *testing.T) string {
 			continue
 		}
 		cmd := exec.Command(p, "--version")
-		configureCmd(cmd)
+		proctree.Configure(cmd)
 		if err := cmd.Run(); err == nil {
 			return p
 		}

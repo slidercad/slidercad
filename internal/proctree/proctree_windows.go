@@ -1,11 +1,13 @@
 //go:build windows
 
-package worker
+package proctree
 
 import (
+	"os"
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -13,27 +15,27 @@ import (
 
 const createNoWindow = 0x08000000
 
-type procHandle struct {
-	mu  sync.Mutex
-	cmd *exec.Cmd
-	job windows.Handle
+// Tree is a process and everything it started.
+type Tree struct {
+	process *os.Process
+	mu      sync.Mutex
+	job     windows.Handle
 }
 
-func configureCmd(cmd *exec.Cmd) {
+// Configure keeps cmd from opening a console window.
+func Configure(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createNoWindow,
 	}
 }
 
-func attachProcess(cmd *exec.Cmd) *procHandle {
-	h := &procHandle{cmd: cmd}
-	if cmd == nil || cmd.Process == nil {
-		return h
-	}
+// Attach puts a process that has just started in a job of its own, which ends with SliderCAD.
+func Attach(process *os.Process) *Tree {
+	t := &Tree{process: process}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return h
+		return t
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -44,56 +46,52 @@ func attachProcess(cmd *exec.Cmd) *procHandle {
 		uint32(unsafe.Sizeof(info)),
 	); err != nil {
 		_ = windows.CloseHandle(job)
-		return h
+		return t
 	}
 	proc, err := windows.OpenProcess(
 		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE,
 		false,
-		uint32(cmd.Process.Pid),
+		uint32(process.Pid),
 	)
 	if err != nil {
 		_ = windows.CloseHandle(job)
-		return h
+		return t
 	}
 	defer windows.CloseHandle(proc)
 
 	if err := windows.AssignProcessToJobObject(job, proc); err != nil {
 		_ = windows.CloseHandle(job)
-		return h
+		return t
 	}
-	h.job = job
-	return h
+	t.job = job
+	return t
 }
 
-func (h *procHandle) kill() {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	job := h.job
-	h.job = 0
-	cmd := h.cmd
-	h.mu.Unlock()
+// End kills the tree: Windows has no way to ask a console program to end that it could not ignore.
+func (t *Tree) End(_ <-chan struct{}, _ time.Duration) {
+	t.Kill()
+}
 
-	if job != 0 {
+// Kill ends the tree at once.
+func (t *Tree) Kill() {
+	if job := t.takeJob(); job != 0 {
 		_ = windows.TerminateJobObject(job, 1)
 		_ = windows.CloseHandle(job)
 	}
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	_ = t.process.Kill()
+}
+
+// Close releases the tree once its process has exited, which ends whatever that left running.
+func (t *Tree) Close() {
+	if job := t.takeJob(); job != 0 {
+		_ = windows.CloseHandle(job)
 	}
 }
 
-func (h *procHandle) close() {
-	if h == nil {
-		return
-	}
-	h.mu.Lock()
-	job := h.job
-	h.job = 0
-	h.mu.Unlock()
-
-	if job != 0 {
-		_ = windows.CloseHandle(job)
-	}
+func (t *Tree) takeJob() windows.Handle {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	job := t.job
+	t.job = 0
+	return job
 }
