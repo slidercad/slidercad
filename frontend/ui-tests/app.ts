@@ -17,6 +17,11 @@ export class App {
 		readonly libraryDir: string,
 	) {}
 
+	/** The strip with an icon for every pane. */
+	get dock(): Locator {
+		return this.page.getByRole('toolbar', { name: 'Panes' });
+	}
+
 	get explorer(): Locator {
 		return this.page.locator('#models-pane');
 	}

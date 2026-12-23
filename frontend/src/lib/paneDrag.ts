@@ -1,15 +1,15 @@
-import { PANE_IDS, type PaneId } from './layout';
-import type { Area, TabArea } from './paneDrop';
+import type { PaneId } from './layout';
+import type { Area, Dock } from './paneDrop';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 /** How far the pointer goes, in px, before a press is a drag and not a click. */
 const DRAG_THRESHOLD = 5;
 
 /**
- * Lets a press on a pane's title, tab or icon drag that pane, or on the rest of a header or the grip of a
- * box of icons all the panes there, once the pointer has gone further than a click. Returns what cancels it.
+ * Lets a press on a pane's title, tab or icon in the dock drag that pane, or on the rest of a header all the
+ * panes there, once the pointer has gone further than a click. Returns what cancels it.
  */
-export function startPaneDrag(evt: PointerEvent, panes: PaneId[]): () => void {
+export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = false } = {}): () => void {
 	const workspace = document.querySelector('.workspace')!;
 	const origin = workspace.getBoundingClientRect();
 	const areaOf = (element: Element): Area => {
@@ -17,10 +17,15 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[]): () => void {
 		return { left: left - origin.left, top: top - origin.top, width, height };
 	};
 	const tabs = tabsIn(workspace).map((tab) => ({ pane: tab.dataset.pane as PaneId, area: areaOf(tab) }));
-	const icons = PANE_IDS.flatMap((pane): TabArea[] => {
-		const icon = document.getElementById(`pane-rail-${pane}`);
-		return icon ? [{ pane, area: areaOf(icon) }] : [];
-	}).sort((a, b) => a.area.top - b.area.top);
+	const dock: Dock = {
+		// All of the window beside the workspace, however little of it the icons take.
+		area: { left: -origin.left, top: 0, width: origin.left, height: origin.height },
+		icons: workspaceLayout.dockOrder.flatMap((pane) => {
+			const icon = document.getElementById(`pane-dock-${pane}`);
+			return icon ? [{ pane, area: areaOf(icon) }] : [];
+		}),
+		isSource: byIcon,
+	};
 	const listeners = new AbortController();
 	const options = { signal: listeners.signal, capture: true };
 	let dragging = false;
@@ -41,7 +46,7 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[]): () => void {
 			dragging = true;
 			workspace.setPointerCapture(evt.pointerId);
 		}
-		workspaceLayout.dragTo(panes, e.clientX - origin.left, e.clientY - origin.top, tabs, icons);
+		workspaceLayout.dragTo(panes, e.clientX - origin.left, e.clientY - origin.top, tabs, dock);
 	};
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (!dragging || e.key !== 'Escape') return;

@@ -12,6 +12,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Create a library in Manage Libraries.** The new-folder button asks only for a name, and makes the library in SliderCAD's own folder in your Documents when you save.
 
+### Changed
+
+- **One dock, always at the left of the window.** It has an icon for every section, lit while the section is on screen. Click one to open or collapse it, drop a section on the dock to collapse it, or drag the icons into the order you like. Before, icons came and went on either side as sections were collapsed.
+
 ## [0.13.0] - 2026-12-22
 
 **Upgrading from 0.12.** Your settings, libraries and presets carry over. Only the panes start over:

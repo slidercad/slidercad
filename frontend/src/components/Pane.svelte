@@ -7,7 +7,6 @@
 	import { shouldShowWindowResizeHandles } from '../lib/windowResize';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucidePanelLeftClose from '~icons/lucide/panel-left-close';
-	import LucidePanelRightClose from '~icons/lucide/panel-right-close';
 	import IconButton from './IconButton.svelte';
 	import PaneTabs from './PaneTabs.svelte';
 
@@ -15,7 +14,7 @@
 	 * One of the workspace's panes, in its place in the workspace's grid. Its header has the tabs of the
 	 * slot it is in, or its title when it has the slot to itself. Dragging a tab moves that pane, and
 	 * dragging the header anywhere else moves the slot with all its tabs. The header's button, or a
-	 * double-click on it, collapses the slot. Behind another tab or collapsed, the pane stays mounted and
+	 * double-click on it, collapses the slot to its icons in the dock. Behind another tab or collapsed, the pane stays mounted and
 	 * laid out, so it keeps its scroll position.
 	 */
 	interface Props {
@@ -36,8 +35,7 @@
 	/** As many as any of its tabs has, so that every tab leaves the tabs the same room. */
 	let reservedButtons = $derived(tabs.length > 1 ? Math.max(...tabs.map((tab) => PANES[tab].headerButtons)) : 0);
 	let atResizeGrip = $derived(
-		workspaceLayout.hasWindowCorner
-			&& workspaceLayout.grid.corner.includes(pane)
+		workspaceLayout.grid.corner.includes(pane)
 			&& shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
 	);
 	let placement = $derived(workspaceLayout.placementOf(pane));
@@ -55,7 +53,7 @@
 	async function collapse() {
 		workspaceLayout.collapse(pane);
 		await tick();
-		document.getElementById(`pane-rail-${pane}`)?.focus();
+		document.getElementById(`pane-dock-${pane}`)?.focus();
 	}
 
 	/** Whether a press in the header's top row is on something of its own there, and not on the title or a tab. */
@@ -105,8 +103,7 @@
 				<div class="nav-pane__actions" style:--buttons={reservedButtons}>
 					{@render actions?.()}
 					<IconButton
-						id="pane-collapse-{pane}"
-						icon={workspaceLayout.sideOf(pane) === 'left' ? LucidePanelLeftClose : LucidePanelRightClose}
+						icon={LucidePanelLeftClose}
 						label={collapseLabel}
 						title={withPaneShortcut(collapseLabel, pane, studio)}
 						onclick={() => void collapse()}

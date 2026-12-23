@@ -90,7 +90,7 @@ test('a collapsed pane leaves its room to the others, and comes back where it wa
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Collapse Parameters' })).toBeVisible();
 	await expect(app.explorer).toBeHidden();
-	await page.getByRole('button', { name: 'Show Explorer' }).click();
+	await app.dock.getByRole('button', { name: 'Explorer' }).click();
 	await expect(app.explorer).toBeVisible();
 	await expect.poll(() => boxOf(app.explorer)).toEqual(explorer);
 
@@ -101,38 +101,31 @@ test('a collapsed pane leaves its room to the others, and comes back where it wa
 	await app.explorer.getByText('Explorer', { exact: true }).dblclick();
 	await expect(app.explorer).toBeHidden();
 	await expect.poll(async () => (await boxOf(app.parameters)).y).toBe(above.y);
-	await page.getByRole('button', { name: 'Show Explorer' }).click();
+	await app.dock.getByRole('button', { name: 'Explorer' }).click();
 	await expect.poll(() => boxOf(app.explorer)).toEqual(above);
 	expect(await boxOf(app.parameters)).toEqual(below);
 });
 
-test('tabs collapse to one box of icons, which can be moved and opened together', async ({ app }) => {
-	const { page } = app;
+test('the dock collapses what is dropped on it, and its icons can be put in another order', async ({ app }) => {
+	const { page, dock } = app;
 	await app.open('Gridfinity Bin');
-	const icon = (name: string) => page.getByRole('button', { name: `Show ${name}` });
-	const docks = page.getByRole('group', { name: 'Collapsed panes' });
-	const view = page.locator('#cad-viewer-root');
-	await page.getByRole('button', { name: 'Collapse Parameters and README' }).click();
-	await expect(app.parameters).toBeHidden();
+	const icon = (name: string) => dock.getByRole('button', { name });
+	const names = () => dock.getByRole('button').evaluateAll((icons) => icons.map((each) => each.ariaLabel));
 
-	// Across to a side that has no icons yet, together.
-	const grip = page.locator('.pane-rail__grip');
-	await drag(page, grip, app.explorer, 0.05, 0.5);
-	await expect(docks).toHaveCount(1);
-	expect((await boxOf(docks)).x).toBeLessThan((await boxOf(app.explorer)).x);
+	await drag(page, app.explorer.getByText('Explorer', { exact: true }), dock, 0.5, 0.5);
+	await expect(app.explorer).toBeHidden();
+	await expect(icon('Explorer')).toHaveAttribute('aria-pressed', 'false');
 
-	// Out of the box, below the other.
-	await drag(page, icon('Parameters'), docks, 0.5, 0.5);
-	await expect(grip).toBeHidden();
-	expect((await boxOf(icon('Parameters'))).y).toBeGreaterThan((await boxOf(icon('README'))).y);
-
-	// And into it again, then all back on screen.
-	await drag(page, icon('Parameters'), icon('README'), 0.5, 0.5);
-	await expect(grip).toBeVisible();
-	await drag(page, grip, view, 0.9, 0.5);
-	await expect(docks).toHaveCount(0);
-	await expect(page.getByRole('tablist', { name: 'Panes' }).getByRole('tab')).toHaveText(['README', 'Parameters']);
+	await drag(page, icon('README'), icon('Explorer'), 0.5, 0.1);
+	expect(await names()).toEqual(['README', 'Explorer', 'Parameters']);
+	await page.reload();
 	await expect(app.parameters).toBeVisible();
+	expect(await names()).toEqual(['README', 'Explorer', 'Parameters']);
+
+	// Onto the screen, where it takes its place among the panes.
+	await drag(page, icon('Explorer'), page.locator('#cad-viewer-root'), 0.1, 0.5);
+	await expect(app.explorer).toBeVisible();
+	expect((await boxOf(app.explorer)).x).toBeLessThan((await boxOf(page.locator('#cad-viewer-root'))).x);
 });
 
 test('a layout is saved, picked again, renamed and deleted', async ({ app }) => {

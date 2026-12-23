@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paneForKey, paneIconHint, withPaneShortcut } from './paneHints';
+import { paneForKey, withPaneShortcut } from './paneHints';
 
 const press = (code: string, held: KeyboardEventInit) => paneForKey(new KeyboardEvent('keydown', { code, ...held }));
 
@@ -16,13 +16,5 @@ describe('pane shortcuts', () => {
 		expect(withPaneShortcut('Collapse', 'params', { hasDesktop: true, os: 'linux' })).toBe('Collapse (Ctrl+2)');
 		expect(withPaneShortcut('Collapse', 'params', { hasDesktop: true, os: 'darwin' })).toBe('Collapse (⌘2)');
 		expect(withPaneShortcut('Collapse', 'params', { hasDesktop: false, os: 'linux' })).toBe('Collapse');
-	});
-
-	it('are in the tooltip of an icon, which says what opens and what moves', () => {
-		const app = { hasDesktop: true, os: 'linux' };
-		expect(paneIconHint('readme', ['readme'], app)).toBe('Show README (Ctrl+3). Drag to move the README.');
-		expect(paneIconHint('readme', ['params', 'readme'], app)).toBe(
-			'Show README together with Parameters (Ctrl+3). Drag to move only the README.',
-		);
 	});
 });
