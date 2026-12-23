@@ -144,7 +144,7 @@
 								<button
 									type="button"
 									class="quiet-action link"
-									onclick={() => studio.openAgentPrompt(node.libraryId)}
+									onclick={() => studio.askForNewModel(node.libraryId)}
 								>
 									Ask your AI agent for one…
 								</button>

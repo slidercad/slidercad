@@ -1,16 +1,27 @@
 <script lang="ts">
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { AGENT_GUIDE_URL } from '../lib/agentSkills';
+	import { studio } from '../lib/studioState.svelte';
+	import LucideBot from '~icons/lucide/bot';
 	import DocLink from './DocLink.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
-	/** The AI Agent pane before its first session: the agents found on this computer, to pick one. */
+	/**
+	 * The agents found on this computer and the libraries they can work in, to pick one of each. The AI Agent
+	 * pane has it before the first session, and when the user wants another agent.
+	 */
 
 	let library = $derived(agentSession.library);
+	let agents = $derived([...new Set([...agentSession.recent, ...agentSession.agents])]);
 </script>
 
-{#snippet lookButton()}
-	<ToolbarButton label="Look for Agents" onclick={() => agentSession.lookAgain()} />
+{#snippet buttons()}
+	<div class="agent-start__buttons">
+		<ToolbarButton label="Look for Agents" onclick={() => agentSession.lookAgain()} />
+		{#if agentSession.choosing}
+			<ToolbarButton label="Cancel" onclick={() => agentSession.stopChoosing()} />
+		{/if}
+	</div>
 {/snippet}
 
 <div class="agent-start">
@@ -19,39 +30,48 @@
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>{agentSession.starting ? 'Starting…' : 'Looking for AI agents…'}</span>
 		</div>
-	{:else if agentSession.agents.length === 0}
+	{:else if agents.length === 0}
 		<p>
 			No AI agent found. This pane runs one you have installed, such as Claude Code, Codex or Gemini CLI, with
 			your own account.
 		</p>
 		<p class="hint">The <DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> covers installing one.</p>
-		{@render lookButton()}
+		{@render buttons()}
 	{:else if !library}
 		<p>Add a library first. The agent works in its folder.</p>
 	{:else}
-		<p>Start your AI agent in <strong>{library.name || library.id}</strong>.</p>
+		{#if studio.writableLibraries.length > 1}
+			<label class="agent-start__library">
+				<span>Start your AI agent in</span>
+				<select
+					value={library.id}
+					onchange={(e) => (agentSession.pickedLibraryId = e.currentTarget.value)}
+					class="select-bordered select w-auto text-xs select-xs"
+				>
+					{#each studio.writableLibraries as each (each.id)}
+						<option value={each.id}>{each.name || each.id}</option>
+					{/each}
+				</select>
+			</label>
+		{:else}
+			<p>Start your AI agent in <strong>{library.name || library.id}</strong>.</p>
+		{/if}
 		<ul class="agent-start__agents">
-			{#each agentSession.agents as agent (agent.id)}
-				<li class="agent-start__agent">
-					<span class="min-w-0 flex-1 truncate">{agent.label}</span>
-					{#if agent.can_continue}
-						<ToolbarButton
-							label="Continue"
-							title="Continue last session"
-							ariaLabel="Continue last session of {agent.label}"
-							onclick={() => void agentSession.start(agent.id, { resume: true })}
-						/>
-					{/if}
-					<ToolbarButton
-						label="Start"
-						ariaLabel="Start {agent.label}"
-						tone={agent === (agentSession.preferred ?? agentSession.agents[0]) ? 'primary' : 'neutral'}
+			{#each agents as agent (agent.id)}
+				<li>
+					<button
+						type="button"
+						class="agent-start__agent"
+						aria-label="Start {agent.label}"
 						onclick={() => void agentSession.start(agent.id)}
-					/>
+					>
+						<LucideBot class="agent-start__icon" aria-hidden="true" />
+						{agent.label}
+					</button>
 				</li>
 			{/each}
 		</ul>
-		{@render lookButton()}
+		{@render buttons()}
 		<p class="hint">
 			It can read and change files and run commands, with your account and as it asks you. The
 			<DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> covers what helps it make models.

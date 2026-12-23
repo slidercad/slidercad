@@ -682,11 +682,16 @@ dialog.studio-dialog {
 		--agent-menu-pad: var(--spacing);
 		--agent-menu-radius: var(--radius-field);
 		--agent-menu-hover-bg: var(--list-item-hover-bg);
+		--agent-request-max-height: calc(var(--spacing) * 48);
+		--agent-request-pad: calc(var(--spacing) * 2);
+		--agent-request-border-color: var(--pane-line-color);
 		--agent-start-font-size: var(--text-xs);
 		--agent-start-gap: calc(var(--spacing) * 3);
 		--agent-start-max-width: calc(var(--spacing) * 96);
 		--agent-start-agent-pad: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
 		--agent-start-agent-border-color: var(--pane-line-color);
+		--agent-start-agent-hover-bg: var(--list-item-hover-bg);
+		--agent-start-icon-size: calc(var(--spacing) * 3.5);
 
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
@@ -2667,8 +2672,17 @@ dialog.studio-dialog {
 		max-width: var(--agent-start-max-width);
 	}
 
+	.agent-start__library,
+	.agent-start__buttons {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--agent-toolbar-gap);
+	}
+
 	.agent-start__agents {
 		width: 100%;
+		overflow: hidden;
 		border: var(--border) solid var(--agent-start-agent-border-color);
 		border-radius: var(--radius-field);
 	}
@@ -2677,11 +2691,34 @@ dialog.studio-dialog {
 		display: flex;
 		align-items: center;
 		gap: var(--agent-toolbar-gap);
+		width: 100%;
 		padding: var(--agent-start-agent-pad);
+		text-align: start;
+		cursor: pointer;
 	}
 
-	.agent-start__agent + .agent-start__agent {
+	.agent-start__agent:hover {
+		background-color: var(--agent-start-agent-hover-bg);
+	}
+
+	.agent-start__icon {
+		width: var(--agent-start-icon-size);
+		height: var(--agent-start-icon-size);
+	}
+
+	.agent-start__agents > li + li {
 		border-top: var(--border) solid var(--agent-start-agent-border-color);
+	}
+
+	.agent-request {
+		overflow-y: auto;
+		max-height: var(--agent-request-max-height);
+		border: var(--border) solid var(--agent-request-border-color);
+		border-radius: var(--radius-field);
+		padding: var(--agent-request-pad);
+		line-height: var(--leading-relaxed);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 
 	.agent-toolbar {
@@ -2691,7 +2728,7 @@ dialog.studio-dialog {
 		gap: var(--agent-toolbar-gap);
 	}
 
-	.agent-toolbar__inserts {
+	.agent-toolbar__requests {
 		display: flex;
 		flex-shrink: 0;
 		margin-inline-start: auto;

@@ -201,7 +201,7 @@ func TestSessionRunsInTheLibraryAndIsRemembered(t *testing.T) {
 		t.Errorf("output came before its session: %q", p.order)
 	}
 	p.mu.Unlock()
-	p.waitFor("remembered agent", func(State, string) bool { return m.store.Get().Agent == "claude" })
+	p.waitFor("remembered agent", func(State, string) bool { return slices.Equal(m.store.Get().RecentAgents, []string{"claude"}) })
 }
 
 func TestInputAndSizeReachTheAgent(t *testing.T) {
@@ -349,6 +349,14 @@ func TestLookingAgainFindsANewAgent(t *testing.T) {
 	if state.Session == nil || !state.Session.Running {
 		t.Errorf("looking ended the session: %+v", state.Session)
 	}
+}
+
+func TestRecentAgentsHaveTheLatestFirst(t *testing.T) {
+	m, p := started(t)
+	for _, id := range []string{"codex", "claude"} {
+		m.remember(id)
+	}
+	p.waitFor("both", func(s State, _ string) bool { return slices.Equal(s.Recent, []string{"claude", "codex"}) })
 }
 
 func TestFindAgents(t *testing.T) {

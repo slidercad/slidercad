@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -40,8 +41,8 @@ type State struct {
 	Looking bool `json:"looking"`
 	// Agents are those found on this computer.
 	Agents []AgentInfo `json:"agents"`
-	// Preferred is the ID of the agent used last, "" before the first.
-	Preferred string `json:"preferred"`
+	// Recent has the IDs of the agents the user has run, the latest first.
+	Recent []string `json:"recent"`
 	// Session is the one running, or the last one until another starts.
 	Session *SessionInfo `json:"session"`
 	// Error is a sentence saying why the last start failed.
@@ -317,14 +318,22 @@ func (m *Manager) start(cmd pageCommand) (problem string) {
 	return ""
 }
 
-// remember makes an agent the one that starts by itself next time.
+// remember puts an agent first among those the user has run, so it starts by itself next time.
 func (m *Manager) remember(id string) {
-	if m.store.Get().Agent == id {
+	if recent := m.store.Get().RecentAgents; len(recent) > 0 && recent[0] == id {
 		return
 	}
-	if _, err := m.store.Update(func(c *config.Config) { c.Agent = id }); err != nil {
+	_, err := m.store.Update(func(c *config.Config) {
+		others := slices.DeleteFunc(c.RecentAgents, func(other string) bool { return other == id })
+		c.RecentAgents = append([]string{id}, others...)
+	})
+	if err != nil {
 		log.Printf("AI Agent pane: could not save the choice of agent: %v", err)
+		return
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sendState()
 }
 
 // print passes on what a session's agent printed.
@@ -379,11 +388,11 @@ func (m *Manager) Close() {
 // sendState sends the pane its State. Call it with mu held.
 func (m *Manager) sendState() {
 	state := State{
-		Looking:   m.looking || !m.looked,
-		Agents:    make([]AgentInfo, 0, len(m.agents)),
-		Preferred: m.store.Get().Agent,
-		Session:   m.info,
-		Error:     m.problem,
+		Looking: m.looking || !m.looked,
+		Agents:  make([]AgentInfo, 0, len(m.agents)),
+		Recent:  append([]string{}, m.store.Get().RecentAgents...),
+		Session: m.info,
+		Error:   m.problem,
 	}
 	for _, agent := range m.agents {
 		state.Agents = append(state.Agents, AgentInfo{ID: agent.ID, Label: agent.Label, CanContinue: len(agent.continueArgs) > 0})

@@ -89,11 +89,13 @@ workstation:
     - The page names an agent from a fixed list and a library by their IDs. It
       cannot send a command, an argument or a folder.
     - To find agents as a terminal would, SliderCAD starts the user's login
-      shell once to read its `PATH`, when the pane is first shown and when asked
-      to look again.
-    - Text SliderCAD inserts (a model's path, preset and values, a request) has
-      control characters removed, so a name in a downloaded library cannot press
-      Enter, and is never sent: the user does that.
+      shell once to read its `PATH`, when the pane is first shown or the user
+      first writes a request for an agent, and when asked to look again.
+    - A request SliderCAD writes (with a model's path, preset and values) is
+      shown in full first. It has control characters removed, so a name in a
+      downloaded library cannot press Enter. It is sent when the user presses
+      **Ask** or **Send**, and only once it shows in the agent's prompt:
+      otherwise the Enter could approve something the agent was asking.
     - Programs in the terminal cannot write to the clipboard, and a link in it
       opens only when clicked, and only if it is `https`.
 - **Outbound Update Checks:** Besides downloads the user starts (the starter

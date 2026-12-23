@@ -13,7 +13,6 @@ import {
 	skillCoverage,
 	skillRowView,
 	skillSummary,
-	starterPrompt,
 	updatableSkillTargetIds,
 } from './agentSkills';
 import type { SkillTarget } from './types';
@@ -330,18 +329,5 @@ describe('agentSkills helpers', () => {
 		expect(listAnd(['Claude Code'])).toBe('Claude Code');
 		expect(listAnd(['Claude Code', 'Cursor'])).toBe('Claude Code and Cursor');
 		expect(listAnd(['Claude Code', 'Cursor', 'Codex'])).toBe('Claude Code, Cursor, and Codex');
-	});
-});
-
-describe('starterPrompt', () => {
-	it('names the folder new models go in', () => {
-		const prompt = starterPrompt('/home/me/Documents/slidercad/my-models');
-		expect(prompt).toContain('slidercad-modeling skill');
-		expect(prompt).toContain('in /home/me/Documents/slidercad/my-models,');
-		expect(prompt).toContain('[what it is');
-	});
-
-	it("falls back to the user's own library when there is no folder yet", () => {
-		expect(starterPrompt('')).toContain('in my own SliderCAD library,');
 	});
 });

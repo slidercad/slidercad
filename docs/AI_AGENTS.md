@@ -19,23 +19,27 @@ update ships a newer skill.
 The desktop app can run your agent beside your model. Click the robot icon at
 the right of the window, or press **Ctrl+4** (**⌘4** on macOS), and pick your
 agent. From then on it starts when you open the pane. It works in the library of
-the model you have open, or in your own library when that one is read-only.
+the model you have open, or in your own library when that one is read-only. The
+menu at the agent's name starts it in another library, switches to another agent
+you have used, or goes on with the last conversation, for when SliderCAD closed
+before it was finished. **Other Agents…** there lists every agent found.
 
 The pane runs the agent's command-line program, with the account and settings
 you already use there. It finds Claude Code, Codex, Gemini CLI, Antigravity,
 GitHub Copilot, Cursor and OpenCode. If yours is missing, install its
 command-line version, check that it starts in a terminal, and press **Look for
-Agents**.
+Agents** in that list.
 
-- **Model** and **Values** type the open model's path, or its preset and the
-  values you changed, into the agent's prompt. **New Model…** writes a request
-  for a new part. Nothing is sent until you press Enter.
+- **Edit Model…** asks for a change to the model you have open. Say what should
+  be different, and SliderCAD adds the model's file, its preset and the values
+  you changed. **Ask** sends your agent the request you see.
+- **New Model…** asks for a new part in the same way. For everything after that,
+  type in the terminal.
 - **Shift+Enter** starts a new line. **Ctrl+C** copies selected text, and
   interrupts the agent when none is selected.
 - Collapsing the pane leaves the agent working. A dot on its icon means the
   agent rang or ended. Closing SliderCAD ends it.
-- **New session** starts over. The menu at the agent's name switches to another
-  agent or continues the last session.
+- **New session** starts over in the same library.
 
 Most agents ask whether you trust the folder the first time. The pane is a
 terminal and no more: the agent can do whatever you allow it to.

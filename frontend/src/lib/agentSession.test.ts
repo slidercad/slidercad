@@ -13,6 +13,7 @@ vi.mock('./agentStream', () => ({
 }));
 
 const claude = { id: 'claude', label: 'Claude Code', can_continue: true };
+const codex = { id: 'codex', label: 'Codex', can_continue: true };
 const running = {
 	id: 0,
 	agent_id: 'claude',
@@ -25,7 +26,7 @@ const running = {
 	stopped: false,
 	exit_code: 0,
 };
-const found: AgentState = { looking: false, agents: [claude], preferred: 'claude', session: null };
+const found: AgentState = { looking: false, agents: [claude, codex], recent: ['claude'], session: null };
 const library = (id: string, read_only = false): Library => ({ id, name: id, path: `/${id}`, read_only });
 
 async function setup() {
@@ -40,7 +41,7 @@ async function setup() {
 		write: vi.fn(),
 		clear: vi.fn(),
 		replay: vi.fn(),
-		paste: vi.fn(),
+		submit: vi.fn(() => Promise.resolve(true)),
 		focus: vi.fn(),
 	};
 	agentSession.attach(terminal);
@@ -77,7 +78,7 @@ describe('agentSession', () => {
 		const { agentSession } = await setup();
 		agentSession.open();
 		expect(await started()).toEqual([]);
-		page.onState({ ...found, preferred: '' });
+		page.onState({ ...found, recent: [] });
 		expect(await started()).toEqual([]);
 		void agentSession.start('claude');
 		expect(await started()).toHaveLength(1);
@@ -103,6 +104,26 @@ describe('agentSession', () => {
 		expect(agentSession.library?.id).toBe('reference');
 	});
 
+	it('stays in the library of its session until the user picks another', async () => {
+		const { agentSession, studio } = await setup();
+		page.onState({ ...found, session: { ...running, library_id: 'second' } });
+		studio.activeModel = { library_id: 'mine' } as typeof studio.activeModel;
+		expect(agentSession.library?.id).toBe('second');
+		void agentSession.start('claude', { libraryId: 'mine' });
+		expect(await started()).toMatchObject([{ library: 'mine' }]);
+		page.onState({ ...found, session: { ...running, id: 1 } });
+		expect(agentSession.library?.id).toBe('mine');
+	});
+
+	it('names the agents that were used, the latest first, and would ask the one that runs', async () => {
+		const { agentSession } = await setup();
+		page.onState({ ...found, recent: ['codex', 'gone', 'claude'] });
+		expect(agentSession.recent.map(({ id }) => id)).toEqual(['codex', 'claude']);
+		expect(agentSession.current?.id).toBe('codex');
+		page.onState({ ...found, session: running });
+		expect(agentSession.current?.id).toBe('claude');
+	});
+
 	it('clears the terminal for a new session and for a connection that repeats it', async () => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
@@ -120,21 +141,32 @@ describe('agentSession', () => {
 		expect(sent[sent.length - 1]).toEqual({ type: 'resize', cols: 80, rows: 24 });
 	});
 
-	it('puts a request in the prompt of a running agent, and keeps it for one that has to start', async () => {
+	it('sends a request to a running agent, and keeps it for one that has to start', async () => {
 		const { agentSession, terminal, workspaceLayout } = await setup();
 		page.onState(found);
 		agentSession.ask('Make a hook', 'second');
 		expect(workspaceLayout.isOnScreen('agent')).toBe(true);
 		expect(await started()).toMatchObject([{ library: 'second' }]);
-		expect(terminal.paste).not.toHaveBeenCalled();
 		page.onState({ ...found, session: { ...running, library_id: 'second' } });
-		agentSession.insertOffer();
-		expect(terminal.paste).toHaveBeenLastCalledWith('Make a hook');
-		expect(agentSession.offer).toBeNull();
+		expect(terminal.submit).not.toHaveBeenCalled();
+		await agentSession.sendRequest();
+		expect(terminal.submit).toHaveBeenLastCalledWith('Make a hook');
+		expect(agentSession.request).toBeNull();
 
 		agentSession.ask('Make a lid', 'mine');
-		expect(terminal.paste).toHaveBeenLastCalledWith('Make a lid');
+		expect(terminal.submit).toHaveBeenLastCalledWith('Make a lid');
 		expect(await started()).toHaveLength(1);
+		expect(agentSession.request).toBeNull();
+	});
+
+	it('keeps a request that the agent did not take', async () => {
+		const { agentSession, terminal } = await setup();
+		page.onState({ ...found, session: running });
+		terminal.submit.mockResolvedValueOnce(false);
+		agentSession.ask('Make a hook', 'mine');
+		await laidOut();
+		expect(agentSession.request?.text).toBe('Make a hook');
+		expect(agentSession.sending).toBe(false);
 	});
 
 	it('marks the pane when the agent ends out of sight', async () => {

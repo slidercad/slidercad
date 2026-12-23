@@ -20,7 +20,7 @@ const terminal = {
 	write: () => {},
 	clear: () => {},
 	replay: () => {},
-	paste: () => {},
+	submit: () => Promise.resolve(true),
 	focus: () => {},
 };
 vi.mock('./AgentTerminal.svelte', async () => {
@@ -34,6 +34,7 @@ import AgentPane from './AgentPane.svelte';
 
 const claude = { id: 'claude', label: 'Claude Code', can_continue: true };
 const cursor = { id: 'cursor', label: 'Cursor', can_continue: false };
+const mine = { id: 'mine', name: 'Mine', path: '/mine' };
 const session = {
 	id: 0,
 	agent_id: 'claude',
@@ -49,7 +50,7 @@ const session = {
 const state = (changes: Partial<AgentState>): AgentState => ({
 	looking: false,
 	agents: [claude, cursor],
-	preferred: '',
+	recent: [],
 	session: null,
 	...changes,
 });
@@ -70,7 +71,7 @@ describe('AgentPane', () => {
 		sent.length = 0;
 		page.listener = undefined;
 		studio.hasDesktop = true;
-		studio.config = { ...studio.config, libraries: [{ id: 'mine', name: 'Mine', path: '/mine' }] };
+		studio.config = { ...studio.config, libraries: [mine] };
 		workspaceLayout.show('agent');
 		pane = mount(AgentPane, { target: document.body });
 		await vi.waitFor(() => expect(page.listener).toBeDefined());
@@ -78,6 +79,7 @@ describe('AgentPane', () => {
 	});
 
 	afterEach(async () => {
+		receive({}); // The session outlives the pane, as in the app.
 		await unmount(pane);
 		document.body.innerHTML = '';
 	});
@@ -85,8 +87,6 @@ describe('AgentPane', () => {
 	it('offers the agents found, and starts the one picked', async () => {
 		receive({});
 		expect(text()).toContain('Start your AI agent in Mine');
-		expect(button('Continue last session of Claude Code')).toBeDefined();
-		expect(button('Continue last session of Cursor')).toBeUndefined();
 		button('Start Cursor')!.click();
 		await tick();
 		expect(sent).toEqual([
@@ -97,7 +97,7 @@ describe('AgentPane', () => {
 	});
 
 	it('starts nothing by itself when it is on screen as SliderCAD starts', async () => {
-		receive({ preferred: 'claude' });
+		receive({ recent: ['claude'] });
 		await tick();
 		expect(sent).toEqual([]);
 		workspaceLayout.collapse('agent');
@@ -106,6 +106,51 @@ describe('AgentPane', () => {
 		flushSync();
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
+	});
+
+	it('changes the agent and the library from its menu, which has only the agents that were used', async () => {
+		const downloaded = { id: 'downloaded', name: 'Downloaded', path: '/downloaded', read_only: true };
+		studio.config = {
+			...studio.config,
+			libraries: [mine, downloaded, { id: 'work', name: 'Work', path: '/work' }],
+		};
+		receive({ session, recent: ['claude'] });
+		expect(button('Cursor')).toBeUndefined();
+		expect(button('Downloaded')).toBeUndefined();
+		button('Claude Code')!.click();
+		button('Mine')!.click();
+		await tick();
+		expect(sent).toEqual([]);
+		button('Work')!.click();
+		await tick();
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', library: 'work' }]);
+		receive({ session: { ...session, id: 1, library_id: 'work', library_name: 'Work' }, recent: ['claude'] });
+
+		button('Other Agents…')!.click();
+		flushSync();
+		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
+		expect(libraries.value).toBe('work');
+		libraries.value = 'mine';
+		libraries.dispatchEvent(new Event('change', { bubbles: true }));
+		button('Start Cursor')!.click();
+		await tick();
+		expect(sent[1]).toMatchObject({ type: 'start', agent: 'cursor', library: 'mine' });
+		expect(document.querySelector('.agent-start')).toBeNull();
+	});
+
+	it('asks for a change to the open model as it is on screen, unless its library is read-only', () => {
+		studio.activeModel = { name: 'Bin', path: '/mine/bin.py', library_id: 'mine' } as typeof studio.activeModel;
+		receive({ session });
+		button('Edit Model…')!.click();
+		expect(studio.agentPrompt).toEqual({
+			libraryId: 'mine',
+			model: { name: 'Bin', path: '/mine/bin.py', values: 'its default values' },
+		});
+		studio.agentPrompt = null;
+		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
+		flushSync();
+		expect(button('Edit Model…')!.disabled).toBe(true);
+		studio.activeModel = null;
 	});
 
 	it('says how to get an agent when there is none', () => {

@@ -1,13 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { modelPath, modelValues } from '../lib/agentInsert';
 	import { agentSession } from '../lib/agentSession.svelte';
-	import { changedParams } from '../lib/params';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucideCircleStop from '~icons/lucide/circle-stop';
 	import LucidePlus from '~icons/lucide/plus';
-	import LucideTextCursorInput from '~icons/lucide/text-cursor-input';
 	import AgentMenu from './AgentMenu.svelte';
 	import AgentStart from './AgentStart.svelte';
 	import Alert from './Alert.svelte';
@@ -25,13 +22,13 @@
 	let ended = $derived(session !== null && !session.running && !agentSession.starting);
 	let model = $derived(studio.modelLoading ? null : studio.activeModel);
 
-	/** The terminal loads when the pane is first shown, and stays. */
+	/** The terminal loads when the pane is first shown or a request is written, which names the agent. It stays. */
 	let Terminal = $state.raw<typeof import('./AgentTerminal.svelte').default>();
 	let loadError = $state('');
 	let mounted = false;
 
 	$effect(() => {
-		if (!onScreen || !studio.hasDesktop) return;
+		if (!studio.hasDesktop || !(onScreen || studio.agentPrompt)) return;
 		if (!Terminal) void load();
 	});
 
@@ -52,16 +49,6 @@
 	onMount(() => {
 		mounted = true;
 	});
-
-	function insertModel() {
-		if (model && session) agentSession.insert(`${modelPath(model, session.library_id)} `);
-	}
-
-	function insertValues() {
-		if (!model || !session) return;
-		const changed = changedParams(studio.params, studio.presetDefaults);
-		agentSession.insert(`${modelValues(modelPath(model, session.library_id), studio.selectedPreset, changed)} `);
-	}
 
 	let endedText = $derived.by(() => {
 		if (!session) return '';
@@ -91,28 +78,18 @@
 		{#if session || agentSession.starting}
 			<div class="agent-toolbar">
 				<AgentMenu />
-				<div class="agent-toolbar__inserts">
+				<div class="agent-toolbar__requests">
 					<ToolbarButton
-						label="Model"
-						title="Insert model path"
-						ariaLabel="Insert model path"
-						icon={LucideTextCursorInput}
-						disabled={!agentSession.running || !model}
-						onclick={insertModel}
-					/>
-					<ToolbarButton
-						label="Values"
-						title="Insert values"
-						ariaLabel="Insert values"
-						icon={LucideTextCursorInput}
-						disabled={!agentSession.running || !model || studio.activeModelIsScript}
-						onclick={insertValues}
+						label="Edit Model…"
+						title={studio.activeLibraryReadOnly ? 'Read-only library' : 'Ask for a change'}
+						disabled={!model || studio.activeLibraryReadOnly}
+						onclick={() => studio.askToEditModel()}
 					/>
 					<ToolbarButton
 						label="New Model…"
 						title="Ask for a new model"
 						disabled={!agentSession.library}
-						onclick={() => agentSession.library && studio.openAgentPrompt(agentSession.library.id)}
+						onclick={() => agentSession.library && studio.askForNewModel(agentSession.library.id)}
 					/>
 				</div>
 			</div>
@@ -123,13 +100,13 @@
 			<Alert variant="error">{agentSession.error || loadError}</Alert>
 		</div>
 	{/if}
-	{#if agentSession.offer && session?.running}
+	{#if agentSession.request && session?.running && !agentSession.sending}
 		<div class="nav-pane__notice">
-			<Alert variant="info" onDismiss={() => (agentSession.offer = null)}>
+			<Alert variant="info" onDismiss={() => (agentSession.request = null)}>
 				{#snippet action()}
-					<ToolbarButton label="Insert" tone="primary" onclick={() => agentSession.insertOffer()} />
+					<ToolbarButton label="Send" tone="primary" onclick={() => void agentSession.sendRequest()} />
 				{/snippet}
-				Insert your request once {session.agent_label} is ready for it.
+				Send your request once {session.agent_label} is ready for it.
 			</Alert>
 		</div>
 	{/if}
@@ -154,11 +131,11 @@
 			</Alert>
 		</div>
 	{/if}
-	<div class="agent-terminal" class:agent-terminal--idle={!session}>
+	<div class="agent-terminal" class:agent-terminal--idle={!session || agentSession.choosing}>
 		{#if Terminal}
 			<Terminal />
 		{/if}
-		{#if !session}
+		{#if !session || agentSession.choosing}
 			<AgentStart />
 		{/if}
 	</div>

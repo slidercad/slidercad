@@ -50,13 +50,20 @@ func findAgents(folders []string) []installed {
 				continue
 			}
 			// With a full path LookPath only checks the file, adding .exe or .cmd on Windows.
-			if path, err := exec.LookPath(filepath.Join(folder, agent.command)); err == nil {
+			if path, err := exec.LookPath(filepath.Join(folder, agent.command)); err == nil && !isInstaller(path) {
 				found = append(found, installed{Agent: agent, path: path})
 				break
 			}
 		}
 	}
 	return found
+}
+
+// isInstaller reports whether a program only offers to install the agent it is named after. VS Code puts
+// one for GitHub Copilot on PATH, for people who may never have heard of it.
+func isInstaller(path string) bool {
+	target, err := filepath.EvalSymlinks(path)
+	return err == nil && filepath.Base(filepath.Dir(target)) == "copilot-shim"
 }
 
 func findByID(agents []installed, id string) (installed, bool) {

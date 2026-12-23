@@ -6,12 +6,13 @@
 	import { WebglAddon } from '@xterm/addon-webgl';
 	import { Terminal } from '@xterm/xterm';
 	import { onMount } from 'svelte';
-	import { safeText } from '../lib/agentInsert';
+	import { safeText } from '../lib/agentRequests';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import * as api from '../lib/api';
 	import { copyText } from '../lib/clipboard';
 	import { studio } from '../lib/studioState.svelte';
 	import { terminalKey } from '../lib/terminalKeys';
+	import { submit } from '../lib/terminalSubmit';
 	import { readTerminalTheme } from '../lib/terminalTheme';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 
@@ -30,14 +31,15 @@
 
 	let host: HTMLDivElement;
 	let onScreen = $derived(workspaceLayout.isOnScreen('agent'));
+	let usable = $derived(onScreen && agentSession.running && !agentSession.choosing);
 	let terminal = $state.raw<Terminal>();
 
 	// Showing the pane, or starting an agent in it, puts the user in the terminal. One that is hidden must
 	// not get what they type.
 	$effect(() => {
 		const shown = terminal;
-		if (!onScreen) shown?.blur();
-		if (!shown || !onScreen || !agentSession.running) return;
+		if (!usable) shown?.blur();
+		if (!shown || !usable) return;
 		// After whatever opened the pane has moved the focus itself.
 		const frame = requestAnimationFrame(() => shown.focus());
 		return () => cancelAnimationFrame(frame);
@@ -156,7 +158,13 @@
 				shown.write('', () => (replaying = true));
 				shown.write(output, () => (replaying = false));
 			},
-			paste: (text) => paste(shown, text),
+			submit: (text) =>
+				submit(
+					shown,
+					text,
+					() => paste(shown, text),
+					() => agentSession.input('\r'),
+				),
 			focus: () => shown.focus(),
 		});
 		terminal = shown;

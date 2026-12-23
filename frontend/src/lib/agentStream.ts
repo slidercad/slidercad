@@ -32,8 +32,8 @@ export interface AgentState {
 	/** Set until the agents on this computer are known. */
 	looking: boolean;
 	agents: AgentInfo[];
-	/** The agent used last, '' before the first. */
-	preferred: string;
+	/** The IDs of the agents the user has run, the latest first. */
+	recent: string[];
 	/** The one that runs, or the last one until another starts. */
 	session: AgentSessionInfo | null;
 	/** Why the last start failed. */

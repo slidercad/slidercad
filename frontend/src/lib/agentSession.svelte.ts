@@ -12,13 +12,13 @@ export interface AgentTerminal {
 	clear(): void;
 	/** Shows what was printed before, without answering again what it asked the terminal. */
 	replay(output: Uint8Array): void;
-	/** Types text into the agent's prompt without sending it. */
-	paste(text: string): void;
+	/** Types text and sends it once it shows in the prompt. False when it does not, and is not sent. */
+	submit(text: string): Promise<boolean>;
 	focus(): void;
 }
 
-/** A request the user wants to give an agent that may not be running yet. */
-interface Offer {
+/** A request the agent has not had yet. */
+interface Request {
 	text: string;
 	libraryId: string;
 }
@@ -28,13 +28,19 @@ interface Offer {
  * collapsed or the page reloads, and this only shows it.
  */
 class AgentSession {
-	private state = $state.raw<AgentState>({ looking: true, agents: [], preferred: '', session: null });
+	private state = $state.raw<AgentState>({ looking: true, agents: [], recent: [], session: null });
 	/** Set from asking for a session until it runs or could not start. */
 	starting = $state(false);
 	/** Set when the agent rang or ended while its pane was not on screen. */
 	unseen = $state(false);
-	/** Waits here because an agent may first ask whether to trust the folder, which would swallow it. */
-	offer = $state.raw<Offer | null>(null);
+	/** Waits here while the agent starts, as it may first ask whether to trust the folder. */
+	request = $state.raw<Request | null>(null);
+	/** Set while it is typed into the prompt. */
+	sending = $state(false);
+	/** Set while the user picks an agent and a library in place of those of the session. */
+	choosing = $state(false);
+	/** The library the user picked for the next session, '' for the one it would have anyway. */
+	pickedLibraryId = $state('');
 
 	looking = $derived(this.state.looking);
 	agents = $derived(this.state.agents);
@@ -42,19 +48,29 @@ class AgentSession {
 	error = $derived(this.starting ? '' : (this.state.error ?? ''));
 	running = $derived(this.session?.running ?? false);
 
-	/** The agent the user had last, if it is still there. */
-	preferred = $derived(this.agents.find((agent) => agent.id === this.state.preferred));
+	/** The agents the user has run and still has, the latest first. */
+	recent = $derived(this.state.recent.flatMap((id) => this.agents.find((agent) => agent.id === id) ?? []));
+	/** The agent that has a request, or would start for one. None before the user picked one. */
+	current = $derived(this.agents.find((agent) => agent.id === this.session?.agent_id) ?? this.recent[0]);
 
 	/**
-	 * Where a new session works: the library of the open model, unless SliderCAD must not write there and
-	 * there is another.
+	 * Where a new session works: where the last one did, or else the library of the open model, unless
+	 * SliderCAD must not write there and there is another.
 	 */
 	library = $derived.by(() => {
 		const libraries = studio.config.libraries ?? [];
 		const byId = (id?: string) => libraries.find((library) => library.id === id);
 		const open = byId(studio.activeModel?.library_id);
 		const writable = open?.read_only ? undefined : open;
-		return byId(this.offer?.libraryId) ?? writable ?? studio.writableLibraries[0] ?? open ?? libraries[0];
+		return (
+			byId(this.pickedLibraryId)
+			?? byId(this.request?.libraryId)
+			?? byId(this.session?.library_id)
+			?? writable
+			?? studio.writableLibraries[0]
+			?? open
+			?? libraries[0]
+		);
 	});
 
 	private terminal: AgentTerminal | undefined;
@@ -103,19 +119,27 @@ class AgentSession {
 		if (!this.wanted || this.looking) return;
 		this.wanted = false;
 		// One that ended stays, to be read or continued, until there is something new to ask.
-		const idle = !this.session || (!this.running && this.offer);
-		if (idle && this.preferred) void this.start(this.preferred.id);
+		const idle = !this.session || (!this.running && this.request);
+		if (idle && this.current) void this.start(this.current.id);
 	}
 
 	/** Starts an agent in place of the one that runs. */
-	async start(agentId: string, { resume = false } = {}): Promise<void> {
+	async start(agentId: string, { resume = false, libraryId = '' } = {}): Promise<void> {
+		if (libraryId) this.pickedLibraryId = libraryId;
 		const { library, terminal, connection } = this;
 		if (!library || !terminal || !connection || this.starting) return;
 		this.starting = true;
+		this.stopChoosing();
 		// The pane makes room for its toolbar first, so the agent starts at the size it will have.
 		await tick();
 		const command = { type: 'start', agent: agentId, library: library.id, continue: resume } as const;
 		connection.command({ ...command, ...terminal.size() });
+	}
+
+	/** Goes back to the session from picking another agent or library. */
+	stopChoosing(): void {
+		this.choosing = false;
+		this.pickedLibraryId = '';
 	}
 
 	stop(): void {
@@ -140,26 +164,23 @@ class AgentSession {
 		this.unseen = !workspaceLayout.isOnScreen('agent');
 	}
 
-	/** Types text into the agent's prompt, for the user to finish and send. */
-	insert(text: string): void {
-		this.terminal?.paste(text);
-		this.terminal?.focus();
-	}
-
-	/** Shows the pane with a request for a library: in the prompt if an agent runs, or ready to insert. */
+	/** Shows the pane and sends the agent a request about a library, or starts one to send it to. */
 	ask(text: string, libraryId: string): void {
 		studio.showTab('agent');
-		if (this.running) {
-			this.insert(text);
-			return;
-		}
-		this.offer = { text, libraryId };
-		this.open();
+		this.request = { text, libraryId };
+		if (this.running) void this.sendRequest();
+		else this.open();
 	}
 
-	insertOffer(): void {
-		if (this.offer) this.insert(this.offer.text);
-		this.offer = null;
+	/** Sends the request that waits. It stays when the agent does not take it, as while that asks something. */
+	async sendRequest(): Promise<void> {
+		const { request, terminal } = this;
+		if (!request || !terminal || this.sending) return;
+		this.sending = true;
+		terminal.focus();
+		const sent = await terminal.submit(request.text);
+		this.sending = false;
+		if (sent) this.request = null;
 	}
 }
 
