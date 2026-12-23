@@ -108,6 +108,7 @@ type Config struct {
 	OnboardingSkipped   bool                   `json:"onboarding_skipped,omitempty"`
 	EditorCommand       string                 `json:"editor_command,omitempty"`
 	SlicerCommand       string                 `json:"slicer_command,omitempty"`
+	Agent               string                 `json:"agent,omitempty"` // the agent the AI Agent pane ran last (agent.Agent.ID)
 	ExportQuality       string                 `json:"export_quality,omitempty"`
 	DismissedSkillHash  string                 `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 	CustomSkillDirs     []string               `json:"custom_skill_dirs,omitempty"`

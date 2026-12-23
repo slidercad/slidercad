@@ -7,6 +7,7 @@ package desktop
 import (
 	"io/fs"
 
+	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/server"
 )
 
@@ -17,6 +18,8 @@ import (
 type Options struct {
 	// Server is the web-portable REST/SSE core the shell serves.
 	Server *server.Server
+	// Config is the user's settings, for the AI Agent pane. Unused in server builds, which have none.
+	Config *config.Store
 	// Dialogs is the value returned by NewDialogs, handed back so the shell can
 	// finish wiring it to the application it creates. Nil in server builds.
 	Dialogs server.DesktopDialogs

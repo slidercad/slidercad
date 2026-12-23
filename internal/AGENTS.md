@@ -20,6 +20,9 @@
   preserve the `internal/desktop/window_windows.go` `WndProcInterceptor` guard
   dropping synthetic `WM_NCLBUTTONDOWN` (`lParam == 0`) on non-foreground
   windows so inactive hover never triggers Windows taskbar flashes.
+- `internal/agent` runs programs as the user, so only `app_wails.go` may use it:
+  over a Wails stream, never an HTTP route, and never in a `-tags server` build.
+  The page names an agent and a library by ID and never sends a command or path.
 - Headless HTTP/SSE server wiring lives in `internal/desktop/app_server.go`
   (`//go:build server`).
 - The repository root holds exactly two Go files, `main.go` and `embed.go`, and

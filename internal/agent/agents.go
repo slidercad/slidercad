@@ -1,0 +1,68 @@
+// Package agent runs the user's own AI coding agent in a terminal for the AI Agent pane. The agent is
+// the one already installed, with its own sign-in, settings and history: SliderCAD finds it, starts
+// it in a library's folder, and passes what it prints and what the user types back and forth.
+//
+// A session can run anything the user can, so nothing here is reachable over HTTP. The desktop shell
+// connects the pane through the webview, and server builds do not compile this package at all.
+package agent
+
+import (
+	"os/exec"
+	"path/filepath"
+	"slices"
+)
+
+// Agent is a coding agent SliderCAD knows how to start.
+type Agent struct {
+	ID    string
+	Label string
+	// command is the name the agent is installed under.
+	command string
+	// continueArgs reopen its last conversation in the folder it starts in. None when it cannot, or
+	// when how to is not documented.
+	continueArgs []string
+}
+
+// known is every agent the pane can start. The page names one by ID and never sends a command.
+var known = []Agent{
+	{ID: "claude", Label: "Claude Code", command: "claude", continueArgs: []string{"--continue"}},
+	{ID: "codex", Label: "Codex", command: "codex", continueArgs: []string{"resume", "--last"}},
+	{ID: "gemini", Label: "Gemini CLI", command: "gemini", continueArgs: []string{"--resume", "latest"}},
+	{ID: "antigravity", Label: "Antigravity", command: "agy", continueArgs: []string{"--continue"}},
+	{ID: "copilot", Label: "GitHub Copilot", command: "copilot", continueArgs: []string{"--continue"}},
+	{ID: "cursor", Label: "Cursor", command: "cursor-agent"},
+	{ID: "opencode", Label: "OpenCode", command: "opencode"},
+}
+
+// installed is an agent found on this computer.
+type installed struct {
+	Agent
+	// path is its program, in full.
+	path string
+}
+
+// findAgents returns the known agents whose program is in one of the folders, the first folder first.
+func findAgents(folders []string) []installed {
+	var found []installed
+	for _, agent := range known {
+		for _, folder := range folders {
+			if !filepath.IsAbs(folder) {
+				continue
+			}
+			// With a full path LookPath only checks the file, adding .exe or .cmd on Windows.
+			if path, err := exec.LookPath(filepath.Join(folder, agent.command)); err == nil {
+				found = append(found, installed{Agent: agent, path: path})
+				break
+			}
+		}
+	}
+	return found
+}
+
+func findByID(agents []installed, id string) (installed, bool) {
+	i := slices.IndexFunc(agents, func(a installed) bool { return a.ID == id })
+	if i < 0 {
+		return installed{}, false
+	}
+	return agents[i], true
+}

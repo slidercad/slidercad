@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/slidercad/slidercad/internal/agent"
 	"github.com/slidercad/slidercad/internal/server"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -139,7 +140,18 @@ func New(opts Options) *application.App {
 	if wd, ok := opts.Dialogs.(*wailsDialogs); ok {
 		wd.app = app
 	}
+	connectAgentPane(app, agent.NewManager(opts.Config))
 	return app
+}
+
+// connectAgentPane gives the page the user's AI agent over a Wails stream. That stays inside the
+// webview: unlike the HTTP API, no browser or other program can reach it, in any build.
+func connectAgentPane(app *application.App, manager *agent.Manager) {
+	app.HandleStream("agent", func(conn *application.StreamConn) {
+		defer conn.Close()
+		manager.Serve(conn)
+	})
+	app.OnShutdown(manager.Close)
 }
 
 // AttachWindow creates the main frameless window and registers its controls
