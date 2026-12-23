@@ -25,10 +25,11 @@ import (
 // roleVariable makes this test program play another part when a test starts it.
 const roleVariable = "SLIDERCAD_AGENT_TEST_ROLE"
 
-// A flood is more than may wait for a page or is kept for one, in lines too long for the terminal of the tests.
+// A flood is more than may wait for a page or is kept for one. Its lines fit in the terminal of the tests:
+// Windows breaks longer ones itself, and draws the character before the break twice.
 const (
 	floodLines = 1 << 14
-	floodWidth = 100
+	floodWidth = 80
 )
 
 func TestMain(m *testing.M) {
@@ -328,8 +329,7 @@ func TestPageThatHangsDoesNotHoldUpTheRest(t *testing.T) {
 	}
 }
 
-// notText is what a terminal acts on instead of showing. Windows draws the agent's screen anew, so it moves
-// the cursor and breaks long lines in its own ways.
+// notText is what a terminal acts on instead of showing. Windows adds some of its own to what an agent prints.
 var notText = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\s`)
 
 func TestLongOutputArrivesWhole(t *testing.T) {
