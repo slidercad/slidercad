@@ -58,10 +58,14 @@ def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
 
 def _parameters(
     fields: Sequence[Mapping[str, Any]],
+    defaults: Mapping[str, Any],
     prefix: str = "",
     optional_group: bool = False,
 ) -> Iterator[dict[str, Any]]:
-    """Every parameter in order, by path. What a linked component or spec holds is left to its own `show`."""
+    """Every parameter in order, by path. What a linked component or spec holds is left to its own `show`.
+
+    `defaults` are the model's. A field's own default is that of its class, which `group(params=...)` can change.
+    """
     for field in fields:
         path = f"{prefix}{field['name']}"
         if field.get("component_id"):
@@ -69,17 +73,19 @@ def _parameters(
         if field.get("type") == "group":
             yield from _parameters(
                 field.get("children") or (),
+                defaults.get(field["name"]) or field.get("group_defaults") or {},
                 f"{path}.",
                 optional_group=optional_group or bool(field.get("nullable")),
             )
             continue
-        entry = {"path": path, **{key: field[key] for key in PARAMETER_KEYS if field.get(key) is not None}}
+        known = {**field, "default": defaults.get(field["name"], field.get("default"))}
+        entry = {"path": path, **{key: known[key] for key in PARAMETER_KEYS if known.get(key) is not None}}
         if optional_group:
             entry["optional_group"] = True
         yield entry
         item = field.get("item")
         if isinstance(item, Mapping) and not item.get("component_id"):
-            yield from _parameters(item.get("children") or (), f"{path}[].")
+            yield from _parameters(item.get("children") or (), {}, f"{path}[].")
 
 
 def _library_root(state: WorkerState, item: Mapping[str, Any]) -> Path:
@@ -154,7 +160,7 @@ def run_show(
         result["error"] = workspace.import_error_message(exc, _library_root(state, item))
         return result
     fields = schema.get("fields") or ()
-    result["parameters"] = list(_parameters(fields))
+    result["parameters"] = list(_parameters(fields, schema.get("defaults") or {}))
     result["links"] = items.component_links(state, fields)
 
     if open_model is not None and open_model.preset and not result["error"]:
@@ -304,7 +310,14 @@ def format_text(payload: Mapping[str, Any]) -> str:
         if body:
             lines.extend(["", title, *body])
 
-    section("PARAMETERS", [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
+    values: tuple[str, list[str]] = ("", [])
+    if evaluated := payload.get("evaluated"):
+        title = ", ".join([f"WITH PRESET {evaluated['preset']}", *evaluated["with"]])
+        values = (title, evaluate.format_lines(evaluated["fields"]))
+    if is_current:
+        section(*values)  # What is on screen is what was asked for.
+    title = "PARAMETERS" if is_spec else "PARAMETERS AND THEIR DEFAULTS"
+    section(title, [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
     section("PRESETS", [line for p in payload.get("presets") or () for line in _preset_lines(p, is_spec)])
     section("USES", [_link_line(link) for link in payload.get("links") or ()])
     section(
@@ -316,9 +329,8 @@ def format_text(payload: Mapping[str, Any]) -> str:
             if line.strip()
         ],
     )
-    if evaluated := payload.get("evaluated"):
-        title = ", ".join([f"WITH PRESET {evaluated['preset']}", *evaluated["with"]])
-        section(title, evaluate.format_lines(evaluated["fields"]))
+    if not is_current:
+        section(*values)
     return "\n".join(lines)
 
 

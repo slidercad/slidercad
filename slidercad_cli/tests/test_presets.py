@@ -200,6 +200,16 @@ def test_presets_give_the_values_the_app_opens_them_with(lib: Library) -> None:
         values("nope")
 
 
+def test_show_gives_the_defaults_the_model_sets_not_those_of_its_groups_class(lib: Library) -> None:
+    source = BOX.replace(
+        "LidParams | None = group(LidParams, enabled=False)", "LidParams = group(LidParams, params={'lip': 3.0})"
+    )
+    (lib.root / "box" / "box.py").write_text(source, encoding="utf-8")
+    payload = show.run_show("lib/box", preset="base")
+    assert {p["path"]: p["default"] for p in payload["parameters"]}["lid.lip"] == 3.0
+    assert "PARAMETERS AND THEIR DEFAULTS\n  width = 40.0 mm" in show.format_text(payload)
+
+
 def _checks(lib: Library, **options: Any) -> tuple[int, list[tuple[str, str]]]:
     code, report = check.run_check([lib.root / "box"], **options)
     return code, [(c["severity"], c["message"]) for f in report["files"] for c in f["checks"] if c.get("scope")]
@@ -280,7 +290,10 @@ def test_show_current_is_the_open_model_with_what_is_on_screen(
         "Changed values: none\n"
         "\nA box.\n\nType: "
     )
-    assert "WITH PRESET big\n  width = 80.0 mm" in text
+    # What is on screen comes before the parameters, whose values are the model's defaults.
+    assert text.index("WITH PRESET big\n  width = 80.0 mm") < text.index(
+        "PARAMETERS AND THEIR DEFAULTS\n  width = 40.0"
+    )
 
     changed = _on_screen(
         width=81.5,

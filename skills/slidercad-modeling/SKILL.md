@@ -1,6 +1,6 @@
 ---
 name: slidercad-modeling
-description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametric models, reusable components, presets.json, and standalone build123d scripts. Use whenever a task involves build123d, SliderCAD, @dataclass model parameters, or parametric 3D-printable parts. Covers the SliderCAD model contract, modeling idioms, self-checks, and a build123d API reference."
+description: "Write, edit, or fix build123d Python CAD code: SliderCAD parametric models, reusable components, presets.json, and standalone build123d scripts. Use whenever a task involves build123d, SliderCAD, @dataclass model parameters, or parametric 3D-printable parts, including a question about the model or preset the user has open (\"what model am I looking at\", \"make this thicker\"): `slidercad-cli show --current` answers that in one command. Covers the SliderCAD model contract, modeling idioms, self-checks, and a build123d API reference."
 ---
 
 # SliderCAD Modeling
@@ -14,12 +14,14 @@ working in has its own `AGENTS.md`, its rules take priority.
 ## Which model the user means
 
 When a request does not say which model it is about ("make the walls thicker",
-"save this as a preset"), run `slidercad-cli show --current`. It prints the
-model that is open in SliderCAD: its file, the preset the user has selected, and
-the values they have changed but not saved, then everything `show` prints. Run
-it again for each such request, as the user may have opened something else
-since. Do not run it when the request names a model. If it says that SliderCAD
-is not running or that no model is open, ask which model they mean.
+"save this as a preset", "what am I looking at"), first run
+`slidercad-cli show --current`. It prints the model that is open in SliderCAD:
+its file, the preset the user has selected, and the values they have changed but
+not saved, then everything `show` prints. Run it again for each such request, as
+the user may have opened something else since. Do not run it when the request
+names a model. If it says that SliderCAD is not running or that no model is
+open, ask which model they mean. Do not search the libraries or SliderCAD's own
+files for it. If the question was only what is open, answer from that output.
 
 Then look for what they ask among the parameters it lists. **If a parameter
 already does it, the code does not need to change.** Name the parameter and the

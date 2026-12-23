@@ -280,6 +280,7 @@ Changed values: height=30, tab=heavy
 
 - `Changed values` are those the user has changed from the preset and not saved,
   each in the form `--with` takes. Any `--with` goes on top of them.
+- Every value on screen comes next, before the parameters and their defaults.
 - With `--json` they are in `current`: `preset` and `changed`.
 - When several SliderCAD windows are open, it is the one whose model or values
   changed last.
