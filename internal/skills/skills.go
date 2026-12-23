@@ -78,6 +78,8 @@ type TargetStatus struct {
 	ReadsShared bool   `json:"reads_shared"`
 	Custom      bool   `json:"custom,omitempty"`
 	Status      Status `json:"status"`
+	// InstalledAt is when SliderCAD wrote the copy, in RFC 3339. Empty when there is none of its own.
+	InstalledAt string `json:"installed_at,omitempty"`
 	// LinkedTo is the ID of the tracked custom folder a symlinked target
 	// resolves to, so the agent's real state can be read from that folder.
 	LinkedTo string `json:"linked_to,omitempty"`
@@ -334,6 +336,19 @@ func inspect(base, destDir, embeddedHash string) (Status, error) {
 	}
 }
 
+// installedAt reads when the copy at destDir was written, if it is as SliderCAD wrote it.
+func installedAt(destDir string, status Status) string {
+	if status != StatusUpToDate && status != StatusUpdateAvailable {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(destDir, ManifestName))
+	var m Manifest
+	if err != nil || json.Unmarshal(data, &m) != nil {
+		return ""
+	}
+	return m.InstalledAt
+}
+
 // Inspect reports the state of every supported agent target under homeDir.
 func Inspect(homeDir, embeddedHash string) []TargetStatus {
 	out := make([]TargetStatus, 0, len(targets))
@@ -350,6 +365,7 @@ func Inspect(homeDir, embeddedHash string) []TargetStatus {
 			Detected:    t.detected(homeDir),
 			ReadsShared: t.readsShared,
 			Status:      status,
+			InstalledAt: installedAt(dest, status),
 		})
 	}
 	return out
@@ -456,6 +472,7 @@ func InspectCustom(customDirs []string, homeDir, embeddedHash string) []TargetSt
 			Detected:    true,
 			Custom:      true,
 			Status:      status,
+			InstalledAt: installedAt(dest, status),
 		})
 	}
 	return out

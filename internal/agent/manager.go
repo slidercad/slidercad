@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
 )
@@ -63,6 +64,8 @@ type AgentInfo struct {
 	Label string `json:"label"`
 	// CanContinue is set when it can reopen its last conversation.
 	CanContinue bool `json:"can_continue"`
+	// ReloadsSkills is set when a running session notices a changed skill.
+	ReloadsSkills bool `json:"reloads_skills"`
 }
 
 type SessionInfo struct {
@@ -74,8 +77,10 @@ type SessionInfo struct {
 	LibraryID   string `json:"library_id"`
 	LibraryName string `json:"library_name"`
 	// Folder is where the agent started: the library's.
-	Folder  string `json:"folder"`
-	Running bool   `json:"running"`
+	Folder string `json:"folder"`
+	// StartedAt is in Unix milliseconds.
+	StartedAt int64 `json:"started_at"`
+	Running   bool  `json:"running"`
 	// Stopped and ExitCode say how it ended: by SliderCAD, or by itself with a code.
 	Stopped  bool `json:"stopped"`
 	ExitCode int  `json:"exit_code"`
@@ -301,6 +306,7 @@ func (m *Manager) start(cmd pageCommand) (problem string) {
 		LibraryID:   library.ID,
 		LibraryName: library.Name,
 		Folder:      library.Path,
+		StartedAt:   time.Now().UnixMilli(),
 		Running:     true,
 	}
 	if m.info != nil {
@@ -395,7 +401,12 @@ func (m *Manager) sendState() {
 		Error:   m.problem,
 	}
 	for _, agent := range m.agents {
-		state.Agents = append(state.Agents, AgentInfo{ID: agent.ID, Label: agent.Label, CanContinue: len(agent.continueArgs) > 0})
+		state.Agents = append(state.Agents, AgentInfo{
+			ID:            agent.ID,
+			Label:         agent.Label,
+			CanContinue:   len(agent.continueArgs) > 0,
+			ReloadsSkills: agent.reloadsSkills,
+		})
 	}
 	data, err := json.Marshal(state)
 	if err != nil {

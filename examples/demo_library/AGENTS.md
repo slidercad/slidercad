@@ -28,6 +28,15 @@ move: **if a file's name appears in an import, its folder is part of its name**,
 so moving it means updating whatever imports it. Models are loaded by path and
 move freely.
 
+## Before changing a model
+
+- If the user does not say which model they mean, run
+  `slidercad-cli show --current`: it prints the one open in SliderCAD, with the
+  preset and values on screen.
+- If a parameter already does what the user asks for, name it and ask before
+  changing defaults or code. "Update this preset" changes the preset, never the
+  code.
+
 ## Rules
 
 - Declare parameters with helpers from the `slidercad` Python package (`param`,

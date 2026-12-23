@@ -17,7 +17,7 @@ from slidercad_worker import cad_warmup
 from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
 
-from . import workspace
+from . import presets, workspace
 
 if TYPE_CHECKING:
     import numpy as np
@@ -481,7 +481,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
         return 1
 
-    case_key, params_dict = cases[0]
+    case_key, params_dict, preset = cases[0]
     try:
         _, result, _, raw_stem = state.build_shape(model_id, params_dict)
         preview_result = None
@@ -518,4 +518,6 @@ def run(args: argparse.Namespace) -> int:
     print("views: top-left=iso, top-right=front, bottom-left=top, bottom-right=right")
     print(f"scale: {info['scale_px_per_mm']:.2f} px/mm")
     print(f"bbox: {dx:.1f} x {dy:.1f} x {dz:.1f} mm")
+    if origin := presets.origin(preset):
+        print(f"preset: {case_key}, {origin}")
     return 0

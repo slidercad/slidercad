@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	isSkillTargetCovered,
 	isSkillTargetViaShared,
+	loadedSkillCopy,
 	isSkillTargetInactive,
 	isSkillTargetSelectable,
 	listAnd,
@@ -13,6 +14,7 @@ import {
 	skillCoverage,
 	skillRowView,
 	skillSummary,
+	startedBeforeSkill,
 	updatableSkillTargetIds,
 } from './agentSkills';
 import type { SkillTarget } from './types';
@@ -329,5 +331,27 @@ describe('agentSkills helpers', () => {
 		expect(listAnd(['Claude Code'])).toBe('Claude Code');
 		expect(listAnd(['Claude Code', 'Cursor'])).toBe('Claude Code and Cursor');
 		expect(listAnd(['Claude Code', 'Cursor', 'Codex'])).toBe('Claude Code, Cursor, and Codex');
+	});
+
+	it('finds the copy an agent in the pane loads', () => {
+		const custom = makeTarget({ id: 'custom:1', custom: true, status: 'update_available' });
+		const claude = makeTarget({ status: 'symlink', linked_to: 'custom:1' });
+		const codex = makeTarget({ id: 'codex', reads_shared: true });
+		const cursor = makeTarget({ id: 'cursor', reads_shared: true, status: 'modified' });
+		const antigravity = makeTarget({ id: 'antigravity' });
+		const shared = makeTarget({ id: 'agents', status: 'up_to_date', installed_at: '2026-12-23T09:00:15Z' });
+		const targets = [claude, codex, cursor, antigravity, shared, custom];
+		const loadedBy = (id: string) => loadedSkillCopy(id, targets)?.id;
+
+		expect(loadedBy('claude')).toBe('custom:1');
+		expect(loadedBy('codex')).toBe('agents');
+		expect(loadedBy('cursor')).toBe('cursor');
+		expect(loadedBy('antigravity')).toBe('antigravity');
+		expect(loadedBy('opencode')).toBe('agents'); // SliderCAD has no folder of its own for it
+		expect(loadedSkillCopy('opencode', [])).toBeUndefined();
+
+		expect(startedBeforeSkill(Date.parse('2026-12-23T08:58:35Z'), shared)).toBe(true);
+		expect(startedBeforeSkill(Date.parse('2026-12-23T09:01:00Z'), shared)).toBe(false);
+		expect(startedBeforeSkill(0, antigravity)).toBe(false);
 	});
 });

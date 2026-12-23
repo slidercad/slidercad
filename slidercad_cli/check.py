@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from slidercad.presets import resolve_preset, validate_presets
+from slidercad.presets import resolve_preset, validate_preset_values, validate_presets
 
 from slidercad_worker import (
     cad_warmup,
@@ -23,7 +23,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import readme, workspace
+from . import presets, readme, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -36,6 +36,7 @@ def _check_item(
     *,
     key: str | None = None,
     path: str | None = None,
+    scope: str | None = None,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {
         "code": code,
@@ -47,6 +48,8 @@ def _check_item(
         item["key"] = key
     if path is not None:
         item["path"] = path
+    if scope is not None:
+        item["scope"] = scope
     return item
 
 
@@ -379,8 +382,8 @@ def _check_single_entry(
     file_label = workspace.display_path(py_path, entry.get("lib_root"))
     checks: list[dict[str, Any]] = []
 
-    def add(code: str, severity: str, message: str, *, key: str | None = None, path: str | None = None) -> None:
-        checks.append(_check_item(code, severity, message, file_label, key=key, path=path))
+    def add(code: str, severity: str, message: str, **where: str | None) -> None:
+        checks.append(_check_item(code, severity, message, file_label, **where))
 
     def finish(
         *,
@@ -454,15 +457,16 @@ def _check_single_entry(
         add("schema-error", "error", f"{type(exc).__name__}: {exc}")
         return finish(**out_meta)
 
-    presets_doc, presets_err = workspace.read_presets_file(Path(meta["presets_path"]))
-    if presets_err or presets_doc is None:
+    # The library is checked as it ships, so nothing of the user's counts until _check_user_presets.
+    presets_doc, presets_err = presets.read_file(Path(meta["presets_path"]))
+    if presets_err:
         add("invalid-presets-json", "error", presets_err)
         return finish(**out_meta)
 
     fields = schema_resp.get("fields") or []
     defaults = schema_resp.get("defaults") or {}
     try:
-        components = workspace.collect_component_bundles(state, fields)
+        components = workspace.collect_component_bundles(state, fields, with_user=False)
     except Exception as exc:
         add("component-error", "error", f"{type(exc).__name__}: {exc}")
         return finish(**out_meta)
@@ -485,36 +489,138 @@ def _check_single_entry(
 
     raw_presets = presets_doc.get("presets") or {}
     preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
+    user_presets = _UserPresets(state, meta, presets_doc, preset_filter, add)
+
+    def check_user_presets() -> None:
+        _check_user_presets(state, meta, module, schema_resp, user_presets, no_build=no_build)
 
     if role == "spec":
-        _check_spec(meta, module, file_label, preset_map, preset_filter, add)
+        if preset_filter in preset_map or preset_filter not in user_presets.keys:
+            _check_spec(meta, module, file_label, preset_map, preset_filter, add)
+        check_user_presets()
         return finish(**out_meta)
 
-    cases: list[tuple[str, Mapping[str, Any] | None]] = []
+    cases: list[tuple[str, Mapping[str, Any] | None]] = [("base", None), *preset_map.items()]
     if preset_filter is not None:
-        if preset_filter == "base":
-            cases.append(("base", None))
-        elif preset_filter in preset_map:
-            cases.append((preset_filter, preset_map[preset_filter]))
-        else:
-            known = ", ".join(["base", *preset_map.keys()])
-            add("unknown-preset", "error", f"Unknown preset {preset_filter!r} (available: {known})", key=preset_filter)
+        known = list(dict.fromkeys([key for key, _ in cases] + user_presets.keys))
+        if preset_filter not in known:
+            message = f"Unknown preset {preset_filter!r} (available: {', '.join(known)})"
+            add("unknown-preset", "error", message, key=preset_filter)
             return finish(**out_meta)
-    else:
-        cases.append(("base", None))
-        for pkey, pentry in preset_map.items():
-            cases.append((str(pkey), pentry))
+        cases = [case for case in cases if case[0] == preset_filter]
 
-    resolved_cases = [(case_key, resolve_preset(defaults, fields, pentry, components)) for case_key, pentry in cases]
-    if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
-        return finish(**out_meta)
+    # A preset that is only the user's leaves nothing of the library's to build.
+    if cases:
+        resolved_cases = [(key, resolve_preset(defaults, fields, entry, components)) for key, entry in cases]
+        if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
+            return finish(**out_meta)
+        _check_answers(state, meta, module, fields, components, resolved_cases, add)
+    check_user_presets()
+    return finish(**out_meta)
 
-    _check_dynamic(state, model_id, fields, components, resolved_cases, add)
 
+def _check_answers(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    module: Any,
+    fields: Sequence[Mapping[str, Any]],
+    components: Mapping[str, Mapping[str, Any]],
+    cases: Sequence[tuple[str, dict[str, Any]]],
+    add: _AddCheck,
+) -> None:
+    """Run what the model's code answers for each preset: its dynamic limits, then its export file name."""
+    model_id = str(meta["id"])
+    _check_dynamic(state, model_id, fields, components, cases, add)
     # Reading the linked components' schemas may have switched to another library; switch back.
     state.load_model_module(model_id)
-    _check_export_filename(meta, module, resolved_cases, add)
-    return finish(**out_meta)
+    _check_export_filename(meta, module, cases, add)
+
+
+class _UserPresets:
+    """The user's own presets for a model and their changes to its library's, or to one of them (`only`).
+
+    None of it is the library's fault, so a problem here is a warning, which not even `--strict` counts. Asked
+    about one preset by name, that preset is what is being checked, and its errors are errors.
+    """
+
+    def __init__(
+        self,
+        state: WorkerState,
+        meta: Mapping[str, Any],
+        library_doc: Mapping[str, Any],
+        only: str | None,
+        add: _AddCheck,
+    ) -> None:
+        self._only = only
+        self._add = add
+        self.entries: dict[str, Any] = {}  # as they are in the file, by key
+        self.presets: list[dict[str, Any]] = []  # as the app opens them
+        path = workspace.user_presets_file(state, meta)
+        try:
+            doc = presets.load(path) if path is not None else {}
+        except ValueError as exc:
+            self.add("invalid-user-presets", "error", str(exc))
+            return
+        listing = presets.listing(library_doc, doc, is_spec=meta.get("role") == "spec")
+        self.presets = [p for p in listing if presets.origin(p) and only in (None, p["key"])]
+        entries = {**(doc.get("presets") or {}), "base": doc.get("base")}
+        self.entries = {str(key): e for key, e in entries.items() if e is not None and only in (None, key)}
+
+    @property
+    def keys(self) -> list[str]:
+        return [preset["key"] for preset in self.presets]
+
+    def add(self, code: str, severity: str, message: str, **where: str | None) -> None:
+        if severity == "error" and self._only is None:
+            severity = "warning"
+        self._add(code, severity, f"user presets: {message}", scope="user", **where)
+
+
+def _check_user_presets(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    module: Any,
+    schema_resp: Mapping[str, Any],
+    user: _UserPresets,
+    *,
+    no_build: bool,
+) -> None:
+    """Check what the user has saved for the model as the app opens it: with their component presets too."""
+    if not user.entries:
+        return
+    fields = schema_resp.get("fields") or []
+    try:
+        components = workspace.collect_component_bundles(state, fields)
+    except Exception as exc:
+        user.add("component-error", "error", f"{type(exc).__name__}: {exc}")
+        return
+
+    is_spec = meta.get("role") == "spec"
+    own = {preset["key"] for preset in user.presets if preset["source"] == "user"}
+    problems = 0
+    for key, entry in user.entries.items():
+        if not isinstance(entry, Mapping):
+            user.add("invalid-preset", "error", f"Preset {key!r} must be an object", key=key)
+            problems += 1
+            continue
+        for diag in validate_preset_values(fields, key, entry, components, is_spec=is_spec and key in own):
+            user.add(diag["code"], diag["severity"], diag["message"], key=diag.get("key"), path=diag.get("path"))
+            problems += 1
+    if not user.presets:
+        return
+    if not problems:
+        user.add("schema", "ok", f"valid ({', '.join(user.keys)})")
+
+    defaults = schema_resp.get("defaults") or {}
+    cases = [(preset["key"], resolve_preset(defaults, fields, preset, components)) for preset in user.presets]
+    if is_spec:
+        _check_spec(meta, module, str(meta["rel_path"]), {k: {"params": p} for k, p in cases}, None, user.add)
+        return
+    if not no_build:
+        # One at a time, as _check_builds stops at the first that fails.
+        cases = [case for case in cases if _check_builds(state, str(meta["id"]), meta, [case], False, user.add)]
+    if cases:
+        _check_answers(state, meta, module, fields, components, cases, user.add)
 
 
 def run_check(
@@ -534,13 +640,16 @@ def run_check(
 
     file_reports = [_check_single_entry(state, entry, preset_filter=preset, no_build=no_build) for entry in entries]
 
+    def fails(check: Mapping[str, Any]) -> bool:
+        # The user's own presets never fail their library's check, unless one was asked for by name.
+        strictly = strict and (preset is not None or check.get("scope") != "user")
+        return check["severity"] == "error" or (strictly and check["severity"] == "warning")
+
     warnings = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "warning")
     errors = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "error")
-    passed = sum(
-        1 for f in file_reports if f["ok"] and not (strict and any(c["severity"] == "warning" for c in f["checks"]))
-    )
-    failed = len(file_reports) - passed
-    overall_ok = errors == 0 and (not strict or warnings == 0)
+    failed = sum(1 for f in file_reports if any(fails(c) for c in f["checks"]))
+    passed = len(file_reports) - failed
+    overall_ok = failed == 0
 
     report = {
         "version": 1,

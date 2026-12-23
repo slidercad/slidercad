@@ -12,6 +12,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Your AI agent, inside SliderCAD.** The new AI Agent pane runs the coding agent you already use, such as Claude Code, Codex, Gemini CLI or GitHub Copilot, in a terminal beside your model, with your own account. Open it with the robot icon in the dock or **Ctrl+4** (**⌘4** on macOS), and pick your agent once. It works in the library of the model you have open, or any other you pick from the menu at its name, and keeps working while the pane is collapsed. Desktop app only.
 - **Ask for a new model, or a change to the open one, without writing the prompt.** Say what you want and press **Ask**. SliderCAD adds the rest: where the model is, the preset and slider values you are looking at, and how to go about it. You see all of it first, and can copy it for an agent somewhere else.
+- **Your agent knows which model you have open.** Say "make the walls thicker" without naming the model: the new `slidercad-cli show --current` tells it the model, preset and values on screen. It works for agents outside SliderCAD too, while the desktop app is running.
+- **The AI Agent pane says when your agent's skill is out of date**, and **Update** brings it up to date without a trip to Settings. If your agent needs a new session to notice, the pane offers one.
+- **Your agent can find and change your own presets**, and SliderCAD shows the change at once. `slidercad-cli` now includes the presets you saved for yourself, and your changes to a library's, in `show`, `check`, `preview` and `export`. Before, it saw only the library's.
+- **`slidercad-cli check` warns when a preset you saved has gone stale**, because a parameter it sets was renamed or removed, or no longer has that choice. Such a value used to be dropped without a word. A preset of your own never fails the check of its library.
 - **Left Stack and Wide Right**, a new layout in the title bar of the desktop app, has the AI agent at the right and the other panes at the left.
 - **Create a library in Manage Libraries.** The new-folder button asks only for a name, and makes the library in SliderCAD's own folder in your Documents when you save.
 
@@ -19,6 +23,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Dragging a section shows the layout you will get.** The other sections, tabs and dock icons slide aside as you move, and the new place lights up. Let go to keep it, or press Escape to put everything back.
 - **One dock, always at the left of the window.** It has an icon for every section, lit while the section is on screen. Click one to open or collapse it, drop a section on the dock to collapse it, or drag the icons into the order you like. Before, icons came and went on either side as sections were collapsed.
+
+### Fixed
+
+- `slidercad-cli show` lists the defaults the model sets. For a value the model changes in a shared group, it gave the group's own default instead.
 
 ## [0.13.0] - 2026-12-22
 

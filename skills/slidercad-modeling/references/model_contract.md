@@ -488,6 +488,9 @@ none is named). A **default** is only a dataclass field's default value. The app
 lists presets in the order `presets.json` gives them, so write them in the order
 a user should meet them.
 
+What the user saves in SliderCAD usually goes in a file of their own instead,
+outside the library. See [The user's presets](../SKILL.md#the-users-presets).
+
 Optional keys:
 
 | Key                 | Where                        | Value                                                                                                                                                                                                                                             |

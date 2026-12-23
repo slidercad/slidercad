@@ -6,14 +6,16 @@ import json
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from slidercad.libraries import _slidercad_config_path
-from slidercad.presets import resolve_preset
+from slidercad.presets import resolve_component_preset, resolve_preset
 
 from slidercad_worker import discovery, library_isolation, schema
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
+
+from . import presets
 
 
 class SetupError(Exception):
@@ -50,6 +52,22 @@ def _normalize_library_entry(raw: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _config_file(config_path: Path | None) -> Path:
+    if config_path is not None:
+        return config_path
+    env_cfg = os.environ.get("SLIDERCAD_CONFIG_PATH", "").strip()
+    return Path(env_cfg).expanduser() if env_cfg else _slidercad_config_path()
+
+
+def _read_config(config_path: Path | None) -> dict[str, Any]:
+    """SliderCAD's config.json, or {} when there is none that can be read."""
+    try:
+        config = json.loads(_config_file(config_path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
 def load_configured_libraries(config_path: Path | None = None) -> list[dict[str, Any]]:
     """Read SliderCAD's configured libraries matching Go's `librarySpecs(cfg)`."""
     if config_path is None:
@@ -69,20 +87,8 @@ def load_configured_libraries(config_path: Path | None = None) -> list[dict[str,
                         out.append(norm)
             return out
 
-    cfg_file = config_path
-    if cfg_file is None:
-        env_cfg = os.environ.get("SLIDERCAD_CONFIG_PATH", "").strip()
-        cfg_file = Path(env_cfg).expanduser() if env_cfg else _slidercad_config_path()
-
-    try:
-        raw_cfg = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return []
-    if not isinstance(raw_cfg, dict):
-        return []
-
     out = []
-    for item in raw_cfg.get("libraries") or []:
+    for item in _read_config(config_path).get("libraries") or []:
         if isinstance(item, Mapping):
             norm = _normalize_library_entry(item)
             if norm is not None:
@@ -165,6 +171,7 @@ def build_workspace(
         seen_roots.add(root)
         lib_id = _unique_library_id(entry["id"], used_ids)
         libraries.append({**entry, "id": lib_id})
+    in_app = {str(lib["id"]): lib for lib in libraries}
 
     for extra_root in resolved_extras:
         if extra_root in seen_roots:
@@ -185,7 +192,40 @@ def build_workspace(
             libraries.append(_entry_for_dir(ad_hoc_root, used_ids))
 
     state = WorkerState(libraries)
+    saves_to_library = _read_config(config_path).get("preset_save_scope") == "library"
+    for lib in state.libraries:
+        configured = in_app.get(lib["id"])
+        # Only a library in SliderCAD has user presets: their file is named after its ID there.
+        lib["user_presets_root"] = _config_file(config_path).parent / "presets" if configured else None
+        # Where the app's own save window would put a new preset.
+        to_user = configured is not None and (configured["read_only"] or not saves_to_library)
+        lib["new_presets"] = "user" if to_user else "library"
     return state, resolved_targets
+
+
+def user_presets_file(state: WorkerState, meta: Mapping[str, Any]) -> Path | None:
+    """The file of the user's own presets for a model, or None when its library is not in SliderCAD."""
+    root = state.libraries.by_id[meta["library_id"]]["user_presets_root"]
+    return presets.user_file(root, str(meta["id"])) if root is not None else None
+
+
+class ModelPresets(NamedTuple):
+    listing: list[dict[str, Any]]  # as presets.listing gives it
+    opens_on: str
+    tags: list[str]  # the model's own
+
+
+def model_presets(state: WorkerState, meta: Mapping[str, Any], *, with_user: bool = True) -> ModelPresets:
+    """A model's presets, with the user's or as the library ships them. Raises ValueError for an unusable file."""
+    library = presets.load(Path(str(meta["presets_path"])))
+    user_path = user_presets_file(state, meta) if with_user else None
+    user = presets.load(user_path) if user_path is not None else {}
+    listing = presets.listing(library, user, is_spec=meta.get("role") == "spec")
+    return ModelPresets(
+        listing,
+        presets.opening_key(listing, presets.preferred_key(library, user)),
+        presets.normalize_tags([*(library.get("tags") or ()), *(user.get("tags") or ())]),
+    )
 
 
 def _iter_helper_files(target_dir: Path, lib_root: Path) -> list[Path]:
@@ -270,23 +310,12 @@ def resolve_targets(state: WorkerState, targets: Sequence[Path]) -> list[dict[st
     return entries
 
 
-def read_presets_file(presets_path: Path) -> tuple[dict[str, Any] | None, str]:
-    """Read a presets.json file, returning ({}, '') when absent or (None, error) when invalid."""
-    if not presets_path.is_file():
-        return {}, ""
-    try:
-        raw = json.loads(presets_path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
-        return None, f"Invalid JSON in {presets_path.name}: {exc}"
-    if not isinstance(raw, dict):
-        return None, f"{presets_path.name} must hold a JSON object"
-    return raw, ""
-
-
 def collect_component_bundles(
     state: WorkerState,
     fields: Sequence[Mapping[str, Any]],
     components: dict[str, dict[str, Any]] | None = None,
+    *,
+    with_user: bool = True,
 ) -> dict[str, dict[str, Any]]:
     """Build the `components` bundle mapping expected by `slidercad.presets` for every linked group."""
     bundles = components if components is not None else {}
@@ -299,20 +328,15 @@ def collect_component_bundles(
         bundles[comp_id] = bundle
         comp_schema = state.get_schema(comp_id)
         comp_meta = comp_schema.get("model") or {}
-        presets_path = Path(str(comp_meta["presets_path"]))
-        presets_doc, err = read_presets_file(presets_path)
-        if err or presets_doc is None:
-            raise ValueError(f"{comp_id}: {err}")
-        raw_presets = presets_doc.get("presets") or {}
-        if not isinstance(raw_presets, Mapping):
-            raise TypeError(f"{comp_id}: 'presets' in {presets_path.name} must be an object")
+        try:
+            listing = model_presets(state, comp_meta, with_user=with_user).listing
+        except ValueError as exc:
+            raise ValueError(f"{comp_id}: {exc}") from exc
         bundle["defaults"] = comp_schema.get("defaults") or {}
         bundle["fields"] = comp_schema.get("fields") or []
         bundle["role"] = str(comp_meta.get("role") or "")
-        bundle["presets"] = [
-            {**entry, "key": str(key)} for key, entry in raw_presets.items() if isinstance(entry, Mapping)
-        ]
-        collect_component_bundles(state, bundle["fields"], bundles)
+        bundle["presets"] = [preset for preset in listing if preset["key"] != presets.BASE]
+        collect_component_bundles(state, bundle["fields"], bundles, with_user=with_user)
     return bundles
 
 
@@ -321,7 +345,10 @@ def spec_candidates(
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """Every preset of each spec group that filters them or has an Auto, as the app offers them."""
     return {
-        group_path: {str(p["key"]): dict(p.get("params") or {}) for p in bundles[node["component_id"]]["presets"]}
+        group_path: {
+            preset["key"]: resolve_component_preset(node["component_id"], preset["key"], bundles)
+            for preset in bundles[node["component_id"]]["presets"]
+        }
         for group_path, node in schema.iter_component_links(fields)
         if node.get("component_role") == "spec" and {"compatible", "preset"} & set(node.get("dynamic") or ())
     }
@@ -368,57 +395,44 @@ def resolve_single_model(state: WorkerState, target: Path) -> tuple[dict[str, An
     return entry["meta"], entry["lib_root"]
 
 
+class Case(NamedTuple):
+    """One preset of a model, with every value it gives."""
+
+    key: str
+    params: dict[str, Any]
+    preset: dict[str, Any]
+
+
 def resolve_model_cases(
     state: WorkerState,
     meta: Mapping[str, Any],
     *,
     preset_key: str | None = None,
     all_presets: bool = False,
-) -> list[tuple[str, dict[str, Any]]]:
-    """Resolve `(preset_key, params_dict)` pairs for a model, matching SliderCAD's preset engine."""
+) -> list[Case]:
+    """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
     if meta.get("parse_error"):
         raise ValueError(str(meta["parse_error"]))
     if meta.get("role") == "spec":
         raise ValueError("A spec holds values only and has no 3D geometry.")
     if meta.get("parametric") is False:
-        if preset_key is not None and preset_key != "base":
+        if preset_key is not None and preset_key != presets.BASE:
             raise ValueError("Plain scripts do not have presets.")
-        return [("base", {})]
+        return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
 
-    model_id = str(meta["id"])
-    schema_payload = state.get_schema(model_id)
+    schema_payload = state.get_schema(str(meta["id"]))
+    listing = model_presets(state, meta).listing
+    if not all_presets:
+        wanted = preset_key or presets.BASE
+        chosen = [preset for preset in listing if preset["key"] == wanted]
+        if not chosen:
+            raise ValueError(f"Unknown preset {wanted!r} (available: {', '.join(p['key'] for p in listing)})")
+        listing = chosen
+
     defaults = schema_payload.get("defaults") or {}
     fields = schema_payload.get("fields") or []
-
-    presets_path = Path(str(meta["presets_path"]))
-    presets_doc, err = read_presets_file(presets_path)
-    if err or presets_doc is None:
-        raise ValueError(err or f"Failed to read {presets_path.name}")
-    raw_presets = presets_doc.get("presets") or {}
-    if not isinstance(raw_presets, Mapping):
-        raise TypeError(f"'presets' in {presets_path.name} must be a JSON object")
-
     components = collect_component_bundles(state, fields)
-
-    if all_presets:
-        cases: list[tuple[str, dict[str, Any]]] = [
-            ("base", resolve_preset(defaults, fields, None, components)),
-        ]
-        for key, entry in raw_presets.items():
-            if isinstance(entry, Mapping):
-                cases.append((str(key), resolve_preset(defaults, fields, entry, components)))
-        return cases
-
-    if preset_key is None or preset_key == "base":
-        return [("base", resolve_preset(defaults, fields, None, components))]
-
-    if preset_key not in raw_presets:
-        available = ", ".join(["base", *(str(k) for k in raw_presets)])
-        raise ValueError(f"Unknown preset {preset_key!r} (available: {available})")
-    entry = raw_presets[preset_key]
-    if not isinstance(entry, Mapping):
-        raise TypeError(f"Preset {preset_key!r} in {presets_path.name} must be a JSON object")
-    return [(preset_key, resolve_preset(defaults, fields, entry, components))]
+    return [Case(preset["key"], resolve_preset(defaults, fields, preset, components), preset) for preset in listing]
 
 
 def model_tier(meta: Mapping[str, Any]) -> str:

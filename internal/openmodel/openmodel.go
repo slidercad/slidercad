@@ -1,0 +1,157 @@
+// Package openmodel lets slidercad-cli see which model is open in the desktop app.
+//
+// Each running app keeps a small state file, and beside it a lock file that it holds locked until it
+// quits. The system releases the lock however the app ends, so a state file left by a crash is never
+// taken for a running app.
+package openmodel
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
+)
+
+const (
+	lockSuffix  = ".lock"
+	stateSuffix = ".json"
+)
+
+// ErrClosed is returned by Set once the app is quitting.
+var ErrClosed = errors.New("the open model is no longer published")
+
+// State is the model on screen. The zero value means that none is open.
+type State struct {
+	Model string `json:"model"`
+	// Preset is the key of the selected preset, "base" for Base. Empty while the model is loading or
+	// when it could not be loaded.
+	Preset string `json:"preset,omitempty"`
+	// Params are the current values, whole rather than only the changed ones.
+	Params json.RawMessage `json:"params,omitempty"`
+	// ComponentPresets is the preset each linked component or spec group is on, by the group's path.
+	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+}
+
+// Publisher is this app's state file.
+type Publisher struct {
+	mu        sync.Mutex
+	lock      *os.File // nil once closed
+	statePath string
+}
+
+// Publish starts a state file in dir, with no model open, and clears away what crashed apps left there.
+func Publish(dir string) (*Publisher, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	removeLeftovers(dir)
+	lock, err := os.CreateTemp(dir, "app-*"+lockSuffix)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockExclusive(lock, true); err != nil {
+		_ = lock.Close()
+		_ = os.Remove(lock.Name())
+		return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
+	}
+	p := &Publisher{lock: lock, statePath: statePathFor(lock.Name())}
+	if err := p.Set(State{}); err != nil {
+		p.Close()
+		return nil, err
+	}
+	return p, nil
+}
+
+// Set replaces the published state.
+func (p *Publisher) Set(state State) error {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.lock == nil {
+		return ErrClosed
+	}
+	return fsutil.WriteFileAtomic(p.statePath, data, 0o600)
+}
+
+// Close removes the state file and gives up the lock.
+func (p *Publisher) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.lock == nil {
+		return
+	}
+	_ = os.Remove(p.statePath)
+	_ = p.lock.Close()
+	_ = os.Remove(p.lock.Name())
+	p.lock = nil
+}
+
+// Latest returns the state file in dir of the running app whose open model changed last, or "" when
+// no app is running.
+func Latest(dir string) string {
+	latest, latestChange := "", time.Time{}
+	for _, lockPath := range lockFiles(dir) {
+		statePath := statePathFor(lockPath)
+		info, err := os.Stat(statePath)
+		if err != nil || !isHeld(lockPath) {
+			continue
+		}
+		if latest == "" || info.ModTime().After(latestChange) {
+			latest, latestChange = statePath, info.ModTime()
+		}
+	}
+	return latest
+}
+
+func statePathFor(lockPath string) string {
+	return strings.TrimSuffix(lockPath, lockSuffix) + stateSuffix
+}
+
+func lockFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), lockSuffix) {
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return paths
+}
+
+// isHeld reports whether a running app holds the lock. It asks for a shared lock, so that two
+// commands looking at once do not take each other for the app.
+func isHeld(lockPath string) bool {
+	f, err := os.Open(lockPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return errors.Is(lockShared(f), errHeld)
+}
+
+func removeLeftovers(dir string) {
+	for _, lockPath := range lockFiles(dir) {
+		f, err := os.OpenFile(lockPath, os.O_RDWR, 0)
+		if err != nil {
+			continue
+		}
+		err = lockExclusive(f, false)
+		_ = f.Close()
+		if err == nil {
+			_ = os.Remove(statePathFor(lockPath))
+			_ = os.Remove(lockPath)
+		}
+	}
+}

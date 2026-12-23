@@ -21,12 +21,15 @@ type Agent struct {
 	// continueArgs reopen its last conversation in the folder it starts in. None when it cannot, or
 	// when how to is not documented.
 	continueArgs []string
+	// reloadsSkills is set for one that is documented to notice a changed skill while it runs. The
+	// others need a new session.
+	reloadsSkills bool
 }
 
 // known is every agent the pane can start. The page names one by ID and never sends a command.
 var known = []Agent{
-	{ID: "claude", Label: "Claude Code", command: "claude", continueArgs: []string{"--continue"}},
-	{ID: "codex", Label: "Codex", command: "codex", continueArgs: []string{"resume", "--last"}},
+	{ID: "claude", Label: "Claude Code", command: "claude", continueArgs: []string{"--continue"}, reloadsSkills: true},
+	{ID: "codex", Label: "Codex", command: "codex", continueArgs: []string{"resume", "--last"}, reloadsSkills: true},
 	{ID: "gemini", Label: "Gemini CLI", command: "gemini", continueArgs: []string{"--resume", "latest"}},
 	{ID: "antigravity", Label: "Antigravity", command: "agy", continueArgs: []string{"--continue"}},
 	{ID: "copilot", Label: "GitHub Copilot", command: "copilot", continueArgs: []string{"--continue"}},

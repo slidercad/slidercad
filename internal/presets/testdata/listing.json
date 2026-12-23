@@ -1,0 +1,168 @@
+{
+	"about": "How a model's library and user preset files combine. SliderCAD (internal/presets) and slidercad-cli (slidercad_cli/presets.py) both run these cases, so that what an agent reads is what the app shows.",
+	"files": [
+		{ "model": "my-lib/box", "file": "my-lib/box--6466aab0.json" },
+		{ "model": "my-lib/components/pull_tab", "file": "my-lib/components_pull_tab--8f7f0250.json" },
+		{ "model": "My Lib/Desk Things/Cable-Clip v2", "file": "my_lib/desk_things_cable-clip_v2--89efea5b.json" },
+		{ "model": "lib/_private_", "file": "lib/private--c5e30c33.json" },
+		{ "model": "lib/кришка", "file": "lib/model--4ac1ddac.json" },
+		{
+			"model": "lib/a_very_long_folder_name_for_a_model/and_a_model_name_that_goes_on_and_on",
+			"file": "lib/a_very_long_folder_name_for_a_model_and_a_model_name_that_goes_o--1e21da62.json"
+		}
+	],
+	"listings": [
+		{
+			"name": "no preset files",
+			"presets": [{ "key": "base", "label": "Base", "source": "base" }],
+			"preferred": ""
+		},
+		{
+			"name": "library presets come first, each in its file's order",
+			"library": {
+				"preferred": "wide",
+				"base": { "label": "Standard", "description": "For most desks", "tags": ["desk"] },
+				"presets": {
+					"wide": { "label": "Wide", "params": { "width": 80 } },
+					"slim": { "label": "Slim", "params": { "width": 20 } }
+				}
+			},
+			"user": {
+				"model": "lib/tray",
+				"presets": {
+					"mine": { "label": "Mine", "tags": ["b", "A", "a "], "params": { "width": 33 } },
+					"bare": { "params": { "width": 1 } }
+				}
+			},
+			"presets": [
+				{
+					"key": "base",
+					"label": "Standard",
+					"description": "For most desks",
+					"source": "base",
+					"tags": ["desk"]
+				},
+				{ "key": "wide", "label": "Wide", "source": "library", "params": { "width": 80 } },
+				{ "key": "slim", "label": "Slim", "source": "library", "params": { "width": 20 } },
+				{ "key": "mine", "label": "Mine", "source": "user", "tags": ["A", "b"], "params": { "width": 33 } },
+				{ "key": "bare", "label": "bare", "source": "user", "params": { "width": 1 } }
+			],
+			"preferred": "wide"
+		},
+		{
+			"name": "a user entry under a library preset's key is the user's changes to it",
+			"library": {
+				"presets": {
+					"wide": {
+						"label": "Wide",
+						"description": "80 mm",
+						"tags": ["desk"],
+						"verification": { "status": "verified", "note": "PETG" },
+						"component_presets": { "tab": "thin" },
+						"params": { "width": 80 }
+					},
+					"slim": { "label": "Slim", "verification": { "status": "usable" }, "params": { "width": 20 } }
+				}
+			},
+			"user": {
+				"model": "lib/tray",
+				"preferred": "slim",
+				"presets": {
+					"slim": { "params": { "height": 5 }, "verification": { "status": "unusable" } },
+					"wide": { "label": "Wide for my desk", "component_presets": { "tab": "wide" } }
+				}
+			},
+			"presets": [
+				{ "key": "base", "label": "Base", "source": "base" },
+				{
+					"key": "wide",
+					"label": "Wide for my desk",
+					"description": "80 mm",
+					"source": "library",
+					"tags": ["desk"],
+					"component_presets": { "tab": "thin" },
+					"params": { "width": 80 },
+					"user_layer": { "component_presets": { "tab": "wide" } }
+				},
+				{
+					"key": "slim",
+					"label": "Slim",
+					"source": "library",
+					"verification": { "status": "unusable" },
+					"params": { "width": 20 },
+					"user_layer": { "params": { "height": 5 } }
+				}
+			],
+			"preferred": "slim"
+		},
+		{
+			"name": "an entry that only renames changes no values",
+			"library": {
+				"presets": {
+					"wide": { "label": "Wide", "verification": { "status": "verified" }, "params": { "width": 80 } }
+				}
+			},
+			"user": { "model": "lib/tray", "presets": { "wide": { "label": "Desk" } } },
+			"presets": [
+				{ "key": "base", "label": "Base", "source": "base" },
+				{
+					"key": "wide",
+					"label": "Desk",
+					"source": "library",
+					"verification": { "status": "verified" },
+					"params": { "width": 80 }
+				}
+			],
+			"preferred": ""
+		},
+		{
+			"name": "the user's changes to Base, and a pin that undoes the library's",
+			"library": {
+				"preferred": "wide",
+				"base": {
+					"label": "Standard",
+					"verification": { "status": "verified" },
+					"params": { "width": 1 }
+				},
+				"presets": { "wide": { "label": "Wide", "params": { "width": 80 } } }
+			},
+			"user": {
+				"model": "lib/tray",
+				"preferred": "base",
+				"base": {
+					"label": "Ignored",
+					"params": { "width": 45 },
+					"component_presets": { "tab": "wide" }
+				}
+			},
+			"presets": [
+				{
+					"key": "base",
+					"label": "Standard",
+					"source": "base",
+					"user_layer": { "params": { "width": 45 }, "component_presets": { "tab": "wide" } }
+				},
+				{ "key": "wide", "label": "Wide", "source": "library", "params": { "width": 80 } }
+			],
+			"preferred": ""
+		},
+		{
+			"name": "a spec has no Base",
+			"spec": true,
+			"library": {
+				"preferred": "m4",
+				"presets": { "m4": { "label": "M4", "params": { "width": 4 } } }
+			},
+			"user": {
+				"model": "lib/screw",
+				"preferred": "m45",
+				"presets": { "m45": { "label": "M4.5", "params": { "width": 4.5 } } }
+			},
+			"presets": [
+				{ "key": "m4", "label": "M4", "source": "library", "params": { "width": 4 } },
+				{ "key": "m45", "label": "M4.5", "source": "user", "params": { "width": 4.5 } }
+			],
+			"preferred": "m45"
+		}
+	]
+}

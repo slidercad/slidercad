@@ -10,7 +10,6 @@ import copy
 import json
 import math
 from collections.abc import Iterator, Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
 from slidercad.presets import bind_values, resolve_component_preset
@@ -42,13 +41,14 @@ def evaluate(
     """
     bundles = workspace.collect_component_bundles(state, fields)
     try:
-        [(preset_key, values)] = workspace.resolve_model_cases(state, meta, preset_key=preset)
+        [(preset_key, values, entry)] = workspace.resolve_model_cases(state, meta, preset_key=preset)
     except ValueError as exc:
         raise workspace.SetupError(str(exc)) from exc
 
-    presets_doc, _ = workspace.read_presets_file(Path(str(meta["presets_path"])))
-    entry = ((presets_doc or {}).get("presets") or {}).get(preset_key) or {}
-    picks = dict(entry.get("component_presets") or {})
+    picks = {
+        **(entry.get("component_presets") or {}),
+        **((entry.get("user_layer") or {}).get("component_presets") or {}),
+    }
     for setting in settings:
         _apply_setting(values, fields, bundles, picks, setting)
     bind_values(values, fields)
@@ -109,7 +109,7 @@ def _group_value(field: Field, text: str, bundles: Bundles, picks: dict[str, str
             keys.insert(0, "base")
         if text in keys:
             picks[path] = text
-            return _component_values(field, text, bundles)
+            return component_values(field, text, bundles)
         options = keys
     else:
         if text == "{}":
@@ -120,7 +120,7 @@ def _group_value(field: Field, text: str, bundles: Bundles, picks: dict[str, str
     raise workspace.SetupError(f"--with {path}: {text!r} is not one of {', '.join(options)}")
 
 
-def _component_values(field: Field, key: str, bundles: Bundles) -> Values:
+def component_values(field: Field, key: str, bundles: Bundles) -> Values:
     return resolve_component_preset(
         field["component_id"], key, bundles, fallback=field.get("group_defaults"), pinned=field.get("pinned_params")
     )
@@ -205,7 +205,7 @@ def _preset_in_use(field: Field, value: Any, bundles: Bundles, picks: Mapping[st
         return ""
     keys = [str(p["key"]) for p in bundles[field["component_id"]]["presets"]]
     first = [key for key in (picks.get(field["path"]), field.get("component_preset")) if key in keys]
-    return next((key for key in [*first, *keys] if _component_values(field, key, bundles) == value), "")
+    return next((key for key in [*first, *keys] if component_values(field, key, bundles) == value), "")
 
 
 def _limits(field: Field, answer: Mapping[str, Any], value: Any) -> dict[str, Any]:

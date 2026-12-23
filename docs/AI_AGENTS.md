@@ -36,11 +36,20 @@ Agents** in that list.
   you changed. **Ask** sends your agent the request you see.
 - **New Model…** asks for a new part in the same way. For everything after that,
   type in the terminal.
+- **The agent knows which model you have open**, with the preset and values on
+  screen, so _"make the walls thicker"_ or _"save this as a preset"_ is enough.
+  This works for an agent outside SliderCAD too, while SliderCAD is running. It
+  sees and edits your own presets as well as the library's. They are in
+  SliderCAD's settings folder, outside the library, so some agents ask before
+  they change one.
 - **Shift+Enter** starts a new line. **Ctrl+C** copies selected text, and
   interrupts the agent when none is selected.
 - Collapsing the pane leaves the agent working. A dot on its icon means the
   agent rang or ended. Closing SliderCAD ends it.
 - **New session** starts over in the same library.
+- When SliderCAD has a newer skill than your agent, the pane says so, and
+  **Update** installs it. Claude Code and Codex use it from your next message.
+  For the others, the pane then offers a new session.
 
 Most agents ask whether you trust the folder the first time. The pane is a
 terminal and no more: the agent can do whatever you allow it to.

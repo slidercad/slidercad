@@ -23,6 +23,7 @@
 	import Splitter from './components/Splitter.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
+	import { reportOpenModel } from './lib/api';
 	import { PANE_IDS, placementStyle } from './lib/layout';
 	import { paneForKey } from './lib/paneHints';
 	import { noteBeforeSlide } from './lib/paneMotion';
@@ -181,6 +182,15 @@
 			}
 		}
 	}
+
+	// Lets slidercad-cli say what is on screen, once the values come to rest. A report that fails is made good
+	// by the next one.
+	$effect(() => {
+		if (!studio.hasDesktop) return;
+		const report = studio.openModelReport;
+		const timer = setTimeout(() => void reportOpenModel(report).catch(() => {}), 200);
+		return () => clearTimeout(timer);
+	});
 
 	onMount(() => {
 		void studio.init();

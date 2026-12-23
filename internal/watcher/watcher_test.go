@@ -428,3 +428,53 @@ func TestWatchKeepsTheWatchWhenTheRootsAreUnchanged(t *testing.T) {
 		t.Fatal("watching a different set of roots kept the old watch")
 	}
 }
+
+func TestWatcherReportsUserPresetChanges(t *testing.T) {
+	library, userPresets := t.TempDir(), t.TempDir()
+	presetEvents := make(chan string, 10)
+	pyEvents := make(chan string, 10)
+	w := New(func(p string) { pyEvents <- p }, func(p string) { presetEvents <- p })
+	w.IncludeUserPresets(userPresets)
+	if err := w.Watch([]string{library}); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+
+	expectPresets := func(when string) {
+		t.Helper()
+		select {
+		case <-presetEvents:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no presets change reported %s", when)
+		}
+	}
+
+	// A library's first user preset: its folder does not exist yet.
+	path := filepath.Join(userPresets, "my-lib", "box--0a1b2c3d.json")
+	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expectPresets("for a new file in a new folder")
+	if err := os.WriteFile(path, []byte(`{"presets":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expectPresets("for an edit")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	expectPresets("for a removed file")
+
+	if err := os.WriteFile(filepath.Join(userPresets, "my-lib", "notes.py"), []byte("x = 1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-presetEvents:
+		t.Fatalf("a file that holds no presets was reported: %s", p)
+	case p := <-pyEvents:
+		t.Fatalf("the user presets folder was taken for a library: %s", p)
+	case <-time.After(400 * time.Millisecond):
+	}
+}

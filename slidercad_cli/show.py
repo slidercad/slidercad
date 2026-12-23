@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import json
-import re
+import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, items, workspace
+from . import current, evaluate, items, presets, workspace
 
 # What a parameter's entry keeps from its schema field, besides its path.
 PARAMETER_KEYS = (
@@ -39,62 +39,33 @@ DYNAMIC_NOTES = {
 }
 
 
-def _normalize_tags(raw: Any) -> list[str]:
-    """Trim, deduplicate by lowercase slug keeping first-seen label, and sort case-insensitively."""
-    if not isinstance(raw, list):
-        return []
-    by_slug: dict[str, str] = {}
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        label = item.strip()
-        slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
-        if slug and slug not in by_slug:
-            by_slug[slug] = label
-    return sorted(by_slug.values(), key=str.casefold)
-
-
-def _preset(key: str, raw: Mapping[str, Any], preferred: bool) -> dict[str, Any]:
-    verification = raw.get("verification")
-    return {
-        "key": key,
-        "label": str(raw.get("label") or ("Base" if key == "base" else key)),
-        "description": str(raw.get("description") or ""),
-        "tags": _normalize_tags(raw.get("tags")),
-        "preferred": preferred,
-        "verification": str(verification.get("status") or "") if isinstance(verification, Mapping) else "",
-        "params": raw.get("params") if isinstance(raw.get("params"), Mapping) else {},
+def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "key": preset["key"],
+        "label": preset["label"],
+        "description": preset.get("description") or "",
+        "source": preset["source"],
+        "tags": preset.get("tags") or [],
+        "preferred": preset["key"] == opens_on,
+        "verification": str((preset.get("verification") or {}).get("status") or ""),
+        "params": preset.get("params") or {},
+        "component_presets": preset.get("component_presets") or {},
     }
-
-
-def _read_presets(presets_path: Path, is_spec: bool) -> tuple[list[str], list[dict[str, Any]], str]:
-    """Tags, presets and any error from a presets.json. A spec has no base preset."""
-    doc, error = workspace.read_presets_file(presets_path)
-    if error or doc is None:
-        return [], [], error
-    preferred = str(doc.get("preferred") or "").strip()
-    presets: list[dict[str, Any]] = []
-    if not is_spec:
-        base = doc.get("base")
-        presets.append(_preset("base", base if isinstance(base, Mapping) else {}, preferred in ("", "base")))
-    raw_presets = doc.get("presets")
-    if isinstance(raw_presets, Mapping):
-        presets.extend(
-            _preset(str(key), raw, preferred == str(key))
-            for key, raw in raw_presets.items()
-            if isinstance(raw, Mapping)
-        )
-    if is_spec and not preferred and presets:
-        presets[0]["preferred"] = True
-    return _normalize_tags(doc.get("tags")), presets, ""
+    if layer := preset.get("user_layer"):
+        out["user_layer"] = layer
+    return out
 
 
 def _parameters(
     fields: Sequence[Mapping[str, Any]],
+    defaults: Mapping[str, Any],
     prefix: str = "",
     optional_group: bool = False,
 ) -> Iterator[dict[str, Any]]:
-    """Every parameter in order, by path. What a linked component or spec holds is left to its own `show`."""
+    """Every parameter in order, by path. What a linked component or spec holds is left to its own `show`.
+
+    `defaults` are the model's. A field's own default is that of its class, which `group(params=...)` can change.
+    """
     for field in fields:
         path = f"{prefix}{field['name']}"
         if field.get("component_id"):
@@ -102,17 +73,19 @@ def _parameters(
         if field.get("type") == "group":
             yield from _parameters(
                 field.get("children") or (),
+                defaults.get(field["name"]) or field.get("group_defaults") or {},
                 f"{path}.",
                 optional_group=optional_group or bool(field.get("nullable")),
             )
             continue
-        entry = {"path": path, **{key: field[key] for key in PARAMETER_KEYS if field.get(key) is not None}}
+        known = {**field, "default": defaults.get(field["name"], field.get("default"))}
+        entry = {"path": path, **{key: known[key] for key in PARAMETER_KEYS if known.get(key) is not None}}
         if optional_group:
             entry["optional_group"] = True
         yield entry
         item = field.get("item")
         if isinstance(item, Mapping) and not item.get("component_id"):
-            yield from _parameters(item.get("children") or (), f"{path}[].")
+            yield from _parameters(item.get("children") or (), {}, f"{path}[].")
 
 
 def _library_root(state: WorkerState, item: Mapping[str, Any]) -> Path:
@@ -124,19 +97,22 @@ def run_show(
     *,
     preset: str | None = None,
     settings: Sequence[str] = (),
+    open_model: current.OpenModel | None = None,
     extra_libraries: Sequence[str | Path] = (),
     config_path: Path | None = None,
 ) -> dict[str, Any]:
     """Everything about the item at path `target`, or with that ID.
 
-    With a `preset` or any `PATH=VALUE` in `settings`, also what the model answers for those values.
+    With a `preset` or any `PATH=VALUE` in `settings`, also what the model answers for those values. With
+    `open_model`, the model on screen in SliderCAD, `target` is its ID, and its preset and values are used.
     """
-    is_path = Path(target).expanduser().exists()
+    is_path = open_model is None and Path(target).expanduser().exists()
     state, resolved = workspace.build_workspace([target] if is_path else [], extra_libraries, config_path=config_path)
     item = items.find_item(state, target, resolved[0] if is_path else None)
     path = Path(item["path"])
+    has_geometry = item["kind"] in ("model", "component")
     evaluating = preset is not None or bool(settings)
-    if evaluating and item["kind"] not in ("model", "component"):
+    if evaluating and not has_geometry:
         raise workspace.SetupError(
             f"--preset and --with are for a model or component, and {item['id']} is a {item['kind']}"
         )
@@ -146,12 +122,13 @@ def run_show(
     meta = state.models[item["id"]]
     readme = path.parent / "README.md"
     has_readme = path.stem == path.parent.name and readme.is_file()
-    presets_path = Path(str(meta["presets_path"]))
     result: dict[str, Any] = {
         "version": 1,
         **item,
         "readme": str(readme) if has_readme else "",
-        "presets_file": str(presets_path) if presets_path.is_file() else "",
+        "presets_file": "",
+        "user_presets_file": "",
+        "new_presets_file": "",
         "entrypoint": str(meta.get("entrypoint") or ""),
         "params_class": str(meta.get("params_class") or ""),
         "has_preview": bool(meta.get("has_preview")),
@@ -160,22 +137,48 @@ def run_show(
         "presets": [],
         "links": [],
     }
+    if open_model is not None:
+        result["current"] = {"preset": open_model.preset, "changed": []}
     if item["kind"] == "script" or item["error"]:
         return result
-    result["tags"], result["presets"], result["error"] = _read_presets(presets_path, item["kind"] == "spec")
+
+    library_file, user_file = Path(str(meta["presets_path"])), workspace.user_presets_file(state, meta)
+    to_user = state.libraries.by_id[meta["library_id"]]["new_presets"] == "user"
+    result["presets_file"] = str(library_file) if library_file.is_file() else ""
+    result["user_presets_file"] = str(user_file or "")
+    result["new_presets_file"] = str(user_file if to_user else library_file)
+
+    listing: list[dict[str, Any]] = []
     try:
-        fields = state.get_schema(item["id"]).get("fields") or ()
+        listing, opens_on, result["tags"] = workspace.model_presets(state, meta)
+        result["presets"] = [_preset(entry, opens_on) for entry in listing]
+    except ValueError as exc:
+        result["error"] = str(exc)
+    try:
+        schema = state.get_schema(item["id"])
     except Exception as exc:
         result["error"] = workspace.import_error_message(exc, _library_root(state, item))
         return result
-    result["parameters"] = list(_parameters(fields))
+    fields = schema.get("fields") or ()
+    result["parameters"] = list(_parameters(fields, schema.get("defaults") or {}))
     result["links"] = items.component_links(state, fields)
+
+    if open_model is not None and open_model.preset and not result["error"]:
+        entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
+        if entry is None:
+            result["error"] = f"The preset open in SliderCAD is no longer there: {open_model.preset}"
+            return result
+        bundles = workspace.collect_component_bundles(state, fields)
+        changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+        result["current"]["changed"] = changed
+        preset, settings, evaluating = open_model.preset, [*changed, *settings], has_geometry
     if evaluating and not result["error"]:
         try:
             result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings)
-        except workspace.SetupError:
-            raise
         except Exception as exc:
+            # What is on screen can be a moment behind the files, which is no reason to show nothing.
+            if isinstance(exc, workspace.SetupError) and open_model is None:
+                raise
             result["error"] = f"Could not evaluate these values: {exc}"
     return result
 
@@ -220,13 +223,13 @@ def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
     return lines
 
 
-def _flat_spec_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
-    """Flatten nested group dicts into `group.field = value` items for spec preset display."""
+def _flat_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
+    """Nested group dicts as `group.field = value` items, for a preset's own line."""
     out: list[str] = []
     for name, value in params.items():
         path = f"{prefix}{name}"
         if isinstance(value, Mapping):
-            out.extend(_flat_spec_values(value, f"{path}."))
+            out.extend(_flat_values(value, f"{path}."))
         else:
             out.append(f"{path} = {value}")
     return out
@@ -236,11 +239,16 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     notes = ["opens first"] if preset["preferred"] else []
     if preset["verification"] not in ("", "unverified"):
         notes.append(preset["verification"])
+    if origin := presets.origin(preset):
+        notes.append(origin)
     about = f": {preset['description']}" if preset["description"] else ""
     noted = f" ({', '.join(notes)})" if notes else ""
     lines = [f"  {preset['key']}{noted}  {preset['label']}{about}"]
     if is_spec:
-        lines.append(f"      {', '.join(_flat_spec_values(preset['params']))}")
+        lines.append(f"      {', '.join(_flat_values(preset['params']))}")
+    if changes := preset.get("user_layer"):
+        values = {**changes.get("component_presets", {}), **changes.get("params", {})}
+        lines.append(f"      User changes: {', '.join(_flat_values(values))}")
     return lines
 
 
@@ -251,31 +259,65 @@ def _link_line(link: Mapping[str, Any]) -> str:
     return f"  {link['group']}: {link['kind']} {link['id']}{preset}{filtered}"
 
 
+def _where_presets_are(payload: Mapping[str, Any]) -> dict[str, str]:
+    """The files its presets are in, there or not, and which of them the app would add a new one to."""
+    new_file = payload.get("new_presets_file")
+    if not new_file:
+        return {}
+    user_file = payload["user_presets_file"]
+    is_new = "" if user_file and Path(user_file).is_file() else " (none yet)"
+    return {
+        "Presets file": payload["presets_file"] or "none yet",
+        "User presets": f"{user_file}{is_new}" if user_file else "",
+        "New presets": "go in the user presets file" if new_file == user_file else f"go in {new_file}",
+    }
+
+
+def _current_lines(payload: Mapping[str, Any]) -> list[str]:
+    """What is on screen, first: which model it is, its file, and how its values differ from its preset."""
+    lines = [f"Current model in SliderCAD: {payload['name']}", f"File:           {payload['path']}"]
+    key, changed = payload["current"]["preset"], payload["current"]["changed"]
+    if entry := next((entry for entry in payload["presets"] if entry["key"] == key), None):
+        about = [key, f'"{entry["label"]}"', presets.origin(entry)]
+        lines.append(f"Preset:         {', '.join(filter(None, about))}")
+        lines.append(f"Changed values: {', '.join(changed) or 'none'}")
+    return lines
+
+
 def format_text(payload: Mapping[str, Any]) -> str:
     """What it is and where, then its parameters, presets and links, or the code a helper offers."""
     is_spec = payload["kind"] == "spec"
+    is_current = "current" in payload
     facts = {
         "Type": f"{payload['kind']}, {items.KIND_BY_KEY[payload['kind']].meaning}",
         "ID": payload["id"],
-        "File": payload["path"],
+        "File": "" if is_current else payload["path"],
         "README": payload.get("readme"),
-        "Presets file": payload.get("presets_file"),
+        **_where_presets_are(payload),
         "Parameters": payload.get("params_class"),
         "Builds with": payload.get("entrypoint"),
         "Tags": ", ".join(payload.get("tags") or ()),
         "Error": payload["error"],
     }
-    lines = [payload["name"]]
+    lines = [*_current_lines(payload), ""] if is_current else [payload["name"]]
     if payload["description"]:
         lines.append(payload["description"])
-    lines.append("")
+    if lines[-1]:
+        lines.append("")
     lines.extend(f"{f'{name}:':<14}{value}" for name, value in facts.items() if value)
 
     def section(title: str, body: list[str]) -> None:
         if body:
             lines.extend(["", title, *body])
 
-    section("PARAMETERS", [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
+    values: tuple[str, list[str]] = ("", [])
+    if evaluated := payload.get("evaluated"):
+        title = ", ".join([f"WITH PRESET {evaluated['preset']}", *evaluated["with"]])
+        values = (title, evaluate.format_lines(evaluated["fields"]))
+    if is_current:
+        section(*values)  # What is on screen is what was asked for.
+    title = "PARAMETERS" if is_spec else "PARAMETERS AND THEIR DEFAULTS"
+    section(title, [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
     section("PRESETS", [line for p in payload.get("presets") or () for line in _preset_lines(p, is_spec)])
     section("USES", [_link_line(link) for link in payload.get("links") or ()])
     section(
@@ -287,14 +329,30 @@ def format_text(payload: Mapping[str, Any]) -> str:
             if line.strip()
         ],
     )
-    if evaluated := payload.get("evaluated"):
-        title = ", ".join([f"WITH PRESET {evaluated['preset']}", *evaluated["with"]])
-        section(title, evaluate.format_lines(evaluated["fields"]))
+    if not is_current:
+        section(*values)
     return "\n".join(lines)
 
 
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli show`: 1 when the item could not be read in full."""
-    payload = run_show(args.target, preset=args.preset, settings=args.settings, extra_libraries=args.library)
+    if args.current == bool(args.target):
+        raise workspace.SetupError("show takes an ID or a file, or --current for the model open in SliderCAD")
+    if args.current and args.preset is not None:
+        raise workspace.SetupError("--current already has the preset that is open; change its values using --with")
+    open_model = None
+    if args.current:
+        try:
+            open_model = current.read()
+        except current.NothingOpen as exc:
+            print(exc, file=sys.stderr)
+            return 2
+    payload = run_show(
+        open_model.id if open_model else args.target,
+        preset=args.preset,
+        settings=args.settings,
+        open_model=open_model,
+        extra_libraries=args.library,
+    )
     print(json.dumps(payload, indent=2, ensure_ascii=False) if args.json else format_text(payload))
     return 1 if payload["error"] else 0

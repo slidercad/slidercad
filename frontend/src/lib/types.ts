@@ -275,6 +275,15 @@ export interface ModelInfo {
 	preferred_preset?: string;
 }
 
+/** The model on screen, as the page reports it for `slidercad-cli show --current`. An empty `model` is none. */
+export interface OpenModelReport {
+	model: string;
+	/** Left out, like the values, while the model loads or when it cannot be read. */
+	preset?: string;
+	params?: ParamsRecord;
+	component_presets?: Record<string, string>;
+}
+
 export interface ModelsResponse {
 	ok: boolean;
 	libraries: Library[];
@@ -619,6 +628,8 @@ export interface SkillTarget {
 	reads_shared: boolean;
 	custom?: boolean;
 	status: SkillTargetStatus;
+	/** When SliderCAD wrote the copy here, in RFC 3339. */
+	installed_at?: string;
 	/** For a symlinked agent folder, the tracked custom folder it resolves to. */
 	linked_to?: string;
 	/** The folder holding the skill, shortened to ~ under the home directory. */

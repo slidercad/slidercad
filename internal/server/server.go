@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/libraries"
+	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/updates"
 	"github.com/slidercad/slidercad/internal/watcher"
@@ -74,6 +76,8 @@ type Server struct {
 	worker   *worker.Manager
 	watcher  *watcher.Watcher
 	dialogs  DesktopDialogs
+	// openModel is where slidercad-cli reads which model is open; see open_model.go.
+	openModel openModelPublisher
 	// readOnly reports files that appear or change inside read-only libraries.
 	readOnly *readOnlyChanges
 
@@ -244,6 +248,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		func(ev readOnlyChangeEvent) { s.broadcastSSE("readonly-library-changed", ev) },
 	)
 	s.watcher.OnFileChange(s.readOnly.record)
+	s.watchUserPresets()
 	// The page re-renders an open README, and refreshes which models have one.
 	s.watcher.OnReadmeChange(func(path string) {
 		s.broadcastSSE("readme-changed", map[string]string{"path": path})
@@ -267,6 +272,7 @@ func librarySpecs(cfg config.Config) []worker.LibrarySpec {
 // StartServices boots the Python worker and library watcher using persisted config.
 func (s *Server) StartServices() {
 	s.syncCLIFiles()
+	s.startOpenModel()
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
 	cfg := s.cfgStore.Get()
@@ -292,6 +298,20 @@ func (s *Server) StartServices() {
 			log.Printf("Watcher startup warning: %v", err)
 		}
 	}
+}
+
+// watchUserPresets has the watcher report changes to the user's own preset files too, which an AI
+// agent may edit. The folder has to exist to be watched.
+func (s *Server) watchUserPresets() {
+	dir, err := presets.UserRoot()
+	if err == nil {
+		err = os.MkdirAll(dir, 0o755)
+	}
+	if err != nil {
+		log.Printf("Not watching user presets: %v", err)
+		return
+	}
+	s.watcher.IncludeUserPresets(dir)
 }
 
 // syncCLIFiles refreshes slidercad-cli's Python folder so the command matches this app. It runs
@@ -320,6 +340,7 @@ func (s *Server) Shutdown() {
 	s.shuttingDown.Store(true)
 	s.CloseEventStreams()
 	s.readOnly.stop()
+	s.openModel.close()
 	s.cancelSetupTask()
 	if s.watcher != nil {
 		s.watcher.Stop()
@@ -410,6 +431,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/desktop/open-url", s.handleDesktopOpenURL)
 
 	// Models, Rendering, Exporting & Presets
+	s.mux.HandleFunc("PUT /api/open-model", s.handleSetOpenModel)
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
 	s.mux.HandleFunc("GET /api/models/{id}", s.handleGetModel)
 	s.mux.HandleFunc("POST /api/models/{id}/render", s.handleRenderModel)

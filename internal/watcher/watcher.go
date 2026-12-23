@@ -49,6 +49,7 @@ type FileChange struct {
 type Watcher struct {
 	mu             sync.Mutex
 	session        *watchSession
+	userPresetsDir string
 	onPyChange     func(path string)
 	onPresetChange func(path string)
 	onFileChange   func(FileChange)
@@ -76,6 +77,14 @@ func (w *Watcher) OnFileChange(fn func(FileChange)) {
 func (w *Watcher) OnReadmeChange(fn func(path string)) {
 	w.mu.Lock()
 	w.onReadmeChange = fn
+	w.mu.Unlock()
+}
+
+// IncludeUserPresets also watches dir, the folder of the user's own preset files, whenever libraries
+// are watched. Every .json file in it is a presets file, whatever its name. Call it before Watch.
+func (w *Watcher) IncludeUserPresets(dir string) {
+	w.mu.Lock()
+	w.userPresetsDir = filepath.Clean(dir)
 	w.mu.Unlock()
 }
 
@@ -138,6 +147,32 @@ func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDi
 	return hasPy, hasPreset
 }
 
+// addUserPresetsDir watches dir, in the user presets folder, and every folder below it. It reports
+// whether there is a presets file in them.
+func addUserPresetsDir(fsw *fsnotify.Watcher, dir string) (hasPreset bool) {
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+		switch {
+		case walkErr != nil:
+		case d.IsDir():
+			if err := fsw.Add(path); err != nil {
+				log.Printf("Not watching user presets in %s: %v", path, err)
+			}
+		case isUserPresetFilename(d.Name()):
+			hasPreset = true
+		}
+		return nil
+	})
+	return hasPreset
+}
+
+func isUserPresetFilename(name string) bool {
+	return strings.HasSuffix(name, ".json") && !isEditorTempFile(name)
+}
+
+func isInside(path, dir string) bool {
+	return dir != "" && strings.HasPrefix(path, dir+string(os.PathSeparator))
+}
+
 // Watch watches every available folder in roots, replacing any earlier watch. Asked for the roots
 // it already watches, it keeps that watch: replacing it would miss changes made in between.
 func (w *Watcher) Watch(roots []string) error {
@@ -162,7 +197,7 @@ func (w *Watcher) Watch(roots []string) error {
 	}
 
 	w.mu.Lock()
-	current := w.session
+	current, userPresetsDir := w.session, w.userPresetsDir
 	unchanged := current != nil && !current.stopped && slices.Equal(current.roots, cleanRoots)
 	w.mu.Unlock()
 	if unchanged {
@@ -192,6 +227,10 @@ func (w *Watcher) Watch(roots []string) error {
 		stopCh: stopCh,
 	}
 
+	if userPresetsDir != "" {
+		addUserPresetsDir(fsw, userPresetsDir)
+	}
+
 	w.mu.Lock()
 	onFile := w.onFileChange
 	onReadme := w.onReadmeChange
@@ -208,7 +247,7 @@ func (w *Watcher) Watch(roots []string) error {
 		prev.inFlight.Wait()
 	}
 
-	go w.loop(sess, fsw, stopCh, watchedDirs, known, onFile, onReadme)
+	go w.loop(sess, fsw, stopCh, userPresetsDir, watchedDirs, known, onFile, onReadme)
 	log.Printf("Watching %d library root(s) for changes: %s", len(cleanRoots), strings.Join(cleanRoots, ", "))
 	return nil
 }
@@ -246,6 +285,7 @@ func (w *Watcher) loop(
 	sess *watchSession,
 	fsw *fsnotify.Watcher,
 	stopCh chan struct{},
+	userPresetsDir string,
 	watchedDirs map[string]bool,
 	known map[string]bool,
 	onFile func(FileChange),
@@ -333,6 +373,22 @@ func (w *Watcher) loop(
 				return
 			}
 			cleanName := filepath.Clean(event.Name)
+
+			// The user presets folder holds no models, so none of the rules for libraries apply to it.
+			if isInside(cleanName, userPresetsDir) {
+				if event.Op == fsnotify.Chmod {
+					continue
+				}
+				if info, err := os.Stat(cleanName); err == nil && info.IsDir() {
+					// A library's first user preset creates its folder, with the file already in it.
+					if event.Has(fsnotify.Create) && addUserPresetsDir(fsw, cleanName) {
+						schedulePreset(cleanName)
+					}
+				} else if isUserPresetFilename(filepath.Base(cleanName)) {
+					schedulePreset(cleanName)
+				}
+				continue
+			}
 
 			// Recursively watch newly created or moved-in directories
 			if event.Has(fsnotify.Create) {

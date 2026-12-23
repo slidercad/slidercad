@@ -1,6 +1,7 @@
 import type { AccentColors, AccentRole } from './accentColors';
 import { applyAccentColors } from './accentColorsDom';
 import { modelOnScreen, type ModelOnScreen } from './agentRequests';
+import { updatableSkillTargetIds } from './agentSkills';
 import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
@@ -80,6 +81,7 @@ import type {
 	ExportFormat,
 	ExportQuality,
 	ModelInfo,
+	OpenModelReport,
 	ParamField,
 	ParamsRecord,
 	ParamUpdateMode,
@@ -649,6 +651,21 @@ export class StudioState {
 			&& !this.activeModelBroken,
 	);
 
+	/**
+	 * What is on screen, for `slidercad-cli show --current`. While a model loads or cannot be read, only which
+	 * one it is: the values still belong to the model before it.
+	 */
+	openModelReport = $derived.by<OpenModelReport>(() => {
+		if (!this.activeModelId) return { model: '' };
+		if (!this.activeModelReady || this.activeModelIsScript) return { model: this.activeModelId };
+		return {
+			model: this.activeModelId,
+			preset: this.selectedPresetKey,
+			params: $state.snapshot(this.params),
+			component_presets: $state.snapshot(this.selectedComponentPresets),
+		};
+	});
+
 	private isCurrentModel(modelId: string): boolean {
 		return this.activeModelId === modelId;
 	}
@@ -897,6 +914,18 @@ export class StudioState {
 			this.skillsStatus = await api.getSkillsStatus();
 		} catch {
 			// A missing or failing status must never block the app.
+		}
+	}
+
+	/** Updates every out-of-date copy of the skill that SliderCAD wrote and nobody has edited. */
+	async updateSkills(): Promise<void> {
+		try {
+			const outdated = updatableSkillTargetIds(this.skillsStatus?.targets ?? []);
+			this.skillsStatus = (await api.installSkills(outdated)).status;
+		} catch (err) {
+			// A folder may have changed since the list was read; show it as it is now.
+			void this.refreshSkillsStatus();
+			throw err;
 		}
 	}
 
@@ -2853,6 +2882,12 @@ export class StudioState {
 	}
 
 	private async handlePresetsChanged(): Promise<void> {
+		await this.reloadPresets();
+		// The change may be to any model's presets, all of which the Explorer lists.
+		await this.refreshModels();
+	}
+
+	private async reloadPresets(): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
 		const wasModified = this.paramsModified;

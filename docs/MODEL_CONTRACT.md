@@ -899,7 +899,8 @@ negotiated through a version number.
       where the name is derived from the canonical model ID. These files
       additionally carry `"model": "<library_id>/<rel_local_id>"`, recording the
       model they belong to; library-scope files sit beside their model and so
-      never carry it.
+      never carry it. SliderCAD watches these files, so one edited outside it,
+      by an AI agent say, shows at once, and `slidercad-cli` reads them.
 - **Moving a model**: library presets travel with the file. A user-scope file is
   keyed by a path, so when discovery no longer reports the ID it records, it is
   adopted by a discovered model in the same library with the same file stem and
@@ -984,6 +985,7 @@ the request is refused for one
 role and naming rules (§2), side-effect-free imports (§5), the schema (§4), and
 `presets.json` (§6), and the README's parameter headings (§1), then builds the
 defaults, every preset and `preview_<stem>`, and runs every dynamic-value
-function on each preset. `slidercad-cli preview <file>` renders a model to a
-PNG. Commands, options, exit codes and the `--json` shape are in
+function on each preset. What the user has saved for the model is checked too,
+as warnings that never fail the library. `slidercad-cli preview <file>` renders
+a model to a PNG. Commands, options, exit codes and the `--json` shape are in
 [`CLI.md`](CLI.md).

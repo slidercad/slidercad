@@ -10,6 +10,8 @@ export interface AgentInfo {
 	label: string;
 	/** Whether it can reopen its last conversation. */
 	can_continue: boolean;
+	/** Whether a running session notices a changed skill. The others need a new one. */
+	reloads_skills: boolean;
 }
 
 export interface AgentSessionInfo {
@@ -22,6 +24,8 @@ export interface AgentSessionInfo {
 	library_name: string;
 	/** Where the agent started: the library's folder. */
 	folder: string;
+	/** In Unix milliseconds. */
+	started_at: number;
 	running: boolean;
 	/** How it ended: stopped by SliderCAD, or by itself with an exit code. */
 	stopped: boolean;

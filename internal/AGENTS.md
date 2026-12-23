@@ -23,6 +23,10 @@
 - `internal/agent` runs programs as the user, so only `app_wails.go` may use it:
   over a Wails stream, never an HTTP route, and never in a `-tags server` build.
   The page names an agent and a library by ID and never sends a command or path.
+- `internal/openmodel` is how `slidercad-cli` learns which model is open: a file
+  in the app's own folder, never an HTTP route the CLI calls. Only
+  `cmd/slidercad-cli` reads it, as only Go can check the lock that says the app
+  is still running.
 - Headless HTTP/SSE server wiring lives in `internal/desktop/app_server.go`
   (`//go:build server`).
 - The repository root holds exactly two Go files, `main.go` and `embed.go`, and
@@ -35,8 +39,9 @@
 - The only other `main` package is the `slidercad-cli` launcher in
   `cmd/slidercad-cli/`: a console program with no Wails import and no build
   tags, shipped beside the app. It only resolves the interpreter through
-  `internal/config` and runs `python -m slidercad_cli` from `config.CLIDir()`,
-  which the app fills on startup; every check lives in Python.
+  `internal/config`, finds the running app's open model, and runs
+  `python -m slidercad_cli` from `config.CLIDir()`, which the app fills on
+  startup; every check lives in Python.
 
 ## Conventions & Safety
 
