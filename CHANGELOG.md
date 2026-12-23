@@ -24,6 +24,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Dragging a section shows the layout you will get.** The other sections, tabs and dock icons slide aside as you move, and the new place lights up. Let go to keep it, or press Escape to put everything back.
 - **One dock, always at the left of the window.** It has an icon for every section, bright while the section is on screen. Click one to open or collapse that section alone, with the tabs beside it left as they are. Drop a section on the dock to collapse it, or drag the icons into the order you like. Before, icons came and went on either side as sections were collapsed.
+- **Section titles stand out.** Each section's title or tabs are on a darker strip of their own, so you can see where one section ends and the next begins. Libraries and parameter groups inside a section no longer have one.
 - **One button collapses a whole column**, in its top section's header. Lower sections have none; collapse those from the dock, or with a double-click on the header as before. Sections you had collapsed in 0.13 are open again after the update.
 
 ### Fixed

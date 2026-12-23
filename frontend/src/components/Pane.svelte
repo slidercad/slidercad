@@ -22,7 +22,7 @@
 		id: string;
 		/** Buttons at the right of the header. */
 		actions?: Snippet;
-		/** Rows under the title, inside the header. */
+		/** Rows under the title, inside the header. They may draw nothing. */
 		toolbar?: Snippet;
 		children: Snippet;
 		element?: HTMLElement;
@@ -94,7 +94,7 @@
 	style={placementStyle(placement)}
 >
 	<div class="workspace-pane__content">
-		<div class="nav-pane__header flex shrink-0 flex-col gap-2">
+		<div class="nav-pane__header">
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
 				class="nav-pane__title-row"
@@ -107,7 +107,7 @@
 					<PaneTabs {tabs} front={pane} onSelect={(tab) => void showTab(tab)} />
 				{:else}
 					<span
-						class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase opacity-70"
+						class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase"
 						title={PANES[pane].title}
 						data-pane={pane}
 					>
@@ -125,7 +125,7 @@
 					{/if}
 				</div>
 			</div>
-			{@render toolbar?.()}
+			<div class="nav-pane__toolbar">{@render toolbar?.()}</div>
 		</div>
 		{@render children()}
 	</div>

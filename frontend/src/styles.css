@@ -693,7 +693,11 @@ dialog.studio-dialog {
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
 		--nav-pane-pad-y: 0.75rem;
-		--nav-pane-header-pad-y: 0.5rem;
+		/* A pane's title or tabs are on the one filled strip it has, so nothing inside a pane stands out more. */
+		--nav-pane-title-bg: var(--color-base-300);
+		--nav-pane-title-height: calc(var(--spacing) * 8);
+		--nav-pane-toolbar-pad-y: 0.5rem;
+		--nav-pane-toolbar-gap: calc(var(--spacing) * 2);
 		--nav-pane-notice-font-size: var(--text-xs);
 		--nav-pane-notice-opacity: 0.6;
 		/* Cards: how far from its ends a pane's content fades out, and its scrollbar */
@@ -703,13 +707,15 @@ dialog.studio-dialog {
 		--nav-pane-scrollbar-fade: 200ms;
 		--nav-pane-title-gap: var(--spacing);
 		--nav-pane-tabs-gap: calc(var(--spacing) * 3);
-		--nav-pane-tab-height: calc(var(--spacing) * 6);
+		--nav-pane-tab-icon-width: calc(var(--spacing) * 6);
 		/* An IconButton in the header, daisyUI's btn-xs. */
 		--nav-pane-action-width: calc(var(--spacing) * 6);
 		--nav-pane-actions-gap: calc(var(--spacing) * 0.5);
 		--nav-pane-tab-icon-size: var(--icon-button-icon-size);
-		--nav-pane-band-bg: var(--color-base-200);
-		--nav-pane-band-hover-bg: var(--color-base-300);
+		/* As the pane's own background. */
+		--nav-pane-band-bg: var(--color-base-100);
+		--nav-pane-band-hover-bg: var(--color-base-200);
+		--nav-pane-band-pad-y: 0.5rem;
 		--nav-pane-band-top-color: color-mix(in oklab, var(--pane-line-color) 40%, transparent);
 		--nav-pane-band-gap: calc(var(--spacing) * 4);
 		--nav-tree-row-pad-y: 0.25rem;
@@ -1075,7 +1081,7 @@ dialog.studio-dialog {
 		flex: 0 1 auto;
 		flex-wrap: nowrap;
 		min-width: 0;
-		height: var(--nav-pane-tab-height);
+		height: var(--nav-pane-title-height);
 	}
 
 	.nav-pane__tab-icon {
@@ -1084,12 +1090,21 @@ dialog.studio-dialog {
 	}
 
 	.nav-pane__tabs--icons > .tab {
-		flex-basis: var(--nav-pane-tab-height);
+		flex-basis: var(--nav-pane-tab-icon-width);
 	}
 
 	.nav-pane__tabs--icons .nav-pane__tab-label {
 		position: absolute;
 		visibility: hidden;
+	}
+}
+
+/* daisyUI fills a button that is pressed, or that the pointer is on. An icon in the dock has no background:
+   how bright it is says enough. Like the tabs, this has to be in utilities to win. */
+@layer utilities {
+	.pane-dock__icon {
+		--btn-bg: transparent;
+		--btn-border: transparent;
 	}
 }
 
@@ -1675,13 +1690,25 @@ dialog.studio-dialog {
 	 * borders while keeping every icon and text rail pinned to --nav-pane-gutter.
 	 */
 	.nav-pane__header {
-		border-bottom: var(--border) solid var(--pane-line-color);
-		padding-inline: var(--nav-pane-gutter);
-		padding-block: var(--nav-pane-header-pad-y);
+		--line-color: var(--pane-line-color);
+		flex-shrink: 0;
 	}
 
-	/* Straight above a section it is also that section's top line, so it is as faint as the others. */
-	.nav-pane__header:has(+ :where(.nav-pane__sections), + :where(.nav-pane__scroll) :where(.nav-pane__sections)) {
+	.nav-pane__toolbar {
+		display: flex;
+		flex-direction: column;
+		gap: var(--nav-pane-toolbar-gap);
+		border-bottom: var(--border) solid var(--line-color);
+		padding: var(--nav-pane-toolbar-pad-y) var(--nav-pane-gutter);
+	}
+
+	.nav-pane__toolbar:empty {
+		display: none;
+	}
+
+	/* Straight above a section its line is also that section's top line, so it is as faint as the others. */
+	.nav-pane__header:has(+ :where(.nav-pane__sections), + :where(.nav-pane__scroll) :where(.nav-pane__sections))
+		> .nav-pane__toolbar {
 		border-bottom-color: var(--nav-pane-band-top-color);
 	}
 
@@ -1695,15 +1722,17 @@ dialog.studio-dialog {
 		overflow-y: auto;
 	}
 
-	/* A pane header's top row, by which the pane is dragged. It reaches over the header's padding. */
+	/* A pane header's top row, by which the pane is dragged. */
 	.nav-pane__title-row {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--nav-pane-title-gap);
-		margin: calc(-1 * var(--nav-pane-header-pad-y)) calc(-1 * var(--nav-pane-gutter)) 0;
-		padding: var(--nav-pane-header-pad-y) var(--nav-pane-gutter) 0;
-		min-height: calc(var(--nav-pane-tab-height) + var(--nav-pane-header-pad-y));
+		border-bottom: var(--border) solid var(--line-color);
+		background-color: var(--nav-pane-title-bg);
+		padding-inline: var(--nav-pane-gutter);
+		/* With its line, so that it is as tall with a title as with tabs. */
+		height: calc(var(--nav-pane-title-height) + var(--border));
 		cursor: grab;
 		touch-action: none;
 		user-select: none;
@@ -1833,7 +1862,7 @@ dialog.studio-dialog {
 		border-block: var(--border) solid var(--pane-line-color);
 		border-top-color: var(--nav-pane-band-top-color);
 		padding-inline: var(--nav-pane-gutter);
-		padding-block: var(--nav-pane-header-pad-y);
+		padding-block: var(--nav-pane-band-pad-y);
 		background-color: var(--nav-pane-band-bg);
 		background-clip: padding-box;
 	}
@@ -1968,7 +1997,7 @@ dialog.studio-dialog {
 	}
 
 	.workspace--cards .nav-pane__header {
-		border-bottom-color: var(--pane-card-border-color);
+		--line-color: var(--pane-card-border-color);
 	}
 
 	/* When it can be resized, its splitter is in the gap below it. */
