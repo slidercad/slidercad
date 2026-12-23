@@ -6,6 +6,7 @@
 	import LucideCircleStop from '~icons/lucide/circle-stop';
 	import LucidePlus from '~icons/lucide/plus';
 	import AgentMenu from './AgentMenu.svelte';
+	import AgentSkillNotice from './AgentSkillNotice.svelte';
 	import AgentStart from './AgentStart.svelte';
 	import Alert from './Alert.svelte';
 	import IconButton from './IconButton.svelte';
@@ -100,6 +101,7 @@
 			<Alert variant="error">{agentSession.error || loadError}</Alert>
 		</div>
 	{/if}
+	<AgentSkillNotice />
 	{#if agentSession.request && session?.running && !agentSession.sending}
 		<div class="nav-pane__notice">
 			<Alert variant="info" onDismiss={() => (agentSession.request = null)}>

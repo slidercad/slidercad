@@ -28,12 +28,14 @@ vi.mock('./AgentTerminal.svelte', async () => {
 	return { default: () => void agentSession.attach(terminal) };
 });
 
+import * as api from '../lib/api';
 import { studio } from '../lib/studioState.svelte';
+import type { SkillsStatusResponse } from '../lib/types';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import AgentPane from './AgentPane.svelte';
 
-const claude = { id: 'claude', label: 'Claude Code', can_continue: true };
-const cursor = { id: 'cursor', label: 'Cursor', can_continue: false };
+const claude = { id: 'claude', label: 'Claude Code', can_continue: true, reloads_skills: true };
+const cursor = { id: 'cursor', label: 'Cursor', can_continue: false, reloads_skills: false };
 const mine = { id: 'mine', name: 'Mine', path: '/mine' };
 const session = {
 	id: 0,
@@ -43,6 +45,7 @@ const session = {
 	library_id: 'mine',
 	library_name: 'Mine',
 	folder: '/mine',
+	started_at: 0,
 	running: true,
 	stopped: false,
 	exit_code: 0,
@@ -158,6 +161,71 @@ describe('AgentPane', () => {
 		expect(text()).toContain('No AI agent found');
 		button('Look for Agents')!.click();
 		expect(sent).toEqual([{ type: 'look' }]);
+	});
+
+	describe('an old version of the skill', () => {
+		const opened = Date.parse('2026-12-23T08:58:35Z');
+		const skills = (status: 'update_available' | 'up_to_date', installed_at: string) => {
+			const copy = { path: '', display_path: '', detected: true, reads_shared: false, status, installed_at };
+			return {
+				embedded_hash: 'new',
+				targets: ['claude', 'cursor'].map((id) => ({ ...copy, id, label: id })),
+			} as SkillsStatusResponse;
+		};
+		const old = () => skills('update_available', '2026-12-21T18:42:00Z');
+		const updated = () => skills('up_to_date', '2026-12-23T09:00:15Z');
+		const install = vi.spyOn(api, 'installSkills');
+		const outOfDate = 'SliderCAD skill is out of date';
+		const startNew = 'Start a new session to use the updated SliderCAD skill.';
+
+		beforeEach(() => {
+			install.mockReset();
+			studio.skillsStatus = old();
+		});
+		afterEach(() => {
+			studio.skillsStatus = null;
+		});
+
+		it('is updated from the pane, which is all that an agent needs that notices the change', async () => {
+			receive({ session: { ...session, started_at: opened }, recent: ['claude'] });
+			expect(text()).toContain(`Claude Code's ${outOfDate}`);
+			install.mockResolvedValue({ ok: true, results: [], status: updated() });
+			button('Update')!.click();
+			await vi.waitFor(() => expect(text()).not.toContain(outOfDate));
+			expect(install).toHaveBeenCalledWith(['claude', 'cursor']);
+			expect(text()).not.toContain(startNew);
+		});
+
+		it('takes a new session for an agent that does not notice', async () => {
+			studio.skillsStatus = updated();
+			const running = { ...session, agent_id: 'cursor', agent_label: 'Cursor', started_at: opened };
+			receive({ session: running, recent: ['cursor'] });
+			expect(text()).toContain(startNew);
+			button('New Session')!.click();
+			await tick();
+			expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', continue: false }]);
+			receive({ session: { ...running, id: 1, started_at: Date.parse('2026-12-23T09:01:00Z') } });
+			expect(text()).not.toContain(startNew);
+		});
+
+		it('says why an update failed, and stays closed once dismissed', async () => {
+			receive({ session, recent: ['claude'] });
+			install.mockRejectedValue(new Error('the folder is read-only'));
+			vi.spyOn(api, 'getSkillsStatus').mockResolvedValue(old());
+			button('Update')!.click();
+			await vi.waitFor(() => expect(text()).toContain('Could not update the skill: the folder is read-only'));
+			expect(text()).toContain(outOfDate);
+			document
+				.querySelectorAll<HTMLButtonElement>('[aria-label="Dismiss notification"]')
+				.forEach((b) => b.click());
+			flushSync();
+			expect(text()).not.toContain('skill');
+		});
+
+		it('is not mentioned before the user has picked an agent', () => {
+			receive({});
+			expect(text()).not.toContain(outOfDate);
+		});
 	});
 
 	it('stops a session, and offers to go on once it has ended', async () => {

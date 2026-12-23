@@ -204,6 +204,9 @@ func TestSessionRunsInTheLibraryAndIsRemembered(t *testing.T) {
 	if s := state.Session; !s.Running || s.AgentLabel != "Claude Code" || s.LibraryName != "Mine" || !s.CanContinue {
 		t.Errorf("session %+v", s)
 	}
+	if age := time.Since(time.UnixMilli(state.Session.StartedAt)); age < 0 || age > time.Minute {
+		t.Errorf("the session says it started %v ago", age)
+	}
 	p.mu.Lock()
 	if first := slices.Index(p.order, msgOutput); first < 1 || p.order[first-1] != msgState {
 		t.Errorf("output came before its session: %q", p.order)

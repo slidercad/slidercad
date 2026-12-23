@@ -12,8 +12,8 @@ vi.mock('./agentStream', () => ({
 	},
 }));
 
-const claude = { id: 'claude', label: 'Claude Code', can_continue: true };
-const codex = { id: 'codex', label: 'Codex', can_continue: true };
+const claude = { id: 'claude', label: 'Claude Code', can_continue: true, reloads_skills: true };
+const codex = { id: 'codex', label: 'Codex', can_continue: true, reloads_skills: true };
 const running = {
 	id: 0,
 	agent_id: 'claude',
@@ -22,6 +22,7 @@ const running = {
 	library_id: 'mine',
 	library_name: 'Mine',
 	folder: '/mine',
+	started_at: 0,
 	running: true,
 	stopped: false,
 	exit_code: 0,

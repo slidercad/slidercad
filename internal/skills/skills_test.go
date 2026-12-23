@@ -197,6 +197,9 @@ func TestInstallLifecycle(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, m.InstalledAt); err != nil {
 		t.Fatalf("installed_at: %v", err)
 	}
+	if got := statusFor(t, home, "claude", v1).InstalledAt; before.InstalledAt != "" || got != m.InstalledAt {
+		t.Fatalf("status has installed_at %q, then %q, want none, then the manifest's", before.InstalledAt, got)
+	}
 
 	if got := statusFor(t, home, "claude", v1).Status; got != StatusUpToDate {
 		t.Fatalf("status after install = %s", got)

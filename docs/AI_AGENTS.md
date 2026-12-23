@@ -47,6 +47,9 @@ Agents** in that list.
 - Collapsing the pane leaves the agent working. A dot on its icon means the
   agent rang or ended. Closing SliderCAD ends it.
 - **New session** starts over in the same library.
+- When SliderCAD has a newer skill than your agent, the pane says so, and
+  **Update** installs it. Claude Code and Codex use it from your next message.
+  For the others, the pane then offers a new session.
 
 Most agents ask whether you trust the folder the first time. The pane is a
 terminal and no more: the agent can do whatever you allow it to.

@@ -65,6 +65,25 @@ function holdsSkill(status: SkillTargetStatus): boolean {
 	return status === 'up_to_date' || status === 'update_available' || status === 'modified';
 }
 
+/**
+ * The copy of the skill that an agent in the AI Agent pane loads: its own, the one its folder links to, or
+ * the shared one. An agent SliderCAD knows no folder for is taken to read the shared one.
+ */
+export function loadedSkillCopy(agentId: string, targets: SkillTarget[]): SkillTarget | undefined {
+	const copyAt = (id: string) => {
+		const target = targets.find((t) => t.id === id && !t.custom);
+		return targets.find((t) => target?.status === 'symlink' && t.id === target.linked_to) ?? target;
+	};
+	const own = copyAt(agentId);
+	const usesShared = !own || (own.reads_shared && own.status === 'not_installed');
+	return usesShared ? copyAt(SHARED_SKILL_TARGET_ID) : own;
+}
+
+/** Whether a session began before the skill it uses was last written, so that it may still have the old one. */
+export function startedBeforeSkill(startedAt: number, copy: SkillTarget | undefined): boolean {
+	return Boolean(copy?.installed_at) && Date.parse(copy!.installed_at!) > startedAt;
+}
+
 export function skillCoverage(targets: SkillTarget[], sharedSelected: boolean): SkillCoverage {
 	const shared = targets.find((t) => t.id === SHARED_SKILL_TARGET_ID && !t.custom);
 	return {

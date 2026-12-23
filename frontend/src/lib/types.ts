@@ -628,6 +628,8 @@ export interface SkillTarget {
 	reads_shared: boolean;
 	custom?: boolean;
 	status: SkillTargetStatus;
+	/** When SliderCAD wrote the copy here, in RFC 3339. */
+	installed_at?: string;
 	/** For a symlinked agent folder, the tracked custom folder it resolves to. */
 	linked_to?: string;
 	/** The folder holding the skill, shortened to ~ under the home directory. */

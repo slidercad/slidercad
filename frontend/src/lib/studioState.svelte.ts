@@ -1,6 +1,7 @@
 import type { AccentColors, AccentRole } from './accentColors';
 import { applyAccentColors } from './accentColorsDom';
 import { modelOnScreen, type ModelOnScreen } from './agentRequests';
+import { updatableSkillTargetIds } from './agentSkills';
 import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
@@ -913,6 +914,18 @@ export class StudioState {
 			this.skillsStatus = await api.getSkillsStatus();
 		} catch {
 			// A missing or failing status must never block the app.
+		}
+	}
+
+	/** Updates every out-of-date copy of the skill that SliderCAD wrote and nobody has edited. */
+	async updateSkills(): Promise<void> {
+		try {
+			const outdated = updatableSkillTargetIds(this.skillsStatus?.targets ?? []);
+			this.skillsStatus = (await api.installSkills(outdated)).status;
+		} catch (err) {
+			// A folder may have changed since the list was read; show it as it is now.
+			void this.refreshSkillsStatus();
+			throw err;
 		}
 	}
 
