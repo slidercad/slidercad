@@ -175,29 +175,33 @@ describe('Pane', () => {
 		expect(isHidden(explorer)).toBe(false);
 	});
 
-	it('is brought forward or collapsed by itself from the dock, and with its column from the highest header', async () => {
-		const [explorer, params, readme] = (['explorer', 'params', 'readme'] as const).map(mountPane);
+	it('is brought forward or collapsed from the dock, where the icon of every open pane is lit', async () => {
+		const panes = (['explorer', 'params', 'readme'] as const).map(mountPane);
+		const [explorer, params, readme] = panes;
 		const icon = mountDock();
-		const lit = () => ['Parameters', 'README'].map((name) => icon(name).getAttribute('aria-pressed') === 'true');
+		const lit = () =>
+			['Explorer', 'Parameters', 'README'].map((name) => icon(name).getAttribute('aria-pressed') === 'true');
 		const click = async (button: HTMLButtonElement) => {
 			button.click();
 			await tick();
 		};
-		expect(lit()).toEqual([true, false]);
+		expect(lit()).toEqual([true, true, true]);
 		await click(icon('README'));
-		expect(lit()).toEqual([false, true]);
+		expect(panes.map(isHidden)).toEqual([false, true, false]);
+		expect(lit()).toEqual([true, true, true]);
 		await click(icon('README'));
-		expect(lit()).toEqual([true, false]);
-		expect(tabs(params)).toEqual([]);
+		expect(panes.map(isHidden)).toEqual([false, false, true]);
+		expect(lit()).toEqual([true, true, false]);
 
+		await click(icon('README'));
 		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
 		await tick();
 		expect([explorer, params, readme].map((pane) => columnButton(pane) !== null)).toEqual([true, false, false]);
 		await click(columnButton(explorer)!);
-		expect([explorer, params, readme].map(isHidden)).toEqual([true, true, true]);
+		expect(lit()).toEqual([false, false, false]);
 		await click(icon('Parameters'));
-		expect([explorer, params, readme].map(isHidden)).toEqual([true, false, true]);
-		expect(columnButton(params)).not.toBeNull();
+		expect(lit()).toEqual([true, true, true]);
+		expect(panes.map(isHidden)).toEqual([false, false, true]);
 	});
 
 	it('collapses where it is dropped on the dock, and an icon dragged there only changes the order', () => {

@@ -133,7 +133,7 @@ class WorkspaceLayout {
 		this.shown = inFront(this.shown, [pane]);
 	}
 
-	/** Puts a pane on screen: in front of its slot, and opened if it is collapsed. */
+	/** Puts a pane on screen: in front of its slot, and opened with its group if it is collapsed. */
 	show(pane: PaneId): void {
 		this.bringToFront(pane);
 		if (this.isCollapsed(pane)) this.setArrangement(openPanes(this.arrangement, [pane]));
@@ -143,7 +143,7 @@ class WorkspaceLayout {
 		return isCollapsed(this.view.arrangement, pane);
 	}
 
-	/** Collapses panes, which leaves their room to those beside them. */
+	/** Collapses panes together, which leaves their room to those beside them. */
 	collapse(panes: PaneId[]): void {
 		this.setArrangement(collapsePanes(this.arrangement, panes));
 	}
@@ -155,21 +155,22 @@ class WorkspaceLayout {
 
 	/** Collapses every pane in the column that this one is in on screen. */
 	collapseColumn(pane: PaneId): void {
-		this.collapse(columnOf(this.screen, pane).slots.flatMap((slot) => slot.panes));
+		this.collapse(panesIn(columnOf(this.screen, pane)));
 	}
 
 	/** Whether any pane is on screen beside the 3D view. */
 	anyOnScreen = $derived(panesOf(this.screen).length > 0);
 	/** What toggleAll last collapsed, which is what it opens again. */
-	private collapsedTogether: PaneId[] = PANE_IDS;
+	private collapsedByToggle: PaneId[] = PANE_IDS;
 
-	/** Collapses every pane that is on screen, or opens them again once none is. */
+	/** Collapses every column that is on screen, or opens them again once none is. */
 	toggleAll(): void {
 		if (this.anyOnScreen) {
-			this.collapsedTogether = panesOf(this.screen);
-			this.collapse(this.collapsedTogether);
+			const columns = [...this.screen.left, ...this.screen.right].map(panesIn);
+			this.collapsedByToggle = columns.flat();
+			this.setArrangement(columns.reduce(collapsePanes, this.arrangement));
 		} else {
-			this.setArrangement(openPanes(this.arrangement, this.collapsedTogether));
+			this.setArrangement(openPanes(this.arrangement, this.collapsedByToggle));
 		}
 	}
 
@@ -284,6 +285,10 @@ class WorkspaceLayout {
 		change(next);
 		this.arrangement = next;
 	}
+}
+
+function panesIn({ slots }: Column): PaneId[] {
+	return slots.flatMap((slot) => slot.panes);
 }
 
 /** The panes last shown first, once those moved are shown. Of several, the one in front stays there. */

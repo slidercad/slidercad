@@ -27,8 +27,11 @@ export interface Arrangement {
 	right: Column[];
 	/** The width each pane was last dragged to, if any, for when it has a column to itself again. */
 	widths?: Partial<Record<PaneId, number>>;
-	/** The panes left out on screen, where only their icons in the dock are. Each keeps its place and size. */
-	collapsed?: PaneId[];
+	/**
+	 * The panes left out on screen, where only their icons in the dock are. Each keeps its place and size.
+	 * Those that were collapsed together, such as a column, are a group and open together.
+	 */
+	collapsedGroups?: PaneId[][];
 }
 
 export type Side = 'left' | 'right';
@@ -128,7 +131,7 @@ function withPanesOfWindow(arrangement: Arrangement): Arrangement {
 	for (const pane of panes) if (!PANE_IDS.includes(pane)) takePanes(next, [pane]);
 	const missing = PANE_IDS.filter((pane) => !panes.includes(pane));
 	for (const pane of missing) next.right.unshift(newColumn([pane]));
-	return collapsePanes(next, missing);
+	return missing.reduce((arrangement, pane) => collapsePanes(arrangement, [pane]), next);
 }
 
 export function panesOf({ left, right }: Arrangement): PaneId[] {
@@ -153,8 +156,8 @@ export function sideOf(arrangement: Arrangement, pane: PaneId): Side {
 	return arrangement.left.includes(columnOf(arrangement, pane)) ? 'left' : 'right';
 }
 
-export function isCollapsed({ collapsed = [] }: Arrangement, pane: PaneId): boolean {
-	return collapsed.includes(pane);
+export function isCollapsed({ collapsedGroups = [] }: Arrangement, pane: PaneId): boolean {
+	return collapsedGroups.some((group) => group.includes(pane));
 }
 
 /** An arrangement without the panes that are collapsed, nor the slots and columns that leaves empty. */
@@ -286,19 +289,23 @@ export function moveFromScreen(
 	return movePanes(foldToFit(arrangement, workspaceWidth), moved, to);
 }
 
-/** Collapses panes. They keep their place, for when they open again. */
+/** Collapses panes together. They keep their place, for when they open again. */
 export function collapsePanes(arrangement: Arrangement, panes: PaneId[]): Arrangement {
-	return { ...arrangement, collapsed: [...new Set([...(arrangement.collapsed ?? []), ...panes])] };
+	return { ...arrangement, collapsedGroups: [...(arrangement.collapsedGroups ?? []), panes] };
 }
 
-/** Opens panes where they were. */
+/** Opens panes where they were, each with those it was collapsed together with. */
 export function openPanes(arrangement: Arrangement, panes: PaneId[]): Arrangement {
-	return { ...arrangement, collapsed: arrangement.collapsed?.filter((pane) => !panes.includes(pane)) };
+	const stillCollapsed = arrangement.collapsedGroups?.filter((group) => !group.some((pane) => panes.includes(pane)));
+	return { ...arrangement, collapsedGroups: stillCollapsed };
 }
 
-/** Moves one pane, or all those of a slot together. One that was collapsed opens. */
+/** Moves one pane, or all those of a slot together. One that was collapsed opens, without the rest of its group. */
 export function movePanes(arrangement: Arrangement, moved: PaneId[], to: Destination): Arrangement {
-	const next = openPanes(structuredClone(arrangement), moved);
+	const next = structuredClone(arrangement);
+	next.collapsedGroups = next.collapsedGroups
+		?.map((group) => group.filter((pane) => !moved.includes(pane)))
+		.filter((group) => group.length > 0);
 	const from = takePanes(next, moved);
 	const joined = to.place === 'column' ? addColumn(next, moved, to) : joinColumn(next, moved, to);
 	const movesColumn = to.place === 'column' && from.slots.length === 0;
@@ -429,8 +436,8 @@ export function placementStyle({ column, top = 0, height, width }: Placement): s
 /** A saved arrangement with the panes this window has, or null when it is malformed. */
 export function readArrangement(value: unknown): Arrangement | null {
 	if (!isArrangement(value)) return null;
-	const { left, right, widths, collapsed } = value;
-	return withPanesOfWindow({ left, right, widths, collapsed });
+	const { left, right, widths, collapsedGroups } = value;
+	return withPanesOfWindow({ left, right, widths, collapsedGroups });
 }
 
 /** The arrangement in a stored text, or the default when there is none that can be used. */
@@ -443,8 +450,9 @@ export function parseArrangement(raw: string | null): Arrangement {
 }
 
 function isArrangement(value: unknown): value is Arrangement {
-	const { left, right, widths, collapsed = [] } = (value ?? {}) as Record<string, unknown>;
-	if (!Array.isArray(left) || !Array.isArray(right) || !Array.isArray(collapsed) || !areWidths(widths)) return false;
+	const { left, right, widths, collapsedGroups = [] } = (value ?? {}) as Record<string, unknown>;
+	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths)) return false;
+	if (!Array.isArray(collapsedGroups) || !collapsedGroups.every(Array.isArray)) return false;
 	const columns: unknown[] = [...left, ...right];
 	const panes = columns.flatMap((column) => {
 		const { slots, width } = (column ?? {}) as Record<string, unknown>;

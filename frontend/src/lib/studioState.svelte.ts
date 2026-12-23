@@ -1122,7 +1122,7 @@ export class StudioState {
 		workspaceLayout.show(pane);
 	}
 
-	/** Puts a pane on screen, or collapses it when it already is, which shows the tab last in front beside it. */
+	/** Puts a pane on screen, in front of its tabs, or collapses it when it already is there. */
 	togglePane(pane: PaneId): void {
 		if (workspaceLayout.isOnScreen(pane)) workspaceLayout.collapse([pane]);
 		else this.showTab(pane);

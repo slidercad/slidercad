@@ -196,19 +196,34 @@ describe('a collapsed pane', () => {
 	});
 });
 
-describe('collapsing one tab of several', () => {
-	const one = collapsePanes(DEFAULT_ARRANGEMENT, ['params']);
+describe('collapsing', () => {
+	const collapsed = (arrangement: Arrangement) =>
+		(['explorer', 'params', 'readme'] as const).filter((pane) => isCollapsed(arrangement, pane));
+	const onScreen = (arrangement: Arrangement) => shape(arrangementOnScreen(arrangement, 1600));
 
-	it('leaves the others on screen, and opens where it was among them', () => {
-		expect(shape(arrangementOnScreen(one, 1600))).toEqual([['explorer'], ['readme']]);
-		expect(shape(arrangementOnScreen(openPanes(one, ['params']), 1600))).toEqual([['explorer'], ['params+readme']]);
+	it('takes one tab of several off the screen, and opens it where it was among them', () => {
+		const one = collapsePanes(DEFAULT_ARRANGEMENT, ['params']);
+		expect(onScreen(one)).toEqual([['explorer'], ['readme']]);
+		expect(onScreen(openPanes(one, ['params']))).toEqual([['explorer'], ['params+readme']]);
 	});
 
-	it('leaves it where it was when the others move, and opens it when it is moved', () => {
+	it('opens together what was collapsed together, and nothing else', () => {
+		const readme = collapsePanes(README_BESIDE, ['readme']);
+		const all = collapsePanes(readme, ['explorer', 'params']);
+		expect(collapsed(openPanes(all, ['params']))).toEqual(['readme']);
+		expect(collapsed(openPanes(all, ['readme']))).toEqual(['explorer', 'params']);
+	});
+
+	it('leaves a pane where it was when others move, and opens only the one that is moved', () => {
+		const one = collapsePanes(DEFAULT_ARRANGEMENT, ['params']);
 		const without = move(one, ['readme', { place: 'below', pane: 'explorer' }]);
 		expect(shape(without)).toEqual([['explorer/readme'], ['params']]);
-		expect(isCollapsed(without, 'params')).toBe(true);
-		expect(isCollapsed(move(one, ['params', { place: 'tab', pane: 'readme' }]), 'params')).toBe(false);
+		expect(collapsed(without)).toEqual(['params']);
+
+		const both = collapsePanes(DEFAULT_ARRANGEMENT, ['params', 'readme']);
+		const dragged = move(both, ['readme', { place: 'below', pane: 'explorer' }]);
+		expect(collapsed(dragged)).toEqual(['params']);
+		expect(collapsed(openPanes(dragged, ['params']))).toEqual([]);
 	});
 });
 
@@ -297,7 +312,7 @@ describe('parseArrangement', () => {
 				unknown,
 				twice,
 				sizeless,
-				{ ...DEFAULT_ARRANGEMENT, collapsed: 'params' },
+				{ ...DEFAULT_ARRANGEMENT, collapsedGroups: ['params'] },
 				{ ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } },
 			].map((a) => JSON.stringify(a)),
 		]) {

@@ -552,11 +552,10 @@ dialog.studio-dialog {
 		--splitter-glow-length: 80%;
 		--splitter-hover-delay: 60ms;
 		/* The strip of icons for collapsed panes. Its background is the title bar's. */
-		--pane-dock-bg: var(--color-base-200);
+		--pane-dock-bg: var(--nav-pane-title-bg);
 		--pane-dock-pad: var(--spacing);
 		--pane-dock-gap: var(--spacing);
-		/* Only how bright an icon is says whether its pane is on screen, so the pointer does not make one that is
-		   off look as if it were on. */
+		--pane-dock-icon-on-bg: color-mix(in oklab, var(--color-base-content) 12%, transparent);
 		--pane-dock-icon-off-opacity: 0.5;
 		--pane-dock-icon-off-hover-opacity: 0.75;
 		/* Dragging a pane: the place it would take, and its name at the pointer */
@@ -693,7 +692,7 @@ dialog.studio-dialog {
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
 		--nav-pane-pad-y: 0.75rem;
-		/* A pane's title or tabs are on the one filled strip it has, so nothing inside a pane stands out more. */
+		/* Two levels of headers, each a step from the pane's background: its title or tabs, and the sections in it. */
 		--nav-pane-title-bg: var(--color-base-300);
 		--nav-pane-title-height: calc(var(--spacing) * 8);
 		--nav-pane-toolbar-pad-y: 0.5rem;
@@ -712,9 +711,8 @@ dialog.studio-dialog {
 		--nav-pane-action-width: calc(var(--spacing) * 6);
 		--nav-pane-actions-gap: calc(var(--spacing) * 0.5);
 		--nav-pane-tab-icon-size: var(--icon-button-icon-size);
-		/* As the pane's own background. */
-		--nav-pane-band-bg: var(--color-base-100);
-		--nav-pane-band-hover-bg: var(--color-base-200);
+		--nav-pane-band-bg: var(--color-base-200);
+		--nav-pane-band-hover-bg: var(--color-base-300);
 		--nav-pane-band-pad-y: 0.5rem;
 		--nav-pane-band-top-color: color-mix(in oklab, var(--pane-line-color) 40%, transparent);
 		--nav-pane-band-gap: calc(var(--spacing) * 4);
@@ -1099,12 +1097,16 @@ dialog.studio-dialog {
 	}
 }
 
-/* daisyUI fills a button that is pressed, or that the pointer is on. An icon in the dock has no background:
-   how bright it is says enough. Like the tabs, this has to be in utilities to win. */
+/* daisyUI's fill for a button that is pressed is too close to the dock's own. Like the tabs, this has to be in
+   utilities to win. */
 @layer utilities {
 	.pane-dock__icon {
 		--btn-bg: transparent;
 		--btn-border: transparent;
+	}
+
+	.pane-dock__icon[aria-pressed='true'] {
+		--btn-bg: var(--pane-dock-icon-on-bg);
 	}
 }
 
@@ -2814,7 +2816,6 @@ dialog.studio-dialog {
 		margin-right: 0;
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
-		background-color: var(--pane-card-bg);
 	}
 
 	.pane-dock__icon[aria-pressed='false'] {

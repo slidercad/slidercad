@@ -79,7 +79,7 @@ describe('collapsing', () => {
 		workspaceLayout.show('params');
 	});
 
-	it('takes a column off the screen, and opens only the pane asked for', () => {
+	it('takes a column off the screen, and opens all of it with the pane asked for in front', () => {
 		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
 		expect(PANE_IDS.map((pane) => workspaceLayout.isAtTop(pane))).toEqual([true, false, false]);
 		workspaceLayout.collapseColumn('explorer');
@@ -87,9 +87,16 @@ describe('collapsing', () => {
 		expect(collapsed()).toEqual(['explorer', 'params', 'readme']);
 
 		workspaceLayout.show('readme');
-		expect(collapsed()).toEqual(['explorer', 'params']);
-		expect(workspaceLayout.isAtTop('readme')).toBe(true);
-		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
+		expect(collapsed()).toEqual([]);
+		expect(PANE_IDS.filter((pane) => workspaceLayout.isOnScreen(pane))).toEqual(['explorer', 'readme']);
+	});
+
+	it('leaves a pane that was collapsed before its column out when that opens', () => {
+		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
+		workspaceLayout.collapse(['readme']);
+		workspaceLayout.collapseColumn('params');
+		workspaceLayout.show('params');
+		expect(collapsed()).toEqual(['readme']);
 	});
 
 	it('leaves the other column at the same side, unless a narrow window folds them into one', () => {
@@ -108,6 +115,11 @@ describe('collapsing', () => {
 		expect(collapsed()).toEqual(['explorer', 'params', 'readme']);
 		workspaceLayout.toggleAll();
 		expect(collapsed()).toEqual(['readme']);
+
+		// From the dock, one column at a time.
+		workspaceLayout.toggleAll();
+		workspaceLayout.show('params');
+		expect(collapsed()).toEqual(['explorer', 'readme']);
 	});
 
 	it('takes one tab off the screen and leaves the others at the size they had', () => {

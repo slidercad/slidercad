@@ -13,9 +13,10 @@
 	import NoticeDot from './NoticeDot.svelte';
 
 	/**
-	 * The strip at the left of the window with an icon for every pane, lit while the pane is on screen. A click
-	 * shows a pane where it was, or collapses it and leaves the tabs beside it open. Dragging an icon moves its
-	 * pane, or pushes the other icons aside. What is dropped here collapses.
+	 * The strip at the left of the window with an icon for every pane, lit while the pane is open: in front, or
+	 * behind another's tab. A click brings a pane to the front, collapses the one that is there, or opens one
+	 * that is collapsed, with those that were collapsed together with it. Dragging an icon moves its pane, or
+	 * pushes the other icons aside. What is dropped here collapses.
 	 */
 
 	let cancelDrag: (() => void) | undefined;
@@ -31,7 +32,6 @@
 	aria-orientation="vertical"
 >
 	{#each workspaceLayout.dockIcons as pane (pane)}
-		{@const lit = workspaceLayout.isOnScreen(pane)}
 		<div animate:flip={{ duration: slideDuration() }}>
 			<IconButton
 				id="pane-dock-{pane}"
@@ -40,7 +40,7 @@
 				class="pane-dock__icon"
 				label={PANES[pane].title}
 				title={withPaneShortcut(PANES[pane].title, pane, studio)}
-				pressed={lit}
+				pressed={!workspaceLayout.isCollapsed(pane)}
 				onclick={() => studio.togglePane(pane)}
 				onpointerdown={(evt) => {
 					if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane], { byIcon: true });
