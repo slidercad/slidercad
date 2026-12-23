@@ -71,6 +71,7 @@
 <section
 	{id}
 	bind:this={element}
+	data-workspace-pane={pane}
 	aria-label={PANES[pane].title}
 	class="workspace-pane bg-base-100"
 	class:workspace-pane--hidden={!workspaceLayout.isOnScreen(pane)}

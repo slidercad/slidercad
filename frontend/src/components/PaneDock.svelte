@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import { flip } from 'svelte/animate';
 	import { PANES } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { withPaneShortcut } from '../lib/paneHints';
 	import { PANE_ICONS } from '../lib/paneIcons';
+	import { slideDuration } from '../lib/paneMotion';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import IconButton from './IconButton.svelte';
@@ -11,7 +13,7 @@
 	/**
 	 * The strip at the left of the window with an icon for every pane, lit while the pane is on screen. A click
 	 * shows a pane where it was, or collapses it with the tabs beside it. Dragging an icon moves its pane, or
-	 * changes the order here. A pane dropped here collapses.
+	 * pushes the other icons aside. A pane dropped here collapses.
 	 */
 
 	let cancelDrag: (() => void) | undefined;
@@ -26,22 +28,24 @@
 	aria-label="Panes"
 	aria-orientation="vertical"
 >
-	{#each workspaceLayout.dockOrder as pane (pane)}
+	{#each workspaceLayout.dockIcons as pane (pane)}
 		{@const lit = workspaceLayout.isOnScreen(pane)}
-		<IconButton
-			id="pane-dock-{pane}"
-			icon={PANE_ICONS[pane]}
-			size="titlebar"
-			class={lit
-				? 'bg-(--pane-dock-icon-lit-bg) text-(--pane-dock-icon-lit-color)'
-				: 'opacity-(--pane-dock-icon-opacity) hover:opacity-100 focus-visible:opacity-100'}
-			label={PANES[pane].title}
-			title={withPaneShortcut(PANES[pane].title, pane, studio)}
-			pressed={lit}
-			onclick={() => studio.togglePane(pane)}
-			onpointerdown={(evt) => {
-				if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane], { byIcon: true });
-			}}
-		/>
+		<div animate:flip={{ duration: slideDuration() }}>
+			<IconButton
+				id="pane-dock-{pane}"
+				icon={PANE_ICONS[pane]}
+				size="titlebar"
+				class={lit
+					? 'bg-(--pane-dock-icon-lit-bg) text-(--pane-dock-icon-lit-color)'
+					: 'opacity-(--pane-dock-icon-opacity) hover:opacity-100 focus-visible:opacity-100'}
+				label={PANES[pane].title}
+				title={withPaneShortcut(PANES[pane].title, pane, studio)}
+				pressed={lit}
+				onclick={() => studio.togglePane(pane)}
+				onpointerdown={(evt) => {
+					if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane], { byIcon: true });
+				}}
+			/>
+		</div>
 	{/each}
 </div>

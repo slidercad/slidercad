@@ -54,14 +54,9 @@ function store(key: string, value: unknown): void {
 	}
 }
 
-/**
- * A pane being dragged by its tab or icon, or all those of a slot by their header: where the pointer is in
- * the workspace, and what a drop there does.
- */
+/** A pane being dragged by its tab or icon, or all those of a slot by their header, and what a drop now does. */
 interface PaneDrag {
 	panes: PaneId[];
-	x: number;
-	y: number;
 	drop: Drop | null;
 }
 
@@ -76,17 +71,28 @@ class WorkspaceLayout {
 	width = $state(1200);
 	height = $state(760);
 
-	/** As the window has room for it. */
-	private screen = $derived(arrangementOnScreen(this.arrangement, this.width));
+	drag = $state.raw<PaneDrag | null>(null);
+	/** Where the pointer is in the workspace during a drag. */
+	pointer = $state.raw({ x: 0, y: 0 });
+
+	/** What to show: the panes as the user has them, or during a drag as letting go now would leave them. */
+	private view = $derived.by(() => {
+		const { panes: moved = [], drop } = this.drag ?? {};
+		if (!drop || !('arrangement' in drop)) return { arrangement: this.arrangement, shown: this.shown };
+		const { arrangement, area } = drop;
+		return { arrangement, shown: area ? inFront(this.shown, moved) : this.shown };
+	});
+	/** That, as the window has room for it. */
+	private screen = $derived(arrangementOnScreen(this.view.arrangement, this.width));
 	grid = $derived(workspaceGrid(this.screen, this.height));
 
 	/** The panes that share a slot with this one, itself included: more than one makes them tabs. */
 	tabsWith(pane: PaneId): PaneId[] {
-		return slotOf(this.isCollapsed(pane) ? this.arrangement : this.screen, pane).panes;
+		return slotOf(this.isCollapsed(pane) ? this.view.arrangement : this.screen, pane).panes;
 	}
 
 	sideOf(pane: PaneId): Side {
-		return sideOf(this.arrangement, pane);
+		return sideOf(this.view.arrangement, pane);
 	}
 
 	/**
@@ -96,15 +102,15 @@ class WorkspaceLayout {
 	placementOf(pane: PaneId): Placement {
 		const onScreen = this.grid.panes[pane];
 		if (onScreen) return onScreen;
-		const column = columnOf(this.arrangement, pane);
-		const slot = column.slots.indexOf(slotOf(this.arrangement, pane));
+		const column = columnOf(this.view.arrangement, pane);
+		const slot = column.slots.indexOf(slotOf(this.view.arrangement, pane));
 		return { ...this.grid.viewport, width: column.width, height: slotHeights(column, this.height)[slot] };
 	}
 
 	/** The pane shown in the slot this one is in, when that is not collapsed. */
 	frontOf(pane: PaneId): PaneId {
 		const tabs = this.tabsWith(pane);
-		return this.shown.find((other) => tabs.includes(other)) ?? pane;
+		return this.view.shown.find((other) => tabs.includes(other)) ?? pane;
 	}
 
 	/** Whether a pane is on screen, rather than collapsed or behind another in its slot. */
@@ -114,7 +120,7 @@ class WorkspaceLayout {
 
 	/** Brings a pane to the front of its slot, which stays collapsed if it is. */
 	bringToFront(pane: PaneId): void {
-		this.shown = [pane, ...this.shown.filter((other) => other !== pane)];
+		this.shown = inFront(this.shown, [pane]);
 	}
 
 	/** Puts a pane on screen: in front of its slot, which opens if it is collapsed. */
@@ -126,7 +132,7 @@ class WorkspaceLayout {
 	}
 
 	isCollapsed(pane: PaneId): boolean {
-		return slotOf(this.arrangement, pane).collapsed === true;
+		return slotOf(this.view.arrangement, pane).collapsed === true;
 	}
 
 	/** Collapses the slot a pane is in, with all its tabs. */
@@ -147,14 +153,18 @@ class WorkspaceLayout {
 	move(moved: PaneId[], to: Destination): void {
 		const reorders = to.place === 'tab' && this.tabsWith(moved[0]).includes(to.pane);
 		this.setArrangement(moveFromScreen(this.arrangement, moved, to, this.width));
-		if (!reorders) this.bringToFront(this.shown.find((pane) => moved.includes(pane))!);
+		if (!reorders) this.shown = inFront(this.shown, moved);
 	}
 
-	drag = $state.raw<PaneDrag | null>(null);
+	/** The icons in the dock from the top, with one that is dragged where it would go. */
+	dockIcons = $derived(this.drag?.drop?.to.place === 'icon' ? this.drag.drop.to.order : this.dockOrder);
 
-	/** Drags panes to a point in the workspace. `tabs` and `dock` are where those are. They stay put until `endDrag`. */
+	/** Drags panes to a point in the workspace. `tabs` and `dock` are where those were before the drag. */
 	dragTo(panes: PaneId[], x: number, y: number, tabs: TabArea[], dock: Dock): void {
-		this.drag = { panes, x, y, drop: dropAt(this.arrangement, panes, x, y, this, tabs, dock) };
+		this.pointer = { x, y };
+		const drop = dropAt(this.arrangement, panes, x, y, this, tabs, dock);
+		// The panes are laid out anew only when that would change something.
+		if (!this.drag || JSON.stringify(drop?.to) !== JSON.stringify(this.drag.drop?.to)) this.drag = { panes, drop };
 	}
 
 	/** Lets go of the dragged panes, or with `cancel` puts them back. */
@@ -241,6 +251,12 @@ class WorkspaceLayout {
 		change(next);
 		this.arrangement = next;
 	}
+}
+
+/** The panes last shown first, once those moved are shown. Of several, the one in front stays there. */
+function inFront(shown: PaneId[], moved: PaneId[]): PaneId[] {
+	const front = shown.find((pane) => moved.includes(pane))!;
+	return [front, ...shown.filter((pane) => pane !== front)];
 }
 
 /**
