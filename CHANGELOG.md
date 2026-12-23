@@ -8,6 +8,13 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-23
+
+**Upgrading from 0.13.** Your settings, libraries, presets and pane layout carry over. Two things to know:
+
+- **Sections you had collapsed are open again** after the update. Collapse them once more and they stay that way.
+- **Update your AI agent's skill**, so that it knows about the open model and your own presets. The AI Agent pane offers it when it is out of date. For an agent outside SliderCAD, use **Settings → AI Agents**.
+
 ### Added
 
 - **Your AI agent, inside SliderCAD.** The new AI Agent pane runs the coding agent you already use, such as Claude Code, Codex, Gemini CLI or GitHub Copilot, in a terminal beside your model, with your own account. Open it with the robot icon in the dock or **Ctrl+4** (**⌘4** on macOS), and pick your agent once. It works in the library of the model you have open, or any other you pick from the menu at its name, and keeps working while the pane is collapsed. Desktop app only.
@@ -26,7 +33,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **One dock, always at the left of the window.** It has an icon for every section, lit while the section is open, also behind another's tab. Click one to bring its section to the front, again to collapse that section alone, and once more to open it where it was. Drop a section on the dock to collapse it, or drag the icons into the order you like. **Settings** is now at its bottom. Before, icons came and went on either side as sections were collapsed.
 - **Section titles stand out.** Each section's title or tabs are on a dark strip that matches the dock and the title bar, a step darker than the libraries and parameter groups inside it, so you can see where one section ends and the next begins.
 - Lines in the 3D view's toolbar and panels are softer, and small buttons such as **Edit Model…** have an outline you can see in every theme.
-- **One button collapses a whole column**, in its top section's header. Click the dock icon of any section that was in it to bring the whole column back. Lower sections have no button; collapse those from the dock, or with a double-click on the header as before. Sections you had collapsed in 0.13 are open again after the update.
+- **One button collapses a whole column**, in its top section's header. Click the dock icon of any section that was in it to bring the whole column back. Lower sections have no button; collapse those from the dock, or with a double-click on the header as before.
 
 ### Fixed
 
@@ -452,7 +459,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/slidercad/slidercad/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/slidercad/slidercad/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/slidercad/slidercad/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/slidercad/slidercad/compare/v0.10.0...v0.11.0
