@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -65,6 +67,9 @@ func fakeAgent() {
 			for i := range floodLines {
 				fmt.Printf("#%d:%s\n", i, strings.Repeat("x", floodWidth))
 			}
+		case "ignore-hangup":
+			signal.Ignore(syscall.SIGHUP)
+			fmt.Println("ignoring hangups")
 		case "exit":
 			code, _ := strconv.Atoi(argument)
 			fmt.Println("last words")
@@ -309,17 +314,26 @@ func (p stuckPage) Send([]byte) error {
 	return nil
 }
 
-func TestPageThatHangsDoesNotHoldUpTheRest(t *testing.T) {
-	m, first := started(t)
+// floodStuckPage has the agent print more than may wait for a page, to one that takes nothing.
+func floodStuckPage(t *testing.T, m *Manager, first *page, then ...string) {
+	t.Helper()
 	stuck := stuckPage{&page{t: t, incoming: make(chan []byte, 16)}}
 	go m.Serve(stuck)
-	defer close(stuck.incoming)
+	t.Cleanup(func() { close(stuck.incoming) })
 	stuck.enter("flood")
+	for _, line := range then {
+		stuck.enter(line)
+	}
 	first.waitFor("full outbox", func(State, string) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		return m.outbox.size > outboxSize
 	})
+}
+
+func TestPageThatHangsDoesNotHoldUpTheRest(t *testing.T) {
+	m, first := started(t)
+	floodStuckPage(t, m, first)
 	closed := make(chan struct{})
 	go func() {
 		m.Close()
@@ -329,6 +343,30 @@ func TestPageThatHangsDoesNotHoldUpTheRest(t *testing.T) {
 	case <-closed:
 	case <-time.After(10 * time.Second):
 		t.Fatal("SliderCAD could not quit")
+	}
+}
+
+func TestPageThatHangsLeavesTheAgentTimeToEnd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ends an agent at once")
+	}
+	m, first := started(t)
+	first.enter("ignore-hangup")
+	first.waitForOutput("ignoring hangups")
+	floodStuckPage(t, m, first, "exit 7")
+	m.Close()
+	first.waitFor("end", func(State, string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return !m.info.Running
+	})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.info.ExitCode != 7 {
+		t.Errorf("the agent was killed before it had finished: %+v", m.info)
+	}
+	if limit := outboxSize + 2*readSize; m.outbox.size > limit {
+		t.Errorf("%d bytes wait for the page, more than %d", m.outbox.size, limit)
 	}
 }
 

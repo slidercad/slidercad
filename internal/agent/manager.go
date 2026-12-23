@@ -117,6 +117,8 @@ type Manager struct {
 	agents  []installed
 	folders []string
 	current *session
+	// ending is set while SliderCAD ends the current session.
+	ending  bool
 	info    *SessionInfo
 	history []byte
 	problem string
@@ -286,9 +288,7 @@ func (m *Manager) start(cmd pageCommand) (problem string) {
 	if cmd.Continue {
 		args = agent.continueArgs
 	}
-	if s := m.session(); s != nil {
-		s.stop()
-	}
+	m.end()
 
 	process := command(agent.path, args)
 	process.Dir = library.Path
@@ -353,9 +353,13 @@ func (m *Manager) print(info *SessionInfo, output []byte) {
 	if len(m.history) > 2*historySize {
 		m.history = append([]byte(nil), m.history[len(m.history)-historySize:]...)
 	}
+	full := func() bool { return m.outbox != nil && m.outbox.size > outboxSize }
+	if m.ending && full() {
+		return
+	}
 	m.send(msgOutput, output)
 	// An agent that prints faster than the page can show waits, as in any terminal.
-	for m.outbox != nil && m.outbox.size > outboxSize && m.current != nil && m.info == info {
+	for full() && m.current != nil && !m.ending && m.info == info {
 		m.changed.Wait()
 	}
 }
@@ -378,9 +382,29 @@ func (m *Manager) watch(s *session, info *SessionInfo) {
 func (m *Manager) stop() {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
-	if s := m.session(); s != nil {
-		s.stop()
+	m.end()
+}
+
+// end ends the current session, if there is one, and returns when it has gone. Call it with startMu held.
+//
+// Meanwhile what the agent prints is read even if the page takes none of it, and dropped once too much
+// waits. The agent could not finish otherwise, and on macOS not even be killed: a program there is not
+// gone until its terminal's output has been read.
+func (m *Manager) end() {
+	s := m.session()
+	if s == nil {
+		return
 	}
+	m.setEnding(true)
+	s.stop()
+	m.setEnding(false)
+}
+
+func (m *Manager) setEnding(ending bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ending = ending
+	m.changed.Broadcast()
 }
 
 // Close stops the agent for good, when SliderCAD quits.
