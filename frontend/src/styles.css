@@ -2826,16 +2826,21 @@ dialog.studio-dialog {
 		display: flex;
 		flex-shrink: 0;
 		flex-direction: column;
-		gap: var(--pane-dock-gap);
+		justify-content: space-between;
 		border-right: var(--border) solid var(--pane-line-color);
 		background-color: var(--pane-dock-bg);
 		padding: var(--pane-dock-pad);
 		touch-action: none;
 	}
 
-	/* In Cards it is a card as well, as tall as its icons. What is beside it brings the gap on that side. */
+	.pane-dock__panes {
+		display: flex;
+		flex-direction: column;
+		gap: var(--pane-dock-gap);
+	}
+
+	/* In Cards it is a card as well. What is beside it brings the gap on that side. */
 	.pane-dock--cards {
-		align-self: flex-start;
 		margin: var(--pane-card-margin);
 		margin-right: 0;
 		border: var(--border) solid var(--pane-card-border-color);

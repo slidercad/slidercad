@@ -7,24 +7,15 @@
 	import BrandLogo from './BrandLogo.svelte';
 	import Badge from './Badge.svelte';
 	import LayoutMenu from './LayoutMenu.svelte';
-	import NoticeDot from './NoticeDot.svelte';
 	import LucideArrowLeft from '~icons/lucide/arrow-left';
 	import LucideArrowRight from '~icons/lucide/arrow-right';
 	import LucideMinus from '~icons/lucide/minus';
 	import LucidePalette from '~icons/lucide/palette';
-	import LucideSettings from '~icons/lucide/settings';
 	import MenuItem from './MenuItem.svelte';
 	import IconButton from './IconButton.svelte';
 	import { iconButtonClass } from '../lib/iconButton';
 
 	let isMac = $derived(studio.os === 'darwin');
-	let settingsTitle = $derived(
-		studio.hasPendingAppUpdate
-			? `Settings (SliderCAD v${studio.appUpdate?.latest_version} available)`
-			: studio.hasPendingSkillUpdate
-				? 'Settings (agent skill update available)'
-				: 'Settings',
-	);
 
 	async function syncWindowState() {
 		if (!studio.hasDesktop) return;
@@ -156,14 +147,6 @@
 				{/each}
 			</ul>
 		</div>
-
-		<!-- Settings Button -->
-		<IconButton label="Settings" title={settingsTitle} size="titlebar" onclick={() => (studio.settingsOpen = true)}>
-			{#if studio.hasPendingAppUpdate || studio.hasPendingSkillUpdate}
-				<NoticeDot />
-			{/if}
-			<LucideSettings aria-hidden="true" />
-		</IconButton>
 
 		{#if studio.hasDesktop && studio.os !== 'darwin'}
 			<div class="mx-1 h-4 w-px bg-base-content/15" aria-hidden="true"></div>
