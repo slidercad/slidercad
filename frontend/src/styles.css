@@ -203,6 +203,26 @@ html body input[type='radio'] {
 	border-color: var(--pane-card-border-color) !important;
 }
 
+/* The viewer draws its lines in light gray, which on our dark themes stands out more than anything of ours. */
+#cad-viewer-root
+	:is(
+		.tcv_separator,
+		.tcv_round,
+		.tcv_tab-left,
+		.tcv_tab-right,
+		.tcv_tab-unselected,
+		.tcv_vertex_cell,
+		[class*='tcv_measure_'],
+		[class*='tcv_props_']
+	) {
+	border-color: var(--viewer-line-color);
+}
+
+/* The last one has only the help button after it, at the other end of the toolbar. */
+#cad-viewer-root .tcv_separator:not(:has(~ .tcv_separator)) {
+	display: none;
+}
+
 /* In Cards, the viewer's toolbar is a card, as the panes beside it are */
 .workspace--cards #cad-viewer-root .tcv_cad_toolbar {
 	border-radius: var(--pane-card-radius) !important;
@@ -444,7 +464,8 @@ dialog.studio-dialog {
 }
 
 /*
- * Active tab indicator in the theme's secondary colour. The label itself stays
+ * Active tab indicator in the theme's secondary colour, as an active tab is not the same as an active
+ * element, which is in the primary one. The label itself stays
  * base-content: secondary and accent drop under the 4.5:1 text contrast ratio
  * in the light theme, while an underline only needs 3:1, which
  * secondary clears in all of them.
@@ -537,6 +558,8 @@ dialog.studio-dialog {
 		--app-font-family: var(--font-sans);
 		--app-bg: var(--color-base-100);
 		--titlebar-height: 2.5rem;
+		/* With the dock, a frame around the app. */
+		--titlebar-bg: var(--nav-pane-title-bg);
 		--dialog-backdrop-color: rgb(0 0 0 / 0.55);
 		--tab-active-indicator-color: var(--color-secondary);
 		/* The lines that divide the window into panes and sections. Each theme sets its own below. */
@@ -733,6 +756,7 @@ dialog.studio-dialog {
 		--window-resize-corner-size: 1rem;
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
+		--viewer-line-color: var(--field-border-color);
 		--viewport-status-bar-pad-x: 0.75rem;
 		--viewport-status-bar-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
 
@@ -863,7 +887,7 @@ dialog.studio-dialog {
 		/* ToolbarButton: small outlined text button in a list or panel header */
 		--toolbar-button-height: 1.5rem;
 		--toolbar-button-pad-x: 0.5rem;
-		--toolbar-button-border-color: var(--color-base-300);
+		--toolbar-button-border-color: var(--field-border-color);
 		--toolbar-button-font-size: var(--text-2xs);
 		--toolbar-button-icon-size: 0.75rem;
 		--toolbar-button-quiet-opacity: 0.75;
