@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	arrangementOnScreen,
-	collapsedSlots,
+	collapsePanes,
 	BUILT_IN_LAYOUTS,
 	columnMaxWidth,
 	DEFAULT_ARRANGEMENT,
 	foldToFit,
-	moveFromScreen,
 	movePanes,
 	parseArrangement,
 	sameArrangement,
@@ -15,7 +14,6 @@ import {
 	workspaceGrid,
 	type Arrangement,
 	type Destination,
-	type IconPlace,
 	type PaneId,
 } from './layout';
 
@@ -201,60 +199,29 @@ describe('a collapsed slot', () => {
 	});
 });
 
-describe('moving icons', () => {
-	const icons = (arrangement: Arrangement) =>
-		(['left', 'right'] as const).map((side) => collapsedSlots(arrangement, side));
-	const place = (from: Arrangement, moved: PaneId[], to: Omit<IconPlace, 'place'>) =>
-		moveFromScreen(from, moved, { place: 'icon', ...to }, 1600);
+describe('collapsePanes', () => {
+	const collapsed = (arrangement: Arrangement) =>
+		(['explorer', 'params', 'readme'] as const).filter((pane) => slotOf(arrangement, pane).collapsed);
 
-	it('changes their order and not where they open', () => {
-		const from = collapse(LEFT_COLUMNS, 'explorer', 'params');
-		expect(icons(from)).toEqual([[['explorer'], ['params', 'readme']], []]);
-		const after = place(from, ['explorer'], { side: 'left', beside: 'params', before: false });
-		expect(icons(after)).toEqual([[['params', 'readme'], ['explorer']], []]);
-		expect(shape(after)).toEqual(shape(from));
-		const back = place(after, ['params', 'readme'], { side: 'left', beside: 'explorer', before: false });
-		expect(icons(back)).toEqual(icons(from));
-		expect(slotOf(back, 'params')).toEqual(slotOf(from, 'params'));
+	it('keeps the place of a whole slot', () => {
+		const after = collapsePanes(DEFAULT_ARRANGEMENT, ['params', 'readme']);
+		expect(after).toEqual(collapse(DEFAULT_ARRANGEMENT, 'params'));
 	});
 
-	it('takes a tab out into a slot of its own, on the side of the others its icon is on', () => {
-		const from = collapse(DEFAULT_ARRANGEMENT, 'params');
-		const above = place(from, ['readme'], { side: 'right', beside: 'params', before: true });
-		expect(icons(above)).toEqual([[], [['readme'], ['params']]]);
-		expect(shape(above)).toEqual([['explorer'], ['readme/params']]);
-		const below = place(from, ['readme'], { side: 'right', beside: 'params', before: false });
-		expect(shape(below)).toEqual([['explorer'], ['params/readme']]);
+	it('gives one tab of several a slot of its own, on the side of the others it was on', () => {
+		const first = collapsePanes(DEFAULT_ARRANGEMENT, ['params']);
+		expect(shape(first)).toEqual([['explorer'], ['params/readme']]);
+		expect(collapsed(first)).toEqual(['params']);
+		const last = collapsePanes(DEFAULT_ARRANGEMENT, ['readme']);
+		expect(shape(last)).toEqual([['explorer'], ['params/readme']]);
+		expect(collapsed(last)).toEqual(['readme']);
 	});
 
-	it('collapses a pane that is on screen, and leaves the tabs it was with', () => {
-		const from = collapse(DEFAULT_ARRANGEMENT, 'explorer');
-		const docked = place(from, ['readme'], { side: 'left', beside: 'explorer', before: false });
-		expect(icons(docked)).toEqual([[['explorer'], ['readme']], []]);
-		expect(shape(docked)).toEqual([['explorer', 'readme'], ['params']]);
-	});
-
-	it('goes to a side without any, together or one at a time', () => {
-		const from = collapse(DEFAULT_ARRANGEMENT, 'params');
-		expect(icons(place(from, ['params', 'readme'], { side: 'left' }))).toEqual([[['params', 'readme']], []]);
-		expect(icons(place(from, ['params'], { side: 'left' }))).toEqual([[['params']], [['readme']]]);
-	});
-
-	it('joins the box of another slot, which stays collapsed', () => {
-		const from = collapse(DEFAULT_ARRANGEMENT, 'explorer', 'params');
-		const joined = moveFromScreen(from, ['readme'], { place: 'tab', pane: 'explorer' }, 1600);
-		expect(icons(joined)).toEqual([[['explorer', 'readme']], [['params']]]);
-	});
-
-	it('takes tabs along that share a slot only because the window is narrow', () => {
-		const from = collapse(README_BESIDE, 'explorer');
-		const moved: PaneId[] = ['params', 'readme'];
-		expect(shape(arrangementOnScreen(from, 900))).toEqual([[], ['params+readme']]);
-		const beside = { place: 'icon', side: 'left', beside: 'explorer', before: false } as const;
-		expect(icons(moveFromScreen(from, moved, beside, 900))).toEqual([[['explorer'], moved], []]);
-		const joined = moveFromScreen(from, moved, { place: 'tab', pane: 'explorer' }, 900);
-		expect(icons(joined)).toEqual([[['explorer', ...moved]], []]);
-		expect(shape(joined)).toEqual([['explorer+params+readme'], []]);
+	it('leaves panes apart that share a slot only because the window is narrow', () => {
+		expect(shape(arrangementOnScreen(README_BESIDE, 900))).toEqual([['explorer'], ['params+readme']]);
+		const after = collapsePanes(README_BESIDE, ['params', 'readme']);
+		expect(shape(after)).toEqual(shape(README_BESIDE));
+		expect(collapsed(after)).toEqual(['params', 'readme']);
 	});
 });
 
@@ -305,7 +272,6 @@ describe('parseArrangement', () => {
 		const saved = {
 			...collapse(README_BESIDE, 'explorer'),
 			widths: { explorer: 300 },
-			iconOrder: ['readme', 'params', 'explorer'],
 		};
 		expect(parseArrangement(JSON.stringify(saved))).toEqual(saved);
 	});
@@ -313,11 +279,9 @@ describe('parseArrangement', () => {
 	it('adds a pane that is missing, collapsed at the right edge', () => {
 		const without = structuredClone(DEFAULT_ARRANGEMENT);
 		without.right[0].slots[0].panes = ['params'];
-		without.iconOrder = ['params', 'explorer'];
 		const read = parseArrangement(JSON.stringify(without));
 		expect(shape(read)).toEqual([['explorer'], ['readme', 'params']]);
-		expect(collapsedSlots(read, 'right')).toEqual([['readme']]);
-		expect(read.iconOrder).toEqual(['params', 'explorer', 'readme']);
+		expect(slotOf(read, 'readme').collapsed).toBe(true);
 	});
 
 	it('leaves out the AI agent in a browser, which does not have it', () => {
@@ -342,13 +306,9 @@ describe('parseArrangement', () => {
 			'{broken',
 			'null',
 			'{"mode":"right"}',
-			...[
-				unknown,
-				twice,
-				sizeless,
-				{ ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } },
-				{ ...DEFAULT_ARRANGEMENT, iconOrder: ['readme', 'params'] },
-			].map((a) => JSON.stringify(a)),
+			...[unknown, twice, sizeless, { ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } }].map((a) =>
+				JSON.stringify(a),
+			),
 		]) {
 			expect(parseArrangement(bad)).toBe(DEFAULT_ARRANGEMENT);
 		}
@@ -382,7 +342,7 @@ describe('in the desktop app', () => {
 		const read = desktop.parseArrangement(JSON.stringify(saved));
 		expect(read.left).toEqual(saved.left);
 		expect(read.right.slice(1)).toEqual(saved.right);
-		expect(desktop.collapsedSlots(read, 'right')).toEqual([['agent']]);
+		expect(slotOf(read, 'agent').collapsed).toBe(true);
 	});
 
 	it('gives tabs the width the AI agent needs', async () => {

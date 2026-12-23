@@ -8,6 +8,8 @@
 		/** Undefined when the folder has not been inspected yet. */
 		hasAgentsMD?: boolean;
 		readOnly?: boolean;
+		/** Its folder does not exist yet. Whoever saves the list creates it. */
+		isNew?: boolean;
 	}
 
 	let uidCounter = 0;
@@ -26,7 +28,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronUp from '~icons/lucide/chevron-up';
-	import LucideFolderPlus from '~icons/lucide/folder-plus';
+	import LucideFolderInput from '~icons/lucide/folder-input';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideLockOpen from '~icons/lucide/lock-open';
 	import RowBadge from './RowBadge.svelte';
@@ -186,7 +188,7 @@
 			{/if}
 			{#if studio.hasDesktop}
 				<IconButton
-					icon={LucideFolderPlus}
+					icon={LucideFolderInput}
 					label="Add a library folder…"
 					size="header"
 					disabled={busy}

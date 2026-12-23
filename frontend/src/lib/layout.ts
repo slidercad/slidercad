@@ -13,7 +13,7 @@ export interface Slot {
 	panes: PaneId[];
 	/** Its share of the column, relative to the other slots' heights. */
 	height: number;
-	/** Left out on screen, where it is a box of icons at the side of the window. It keeps its place and size. */
+	/** Left out on screen, where only its icons in the dock are. It keeps its place and size. */
 	collapsed?: boolean;
 }
 
@@ -29,8 +29,6 @@ export interface Arrangement {
 	right: Column[];
 	/** The width each pane was last dragged to, if any, for when it has a column to itself again. */
 	widths?: Partial<Record<PaneId, number>>;
-	/** Every pane, in the order their icons have when collapsed, once the user has moved one. */
-	iconOrder?: PaneId[];
 }
 
 export type Side = 'left' | 'right';
@@ -134,7 +132,6 @@ function withPanesOfWindow(arrangement: Arrangement): Arrangement {
 		column.slots[0].collapsed = true;
 		next.right.unshift(column);
 	}
-	if (next.iconOrder) next.iconOrder = [...next.iconOrder.filter((pane) => PANE_IDS.includes(pane)), ...missing];
 	return next;
 }
 
@@ -168,22 +165,6 @@ export function withoutCollapsed(arrangement: Arrangement): Arrangement {
 			.filter((column) => column.slots.length > 0),
 	);
 	return { ...arrangement, left, right };
-}
-
-/** Every slot in the order of their icons, which until the user moves one goes from the window's edge in and down. */
-function slotsByIcon({ left, right, iconOrder }: Arrangement): Slot[] {
-	const slots = [...left, ...right].flatMap((column) => column.slots);
-	if (!iconOrder) return slots;
-	const place = (slot: Slot) => Math.min(...slot.panes.map((pane) => iconOrder.indexOf(pane)));
-	return slots.sort((a, b) => place(a) - place(b));
-}
-
-/** The panes of each slot collapsed on a side, in the order of their icons. */
-export function collapsedSlots(arrangement: Arrangement, side: Side): PaneId[][] {
-	return slotsByIcon(arrangement)
-		.filter((slot) => slot.collapsed)
-		.map((slot) => slot.panes)
-		.filter(([pane]) => sideOf(arrangement, pane) === side);
 }
 
 /** Whether two arrangements put every pane in the same place, whatever their sizes and what is collapsed. */
@@ -291,55 +272,35 @@ export type Destination =
 	| { place: 'tab'; pane: PaneId; before?: boolean }
 	| { place: 'column'; side: Side; outside?: PaneId };
 
-/**
- * Among the icons of collapsed panes on a side: in a box of its own, before or after the one that has
- * another pane's icon if there are any. To join that box is to become a tab of its slot.
- */
-export interface IconPlace {
-	place: 'icon';
-	side: Side;
-	beside?: PaneId;
-	before?: boolean;
-}
-
-/**
- * Moves one pane, or all those of a slot together, from where a window this wide has them. A move among
- * the icons leaves the rest as the user arranged it, unless only this window has what moves in one slot.
- */
+/** Moves one pane, or all those of a slot together, from where a window this wide has them. */
 export function moveFromScreen(
 	arrangement: Arrangement,
 	moved: PaneId[],
-	to: Destination | IconPlace,
+	to: Destination,
 	workspaceWidth: number,
 ): Arrangement {
-	const amongIcons = to.place === 'icon' || (to.place === 'tab' && slotOf(arrangement, to.pane).collapsed);
-	const { panes } = slotOf(arrangement, moved[0]);
-	const inOneSlot = moved.every((pane) => panes.includes(pane));
-	const from = amongIcons && inOneSlot ? arrangement : foldToFit(arrangement, workspaceWidth);
-	return to.place === 'icon' ? moveIcons(from, moved, to) : movePanes(from, moved, to);
+	return movePanes(foldToFit(arrangement, workspaceWidth), moved, to);
 }
 
 /**
- * Collapses panes to a box of their own. They keep their place in the arrangement if they can: next to the
- * tabs they leave they get a slot, and on the other side a column.
+ * Collapses panes. They keep their place, for when they open again. One taken from among the tabs of others
+ * gets a slot of its own beside theirs.
  */
-function moveIcons(arrangement: Arrangement, moved: PaneId[], { side, beside, before }: IconPlace): Arrangement {
-	const iconOrder = slotsByIcon(arrangement)
-		.flatMap((slot) => slot.panes)
-		.filter((pane) => !moved.includes(pane));
-	const box = beside ? iconOrder.filter((pane) => slotOf(arrangement, beside).panes.includes(pane)) : iconOrder;
-	iconOrder.splice(iconOrder.indexOf(box[0]) + (before ? 0 : box.length), 0, ...moved);
-
-	const left = slotOf(arrangement, moved[0]).panes.find((pane) => !moved.includes(pane));
+export function collapsePanes(arrangement: Arrangement, collapsed: PaneId[]): Arrangement {
 	let next = structuredClone(arrangement);
-	if (sideOf(arrangement, moved[0]) !== side) {
-		next = movePanes(arrangement, moved, { place: 'column', side });
-	} else if (left) {
-		const above = iconOrder.indexOf(moved[0]) < iconOrder.indexOf(left);
-		next = movePanes(arrangement, moved, { place: above ? 'above' : 'below', pane: left });
+	// Tabs that share a slot only because the window is narrow each have their own in the arrangement.
+	const slots = [...arrangement.left, ...arrangement.right].flatMap((column) => column.slots);
+	for (const { panes } of slots) {
+		const leaving = panes.filter((pane) => collapsed.includes(pane));
+		const staying = panes.filter((pane) => !collapsed.includes(pane));
+		if (leaving.length === 0) continue;
+		if (staying.length > 0) {
+			const place = panes[0] === leaving[0] ? 'above' : 'below';
+			next = movePanes(next, leaving, { place, pane: staying[0] });
+		}
+		slotOf(next, leaving[0]).collapsed = true;
 	}
-	slotOf(next, moved[0]).collapsed = true;
-	return { ...next, iconOrder };
+	return next;
 }
 
 /** Moves one pane, or all those of a slot together. */
@@ -475,8 +436,8 @@ export function placementStyle({ column, top = 0, height, width }: Placement): s
 /** A saved arrangement with the panes this window has, or null when it is malformed. */
 export function readArrangement(value: unknown): Arrangement | null {
 	if (!isArrangement(value)) return null;
-	const { left, right, widths, iconOrder } = value;
-	return withPanesOfWindow({ left, right, widths, iconOrder });
+	const { left, right, widths } = value;
+	return withPanesOfWindow({ left, right, widths });
 }
 
 /** The arrangement in a stored text, or the default when there is none that can be used. */
@@ -489,7 +450,7 @@ export function parseArrangement(raw: string | null): Arrangement {
 }
 
 function isArrangement(value: unknown): value is Arrangement {
-	const { left, right, widths, iconOrder } = (value ?? {}) as Record<string, unknown>;
+	const { left, right, widths } = (value ?? {}) as Record<string, unknown>;
 	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths)) return false;
 	const columns: unknown[] = [...left, ...right];
 	const panes = columns.flatMap((column) => {
@@ -501,7 +462,7 @@ function isArrangement(value: unknown): value is Arrangement {
 			return isSize(height) && Array.isArray(panes) && panes.length > 0 ? panes : [null];
 		});
 	});
-	return arePanes(panes) && (iconOrder === undefined || (arePanes(iconOrder) && iconOrder.length === panes.length));
+	return arePanes(panes);
 }
 
 /** Whether a list has panes, each of them once. */

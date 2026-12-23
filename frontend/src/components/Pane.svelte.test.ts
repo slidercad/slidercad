@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { DEFAULT_ARRANGEMENT, type PaneId } from '../lib/layout';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import Pane from './Pane.svelte';
-import PaneRail from './PaneRail.svelte';
+import PaneDock from './PaneDock.svelte';
 
 let mounted: Record<string, unknown>[] = [];
 
@@ -15,6 +15,13 @@ function mountPane(pane: PaneId): HTMLElement {
 	mounted.push(mount(Pane, { target, props: { pane, id: `test-${pane}`, children } }));
 	flushSync();
 	return target.querySelector('section')!;
+}
+
+/** Mounts the dock, and returns what finds an icon in it. */
+function mountDock() {
+	mounted.push(mount(PaneDock, { target: document.body }));
+	flushSync();
+	return (name: string) => document.querySelector<HTMLButtonElement>(`.pane-dock [aria-label="${name}"]`)!;
 }
 
 const isHidden = (pane: HTMLElement) => pane.classList.contains('workspace-pane--hidden');
@@ -113,64 +120,63 @@ describe('Pane', () => {
 		expect(selects()).toBe(true);
 	});
 
-	it('collapses from its button or a double-click, and opens again from its icon', async () => {
+	it('collapses from its button, a double-click or its icon in the dock, which opens it again', async () => {
 		const explorer = mountPane('explorer');
-		mounted.push(mount(PaneRail, { target: document.body, props: { side: 'left' } }));
-		flushSync();
-		const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-		expect(button('Show Explorer')).toBeNull();
+		const icon = mountDock()('Explorer');
+		expect(icon.getAttribute('aria-pressed')).toBe('true');
+		const button = document.querySelector<HTMLButtonElement>('button[aria-label="Collapse Explorer"]')!;
 		for (const collapse of [
-			() => button('Collapse Explorer')!.click(),
+			() => button.click(),
 			() => header(explorer).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
+			() => icon.click(),
 		]) {
 			collapse();
 			await tick();
 			expect(isHidden(explorer)).toBe(true);
-			expect(document.activeElement).toBe(button('Show Explorer'));
-			button('Show Explorer')!.click();
+			expect(icon.getAttribute('aria-pressed')).toBe('false');
+			icon.click();
 			await tick();
 			expect(isHidden(explorer)).toBe(false);
-			expect(button('Show Explorer')).toBeNull();
-			expect(document.activeElement).toBe(button('Collapse Explorer'));
 		}
-		button('Collapse Explorer')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+		button.click();
+		await tick();
+		expect(document.activeElement).toBe(icon);
+		icon.click();
+		button.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
 		await tick();
 		expect(isHidden(explorer)).toBe(false);
 	});
 
-	it('shares a box of icons with its tabs, which opens as one and is dragged by its grip or an icon', async () => {
-		mountPane('explorer');
-		const params = mountPane('params');
-		for (const side of ['left', 'right'] as const)
-			mounted.push(mount(PaneRail, { target: document.body, props: { side } }));
-		flushSync();
-		const boxes = () =>
-			[...document.querySelectorAll('.pane-rail__box')].map((box) =>
-				[...box.querySelectorAll('button')].map((icon) => icon.getAttribute('aria-label')),
-			);
-		const collapse = async () => {
-			document.querySelector<HTMLButtonElement>('button[aria-label="Collapse Parameters and README"]')!.click();
-			await tick();
-		};
-		const drag = (from: Element, x: number) => {
-			pointer('pointerdown', from, 1615, 20);
-			pointer('pointermove', from, x, 850);
-			pointer('pointerup', from, x, 850);
-		};
-		await collapse();
-		expect(boxes()).toEqual([['Show Parameters', 'Show README']]);
-		document.querySelector<HTMLButtonElement>('#pane-rail-params')!.click();
+	it('is brought forward or collapsed with its tabs from the dock', async () => {
+		mountPane('params');
+		const icon = mountDock();
+		const lit = () => ['Parameters', 'README'].map((name) => icon(name).getAttribute('aria-pressed') === 'true');
+		expect(lit()).toEqual([true, false]);
+		icon('README').click();
 		await tick();
-		expect(boxes()).toEqual([]);
-		expect(tabs(params)).toHaveLength(2);
+		expect(lit()).toEqual([false, true]);
+		icon('README').click();
+		await tick();
+		expect(['params', 'readme'].map((pane) => workspaceLayout.isCollapsed(pane as PaneId))).toEqual([true, true]);
+	});
 
-		await collapse();
-		drag(document.querySelector('.pane-rail__grip')!, 10);
-		expect(workspaceLayout.collapsedSlots('left')).toEqual([['params', 'readme']]);
-		expect(document.querySelector('.pane-rail--right')).toBeNull();
-		drag(document.querySelector('#pane-rail-readme')!, 1590);
-		expect(boxes()).toEqual([['Show Parameters'], ['Show README']]);
-		expect(document.querySelector('.pane-rail__grip')).toBeNull();
+	it('collapses where it is dropped on the dock, and an icon dragged there only changes the order', () => {
+		const explorer = mountPane('explorer');
+		const icon = mountDock();
+		const drag = (from: Element, x: number, y: number) => {
+			pointer('pointerdown', from, 50, 10);
+			pointer('pointermove', from, x, y);
+			pointer('pointerup', from, x, y);
+		};
+		drag(header(explorer), -10, 400);
+		expect(workspaceLayout.isCollapsed('explorer')).toBe(true);
+		drag(icon('Explorer'), 100, 400);
+		expect(workspaceLayout.isCollapsed('explorer')).toBe(false);
+		drag(icon('Explorer'), -10, 400);
+		expect(workspaceLayout.isCollapsed('explorer')).toBe(false);
+		expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
+		drag(icon('README'), -10, 400);
+		expect(workspaceLayout.dockOrder).toEqual(['params', 'explorer', 'readme']);
 	});
 
 	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {

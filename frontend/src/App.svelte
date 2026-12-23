@@ -12,7 +12,7 @@
 	import ModelWorkspace from './components/ModelWorkspace.svelte';
 	import OnboardingModal from './components/OnboardingModal.svelte';
 	import PaneDragPreview from './components/PaneDragPreview.svelte';
-	import PaneRail from './components/PaneRail.svelte';
+	import PaneDock from './components/PaneDock.svelte';
 	import ReadmePane from './components/ReadmePane.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
 	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
@@ -219,8 +219,8 @@
 {/if}
 
 <div class="flex min-h-0 flex-1">
-	<PaneRail side="left" />
-	<!-- What a drag shows may reach over the icons beside the workspace. -->
+	<PaneDock />
+	<!-- What a drag shows may reach over the dock. -->
 	<div class="relative flex min-w-0 flex-1">
 		<div
 			id="workspace-root"
@@ -241,9 +241,7 @@
 			{/if}
 			<div
 				class="workspace-viewport"
-				class:workspace-viewport--corner={showWindowResizeHandles
-					&& workspaceLayout.hasWindowCorner
-					&& grid.corner.length === 0}
+				class:workspace-viewport--corner={showWindowResizeHandles && grid.corner.length === 0}
 				style={placementStyle(grid.viewport)}
 			>
 				<CadViewport />
@@ -274,7 +272,6 @@
 		</div>
 		<PaneDragPreview />
 	</div>
-	<PaneRail side="right" />
 </div>
 
 <OnboardingModal />

@@ -1,11 +1,12 @@
 import {
 	arrangementOnScreen,
-	collapsedSlots,
+	collapsePanes,
 	columnMaxWidth,
 	columnOf,
 	columnWidth,
 	DEFAULT_ARRANGEMENT,
 	moveFromScreen,
+	PANE_IDS,
 	parseArrangement,
 	sideOf,
 	SLOT_MIN_HEIGHT,
@@ -16,14 +17,14 @@ import {
 	type Arrangement,
 	type Column,
 	type Destination,
-	type IconPlace,
 	type PaneId,
 	type Placement,
 	type Side,
 } from './layout';
-import { dropAt, type Drop, type TabArea } from './paneDrop';
+import { dropAt, type Dock, type Drop, type TabArea } from './paneDrop';
 
 const LAYOUT_STORAGE_KEY = 'slidercad-layout';
+const DOCK_STORAGE_KEY = 'slidercad-dock';
 
 function loadArrangement(): Arrangement {
 	try {
@@ -33,9 +34,29 @@ function loadArrangement(): Arrangement {
 	}
 }
 
+/** The order of the icons in the dock: as the user put them, then any pane that is new since. */
+function loadDockOrder(): PaneId[] {
+	let saved: unknown;
+	try {
+		saved = JSON.parse(localStorage.getItem(DOCK_STORAGE_KEY) ?? '[]');
+	} catch {
+		// The usual order will do.
+	}
+	const known = Array.isArray(saved) ? saved.filter((pane): pane is PaneId => PANE_IDS.includes(pane as PaneId)) : [];
+	return [...new Set([...known, ...PANE_IDS])];
+}
+
+function store(key: string, value: unknown): void {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch {
+		// ignore storage errors
+	}
+}
+
 /**
- * A pane being dragged by its tab or icon, or all those of a slot by their header or box: where the pointer
- * is in the workspace, and what a drop there does.
+ * A pane being dragged by its tab or icon, or all those of a slot by their header: where the pointer is in
+ * the workspace, and what a drop there does.
  */
 interface PaneDrag {
 	panes: PaneId[];
@@ -48,6 +69,8 @@ interface PaneDrag {
 class WorkspaceLayout {
 	/** As the user arranged it. Replaced whole, never changed in place. */
 	arrangement = $state.raw<Arrangement>(loadArrangement());
+	/** Every pane, in the order of their icons in the dock. It is no part of a layout, so that they stay put. */
+	dockOrder = $state.raw<PaneId[]>(loadDockOrder());
 	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
 	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme', 'agent']);
 	width = $state(1200);
@@ -106,22 +129,10 @@ class WorkspaceLayout {
 		return slotOf(this.arrangement, pane).collapsed === true;
 	}
 
-	/** Collapses the slot a pane is in, with all its tabs, to a box of icons at its side of the window. */
+	/** Collapses the slot a pane is in, with all its tabs. */
 	collapse(pane: PaneId): void {
-		const panes = this.tabsWith(pane);
-		this.edit((next) => {
-			for (const each of panes) slotOf(next, each).collapsed = true;
-		});
-		this.save();
+		this.setArrangement(collapsePanes(this.arrangement, this.tabsWith(pane)));
 	}
-
-	/** The panes of each slot collapsed on a side, in the order of their icons. */
-	collapsedSlots(side: Side): PaneId[][] {
-		return collapsedSlots(this.arrangement, side);
-	}
-
-	/** Whether the workspace reaches the window's bottom right corner, where the resize grip is. */
-	hasWindowCorner = $derived(this.collapsedSlots('right').length === 0);
 
 	/** Puts the panes where another arrangement has them, at its sizes. */
 	setArrangement(arrangement: Arrangement): void {
@@ -133,7 +144,7 @@ class WorkspaceLayout {
 	 * Moves a pane, or all those of a slot, from where they are on screen or their icons. They go in front of
 	 * the slot they join, unless only the order of its tabs changes.
 	 */
-	move(moved: PaneId[], to: Destination | IconPlace): void {
+	move(moved: PaneId[], to: Destination): void {
 		const reorders = to.place === 'tab' && this.tabsWith(moved[0]).includes(to.pane);
 		this.setArrangement(moveFromScreen(this.arrangement, moved, to, this.width));
 		if (!reorders) this.bringToFront(this.shown.find((pane) => moved.includes(pane))!);
@@ -141,16 +152,25 @@ class WorkspaceLayout {
 
 	drag = $state.raw<PaneDrag | null>(null);
 
-	/** Drags panes to a point in the workspace. `tabs` and `icons` are where they are on screen. They stay put until `endDrag`. */
-	dragTo(panes: PaneId[], x: number, y: number, tabs: TabArea[], icons: TabArea[]): void {
-		this.drag = { panes, x, y, drop: dropAt(this.arrangement, panes, x, y, this, tabs, icons) };
+	/** Drags panes to a point in the workspace. `tabs` and `dock` are where those are. They stay put until `endDrag`. */
+	dragTo(panes: PaneId[], x: number, y: number, tabs: TabArea[], dock: Dock): void {
+		this.drag = { panes, x, y, drop: dropAt(this.arrangement, panes, x, y, this, tabs, dock) };
 	}
 
 	/** Lets go of the dragged panes, or with `cancel` puts them back. */
 	endDrag(cancel = false): void {
 		const { drag } = this;
 		this.drag = null;
-		if (drag?.drop && !cancel) this.move(drag.panes, drag.drop.to);
+		if (!drag?.drop || cancel) return;
+		const { to } = drag.drop;
+		if (to.place === 'dock') {
+			this.setArrangement(collapsePanes(this.arrangement, drag.panes));
+		} else if (to.place === 'icon') {
+			this.dockOrder = to.order;
+			store(DOCK_STORAGE_KEY, to.order);
+		} else {
+			this.move(drag.panes, to);
+		}
 	}
 
 	/** Starts dragging a column's splitter. Call the result with the distance dragged so far, in px. */
@@ -212,11 +232,7 @@ class WorkspaceLayout {
 	}
 
 	save(): void {
-		try {
-			localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(this.arrangement));
-		} catch {
-			// ignore storage errors
-		}
+		store(LAYOUT_STORAGE_KEY, this.arrangement);
 	}
 
 	/** Changes sizes or what is collapsed in the user's own arrangement. */
