@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { PANES, sum, type PaneId } from '../lib/layout';
 	import { PANE_ICONS } from '../lib/paneIcons';
+	import { slideDuration } from '../lib/paneMotion';
 	import NoticeDot from './NoticeDot.svelte';
 
 	/**
@@ -53,6 +55,7 @@
 		{@const selected = tab === front}
 		{@const Icon = PANE_ICONS[tab]}
 		<button
+			animate:flip={{ duration: slideDuration() }}
 			id={selected ? `pane-tab-${tab}` : undefined}
 			type="button"
 			role="tab"

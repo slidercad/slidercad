@@ -27,7 +27,9 @@ function mountDock() {
 const isHidden = (pane: HTMLElement) => pane.classList.contains('workspace-pane--hidden');
 const tabs = (pane: HTMLElement) => [...pane.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 const header = (pane: HTMLElement) => pane.querySelector<HTMLElement>('.nav-pane__title-row')!;
-const pointer = (type: string, on: EventTarget, clientX: number, clientY: number) => {
+/** Once a drag has begun the workspace has the pointer, as what was pressed may be drawn elsewhere by now. */
+const pointer = (type: string, pressed: EventTarget, clientX: number, clientY: number) => {
+	const on = workspaceLayout.drag ? document.querySelector('.workspace')! : pressed;
 	on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY }));
 	flushSync();
 };
@@ -76,7 +78,9 @@ describe('Pane', () => {
 		expect(workspaceLayout.drag).toBeNull();
 		pointer('pointermove', readme, 100, 850);
 		expect(workspaceLayout.drag?.panes).toEqual(['readme']);
-		expect(workspaceLayout.tabsWith('readme')).toEqual(['params', 'readme']);
+		// The layout shows it there already, but it is the user's own only once they let go.
+		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
+		expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
 		pointer('pointerup', readme, 100, 850);
 		expect(workspaceLayout.drag).toBeNull();
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);

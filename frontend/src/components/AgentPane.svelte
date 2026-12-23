@@ -17,7 +17,7 @@
 	 * SliderCAD did, and then runs until they stop it or quit. Only the desktop app has this pane.
 	 */
 
-	let onScreen = $derived(workspaceLayout.isOnScreen('agent'));
+	let onScreen = $derived(workspaceLayout.isOpen('agent'));
 	let session = $derived(agentSession.session);
 	let ended = $derived(session !== null && !session.running && !agentSession.starting);
 	let model = $derived(studio.modelLoading ? null : studio.activeModel);

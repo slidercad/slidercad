@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ARRANGEMENT, movePanes, slotOf, type Arrangement, type PaneId } from './layout';
-import { dropAt, type Dock, type TabArea } from './paneDrop';
+import { dropAt, type Dock, type Drop, type TabArea } from './paneDrop';
 
 const WORKSPACE = { width: 1600, height: 900 };
 const DOCK: Dock = { area: { left: -36, top: 0, width: 36, height: 900 }, icons: [], isSource: false };
@@ -11,8 +11,13 @@ const tab = (pane: PaneId, left: number, width: number): TabArea => ({
 });
 const TABS = [tab('explorer', 12, 60), tab('params', 1292, 80), tab('readme', 1384, 50)];
 
+/** Where a drop goes and what lights up. */
+function landing(drop: Drop | null) {
+	return drop && { to: drop.to, area: 'area' in drop ? drop.area : undefined };
+}
+
 function drop(pane: PaneId, x: number, y: number, from: Arrangement = DEFAULT_ARRANGEMENT, width = WORKSPACE.width) {
-	return dropAt(from, [pane], x, y, { ...WORKSPACE, width }, TABS, DOCK);
+	return landing(dropAt(from, [pane], x, y, { ...WORKSPACE, width }, TABS, DOCK));
 }
 
 const collapse = (from: Arrangement, ...panes: PaneId[]) => {
@@ -53,38 +58,30 @@ describe('dropAt', () => {
 	});
 
 	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
-		const whole = { left: 0, top: 0, width: 280, height: 900 };
+		// The column gets the width that the parameters ask for.
+		const whole = { left: 0, top: 0, width: 320, height: 900 };
 		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
 		expect(drop('params', 100, 100)).toEqual({
 			to: { place: 'above', pane: 'explorer' },
-			area: { ...whole, height: 450 },
+			area: { ...whole, height: 449 },
 		});
 		expect(drop('params', 100, 850)).toEqual({
 			to: { place: 'below', pane: 'explorer' },
-			area: { ...whole, top: 450, height: 450 },
+			area: { ...whole, top: 450, height: 449 },
 		});
 	});
 
-	it('takes a tab between those in a header, with a line where it goes', () => {
-		const line = (left: number) => ({ area: { left, top: 8, width: 2, height: 24 }, line: true });
+	it('takes a tab between those in a header', () => {
+		const area = { left: 1280, top: 0, width: 320, height: 900 };
 		// The middles of the tabs are at 42, 1332 and 1409.
-		expect(drop('explorer', 1285, 10)).toEqual({
-			to: { place: 'tab', pane: 'params', before: true },
-			...line(1285),
-		});
-		expect(drop('explorer', 1340, 10)).toEqual({
-			to: { place: 'tab', pane: 'readme', before: true },
-			...line(1377),
-		});
-		expect(drop('explorer', 1590, 10)).toEqual({
-			to: { place: 'tab', pane: 'readme', before: false },
-			...line(1439),
-		});
+		expect(drop('explorer', 1285, 10)).toEqual({ to: { place: 'tab', pane: 'params', before: true }, area });
+		expect(drop('explorer', 1340, 10)).toEqual({ to: { place: 'tab', pane: 'readme', before: true }, area });
+		expect(drop('explorer', 1590, 10)).toEqual({ to: { place: 'tab', pane: 'readme', before: false }, area });
 		expect(drop('params', 5, 10)?.to).toEqual({ place: 'tab', pane: 'explorer', before: true });
 	});
 
 	it('puts the tabs of a slot in another order, once the pointer is past the middle of the next one', () => {
-		expect(drop('readme', 1331, 10)?.to).toEqual({ place: 'tab', pane: 'params', before: true });
+		expect(drop('readme', 1331, 10)).toEqual({ to: { place: 'tab', pane: 'params', before: true } });
 		expect(drop('readme', 1333, 10)).toBeNull();
 		expect(drop('params', 1410, 10)?.to).toEqual({ place: 'tab', pane: 'readme', before: false });
 		expect(drop('params', 1408, 10)).toBeNull();
@@ -113,7 +110,7 @@ describe('dropAt', () => {
 
 	it('takes all the tabs of a slot together, and nowhere in the slot itself', () => {
 		const together = (x: number, y: number) =>
-			dropAt(DEFAULT_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, DOCK);
+			landing(dropAt(DEFAULT_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, DOCK));
 		expect(together(300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
 			area: { left: 281, top: 0, width: 320, height: 900 },
@@ -140,13 +137,13 @@ describe('dropAt', () => {
 });
 
 describe('dropAt in the dock', () => {
-	/** With three icons, whose middles are at 18, 46 and 74. */
+	/** With three icons, which end at 31, 59 and 87. */
 	const icons = (['explorer', 'params', 'readme'] as const).map((pane, i) => ({
 		pane,
 		area: { left: -32, top: 5 + i * 28, width: 26, height: 26 },
 	}));
 	const drop = (moved: PaneId[], x: number, y: number, isSource: boolean, from = DEFAULT_ARRANGEMENT) =>
-		dropAt(from, moved, x, y, WORKSPACE, TABS, { ...DOCK, icons, isSource });
+		landing(dropAt(from, moved, x, y, WORKSPACE, TABS, { ...DOCK, icons, isSource }));
 
 	it('collapses what comes from the screen, wherever it is dropped there', () => {
 		const inDock = { to: { place: 'dock' }, area: DOCK.area };
@@ -155,21 +152,13 @@ describe('dropAt in the dock', () => {
 		expect(drop(['readme'], 5, 450, false)?.to).toMatchObject({ place: 'column', side: 'left' });
 	});
 
-	it('puts an icon between two others, with a line there', () => {
-		const line = (top: number) => ({ area: { left: -32, top, width: 26, height: 2 }, line: true });
-		expect(drop(['readme'], -20, 40, true)).toEqual({
-			to: { place: 'icon', order: ['explorer', 'readme', 'params'] },
-			...line(30),
-		});
-		expect(drop(['readme'], -20, 0, true)).toEqual({
-			to: { place: 'icon', order: ['readme', 'explorer', 'params'] },
-			...line(2),
-		});
-		expect(drop(['explorer'], -20, 800, true)).toEqual({
-			to: { place: 'icon', order: ['params', 'readme', 'explorer'] },
-			...line(88),
-		});
-		expect(drop(['params'], -20, 60, true)).toBeNull();
+	it('gives an icon the place of the one under the pointer, and pushes those between aside', () => {
+		const order = (moved: PaneId, y: number) => drop([moved], -20, y, true)?.to;
+		expect(order('readme', 40)).toEqual({ place: 'icon', order: ['explorer', 'readme', 'params'] });
+		expect(order('readme', 0)).toEqual({ place: 'icon', order: ['readme', 'explorer', 'params'] });
+		expect(order('explorer', 40)).toEqual({ place: 'icon', order: ['params', 'explorer', 'readme'] });
+		expect(order('explorer', 800)).toEqual({ place: 'icon', order: ['params', 'readme', 'explorer'] });
+		expect(order('params', 45)).toBeUndefined();
 	});
 
 	it('lets an icon take its pane to a place in the workspace, collapsed or not', () => {

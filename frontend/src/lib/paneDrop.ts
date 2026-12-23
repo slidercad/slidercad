@@ -1,6 +1,7 @@
 import {
 	arrangementFits,
 	arrangementOnScreen,
+	collapsePanes,
 	hasPane,
 	moveFromScreen,
 	sameArrangement,
@@ -24,16 +25,15 @@ export interface Area {
 
 type Size = Pick<Area, 'width' | 'height'>;
 
-/** In the dock: panes collapse there. Dragging an icon puts the icons in another order instead. */
-type DockPlace = { place: 'dock' } | { place: 'icon'; order: PaneId[] };
-
-/** Where dragged panes would land. */
-export interface Drop {
-	to: Destination | DockPlace;
-	/** What to light up: the room it would take, or a line where its tab or icon would go. */
-	area: Area;
-	line?: boolean;
-}
+/** What a drop does: it makes another arrangement of the panes, or puts an icon elsewhere in the dock. */
+export type Drop =
+	| {
+			to: Destination | { place: 'dock' };
+			arrangement: Arrangement;
+			/** What to light up: where the panes land. None when only tabs change their order. */
+			area?: Area;
+	  }
+	| { to: { place: 'icon'; order: PaneId[] } };
 
 /** Where a tab or an icon is on screen, or the title of a pane that has its slot to itself. */
 export interface TabArea {
@@ -52,10 +52,6 @@ export interface Dock {
 /** How near its side a column takes a new one beside it, and the header of a slot, which takes a tab. In px. */
 const COLUMN_EDGE = 32;
 const SLOT_HEADER = 40;
-/** The line where a tab or icon would go: its width, and how far its middle is from the one beside it, in px. */
-const LINE_WIDTH = 2;
-const TAB_LINE_GAP = 6;
-const ICON_LINE_GAP = 2;
 /** How much of a slot under its header splits it, at the top and at the bottom. */
 const SPLIT_SHARE = 0.3;
 
@@ -65,6 +61,8 @@ const SPLIT_SHARE = 0.3;
  * new column. A slot's header takes a tab between the ones there, which `tabs` has for every slot on
  * screen. Under the header, the middle takes a tab after the others, and the top and bottom split the slot
  * in half. Past the left side of the workspace is the dock.
+ *
+ * All of this goes by where things were as the drag began. What is on screen moves to show the result.
  */
 export function dropAt(
 	arrangement: Arrangement,
@@ -75,24 +73,24 @@ export function dropAt(
 	tabs: TabArea[],
 	dock: Dock,
 ): Drop | null {
-	if (x < 0)
-		return dock.isSource ? dropAmongIcons(moved[0], y, dock.icons) : { to: { place: 'dock' }, area: dock.area };
+	if (x < 0) {
+		if (dock.isSource) return dropAmongIcons(moved[0], y, dock.icons);
+		return { to: { place: 'dock' }, arrangement: collapsePanes(arrangement, moved), area: dock.area };
+	}
 
 	const screen = arrangementOnScreen(arrangement, workspace.width);
 	const columns = columnAreas(screen, workspace);
 	x = Math.min(workspace.width, x);
 	const hit = columns.find(({ area }) => x >= area.left && x <= area.left + area.width);
-	const drop = hit ? dropInColumn(screen, moved, x, y, hit, tabs) : dropInView(columns, x, workspace);
-	if (!drop) return null;
-	const result = moveFromScreen(arrangement, moved, drop.to, workspace.width);
+	const to = hit ? dropInColumn(screen, moved, x, y, hit, tabs) : dropInView(columns, x, workspace);
+	if (!to) return null;
+	const result = moveFromScreen(arrangement, moved, to, workspace.width);
 	if (sameArrangement(withoutCollapsed(result), screen) || !arrangementFits(result, workspace.width)) return null;
-	if (drop.area) return { ...drop, area: drop.area };
-	const landed = columnAreas(arrangementOnScreen(result, workspace.width), workspace);
-	return { to: drop.to, area: landed.find(({ column }) => hasPane(column, moved[0]))!.area };
+	const slot = columns.flatMap(slotsIn).find(({ panes }) => panes.includes(moved[0]));
+	if (to.place === 'tab' && slot?.panes.includes(to.pane)) return { to, arrangement: result };
+	const landed = columnAreas(arrangementOnScreen(result, workspace.width), workspace).flatMap(slotsIn);
+	return { to, arrangement: result, area: landed.find(({ panes }) => panes.includes(moved[0]))!.area };
 }
-
-/** A new column's area is left out: it is where the column stands after the move. */
-type Target = { to: Destination; area?: Area; line?: boolean } | null;
 
 interface PlacedColumn {
 	side: Side;
@@ -112,10 +110,10 @@ function columnAreas(screen: Arrangement, workspace: Size): PlacedColumn[] {
 	});
 }
 
-function dropInView(columns: PlacedColumn[], x: number, workspace: Size): Target {
+function dropInView(columns: PlacedColumn[], x: number, workspace: Size): Destination {
 	const inner = (side: Side) => columns.filter((c) => c.side === side).reduce((sum, c) => sum + c.area.width, 0);
 	const middle = (inner('left') + workspace.width - inner('right')) / 2;
-	return { to: { place: 'column', side: x < middle ? 'left' : 'right' } };
+	return { place: 'column', side: x < middle ? 'left' : 'right' };
 }
 
 function dropInColumn(
@@ -125,9 +123,10 @@ function dropInColumn(
 	y: number,
 	hit: PlacedColumn,
 	tabs: TabArea[],
-): Target {
+): Destination | null {
 	const { side, index, area } = hit;
-	const slot = slotAt(hit, y);
+	const slots = slotsIn(hit);
+	const slot = slots.find(({ area }) => y <= area.top + area.height) ?? slots[slots.length - 1];
 	if (y < slot.area.top + SLOT_HEADER) return dropAmongTabs(moved, x, slot.panes, tabs);
 	const fromLeft = x - area.left;
 	const fromOuterSide = side === 'left' ? fromLeft : area.width - fromLeft;
@@ -138,10 +137,10 @@ function dropInColumn(
 }
 
 /** A new column on the outer side of another, or beside the 3D view when there is no other. */
-function newColumnOutside(column: Column | undefined, moved: PaneId[], side: Side): Target {
-	if (!column) return { to: { place: 'column', side } };
+function newColumnOutside(column: Column | undefined, moved: PaneId[], side: Side): Destination | null {
+	if (!column) return { place: 'column', side };
 	const outside = column.slots.flatMap((slot) => slot.panes).find((pane) => !moved.includes(pane));
-	return outside ? { to: { place: 'column', side, outside } } : null;
+	return outside ? { place: 'column', side, outside } : null;
 }
 
 interface PlacedSlot {
@@ -149,63 +148,39 @@ interface PlacedSlot {
 	area: Area;
 }
 
-function slotAt({ column, area }: PlacedColumn, y: number): PlacedSlot {
+function slotsIn({ column, area }: PlacedColumn): PlacedSlot[] {
 	const heights = slotHeights(column, area.height);
 	let top = 0;
-	let index = 0;
-	while (index < heights.length - 1 && y > top + heights[index]) {
-		top += heights[index] + SPLITTER_SIZE;
-		index++;
-	}
-	return { panes: column.slots[index].panes, area: { ...area, top, height: heights[index] } };
+	return column.slots.map(({ panes }, i) => {
+		const slot = { panes, area: { ...area, top, height: heights[i] } };
+		top += heights[i] + SPLITTER_SIZE;
+		return slot;
+	});
 }
 
 /** Before the first tab whose middle is past the pointer, or after the last one. */
-function dropAmongTabs(moved: PaneId[], x: number, panes: PaneId[], tabs: TabArea[]): Target {
+function dropAmongTabs(moved: PaneId[], x: number, panes: PaneId[], tabs: TabArea[]): Destination | null {
 	const others = tabs.filter((tab) => !moved.includes(tab.pane) && panes.includes(tab.pane));
 	if (others.length === 0) return null;
 	const next = others.find(({ area }) => x < area.left + area.width / 2);
-	const beside = next ?? others[others.length - 1];
-	const { left, top, width, height } = beside.area;
-	const middle = next ? left - TAB_LINE_GAP : left + width + TAB_LINE_GAP;
-	return {
-		to: { place: 'tab', pane: beside.pane, before: next !== undefined },
-		area: { left: middle - LINE_WIDTH / 2, top, width: LINE_WIDTH, height },
-		line: true,
-	};
+	return { place: 'tab', pane: (next ?? others[others.length - 1]).pane, before: next !== undefined };
 }
 
-/** Before the first icon whose middle is below the pointer, or after the last one. */
+/** In the place of the icon under the pointer, which makes room together with those between them. */
 function dropAmongIcons(moved: PaneId, y: number, icons: TabArea[]): Drop | null {
-	const others = icons.filter(({ pane }) => pane !== moved);
-	const next = others.find(({ area }) => y < area.top + area.height / 2);
-	const order = others.map(({ pane }) => pane);
-	order.splice(next ? others.indexOf(next) : others.length, 0, moved);
-	if (order.every((pane, i) => pane === icons[i].pane)) return null;
-	const { left, top, width, height } = (next ?? others[others.length - 1]).area;
-	const middle = next ? top - ICON_LINE_GAP : top + height + ICON_LINE_GAP;
-	return {
-		to: { place: 'icon', order },
-		area: { left, top: middle - LINE_WIDTH / 2, width, height: LINE_WIDTH },
-		line: true,
-	};
+	const under = icons.find(({ area }) => y <= area.top + area.height) ?? icons[icons.length - 1];
+	if (under.pane === moved) return null;
+	const order = icons.map(({ pane }) => pane).filter((pane) => pane !== moved);
+	order.splice(icons.indexOf(under), 0, moved);
+	return { to: { place: 'icon', order } };
 }
 
-function dropInSlot(moved: PaneId[], y: number, { panes, area }: PlacedSlot): Target {
+function dropInSlot(moved: PaneId[], y: number, { panes, area }: PlacedSlot): Destination | null {
 	const others = panes.filter((pane) => !moved.includes(pane));
 	if (others.length === 0) return null;
-	const beside = others[others.length - 1];
-
+	const pane = others[others.length - 1];
 	const underHeader = (y - area.top - SLOT_HEADER) / (area.height - SLOT_HEADER);
-	const height = Math.round(area.height / 2);
-	if (underHeader < SPLIT_SHARE) {
-		return { to: { place: 'above', pane: beside }, area: { ...area, height } };
-	}
-	if (underHeader > 1 - SPLIT_SHARE) {
-		return {
-			to: { place: 'below', pane: beside },
-			area: { ...area, top: area.top + area.height - height, height },
-		};
-	}
-	return others.length < panes.length ? null : { to: { place: 'tab', pane: beside }, area };
+	if (underHeader < SPLIT_SHARE) return { place: 'above', pane };
+	if (underHeader > 1 - SPLIT_SHARE) return { place: 'below', pane };
+	return others.length < panes.length ? null : { place: 'tab', pane };
 }

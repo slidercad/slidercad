@@ -17,6 +17,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- **Dragging a section shows the layout you will get.** The other sections, tabs and dock icons slide aside as you move, and the new place lights up. Let go to keep it, or press Escape to put everything back.
 - **One dock, always at the left of the window.** It has an icon for every section, lit while the section is on screen. Click one to open or collapse it, drop a section on the dock to collapse it, or drag the icons into the order you like. Before, icons came and went on either side as sections were collapsed.
 
 ## [0.13.0] - 2026-12-22

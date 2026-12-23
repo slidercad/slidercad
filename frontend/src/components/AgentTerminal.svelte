@@ -30,7 +30,10 @@
 	const FULL_RESET = '\x1bc';
 
 	let host: HTMLDivElement;
-	let onScreen = $derived(workspaceLayout.isOnScreen('agent'));
+	const fit = new FitAddon();
+	let onScreen = $derived(workspaceLayout.isOpen('agent'));
+	/** Whether the terminal takes the size of the pane. During a drag that changes with every place passed. */
+	let fits = $derived(onScreen && workspaceLayout.drag === null);
 	let usable = $derived(onScreen && agentSession.running && !agentSession.choosing);
 	let terminal = $state.raw<Terminal>();
 
@@ -43,6 +46,10 @@
 		// After whatever opened the pane has moved the focus itself.
 		const frame = requestAnimationFrame(() => shown.focus());
 		return () => cancelAnimationFrame(frame);
+	});
+
+	$effect(() => {
+		if (terminal && fits) fit.fit();
 	});
 
 	// Panes drawn as cards have their own background. The rest of the theme is watched for below.
@@ -105,7 +112,6 @@
 			theme: readTerminalTheme(host),
 			windowsPty: studio.os === 'windows' ? { backend: 'conpty' } : undefined,
 		});
-		const fit = new FitAddon();
 		shown.loadAddon(fit);
 		shown.loadAddon(new WebLinksAddon((_event, url) => openLink(url)));
 		shown.loadAddon(new Unicode11Addon());
@@ -139,7 +145,7 @@
 		});
 		// Out of sight it has a size of its own, for which the agent need not draw.
 		const sizes = new ResizeObserver(() => {
-			if (onScreen) fit.fit();
+			if (fits) fit.fit();
 		});
 		sizes.observe(host);
 		// The theme and the user's own colours are both set on the root element.

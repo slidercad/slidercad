@@ -25,6 +25,7 @@
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { PANE_IDS, placementStyle } from './lib/layout';
 	import { paneForKey } from './lib/paneHints';
+	import { noteBeforeSlide } from './lib/paneMotion';
 	import { studio } from './lib/studioState.svelte';
 	import { isTextEntry } from './lib/textEntry';
 	import { shouldShowWindowResizeHandles } from './lib/windowResize';
@@ -59,6 +60,16 @@
 		if (!held || other) return null;
 		return e.key === back ? 'back' : e.key === forward ? 'forward' : null;
 	}
+
+	// The layout follows a drag, and the panes slide into it. Letting go changes nothing more.
+	let dragged = workspaceLayout.drag;
+	$effect.pre(() => {
+		const { drag } = workspaceLayout;
+		if (workspaceEl && drag !== dragged) {
+			void tick().then(noteBeforeSlide(workspaceEl, (drag ?? dragged)?.panes ?? []));
+		}
+		dragged = drag;
+	});
 
 	function navigate(direction: 'back' | 'forward') {
 		if (dialogOpen()) return;
