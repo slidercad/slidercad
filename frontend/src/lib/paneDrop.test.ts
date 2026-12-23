@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ARRANGEMENT, movePanes, slotOf, type Arrangement, type PaneId } from './layout';
+import { collapsePanes, DEFAULT_ARRANGEMENT, movePanes, type Arrangement, type PaneId } from './layout';
 import { dropAt, type Dock, type Drop, type TabArea } from './paneDrop';
 
 const WORKSPACE = { width: 1600, height: 900 };
@@ -19,12 +19,6 @@ function landing(drop: Drop | null) {
 function drop(pane: PaneId, x: number, y: number, from: Arrangement = DEFAULT_ARRANGEMENT, width = WORKSPACE.width) {
 	return landing(dropAt(from, [pane], x, y, { ...WORKSPACE, width }, TABS, DOCK));
 }
-
-const collapse = (from: Arrangement, ...panes: PaneId[]) => {
-	const next = structuredClone(from);
-	for (const pane of panes) slotOf(next, pane).collapsed = true;
-	return next;
-};
 
 // The Explorer spans 0 to 280, and the parameters, with the README's tab, 1280 to 1600.
 describe('dropAt', () => {
@@ -102,7 +96,7 @@ describe('dropAt', () => {
 	});
 
 	it('leaves what is collapsed out of it', () => {
-		expect(drop('readme', 5, 450, collapse(DEFAULT_ARRANGEMENT, 'explorer'))).toEqual({
+		expect(drop('readme', 5, 450, collapsePanes(DEFAULT_ARRANGEMENT, ['explorer']))).toEqual({
 			to: { place: 'column', side: 'left' },
 			area: { left: 0, top: 0, width: 360, height: 900 },
 		});
@@ -162,7 +156,7 @@ describe('dropAt in the dock', () => {
 	});
 
 	it('lets an icon take its pane to a place in the workspace, collapsed or not', () => {
-		const collapsed = collapse(DEFAULT_ARRANGEMENT, 'explorer');
+		const collapsed = collapsePanes(DEFAULT_ARRANGEMENT, ['explorer']);
 		expect(drop(['explorer'], 1400, 450, true, collapsed)?.to).toEqual({ place: 'tab', pane: 'readme' });
 		expect(drop(['readme'], 300, 450, true)?.to).toEqual({ place: 'column', side: 'left' });
 	});

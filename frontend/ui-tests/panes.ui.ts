@@ -83,12 +83,12 @@ test('a collapsed pane leaves its room to the others, and comes back where it wa
 	const view = page.locator('#cad-viewer-root');
 	const [explorer, viewBefore] = [await boxOf(app.explorer), await boxOf(view)];
 
-	await page.getByRole('button', { name: 'Collapse Explorer' }).click();
+	await app.explorer.getByRole('button', { name: 'Collapse Column' }).click();
 	await expect(app.explorer).toBeHidden();
 	await expect.poll(async () => (await boxOf(view)).width).toBeGreaterThan(viewBefore.width + 200);
 
 	await page.reload();
-	await expect(page.getByRole('button', { name: 'Collapse Parameters' })).toBeVisible();
+	await expect(app.parameters).toBeVisible();
 	await expect(app.explorer).toBeHidden();
 	await app.dock.getByRole('button', { name: 'Explorer' }).click();
 	await expect(app.explorer).toBeVisible();
@@ -137,7 +137,7 @@ test('a layout is saved, picked again, renamed and deleted', async ({ app }) => 
 	};
 	await app.open('Gridfinity Bin');
 	await drag(page, page.getByRole('tab', { name: 'Parameters' }), app.explorer, 0.5, 0.95);
-	await page.getByRole('button', { name: 'Collapse Explorer' }).click();
+	await app.dock.getByRole('button', { name: 'Explorer' }).click();
 	const saved = await boxOf(app.parameters);
 
 	await menuEntry('Save Current Layout…');

@@ -2,27 +2,27 @@
 	import { onDestroy, tick, type Snippet } from 'svelte';
 	import { PANES, placementStyle, type PaneId } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
-	import { withPaneShortcut } from '../lib/paneHints';
 	import { studio } from '../lib/studioState.svelte';
 	import { shouldShowWindowResizeHandles } from '../lib/windowResize';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucidePanelLeftClose from '~icons/lucide/panel-left-close';
+	import LucidePanelRightClose from '~icons/lucide/panel-right-close';
 	import IconButton from './IconButton.svelte';
 	import PaneTabs from './PaneTabs.svelte';
 
 	/**
 	 * One of the workspace's panes, in its place in the workspace's grid. Its header has the tabs of the
 	 * slot it is in, or its title when it has the slot to itself. Dragging a tab moves that pane, and
-	 * dragging the header anywhere else moves the slot with all its tabs. The header's button, or a
-	 * double-click on it, collapses the slot to its icons in the dock. Behind another tab or collapsed, the pane stays mounted and
-	 * laid out, so it keeps its scroll position.
+	 * dragging the header anywhere else moves the slot with all its tabs. A double-click on it collapses the
+	 * slot, and the button in the highest header of a column collapses all of that. Behind another tab or
+	 * collapsed, the pane stays mounted and laid out, so it keeps its scroll position.
 	 */
 	interface Props {
 		pane: PaneId;
 		id: string;
 		/** Buttons at the right of the header. */
 		actions?: Snippet;
-		/** Rows under the title, inside the header. */
+		/** Rows under the title, inside the header. They may draw nothing. */
 		toolbar?: Snippet;
 		children: Snippet;
 		element?: HTMLElement;
@@ -31,9 +31,12 @@
 	let { pane, id, actions, toolbar, children, element = $bindable() }: Props = $props();
 
 	let tabs = $derived(workspaceLayout.tabsWith(pane));
-	let collapseLabel = $derived(`Collapse ${tabs.map((tab) => PANES[tab].title).join(' and ')}`);
+	let onRight = $derived(workspaceLayout.sideOf(pane) === 'right');
+	let hasColumnButton = $derived(workspaceLayout.isAtTop(pane));
 	/** As many as any of its tabs has, so that every tab leaves the tabs the same room. */
-	let reservedButtons = $derived(tabs.length > 1 ? Math.max(...tabs.map((tab) => PANES[tab].headerButtons)) : 0);
+	let reservedButtons = $derived(
+		tabs.length > 1 ? Math.max(...tabs.map((tab) => PANES[tab].headerButtons)) + Number(hasColumnButton) : 0,
+	);
 	let atResizeGrip = $derived(
 		workspaceLayout.grid.corner.includes(pane)
 			&& shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
@@ -50,10 +53,20 @@
 		document.getElementById(`pane-tab-${tab}`)?.focus();
 	}
 
-	async function collapse() {
-		workspaceLayout.collapse(pane);
+	/** Focus goes to the icon that opens this pane again. */
+	async function focusIcon() {
 		await tick();
 		document.getElementById(`pane-dock-${pane}`)?.focus();
+	}
+
+	function collapse() {
+		workspaceLayout.collapse(tabs);
+		void focusIcon();
+	}
+
+	function collapseColumn() {
+		workspaceLayout.collapseColumn(pane);
+		void focusIcon();
 	}
 
 	/** Whether a press in the header's top row is on something of its own there, and not on the title or a tab. */
@@ -76,25 +89,25 @@
 	class="workspace-pane bg-base-100"
 	class:workspace-pane--hidden={!workspaceLayout.isOnScreen(pane)}
 	class:workspace-pane--corner={atResizeGrip}
-	class:workspace-pane--right={workspaceLayout.sideOf(pane) === 'right'}
+	class:workspace-pane--right={onRight}
 	class:workspace-pane--lowest={placement.height === undefined}
 	style={placementStyle(placement)}
 >
 	<div class="workspace-pane__content">
-		<div class="nav-pane__header flex shrink-0 flex-col gap-2">
+		<div class="nav-pane__header">
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
 				class="nav-pane__title-row"
 				onpointerdown={startDrag}
 				ondblclick={(evt) => {
-					if (!isOnControl(evt.target)) void collapse();
+					if (!isOnControl(evt.target)) collapse();
 				}}
 			>
 				{#if tabs.length > 1}
 					<PaneTabs {tabs} front={pane} onSelect={(tab) => void showTab(tab)} />
 				{:else}
 					<span
-						class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase opacity-70"
+						class="min-w-0 truncate text-xs font-semibold tracking-wider uppercase"
 						title={PANES[pane].title}
 						data-pane={pane}
 					>
@@ -103,15 +116,16 @@
 				{/if}
 				<div class="nav-pane__actions" style:--buttons={reservedButtons}>
 					{@render actions?.()}
-					<IconButton
-						icon={LucidePanelLeftClose}
-						label={collapseLabel}
-						title={withPaneShortcut(collapseLabel, pane, studio)}
-						onclick={() => void collapse()}
-					/>
+					{#if hasColumnButton}
+						<IconButton
+							icon={onRight ? LucidePanelRightClose : LucidePanelLeftClose}
+							label="Collapse Column"
+							onclick={collapseColumn}
+						/>
+					{/if}
 				</div>
 			</div>
-			{@render toolbar?.()}
+			<div class="nav-pane__toolbar">{@render toolbar?.()}</div>
 		</div>
 		{@render children()}
 	</div>

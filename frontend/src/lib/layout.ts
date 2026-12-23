@@ -13,8 +13,6 @@ export interface Slot {
 	panes: PaneId[];
 	/** Its share of the column, relative to the other slots' heights. */
 	height: number;
-	/** Left out on screen, where only its icons in the dock are. It keeps its place and size. */
-	collapsed?: boolean;
 }
 
 export interface Column {
@@ -29,6 +27,11 @@ export interface Arrangement {
 	right: Column[];
 	/** The width each pane was last dragged to, if any, for when it has a column to itself again. */
 	widths?: Partial<Record<PaneId, number>>;
+	/**
+	 * The panes left out on screen, where only their icons in the dock are. Each keeps its place and size.
+	 * Those that were collapsed together, such as a column, are a group and open together.
+	 */
+	collapsedGroups?: PaneId[][];
 }
 
 export type Side = 'left' | 'right';
@@ -42,15 +45,15 @@ interface PaneInfo {
 	minWidth: number;
 	/** The width it starts with. */
 	width: number;
-	/** The most buttons its header can have. */
+	/** The most buttons its header can have, besides the one that collapses its column. */
 	headerButtons: number;
 }
 
 export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 5 },
-	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 2 },
-	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 2 },
-	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 520, headerButtons: 3 },
+	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 4 },
+	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
+	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 1 },
+	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 520, headerButtons: 2 },
 };
 
 /** The panes this window has. The AI agent runs programs, so only the desktop app has it, never a browser. */
@@ -127,15 +130,11 @@ function withPanesOfWindow(arrangement: Arrangement): Arrangement {
 	const panes = panesOf(next);
 	for (const pane of panes) if (!PANE_IDS.includes(pane)) takePanes(next, [pane]);
 	const missing = PANE_IDS.filter((pane) => !panes.includes(pane));
-	for (const pane of missing) {
-		const column = newColumn([pane]);
-		column.slots[0].collapsed = true;
-		next.right.unshift(column);
-	}
-	return next;
+	for (const pane of missing) next.right.unshift(newColumn([pane]));
+	return missing.reduce((arrangement, pane) => collapsePanes(arrangement, [pane]), next);
 }
 
-function panesOf({ left, right }: Arrangement): PaneId[] {
+export function panesOf({ left, right }: Arrangement): PaneId[] {
 	return [...left, ...right].flatMap((column) => column.slots.flatMap((slot) => slot.panes));
 }
 
@@ -157,11 +156,19 @@ export function sideOf(arrangement: Arrangement, pane: PaneId): Side {
 	return arrangement.left.includes(columnOf(arrangement, pane)) ? 'left' : 'right';
 }
 
-/** An arrangement's columns and slots that are not collapsed. */
+export function isCollapsed({ collapsedGroups = [] }: Arrangement, pane: PaneId): boolean {
+	return collapsedGroups.some((group) => group.includes(pane));
+}
+
+/** An arrangement without the panes that are collapsed, nor the slots and columns that leaves empty. */
 export function withoutCollapsed(arrangement: Arrangement): Arrangement {
+	const openSlots = ({ slots }: Column) =>
+		slots
+			.map((slot) => ({ ...slot, panes: slot.panes.filter((pane) => !isCollapsed(arrangement, pane)) }))
+			.filter((slot) => slot.panes.length > 0);
 	const [left, right] = SIDES.map((side) =>
 		arrangement[side]
-			.map((column) => ({ ...column, slots: column.slots.filter((slot) => !slot.collapsed) }))
+			.map((column) => ({ ...column, slots: openSlots(column) }))
 			.filter((column) => column.slots.length > 0),
 	);
 	return { ...arrangement, left, right };
@@ -282,30 +289,23 @@ export function moveFromScreen(
 	return movePanes(foldToFit(arrangement, workspaceWidth), moved, to);
 }
 
-/**
- * Collapses panes. They keep their place, for when they open again. One taken from among the tabs of others
- * gets a slot of its own beside theirs.
- */
-export function collapsePanes(arrangement: Arrangement, collapsed: PaneId[]): Arrangement {
-	let next = structuredClone(arrangement);
-	// Tabs that share a slot only because the window is narrow each have their own in the arrangement.
-	const slots = [...arrangement.left, ...arrangement.right].flatMap((column) => column.slots);
-	for (const { panes } of slots) {
-		const leaving = panes.filter((pane) => collapsed.includes(pane));
-		const staying = panes.filter((pane) => !collapsed.includes(pane));
-		if (leaving.length === 0) continue;
-		if (staying.length > 0) {
-			const place = panes[0] === leaving[0] ? 'above' : 'below';
-			next = movePanes(next, leaving, { place, pane: staying[0] });
-		}
-		slotOf(next, leaving[0]).collapsed = true;
-	}
-	return next;
+/** Collapses panes together. They keep their place, for when they open again. */
+export function collapsePanes(arrangement: Arrangement, panes: PaneId[]): Arrangement {
+	return { ...arrangement, collapsedGroups: [...(arrangement.collapsedGroups ?? []), panes] };
 }
 
-/** Moves one pane, or all those of a slot together. */
+/** Opens panes where they were, each with those it was collapsed together with. */
+export function openPanes(arrangement: Arrangement, panes: PaneId[]): Arrangement {
+	const stillCollapsed = arrangement.collapsedGroups?.filter((group) => !group.some((pane) => panes.includes(pane)));
+	return { ...arrangement, collapsedGroups: stillCollapsed };
+}
+
+/** Moves one pane, or all those of a slot together. One that was collapsed opens, without the rest of its group. */
 export function movePanes(arrangement: Arrangement, moved: PaneId[], to: Destination): Arrangement {
 	const next = structuredClone(arrangement);
+	next.collapsedGroups = next.collapsedGroups
+		?.map((group) => group.filter((pane) => !moved.includes(pane)))
+		.filter((group) => group.length > 0);
 	const from = takePanes(next, moved);
 	const joined = to.place === 'column' ? addColumn(next, moved, to) : joinColumn(next, moved, to);
 	const movesColumn = to.place === 'column' && from.slots.length === 0;
@@ -436,8 +436,8 @@ export function placementStyle({ column, top = 0, height, width }: Placement): s
 /** A saved arrangement with the panes this window has, or null when it is malformed. */
 export function readArrangement(value: unknown): Arrangement | null {
 	if (!isArrangement(value)) return null;
-	const { left, right, widths } = value;
-	return withPanesOfWindow({ left, right, widths });
+	const { left, right, widths, collapsedGroups } = value;
+	return withPanesOfWindow({ left, right, widths, collapsedGroups });
 }
 
 /** The arrangement in a stored text, or the default when there is none that can be used. */
@@ -450,15 +450,15 @@ export function parseArrangement(raw: string | null): Arrangement {
 }
 
 function isArrangement(value: unknown): value is Arrangement {
-	const { left, right, widths } = (value ?? {}) as Record<string, unknown>;
+	const { left, right, widths, collapsedGroups = [] } = (value ?? {}) as Record<string, unknown>;
 	if (!Array.isArray(left) || !Array.isArray(right) || !areWidths(widths)) return false;
+	if (!Array.isArray(collapsedGroups) || !collapsedGroups.every(Array.isArray)) return false;
 	const columns: unknown[] = [...left, ...right];
 	const panes = columns.flatMap((column) => {
 		const { slots, width } = (column ?? {}) as Record<string, unknown>;
 		if (!isSize(width) || !Array.isArray(slots) || slots.length === 0) return [null];
 		return slots.flatMap((slot: unknown) => {
-			const { panes, height, collapsed } = (slot ?? {}) as Record<string, unknown>;
-			if (collapsed !== undefined && typeof collapsed !== 'boolean') return [null];
+			const { panes, height } = (slot ?? {}) as Record<string, unknown>;
 			return isSize(height) && Array.isArray(panes) && panes.length > 0 ? panes : [null];
 		});
 	});

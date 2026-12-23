@@ -660,7 +660,7 @@ describe('StudioState', () => {
 			await state.selectModel('lib/box');
 			state.showTab('readme');
 			await state.selectModel('lib/cap');
-			state.togglePane('readme');
+			workspaceLayout.collapse(['params', 'readme']);
 			expect(workspaceLayout.isCollapsed('params')).toBe(true);
 
 			state.goBack();
@@ -675,6 +675,21 @@ describe('StudioState', () => {
 			state.togglePane('readme');
 			state.togglePane('readme');
 			expect(state.readmeModel?.id).toBe('lib/cap');
+		});
+
+		it('leaves a README that was collapsed by itself closed, with the parameters in front', async () => {
+			await state.selectModel('lib/box');
+			state.showTab('readme');
+			await state.selectModel('lib/cap');
+			state.togglePane('readme');
+			expect(workspaceLayout.isOnScreen('params')).toBe(true);
+
+			state.goBack();
+			await place();
+			expect(state.activeModelId).toBe('lib/box');
+			expect(workspaceLayout.isCollapsed('readme')).toBe(true);
+			expect(workspaceLayout.isOnScreen('params')).toBe(true);
+			expect(state.canGoBack).toBe(false);
 		});
 
 		it('returns to the Explorer when the README was opened over it', async () => {

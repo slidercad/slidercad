@@ -20,6 +20,7 @@ const terminal = {
 	write: () => {},
 	clear: () => {},
 	replay: () => {},
+	end: () => {},
 	submit: () => Promise.resolve(true),
 	focus: () => {},
 };
@@ -103,7 +104,7 @@ describe('AgentPane', () => {
 		receive({ recent: ['claude'] });
 		await tick();
 		expect(sent).toEqual([]);
-		workspaceLayout.collapse('agent');
+		workspaceLayout.collapse(['agent']);
 		flushSync();
 		workspaceLayout.show('agent');
 		flushSync();

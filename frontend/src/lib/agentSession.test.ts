@@ -42,6 +42,7 @@ async function setup() {
 		write: vi.fn(),
 		clear: vi.fn(),
 		replay: vi.fn(),
+		end: vi.fn(),
 		submit: vi.fn(() => Promise.resolve(true)),
 		focus: vi.fn(),
 	};
@@ -176,9 +177,20 @@ describe('agentSession', () => {
 		page.onState({ ...found, session: running });
 		agentSession.notice();
 		expect(agentSession.unseen).toBe(false);
-		workspaceLayout.collapse('agent');
+		workspaceLayout.collapse(['agent']);
 		page.onState({ ...found, session: { ...running, running: false } });
 		expect(agentSession.unseen).toBe(true);
+	});
+
+	it('leaves the terminal to be read once the agent has ended, also after the page reloads', async () => {
+		const { terminal } = await setup();
+		page.onState({ ...found, session: running });
+		page.onHistory(new Uint8Array());
+		expect(terminal.end).not.toHaveBeenCalled();
+		page.onState({ ...found, session: { ...running, running: false } });
+		expect(terminal.end).toHaveBeenCalledTimes(1);
+		page.onHistory(new Uint8Array());
+		expect(terminal.end).toHaveBeenCalledTimes(2);
 	});
 
 	it('can start again after a start that failed', async () => {

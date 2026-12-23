@@ -46,9 +46,9 @@
 			{@const prevNode = i > 0 ? nodes[i - 1] : undefined}
 			<!--
         Space above a library, to part its header from whatever the library before it
-        left on screen. Not after a collapsed library: two tinted header bands with a
-        transparent gap between them read as a missing row, where back-to-back bands
-        divided by their own borders read as a list. The first library never gets it —
+        left on screen. Not after a collapsed library: two header bands with a gap
+        between them read as a missing row, where back-to-back bands divided by their
+        own borders read as a list. The first library never gets it —
         it would push the tree off the top of the pane.
       -->
 			{@const spaceAbove =

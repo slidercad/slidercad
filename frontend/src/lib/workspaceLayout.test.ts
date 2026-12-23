@@ -79,27 +79,79 @@ describe('collapsing', () => {
 		workspaceLayout.show('params');
 	});
 
-	it('takes a slot off the screen with its tabs, and opens it on the one asked for', () => {
-		workspaceLayout.collapse('params');
-		expect(widths()).toEqual([280]);
-		expect(collapsed()).toEqual(['params', 'readme']);
-		expect(workspaceLayout.isOnScreen('params')).toBe(false);
-		expect(workspaceLayout.tabsWith('params')).toEqual(['params', 'readme']);
+	it('takes a column off the screen, and opens all of it with the pane asked for in front', () => {
+		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
+		expect(PANE_IDS.map((pane) => workspaceLayout.isAtTop(pane))).toEqual([true, false, false]);
+		workspaceLayout.collapseColumn('explorer');
+		expect(widths()).toBeUndefined();
+		expect(collapsed()).toEqual(['explorer', 'params', 'readme']);
 
 		workspaceLayout.show('readme');
-		expect(widths()).toEqual([280, 320]);
-		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
 		expect(collapsed()).toEqual([]);
+		expect(PANE_IDS.filter((pane) => workspaceLayout.isOnScreen(pane))).toEqual(['explorer', 'readme']);
+	});
+
+	it('leaves a pane that was collapsed before its column out when that opens', () => {
+		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
+		workspaceLayout.collapse(['readme']);
+		workspaceLayout.collapseColumn('params');
+		workspaceLayout.show('params');
+		expect(collapsed()).toEqual(['readme']);
+	});
+
+	it('leaves the other column at the same side, unless a narrow window folds them into one', () => {
+		workspaceLayout.move(['readme'], { place: 'column', side: 'right' });
+		workspaceLayout.collapseColumn('readme');
+		expect(collapsed()).toEqual(['readme']);
+		workspaceLayout.show('readme');
+		workspaceLayout.width = 1000;
+		workspaceLayout.collapseColumn('readme');
+		expect(collapsed()).toEqual(['params', 'readme']);
+	});
+
+	it('takes every pane off the screen, and opens those that were on it', () => {
+		workspaceLayout.collapse(['readme']);
+		workspaceLayout.toggleAll();
+		expect(collapsed()).toEqual(['explorer', 'params', 'readme']);
+		workspaceLayout.toggleAll();
+		expect(collapsed()).toEqual(['readme']);
+
+		// From the dock, one column at a time.
+		workspaceLayout.toggleAll();
+		workspaceLayout.show('params');
+		expect(collapsed()).toEqual(['explorer', 'readme']);
+	});
+
+	it('takes one tab off the screen and leaves the others at the size they had', () => {
+		resizeColumn('right', -80);
+		workspaceLayout.show('readme');
+		workspaceLayout.collapse(['readme']);
+		expect(widths()).toEqual([280, 400]);
+		expect(collapsed()).toEqual(['readme']);
+		expect(workspaceLayout.isOnScreen('params')).toBe(true);
+		expect(workspaceLayout.tabsWith('params')).toEqual(['params']);
+
+		workspaceLayout.show('readme');
+		expect(widths()).toEqual([280, 400]);
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+		expect(workspaceLayout.tabsWith('params')).toEqual(['params', 'readme']);
+	});
+
+	it('ends for a tab dropped beside the one it was next to, which it goes in front of', () => {
+		workspaceLayout.collapse(['readme']);
+		workspaceLayout.move(['readme'], { place: 'tab', pane: 'params', before: true });
+		expect(workspaceLayout.tabsWith('params')).toEqual(['readme', 'params']);
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
 	});
 
 	it('ends for what is dropped back on screen, with the same tab in front', () => {
 		workspaceLayout.show('readme');
-		workspaceLayout.collapse('readme');
+		workspaceLayout.collapse(['params', 'readme']);
 		workspaceLayout.move(['params', 'readme'], { place: 'below', pane: 'explorer' });
 		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['params', 'readme']);
 
-		workspaceLayout.collapse('readme');
+		workspaceLayout.collapse(['params', 'readme']);
 		workspaceLayout.move(['params'], { place: 'column', side: 'right' });
 		expect(workspaceLayout.isOnScreen('params')).toBe(true);
 		expect(collapsed()).toEqual(['readme']);
@@ -110,7 +162,7 @@ describe('collapsing', () => {
 		workspaceLayout.move(['readme'], { place: 'below', pane: 'params' });
 		workspaceLayout.startSlotResize('right', 0, 0)(-150);
 		expect(height('explorer')).toBeCloseTo(299, -1);
-		workspaceLayout.collapse('explorer');
+		workspaceLayout.collapse(['explorer']);
 		workspaceLayout.startSlotResize('right', 0, 0)(100);
 		workspaceLayout.show('explorer');
 		expect(height('explorer')).toBeCloseTo(299, -1);
@@ -118,7 +170,7 @@ describe('collapsing', () => {
 
 	it('leaves the right column to resize when another is collapsed before it', () => {
 		workspaceLayout.move(['readme'], { place: 'column', side: 'right' });
-		workspaceLayout.collapse('params');
+		workspaceLayout.collapse(['params']);
 		resizeColumn('right', -40);
 		expect(widths()).toEqual([280, 400]);
 		workspaceLayout.show('params');

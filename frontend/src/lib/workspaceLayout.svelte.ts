@@ -5,8 +5,11 @@ import {
 	columnOf,
 	columnWidth,
 	DEFAULT_ARRANGEMENT,
+	isCollapsed,
 	moveFromScreen,
+	openPanes,
 	PANE_IDS,
+	panesOf,
 	parseArrangement,
 	sideOf,
 	SLOT_MIN_HEIGHT,
@@ -120,31 +123,55 @@ class WorkspaceLayout {
 
 	/** The same, but only by where the user has put it: not while a drag shows it somewhere for now. */
 	isOpen(pane: PaneId): boolean {
-		if (slotOf(this.arrangement, pane).collapsed) return false;
+		if (isCollapsed(this.arrangement, pane)) return false;
 		const tabs = slotOf(arrangementOnScreen(this.arrangement, this.width), pane).panes;
 		return this.shown.find((other) => tabs.includes(other)) === pane;
 	}
 
-	/** Brings a pane to the front of its slot, which stays collapsed if it is. */
+	/** Brings a pane to the front of its slot. What is collapsed stays so. */
 	bringToFront(pane: PaneId): void {
 		this.shown = inFront(this.shown, [pane]);
 	}
 
-	/** Puts a pane on screen: in front of its slot, which opens if it is collapsed. */
+	/** Puts a pane on screen: in front of its slot, and opened with its group if it is collapsed. */
 	show(pane: PaneId): void {
 		this.bringToFront(pane);
-		if (!this.isCollapsed(pane)) return;
-		this.edit((next) => delete slotOf(next, pane).collapsed);
-		this.save();
+		if (this.isCollapsed(pane)) this.setArrangement(openPanes(this.arrangement, [pane]));
 	}
 
 	isCollapsed(pane: PaneId): boolean {
-		return slotOf(this.view.arrangement, pane).collapsed === true;
+		return isCollapsed(this.view.arrangement, pane);
 	}
 
-	/** Collapses the slot a pane is in, with all its tabs. */
-	collapse(pane: PaneId): void {
-		this.setArrangement(collapsePanes(this.arrangement, this.tabsWith(pane)));
+	/** Collapses panes together, which leaves their room to those beside them. */
+	collapse(panes: PaneId[]): void {
+		this.setArrangement(collapsePanes(this.arrangement, panes));
+	}
+
+	/** Whether a pane is in the highest slot of its column on screen, whose header has the column's button. */
+	isAtTop(pane: PaneId): boolean {
+		return this.grid.panes[pane]?.top === 0;
+	}
+
+	/** Collapses every pane in the column that this one is in on screen. */
+	collapseColumn(pane: PaneId): void {
+		this.collapse(panesIn(columnOf(this.screen, pane)));
+	}
+
+	/** Whether any pane is on screen beside the 3D view. */
+	anyOnScreen = $derived(panesOf(this.screen).length > 0);
+	/** What toggleAll last collapsed, which is what it opens again. */
+	private collapsedByToggle: PaneId[] = PANE_IDS;
+
+	/** Collapses every column that is on screen, or opens them again once none is. */
+	toggleAll(): void {
+		if (this.anyOnScreen) {
+			const columns = [...this.screen.left, ...this.screen.right].map(panesIn);
+			this.collapsedByToggle = columns.flat();
+			this.setArrangement(columns.reduce(collapsePanes, this.arrangement));
+		} else {
+			this.setArrangement(openPanes(this.arrangement, this.collapsedByToggle));
+		}
 	}
 
 	/** Puts the panes where another arrangement has them, at its sizes. */
@@ -158,7 +185,7 @@ class WorkspaceLayout {
 	 * the slot they join, unless only the order of its tabs changes.
 	 */
 	move(moved: PaneId[], to: Destination): void {
-		const reorders = to.place === 'tab' && this.tabsWith(moved[0]).includes(to.pane);
+		const reorders = to.place === 'tab' && !this.isCollapsed(moved[0]) && this.tabsWith(moved[0]).includes(to.pane);
 		this.setArrangement(moveFromScreen(this.arrangement, moved, to, this.width));
 		if (!reorders) this.shown = inFront(this.shown, moved);
 	}
@@ -181,7 +208,7 @@ class WorkspaceLayout {
 		if (!drag?.drop || cancel) return;
 		const { to } = drag.drop;
 		if (to.place === 'dock') {
-			this.setArrangement(collapsePanes(this.arrangement, drag.panes));
+			this.collapse(drag.panes);
 		} else if (to.place === 'icon') {
 			this.dockOrder = to.order;
 			store(DOCK_STORAGE_KEY, to.order);
@@ -252,12 +279,16 @@ class WorkspaceLayout {
 		store(LAYOUT_STORAGE_KEY, this.arrangement);
 	}
 
-	/** Changes sizes or what is collapsed in the user's own arrangement. */
+	/** Changes sizes in the user's own arrangement. */
 	private edit(change: (next: Arrangement) => void): void {
 		const next = structuredClone(this.arrangement);
 		change(next);
 		this.arrangement = next;
 	}
+}
+
+function panesIn({ slots }: Column): PaneId[] {
+	return slots.flatMap((slot) => slot.panes);
 }
 
 /** The panes last shown first, once those moved are shown. Of several, the one in front stays there. */
