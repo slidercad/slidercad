@@ -19,6 +19,13 @@
 
 	let { tabs, front, onSelect }: Props = $props();
 
+	/**
+	 * The tabs, as an array that is replaced only when one comes, goes or moves. `tabs` is a new one at every
+	 * step of a resize, and drawing from that would have them slide after their pane each time.
+	 */
+	let order = $derived(tabs.join(' '));
+	let steadyTabs = $derived(order.split(' ') as PaneId[]);
+
 	let row: HTMLDivElement | undefined = $state();
 	/** Sizes in px, none until the row has been drawn. */
 	let measured = $state.raw<{ room: number; gap: number; names: number[] } | null>(null);
@@ -29,7 +36,7 @@
 
 	// Names that are not shown stay in their tabs, out of the flow, so that they can still be measured.
 	$effect(() => {
-		if (!row || tabs.length === 0) return;
+		if (!row || steadyTabs.length === 0) return;
 		const element = row;
 		const labels = [...element.querySelectorAll<HTMLElement>('.nav-pane__tab-label')];
 		const observer = new ResizeObserver(() => {
@@ -51,7 +58,7 @@
 	class="nav-pane__tabs tabs-border tabs tabs-xs"
 	class:nav-pane__tabs--icons={asIcons}
 >
-	{#each tabs as tab (tab)}
+	{#each steadyTabs as tab (tab)}
 		{@const selected = tab === front}
 		{@const Icon = PANE_ICONS[tab]}
 		<button

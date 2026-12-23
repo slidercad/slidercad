@@ -1,5 +1,5 @@
 import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ARRANGEMENT, type PaneId } from '../lib/layout';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import Pane from './Pane.svelte';
@@ -110,6 +110,27 @@ describe('Pane', () => {
 		pointer('pointerup', readme, 1300, 20);
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme', 'params']);
 		expect(workspaceLayout.isOnScreen('params')).toBe(true);
+	});
+
+	it('slides its tabs when their order changes, and not after a pane that is resized', async () => {
+		const both = tabs(mountPane('params'));
+		let x = 0;
+		// Never in the same place twice, as while the pane they are in is resized.
+		for (const tab of both) tab.getBoundingClientRect = () => new DOMRect(x++, 8, 80, 24);
+		const animate = vi.fn(() => ({ cancel: () => {} }) as unknown as Animation);
+		for (const tab of both) tab.animate = animate;
+
+		const resize = workspaceLayout.startColumnResize('right', 0);
+		for (const distance of [-10, -20, -30]) {
+			resize(distance);
+			await tick();
+		}
+		expect(animate).not.toHaveBeenCalled();
+
+		workspaceLayout.move(['readme'], { place: 'tab', pane: 'params', before: true });
+		await tick();
+		expect(tabs(document.body).map((tab) => tab.dataset.pane)).toEqual(['readme', 'params']);
+		expect(animate).toHaveBeenCalled();
 	});
 
 	it('selects no text while the pointer is down on its header', () => {
