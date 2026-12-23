@@ -159,6 +159,7 @@ describe('a drag', () => {
 		dragTo('readme', 110, 840);
 		expect(workspaceLayout.drag).toBe(drag);
 		expect(workspaceLayout.pointer).toEqual({ x: 110, y: 840 });
+		expect([workspaceLayout.isOnScreen('readme'), workspaceLayout.isOpen('readme')]).toEqual([true, false]);
 		dragTo('readme', -10, 840);
 		expect(workspaceLayout.isCollapsed('readme')).toBe(true);
 		workspaceLayout.endDrag(true);

@@ -44,6 +44,7 @@ func main() {
 
 	app := desktop.New(desktop.Options{
 		Server:  srv,
+		Config:  cfgStore,
 		Dialogs: dialogs,
 		Assets:  assets,
 		Icon:    appIcon,

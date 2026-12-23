@@ -277,17 +277,3 @@ export function listAnd(items: string[]): string {
 
 /** The guide to setting up an AI agent and asking it for a part. */
 export const AGENT_GUIDE_URL = 'https://github.com/slidercad/slidercad/blob/main/docs/AI_AGENTS.md';
-
-/**
- * A first request to paste into an AI agent, naming the library new models go
- * in. The skill already asks which dimensions should be adjustable; the prompt
- * repeats it because the agent may not have the skill yet.
- */
-export function starterPrompt(folder: string): string {
-	const where = folder ? `in ${folder}` : 'in my own SliderCAD library';
-	return [
-		`Use the slidercad-modeling skill to make a new SliderCAD model ${where}, following the AGENTS.md there.`,
-		'The part: [what it is, what it holds or attaches to, and its rough size].',
-		'Before writing code, suggest which dimensions should be adjustable and ask me to confirm.',
-	].join('\n');
-}

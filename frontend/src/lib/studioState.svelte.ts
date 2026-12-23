@@ -1,5 +1,6 @@
 import type { AccentColors, AccentRole } from './accentColors';
 import { applyAccentColors } from './accentColorsDom';
+import { modelOnScreen, type ModelOnScreen } from './agentRequests';
 import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
@@ -229,8 +230,8 @@ export class StudioState {
 	hasMissingRequires = $derived(Object.values(this.libraryStatuses).some((s) => s.missing_requires.length > 0));
 	/** A library row Manage Libraries should scroll to when it opens. */
 	librariesFocusId = $state<string | null>(null);
-	/** The library the Ask AI Agent dialog writes a prompt for; null when it is closed. */
-	agentPromptLibraryId = $state<string | null>(null);
+	/** What the Ask AI Agent dialog is about: a new model in a library, or a change to one there. Null when closed. */
+	agentPrompt = $state.raw<{ libraryId: string; model?: ModelOnScreen } | null>(null);
 	/** The library whose own README is open in a dialog. */
 	readmeLibraryId = $state<string | null>(null);
 	settingsOpen = $state(false);
@@ -1051,9 +1052,20 @@ export class StudioState {
 		this.dismissReadOnlyNotice(libraryId);
 	}
 
-	/** Opens the Ask AI Agent dialog with a first request for a new model in this library. */
-	openAgentPrompt(libraryId: string): void {
-		this.agentPromptLibraryId = libraryId;
+	/** Opens the Ask AI Agent dialog for a new model in a library. */
+	askForNewModel(libraryId: string): void {
+		this.agentPrompt = { libraryId };
+	}
+
+	/** Opens the Ask AI Agent dialog for a change to the open model, as it is on screen. */
+	askToEditModel(): void {
+		const model = this.activeModel;
+		if (!model) return;
+		const changed = changedParams(this.params, this.presetDefaults);
+		this.agentPrompt = {
+			libraryId: model.library_id,
+			model: modelOnScreen(model, this.selectedPreset, changed),
+		};
 	}
 
 	/** Opens a model with its README showing. */

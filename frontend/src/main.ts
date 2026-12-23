@@ -1,17 +1,14 @@
 import { mount } from 'svelte';
 import './styles.css';
 import App from './App.svelte';
+import { inDesktopWindow, WAILS_RUNTIME_URL } from './lib/desktopWindow';
 
 // Load Wails desktop runtime when running inside a native WebView so
 // --wails-draggable titlebar dragging and frameless edge resizing work on Linux & macOS.
-const wailsWin = window as unknown as {
-	webkit?: { messageHandlers?: { external?: { postMessage?: unknown } } };
-	chrome?: { webview?: { postMessage?: unknown } };
-};
-if (wailsWin.webkit?.messageHandlers?.external?.postMessage || wailsWin.chrome?.webview?.postMessage) {
+if (inDesktopWindow()) {
 	const runtimeScript = document.createElement('script');
 	runtimeScript.type = 'module';
-	runtimeScript.src = '/wails/runtime.js';
+	runtimeScript.src = WAILS_RUNTIME_URL;
 	document.head.appendChild(runtimeScript);
 }
 

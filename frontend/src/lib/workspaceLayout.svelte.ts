@@ -67,7 +67,7 @@ class WorkspaceLayout {
 	/** Every pane, in the order of their icons in the dock. It is no part of a layout, so that they stay put. */
 	dockOrder = $state.raw<PaneId[]>(loadDockOrder());
 	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
-	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme']);
+	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme', 'agent']);
 	width = $state(1200);
 	height = $state(760);
 
@@ -116,6 +116,13 @@ class WorkspaceLayout {
 	/** Whether a pane is on screen, rather than collapsed or behind another in its slot. */
 	isOnScreen(pane: PaneId): boolean {
 		return !this.isCollapsed(pane) && this.frontOf(pane) === pane;
+	}
+
+	/** The same, but only by where the user has put it: not while a drag shows it somewhere for now. */
+	isOpen(pane: PaneId): boolean {
+		if (slotOf(this.arrangement, pane).collapsed) return false;
+		const tabs = slotOf(arrangementOnScreen(this.arrangement, this.width), pane).panes;
+		return this.shown.find((other) => tabs.includes(other)) === pane;
 	}
 
 	/** Brings a pane to the front of its slot, which stays collapsed if it is. */

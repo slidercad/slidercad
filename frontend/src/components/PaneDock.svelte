@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { agentSession } from '../lib/agentSession.svelte';
 	import { PANES } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { withPaneShortcut } from '../lib/paneHints';
@@ -9,6 +10,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import IconButton from './IconButton.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 
 	/**
 	 * The strip at the left of the window with an icon for every pane, lit while the pane is on screen. A click
@@ -45,7 +47,11 @@
 				onpointerdown={(evt) => {
 					if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane], { byIcon: true });
 				}}
-			/>
+			>
+				{#if pane === 'agent' && agentSession.unseen}
+					<NoticeDot tone="info" />
+				{/if}
+			</IconButton>
 		</div>
 	{/each}
 </div>

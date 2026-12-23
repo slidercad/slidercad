@@ -60,6 +60,7 @@ slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
 ├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo library, slidercad-modeling skill
 ├── internal/
+│   ├── agent/               # The user's AI agent in a terminal, for the AI Agent pane (desktop only)
 │   ├── config/              # Atomic config.json persistence
 │   ├── desktop/             # Platform shells; the only package importing Wails
 │   │   ├── app_wails.go     #   Wails v3 desktop bindings (//go:build !server)
@@ -68,6 +69,7 @@ slidercad/
 │   │   └── icon_*.go        #   Linux .desktop entry & icon provisioning
 │   ├── fsutil/              # Shared filesystem helpers (atomic writes, link detection)
 │   ├── presets/             # presets.json storage & sparse diffs
+│   ├── proctree/            # Stops a process with everything it started, on every system
 │   ├── server/              # Web-portable Go net/http REST API + SSE (zero Wails imports)
 │   ├── setup/               # Python/uv detection, provisioning, starter downloads
 │   ├── skills/              # Bundled modeling-skill install & packaging

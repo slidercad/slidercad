@@ -108,6 +108,7 @@ type Config struct {
 	OnboardingSkipped   bool                   `json:"onboarding_skipped,omitempty"`
 	EditorCommand       string                 `json:"editor_command,omitempty"`
 	SlicerCommand       string                 `json:"slicer_command,omitempty"`
+	RecentAgents        []string               `json:"recent_agents,omitempty"` // those the AI Agent pane has run (agent.Agent.ID), the latest first
 	ExportQuality       string                 `json:"export_quality,omitempty"`
 	DismissedSkillHash  string                 `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 	CustomSkillDirs     []string               `json:"custom_skill_dirs,omitempty"`
@@ -176,6 +177,7 @@ func cloneConfig(src Config) Config {
 	}
 	out.ThemeColors = maps.Clone(src.ThemeColors)
 	out.Layouts = slices.Clone(src.Layouts)
+	out.RecentAgents = slices.Clone(src.RecentAgents)
 	if src.CheckForUpdates != nil {
 		v := *src.CheckForUpdates
 		out.CheckForUpdates = &v

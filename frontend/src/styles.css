@@ -646,6 +646,49 @@ dialog.studio-dialog {
 		--list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
 		--list-item-active-ancestor-bg: transparent;
 
+		/* The AI agent's terminal. Its colours are the theme's text roles, so they are legible on its panes. */
+		--terminal-bg: var(--color-base-100);
+		--terminal-color: var(--color-base-content);
+		--terminal-cursor-color: var(--color-base-content);
+		--terminal-selection-bg: color-mix(in oklab, var(--color-primary) 35%, transparent);
+		--terminal-scrollbar-color: var(--nav-pane-scrollbar-color);
+		--terminal-font-family: var(--font-mono);
+		--terminal-font-size: var(--text-xs);
+		--terminal-pad: calc(var(--spacing) * 2);
+		--terminal-black: var(--color-base-300);
+		--terminal-red: var(--error-text-color);
+		--terminal-green: var(--success-text-color);
+		--terminal-yellow: var(--warning-text-color);
+		--terminal-blue: var(--primary-text-color);
+		--terminal-magenta: var(--secondary-text-color);
+		--terminal-cyan: var(--info-text-color);
+		--terminal-white: color-mix(in oklab, var(--color-base-content) 85%, var(--color-base-100));
+		--terminal-bright-black: color-mix(in oklab, var(--color-base-content) 60%, var(--color-base-100));
+		--terminal-bright-red: color-mix(in oklab, var(--terminal-red) 80%, var(--color-base-content));
+		--terminal-bright-green: color-mix(in oklab, var(--terminal-green) 80%, var(--color-base-content));
+		--terminal-bright-yellow: color-mix(in oklab, var(--terminal-yellow) 80%, var(--color-base-content));
+		--terminal-bright-blue: color-mix(in oklab, var(--terminal-blue) 80%, var(--color-base-content));
+		--terminal-bright-magenta: color-mix(in oklab, var(--terminal-magenta) 80%, var(--color-base-content));
+		--terminal-bright-cyan: color-mix(in oklab, var(--terminal-cyan) 80%, var(--color-base-content));
+		--terminal-bright-white: var(--color-base-content);
+		/* What is above and in place of it: the agent's name and buttons, and the list to start one from */
+		--agent-toolbar-gap: calc(var(--spacing) * 2);
+		--agent-menu-font-size: var(--text-xs);
+		--agent-menu-gap: calc(var(--spacing) * 1.5);
+		--agent-menu-pad: var(--spacing);
+		--agent-menu-radius: var(--radius-field);
+		--agent-menu-hover-bg: var(--list-item-hover-bg);
+		--agent-request-max-height: calc(var(--spacing) * 48);
+		--agent-request-pad: calc(var(--spacing) * 2);
+		--agent-request-border-color: var(--pane-line-color);
+		--agent-start-font-size: var(--text-xs);
+		--agent-start-gap: calc(var(--spacing) * 3);
+		--agent-start-max-width: calc(var(--spacing) * 96);
+		--agent-start-agent-pad: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
+		--agent-start-agent-border-color: var(--pane-line-color);
+		--agent-start-agent-hover-bg: var(--list-item-hover-bg);
+		--agent-start-icon-size: calc(var(--spacing) * 3.5);
+
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
 		--nav-pane-pad-y: 0.75rem;
@@ -1884,6 +1927,7 @@ dialog.studio-dialog {
 	 * pane is a card on one surface, with its header as the top of it and its sections as cards inside.
 	 */
 	.workspace--cards {
+		--terminal-bg: var(--pane-card-bg);
 		--splitter-color: transparent;
 		--viewport-stage-pad: var(--pane-card-margin);
 		--markdown-table-head-bg: var(--pane-card-section-bg);
@@ -1915,6 +1959,11 @@ dialog.studio-dialog {
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
 		background-color: var(--pane-card-bg);
+	}
+
+	/* A terminal is as tall as it can be, whatever is in it. */
+	.workspace--cards .workspace-pane__content:has(> .agent-terminal) {
+		flex: 1;
 	}
 
 	.workspace--cards .nav-pane__header {
@@ -2580,6 +2629,136 @@ dialog.studio-dialog {
 	/* Behind another tab of its slot, or collapsed. It keeps its layout, and with it its scroll position. */
 	.workspace-pane--hidden {
 		visibility: hidden;
+	}
+
+	/* The AI Agent pane's body: the terminal, and until the first session the start screen over it. */
+	.agent-terminal {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		background-color: var(--terminal-bg);
+	}
+
+	/* The terminal measures this element, so the space around it is the parent's. */
+	.agent-terminal__screen {
+		position: absolute;
+		inset: var(--terminal-pad) 0 var(--terminal-pad) var(--terminal-pad);
+		overflow: hidden;
+		font-family: var(--terminal-font-family);
+		font-size: var(--terminal-font-size);
+	}
+
+	.agent-terminal--idle .agent-terminal__screen {
+		visibility: hidden;
+	}
+
+	.agent-start {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--agent-start-gap);
+		overflow-y: auto;
+		padding: var(--nav-pane-pad-y) var(--nav-pane-gutter);
+		font-size: var(--agent-start-font-size);
+	}
+
+	.agent-start > * {
+		max-width: var(--agent-start-max-width);
+	}
+
+	.agent-start__library,
+	.agent-start__buttons {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--agent-toolbar-gap);
+	}
+
+	.agent-start__agents {
+		width: 100%;
+		overflow: hidden;
+		border: var(--border) solid var(--agent-start-agent-border-color);
+		border-radius: var(--radius-field);
+	}
+
+	.agent-start__agent {
+		display: flex;
+		align-items: center;
+		gap: var(--agent-toolbar-gap);
+		width: 100%;
+		padding: var(--agent-start-agent-pad);
+		text-align: start;
+		cursor: pointer;
+	}
+
+	.agent-start__agent:hover {
+		background-color: var(--agent-start-agent-hover-bg);
+	}
+
+	.agent-start__icon {
+		width: var(--agent-start-icon-size);
+		height: var(--agent-start-icon-size);
+	}
+
+	.agent-start__agents > li + li {
+		border-top: var(--border) solid var(--agent-start-agent-border-color);
+	}
+
+	.agent-request {
+		overflow-y: auto;
+		max-height: var(--agent-request-max-height);
+		border: var(--border) solid var(--agent-request-border-color);
+		border-radius: var(--radius-field);
+		padding: var(--agent-request-pad);
+		line-height: var(--leading-relaxed);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.agent-toolbar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--agent-toolbar-gap);
+	}
+
+	.agent-toolbar__requests {
+		display: flex;
+		flex-shrink: 0;
+		margin-inline-start: auto;
+		gap: var(--spacing);
+	}
+
+	.agent-menu__trigger {
+		display: flex;
+		align-items: center;
+		gap: var(--agent-menu-gap);
+		/* Its text starts on the gutter, like the title above it. */
+		margin-inline-start: calc(-1 * var(--agent-menu-pad));
+		max-width: fit-content;
+		border-radius: var(--agent-menu-radius);
+		padding: var(--agent-menu-pad);
+		font-size: var(--agent-menu-font-size);
+		cursor: pointer;
+	}
+
+	.agent-menu__trigger:hover {
+		background-color: var(--agent-menu-hover-bg);
+	}
+
+	.agent-menu__agent {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 500;
+	}
+
+	.agent-menu__chevron {
+		flex-shrink: 0;
+		width: calc(var(--spacing) * 3);
+		height: calc(var(--spacing) * 3);
 	}
 
 	/* While a pane is dragged, by its header or its icon, the workspace has the pointer. */

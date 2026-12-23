@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import AgentPane from './components/AgentPane.svelte';
 	import Alert from './components/Alert.svelte';
 	import CadViewport from './components/CadViewport.svelte';
 	import ExportModal from './components/ExportModal.svelte';
@@ -22,7 +23,7 @@
 	import Splitter from './components/Splitter.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
-	import { placementStyle } from './lib/layout';
+	import { PANE_IDS, placementStyle } from './lib/layout';
 	import { paneForKey } from './lib/paneHints';
 	import { noteBeforeSlide } from './lib/paneMotion';
 	import { studio } from './lib/studioState.svelte';
@@ -110,7 +111,7 @@
 			return;
 		}
 
-		// Shows a pane or collapses it (Ctrl+1 to Ctrl+3). In a browser the keys switch between its own tabs.
+		// Shows a pane or collapses it (Ctrl+1 to Ctrl+4). In a browser the keys switch between its own tabs.
 		const pane = studio.hasDesktop ? paneForKey(e) : undefined;
 		if (pane) {
 			e.preventDefault();
@@ -245,6 +246,9 @@
 			<ModelWorkspace />
 			{#if workspaceLayout.frontOf('readme') === 'readme'}
 				<ReadmePane />
+			{/if}
+			{#if PANE_IDS.includes('agent')}
+				<AgentPane />
 			{/if}
 			<div
 				class="workspace-viewport"

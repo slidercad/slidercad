@@ -14,10 +14,42 @@ wizard's **AI Agent** step installs it for the agents it finds, and **Settings �
 AI Agents** can install or update it at any time. SliderCAD tells you when an
 update ships a newer skill.
 
-## 2. Open SliderCAD's folder in your agent
+## 2. Open the AI Agent pane
 
-Open the folder that holds your libraries, `slidercad` in your Documents folder
-(or in your home folder if there is no Documents folder). It contains:
+The desktop app can run your agent beside your model. Click the robot icon in
+the dock at the left of the window, or press **Ctrl+4** (**⌘4** on macOS), and
+pick your agent. From then on it starts when you open the pane. It works in the
+library of the model you have open, or in your own library when that one is
+read-only. The menu at the agent's name starts it in another library, switches
+to another agent you have used, or goes on with the last conversation, for when
+SliderCAD closed before it was finished. **Other Agents…** there lists every
+agent found.
+
+The pane runs the agent's command-line program, with the account and settings
+you already use there. It finds Claude Code, Codex, Gemini CLI, Antigravity,
+GitHub Copilot, Cursor and OpenCode. If yours is missing, install its
+command-line version, check that it starts in a terminal, and press **Look for
+Agents** in that list.
+
+- **Edit Model…** asks for a change to the model you have open. Say what should
+  be different, and SliderCAD adds the model's file, its preset and the values
+  you changed. **Ask** sends your agent the request you see.
+- **New Model…** asks for a new part in the same way. For everything after that,
+  type in the terminal.
+- **Shift+Enter** starts a new line. **Ctrl+C** copies selected text, and
+  interrupts the agent when none is selected.
+- Collapsing the pane leaves the agent working. A dot on its icon means the
+  agent rang or ended. Closing SliderCAD ends it.
+- **New session** starts over in the same library.
+
+Most agents ask whether you trust the folder the first time. The pane is a
+terminal and no more: the agent can do whatever you allow it to.
+
+### Using an agent outside SliderCAD
+
+An agent in its own app, your editor or a terminal works as well. Open the
+folder that holds your libraries, `slidercad` in your Documents folder (or in
+your home folder if there is no Documents folder). It contains:
 
 - `my-models/`, your own library, where new models go;
 - `slidercad-models/` and `demo/`, which the agent reads as worked examples;

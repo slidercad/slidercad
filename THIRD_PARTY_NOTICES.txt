@@ -24,6 +24,16 @@ components. Their respective licenses and notices are listed below.
   Copyright (c) 2019 Yusuke Inuzuka
   https://github.com/yuin/goldmark
 
+- github.com/charmbracelet/x: xpty (v0.1.4), conpty (v0.2.0), term (v0.2.2), termios (v0.1.1)
+  License: MIT License
+  Copyright (c) 2023 Charmbracelet, Inc.
+  https://github.com/charmbracelet/x
+
+- github.com/creack/pty (v1.1.24)
+  License: MIT License
+  Copyright (c) 2011 Keith Rarick
+  https://github.com/creack/pty
+
 - github.com/coder/websocket (v1.8.14)
   License: ISC License
   Copyright (c) 2025 Coder
@@ -78,6 +88,14 @@ Runtime JavaScript Dependencies:
   License: Zlib License
   Copyright © 2015 Raoul van Rüschen
   https://github.com/pmndrs/postprocessing
+
+- @xterm/xterm (6.0.0), with @xterm/addon-fit (0.11.0), @xterm/addon-unicode11 (0.9.0),
+  @xterm/addon-web-links (0.12.0) and @xterm/addon-webgl (0.19.0)
+  License: MIT License
+  Copyright (c) 2017-2019, The xterm.js authors
+  Copyright (c) 2014-2016, SourceLair Private Company
+  Copyright (c) 2012-2013, Christopher Jeffrey
+  https://github.com/xtermjs/xterm.js
 
 Compiled Frontend Frameworks / Styling (compiled at build time):
 

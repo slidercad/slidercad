@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 const workerStartupTimeout = 30 * time.Second
@@ -48,7 +50,7 @@ type Manager struct {
 	pythonPath       string
 	libraries        []LibrarySpec
 	cmd              *exec.Cmd
-	proc             *procHandle
+	proc             *proctree.Tree
 	doneCh           chan struct{}
 	baseURL          string
 	authToken        string
@@ -270,7 +272,7 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 
 	cmd := exec.Command(pythonPath, args...)
 	cmd.Dir = workDir
-	configureCmd(cmd)
+	proctree.Configure(cmd)
 	cmd.Env = envWithWorkerToken(token)
 
 	stdout, err := cmd.StdoutPipe()
@@ -290,7 +292,7 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 		return errors.New(msg)
 	}
 
-	proc := attachProcess(cmd)
+	proc := proctree.Attach(cmd.Process)
 	doneCh := make(chan struct{})
 	var ioWG sync.WaitGroup
 	ioWG.Add(2)
@@ -356,7 +358,7 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 	go func() {
 		ioWG.Wait()
 		waitErr := cmd.Wait()
-		proc.close()
+		proc.Close()
 		// Recorded before doneCh closes: send waits on doneCh and then expects the manager to
 		// know the worker is gone.
 		m.onProcessExited(cmd, waitErr)
@@ -387,19 +389,19 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 		return nil
 
 	case err := <-errCh:
-		proc.kill()
+		proc.Kill()
 		<-doneCh
 		m.setErr(err.Error())
 		return err
 
 	case <-ctx.Done():
-		proc.kill()
+		proc.Kill()
 		<-doneCh
 		m.setErr(ctx.Err().Error())
 		return ctx.Err()
 
 	case <-timer.C:
-		proc.kill()
+		proc.Kill()
 		<-doneCh
 		msg := "timed out waiting for python worker startup (30s)"
 		m.setErr(msg)
@@ -562,7 +564,7 @@ func (m *Manager) stopLocked() {
 	m.schemas.clear()
 
 	if proc != nil {
-		proc.kill()
+		proc.Kill()
 	} else if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}

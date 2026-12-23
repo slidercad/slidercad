@@ -76,6 +76,28 @@ workstation:
       loopback tests), host allowlisting across redirects, decompression
       entry/size limits, and link checks that cover symlinks as well as Windows
       junctions.
+- **AI Agent Pane (desktop only):** The pane runs a coding agent the user
+  already has, in a terminal, with the user's permissions. What it may read,
+  change or run is between the user and that agent: SliderCAD adds no limits and
+  answers none of its questions.
+    - Nothing starts by itself. An agent runs when the user picks one or opens
+      the pane, never because SliderCAD started, and it ends, with everything it
+      started, when the user stops it or quits.
+    - The page and SliderCAD exchange its text through the webview's own channel
+      (a Wails stream), not the HTTP API, so no other program or web page can
+      reach it. `-tags server` builds do not contain the code.
+    - The page names an agent from a fixed list and a library by their IDs. It
+      cannot send a command, an argument or a folder.
+    - To find agents as a terminal would, SliderCAD starts the user's login
+      shell once to read its `PATH`, when the pane is first shown or the user
+      first writes a request for an agent, and when asked to look again.
+    - A request SliderCAD writes (with a model's path, preset and values) is
+      shown in full first. It has control characters removed, so a name in a
+      downloaded library cannot press Enter. It is sent when the user presses
+      **Ask** or **Send**, and only once it shows in the agent's prompt:
+      otherwise the Enter could approve something the agent was asking.
+    - Programs in the terminal cannot write to the clipboard, and a link in it
+      opens only when clicked, and only if it is `https`.
 - **Outbound Update Checks:** Besides downloads the user starts (the starter
   library, `uv`, Python packages), the desktop app asks `api.github.com` for the
   latest SliderCAD release, and for the latest commit of each library downloaded
@@ -164,9 +186,15 @@ do.
 - **No keyboard or mouse monitoring.** SliderCAD sees keys and clicks only while
   its own window is in front, like any app.
 - **Clipboard only when you ask.** SliderCAD writes to the clipboard when you
-  press a Copy button, and reads it only when you paste into one of its fields.
+  copy something, and reads it only when you paste into one of its fields. When
+  you paste a picture into the AI Agent pane, SliderCAD passes on the key, and
+  the agent reads the picture itself.
+- **Your AI agent is your own.** An agent you run in the AI Agent pane is a
+  separate program with its own account, and what you ask it goes to its maker
+  under their terms. SliderCAD keeps the latest part of what it prints in memory
+  to show it, and saves none of it.
 - **No telemetry.** SliderCAD has no server. It sends no usage data, crash
-  reports, or diagnostics anywhere. Its only network traffic is listed under
+  reports, or diagnostics anywhere. Its own network traffic is all listed under
   _Outbound Update Checks_ above: GitHub, and the Python and packages that `uv`
   downloads when you set up an environment.
 - **Logs and errors stay on your computer.** Errors and tracebacks appear in the

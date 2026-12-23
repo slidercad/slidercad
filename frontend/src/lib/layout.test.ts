@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	arrangementOnScreen,
 	collapsePanes,
@@ -276,9 +276,25 @@ describe('parseArrangement', () => {
 		expect(parseArrangement(JSON.stringify(saved))).toEqual(saved);
 	});
 
-	it('falls back to the default for anything it cannot show whole', () => {
+	it('adds a pane that is missing, collapsed at the right edge', () => {
 		const without = structuredClone(DEFAULT_ARRANGEMENT);
 		without.right[0].slots[0].panes = ['params'];
+		const read = parseArrangement(JSON.stringify(without));
+		expect(shape(read)).toEqual([['explorer'], ['readme', 'params']]);
+		expect(slotOf(read, 'readme').collapsed).toBe(true);
+	});
+
+	it('leaves out the AI agent in a browser, which does not have it', () => {
+		const saved = structuredClone(DEFAULT_ARRANGEMENT);
+		saved.right[0].slots[0].panes.push('agent');
+		saved.right.unshift({ slots: [{ panes: ['readme'], height: 1 }], width: 300 });
+		saved.right[1].slots[0].panes = ['params', 'agent'];
+		expect(shape(parseArrangement(JSON.stringify(saved)))).toEqual([['explorer'], ['readme', 'params']]);
+	});
+
+	it('falls back to the default for anything malformed', () => {
+		const unknown = structuredClone(DEFAULT_ARRANGEMENT) as unknown as { left: { slots: { panes: string[] }[] }[] };
+		unknown.left[0].slots[0].panes = ['toString'];
 		const twice = structuredClone(DEFAULT_ARRANGEMENT);
 		twice.left[0].slots[0].panes = ['explorer', 'params'];
 		const sizeless = {
@@ -290,11 +306,49 @@ describe('parseArrangement', () => {
 			'{broken',
 			'null',
 			'{"mode":"right"}',
-			...[without, twice, sizeless, { ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } }].map((a) =>
+			...[unknown, twice, sizeless, { ...DEFAULT_ARRANGEMENT, widths: { explorer: 'wide' } }].map((a) =>
 				JSON.stringify(a),
 			),
 		]) {
 			expect(parseArrangement(bad)).toBe(DEFAULT_ARRANGEMENT);
 		}
+	});
+});
+
+describe('in the desktop app', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.resetModules();
+	});
+
+	async function desktopLayout() {
+		vi.stubGlobal('chrome', { webview: { postMessage: () => {} } });
+		vi.resetModules();
+		return import('./layout');
+	}
+
+	it('has the AI agent in every layout, open in one of them', async () => {
+		const desktop = await desktopLayout();
+		expect(desktop.PANE_IDS).toEqual(['explorer', 'params', 'readme', 'agent']);
+		const open = desktop.BUILT_IN_LAYOUTS.filter(
+			({ arrangement }) => !desktop.slotOf(arrangement, 'agent').collapsed,
+		);
+		expect(open.map(({ name }) => name)).toEqual(['Left Stack and Wide Right']);
+	});
+
+	it('keeps what was saved before there was an AI agent', async () => {
+		const desktop = await desktopLayout();
+		const saved = collapse(README_BESIDE, 'explorer');
+		const read = desktop.parseArrangement(JSON.stringify(saved));
+		expect(read.left).toEqual(saved.left);
+		expect(read.right.slice(1)).toEqual(saved.right);
+		expect(slotOf(read, 'agent').collapsed).toBe(true);
+	});
+
+	it('gives tabs the width the AI agent needs', async () => {
+		const desktop = await desktopLayout();
+		const tabs = { slots: [{ panes: ['explorer', 'agent'] as PaneId[], height: 1 }] };
+		expect(desktop.columnWidth(tabs, 'minWidth')).toBe(desktop.PANES.agent.minWidth);
+		expect(desktop.columnWidth(tabs, 'width')).toBe(desktop.PANES.agent.width);
 	});
 });
