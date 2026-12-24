@@ -170,8 +170,12 @@ These three principles apply to every language in the repo:
       `.venv/`, or local scratch files.
 - **Commit & Push Policy**:
     - Local commits do not require prior approval once validation passes.
-    - Never push to a remote without presenting a summary and receiving explicit
-      user approval (asking to push counts as approval).
+    - Pushing a `<type>/<short-slug>` branch and opening or updating its pull
+      request are pre-approved once validation passes. Report what was pushed.
+    - Everything else needs explicit user approval, after presenting a summary
+      (asking for it counts as approval): pushing to `main`, merging a pull
+      request, pushing or moving tags, publishing releases, force-pushing, and
+      deleting remote branches.
 - **Changelog & Versioning** (see [`docs/RELEASING.md`](docs/RELEASING.md)):
     - Every change a user would notice adds a line under `## [Unreleased]` in
       `CHANGELOG.md` in the **same commit**. Internal refactors and test-only
