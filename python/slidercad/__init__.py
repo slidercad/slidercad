@@ -18,7 +18,7 @@ from .runner import (
     show_reference,
 )
 
-__version__ = "0.14.0"
+__version__ = "0.14.1"
 
 __all__ = [
     "DEFAULT_REFERENCE_COLOR",

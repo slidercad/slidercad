@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-23
+
 ### Fixed
 
 - **Saving a preset keeps every setting of an optional section that has a preset picker inside it**, such as case magnets with a magnet size. Only the picked size was saved, and the rest of the section went back to its defaults. Presets saved that way need those settings entered and saved once more.
@@ -463,7 +465,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/slidercad/slidercad/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/slidercad/slidercad/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/slidercad/slidercad/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/slidercad/slidercad/compare/v0.11.0...v0.12.0
