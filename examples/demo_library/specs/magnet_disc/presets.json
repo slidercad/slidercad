@@ -94,6 +94,14 @@
         "diameter": 6.35,
         "thickness": 3.18
       }
+    },
+    "disc_6x1_5": {
+      "label": "6 × 1.5 mm Disc",
+      "description": "Budget 6 mm disc sold as 2 mm thick that measures 1.5 mm",
+      "params": {
+        "diameter": 6,
+        "thickness": 1.5
+      }
     }
   }
 }
