@@ -52,7 +52,10 @@ Agents** in that list.
   For the others, the pane then offers a new session.
 
 Most agents ask whether you trust the folder the first time. The pane is a
-terminal and no more: the agent can do whatever you allow it to.
+terminal and no more: SliderCAD adds no limits, and what the agent may do is set
+in the agent itself. Some ask before each change. Others start out working
+without asking, which can include files outside your library. If you want to be
+asked first, look for the permission or approval mode in your agent's settings.
 
 ### Using an agent outside SliderCAD
 
