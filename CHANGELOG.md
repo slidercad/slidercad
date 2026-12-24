@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saving a preset keeps every setting of an optional section that has a preset picker inside it**, such as case magnets with a magnet size. Only the picked size was saved, and the rest of the section went back to its defaults. Presets saved that way need those settings entered and saved once more.
+
 ## [0.14.0] - 2026-12-23
 
 **Upgrading from 0.13.** Your settings, libraries, presets and pane layout carry over. Two things to know:

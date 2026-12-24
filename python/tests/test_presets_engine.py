@@ -284,12 +284,19 @@ LATCH_COMPONENTS = {
 
 
 def _changed(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
-    """The sparse params a save stores, as Go diffs them."""
+    """The sparse params a save stores, as Go diffs them (``sparseDiffWithShape``).
+
+    It goes by the baseline's keys, so a value the baseline has no key for is lost, and a group
+    with nothing to store is left out.
+    """
     out: dict[str, Any] = {}
-    for key, value in current.items():
-        below = baseline.get(key)
-        if value != below:
-            out[key] = _changed(value, below) if isinstance(value, dict) and isinstance(below, dict) else value
+    for key, below in baseline.items():
+        value = current.get(key, below)
+        if isinstance(value, dict) and isinstance(below, dict):
+            if inside := _changed(value, below):
+                out[key] = inside
+        elif value != below:
+            out[key] = value
     return out
 
 
@@ -325,6 +332,48 @@ def test_a_saved_pick_inside_a_component_preset_opens_as_it_was(
     if screw:
         assert "screw" not in saved["params"].get("latch", {}), "a spec's values are never stored in a preset"
         assert component_picks(LATCH_FIELDS, LATCH_COMPONENTS, preset) == chosen
+
+
+# An optional group of the model's own, off by default, that holds a spec: a case's magnets.
+CASE_FIELDS = [
+    _field("height"),
+    _group(
+        "magnets",
+        [
+            _group(
+                "magnets.screw", [_field("magnets.screw.d")], **{**SCREW, "nullable": False}, group_defaults={"d": 3.0}
+            ),
+            _field("magnets.clearance"),
+            _field("magnets.count"),
+        ],
+        nullable=True,
+        group_defaults={"screw": {"d": 3.0}, "clearance": 0.2, "count": None},
+    ),
+]
+CASE_DEFAULTS = {"height": 45.0, "magnets": None}
+
+
+@pytest.mark.parametrize("below", [None, {"component_presets": {"magnets.screw": "m4"}, "params": {"magnets": {}}}])
+@pytest.mark.parametrize("screw", ["m3", "m5"])
+@pytest.mark.parametrize("own", [{"clearance": 0.0, "count": 8}, {"clearance": 0.2, "count": None}])
+def test_saving_a_pick_inside_an_optional_group_keeps_the_rest_of_the_group(
+    below: dict[str, Any] | None, screw: str, own: dict[str, Any]
+) -> None:
+    current = {"height": 24.0, "magnets": {"screw": {"d": float(screw[1:])}, **own}}
+    chosen = {"magnets.screw": screw}
+
+    kept = normalize_component_presets(chosen, current, CASE_DEFAULTS, CASE_FIELDS, LATCH_COMPONENTS, below)
+    baseline = save_baseline(CASE_DEFAULTS, CASE_FIELDS, kept, LATCH_COMPONENTS, below)
+    saved = {"component_presets": kept, "params": _changed(current, baseline)}
+    preset = {**below, "user_layer": saved} if below else saved
+
+    assert resolve_preset(CASE_DEFAULTS, CASE_FIELDS, preset, LATCH_COMPONENTS) == current
+    assert "screw" not in saved["params"].get("magnets", {}), "a spec's values are never stored in a preset"
+
+
+def test_a_preset_can_turn_off_an_optional_group_it_has_a_pick_inside() -> None:
+    preset = {"component_presets": {"magnets.screw": "m5"}, "params": {"magnets": None}}
+    assert resolve_preset(CASE_DEFAULTS, CASE_FIELDS, preset, LATCH_COMPONENTS)["magnets"] is None
 
 
 def test_a_pick_the_component_preset_already_makes_is_not_saved() -> None:

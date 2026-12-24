@@ -865,7 +865,8 @@ negotiated through a version number.
   A path may reach into another component (`"latch.screw"`). That pick goes on
   top of the outer component's preset, and without one the group is on whatever
   the outer preset uses. An outer pick in the user's changes replaces the
-  library preset's picks inside that group.
+  library preset's picks inside that group. A pick for an optional group that is
+  off, or for a group inside one, turns that group on.
 - **User presets and user changes**: the user-scope file has the same shape. A
   key there that the library does not define is a user preset of its own. A key
   the library also defines is the user's changes to that library preset: its

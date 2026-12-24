@@ -71,25 +71,11 @@ def save_baseline(
 ) -> Values:
     """What a preset saved with ``component_presets`` starts from, so it stores only what differs.
 
-    That is the model's defaults, or for a user's changes to a preset, the preset ``below`` them.
-    Each group named in ``component_presets`` then takes that component preset's values.
+    That is the model's defaults, or for a user's changes to a preset, the preset ``below`` them,
+    with ``component_presets`` applied just as opening the saved preset applies them.
     """
     baseline = _resolve(defaults, fields, below, components, frozenset())
-    links = component_links(fields)
-    for path, key in component_presets.items():
-        field = links.get(path)
-        if field is None:
-            continue
-        fallback = field.get("group_defaults") or _get_path(baseline, path)
-        values = _component_values(
-            field["component_id"],
-            key,
-            components,
-            fallback if isinstance(fallback, Mapping) else {},
-            field.get("pinned_params"),
-            frozenset(),
-        )
-        _set_path(baseline, path, values)
+    _layer(baseline, fields, component_presets, None, components, frozenset())
     return baseline
 
 
@@ -295,7 +281,7 @@ def _layer(
     """Apply one preset's ``component_presets`` and sparse ``overrides`` to ``target`` in place.
 
     ``overrides`` is None below a group the preset does not mention, where only component
-    presets can still apply.
+    presets can still apply. One picked inside a group that is off turns that group on.
     """
     for field in fields:
         name = field["name"]
@@ -320,7 +306,7 @@ def _layer(
             )
             _layer(base, children, component_presets, override_map, components, visited)
             target[name] = base
-        elif override_map is not None:
+        elif override_map is not None or (current is None and _picks_inside(component_presets, field)):
             if isinstance(current, Mapping):
                 base = copy.deepcopy(dict(current))
             else:
@@ -329,6 +315,12 @@ def _layer(
             target[name] = base
         elif isinstance(current, dict):
             _layer(current, children, component_presets, None, components, visited)
+
+
+def _picks_inside(component_presets: Mapping[str, str], group: Mapping[str, Any]) -> bool:
+    """True if ``component_presets`` names a component preset for a group inside ``group``."""
+    prefix = f"{group.get('path', '')}."
+    return any(path.startswith(prefix) and key for path, key in component_presets.items())
 
 
 def _merge(base: Mapping[str, Any], top: Mapping[str, Any]) -> Values:
@@ -361,16 +353,6 @@ def _group_is_disabled(values: Mapping[str, Any], path: str) -> bool:
         if curr is None:
             return True
     return False
-
-
-def _set_path(values: Values, path: str, value: Any) -> None:
-    *parents, last = path.split(".")
-    for seg in parents:
-        child = values.get(seg)
-        if not isinstance(child, dict):
-            child = values[seg] = {}
-        values = child
-    values[last] = value
 
 
 def _diag(
