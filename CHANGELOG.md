@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **Your AI agent tells you when SliderCAD itself is at fault**, and offers to draft a bug report, instead of patching the installed app. Update your agent's skill to get this.
+
 ## [0.14.1] - 2026-12-23
 
 ### Fixed

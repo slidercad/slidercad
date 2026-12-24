@@ -307,6 +307,26 @@ not that the geometry is valid, the presets file is right or importing is free
 of side effects, so check those by reading the code, and tell the user the model
 was checked without SliderCAD.
 
+## When SliderCAD itself is at fault
+
+Sometimes the app is wrong and the model is right: a preset that will not save,
+or a slider that shows the wrong value. Rule out the model first with
+`slidercad-cli check <file>`. If the fault is in SliderCAD:
+
+- **Tell the user, and offer to draft a bug report** for
+  https://github.com/slidercad/slidercad/issues. Give the steps, what they
+  expected, what happened, any error text, their operating system and what
+  `slidercad-cli --version` prints. Leave out names, home folder paths and
+  anything else private. Do not post it unless they ask you to.
+- **Do not patch the installed app** or the `slidercad` package in its managed
+  Python, and do not edit `config.json` to get around the bug. The app may never
+  use the change, and an update can undo it.
+- **A workaround in the user's own models or presets is fine** if you say what
+  it is for and they agree.
+
+This is about the installed app. If the user asks you to change SliderCAD's
+source code in their own checkout, follow that repository's instructions.
+
 ## Keep the words brief and current
 
 Users read a model's words in the app, where long ones go unread and stale ones
