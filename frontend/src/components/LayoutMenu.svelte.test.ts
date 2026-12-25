@@ -51,6 +51,13 @@ describe('LayoutMenu', () => {
 		expect(isClosed()).toBe(true);
 	});
 
+	it('stays closed when the window is left and come back to', () => {
+		press('Escape');
+		// The trigger keeps the focus, and is told that it lost it.
+		trigger().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+		expect(isClosed()).toBe(true);
+	});
+
 	it('opens again once the focus has left it, but not when a dialog hands the focus back', () => {
 		const dialog = document.body.appendChild(document.createElement('dialog'));
 		const inDialog = dialog.appendChild(document.createElement('button'));

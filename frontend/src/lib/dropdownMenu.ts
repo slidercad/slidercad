@@ -30,8 +30,10 @@ export function dropdownMenu(dropdown: HTMLElement): () => void {
 		event.preventDefault();
 	}
 
-	// A dialog that a pick opened hands the focus back when it closes, which must not open the menu.
-	function onFocusOut({ relatedTarget }: FocusEvent) {
+	// Stays closed for a dialog that a pick opened, which hands the focus back when it closes, and for
+	// switching to another window, which leaves the focus where it is.
+	function onFocusOut({ target, relatedTarget }: FocusEvent) {
+		if (document.activeElement === target) return;
 		const to = relatedTarget as Element | null;
 		if (!dropdown.contains(to) && !to?.closest('dialog')) open();
 	}
