@@ -27,6 +27,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **The layout menu marks the right layout** when two differ only in what is collapsed, as **Single Column** and **Left Stack and Wide Right** do.
 - Saved layouts that share a name in a hand-edited `config.json` are listed once instead of breaking the layout menu.
 - **Dragging panes and dividers ends when it should:** when you switch to another window mid-drag, and only for the mouse button or finger that started it. A right-click on a divider no longer starts a resize, and letting go after **Escape** no longer counts as a click.
+- In a window too narrow for its panes, you can still reorder tabs and drop panes wherever that needs no more room.
 
 ## [0.14.1] - 2026-12-23
 

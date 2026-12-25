@@ -202,11 +202,15 @@ function sideRoom(columnCount: number, workspaceWidth: number): number {
 	return workspaceWidth - VIEWPORT_MIN_WIDTH - columnCount * SPLITTER_SIZE;
 }
 
+/** The least width that the columns on screen and their splitters can have. */
+export function leastWidth(arrangement: Arrangement): number {
+	const { left, right } = withoutCollapsed(arrangement);
+	return sum([...left, ...right].map((column) => columnWidth(column, 'minWidth') + SPLITTER_SIZE));
+}
+
 /** Whether every column on screen fits at its smallest beside a usable 3D view. */
 export function arrangementFits(arrangement: Arrangement, workspaceWidth: number): boolean {
-	const { left, right } = withoutCollapsed(arrangement);
-	const columns = [...left, ...right];
-	return sum(columns.map((c) => columnWidth(c, 'minWidth'))) <= sideRoom(columns.length, workspaceWidth);
+	return leastWidth(arrangement) <= workspaceWidth - VIEWPORT_MIN_WIDTH;
 }
 
 /** Sizes as wanted when they fit in `room`; otherwise each gives up the same share of what it has above its least. */

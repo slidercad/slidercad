@@ -3,6 +3,7 @@ import {
 	arrangementOnScreen,
 	collapsePanes,
 	hasPane,
+	leastWidth,
 	moveFromScreen,
 	sameArrangement,
 	slotHeights,
@@ -56,7 +57,7 @@ const SLOT_HEADER = 40;
 const SPLIT_SHARE = 0.3;
 
 /**
- * Where panes dropped at a point go, or null where they would not move or the window has no room for them.
+ * Where panes dropped at a point go, or null where they would not move or would need room the window lacks.
  * They are one pane, or all those of a slot. Either half of the 3D view, and the sides of a column, take a
  * new column. A slot's header takes a tab between the ones there, which `tabs` has for every slot on
  * screen. Under the header, the middle takes a tab after the others, and the top and bottom split the slot
@@ -85,7 +86,9 @@ export function dropAt(
 	const to = hit ? dropInColumn(screen, moved, x, y, hit, tabs) : dropInView(columns, x, workspace);
 	if (!to) return null;
 	const result = moveFromScreen(arrangement, moved, to, workspace.width);
-	if (sameArrangement(withoutCollapsed(result), screen) || !arrangementFits(result, workspace.width)) return null;
+	if (sameArrangement(withoutCollapsed(result), screen)) return null;
+	// In a window too narrow even for what it has, what needs no more room is still taken.
+	if (!arrangementFits(result, workspace.width) && leastWidth(result) > leastWidth(screen)) return null;
 	const slot = columns.flatMap(slotsIn).find(({ panes }) => panes.includes(moved[0]));
 	if (to.place === 'tab' && slot?.panes.includes(to.pane)) return { to, arrangement: result };
 	const landed = columnAreas(arrangementOnScreen(result, workspace.width), workspace).flatMap(slotsIn);
