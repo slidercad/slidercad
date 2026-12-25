@@ -26,6 +26,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Your AI agent no longer starts without being asked** when a wider window, or a window reaching its full size at launch, brings its pane out from behind another tab, or when **Restore Panes** opens panes you had not collapsed with it.
 - **The layout menu marks the right layout** when two differ only in what is collapsed, as **Single Column** and **Left Stack and Wide Right** do.
 - Saved layouts that share a name in a hand-edited `config.json` are listed once instead of breaking the layout menu.
+- **Dragging panes and dividers ends when it should:** when you switch to another window mid-drag, and only for the mouse button or finger that started it. A right-click on a divider no longer starts a resize, and letting go after **Escape** no longer counts as a click.
 
 ## [0.14.1] - 2026-12-23
 

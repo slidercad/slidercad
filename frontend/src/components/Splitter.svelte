@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Side } from '../lib/layout';
+	import { followPointer } from '../lib/pointerDrag';
 
 	/** A draggable line between panes. It is named for the pane it resizes; double-click resets that pane. */
 	interface Props {
@@ -20,6 +21,7 @@
 	let dragging = $state(false);
 
 	function startDrag(evt: PointerEvent) {
+		if (evt.button !== 0) return;
 		evt.preventDefault();
 		const target = evt.currentTarget as HTMLElement;
 		target.setPointerCapture(evt.pointerId);
@@ -28,17 +30,14 @@
 		const start = position(evt);
 		const resize = onStart();
 
-		const onMove = (e: PointerEvent) => resize(position(e) - start);
-		const onUp = () => {
-			dragging = false;
-			target.removeEventListener('pointermove', onMove);
-			target.removeEventListener('pointerup', onUp);
-			target.removeEventListener('pointercancel', onUp);
-			onEnd();
-		};
-		target.addEventListener('pointermove', onMove);
-		target.addEventListener('pointerup', onUp);
-		target.addEventListener('pointercancel', onUp);
+		followPointer(
+			evt,
+			(e) => resize(position(e) - start),
+			() => {
+				dragging = false;
+				onEnd();
+			},
+		);
 	}
 </script>
 

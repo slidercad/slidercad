@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { followPointer } from '../lib/pointerDrag';
 	import type { ExplorerRole } from '../lib/modelTree';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { readStored, writeStored } from '../lib/storage';
@@ -134,6 +135,7 @@
 	}
 
 	function startTagResizeDrag(evt: PointerEvent) {
+		if (evt.button !== 0) return;
 		evt.preventDefault();
 		const target = evt.currentTarget as HTMLElement;
 		target.setPointerCapture(evt.pointerId);
@@ -143,22 +145,14 @@
 		const minH = 28;
 		const maxH = Math.max(96, Math.floor((sidebarEl?.getBoundingClientRect().height ?? 500) * 0.55));
 
-		const onMove = (e: PointerEvent) => {
-			const next = Math.max(minH, Math.min(maxH, startHeight + (e.clientY - startY)));
-			tagBarMaxHeightPx = next;
-		};
-
-		const onUp = () => {
-			draggingTagSplitter = false;
-			target.removeEventListener('pointermove', onMove);
-			target.removeEventListener('pointerup', onUp);
-			target.removeEventListener('pointercancel', onUp);
-			saveTagBarHeight(tagBarMaxHeightPx);
-		};
-
-		target.addEventListener('pointermove', onMove);
-		target.addEventListener('pointerup', onUp);
-		target.addEventListener('pointercancel', onUp);
+		followPointer(
+			evt,
+			(e) => (tagBarMaxHeightPx = Math.max(minH, Math.min(maxH, startHeight + (e.clientY - startY)))),
+			() => {
+				draggingTagSplitter = false;
+				saveTagBarHeight(tagBarMaxHeightPx);
+			},
+		);
 	}
 
 	function resetTagBarHeight() {

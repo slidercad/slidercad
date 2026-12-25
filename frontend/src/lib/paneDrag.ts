@@ -1,5 +1,6 @@
 import type { PaneId } from './layout';
 import type { Area, Dock } from './paneDrop';
+import { followPointer } from './pointerDrag';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 /** How far the pointer goes, in px, before a press is a drag and not a click. */
@@ -30,16 +31,6 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = fal
 	const options = { signal: listeners.signal, capture: true };
 	let dragging = false;
 
-	const end = (cancel: boolean) => {
-		listeners.abort();
-		if (!dragging) return;
-		dragging = false;
-		workspaceLayout.endDrag(cancel);
-		// Letting go is not also a click on the tab or icon that was dragged.
-		const ignoreClick = (e: MouseEvent) => e.stopPropagation();
-		window.addEventListener('click', ignoreClick, { capture: true, once: true });
-		setTimeout(() => window.removeEventListener('click', ignoreClick, { capture: true }));
-	};
 	const onMove = (e: PointerEvent) => {
 		if (!dragging) {
 			if (Math.hypot(e.clientX - evt.clientX, e.clientY - evt.clientY) < DRAG_THRESHOLD) return;
@@ -48,19 +39,44 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = fal
 		}
 		workspaceLayout.dragTo(panes, e.clientX - origin.left, e.clientY - origin.top, tabs, dock);
 	};
+	const cancel = followPointer(evt, onMove, (cancelled) => {
+		listeners.abort();
+		if (!dragging) return;
+		dragging = false;
+		workspaceLayout.endDrag(cancelled);
+		ignoreClick();
+	});
 	const onKeyDown = (e: KeyboardEvent) => {
 		if (!dragging || e.key !== 'Escape') return;
 		e.preventDefault();
 		e.stopPropagation();
-		end(true);
+		cancel();
+		ignoreClickOnRelease();
 	};
-	window.addEventListener('pointermove', onMove, options);
 	// WebKit selects the text the pointer passes over, even when the press was on text that cannot be selected.
 	window.addEventListener('selectstart', (e) => e.preventDefault(), options);
-	window.addEventListener('pointerup', () => end(false), options);
-	window.addEventListener('pointercancel', () => end(true), options);
 	window.addEventListener('keydown', onKeyDown, options);
-	return () => end(true);
+	return cancel;
+}
+
+/** Letting go is not also a click on the tab or icon that was dragged. Call as it is let go. */
+function ignoreClick(): void {
+	const ignore = (e: MouseEvent) => e.stopPropagation();
+	window.addEventListener('click', ignore, { capture: true, once: true });
+	setTimeout(() => window.removeEventListener('click', ignore, { capture: true }));
+}
+
+/** The same, for a drag that ended while the button is still held. */
+function ignoreClickOnRelease(): void {
+	const listeners = new AbortController();
+	const options = { signal: listeners.signal, capture: true };
+	const release = () => {
+		listeners.abort();
+		ignoreClick();
+	};
+	window.addEventListener('pointerup', release, options);
+	// A release that never came: the next press is a click of its own.
+	window.addEventListener('pointerdown', () => listeners.abort(), options);
 }
 
 /** The tabs and titles on screen. */
