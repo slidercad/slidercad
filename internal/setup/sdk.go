@@ -7,14 +7,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -42,17 +41,38 @@ func SDKVersion(sdkFS fs.FS) (string, error) {
 // BuildSDKWheel packages the embedded pure-Python slidercad module into a PEP 427
 // py3-none-any wheel inside outDir so uv/pip can install it completely offline without
 // fetching a PEP 517 build backend.
-func BuildSDKWheel(sdkFS fs.FS, outDir string) (string, string, error) {
-	version, err := SDKVersion(sdkFS)
+func BuildSDKWheel(sdkFS fs.FS, outDir string) (wheelPath, version string, err error) {
+	version, err = SDKVersion(sdkFS)
 	if err != nil {
 		return "", "", err
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return "", "", fmt.Errorf("create wheel output dir: %w", err)
 	}
+	files, err := sdkPackageFiles(sdkFS)
+	if err != nil {
+		return "", "", err
+	}
 
-	var pkgFiles []string
-	err = fs.WalkDir(sdkFS, "slidercad", func(p string, d fs.DirEntry, walkErr error) error {
+	wheelPath = filepath.Join(outDir, fmt.Sprintf("slidercad-%s-py3-none-any.whl", version))
+	f, err := os.OpenFile(wheelPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", "", fmt.Errorf("create wheel file: %w", err)
+	}
+	if err := writeWheel(f, sdkFS, files, version); err != nil {
+		_ = f.Close()
+		return "", "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", "", fmt.Errorf("close wheel file: %w", err)
+	}
+	return wheelPath, version, nil
+}
+
+// sdkPackageFiles lists the files of the embedded slidercad package in sorted order.
+func sdkPackageFiles(sdkFS fs.FS) ([]string, error) {
+	var files []string
+	err := fs.WalkDir(sdkFS, "slidercad", func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -62,25 +82,23 @@ func BuildSDKWheel(sdkFS fs.FS, outDir string) (string, string, error) {
 			}
 			return nil
 		}
-		pkgFiles = append(pkgFiles, p)
+		files = append(files, p)
 		return nil
 	})
 	if err != nil {
-		return "", "", fmt.Errorf("walk embedded slidercad package: %w", err)
+		return nil, fmt.Errorf("walk embedded slidercad package: %w", err)
 	}
-	if len(pkgFiles) == 0 {
-		return "", "", errors.New("embedded slidercad package contains no files")
+	if len(files) == 0 {
+		return nil, errors.New("embedded slidercad package contains no files")
 	}
-	sort.Strings(pkgFiles)
+	slices.Sort(files)
+	return files, nil
+}
 
-	wheelName := fmt.Sprintf("slidercad-%s-py3-none-any.whl", version)
-	wheelPath := filepath.Join(outDir, wheelName)
-	f, err := os.OpenFile(wheelPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-	if err != nil {
-		return "", "", fmt.Errorf("create wheel file: %w", err)
-	}
-
-	zw := zip.NewWriter(f)
+// writeWheel writes the wheel archive: the package files, then the metadata PEP 427 asks for, ending
+// with RECORD, which lists the hash and size of everything before it.
+func writeWheel(out io.Writer, sdkFS fs.FS, files []string, version string) error {
+	zw := zip.NewWriter(out)
 	var records []string
 	writeEntry := func(name string, data []byte) error {
 		w, err := zw.Create(name)
@@ -91,22 +109,17 @@ func BuildSDKWheel(sdkFS fs.FS, outDir string) (string, string, error) {
 			return err
 		}
 		sum := sha256.Sum256(data)
-		digest := base64.RawURLEncoding.EncodeToString(sum[:])
-		records = append(records, fmt.Sprintf("%s,sha256=%s,%s", name, digest, strconv.Itoa(len(data))))
+		records = append(records, fmt.Sprintf("%s,sha256=%s,%d", name, base64.RawURLEncoding.EncodeToString(sum[:]), len(data)))
 		return nil
 	}
 
-	for _, rel := range pkgFiles {
+	for _, rel := range files {
 		data, err := fs.ReadFile(sdkFS, rel)
 		if err != nil {
-			_ = zw.Close()
-			_ = f.Close()
-			return "", "", fmt.Errorf("read embedded %s: %w", rel, err)
+			return fmt.Errorf("read embedded %s: %w", rel, err)
 		}
-		if err := writeEntry(path.Clean(rel), data); err != nil {
-			_ = zw.Close()
-			_ = f.Close()
-			return "", "", fmt.Errorf("write %s to wheel: %w", rel, err)
+		if err := writeEntry(rel, data); err != nil {
+			return fmt.Errorf("write %s to wheel: %w", rel, err)
 		}
 	}
 
@@ -121,40 +134,21 @@ func BuildSDKWheel(sdkFS fs.FS, outDir string) (string, string, error) {
 		version,
 	)
 	if err := writeEntry(distInfo+"/METADATA", []byte(metadata)); err != nil {
-		_ = zw.Close()
-		_ = f.Close()
-		return "", "", fmt.Errorf("write METADATA to wheel: %w", err)
+		return fmt.Errorf("write METADATA to wheel: %w", err)
 	}
-
 	wheelMeta := "Wheel-Version: 1.0\nGenerator: slidercad\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
 	if err := writeEntry(distInfo+"/WHEEL", []byte(wheelMeta)); err != nil {
-		_ = zw.Close()
-		_ = f.Close()
-		return "", "", fmt.Errorf("write WHEEL to wheel: %w", err)
+		return fmt.Errorf("write WHEEL to wheel: %w", err)
 	}
-
+	// RECORD lists itself without a hash, which it cannot know.
 	recordName := distInfo + "/RECORD"
-	records = append(records, recordName+",,")
-	recordWriter, err := zw.Create(recordName)
-	if err != nil {
-		_ = zw.Close()
-		_ = f.Close()
-		return "", "", fmt.Errorf("create RECORD in wheel: %w", err)
+	if err := writeEntry(recordName, []byte(strings.Join(append(records, recordName+",,"), "\n")+"\n")); err != nil {
+		return fmt.Errorf("write RECORD to wheel: %w", err)
 	}
-	if _, err := recordWriter.Write([]byte(strings.Join(records, "\n") + "\n")); err != nil {
-		_ = zw.Close()
-		_ = f.Close()
-		return "", "", fmt.Errorf("write RECORD to wheel: %w", err)
-	}
-
 	if err := zw.Close(); err != nil {
-		_ = f.Close()
-		return "", "", fmt.Errorf("close wheel archive: %w", err)
+		return fmt.Errorf("close wheel archive: %w", err)
 	}
-	if err := f.Close(); err != nil {
-		return "", "", fmt.Errorf("close wheel file: %w", err)
-	}
-	return wheelPath, version, nil
+	return nil
 }
 
 // InstallSDKPackage builds and installs the bundled slidercad wheel into pythonPath
