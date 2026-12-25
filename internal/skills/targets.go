@@ -5,8 +5,9 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 // SharedTargetID is the target every readsShared agent loads skills from.
@@ -35,15 +36,6 @@ var targets = []target{
 	{id: "copilot", label: "GitHub Copilot", detect: []string{".copilot"}, root: ".copilot", readsShared: true},
 	{id: "windsurf", label: "Windsurf", detect: []string{".codeium/windsurf", ".windsurf"}, root: ".codeium/windsurf", readsShared: true},
 	{id: SharedTargetID, label: "Shared (~/.agents/skills)", detect: []string{".agents"}, root: ".agents"},
-}
-
-func findTarget(id string) (target, bool) {
-	for _, t := range targets {
-		if t.id == id {
-			return t, true
-		}
-	}
-	return target{}, false
 }
 
 func homeHasDir(homeDir, rel string) bool {
@@ -83,21 +75,13 @@ func ResolveCustomDest(chosenDir string) string {
 }
 
 func samePath(a, b string) bool {
-	ca, cb := filepath.Clean(a), filepath.Clean(b)
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(ca, cb)
-	}
-	return ca == cb
+	return fsutil.PathKey(a) == fsutil.PathKey(b)
 }
 
 // CustomTargetID returns a deterministic opaque ID for a custom skill
 // destination path.
 func CustomTargetID(destDir string) string {
-	clean := filepath.Clean(destDir)
-	if runtime.GOOS == "windows" {
-		clean = strings.ToLower(clean)
-	}
-	sum := sha256.Sum256([]byte(clean))
+	sum := sha256.Sum256([]byte(fsutil.PathKey(destDir)))
 	return CustomIDPrefix + hex.EncodeToString(sum[:6])
 }
 
@@ -127,4 +111,46 @@ func DisplayPath(homeDir, dest string) string {
 		return "~"
 	}
 	return "~" + string(filepath.Separator) + rel
+}
+
+// place is a folder the skill can be installed in, for a built-in agent or tracked by the user.
+type place struct {
+	id    string
+	label string
+	// base is above dest. Links are refused below it and allowed above it, where the system may use them.
+	base   string
+	dest   string
+	custom bool
+}
+
+func (t target) place(homeDir string) place {
+	return place{id: t.id, label: t.label, base: homeDir, dest: t.installDir(homeDir)}
+}
+
+// customPlaces returns the tracked custom folders, each once and without those of built-in agents.
+func customPlaces(customDirs []string, homeDir string) []place {
+	var places []place
+	seen := make(map[string]bool, len(customDirs))
+	for _, dir := range customDirs {
+		dest := ResolveCustomDest(dir)
+		if dest == "" {
+			continue
+		}
+		if _, isBuiltIn := MatchBuiltInTarget(homeDir, dest); isBuiltIn {
+			continue
+		}
+		id := CustomTargetID(dest)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		places = append(places, place{
+			id:     id,
+			label:  DisplayPath(homeDir, dest),
+			base:   filepath.Dir(dest),
+			dest:   dest,
+			custom: true,
+		})
+	}
+	return places
 }

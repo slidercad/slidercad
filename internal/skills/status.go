@@ -92,8 +92,8 @@ func checkLinks(base, destDir string) error {
 	})
 }
 
-// inspect compares the copy at destDir with the bundled skill. Link checks run
-// first so an absent target under a linked parent still reports StatusSymlink.
+// inspect compares the copy at destDir with the bundled skill. Links are checked
+// for even when destDir is absent, so a linked parent is never written through.
 func inspect(base, destDir, embeddedHash string) (Status, error) {
 	if err := checkLinks(base, destDir); err != nil {
 		if errors.Is(err, ErrSymlink) {
@@ -173,6 +173,21 @@ func Inspect(homeDir, embeddedHash string) []TargetStatus {
 	return out
 }
 
+// checkCustomParent makes sure that the folder to hold a custom copy exists and is not a link.
+func checkCustomParent(parent string) error {
+	if err := rejectLink(parent); err != nil {
+		return err
+	}
+	info, err := os.Lstat(parent)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
+		return fmt.Errorf("%w: %s", ErrMissingDir, parent)
+	}
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", parent, err)
+	}
+	return nil
+}
+
 // InspectCustomDir inspects one tracked custom folder, anchored at its parent
 // directory so OS-level links above it (such as /var -> /private/var) are allowed.
 func InspectCustomDir(destDir, embeddedHash string) (Status, error) {
@@ -181,21 +196,14 @@ func InspectCustomDir(destDir, embeddedHash string) (Status, error) {
 		return StatusMissing, ErrMissingDir
 	}
 	parent := filepath.Dir(dest)
-	if err := rejectLink(parent); err != nil {
-		if errors.Is(err, ErrSymlink) {
-			return StatusSymlink, err
-		}
+	err := checkCustomParent(parent)
+	switch {
+	case errors.Is(err, ErrSymlink):
+		return StatusSymlink, err
+	case errors.Is(err, ErrMissingDir):
+		return StatusMissing, err
+	case err != nil:
 		return StatusModified, err
-	}
-	info, err := os.Lstat(parent)
-	if errors.Is(err, fs.ErrNotExist) {
-		return StatusMissing, nil
-	}
-	if err != nil {
-		return StatusMissing, fmt.Errorf("inspect %s: %w", parent, err)
-	}
-	if !info.IsDir() {
-		return StatusMissing, fmt.Errorf("%w: %s", ErrMissingDir, parent)
 	}
 	return inspect(parent, dest, embeddedHash)
 }
@@ -203,34 +211,18 @@ func InspectCustomDir(destDir, embeddedHash string) (Status, error) {
 // InspectCustom reports the state of every tracked custom folder, skipping
 // duplicates and any path that matches a built-in agent target.
 func InspectCustom(customDirs []string, homeDir, embeddedHash string) []TargetStatus {
-	if len(customDirs) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(customDirs))
-	out := make([]TargetStatus, 0, len(customDirs))
-	for _, dir := range customDirs {
-		dest := ResolveCustomDest(dir)
-		if dest == "" {
-			continue
-		}
-		if _, isBuiltIn := MatchBuiltInTarget(homeDir, dest); isBuiltIn {
-			continue
-		}
-		id := CustomTargetID(dest)
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		status, _ := InspectCustomDir(dest, embeddedHash)
+	var out []TargetStatus
+	for _, p := range customPlaces(customDirs, homeDir) {
+		status, _ := InspectCustomDir(p.dest, embeddedHash)
 		out = append(out, TargetStatus{
-			ID:          id,
-			Label:       DisplayPath(homeDir, dest),
-			Path:        dest,
-			DisplayPath: DisplayPath(homeDir, dest),
+			ID:          p.id,
+			Label:       p.label,
+			Path:        p.dest,
+			DisplayPath: DisplayPath(homeDir, p.dest),
 			Detected:    true,
 			Custom:      true,
 			Status:      status,
-			InstalledAt: installedAt(dest, status),
+			InstalledAt: installedAt(p.dest, status),
 		})
 	}
 	return out

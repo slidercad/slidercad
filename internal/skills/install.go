@@ -37,85 +37,23 @@ type InstallResult struct {
 // written, so a target that is unknown, linked, missing, or modified leaves
 // all of them untouched.
 func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, targetIDs []string, opts InstallOptions) ([]InstallResult, error) {
-	customByID := make(map[string]string, len(customDirs))
-	for _, dir := range customDirs {
-		dest := ResolveCustomDest(dir)
-		if dest == "" {
-			continue
-		}
-		if _, isBuiltIn := MatchBuiltInTarget(homeDir, dest); isBuiltIn {
-			continue
-		}
-		id := CustomTargetID(dest)
-		if _, exists := customByID[id]; !exists {
-			customByID[id] = dest
-		}
+	selected, err := selectPlaces(targetIDs, customDirs, homeDir)
+	if err != nil {
+		return nil, err
 	}
-
-	type resolvedTarget struct {
-		id          string
-		label       string
-		base        string
-		dest        string
-		backupLabel string
-		isCustom    bool
-	}
-	var selected []resolvedTarget
-	for _, id := range targetIDs {
-		if slices.ContainsFunc(selected, func(s resolvedTarget) bool { return s.id == id }) {
-			continue
-		}
-		if t, ok := findTarget(id); ok {
-			selected = append(selected, resolvedTarget{
-				id:          t.id,
-				label:       t.label,
-				base:        homeDir,
-				dest:        t.installDir(homeDir),
-				backupLabel: t.id,
-			})
-			continue
-		}
-		if dest, ok := customByID[id]; ok {
-			selected = append(selected, resolvedTarget{
-				id:          id,
-				label:       DisplayPath(homeDir, dest),
-				base:        filepath.Dir(dest),
-				dest:        dest,
-				backupLabel: "custom",
-				isCustom:    true,
-			})
-			continue
-		}
-		return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, id)
-	}
-
 	embeddedHash, err := ContentHash(skillFS)
 	if err != nil {
 		return nil, err
 	}
+
 	statuses := make([]Status, len(selected))
 	var blocked []error
-	for i, s := range selected {
-		if s.isCustom {
-			if err := rejectLink(s.base); err != nil {
-				blocked = append(blocked, fmt.Errorf("%s: %w", s.label, err))
-				continue
-			}
-			info, err := os.Lstat(s.base)
-			if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
-				blocked = append(blocked, fmt.Errorf("%s: %w: %s", s.label, ErrMissingDir, s.base))
-				continue
-			}
-			if err != nil {
-				blocked = append(blocked, fmt.Errorf("%s: inspect %s: %w", s.label, s.base, err))
-				continue
-			}
-		}
-		statuses[i], err = checkDestination(s.base, s.dest, embeddedHash, slices.Contains(opts.ReplaceIDs, s.id))
+	for i, p := range selected {
+		statuses[i], err = p.check(embeddedHash, slices.Contains(opts.ReplaceIDs, p.id))
 		if err != nil {
 			// Named, because several targets can be blocked at once and a bare
 			// path does not say which agent the user has to deal with.
-			blocked = append(blocked, fmt.Errorf("%s: %w", s.label, err))
+			blocked = append(blocked, fmt.Errorf("%s: %w", p.label, err))
 		}
 	}
 	if len(blocked) > 0 {
@@ -123,15 +61,50 @@ func InstallToTargets(skillFS fs.FS, homeDir string, customDirs []string, target
 	}
 
 	results := make([]InstallResult, 0, len(selected))
-	for i, s := range selected {
-		backUpFirst := statuses[i] == StatusModified && slices.Contains(opts.BackupIDs, s.id)
-		backup, err := writeDestination(skillFS, s.dest, s.backupLabel, statuses[i], backUpFirst, opts)
-		if err != nil {
-			return nil, fmt.Errorf("install for %s: %w", s.label, err)
+	for i, p := range selected {
+		backupLabel := p.id
+		if p.custom {
+			backupLabel = "custom"
 		}
-		results = append(results, InstallResult{TargetID: s.id, Path: s.dest, BackupPath: backup})
+		backUpFirst := statuses[i] == StatusModified && slices.Contains(opts.BackupIDs, p.id)
+		backup, err := writeDestination(skillFS, p.dest, backupLabel, statuses[i], backUpFirst, opts)
+		if err != nil {
+			return nil, fmt.Errorf("install for %s: %w", p.label, err)
+		}
+		results = append(results, InstallResult{TargetID: p.id, Path: p.dest, BackupPath: backup})
 	}
 	return results, nil
+}
+
+// selectPlaces returns the places with the given IDs, each once.
+func selectPlaces(ids, customDirs []string, homeDir string) ([]place, error) {
+	known := customPlaces(customDirs, homeDir)
+	for _, t := range targets {
+		known = append(known, t.place(homeDir))
+	}
+	var selected []place
+	for _, id := range ids {
+		hasID := func(p place) bool { return p.id == id }
+		if slices.ContainsFunc(selected, hasID) {
+			continue
+		}
+		i := slices.IndexFunc(known, hasID)
+		if i < 0 {
+			return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, id)
+		}
+		selected = append(selected, known[i])
+	}
+	return selected, nil
+}
+
+// check reports the state of the copy at p, or why the skill may not be written there.
+func (p place) check(embeddedHash string, replaceModified bool) (Status, error) {
+	if p.custom {
+		if err := checkCustomParent(p.base); err != nil {
+			return StatusMissing, err
+		}
+	}
+	return checkDestination(p.base, p.dest, embeddedHash, replaceModified)
 }
 
 // InstallToDir installs the skill into a user-chosen folder. A folder already
@@ -160,10 +133,6 @@ func InstallToDir(skillFS fs.FS, chosenDir string, opts InstallOptions) (Install
 
 // checkDestination reports whether destDir may be written, without changing it.
 func checkDestination(base, destDir, embeddedHash string, replaceModified bool) (Status, error) {
-	// Checked even when destDir is absent, so a linked parent is never written through.
-	if err := checkLinks(base, destDir); err != nil {
-		return StatusModified, err
-	}
 	status, err := inspect(base, destDir, embeddedHash)
 	if err != nil {
 		return status, err
