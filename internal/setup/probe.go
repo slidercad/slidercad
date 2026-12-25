@@ -43,7 +43,7 @@ type PythonCandidate struct {
 	// Build123dTested is false when the installed build123d is newer than SliderCAD has been tested with.
 	Build123dTested  bool   `json:"build123d_tested"`
 	HasOCPTessellate bool   `json:"has_ocp_tessellate"`
-	SysPrefix        string `json:"sys_prefix,omitempty"`
+	SysPrefix        string `json:"-"`
 	Error            string `json:"error,omitempty"`
 }
 
@@ -52,7 +52,6 @@ type ProbeResult struct {
 	Candidates           []PythonCandidate `json:"candidates"`
 	Recommended          *PythonCandidate  `json:"recommended,omitempty"`
 	HasUV                bool              `json:"has_uv"`
-	UVPath               string            `json:"uv_path,omitempty"`
 	ManagedPythonVersion string            `json:"managed_python_version"`
 	OS                   string            `json:"os"`
 	StudioVenvDir        string            `json:"studio_venv_dir"`
@@ -222,10 +221,7 @@ func Probe(ctx context.Context, libraryRoots []string, explicitPython string) Pr
 		Build123dTestedUpTo:  Build123dTestedUpTo,
 	}
 
-	if uvPath, ok := FindUV(); ok {
-		res.HasUV = true
-		res.UVPath = uvPath
-	}
+	_, res.HasUV = FindUV()
 
 	raw := collectCandidatePaths(ctx, libraryRoots, explicitPython)
 	if len(raw) == 0 {
@@ -558,7 +554,7 @@ func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitP
 		out = append(out, rawCandidate{path: p, source: source, detail: detail})
 	}
 
-	studioPy := FindStudioVenvPython()
+	studioPy := config.StudioVenvPython()
 
 	// 1. Explicitly configured interpreter (preserve studio_venv label if it points to SliderCAD's managed venv)
 	if strings.TrimSpace(explicitPython) != "" {
@@ -588,7 +584,7 @@ func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitP
 		if cleanRoot == "" {
 			continue
 		}
-		if venvPy := FindProjectVenvPython(cleanRoot); venvPy != "" {
+		if venvPy := config.FindDirVenvPython(cleanRoot); venvPy != "" {
 			add(venvPy, "library_venv", filepath.Base(cleanRoot))
 		}
 	}

@@ -55,12 +55,12 @@ type DownloadOptions struct {
 
 // DownloadProgress reports progress while downloading and extracting an archive.
 type DownloadProgress struct {
-	Stage           string `json:"stage"` // downloading, extracting, done
-	Message         string `json:"message"`
-	BytesDownloaded int64  `json:"bytes_downloaded,omitempty"`
-	TotalBytes      int64  `json:"total_bytes,omitempty"`
-	FilesExtracted  int    `json:"files_extracted,omitempty"`
-	TotalFiles      int    `json:"total_files,omitempty"`
+	Stage           string // downloading, extracting, done
+	Message         string
+	BytesDownloaded int64
+	TotalBytes      int64
+	FilesExtracted  int
+	TotalFiles      int
 }
 
 func isLoopbackHost(host string) bool {

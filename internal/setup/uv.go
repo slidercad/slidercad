@@ -93,15 +93,11 @@ type uvDownloadOptions struct {
 // user locations, or in SliderCAD's managed tools directory. If uv is not installed, it
 // downloads the pinned astral-sh/uv release, verifies its SHA-256 digest, and installs
 // it atomically into SliderCAD's managed tools directory.
-func EnsureUV(ctx context.Context, onEvent func(InstallEvent)) (string, bool, error) {
+func EnsureUV(ctx context.Context, onEvent func(InstallEvent)) (string, error) {
 	if existing, ok := FindUV(); ok {
-		return existing, false, nil
+		return existing, nil
 	}
-	uvPath, err := downloadUV(ctx, uvDownloadOptions{}, onEvent)
-	if err != nil {
-		return "", false, err
-	}
-	return uvPath, true, nil
+	return downloadUV(ctx, uvDownloadOptions{}, onEvent)
 }
 
 func uvAssetForPlatform(goos, goarch string) (uvReleaseAsset, error) {

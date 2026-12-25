@@ -28,17 +28,15 @@ type InstallOptions struct {
 
 // InstallEvent reports stage updates and streaming stdout/stderr lines during installation.
 type InstallEvent struct {
-	Stage   string `json:"stage"` // bootstrapping_uv, creating_venv, installing_packages, verifying, done
-	Message string `json:"message,omitempty"`
-	LogLine string `json:"log_line,omitempty"`
+	Stage   string // bootstrapping_uv, creating_venv, installing_packages, verifying, done
+	Message string
+	LogLine string
 }
 
 // InstallResult describes the resulting Python virtual environment.
 type InstallResult struct {
-	VenvDir    string          `json:"venv_dir"`
-	PythonPath string          `json:"python_path"`
-	Candidate  PythonCandidate `json:"candidate"`
-	UVPath     string          `json:"uv_path,omitempty"`
+	PythonPath string
+	Candidate  PythonCandidate
 }
 
 // InstallEnvironment provisions SliderCAD's shared managed virtual environment (or TargetVenvDir)
@@ -71,7 +69,7 @@ func InstallEnvironment(
 	}
 
 	// Step 1: Validate existing virtual environment before reuse, or create a clean one.
-	venvPython := VenvPythonPath(venvDir)
+	venvPython := config.VenvPythonExecutable(venvDir)
 	needCreate := true
 	if _, err := os.Stat(venvPython); err == nil {
 		emit(InstallEvent{
@@ -185,10 +183,8 @@ func InstallEnvironment(
 	})
 
 	return InstallResult{
-		VenvDir:    venvDir,
 		PythonPath: venvPython,
 		Candidate:  cand,
-		UVPath:     uvPath,
 	}, nil
 }
 
@@ -209,7 +205,7 @@ func (o InstallOptions) uvPath(ctx context.Context, emit func(InstallEvent)) (st
 	if uv := ExpandPath(o.UVPath); uv != "" {
 		return uv, nil
 	}
-	uv, _, err := EnsureUV(ctx, emit)
+	uv, err := EnsureUV(ctx, emit)
 	if err != nil {
 		return "", fmt.Errorf("ensure uv: %w", err)
 	}

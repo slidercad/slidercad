@@ -262,10 +262,8 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"venv_dir":    res.VenvDir,
 		"python_path": res.PythonPath,
 		"candidate":   res.Candidate,
-		"uv_path":     res.UVPath,
 	})
 }
 
@@ -379,7 +377,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	// Explicit choices (such as a specific library .venv or conda env) are persisted so
 	// reordering or removing libraries later never silently swaps the interpreter.
 	if pythonPath != "" {
-		if studioPy := setup.FindStudioVenvPython(); studioPy != "" && strings.EqualFold(filepath.Clean(pythonPath), filepath.Clean(studioPy)) {
+		if studioPy := config.StudioVenvPython(); studioPy != "" && strings.EqualFold(filepath.Clean(pythonPath), filepath.Clean(studioPy)) {
 			pythonPath = ""
 		}
 	}

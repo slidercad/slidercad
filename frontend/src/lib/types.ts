@@ -94,7 +94,6 @@ export interface DetectedProject {
 	path: string;
 	name: string;
 	model_count: number;
-	has_venv: boolean;
 	has_agents_md?: boolean;
 	/** Where its library.json says the library is published; such folders start read-only. */
 	source?: string;
@@ -107,9 +106,6 @@ export interface ProjectDirInfo {
 	is_empty: boolean;
 	has_models: boolean;
 	model_count: number;
-	has_venv: boolean;
-	venv_python?: string;
-	has_requirements: boolean;
 	has_agents_md?: boolean;
 	/** Where its library.json says the library is published; such folders start read-only. */
 	source?: string;
@@ -120,7 +116,6 @@ export interface SetupDefaultsResponse {
 	default_my_models_dir: string;
 	studio_venv_dir: string;
 	detected_projects: DetectedProject[];
-	default_repo_url: string;
 	os: string;
 }
 
@@ -142,7 +137,6 @@ export interface PythonCandidate {
 	/** False when build123d is newer than SliderCAD has been tested with. */
 	build123d_tested?: boolean;
 	has_ocp_tessellate: boolean;
-	sys_prefix?: string;
 	error?: string;
 }
 
@@ -150,7 +144,6 @@ export interface SetupProbeResponse {
 	candidates: PythonCandidate[];
 	recommended?: PythonCandidate | null;
 	has_uv: boolean;
-	uv_path?: string;
 	managed_python_version: string;
 	os: string;
 	studio_venv_dir: string;
@@ -169,10 +162,8 @@ export interface SetupDownloadResponse {
 export interface SetupInstallEnvResponse {
 	ok: boolean;
 	cancelled?: boolean;
-	venv_dir?: string;
 	python_path?: string;
 	candidate?: PythonCandidate;
-	uv_path?: string;
 	error?: string;
 }
 

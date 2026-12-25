@@ -30,7 +30,7 @@ func newUpgradeTestServer(t *testing.T, installErr error) (*Server, *upgradeCall
 		t.Fatal(err)
 	}
 	if _, err := srv.cfgStore.Update(func(c *config.Config) {
-		c.PythonPath = setup.VenvPythonPath(venvDir)
+		c.PythonPath = config.VenvPythonExecutable(venvDir)
 	}); err != nil {
 		t.Fatal(err)
 	}

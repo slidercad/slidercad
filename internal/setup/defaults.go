@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	DefaultRepoURL = "https://github.com/slidercad/models"
-
 	// StarterDirName is the folder the official library downloads into. It names the library
 	// rather than saying "models", so it never reads as the place for the user's own work.
 	StarterDirName = "slidercad-models"
@@ -30,23 +28,19 @@ type DetectedProject struct {
 	Path        string `json:"path"`
 	Name        string `json:"name"`
 	ModelCount  int    `json:"model_count"`
-	HasVenv     bool   `json:"has_venv"`
 	HasAgentsMD bool   `json:"has_agents_md"`
 	Source      string `json:"source,omitempty"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
 type ProjectDirInfo struct {
-	Path            string `json:"path"`
-	Exists          bool   `json:"exists"`
-	IsDir           bool   `json:"is_dir"`
-	IsEmpty         bool   `json:"is_empty"`
-	HasModels       bool   `json:"has_models"`
-	ModelCount      int    `json:"model_count"`
-	HasVenv         bool   `json:"has_venv"`
-	VenvPython      string `json:"venv_python,omitempty"`
-	HasRequirements bool   `json:"has_requirements"`
-	HasAgentsMD     bool   `json:"has_agents_md"`
+	Path        string `json:"path"`
+	Exists      bool   `json:"exists"`
+	IsDir       bool   `json:"is_dir"`
+	IsEmpty     bool   `json:"is_empty"`
+	HasModels   bool   `json:"has_models"`
+	ModelCount  int    `json:"model_count"`
+	HasAgentsMD bool   `json:"has_agents_md"`
 	// Source is the "source" its library.json declares: where the library is published. A
 	// folder that declares one was most likely downloaded, so it is added read-only by default.
 	Source string `json:"source,omitempty"`
@@ -58,7 +52,6 @@ type DefaultsResult struct {
 	DefaultMyModelsDir string            `json:"default_my_models_dir"`
 	StudioVenvDir      string            `json:"studio_venv_dir"`
 	DetectedProjects   []DetectedProject `json:"detected_projects"`
-	DefaultRepoURL     string            `json:"default_repo_url"`
 	OS                 string            `json:"os"`
 }
 
@@ -88,21 +81,6 @@ func ExpandPath(p string) string {
 	return config.ExpandPath(p)
 }
 
-// FindProjectVenvPython returns the Python executable inside <projectRoot>/.venv or venv if present.
-func FindProjectVenvPython(projectRoot string) string {
-	return config.FindDirVenvPython(projectRoot)
-}
-
-// FindStudioVenvPython returns the Python executable inside SliderCAD's shared managed venv if present.
-func FindStudioVenvPython() string {
-	return config.StudioVenvPython()
-}
-
-// VenvPythonPath returns the expected Python executable path inside a venv directory.
-func VenvPythonPath(venvDir string) string {
-	return config.VenvPythonExecutable(venvDir)
-}
-
 // InspectProjectDir inspects a folder path without running Python so UI feedback is instant.
 func InspectProjectDir(dir string) ProjectDirInfo {
 	clean := ExpandPath(dir)
@@ -127,14 +105,6 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 	}
 	info.IsEmpty = len(entries) == 0
 
-	if venvPy := FindProjectVenvPython(clean); venvPy != "" {
-		info.HasVenv = true
-		info.VenvPython = venvPy
-	}
-
-	if reqSt, err := os.Stat(filepath.Join(clean, "requirements.txt")); err == nil && !reqSt.IsDir() {
-		info.HasRequirements = true
-	}
 	if agentsSt, err := os.Stat(filepath.Join(clean, "AGENTS.md")); err == nil && !agentsSt.IsDir() {
 		info.HasAgentsMD = true
 	}
@@ -217,7 +187,6 @@ func Defaults() DefaultsResult {
 	res := DefaultsResult{
 		StudioVenvDir:    studioVenv,
 		DetectedProjects: []DetectedProject{},
-		DefaultRepoURL:   DefaultRepoURL,
 		OS:               runtime.GOOS,
 	}
 
@@ -289,7 +258,6 @@ func Defaults() DefaultsResult {
 			Path:        displayPath,
 			Name:        filepath.Base(displayPath),
 			ModelCount:  info.ModelCount,
-			HasVenv:     info.HasVenv,
 			HasAgentsMD: info.HasAgentsMD,
 			Source:      info.Source,
 		})

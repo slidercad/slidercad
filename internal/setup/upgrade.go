@@ -8,12 +8,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 // UpgradePreview is what uv would change if the CAD packages were upgraded.
 type UpgradePreview struct {
-	HasUpdates   bool     `json:"has_updates"`
-	SummaryLines []string `json:"summary_lines"`
+	HasUpdates   bool
+	SummaryLines []string
 }
 
 // PreviewUpgrade runs the upgrade's uv command with --dry-run against the managed venv. A dry
@@ -23,7 +25,7 @@ func PreviewUpgrade(ctx context.Context, opts InstallOptions) (UpgradePreview, e
 	if err != nil {
 		return UpgradePreview{}, err
 	}
-	venvPython := VenvPythonPath(venvDir)
+	venvPython := config.VenvPythonExecutable(venvDir)
 	if _, err := os.Stat(venvPython); err != nil {
 		return UpgradePreview{}, fmt.Errorf("virtual environment python not found at %s", venvPython)
 	}

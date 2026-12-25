@@ -68,7 +68,7 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	}
 
 	// Create an existing ~/slidercad-models with flat + nested models, a utils/ helper (counted like
-	// any other folder), a root tests/ suite (skipped, as discovery does), requirements.txt, and .venv
+	// any other folder) and a root tests/ suite (skipped, as discovery does)
 	existing := filepath.Join(home, "slidercad-models")
 	if err := os.MkdirAll(filepath.Join(existing, "models", "widget"), 0o755); err != nil {
 		t.Fatalf("mkdir models/widget: %v", err)
@@ -97,16 +97,6 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(existing, "tests", "check_models.py"), []byte("# test suite\n"), 0o644); err != nil {
 		t.Fatalf("write check_models.py: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(existing, "requirements.txt"), []byte("build123d\n"), 0o644); err != nil {
-		t.Fatalf("write requirements.txt: %v", err)
-	}
-	venvPy := VenvPythonPath(filepath.Join(existing, ".venv"))
-	if err := os.MkdirAll(filepath.Dir(venvPy), 0o755); err != nil {
-		t.Fatalf("mkdir venv bin: %v", err)
-	}
-	if err := os.WriteFile(venvPy, []byte(""), 0o755); err != nil {
-		t.Fatalf("write venv python: %v", err)
-	}
 
 	info := InspectProjectDir(existing)
 	if !info.Exists || !info.IsDir || info.IsEmpty {
@@ -114,12 +104,6 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	}
 	if !info.HasModels || info.ModelCount != 4 {
 		t.Fatalf("expected 4 models (flat + nested + root + utils, excluding tests), got %+v", info)
-	}
-	if !info.HasVenv || info.VenvPython != venvPy {
-		t.Fatalf("expected venv python %q, got %+v", venvPy, info)
-	}
-	if !info.HasRequirements {
-		t.Fatalf("expected HasRequirements=true")
 	}
 	if info.HasAgentsMD {
 		t.Fatalf("expected HasAgentsMD=false, got %+v", info)
@@ -486,7 +470,7 @@ func TestProbeExecutablePopulatesEnsurePipAndBrokenVenvIsRecreated(t *testing.T)
 
 	// Create a broken venv directory containing a sentinel marker file and an empty/invalid python binary
 	venvDir := filepath.Join(t.TempDir(), "broken_venv")
-	venvPy := VenvPythonPath(venvDir)
+	venvPy := config.VenvPythonExecutable(venvDir)
 	if err := os.MkdirAll(filepath.Dir(venvPy), 0o755); err != nil {
 		t.Fatalf("mkdir venv: %v", err)
 	}
