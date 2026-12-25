@@ -2353,7 +2353,6 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		OK        bool   `json:"ok"`
 		LibraryID string `json:"library_id"`
 		ModelID   string `json:"model_id"`
-		PyPath    string `json:"py_path"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &demoResp); err != nil || !demoResp.OK {
 		t.Fatalf("unexpected demo scaffold resp: %s", rec.Body.String())
@@ -2410,7 +2409,6 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 		var flexResp struct {
 			OK      bool   `json:"ok"`
 			ModelID string `json:"model_id"`
-			PyPath  string `json:"py_path"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &flexResp); err != nil || !flexResp.OK || flexResp.ModelID != demoResp.LibraryID+"/"+flexibleName {
 			t.Fatalf("unexpected flexible scaffold resp for %q: %s", flexibleName, rec.Body.String())
@@ -2435,13 +2433,12 @@ func TestScaffoldDemoAndNewModel(t *testing.T) {
 	var newResp struct {
 		OK      bool   `json:"ok"`
 		ModelID string `json:"model_id"`
-		PyPath  string `json:"py_path"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &newResp); err != nil || !newResp.OK || newResp.ModelID != demoResp.LibraryID+"/cable_clip" {
 		t.Fatalf("unexpected new model scaffold resp: %s", rec.Body.String())
 	}
-	if _, err := os.Stat(newResp.PyPath); err != nil {
-		t.Fatalf("expected new model file at %s: %v", newResp.PyPath, err)
+	if _, err := os.Stat(filepath.Join(demoDir, "cable_clip", "cable_clip.py")); err != nil {
+		t.Fatalf("expected a new model file: %v", err)
 	}
 
 	// Duplicate new model returns 409 model_exists
@@ -3383,25 +3380,24 @@ func TestConfigReportsTheVersion(t *testing.T) {
 	checkVersion("v0.1.0-alpha")
 }
 
-type initContextResponse struct {
-	OK      bool                   `json:"ok"`
-	Code    string                 `json:"code"`
-	Results []libraryContextResult `json:"results"`
-}
-
-func postInitContext(t *testing.T, srv *Server, body map[string]any) (int, initContextResponse) {
+// postInitContext returns the status, and the error code of a refusal.
+func postInitContext(t *testing.T, srv *Server, libraryIDs ...string) (int, string) {
 	t.Helper()
-	raw, err := json.Marshal(body)
+	raw, err := json.Marshal(map[string]any{"library_ids": libraryIDs})
 	if err != nil {
 		t.Fatalf("marshal init-context body: %v", err)
 	}
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/libraries/init-context", bytes.NewReader(raw)))
-	var resp initContextResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode init-context response: %v (%s)", err, rec.Body.String())
+	var refusal struct {
+		Code string `json:"code"`
 	}
-	return rec.Code, resp
+	if rec.Code != http.StatusNoContent {
+		if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil {
+			t.Fatalf("decode init-context response: %v (%s)", err, rec.Body.String())
+		}
+	}
+	return rec.Code, refusal.Code
 }
 
 // addTestLibraries configures one library per ID, each rooted at the given path.
@@ -3449,43 +3445,22 @@ func TestLibraryInitContextWritesWithoutOverwriting(t *testing.T) {
 	base := t.TempDir()
 	bare := filepath.Join(base, "bare")
 	custom := filepath.Join(base, "custom")
-	flags := filepath.Join(base, "flags")
-	for _, dir := range []string{bare, custom, flags} {
+	for _, dir := range []string{bare, custom} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
 	writeTestFile(t, filepath.Join(custom, "AGENTS.md"), "# mine\n")
-	addTestLibraries(t, srv, map[string]string{"bare": bare, "custom": custom, "flags": flags})
+	addTestLibraries(t, srv, map[string]string{"bare": bare, "custom": custom})
 
-	agentsMD := []byte(libraryAgentsMD)
-
-	code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"bare", "custom"}})
-	if code != http.StatusOK || !resp.OK || len(resp.Results) != 2 {
-		t.Fatalf("init-context status = %d, resp = %+v", code, resp)
+	// The second pass finds both files in place.
+	for range 2 {
+		if code, refusal := postInitContext(t, srv, "bare", "custom"); code != http.StatusNoContent {
+			t.Fatalf("init-context = %d %s", code, refusal)
+		}
+		wantFileContent(t, filepath.Join(bare, "AGENTS.md"), []byte(libraryAgentsMD))
+		wantFileContent(t, filepath.Join(custom, "AGENTS.md"), []byte("# mine\n"))
 	}
-	if got := resp.Results[0]; got.LibraryID != "bare" || !got.WroteAgentsMD || got.Skipped == nil || len(got.Skipped) != 0 {
-		t.Fatalf("unexpected bare result: %+v", got)
-	}
-	if got := resp.Results[1]; got.LibraryID != "custom" || got.WroteAgentsMD || strings.Join(got.Skipped, ",") != "AGENTS.md" {
-		t.Fatalf("unexpected custom result: %+v", got)
-	}
-	wantFileContent(t, filepath.Join(bare, "AGENTS.md"), agentsMD)
-	wantFileContent(t, filepath.Join(custom, "AGENTS.md"), []byte("# mine\n"))
-
-	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"bare"}})
-	if code != http.StatusOK || len(resp.Results) != 1 {
-		t.Fatalf("repeat init-context status = %d, resp = %+v", code, resp)
-	}
-	if got := resp.Results[0]; got.WroteAgentsMD || strings.Join(got.Skipped, ",") != "AGENTS.md" {
-		t.Fatalf("unexpected repeat result: %+v", got)
-	}
-
-	code, resp = postInitContext(t, srv, map[string]any{"library_ids": []string{"flags"}, "write_agents_md": false})
-	if code != http.StatusOK || resp.Results[0].WroteAgentsMD {
-		t.Fatalf("write_agents_md=false status = %d, resp = %+v", code, resp)
-	}
-	wantNotExist(t, filepath.Join(flags, "AGENTS.md"))
 }
 
 func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
@@ -3514,9 +3489,9 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			code, resp := postInitContext(t, srv, map[string]any{"library_ids": tc.ids})
-			if code != tc.status || resp.Code != tc.wantCode {
-				t.Fatalf("got %d %q, want %d %q", code, resp.Code, tc.status, tc.wantCode)
+			code, refusal := postInitContext(t, srv, tc.ids...)
+			if code != tc.status || refusal != tc.wantCode {
+				t.Fatalf("got %d %q, want %d %q", code, refusal, tc.status, tc.wantCode)
 			}
 			wantNotExist(t, filepath.Join(good, "AGENTS.md"))
 		})
@@ -3524,8 +3499,8 @@ func TestLibraryInitContextRejectsBadRequestsBeforeWriting(t *testing.T) {
 	wantNotExist(t, missing)
 
 	srv.SetScaffoldAssets(nil)
-	if code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good"}}); code != http.StatusOK || !resp.OK || len(resp.Results) != 1 || !resp.Results[0].WroteAgentsMD {
-		t.Fatalf("nil demoFS should succeed: got %d %+v", code, resp)
+	if code, refusal := postInitContext(t, srv, "good"); code != http.StatusNoContent {
+		t.Fatalf("nil demoFS should succeed: got %d %s", code, refusal)
 	}
 }
 
@@ -3568,9 +3543,9 @@ func TestLibraryInitContextRejectsLinks(t *testing.T) {
 			addTestLibraries(t, srv, map[string]string{"good": good, "agents": linkedAgents, "root": linkedRoot})
 
 			for _, id := range []string{"agents", "root"} {
-				code, resp := postInitContext(t, srv, map[string]any{"library_ids": []string{"good", id}})
-				if code != http.StatusConflict || resp.Code != "symlink_not_allowed" {
-					t.Fatalf("%s: got %d %q, want 409 symlink_not_allowed", id, code, resp.Code)
+				code, refusal := postInitContext(t, srv, "good", id)
+				if code != http.StatusConflict || refusal != "symlink_not_allowed" {
+					t.Fatalf("%s: got %d %q, want 409 symlink_not_allowed", id, code, refusal)
 				}
 			}
 			wantNotExist(t, filepath.Join(good, "AGENTS.md"))
@@ -3896,8 +3871,7 @@ def create_lid(params: LidParams):
 			{ID: "ro", Name: "Official", Path: roDir, ReadOnly: true},
 			{ID: "mine", Name: "My Models", Path: mineDir},
 		},
-		"python_path":       pyExe,
-		"preset_save_scope": "library",
+		"python_path": pyExe,
 	})
 	do := func(method, target, body string) {
 		t.Helper()
@@ -3915,6 +3889,9 @@ def create_lid(params: LidParams):
 		}
 	}
 	do(http.MethodPost, "/api/config", string(saveBody))
+	if _, err := srv.cfgStore.Update(func(c *config.Config) { c.PresetSaveScope = "library" }); err != nil {
+		t.Fatal(err)
+	}
 
 	// The user's changes to the library's preset, then reverted.
 	do(http.MethodPut, modelPath("ro/lid", "/presets/medium"), `{"scope":"user","params":{"diameter":99.0}}`)

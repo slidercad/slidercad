@@ -48,7 +48,6 @@ import type {
 	SkillInstallResponse,
 	SkillRemoveCustomResponse,
 	SkillsStatusResponse,
-	LibraryInitContextResponse,
 	TransferFilesRequest,
 	TransferFilesResponse,
 	UpdateCheck,
@@ -856,15 +855,10 @@ export function skillDownloadUrl(): string {
 	return '/api/skills/download';
 }
 
-export function initLibraryContext(
-	libraryIds: string[],
-	options?: { writeAgentsMD?: boolean },
-): Promise<LibraryInitContextResponse> {
-	return fetchJSON<LibraryInitContextResponse>('/api/libraries/init-context', {
+/** Adds AGENTS.md to the libraries that lack one. */
+export function initLibraryContext(libraryIds: string[]): Promise<void> {
+	return fetchJSON<void>('/api/libraries/init-context', {
 		method: 'POST',
-		body: JSON.stringify({
-			library_ids: libraryIds,
-			...(options?.writeAgentsMD !== undefined ? { write_agents_md: options.writeAgentsMD } : {}),
-		}),
+		body: JSON.stringify({ library_ids: libraryIds }),
 	});
 }

@@ -147,10 +147,10 @@ func TestSkillsStatusAndInstall(t *testing.T) {
 	}
 
 	status := getSkillsStatus(t, srv)
-	if !status.HasDesktop || status.HasUpdates || len(status.Targets) != 7 {
+	if status.HasUpdates || len(status.Targets) != 7 {
 		t.Fatalf("unexpected status: %+v", status)
 	}
-	if !strings.HasPrefix(status.EmbeddedHash, "sha256:") || status.Build123dVersion != skills.Build123dVersion || status.AppVersion != "dev" {
+	if !strings.HasPrefix(status.EmbeddedHash, "sha256:") {
 		t.Fatalf("unexpected status metadata: %+v", status)
 	}
 	if claude := targetStatus(t, status, "claude"); !claude.Detected || claude.Status != skills.StatusNotInstalled {
@@ -250,7 +250,7 @@ func TestSkillsDismissedHashAndUpdates(t *testing.T) {
 	}
 
 	resp := postSkills(t, srv, "/api/skills/dismiss-update", "", http.StatusOK)
-	if !resp.OK || resp.Status.DismissedHash != status.EmbeddedHash || !resp.Status.HasUpdates || !resp.Status.HasDesktop {
+	if !resp.OK || resp.Status.DismissedHash != status.EmbeddedHash || !resp.Status.HasUpdates {
 		t.Fatalf("unexpected dismiss response: %+v", resp)
 	}
 	if got := persistedDismissedHash(t); got != status.EmbeddedHash {
@@ -418,7 +418,7 @@ func TestSkillsServerMode(t *testing.T) {
 		t.Fatalf("expected empty targets array: %s", rec.Body.String())
 	}
 	status := getSkillsStatus(t, srv)
-	if status.HasDesktop || status.HasUpdates || status.EmbeddedHash == "" || status.AppVersion == "" || status.Build123dVersion == "" {
+	if status.HasUpdates || status.EmbeddedHash == "" {
 		t.Fatalf("unexpected server-mode status: %+v", status)
 	}
 

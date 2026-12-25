@@ -84,12 +84,7 @@ func (s *Server) handleTransferFiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "transfer_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"from_library_id": from.ID,
-		"to_library_id":   to.ID,
-		"files":           files,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "files": files})
 }
 
 // cleanLibraryRelPath validates a slash-separated path inside a library: relative, free of "..",

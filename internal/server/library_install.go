@@ -23,12 +23,9 @@ import (
 // nothing else, so what the user approved is what runs.
 
 type resolvedSource struct {
-	Owner      string    `json:"owner"`
-	Repo       string    `json:"repo"`
 	Source     string    `json:"source"`
 	Commit     string    `json:"commit"`
 	CommitDate time.Time `json:"commit_date,omitzero"`
-	HTMLURL    string    `json:"html_url"`
 }
 
 // handleResolveSource serves GET /api/libraries/resolve-source?source=...: the
@@ -55,12 +52,9 @@ func (s *Server) handleResolveSource(w http.ResponseWriter, r *http.Request) {
 	}
 	s.updateChecker().RecordLibraryHead(remote.SourceFor(owner, repo), commit)
 	writeJSON(w, http.StatusOK, resolvedSource{
-		Owner:      owner,
-		Repo:       repo,
 		Source:     remote.SourceFor(owner, repo),
 		Commit:     commit.SHA,
 		CommitDate: commit.Date,
-		HTMLURL:    remote.RepoURL(owner, repo),
 	})
 }
 

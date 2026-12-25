@@ -61,15 +61,6 @@ export interface Config extends AppearanceConfig {
 	dismissed_app_version?: string;
 }
 
-export interface HealthResponse {
-	ok: boolean;
-	python: string;
-	build123d: boolean;
-	build123d_error: string;
-	ocp_tessellate: boolean;
-	libraries?: Library[];
-}
-
 export interface ConfigResponse {
 	config: Config;
 	resolved_python: string;
@@ -84,10 +75,7 @@ export interface ConfigResponse {
 	/** The copy kept of an unreadable config.json; absent if it could not be made. */
 	corrupt_backup_path?: string;
 	worker_running: boolean;
-	worker_starting?: boolean;
 	worker_error: string;
-	health?: HealthResponse | null;
-	health_error?: string;
 }
 
 export interface DetectedProject {
@@ -169,10 +157,7 @@ export interface SetupDownloadResponse {
 export interface SetupInstallEnvResponse {
 	ok: boolean;
 	cancelled?: boolean;
-	venv_dir?: string;
 	python_path?: string;
-	candidate?: PythonCandidate;
-	uv_path?: string;
 	error?: string;
 }
 
@@ -478,7 +463,6 @@ export interface ScaffoldResponse {
 	target_dir?: string;
 	library_id?: string;
 	model_id?: string;
-	py_path?: string;
 	config?: ConfigResponse;
 	error?: string;
 	code?: string;
@@ -629,13 +613,10 @@ export interface SkillTarget {
 }
 
 export interface SkillsStatusResponse {
-	has_desktop: boolean;
 	targets: SkillTarget[];
 	has_updates: boolean;
 	embedded_hash: string;
 	dismissed_hash?: string;
-	app_version: string;
-	build123d_version: string;
 }
 
 /** A single installed copy. Installs are all-or-nothing, so there is no per-target error. */
@@ -678,7 +659,6 @@ export interface LibraryStatus {
 	id: string;
 	/** "github.com/<owner>/<repo>", from the origin or else library.json. */
 	source?: string;
-	manifest_id?: string;
 	manifest_error?: string;
 	is_git_repo: boolean;
 	/** A git checkout's origin remote, credentials removed. */
@@ -691,12 +671,10 @@ export interface LibraryStatus {
 	adoptable: boolean;
 	origin?: LibraryOrigin;
 	latest_commit?: string;
-	latest_commit_date?: string;
 	update_available: boolean;
 	/** The files differ from what SliderCAD installed. */
 	locally_modified: boolean;
 	missing_requires: LibraryMissingRequirement[];
-	repo_url?: string;
 	compare_url?: string;
 }
 
@@ -719,14 +697,11 @@ export interface LibraryChangeResponse {
 
 /** GET /api/libraries/resolve-source: the commit an install from GitHub would download. */
 export interface ResolvedLibrarySource {
-	owner: string;
-	repo: string;
 	/** "github.com/<owner>/<repo>". */
 	source: string;
 	/** The latest commit of the default branch: what the user is asked to approve. */
 	commit: string;
 	commit_date?: string;
-	html_url: string;
 }
 
 /**
@@ -783,8 +758,6 @@ export interface TransferFilesRequest {
 
 export interface TransferFilesResponse {
 	ok: boolean;
-	from_library_id: string;
-	to_library_id: string;
 	/** Every file written, presets files included, relative to the destination library. */
 	files: string[];
 }
@@ -826,17 +799,6 @@ export interface AppUpdateStatus {
 export interface SkillDismissUpdateResponse {
 	ok: boolean;
 	status: SkillsStatusResponse;
-}
-
-export interface LibraryInitContextResult {
-	library_id: string;
-	wrote_agents_md: boolean;
-	skipped: string[];
-}
-
-export interface LibraryInitContextResponse {
-	ok: boolean;
-	results: LibraryInitContextResult[];
 }
 
 /** daisyUI badge colours. `base` adds none, so the badge takes its surface's colours. */

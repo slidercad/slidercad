@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
@@ -43,7 +42,6 @@ type libraryStatus struct {
 	// Source is the GitHub source the library tracks ("github.com/<owner>/<repo>"),
 	// from its origin, or else from its library.json.
 	Source        string `json:"source,omitempty"`
-	ManifestID    string `json:"manifest_id,omitempty"`
 	ManifestError string `json:"manifest_error,omitempty"`
 	IsGitRepo     bool   `json:"is_git_repo"`
 	// GitRemote and GitBranch describe a git checkout for its tooltip.
@@ -52,15 +50,13 @@ type libraryStatus struct {
 	// Updatable: tracked, and a plain folder SliderCAD may replace.
 	Updatable bool `json:"updatable"`
 	// Adoptable: read-only with a GitHub source but no origin yet.
-	Adoptable        bool                  `json:"adoptable"`
-	Origin           *config.LibraryOrigin `json:"origin,omitempty"`
-	LatestCommit     string                `json:"latest_commit,omitempty"`
-	LatestCommitDate time.Time             `json:"latest_commit_date,omitzero"`
-	UpdateAvailable  bool                  `json:"update_available"`
-	LocallyModified  bool                  `json:"locally_modified"`
-	MissingRequires  []missingRequirement  `json:"missing_requires"`
-	RepoURL          string                `json:"repo_url,omitempty"`
-	CompareURL       string                `json:"compare_url,omitempty"`
+	Adoptable       bool                  `json:"adoptable"`
+	Origin          *config.LibraryOrigin `json:"origin,omitempty"`
+	LatestCommit    string                `json:"latest_commit,omitempty"`
+	UpdateAvailable bool                  `json:"update_available"`
+	LocallyModified bool                  `json:"locally_modified"`
+	MissingRequires []missingRequirement  `json:"missing_requires"`
+	CompareURL      string                `json:"compare_url,omitempty"`
 }
 
 type librariesStatusResponse struct {
@@ -199,11 +195,7 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 		if st.Source == "" && lerr == nil {
 			st.Source = manifestSource(lib.Path)
 		}
-		if owner, repo, ok := remote.ParseGitHubSource(st.Source); ok {
-			st.RepoURL = remote.RepoURL(owner, repo)
-		}
 		if wi, ok := s.worker.LibraryInfo(lib.ID); ok {
-			st.ManifestID = wi.ManifestID
 			st.ManifestError = wi.ManifestError
 			for _, req := range wi.MissingRequires {
 				st.MissingRequires = append(st.MissingRequires, missingRequirement{
@@ -242,7 +234,6 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 			continue
 		}
 		st.LatestCommit = head.Commit
-		st.LatestCommitDate = head.Date
 		if st.Origin != nil && head.Commit != st.Origin.Commit {
 			// A library that cannot be replaced (a git checkout, a linked folder)
 			// is not offered an update it could not install.

@@ -262,10 +262,7 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"venv_dir":    res.VenvDir,
 		"python_path": res.PythonPath,
-		"candidate":   res.Candidate,
-		"uv_path":     res.UVPath,
 	})
 }
 
@@ -409,6 +406,5 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		s.watcher.Stop()
 	}
 
-	health, healthErr := s.worker.Health(r.Context())
-	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, health, workerErr, healthErr))
+	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, workerErr))
 }

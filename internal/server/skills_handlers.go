@@ -21,19 +21,16 @@ const (
 )
 
 type skillsStatusResponse struct {
-	HasDesktop       bool                  `json:"has_desktop"`
-	Targets          []skills.TargetStatus `json:"targets"`
-	HasUpdates       bool                  `json:"has_updates"`
-	EmbeddedHash     string                `json:"embedded_hash"`
-	DismissedHash    string                `json:"dismissed_hash,omitempty"`
-	AppVersion       string                `json:"app_version"`
-	Build123dVersion string                `json:"build123d_version"`
+	Targets       []skills.TargetStatus `json:"targets"`
+	HasUpdates    bool                  `json:"has_updates"`
+	EmbeddedHash  string                `json:"embedded_hash"`
+	DismissedHash string                `json:"dismissed_hash,omitempty"`
 }
 
-// SetSkillAssets configures the embedded modeling skill filesystem.
 // msgSkillInstallUnavailable is the desktop_unavailable message for skill installs.
 const msgSkillInstallUnavailable = "Skill installation is unavailable in server mode"
 
+// SetSkillAssets configures the embedded modeling skill filesystem.
 func (s *Server) SetSkillAssets(skillFS fs.FS) {
 	s.skillFS = skillFS
 }
@@ -102,31 +99,21 @@ func writeSkillInstallError(w http.ResponseWriter, err error) {
 	writeError(w, status, code, err.Error())
 }
 
-// baseSkillsStatus describes the bundled skill without touching the host home
-// directory.
-func (s *Server) baseSkillsStatus(embeddedHash string) skillsStatusResponse {
-	return skillsStatusResponse{
-		Targets:          []skills.TargetStatus{},
-		EmbeddedHash:     embeddedHash,
-		AppVersion:       s.Version(),
-		Build123dVersion: skills.Build123dVersion,
-	}
-}
-
 func (s *Server) desktopSkillsStatus(homeDir, embeddedHash string) skillsStatusResponse {
 	cfg := s.cfgStore.Get()
-	status := s.baseSkillsStatus(embeddedHash)
-	status.HasDesktop = true
-	status.Targets = append(
+	targets := append(
 		skills.Inspect(homeDir, embeddedHash),
 		skills.InspectCustom(cfg.CustomSkillDirs, homeDir, embeddedHash)...,
 	)
-	skills.LinkTargets(status.Targets)
-	status.HasUpdates = slices.ContainsFunc(status.Targets, func(t skills.TargetStatus) bool {
-		return t.Status == skills.StatusUpdateAvailable
-	})
-	status.DismissedHash = cfg.DismissedSkillHash
-	return status
+	skills.LinkTargets(targets)
+	return skillsStatusResponse{
+		Targets: targets,
+		HasUpdates: slices.ContainsFunc(targets, func(t skills.TargetStatus) bool {
+			return t.Status == skills.StatusUpdateAvailable
+		}),
+		EmbeddedHash:  embeddedHash,
+		DismissedHash: cfg.DismissedSkillHash,
+	}
 }
 
 // statusAfterInstall reports the new target states and forgets a dismissed
@@ -153,7 +140,8 @@ func (s *Server) handleSkillsStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.hasDesktop() {
-		writeJSON(w, http.StatusOK, s.baseSkillsStatus(hash))
+		// A server build says nothing about the host's home folder.
+		writeJSON(w, http.StatusOK, skillsStatusResponse{Targets: []skills.TargetStatus{}, EmbeddedHash: hash})
 		return
 	}
 	home, ok := requireHomeDir(w)

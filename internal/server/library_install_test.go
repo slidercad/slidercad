@@ -32,7 +32,7 @@ func TestResolveSourceNamesTheLatestCommit(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Source != "github.com/slidercad/models" || got.Commit != libV1 || got.HTMLURL != "https://github.com/slidercad/models" {
+	if got.Source != "github.com/slidercad/models" || got.Commit != libV1 {
 		t.Fatalf("resolved = %+v", got)
 	}
 

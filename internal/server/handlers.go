@@ -49,29 +49,21 @@ type configResponse struct {
 	NeedsOnboarding bool          `json:"needs_onboarding"`
 	HasDesktop      bool          `json:"has_desktop"`
 	// UpdatesCheckEnabled is check_for_updates with the mode's default applied.
-	UpdatesCheckEnabled bool                   `json:"updates_check_enabled"`
-	OS                  string                 `json:"os"`
-	Version             string                 `json:"version"`
-	ConfigError         string                 `json:"config_error,omitempty"`
-	CorruptBackupPath   string                 `json:"corrupt_backup_path,omitempty"`
-	WorkerRunning       bool                   `json:"worker_running"`
-	WorkerStarting      bool                   `json:"worker_starting"`
-	WorkerError         string                 `json:"worker_error"`
-	Health              *worker.HealthResponse `json:"health,omitempty"`
-	HealthError         string                 `json:"health_error,omitempty"`
+	UpdatesCheckEnabled bool   `json:"updates_check_enabled"`
+	OS                  string `json:"os"`
+	Version             string `json:"version"`
+	ConfigError         string `json:"config_error,omitempty"`
+	CorruptBackupPath   string `json:"corrupt_backup_path,omitempty"`
+	WorkerRunning       bool   `json:"worker_running"`
+	WorkerError         string `json:"worker_error"`
 }
 
-func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthResponse, workerErr, healthErr error) configResponse {
-	if cfg.Theme == "" {
-		cfg.Theme = config.DefaultTheme
-	}
+// buildConfigResponse describes cfg and the worker. workerErr is why the worker could not be
+// started just now, if it was tried; otherwise its last error is reported.
+func (s *Server) buildConfigResponse(cfg config.Config, workerErr error) configResponse {
 	running, lastErr := s.worker.Status()
 	if workerErr != nil {
 		lastErr = workerErr.Error()
-	}
-	healthErrStr := ""
-	if healthErr != nil {
-		healthErrStr = healthErr.Error()
 	}
 	cfgErrStr := ""
 	if loadErr := s.cfgStore.LoadError(); loadErr != nil {
@@ -88,10 +80,7 @@ func (s *Server) buildConfigResponse(cfg config.Config, health *worker.HealthRes
 		ConfigError:         cfgErrStr,
 		CorruptBackupPath:   s.cfgStore.CorruptBackupPath(),
 		WorkerRunning:       running,
-		WorkerStarting:      s.worker.Starting(),
 		WorkerError:         lastErr,
-		Health:              health,
-		HealthError:         healthErrStr,
 	}
 }
 
@@ -239,7 +228,7 @@ func validateExportQuality(quality string, lin, ang *float64) (string, error) {
 
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
-	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, nil, nil, nil))
+	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, nil))
 }
 
 func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
@@ -247,8 +236,6 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		Libraries         *[]libraryInput `json:"libraries"`
 		PythonPath        *string         `json:"python_path"`
 		ExportDir         *string         `json:"export_dir"`
-		Theme             *string         `json:"theme"`
-		PresetSaveScope   *string         `json:"preset_save_scope"`
 		OnboardingSkipped *bool           `json:"onboarding_skipped"`
 		EditorCommand     *string         `json:"editor_command"`
 		SlicerCommand     *string         `json:"slicer_command"`
@@ -285,19 +272,6 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.ExportDir != nil {
 			c.ExportDir = setup.ExpandPath(*req.ExportDir)
-		}
-		if req.Theme != nil {
-			t := strings.TrimSpace(*req.Theme)
-			if t == "" {
-				t = config.DefaultTheme
-			}
-			c.Theme = t
-		}
-		if req.PresetSaveScope != nil {
-			scope := strings.TrimSpace(*req.PresetSaveScope)
-			if scope == "library" || scope == "user" {
-				c.PresetSaveScope = scope
-			}
 		}
 		if req.OnboardingSkipped != nil {
 			c.OnboardingSkipped = *req.OnboardingSkipped
@@ -337,12 +311,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.applyLibraries(r.Context(), cfg))
 		return
 	}
-	var health *worker.HealthResponse
-	var healthErr error
-	if runningBefore {
-		health, healthErr = s.worker.Health(r.Context())
-	}
-	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, health, nil, healthErr))
+	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, nil))
 }
 
 // applyLibraries points the worker and the file watcher at cfg's libraries
@@ -362,12 +331,7 @@ func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configRe
 	if workerErr != nil {
 		s.broadcastSSE("worker-error", map[string]string{"error": workerErr.Error()})
 	}
-	var health *worker.HealthResponse
-	var healthErr error
-	if running, _ := s.worker.Status(); running {
-		health, healthErr = s.worker.Health(ctx)
-	}
-	return s.buildConfigResponse(cfg, health, workerErr, healthErr)
+	return s.buildConfigResponse(cfg, workerErr)
 }
 
 // handleSaveAppearance saves how the app looks. A field left out keeps its value.
@@ -1083,32 +1047,6 @@ func ensureWorkspaceAgentsMD(baseDir string) {
 	}
 }
 
-type libraryContextFile struct {
-	rel  string // slash-separated path inside the library
-	data []byte
-}
-
-type libraryContextResult struct {
-	LibraryID     string   `json:"library_id"`
-	WroteAgentsMD bool     `json:"wrote_agents_md"`
-	Skipped       []string `json:"skipped"`
-}
-
-// checkLibraryContextTarget rejects a symlink anywhere from root down to rel,
-// and a parent folder of rel that exists as something other than a directory.
-func checkLibraryContextTarget(root, rel string) error {
-	target := filepath.Join(root, filepath.FromSlash(rel))
-	if parent := filepath.Dir(target); parent != filepath.Clean(root) {
-		if err := ensureNoSymlinkTree(root, parent); err != nil {
-			return err
-		}
-		if st, err := os.Stat(parent); err == nil && !st.IsDir() {
-			return fmt.Errorf("%w: %s", errTargetNotDir, parent)
-		}
-	}
-	return ensureNoSymlinkTree(root, target)
-}
-
 func writeLibraryContextError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errSymlinkNotAllowed):
@@ -1201,8 +1139,7 @@ user once that its Codex view does and that SliderCAD can install the skill ther
 // file is written.
 func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		LibraryIDs    []string `json:"library_ids"`
-		WriteAgentsMD *bool    `json:"write_agents_md"`
+		LibraryIDs []string `json:"library_ids"`
 	}
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -1212,15 +1149,8 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeAgentsMD := req.WriteAgentsMD == nil || *req.WriteAgentsMD
-
-	var files []libraryContextFile
-	if writeAgentsMD {
-		files = append(files, libraryContextFile{rel: "AGENTS.md", data: []byte(libraryAgentsMD)})
-	}
-
 	cfg := s.cfgStore.Get()
-	libs := make([]config.Library, 0, len(req.LibraryIDs))
+	targets := make([]string, 0, len(req.LibraryIDs))
 	for _, id := range req.LibraryIDs {
 		lib, ok := cfg.FindLibrary(id)
 		if !ok {
@@ -1240,38 +1170,21 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 			writeLibraryContextError(w, fmt.Errorf("%w: %s", errTargetNotDir, lib.Path))
 			return
 		}
-		for _, file := range files {
-			if err := checkLibraryContextTarget(lib.Path, file.rel); err != nil {
-				writeLibraryContextError(w, err)
-				return
-			}
+		target := filepath.Join(lib.Path, "AGENTS.md")
+		if err := ensureNoSymlinkTree(lib.Path, target); err != nil {
+			writeLibraryContextError(w, err)
+			return
 		}
-		libs = append(libs, lib)
+		targets = append(targets, target)
 	}
 
-	results := make([]libraryContextResult, 0, len(libs))
-	for _, lib := range libs {
-		res := libraryContextResult{LibraryID: lib.ID, Skipped: []string{}}
-		for _, file := range files {
-			target := filepath.Join(lib.Path, filepath.FromSlash(file.rel))
-			err := os.MkdirAll(filepath.Dir(target), 0o755)
-			if err == nil {
-				err = writeExclusiveFile(target, file.data)
-			}
-			switch {
-			case errors.Is(err, os.ErrExist):
-				res.Skipped = append(res.Skipped, file.rel)
-			case err != nil:
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-				return
-			case file.rel == "AGENTS.md":
-				res.WroteAgentsMD = true
-			}
+	for _, target := range targets {
+		if err := writeExclusiveFile(target, []byte(libraryAgentsMD)); err != nil && !errors.Is(err, os.ErrExist) {
+			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+			return
 		}
-		results = append(results, res)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "results": results})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // demoEntryModelRel is the model the demo library opens on, relative to the library root and
@@ -1386,8 +1299,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 		if roots := cfg.LibraryRoots(); len(roots) > 0 {
 			_ = s.watcher.Watch(roots)
 		}
-		health, healthErr := s.worker.Health(r.Context())
-		cfgResp := s.buildConfigResponse(cfg, health, workerErr, healthErr)
+		cfgResp := s.buildConfigResponse(cfg, workerErr)
 
 		pyPath := filepath.Join(targetDir, filepath.FromSlash(demoEntryModelRel))
 		modelID, err := modelIDForPath(libID, targetDir, pyPath)
@@ -1400,8 +1312,6 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			"target_dir": targetDir,
 			"library_id": libID,
 			"model_id":   modelID,
-			"py_path":    pyPath,
-			"path":       pyPath,
 			"config":     cfgResp,
 		})
 
@@ -1508,12 +1418,8 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":         true,
-			"target_dir": targetLib.Path,
-			"library_id": targetLib.ID,
-			"model_id":   modelID,
-			"py_path":    pyPath,
-			"path":       pyPath,
+			"ok":       true,
+			"model_id": modelID,
 		})
 
 	default:

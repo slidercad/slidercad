@@ -134,7 +134,7 @@ func TestLibraryStatusAndUpdate(t *testing.T) {
 	srv, gh, root := newLibraryTestServer(t, &stubDialogs{}, true)
 
 	st := libraryStatusOf(t, srv, "?check=now")
-	if !st.Updatable || st.UpdateAvailable || st.LocallyModified || st.Source != "github.com/slidercad/models" || st.RepoURL != "https://github.com/slidercad/models" {
+	if !st.Updatable || st.UpdateAvailable || st.LocallyModified || st.Source != "github.com/slidercad/models" {
 		t.Fatalf("installed status = %+v", st)
 	}
 

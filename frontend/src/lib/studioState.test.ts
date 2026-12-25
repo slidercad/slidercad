@@ -1046,37 +1046,28 @@ describe('StudioState agent skill update badge', () => {
 
 	it('stays off when the bundled skill is already installed everywhere', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: false,
 			embedded_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(false);
 	});
 
 	it('turns on when an update is available and nothing was dismissed', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(true);
 	});
 
 	it('turns off once the matching hash is dismissed, and back on for a newer one', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:aaa',
 			dismissed_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(false);
 
@@ -1086,7 +1077,7 @@ describe('StudioState agent skill update badge', () => {
 	});
 
 	it('does not refresh status in server mode', async () => {
-		mockApi.getSkillsStatus.mockResolvedValue({ has_desktop: false, targets: [] });
+		mockApi.getSkillsStatus.mockResolvedValue({ targets: [] });
 		state.hasDesktop = false;
 		await state.refreshSkillsStatus();
 		expect(mockApi.getSkillsStatus).not.toHaveBeenCalled();
@@ -1095,13 +1086,10 @@ describe('StudioState agent skill update badge', () => {
 
 	it('clears the update dot once the AI Agents tab has been seen', async () => {
 		const pending = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:bbb',
 			dismissed_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		state.skillsStatus = pending;
 		mockApi.dismissSkillUpdate.mockResolvedValue({ status: { ...pending, dismissed_hash: 'sha256:bbb' } });

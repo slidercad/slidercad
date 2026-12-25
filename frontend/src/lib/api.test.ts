@@ -230,9 +230,9 @@ describe('agent skill & library context api', () => {
 	}
 
 	it('GETs skills status without a body', async () => {
-		const mock = jsonMock({ has_desktop: true, targets: [], has_updates: false });
+		const mock = jsonMock({ targets: [], has_updates: true });
 		const res = await getSkillsStatus();
-		expect(res.has_desktop).toBe(true);
+		expect(res.has_updates).toBe(true);
 		const [url, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/api/skills/status');
 		expect((init?.method ?? 'GET').toUpperCase()).toBe('GET');
@@ -290,18 +290,11 @@ describe('agent skill & library context api', () => {
 		expect(skillDownloadUrl()).toBe('/api/skills/download');
 	});
 
-	it('omits write flags unless given, and sends library_ids', async () => {
-		const mock = jsonMock({ ok: true, results: [] });
+	it('sends library_ids to add agent context', async () => {
+		const mock = jsonMock({ ok: true });
 		await initLibraryContext(['lib-a', 'lib-b']);
 		expect(JSON.parse((mock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
 			library_ids: ['lib-a', 'lib-b'],
-		});
-
-		const mock2 = jsonMock({ ok: true, results: [] });
-		await initLibraryContext(['lib-a'], { writeAgentsMD: false });
-		expect(JSON.parse((mock2.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
-			library_ids: ['lib-a'],
-			write_agents_md: false,
 		});
 	});
 
