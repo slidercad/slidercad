@@ -498,6 +498,11 @@ func writeWorkerError(w http.ResponseWriter, status int, code, message string, d
 	writeJSON(w, status, payload)
 }
 
+// writeCancelled answers a request whose work the user stopped, which is not a failure.
+func writeCancelled(w http.ResponseWriter, message string) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": message})
+}
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmptyEOF bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
 	defer r.Body.Close()
@@ -701,6 +706,27 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// requireWorker starts the worker if it is not running, and writes the error and reports false
+// when it cannot.
+func (s *Server) requireWorker(w http.ResponseWriter, r *http.Request) bool {
+	if err := s.ensureWorkerRunning(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+		return false
+	}
+	return true
+}
+
+// updateConfig applies change to the saved config, and writes the error and reports false when
+// it cannot be saved.
+func (s *Server) updateConfig(w http.ResponseWriter, change func(*config.Config)) (config.Config, bool) {
+	cfg, err := s.cfgStore.Update(change)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+		return cfg, false
+	}
+	return cfg, true
 }
 
 func (s *Server) ensureWorkerRunning(ctx context.Context) error {

@@ -108,27 +108,22 @@ func (s *Server) handleInstallSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "workspace_unavailable", "SliderCAD's library folder could not be found")
 		return
 	}
-	dirName := repo
+	dirName, label := repo, source
 	if owner == starterOwner && repo == starterRepo {
-		dirName = setup.StarterDirName
+		dirName, label = setup.StarterDirName, starterLabel
 	}
 	target := setup.FreeDir(base, dirName)
 	defer s.readOnly.hold(target)()
 
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
 
-	label := source
-	if owner == starterOwner && repo == starterRepo {
-		label = starterLabel
-	}
 	progress := s.libraryProgressBroadcaster("library-install")
 	var origin config.LibraryOrigin
-	err = downloadStaged(target, func(staging string) error {
+	err := downloadStaged(target, func(staging string) error {
 		var err error
 		origin, err = libraries.Fetch(ctx, libraries.FetchOptions{
 			Owner: owner, Repo: repo, Commit: req.Commit, TargetDir: staging, Label: label,
@@ -138,7 +133,7 @@ func (s *Server) handleInstallSource(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
+			writeCancelled(w, "Download cancelled")
 			return
 		}
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
@@ -195,11 +190,8 @@ func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req 
 func (s *Server) registerInstalledLibrary(w http.ResponseWriter, r *http.Request, lib config.Library) {
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
-	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		c.Libraries = append(c.Libraries, lib)
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	cfg, ok := s.updateConfig(w, func(c *config.Config) { c.Libraries = append(c.Libraries, lib) })
+	if !ok {
 		return
 	}
 	resp := s.applyLibraries(r.Context(), cfg)

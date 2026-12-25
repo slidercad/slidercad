@@ -205,7 +205,7 @@ func TestSpecBundleShapeKeepsFieldsThatHaveNoDefault(t *testing.T) {
 		{Name: "diameter", Path: "diameter", Type: "float"},
 		{Name: "thickness", Path: "thickness", Type: "float"},
 	}
-	shape := buildSchemaShape(map[string]any{}, fields)
+	shape := buildSchemaShape(&worker.SchemaResponse{Fields: fields})
 	if _, ok := shape["diameter"]; !ok {
 		t.Fatalf("expected a placeholder for diameter so presets keep its value, got %#v", shape)
 	}

@@ -235,49 +235,17 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	builtInID, isBuiltIn := skills.MatchBuiltInTarget(home, dest)
-	targetID := builtInID
+	targetID, isBuiltIn := skills.MatchBuiltInTarget(home, dest)
 	if !isBuiltIn {
 		targetID = skills.CustomTargetID(dest)
 	}
-	persistCustomDir := func() bool {
-		if isBuiltIn {
-			return true
-		}
-		if _, err := s.cfgStore.Update(func(c *config.Config) {
-			c.CustomSkillDirs = append(c.CustomSkillDirs, dest)
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
-			return false
-		}
-		return true
-	}
-
-	switch {
-	case inspectStatus == skills.StatusUpToDate:
-		if !persistCustomDir() {
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"cancelled": false,
-			"action":    "tracked",
-			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
-			"status":    s.statusAfterInstall(home, hash),
-		})
-	// A folder with local changes is tracked, never overwritten on adding: the
-	// user replaces it from the list, where they choose whether to back it up.
-	case inspectStatus == skills.StatusModified:
-		if !persistCustomDir() {
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"cancelled": false,
-			"action":    "modified",
-			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
-			"status":    s.desktopSkillsStatus(home, hash),
-		})
+	action, result := "tracked", skills.InstallResult{TargetID: targetID, Path: dest}
+	switch inspectStatus {
+	case skills.StatusUpToDate:
+	case skills.StatusModified:
+		// A folder with local changes is tracked, never overwritten on adding: the
+		// user replaces it from the list, where they choose whether to back it up.
+		action = "modified"
 	default:
 		opts, ok := s.skillInstallOptions(w, nil, nil)
 		if !ok {
@@ -289,17 +257,20 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		installed.TargetID = targetID
-		if !persistCustomDir() {
+		action, result = "installed", installed
+	}
+	if !isBuiltIn {
+		if _, ok := s.updateConfig(w, func(c *config.Config) { c.CustomSkillDirs = append(c.CustomSkillDirs, dest) }); !ok {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"cancelled": false,
-			"action":    "installed",
-			"result":    installed,
-			"status":    s.statusAfterInstall(home, hash),
-		})
 	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"cancelled": false,
+		"action":    action,
+		"result":    result,
+		"status":    s.statusAfterInstall(home, hash),
+	})
 }
 
 func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request) {
@@ -327,18 +298,13 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 	}
 
 	found := false
-	if _, err := s.cfgStore.Update(func(c *config.Config) {
-		kept := make([]string, 0, len(c.CustomSkillDirs))
-		for _, dir := range c.CustomSkillDirs {
-			if skills.CustomTargetID(skills.ResolveCustomDest(dir)) == targetID {
-				found = true
-				continue
-			}
-			kept = append(kept, dir)
-		}
-		c.CustomSkillDirs = kept
-	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if _, ok := s.updateConfig(w, func(c *config.Config) {
+		c.CustomSkillDirs = slices.DeleteFunc(c.CustomSkillDirs, func(dir string) bool {
+			match := skills.CustomTargetID(skills.ResolveCustomDest(dir)) == targetID
+			found = found || match
+			return match
+		})
+	}); !ok {
 		return
 	}
 	if !found {
@@ -381,10 +347,7 @@ func (s *Server) handleSkillsDismissUpdate(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if _, err := s.cfgStore.Update(func(c *config.Config) {
-		c.DismissedSkillHash = hash
-	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if _, ok := s.updateConfig(w, func(c *config.Config) { c.DismissedSkillHash = hash }); !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

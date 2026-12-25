@@ -318,7 +318,7 @@ func (s *Server) setLibraryOrigin(id, root string, origin config.LibraryOrigin) 
 func writeLibraryChangeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, context.Canceled):
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Cancelled"})
+		writeCancelled(w, "Cancelled")
 	case errors.Is(err, libraries.ErrModified):
 		writeError(w, http.StatusConflict, "library_modified", "This library has changes that are not in the version SliderCAD installed. Updating replaces them.")
 	case errors.Is(err, libraries.ErrGitRepo):
@@ -354,9 +354,8 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
@@ -409,9 +408,8 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "config_dir_unavailable", err.Error())
 		return
 	}
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()

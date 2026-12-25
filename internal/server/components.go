@@ -46,11 +46,11 @@ func deepCopyAnyMap(src map[string]any) map[string]any {
 	return dst
 }
 
-// buildSchemaShape returns a defaults map where any nil nullable groups are populated
-// with their schema group_defaults so saving a preset knows all valid nested keys.
-func buildSchemaShape(defaults map[string]any, fields []worker.ParamField) map[string]any {
-	shape := deepCopyAnyMap(defaults)
-	applyFieldGroupDefaults(shape, fields)
+// buildSchemaShape returns the schema's defaults with every group a preset may fill in place,
+// also those that default to off, so saving a preset knows all valid nested keys.
+func buildSchemaShape(schema *worker.SchemaResponse) map[string]any {
+	shape := deepCopyAnyMap(schema.Defaults)
+	applyFieldGroupDefaults(shape, schema.Fields)
 	return shape
 }
 
@@ -63,42 +63,66 @@ func applyFieldGroupDefaults(target map[string]any, fields []worker.ParamField) 
 			}
 			continue
 		}
-		var sub map[string]any
-		if existing, ok := target[f.Name].(map[string]any); ok {
-			sub = existing
-		} else if len(f.GroupDefaults) > 0 {
+		sub, ok := target[f.Name].(map[string]any)
+		if !ok {
 			sub = deepCopyAnyMap(f.GroupDefaults)
 			target[f.Name] = sub
-		} else {
-			sub = map[string]any{}
-			target[f.Name] = sub
 		}
-		if len(f.Children) > 0 {
-			applyFieldGroupDefaults(sub, f.Children)
-		}
+		applyFieldGroupDefaults(sub, f.Children)
 	}
 }
 
-func collectComponentLinks(fields []worker.ParamField) map[string]worker.ParamField {
-	links := map[string]worker.ParamField{}
-	var walk func(list []worker.ParamField)
-	walk = func(list []worker.ParamField) {
-		for _, f := range list {
-			if f.Hidden {
-				continue
-			}
-			if f.Type == "group" {
-				if strings.TrimSpace(f.ComponentID) != "" {
-					links[f.Path] = f
-				}
-				if len(f.Children) > 0 {
-					walk(f.Children)
-				}
-			}
+func isSpec(schema *worker.SchemaResponse) bool {
+	return schema.Model.Role == "spec"
+}
+
+// listPresets lists a model's presets, or fails when one of its presets files cannot be read.
+func listPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Preset, error) {
+	return presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema), &presets.BaseMeta{NoBase: isSpec(schema)})
+}
+
+// specLinks maps the path of each group that takes a spec to the ID of that spec.
+func specLinks(fields []worker.ParamField) map[string]string {
+	links := map[string]string{}
+	for _, f := range fields {
+		if f.Hidden || f.Type != "group" {
+			continue
 		}
+		if f.ComponentID != "" && f.ComponentRole == "spec" {
+			links[f.Path] = f.ComponentID
+		}
+		maps.Copy(links, specLinks(f.Children))
 	}
-	walk(fields)
 	return links
+}
+
+// dropDanglingPicks returns picks without those naming a preset their spec does not have, and a
+// message for each one dropped.
+func dropDanglingPicks(
+	picks map[string]string,
+	links map[string]string,
+	bundles map[string]ComponentPresetBundle,
+) (kept map[string]string, problems []string) {
+	kept = maps.Clone(picks)
+	for _, path := range slices.Sorted(maps.Keys(picks)) {
+		key := picks[path]
+		bundle, ok := bundles[links[path]]
+		if !ok {
+			continue
+		}
+		valid := make([]string, 0, len(bundle.Presets))
+		for _, p := range bundle.Presets {
+			valid = append(valid, p.Key)
+		}
+		if slices.Contains(valid, key) {
+			continue
+		}
+		delete(kept, path)
+		problems = append(problems, fmt.Sprintf("This preset uses %q of spec %q for %q, but the spec has no preset %q (it has: %s). "+
+			"Pick a spec preset and save it again to fix it.",
+			key, bundle.Name, path, key, strings.Join(valid, ", ")))
+	}
+	return kept, problems
 }
 
 // flagSpecPresetRefs sets Error on each preset that names a spec preset the spec does not have
@@ -112,67 +136,47 @@ func flagSpecPresetRefs(
 	fields []worker.ParamField,
 	bundles map[string]ComponentPresetBundle,
 ) {
-	links := collectComponentLinks(fields)
-	check := func(picks map[string]string) (map[string]string, []string) {
-		if len(picks) == 0 {
-			return picks, nil
-		}
-		var problems []string
-		kept := maps.Clone(picks)
-		for _, path := range slices.Sorted(maps.Keys(picks)) {
-			key := picks[path]
-			link, ok := links[path]
-			if !ok || link.ComponentRole != "spec" {
-				continue
-			}
-			bundle, ok := bundles[link.ComponentID]
-			if !ok || slices.ContainsFunc(bundle.Presets, func(p presets.Preset) bool { return p.Key == key }) {
-				continue
-			}
-			valid := make([]string, 0, len(bundle.Presets))
-			for _, p := range bundle.Presets {
-				valid = append(valid, p.Key)
-			}
-			delete(kept, path)
-			problems = append(problems, fmt.Sprintf("This preset uses %q of spec %q for %q, but the spec has no preset %q (it has: %s). "+
-				"Pick a spec preset and save it again to fix it.",
-				key, bundle.Name, path, key, strings.Join(valid, ", ")))
-		}
-		return kept, problems
-	}
+	links := specLinks(fields)
 	for i := range list {
 		preset := &list[i]
-		kept, problems := check(preset.ComponentPresets)
-		if len(problems) > 0 {
-			preset.ComponentPresets = kept
-		}
+		kept, problems := dropDanglingPicks(preset.ComponentPresets, links, bundles)
+		preset.ComponentPresets = kept
 		if preset.UserLayer != nil {
-			keptLayer, layerProblems := check(preset.UserLayer.ComponentPresets)
-			if len(layerProblems) > 0 {
-				layerCopy := *preset.UserLayer
-				layerCopy.ComponentPresets = keptLayer
-				preset.UserLayer = &layerCopy
-				for _, msg := range layerProblems {
-					if !slices.Contains(problems, msg) {
-						problems = append(problems, msg)
-					}
-				}
-			}
+			layer := *preset.UserLayer
+			kept, layerProblems := dropDanglingPicks(layer.ComponentPresets, links, bundles)
+			layer.ComponentPresets = kept
+			preset.UserLayer = &layer
+			problems = append(problems, layerProblems...)
 		}
-		if len(problems) > 0 {
-			if preset.Error != "" {
-				for _, msg := range problems {
-					if !strings.Contains(preset.Error, msg) {
-						preset.Error += " " + msg
-					}
-				}
-			} else {
-				preset.Error = strings.Join(problems, " ")
+		for _, problem := range problems {
+			if !strings.Contains(preset.Error, problem) {
+				preset.Error = strings.TrimSpace(preset.Error + " " + problem)
 			}
 		}
 	}
 }
 
+func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPresetBundle {
+	bundle := ComponentPresetBundle{
+		ID:       id,
+		Name:     schema.Model.Name,
+		Defaults: schema.Defaults,
+		Fields:   schema.Fields,
+	}
+	if bundle.Defaults == nil {
+		bundle.Defaults = map[string]any{}
+	}
+	var err error
+	if bundle.Presets, err = listPresets(id, schema); err != nil {
+		// A component with one unreadable presets file still offers the presets in the other.
+		bundle.PresetsError = err.Error()
+		bundle.Presets = presets.List(id, schema.Model.Dir, buildSchemaShape(schema), &presets.BaseMeta{NoBase: isSpec(schema)})
+	}
+	return bundle
+}
+
+// loadComponentBundles loads the components and specs the model's groups use, and those they use
+// in turn. One that cannot be loaded is left out.
 func (s *Server) loadComponentBundles(
 	ctx context.Context,
 	rootModelID string,
@@ -187,71 +191,35 @@ func (s *Server) loadComponentBundles(
 			if f.Hidden || f.Type != "group" {
 				continue
 			}
-			compID := strings.TrimSpace(f.ComponentID)
-			if compID != "" && !visited[compID] {
-				visited[compID] = true
-				compSchema, err := s.worker.CachedSchema(ctx, compID)
-				if err == nil && compSchema != nil && compSchema.OK {
-					compShape := buildSchemaShape(compSchema.Defaults, compSchema.Fields)
-					compPresets, pErr := presets.ListStrict(
-						compID,
-						compSchema.Model.Dir,
-						compShape,
-						schemaBasePresetMeta(compSchema),
-					)
-					presetsErrMsg := ""
-					if pErr != nil {
-						presetsErrMsg = pErr.Error()
-						compPresets = presets.List(
-							compID,
-							compSchema.Model.Dir,
-							compShape,
-							schemaBasePresetMeta(compSchema),
-						)
-					}
-					compDefaults := compSchema.Defaults
-					if compDefaults == nil {
-						compDefaults = map[string]any{}
-					}
-					bundles[compID] = ComponentPresetBundle{
-						ID:           compID,
-						Name:         compSchema.Model.Name,
-						Defaults:     compDefaults,
-						Fields:       compSchema.Fields,
-						Presets:      compPresets,
-						PresetsError: presetsErrMsg,
-					}
-					walk(compSchema.Fields)
+			if id := strings.TrimSpace(f.ComponentID); id != "" && !visited[id] {
+				visited[id] = true
+				if schema, err := s.worker.CachedSchema(ctx, id); err == nil && schema.OK {
+					bundles[id] = newComponentBundle(id, schema)
+					walk(schema.Fields)
 				}
 			}
-			if len(f.Children) > 0 {
-				walk(f.Children)
-			}
+			walk(f.Children)
 		}
 	}
 	walk(fields)
 	return bundles
 }
 
-// presetListing loads what every preset response carries: the model's presets and its
-// components' bundles. Presets that name a spec preset the spec lacks are flagged, and every
-// preset gets the values it resolves to from the worker's preset engine, the one place that
-// knows how presets layer. On failure it writes the error response and returns false.
-func (s *Server) presetListing(
+// presetAnswer starts the answer of every route that reports presets: the model's presets, its
+// components' bundles and the preset the model opens with. Presets that name a spec preset the
+// spec lacks are flagged, and every preset gets the values it resolves to from the worker's preset
+// engine, the one place that knows how presets layer. On failure it writes the error response and
+// returns false.
+func (s *Server) presetAnswer(
 	w http.ResponseWriter,
 	r *http.Request,
 	modelID string,
 	schema *worker.SchemaResponse,
-) ([]presets.Preset, map[string]ComponentPresetBundle, bool) {
-	list, err := presets.ListStrict(
-		modelID,
-		schema.Model.Dir,
-		buildSchemaShape(schema.Defaults, schema.Fields),
-		schemaBasePresetMeta(schema),
-	)
+) (map[string]any, bool) {
+	list, err := listPresets(modelID, schema)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
-		return nil, nil, false
+		return nil, false
 	}
 	bundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
 	flagSpecPresetRefs(list, schema.Fields, bundles)
@@ -263,7 +231,7 @@ func (s *Server) presetListing(
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return nil, nil, false
+		return nil, false
 	}
 	for i := range list {
 		list[i].ResolvedParams = resolved.Presets[list[i].Key]
@@ -274,5 +242,10 @@ func (s *Server) presetListing(
 			bundle.Presets[i].ResolvedParams = resolved.Components[id][bundle.Presets[i].Key]
 		}
 	}
-	return list, bundles, true
+	return map[string]any{
+		"ok":            true,
+		"presets":       list,
+		"components":    bundles,
+		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
+	}, true
 }

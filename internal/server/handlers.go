@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,6 +44,7 @@ const (
 	msgDesktopActionsUnavailable = "Desktop actions are unavailable in server mode"
 )
 
+// configResponse answers every request that reads or changes the config.
 type configResponse struct {
 	Config          config.Config `json:"config"`
 	ResolvedPython  string        `json:"resolved_python"`
@@ -65,9 +67,9 @@ func (s *Server) buildConfigResponse(cfg config.Config, workerErr error) configR
 	if workerErr != nil {
 		lastErr = workerErr.Error()
 	}
-	cfgErrStr := ""
-	if loadErr := s.cfgStore.LoadError(); loadErr != nil {
-		cfgErrStr = loadErr.Error()
+	configErr := ""
+	if err := s.cfgStore.LoadError(); err != nil {
+		configErr = err.Error()
 	}
 	return configResponse{
 		Config:              cfg,
@@ -77,59 +79,39 @@ func (s *Server) buildConfigResponse(cfg config.Config, workerErr error) configR
 		UpdatesCheckEnabled: cfg.UpdatesCheckEnabled(s.hasDesktop()),
 		OS:                  runtime.GOOS,
 		Version:             s.Version(),
-		ConfigError:         cfgErrStr,
+		ConfigError:         configErr,
 		CorruptBackupPath:   s.cfgStore.CorruptBackupPath(),
 		WorkerRunning:       running,
 		WorkerError:         lastErr,
 	}
 }
 
-func librariesEqual(a, b []config.Library) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].ID != b[i].ID || a[i].Name != b[i].Name || a[i].Path != b[i].Path {
-			return false
-		}
-	}
-	return true
+// sameLibraries reports whether two library lists give the worker the same thing to serve.
+func sameLibraries(a, b []config.Library) bool {
+	return slices.EqualFunc(a, b, func(x, y config.Library) bool {
+		return x.ID == y.ID && x.Name == y.Name && x.Path == y.Path
+	})
 }
 
+// validModelID reports whether id has the shape of a model ID, "<library_id>/<rel_local_id>".
+func validModelID(id string) bool {
+	isControl := func(r rune) bool { return r < 32 || r == 127 }
+	if len(id) > 256 || strings.ContainsAny(id, `\:`) || strings.ContainsFunc(id, isControl) {
+		return false
+	}
+	segments := strings.Split(id, "/")
+	if len(segments) < 2 || !validLibraryIDPattern.MatchString(segments[0]) {
+		return false
+	}
+	return !slices.ContainsFunc(segments, func(s string) bool { return s == "" || s == "." || s == ".." })
+}
+
+// extractModelID reads the model ID from the path, or writes the error and reports false.
 func extractModelID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	modelID := r.PathValue("id")
-	if modelID == "" || len(modelID) > 256 {
+	if !validModelID(modelID) {
 		writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
 		return "", false
-	}
-	for i := 0; i < len(modelID); i++ {
-		if modelID[i] < 32 || modelID[i] == 127 {
-			writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
-			return "", false
-		}
-	}
-	if strings.ContainsAny(modelID, `\:`) {
-		writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
-		return "", false
-	}
-	if strings.HasPrefix(modelID, "/") || strings.HasSuffix(modelID, "/") || strings.Contains(modelID, "//") {
-		writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
-		return "", false
-	}
-	parts := strings.Split(modelID, "/")
-	if len(parts) < 2 {
-		writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
-		return "", false
-	}
-	if !validLibraryIDPattern.MatchString(parts[0]) || parts[0] == "." || parts[0] == ".." {
-		writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
-		return "", false
-	}
-	for _, seg := range parts {
-		if seg == "" || seg == "." || seg == ".." {
-			writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
-			return "", false
-		}
 	}
 	return modelID, true
 }
@@ -202,28 +184,34 @@ func isValidExportFormat(fmtName string) bool {
 	}
 }
 
-func validateExportQuality(quality string, lin, ang *float64) (string, error) {
-	q := strings.ToLower(strings.TrimSpace(quality))
-	if q == "" {
-		q = "standard"
+// normalizeExportQuality tidies a quality's name, blank being standard. ok is false when there is
+// no such quality.
+func normalizeExportQuality(raw string) (quality string, ok bool) {
+	quality = strings.ToLower(strings.TrimSpace(raw))
+	if quality == "" {
+		quality = "standard"
 	}
-	switch q {
-	case "draft", "standard", "fine":
-		return q, nil
-	case "custom":
-		if lin == nil || ang == nil {
-			return "", fmt.Errorf("custom export quality requires linear_deflection and angular_deflection")
-		}
-		if math.IsNaN(*lin) || math.IsInf(*lin, 0) || math.IsNaN(*ang) || math.IsInf(*ang, 0) {
-			return "", fmt.Errorf("custom export deflection values must be finite")
-		}
-		if *lin < 1e-5 || *lin > 10.0 || *ang < 1e-3 || *ang > 3.15 {
-			return "", fmt.Errorf("custom export deflection values out of allowed range")
-		}
-		return q, nil
-	default:
-		return "", fmt.Errorf("unsupported export quality %q", quality)
+	return quality, slices.Contains([]string{"draft", "standard", "fine", "custom"}, quality)
+}
+
+func validateExportQuality(raw string, lin, ang *float64) (string, error) {
+	quality, ok := normalizeExportQuality(raw)
+	if !ok {
+		return "", fmt.Errorf("unsupported export quality %q", raw)
 	}
+	if quality != "custom" {
+		return quality, nil
+	}
+	if lin == nil || ang == nil {
+		return "", fmt.Errorf("custom export quality requires linear_deflection and angular_deflection")
+	}
+	if math.IsNaN(*lin) || math.IsInf(*lin, 0) || math.IsNaN(*ang) || math.IsInf(*ang, 0) {
+		return "", fmt.Errorf("custom export deflection values must be finite")
+	}
+	if *lin < 1e-5 || *lin > 10.0 || *ang < 1e-3 || *ang > 3.15 {
+		return "", fmt.Errorf("custom export deflection values out of allowed range")
+	}
+	return quality, nil
 }
 
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
@@ -231,27 +219,60 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, nil))
 }
 
-func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Libraries         *[]libraryInput `json:"libraries"`
-		PythonPath        *string         `json:"python_path"`
-		ExportDir         *string         `json:"export_dir"`
-		OnboardingSkipped *bool           `json:"onboarding_skipped"`
-		EditorCommand     *string         `json:"editor_command"`
-		SlicerCommand     *string         `json:"slicer_command"`
-		ExportQuality     *string         `json:"export_quality"`
-		CheckForUpdates   *bool           `json:"check_for_updates"`
+// configUpdate is the body of POST /api/config. A field left out keeps its value.
+type configUpdate struct {
+	Libraries         *[]libraryInput `json:"libraries"`
+	PythonPath        *string         `json:"python_path"`
+	ExportDir         *string         `json:"export_dir"`
+	OnboardingSkipped *bool           `json:"onboarding_skipped"`
+	EditorCommand     *string         `json:"editor_command"`
+	SlicerCommand     *string         `json:"slicer_command"`
+	ExportQuality     *string         `json:"export_quality"`
+	CheckForUpdates   *bool           `json:"check_for_updates"`
+}
+
+func (s *Server) applyConfigUpdate(c *config.Config, req configUpdate) {
+	if req.Libraries != nil {
+		c.Libraries = s.librariesFromInput(c.Libraries, *req.Libraries)
+		if len(c.Libraries) > 0 {
+			c.OnboardingCompleted = true
+		}
 	}
+	if req.PythonPath != nil {
+		c.PythonPath = setup.ExpandPath(*req.PythonPath)
+	}
+	if req.ExportDir != nil {
+		c.ExportDir = setup.ExpandPath(*req.ExportDir)
+	}
+	if req.OnboardingSkipped != nil {
+		c.OnboardingSkipped = *req.OnboardingSkipped
+	}
+	if req.EditorCommand != nil {
+		c.EditorCommand = strings.TrimSpace(*req.EditorCommand)
+	}
+	if req.SlicerCommand != nil {
+		c.SlicerCommand = strings.TrimSpace(*req.SlicerCommand)
+	}
+	if req.ExportQuality != nil {
+		c.ExportQuality = *req.ExportQuality
+	}
+	if req.CheckForUpdates != nil {
+		c.CheckForUpdates = req.CheckForUpdates
+	}
+}
+
+func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
+	var req configUpdate
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-
 	if req.ExportQuality != nil {
-		q := strings.ToLower(strings.TrimSpace(*req.ExportQuality))
-		if q != "" && q != "draft" && q != "standard" && q != "fine" && q != "custom" {
+		quality, ok := normalizeExportQuality(*req.ExportQuality)
+		if !ok {
 			writeError(w, http.StatusBadRequest, "invalid_export_quality", "Unsupported export quality")
 			return
 		}
+		req.ExportQuality = &quality
 	}
 
 	s.libraryOpMu.Lock()
@@ -259,53 +280,18 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	prevCfg := s.cfgStore.Get()
 	prevPython := prevCfg.ResolvePython()
 
-	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		if req.Libraries != nil {
-			libs := s.librariesFromInput(c.Libraries, *req.Libraries)
-			c.Libraries = libs
-			if len(libs) > 0 {
-				c.OnboardingCompleted = true
-			}
-		}
-		if req.PythonPath != nil {
-			c.PythonPath = setup.ExpandPath(*req.PythonPath)
-		}
-		if req.ExportDir != nil {
-			c.ExportDir = setup.ExpandPath(*req.ExportDir)
-		}
-		if req.OnboardingSkipped != nil {
-			c.OnboardingSkipped = *req.OnboardingSkipped
-		}
-		if req.EditorCommand != nil {
-			c.EditorCommand = strings.TrimSpace(*req.EditorCommand)
-		}
-		if req.SlicerCommand != nil {
-			c.SlicerCommand = strings.TrimSpace(*req.SlicerCommand)
-		}
-		if req.ExportQuality != nil {
-			q := strings.ToLower(strings.TrimSpace(*req.ExportQuality))
-			if q == "" {
-				q = "standard"
-			}
-			c.ExportQuality = q
-		}
-		if req.CheckForUpdates != nil {
-			v := *req.CheckForUpdates
-			c.CheckForUpdates = &v
-		}
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	cfg, ok := s.updateConfig(w, func(c *config.Config) { s.applyConfigUpdate(c, req) })
+	if !ok {
 		return
 	}
 	if req.Libraries != nil {
 		s.forgetPendingOrigins(cfg.Libraries)
 	}
 
-	libsChanged := !librariesEqual(prevCfg.Libraries, cfg.Libraries)
+	libsChanged := !sameLibraries(prevCfg.Libraries, cfg.Libraries)
 	pythonChanged := prevPython != cfg.ResolvePython() || prevCfg.PythonPath != cfg.PythonPath
-	runningBefore, _ := s.worker.Status()
-	shouldStartStoppedWorker := !runningBefore && len(cfg.Libraries) > 0 && (req.Libraries != nil || req.PythonPath != nil)
+	running, _ := s.worker.Status()
+	shouldStartStoppedWorker := !running && len(cfg.Libraries) > 0 && (req.Libraries != nil || req.PythonPath != nil)
 
 	if libsChanged || pythonChanged || shouldStartStoppedWorker {
 		writeJSON(w, http.StatusOK, s.applyLibraries(r.Context(), cfg))
@@ -357,21 +343,17 @@ func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, err := s.cfgStore.Update(func(c *config.Config) {
+	if _, ok := s.updateConfig(w, func(c *config.Config) {
 		if req.ThemeColors != nil {
 			c.ThemeColors = req.ThemeColors
 		}
 		if req.Theme != nil {
 			c.Theme = strings.TrimSpace(*req.Theme)
-			if c.Theme == "" {
-				c.Theme = config.DefaultTheme
-			}
 		}
 		if req.SectionStyle != nil {
 			c.SectionStyle = *req.SectionStyle
 		}
-	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	}); !ok {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -389,8 +371,7 @@ func (s *Server) handleSaveLayouts(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_layouts", "Every layout needs an arrangement and a name of its own")
 		return
 	}
-	if _, err := s.cfgStore.Update(func(c *config.Config) { c.Layouts = req.Layouts }); err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if _, ok := s.updateConfig(w, func(c *config.Config) { c.Layouts = req.Layouts }); !ok {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1689,11 +1670,13 @@ func (s *Server) handleDesktopOpenSlicer(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func attachModelSummary(modelID string, m *worker.ModelInfo) {
-	if m == nil || m.Dir == "" {
+// attachModelSummary adds what the worker does not know about a model: its tags, its presets and
+// whether it has a README.
+func attachModelSummary(m *worker.ModelInfo) {
+	if m.Dir == "" {
 		return
 	}
-	summary := presets.LoadModelSummary(modelID, m.Dir, m.Role == "spec")
+	summary := presets.LoadModelSummary(m.ID, m.Dir, m.Role == "spec")
 	m.Tags = summary.Tags
 	m.LibraryTags = summary.LibraryTags
 	m.UserTags = summary.UserTags
@@ -1714,8 +1697,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -1739,7 +1721,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	}
 	s.reconcileUserPresets(models)
 	for i := range models {
-		attachModelSummary(models[i].ID, &models[i])
+		attachModelSummary(&models[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                    true,
@@ -1750,24 +1732,25 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// isUnknownModel reports whether a worker error says it has no model with the ID it was given.
+func isUnknownModel(workerError string) bool {
+	return strings.HasPrefix(workerError, "Unknown model:")
+}
+
 func writeWorkerSchemaError(w http.ResponseWriter, schema *worker.SchemaResponse, err error) {
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
 	}
-	msg := "failed to load model schema"
-	var detail worker.ErrorDetail
-	if schema != nil {
-		if schema.Error != "" {
-			msg = schema.Error
-		}
-		detail = schema.ErrorDetail
+	msg := schema.Error
+	if msg == "" {
+		msg = "failed to load model schema"
 	}
-	if strings.HasPrefix(msg, "Unknown model:") {
-		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, detail)
+	if isUnknownModel(msg) {
+		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, schema.ErrorDetail)
 		return
 	}
-	writeWorkerError(w, http.StatusUnprocessableEntity, "model_error", msg, detail)
+	writeWorkerError(w, http.StatusUnprocessableEntity, "model_error", msg, schema.ErrorDetail)
 }
 
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
@@ -1775,8 +1758,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -1787,31 +1769,21 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	answer, ok := s.presetAnswer(w, r, modelID, schema)
 	if !ok {
 		return
 	}
-	fields := schema.Fields
-	if fields == nil {
-		fields = []worker.ParamField{}
+	attachModelSummary(&schema.Model)
+	answer["model"] = schema.Model
+	answer["fields"] = schema.Fields
+	answer["defaults"] = schema.Defaults
+	if schema.Fields == nil {
+		answer["fields"] = []worker.ParamField{}
 	}
-	defaults := schema.Defaults
-	if defaults == nil {
-		defaults = map[string]any{}
+	if schema.Defaults == nil {
+		answer["defaults"] = map[string]any{}
 	}
-
-	attachModelSummary(modelID, &schema.Model)
-	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"model":         schema.Model,
-		"fields":        fields,
-		"defaults":      defaults,
-		"presets":       presetList,
-		"components":    componentBundles,
-		"preferred_key": preferredKey,
-	})
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
@@ -1834,8 +1806,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		includePreview = *req.IncludePreview
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -1857,8 +1828,7 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -1945,8 +1915,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -2038,7 +2007,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !resp.OK {
-		if strings.HasPrefix(resp.Error, "Unknown model:") {
+		if isUnknownModel(resp.Error) {
 			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)
 			return
 		}
@@ -2053,42 +2022,18 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func schemaBasePresetMeta(schema *worker.SchemaResponse) *presets.BaseMeta {
-	if schema == nil {
-		return nil
-	}
-	if schema.Model.Role == "spec" {
-		return &presets.BaseMeta{NoBase: true}
-	}
-	return nil
-}
-
 func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
 	}
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
-		return
-	}
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	schema, ok := s.presetSchema(w, r, modelID)
 	if !ok {
 		return
 	}
-	attachModelSummary(modelID, &schema.Model)
-	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"presets":       presetList,
-		"components":    componentBundles,
-		"preferred_key": preferredKey,
-	})
+	if answer, ok := s.presetAnswer(w, r, modelID, schema); ok {
+		writeJSON(w, http.StatusOK, answer)
+	}
 }
 
 func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Request) {
@@ -2112,13 +2057,9 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	scope := strings.TrimSpace(req.Scope)
-	if key == "base" {
-		if scope != "user" {
-			scope = "base"
-		}
-	} else if scope != "library" {
-		scope = "user"
+	scope := presetScope(req.Scope)
+	if key == "base" && strings.TrimSpace(req.Scope) != "user" {
+		scope = "base"
 	}
 	// The base preset's verification is stored in the library's presets.json, unless it is
 	// the verification of the user's changes to it.
@@ -2126,13 +2067,8 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
+	schema, ok := s.presetSchema(w, r, modelID)
+	if !ok {
 		return
 	}
 
@@ -2145,15 +2081,9 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
-	if !ok {
-		return
+	if answer, ok := s.presetAnswer(w, r, modelID, schema); ok {
+		writeJSON(w, http.StatusOK, answer)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"presets":    presetList,
-		"components": componentBundles,
-	})
 }
 
 func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
@@ -2171,24 +2101,17 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	scope := strings.TrimSpace(req.Scope)
+	scope := presetScope(req.Scope)
 	if oldKey == "base" {
 		scope = "base"
-	} else if scope != "library" {
-		scope = "user"
 	}
 	// Base preset metadata is stored in the library's presets.json.
 	if scope != "user" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
+	schema, ok := s.presetSchema(w, r, modelID)
+	if !ok {
 		return
 	}
 
@@ -2198,20 +2121,12 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attachModelSummary(modelID, &schema.Model)
-	preferredKey := presets.PreferredKey(modelID, schema.Model.Dir)
-
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	answer, ok := s.presetAnswer(w, r, modelID, schema)
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"key":           newKey,
-		"presets":       presetList,
-		"components":    componentBundles,
-		"preferred_key": preferredKey,
-	})
+	answer["key"] = newKey
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
@@ -2220,21 +2135,13 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.TrimSpace(r.PathValue("key"))
-	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
-	if scope != "library" {
-		scope = "user"
-	}
+	scope := presetScope(r.URL.Query().Get("scope"))
 	if scope == "library" && s.refuseReadOnly(w, modelID) {
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
+	schema, ok := s.presetSchema(w, r, modelID)
+	if !ok {
 		return
 	}
 
@@ -2243,16 +2150,9 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
-	if !ok {
-		return
+	if answer, ok := s.presetAnswer(w, r, modelID, schema); ok {
+		writeJSON(w, http.StatusOK, answer)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"presets":       presetList,
-		"components":    componentBundles,
-		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
-	})
 }
 
 func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request) {
@@ -2268,13 +2168,8 @@ func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request
 	}
 	key := strings.TrimSpace(req.Key)
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
-		return
-	}
-	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
+	schema, ok := s.presetSchema(w, r, modelID)
+	if !ok {
 		return
 	}
 
@@ -2325,8 +2220,7 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 	resp, err := s.worker.ListModels(r.Context())
@@ -2388,8 +2282,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -2408,7 +2301,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		resp.Unsupported = []worker.UnsupportedDefaultChange{}
 	}
 	if !resp.OK {
-		if strings.HasPrefix(resp.Error, "Unknown model:") {
+		if isUnknownModel(resp.Error) {
 			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)
 			return
 		}
@@ -2444,8 +2337,7 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return
 	}
 
@@ -2458,7 +2350,7 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusBadRequest
 		code := "invalid_name"
 		switch {
-		case strings.HasPrefix(resp.Error, "Unknown model:"):
+		case isUnknownModel(resp.Error):
 			status = http.StatusNotFound
 			code = "model_not_found"
 		case strings.Contains(resp.Error, "already exists"):

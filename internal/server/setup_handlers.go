@@ -14,21 +14,25 @@ import (
 	"github.com/slidercad/slidercad/internal/setup"
 )
 
-func (s *Server) beginSetupTask(parent context.Context) (context.Context, func(), error) {
+// beginSetupTask reserves the one slot for work that installs or downloads, or writes the error
+// and reports false when it is taken. The context ends with the request or on cancelSetupTask;
+// the caller defers cleanup.
+func (s *Server) beginSetupTask(w http.ResponseWriter, r *http.Request) (ctx context.Context, cleanup func(), ok bool) {
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
 	if s.setupCancel != nil {
-		return nil, nil, errors.New("another setup task is already running")
+		writeError(w, http.StatusConflict, "setup_conflict", "another setup task is already running")
+		return nil, nil, false
 	}
-	ctx, cancel := context.WithCancel(parent)
+	ctx, cancel := context.WithCancel(r.Context())
 	s.setupCancel = cancel
-	cleanup := func() {
+	cleanup = func() {
 		cancel()
 		s.setupMu.Lock()
 		s.setupCancel = nil
 		s.setupMu.Unlock()
 	}
-	return ctx, cleanup, nil
+	return ctx, cleanup, true
 }
 
 func (s *Server) cancelSetupTask() bool {
@@ -87,9 +91,8 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
@@ -98,7 +101,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	origin, err := s.downloadStarter(ctx, target, progress)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
+			writeCancelled(w, "Download cancelled")
 			return
 		}
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
@@ -162,9 +165,8 @@ func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Reques
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
@@ -172,7 +174,7 @@ func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Reques
 	preview, err := s.envOps.previewUpgrade(ctx, setup.InstallOptions{LibraryRoots: req.LibraryRoots})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Preview cancelled"})
+			writeCancelled(w, "Preview cancelled")
 			return
 		}
 		writeError(w, http.StatusUnprocessableEntity, "upgrade_preview_failed", err.Error())
@@ -204,9 +206,8 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
@@ -249,7 +250,7 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Installation cancelled"})
+			writeCancelled(w, "Installation cancelled")
 			return
 		}
 		if req.Upgrade && setup.IsLockedFileError(err) {
@@ -383,28 +384,15 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
-	cfg, err := s.cfgStore.Update(func(c *config.Config) {
+	cfg, ok := s.updateConfig(w, func(c *config.Config) {
 		c.Libraries = s.librariesFromInput(c.Libraries, req.Libraries)
 		c.ExportDir = exportDir
 		c.PythonPath = pythonPath
 		c.OnboardingCompleted = true
 	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if !ok {
 		return
 	}
 	s.clearPendingOrigins()
-
-	var workerErr error
-	if roots := cfg.LibraryRoots(); len(roots) > 0 {
-		workerErr = s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
-		if workerErr != nil {
-			s.broadcastSSE("worker-error", map[string]string{"error": workerErr.Error()})
-		}
-		_ = s.watcher.Watch(roots)
-	} else {
-		s.watcher.Stop()
-	}
-
-	writeJSON(w, http.StatusOK, s.buildConfigResponse(cfg, workerErr))
+	writeJSON(w, http.StatusOK, s.applyLibraries(r.Context(), cfg))
 }
