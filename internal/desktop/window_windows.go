@@ -29,17 +29,7 @@ func shouldSuppressInactiveSyntheticNCClick(msg uint32, lParam, hwnd, fgHwnd uin
 }
 
 func configureWindowsOptions(opts *application.Options) {
-	if opts == nil {
-		return
-	}
-	prevInterceptor := opts.Windows.WndProcInterceptor
-	opts.Windows.WndProcInterceptor = func(hwnd uintptr, msg uint32, wParam, lParam uintptr) (uintptr, bool) {
-		if shouldSuppressInactiveSyntheticNCClick(msg, lParam, hwnd, getForegroundWindow()) {
-			return 0, true
-		}
-		if prevInterceptor != nil {
-			return prevInterceptor(hwnd, msg, wParam, lParam)
-		}
-		return 0, false
+	opts.Windows.WndProcInterceptor = func(hwnd uintptr, msg uint32, _, lParam uintptr) (uintptr, bool) {
+		return 0, shouldSuppressInactiveSyntheticNCClick(msg, lParam, hwnd, getForegroundWindow())
 	}
 }
