@@ -69,6 +69,12 @@ def test_formatters_get_only_files_still_on_disk():
     assert ["ruff", "format", "--check", "--quiet", "--force-exclude", "kept.py"] in argvs
 
 
+def test_no_formatter_runs_when_every_changed_file_is_gone():
+    # Prettier, Ruff and gofmt take an empty file list to mean the whole repository.
+    assert check.plan(["gone.py"], [], full=False, dist_exists=True).groups == []
+    assert check.format_steps([], full=False, fix=True) == []
+
+
 def test_full_runs_every_group():
     assert names([], full=True) == ["frontend build", "format", "frontend", "python", "go", "demo mirror"]
 

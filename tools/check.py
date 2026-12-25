@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -72,12 +71,18 @@ E2E_TOOLS = ("tools/slidercad-models.lock", "tools/sync_demo_library.py")
 # Frontend files that change what the production bundle is, so the build runs.
 BUILD_INPUTS = ("frontend/package.json", "frontend/package-lock.json", "frontend/index.html", "frontend/vite.config.")
 
-# Changed files can all be ignored ones (a demo library file, say), which is not an error.
-PRETTIER_IGNORES = [
+# Run from frontend/, where Prettier's plugins are installed.
+PRETTIER = [
+    "node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--log-level",
+    "warn",
     "--ignore-path",
     "../.gitignore",
     "--ignore-path",
     "../.prettierignore",
+    "--ignore-unknown",
+    # Changed files can all be ignored ones (a demo library file, say), which is not an error.
     "--no-error-on-unmatched-pattern",
 ]
 
@@ -106,72 +111,33 @@ class Plan:
     groups: list[Group]
 
 
-def _prettier(*args: str) -> list[str]:
-    return ["node", "node_modules/prettier/bin/prettier.cjs", *args, *PRETTIER_IGNORES]
+def format_steps(files: list[str], *, full: bool, fix: bool) -> list[Step]:
+    """Prettier, Ruff and gofmt over the changed files, or the whole repository with full.
 
-
-def _from_frontend(paths: Iterable[str]) -> list[str]:
-    """Prettier runs from frontend/, where its plugins are installed."""
-    return [f"../{p}" for p in paths]
-
-
-def _ruff_formatted(files: list[str]) -> list[str]:
-    """The files Ruff formats: Python, and the Python code blocks in Markdown."""
-    return [f for f in files if f.endswith((".py", ".md"))]
-
-
-def format_group(files: list[str], full: bool) -> Group | None:
-    """Prettier, Ruff and gofmt over the changed files, or the whole repository with full."""
-    py = [f for f in files if f.endswith(".py")]
-    ruff_formatted = _ruff_formatted(files)
-    go = [f for f in files if f.endswith(".go")]
-    steps: list[Step] = []
+    With fix they write their changes; without it they report what is not formatted.
+    """
     if full:
-        steps.append(Step(_prettier("--check", "--log-level", "warn", ".."), cwd="frontend"))
-        steps.append(Step(["ruff", "format", "--check", "--quiet", "."]))
-        steps.append(Step(["ruff", "check", "--quiet", "."]))
-        steps.append(Step(["gofmt", "-l", "."], fail_on_output=True))
-        return Group("format", steps, keep_going=True)
-    if files:
-        steps.append(
-            Step(
-                _prettier("--check", "--log-level", "warn", "--ignore-unknown", *_from_frontend(files)), cwd="frontend"
-            )
-        )
-    if ruff_formatted:
-        steps.append(Step(["ruff", "format", "--check", "--quiet", "--force-exclude", *ruff_formatted]))
-    if py:
-        steps.append(Step(["ruff", "check", "--quiet", "--force-exclude", *py]))
-    if go:
-        steps.append(Step(["gofmt", "-l", *go], fail_on_output=True))
-    return Group("format", steps, keep_going=True) if steps else None
+        every_type = ruff_formatted = python = go = ["."]
+    else:
+        every_type = files
+        # Ruff also formats the Python code blocks in Markdown.
+        ruff_formatted = [f for f in files if f.endswith((".py", ".md"))]
+        python = [f for f in files if f.endswith(".py")]
+        go = [f for f in files if f.endswith(".go")]
 
-
-def fix_steps(files: list[str], full: bool) -> list[Step]:
-    """The formatters, writing their changes."""
-    if full:
-        return [
-            Step(_prettier("--write", "--log-level", "warn", ".."), cwd="frontend"),
-            Step(["ruff", "format", "--quiet", "."]),
-            Step(["ruff", "check", "--fix", "--quiet", "."]),
-            Step(["gofmt", "-w", "."]),
-        ]
-    py = [f for f in files if f.endswith(".py")]
-    ruff_formatted = _ruff_formatted(files)
-    go = [f for f in files if f.endswith(".go")]
+    # Given no files at all, each tool would do the whole repository, so an empty list is no step.
     steps: list[Step] = []
-    if files:
-        steps.append(
-            Step(
-                _prettier("--write", "--log-level", "warn", "--ignore-unknown", *_from_frontend(files)), cwd="frontend"
-            )
-        )
+    if every_type:
+        paths = [f"../{f}" for f in every_type]
+        steps.append(Step([*PRETTIER, "--write" if fix else "--check", *paths], cwd="frontend"))
     if ruff_formatted:
-        steps.append(Step(["ruff", "format", "--quiet", "--force-exclude", *ruff_formatted]))
-    if py:
-        steps.append(Step(["ruff", "check", "--fix", "--quiet", "--force-exclude", *py]))
+        check = [] if fix else ["--check"]
+        steps.append(Step(["ruff", "format", *check, "--quiet", "--force-exclude", *ruff_formatted]))
+    if python:
+        repair = ["--fix"] if fix else []
+        steps.append(Step(["ruff", "check", *repair, "--quiet", "--force-exclude", *python]))
     if go:
-        steps.append(Step(["gofmt", "-w", *go]))
+        steps.append(Step(["gofmt", "-w" if fix else "-l", *go], fail_on_output=True))
     return steps
 
 
@@ -219,9 +185,9 @@ def plan(changed: list[str], existing: list[str], *, full: bool, dist_exists: bo
     needs_build = any_path(lambda p: p.startswith(BUILD_INPUTS)) or (go and not dist_exists)
 
     groups: list[Group] = []
-    fmt = format_group(existing, full)
-    if fmt:
-        groups.append(fmt)
+    formatting = format_steps(existing, full=full, fix=False)
+    if formatting:
+        groups.append(Group("format", formatting, keep_going=True))
     if frontend:
         groups.append(
             Group(
@@ -342,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     existing = [p for p in changed if (ROOT / p).is_file()]
 
     if args.fix:
-        for step in fix_steps(existing, args.full):
+        for step in format_steps(existing, full=args.full, fix=True):
             ok, out = run_step(step)
             if not ok:
                 print(f"FAIL  fix\n      $ {' '.join(step.argv)}\n{out}", flush=True)

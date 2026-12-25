@@ -53,13 +53,9 @@ TARGETS = (
     ),
     Target("build/windows/nsis/wails_tools.nsh", r'(!define INFO_PRODUCTVERSION ")[^"]*(")'),
     Target("build/linux/nfpm/nfpm.yaml", r'(?m)^(version:\s*")[^"]*(")'),
-    Target(
-        "build/darwin/Info.plist", r"(<key>CFBundle(?:ShortVersionString|Version)</key>\s*<string>)[^<]*(</string>)", 2
-    ),
-    Target(
-        "build/darwin/Info.dev.plist",
-        r"(<key>CFBundle(?:ShortVersionString|Version)</key>\s*<string>)[^<]*(</string>)",
-        2,
+    *(
+        Target(plist, r"(<key>CFBundle(?:ShortVersionString|Version)</key>\s*<string>)[^<]*(</string>)", count=2)
+        for plist in ("build/darwin/Info.plist", "build/darwin/Info.dev.plist")
     ),
 )
 
