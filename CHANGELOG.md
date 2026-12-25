@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **Your AI agent exports to the export folder set in SliderCAD**, and asks before it puts a file anywhere else. Update your agent's skill to get this.
+
 ## [0.14.2] - 2026-12-25
 
 ### Changed
