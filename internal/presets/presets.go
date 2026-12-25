@@ -864,12 +864,6 @@ func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
 	return summarizeFiles(libFile, userFile, noBase)
 }
 
-// ListSummaries returns lightweight preset summaries in exact presets.List order.
-// Missing or malformed preset files are ignored without logging.
-func ListSummaries(modelID, modelDir string) []PresetSummary {
-	return LoadModelSummary(modelID, modelDir, false).Presets
-}
-
 // SetModelTags replaces the model-level tags in the target scope ("library" or "user")
 // and returns the refreshed merged ModelSummary.
 func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary, error) {
@@ -1085,52 +1079,29 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	return writePresetFile(targetPath, existing)
 }
 
-func downgradeBaseVerificationAtPathLocked(targetPath string) error {
-	if targetPath == "" {
-		return nil
-	}
-	existing, err := readPresetFile(targetPath)
-	if err != nil {
-		return err
-	}
-	if existing.Base == nil {
-		return nil
-	}
-	norm := NormalizeVerification(existing.Base.Verification)
-	if norm == nil || norm.Status == StatusUnverified {
-		return nil
-	}
-	if norm.Note == "" {
-		existing.Base.Verification = nil
-	} else {
-		existing.Base.Verification = &Verification{
-			Status: StatusUnverified,
-			Note:   norm.Note,
-		}
-	}
-	if existing.Base.isEmpty() {
-		existing.Base = nil
-	}
-	return writePresetFile(targetPath, existing)
-}
-
-// DowngradeBaseVerification resets the canonical "base" preset's verification status
-// in <modelDir>/presets.json to "unverified" while preserving any print note.
-func DowngradeBaseVerification(modelDir string) error {
-	storeMu.Lock()
-	defer storeMu.Unlock()
-	if strings.TrimSpace(modelDir) == "" {
-		return nil
-	}
-	return downgradeBaseVerificationAtPathLocked(filepath.Join(filepath.Clean(modelDir), "presets.json"))
-}
-
 // DowngradeBaseVerificationForFile resets the canonical "base" preset's verification status
-// in the library preset file corresponding to pyPath (presets.json or <stem>.presets.json).
+// in the library preset file corresponding to pyPath (presets.json or <stem>.presets.json) to
+// "unverified", keeping any print note.
 func DowngradeBaseVerificationForFile(pyPath string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	return downgradeBaseVerificationAtPathLocked(LibraryPresetPathForScript(pyPath))
+
+	path := LibraryPresetPathForScript(pyPath)
+	if path == "" {
+		return nil
+	}
+	file, err := readPresetFile(path)
+	if err != nil {
+		return err
+	}
+	if file.Base == nil {
+		return nil
+	}
+	if v := NormalizeVerification(file.Base.Verification); v == nil || v.Status == StatusUnverified {
+		return nil
+	}
+	file.Base.Verification = unverified(file.Base.Verification)
+	return writePresetFile(path, file)
 }
 
 // Delete removes a preset key from either "library" or "user" storage.

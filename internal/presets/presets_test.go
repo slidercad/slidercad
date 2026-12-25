@@ -354,8 +354,8 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
 
-	if err := DowngradeBaseVerification(dir); err != nil {
-		t.Fatalf("DowngradeBaseVerification failed: %v", err)
+	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err != nil {
+		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
 	}
 	list = List("lib/lid", dir, defaults, nil)
 	if list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
@@ -468,7 +468,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if got.UserLayer == nil || got.UserLayer.Params["height"] != 12.0 || len(got.UserLayer.Params) != 1 {
 		t.Fatalf("expected a layer holding only the changed height, got %#v", got.UserLayer)
 	}
-	if summary := ListSummaries("lib/lid", dir); len(summary) != 2 || !summary[1].UserLayer {
+	if summary := LoadModelSummary("lib/lid", dir, false).Presets; len(summary) != 2 || !summary[1].UserLayer {
 		t.Fatalf("expected the summary to mark the user layer, got %#v", summary)
 	}
 
@@ -543,7 +543,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 	if base.Label != "Standard Lid" || base.UserLayer == nil || base.UserLayer.Params["height"] != 14.0 {
 		t.Fatalf("expected the base preset with the user's layer, got %#v", base)
 	}
-	if summary := ListSummaries("lib/lid", dir); !summary[0].UserLayer {
+	if summary := LoadModelSummary("lib/lid", dir, false).Presets; !summary[0].UserLayer {
 		t.Fatalf("expected the base summary to mark the layer, got %#v", summary)
 	}
 	if err := SetVerification("lib/lid", dir, "base", "user", &Verification{Status: StatusUsable}); err != nil {
@@ -663,8 +663,8 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	if _, err := Rename("lib/corrupt_model", dir, "x", "library", "Y", "", nil); err == nil {
 		t.Fatalf("expected Rename to error on malformed presets.json")
 	}
-	if err := DowngradeBaseVerification(dir); err == nil {
-		t.Fatalf("expected DowngradeBaseVerification to error on malformed presets.json")
+	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err == nil {
+		t.Fatalf("expected DowngradeBaseVerificationForFile to error on malformed presets.json")
 	}
 
 	afterMalformed, err := os.ReadFile(presetPath)
@@ -1443,15 +1443,16 @@ func TestTagSlugAndNormalizeTags(t *testing.T) {
 	}
 }
 
-func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
+func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	setTestPresetEnv(t)
 	dir := makeCanonicalModelDir(t, "bracket")
 	const modelID = "lib/bracket"
 	defaults := map[string]any{"width": 20.0}
+	listSummaries := func() []PresetSummary { return LoadModelSummary(modelID, dir, false).Presets }
 
 	// Empty initially.
-	if got := ListSummaries(modelID, dir); got != nil {
-		t.Fatalf("initial ListSummaries = %v, want nil", got)
+	if got := listSummaries(); got != nil {
+		t.Fatalf("initial summaries = %v, want nil", got)
 	}
 
 	// Save library presets with tags.
@@ -1518,9 +1519,9 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 		t.Fatalf("Save user-only: %v", err)
 	}
 
-	summaries := ListSummaries(modelID, dir)
+	summaries := listSummaries()
 	if len(summaries) != 4 {
-		t.Fatalf("ListSummaries len = %d, want 4 (base + 3 presets): %+v", len(summaries), summaries)
+		t.Fatalf("summaries len = %d, want 4 (base + 3 presets): %+v", len(summaries), summaries)
 	}
 	if summaries[0].Key != "base" || summaries[0].Source != "base" {
 		t.Fatalf("summaries[0] = %+v, want base", summaries[0])
@@ -1540,14 +1541,14 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	if _, err := Rename(modelID, dir, "mini", "user", "Micro", "Tiny", nil); err != nil {
 		t.Fatalf("Rename(nil tags): %v", err)
 	}
-	if got := ListSummaries(modelID, dir)[3].Tags; !slices.Equal(got, []string{"Small"}) {
+	if got := listSummaries()[3].Tags; !slices.Equal(got, []string{"Small"}) {
 		t.Fatalf("tags after Rename(nil) = %v, want [Small]", got)
 	}
 	newTags := []string{"Tiny", "  tiny ", "Desk"}
 	if _, err := Rename(modelID, dir, "micro", "user", "Micro", "Tiny", &newTags); err != nil {
 		t.Fatalf("Rename(newTags): %v", err)
 	}
-	if got := ListSummaries(modelID, dir)[3].Tags; !slices.Equal(got, []string{"Desk", "Tiny"}) {
+	if got := listSummaries()[3].Tags; !slices.Equal(got, []string{"Desk", "Tiny"}) {
 		t.Fatalf("tags after Rename(newTags) = %v, want [Desk Tiny]", got)
 	}
 
@@ -1555,17 +1556,17 @@ func TestPresetTagsLifecycleAndListSummaries(t *testing.T) {
 	if _, err := Rename(modelID, dir, "micro", "user", "Micro", "Tiny", &[]string{}); err != nil {
 		t.Fatalf("Rename(clear tags): %v", err)
 	}
-	if got := ListSummaries(modelID, dir)[3].Tags; got != nil {
+	if got := listSummaries()[3].Tags; got != nil {
 		t.Fatalf("tags after clearing = %v, want nil", got)
 	}
 
-	// Malformed library presets.json is ignored silently by ListSummaries.
+	// Malformed library presets.json is ignored silently.
 	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte("{bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	malformedSummaries := ListSummaries(modelID, dir)
+	malformedSummaries := listSummaries()
 	if len(malformedSummaries) != 3 || malformedSummaries[0].Key != "base" || malformedSummaries[1].Key != "heavy" || malformedSummaries[2].Key != "micro" {
-		t.Fatalf("ListSummaries with malformed library file = %+v", malformedSummaries)
+		t.Fatalf("summaries with malformed library file = %+v", malformedSummaries)
 	}
 
 	// Spec summary suppresses Base even when presets exist; 0-preset model with Base metadata includes Base.
