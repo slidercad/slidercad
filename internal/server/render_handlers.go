@@ -297,11 +297,11 @@ func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID st
 	}
 	format := strings.ToUpper(opts.Format)
 	outPath, err := s.dialogs.SaveFile("Export "+format, exportDir, filename, format+" Files", "*."+opts.Format)
-	if err != nil && !isDialogCancelError(err) {
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
 		return
 	}
-	if err != nil || outPath == "" {
+	if outPath == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
 		return
 	}

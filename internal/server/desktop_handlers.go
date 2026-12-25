@@ -11,7 +11,6 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
-	"github.com/slidercad/slidercad/internal/setup"
 )
 
 // Messages for handlers that only work in the desktop app (see requireDesktop).
@@ -22,7 +21,7 @@ const (
 
 // nearestExistingDir is p, or the closest folder above it that exists, or else the home folder.
 func nearestExistingDir(p string) string {
-	cur := setup.ExpandPath(p)
+	cur := config.ExpandPath(p)
 	for cur != "" {
 		if info, err := os.Stat(cur); err == nil && info.IsDir() {
 			return cur
@@ -37,23 +36,6 @@ func nearestExistingDir(p string) string {
 		return home
 	}
 	return ""
-}
-
-func isDialogCancelError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	switch msg {
-	case "cancelled", "canceled", "cancelled by user", "canceled by user":
-		return true
-	}
-	return strings.Contains(msg, "cancelled by user") ||
-		strings.Contains(msg, "canceled by user") ||
-		strings.Contains(msg, "user cancelled") ||
-		strings.Contains(msg, "user canceled") ||
-		strings.HasSuffix(msg, ": cancelled") ||
-		strings.HasSuffix(msg, ": canceled")
 }
 
 // handleDialog shows a native picker and answers with the path chosen in it. It opens at the
@@ -78,12 +60,9 @@ func (s *Server) handleDialog(
 		startDir = fallback(s.cfgStore.Get())
 	}
 	chosen, err := choose(nearestExistingDir(startDir))
-	if err != nil && !isDialogCancelError(err) {
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
 		return
-	}
-	if err != nil {
-		chosen = ""
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": chosen, "cancelled": chosen == ""})
 }
@@ -266,7 +245,7 @@ func resolveDesktopTarget(raw string, roots []string, requireFile bool) (string,
 	if rawPath == "" {
 		return "", refuse(http.StatusBadRequest, "invalid_path", "Path is required")
 	}
-	target, err := resolvePath(setup.ExpandPath(rawPath))
+	target, err := resolvePath(config.ExpandPath(rawPath))
 	if os.IsNotExist(err) {
 		return "", refuse(http.StatusNotFound, "path_not_found", "Target path does not exist")
 	}

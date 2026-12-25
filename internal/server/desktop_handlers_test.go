@@ -165,7 +165,7 @@ func TestDesktopActionsContainmentAndServerMode(t *testing.T) {
 	}
 }
 
-func TestDialogCancelErrorsReturnOKCancelled(t *testing.T) {
+func TestCancelledAndFailedDialogs(t *testing.T) {
 	projectDir := t.TempDir()
 	modelDir := filepath.Join(projectDir, "models", "cancel_box")
 	mkdir(t, modelDir)
@@ -180,17 +180,13 @@ def create_cancel_box(params: CancelBoxParams):
 `
 	writeTestFile(t, filepath.Join(modelDir, "cancel_box.py"), modelSrc)
 
-	cancelErr := errors.New("cancelled by user")
-	dialogs := &stubDialogs{
-		dirErr:  cancelErr,
-		fileErr: cancelErr,
-		saveErr: cancelErr,
-	}
+	// A stub without paths answers "", as a cancelled dialog does.
+	dialogs := &stubDialogs{}
 	srv := newTestServer(t, dialogs)
 
 	serveLibraries(t, srv, config.Library{ID: "test-lib", Name: "Test Lib", Path: projectDir})
 
-	// 1. Library, python, and export-dir dialogs return HTTP 200 {path:"", cancelled:true} on cancel errors
+	// 1. Library, python, and export-dir dialogs return HTTP 200 {path:"", cancelled:true} when cancelled
 	for _, endpoint := range []string{"/api/dialogs/project", "/api/dialogs/python", "/api/dialogs/export-dir"} {
 		rec := serve(srv, http.MethodPost, endpoint, `{}`)
 		if rec.Code != http.StatusOK {
@@ -206,7 +202,7 @@ def create_cancel_box(params: CancelBoxParams):
 		}
 	}
 
-	// 2. Export SaveFile dialog returns HTTP 200 {ok:true, cancelled:true} on cancel error
+	// 2. Export SaveFile dialog returns HTTP 200 {ok:true, cancelled:true} when cancelled
 	rec := serve(srv, http.MethodPost, modelPath("test-lib/models/cancel_box", "/export"), `{"format":"stl","params":{}}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("export SaveFile cancel status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())

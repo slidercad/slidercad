@@ -210,11 +210,11 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 	}
 
 	dir, err := s.dialogs.ChooseDirectory("Select Agent Skills Folder", home)
-	if err != nil && !isDialogCancelError(err) {
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
 		return
 	}
-	if err != nil || strings.TrimSpace(dir) == "" {
+	if strings.TrimSpace(dir) == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
 		return
 	}
