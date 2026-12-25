@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,116 +39,92 @@ var nonLibrarySlug = regexp.MustCompile(`[^a-z0-9]+`)
 func slugifyLibraryID(raw string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	s = nonLibrarySlug.ReplaceAllString(s, "-")
-	s = strings.Trim(s, "-")
-	if s == "" {
-		return "library"
-	}
-	return s
+	return cmp.Or(strings.Trim(s, "-"), "library")
 }
 
 // NormalizeLibraries cleans paths, drops empty/duplicate paths, assigns sensible display names
 // (disambiguating colliding folder basenames when names were auto-derived), and ensures stable
 // unique IDs for every library.
 func NormalizeLibraries(libs []Library) []Library {
-	type pending struct {
-		id        string
-		name      string
-		path      string
-		readOnly  bool
-		origin    LibraryOrigin
-		autoNamed bool
-	}
-
+	out := make([]Library, 0, len(libs))
+	autoNamed := make(map[string]bool, len(libs)) // by path, which is unique
 	seenPaths := make(map[string]struct{}, len(libs))
-	items := make([]pending, 0, len(libs))
 	for _, lib := range libs {
-		p := ExpandPath(lib.Path)
-		if p == "" {
+		lib.Path = ExpandPath(lib.Path)
+		if lib.Path == "" {
 			continue
 		}
-		pk := pathDedupeKey(p)
-		if _, dup := seenPaths[pk]; dup {
+		key := pathDedupeKey(lib.Path)
+		if _, dup := seenPaths[key]; dup {
 			continue
 		}
-		seenPaths[pk] = struct{}{}
+		seenPaths[key] = struct{}{}
 
-		name := strings.TrimSpace(lib.Name)
-		autoNamed := false
-		if name == "" {
-			base := filepath.Base(p)
-			if base == "" || base == "." || base == string(os.PathSeparator) {
-				base = "Library"
-			}
-			name = base
-			autoNamed = true
+		lib.Name = strings.TrimSpace(lib.Name)
+		if lib.Name == "" {
+			lib.Name = cmp.Or(folderName(lib.Path), "Library")
+			autoNamed[lib.Path] = true
 		}
-
-		items = append(items, pending{
-			id:        strings.TrimSpace(lib.ID),
-			name:      name,
-			path:      p,
-			readOnly:  lib.ReadOnly,
-			origin:    lib.Origin,
-			autoNamed: autoNamed,
-		})
+		out = append(out, lib)
 	}
-
-	// If multiple libraries share the same case-insensitive name, disambiguate any
-	// auto-named entries using their parent directory name (e.g. "code-cad (Documents)").
-	nameCounts := make(map[string]int, len(items))
-	for _, it := range items {
-		nameCounts[strings.ToLower(it.name)]++
-	}
-	for i := range items {
-		if items[i].autoNamed && nameCounts[strings.ToLower(items[i].name)] > 1 {
-			parent := filepath.Base(filepath.Dir(items[i].path))
-			if parent != "" && parent != "." && parent != string(os.PathSeparator) {
-				items[i].name = fmt.Sprintf("%s (%s)", items[i].name, parent)
-			}
-		}
-	}
-
-	usedIDs := make(map[string]struct{}, len(items))
-	out := make([]Library, 0, len(items))
-
-	// First reserve existing valid unique IDs so renames/reorders never churn preset keys.
-	reserved := make([]string, len(items))
-	for i, it := range items {
-		if it.id != "" {
-			cand := slugifyLibraryID(it.id)
-			if _, exists := usedIDs[cand]; !exists {
-				usedIDs[cand] = struct{}{}
-				reserved[i] = cand
-			}
-		}
-	}
-
-	for i, it := range items {
-		id := reserved[i]
-		if id == "" {
-			baseSlug := slugifyLibraryID(it.name)
-			if baseSlug == "library" {
-				baseSlug = slugifyLibraryID(filepath.Base(it.path))
-			}
-			id = baseSlug
-			for n := 2; ; n++ {
-				if _, exists := usedIDs[id]; !exists {
-					break
-				}
-				id = fmt.Sprintf("%s-%d", baseSlug, n)
-			}
-			usedIDs[id] = struct{}{}
-		}
-		out = append(out, Library{
-			ID:       id,
-			Name:     it.name,
-			Path:     it.path,
-			ReadOnly: it.readOnly,
-			Origin:   it.origin,
-		})
-	}
-
+	disambiguateNames(out, autoNamed)
+	assignIDs(out)
 	return out
+}
+
+// folderName is the last part of a path, or "" for a root.
+func folderName(path string) string {
+	base := filepath.Base(path)
+	if base == "." || base == string(os.PathSeparator) {
+		return ""
+	}
+	return base
+}
+
+// disambiguateNames adds the parent folder to each auto-derived name that another library shares,
+// whatever its case (e.g. "code-cad (Documents)").
+func disambiguateNames(libs []Library, autoNamed map[string]bool) {
+	counts := make(map[string]int, len(libs))
+	for _, lib := range libs {
+		counts[strings.ToLower(lib.Name)]++
+	}
+	for i, lib := range libs {
+		parent := folderName(filepath.Dir(lib.Path))
+		if autoNamed[lib.Path] && counts[strings.ToLower(lib.Name)] > 1 && parent != "" {
+			libs[i].Name = fmt.Sprintf("%s (%s)", lib.Name, parent)
+		}
+	}
+}
+
+// assignIDs gives every library a unique ID. It first keeps the valid ones there are, so that renames
+// and reorders never churn preset keys, then derives the rest from the library's name.
+func assignIDs(libs []Library) {
+	used := make(map[string]bool, len(libs))
+	for i, lib := range libs {
+		libs[i].ID = ""
+		if strings.TrimSpace(lib.ID) == "" {
+			continue
+		}
+		if id := slugifyLibraryID(lib.ID); !used[id] {
+			libs[i].ID = id
+			used[id] = true
+		}
+	}
+	for i := range libs {
+		if libs[i].ID != "" {
+			continue
+		}
+		slug := slugifyLibraryID(libs[i].Name)
+		if slug == "library" {
+			slug = slugifyLibraryID(filepath.Base(libs[i].Path))
+		}
+		id := slug
+		for n := 2; used[id]; n++ {
+			id = fmt.Sprintf("%s-%d", slug, n)
+		}
+		libs[i].ID = id
+		used[id] = true
+	}
 }
 
 // FindLibrary returns the configured library with the given ID, if present.

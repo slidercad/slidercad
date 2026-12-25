@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"maps"
 	"regexp"
@@ -108,11 +109,7 @@ func normalizeConfig(c *Config) {
 	c.CustomSkillDirs = NormalizeCustomSkillDirs(c.CustomSkillDirs)
 	// A blank export folder, from an older config or a cleared field, becomes
 	// the default folder, so every reader sees a real path.
-	if dir := ExpandPath(c.ExportDir); dir != "" {
-		c.ExportDir = dir
-	} else {
-		c.ExportDir = DefaultExportDir()
-	}
+	c.ExportDir = cmp.Or(ExpandPath(c.ExportDir), DefaultExportDir())
 	if strings.TrimSpace(c.Theme) == "" {
 		c.Theme = DefaultTheme
 	}
@@ -123,12 +120,8 @@ func normalizeConfig(c *Config) {
 
 func cloneConfig(src Config) Config {
 	out := src
-	out.Libraries = make([]Library, len(src.Libraries))
-	copy(out.Libraries, src.Libraries)
-	if len(src.CustomSkillDirs) > 0 {
-		out.CustomSkillDirs = make([]string, len(src.CustomSkillDirs))
-		copy(out.CustomSkillDirs, src.CustomSkillDirs)
-	}
+	out.Libraries = slices.Clone(src.Libraries)
+	out.CustomSkillDirs = slices.Clone(src.CustomSkillDirs)
 	out.ThemeColors = maps.Clone(src.ThemeColors)
 	out.Layouts = slices.Clone(src.Layouts)
 	out.RecentAgents = slices.Clone(src.RecentAgents)
@@ -142,25 +135,16 @@ func cloneConfig(src Config) Config {
 // NormalizeCustomSkillDirs expands leading "~", cleans paths, drops empty
 // entries, and deduplicates while preserving order.
 func NormalizeCustomSkillDirs(dirs []string) []string {
-	if len(dirs) == 0 {
-		return nil
-	}
+	var out []string
 	seen := make(map[string]struct{}, len(dirs))
-	out := make([]string, 0, len(dirs))
-	for _, d := range dirs {
-		p := ExpandPath(d)
-		if p == "" {
+	for _, dir := range dirs {
+		dir = ExpandPath(dir)
+		key := pathDedupeKey(dir)
+		if _, dup := seen[key]; dup || dir == "" {
 			continue
 		}
-		pk := pathDedupeKey(p)
-		if _, dup := seen[pk]; dup {
-			continue
-		}
-		seen[pk] = struct{}{}
-		out = append(out, p)
-	}
-	if len(out) == 0 {
-		return nil
+		seen[key] = struct{}{}
+		out = append(out, dir)
 	}
 	return out
 }

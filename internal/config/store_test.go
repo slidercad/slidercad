@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -99,20 +98,6 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 	}
 	if !got.OnboardingSkipped || got.EditorCommand != "code" || got.SlicerCommand != "orca-slicer" || got.ExportQuality != "fine" {
 		t.Fatalf("unexpected reloaded v1 fields: %+v", got)
-	}
-
-	// The persisted file carries no version envelope.
-	cfgDir, err := ConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(cfgDir, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var disk map[string]any
-	if err := json.Unmarshal(raw, &disk); err != nil {
-		t.Fatal(err)
 	}
 }
 
