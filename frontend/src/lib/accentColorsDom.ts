@@ -1,6 +1,7 @@
 import { ACCENT_ROLES, accentVariables, rgbToHex, type AccentColors, type AccentRole } from './accentColors';
 import type { Rgb } from './contrast';
 import { parseCssColor } from './cssColor';
+import { writeStored } from './storage';
 
 /** Read by public/theme-init.js, so a theme's own accents never flash before the user's. */
 const ACCENT_STORAGE_KEY = 'slidercad-accent-variables';
@@ -50,9 +51,5 @@ export function applyAccentColors(theme: string, colors: AccentColors): void {
 		if (variables[name]) style.setProperty(name, variables[name]);
 		else style.removeProperty(name);
 	}
-	try {
-		localStorage.setItem(ACCENT_STORAGE_KEY, JSON.stringify(variables));
-	} catch {
-		// ignore storage errors
-	}
+	writeStored(ACCENT_STORAGE_KEY, JSON.stringify(variables));
 }

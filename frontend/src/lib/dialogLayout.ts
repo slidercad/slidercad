@@ -9,6 +9,8 @@
  * while it still follows its content.
  */
 
+import { readStored, writeStored } from './storage';
+
 export interface Offset {
 	x: number;
 	y: number;
@@ -86,7 +88,7 @@ function isDimension(v: unknown): v is number | null {
 }
 
 /** Parses a stored size; returns null for anything malformed. */
-export function parseSize(raw: string | null | undefined): StoredSize | null {
+export function parseSize(raw: string | null): StoredSize | null {
 	if (!raw) return null;
 	let parsed: unknown;
 	try {
@@ -102,35 +104,11 @@ export function parseSize(raw: string | null | undefined): StoredSize | null {
 	return { w: obj.w, h: obj.h };
 }
 
-function defaultStorage(): Storage | null {
-	try {
-		return globalThis.localStorage ?? null;
-	} catch {
-		return null;
-	}
-}
-
-export function loadSize(key: string, storage: Pick<Storage, 'getItem'> | null = defaultStorage()): StoredSize | null {
-	try {
-		return parseSize(storage?.getItem(key));
-	} catch {
-		return null;
-	}
+export function loadSize(key: string): StoredSize | null {
+	return parseSize(readStored(key));
 }
 
 /** A content-sized dialog is the default, so it is removed rather than stored. */
-export function saveSize(
-	key: string,
-	size: StoredSize,
-	storage: Pick<Storage, 'setItem' | 'removeItem'> | null = defaultStorage(),
-): void {
-	try {
-		if (size.w === null && size.h === null) {
-			storage?.removeItem(key);
-		} else {
-			storage?.setItem(key, serializeSize(size));
-		}
-	} catch {
-		// ignore storage errors
-	}
+export function saveSize(key: string, size: StoredSize): void {
+	writeStored(key, size.w === null && size.h === null ? null : serializeSize(size));
 }

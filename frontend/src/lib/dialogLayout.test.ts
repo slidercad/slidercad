@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
 	clampOffset,
 	clampSize,
@@ -13,16 +13,6 @@ import {
 
 const viewport = { width: 1200, height: 800 };
 const size = { w: 600, h: 400 };
-
-function memoryStorage(initial: Record<string, string> = {}) {
-	const data = new Map(Object.entries(initial));
-	return {
-		data,
-		getItem: (k: string) => data.get(k) ?? null,
-		setItem: (k: string, v: string) => void data.set(k, v),
-		removeItem: (k: string) => void data.delete(k),
-	};
-}
 
 describe('clampOffset', () => {
 	it('leaves an on-screen offset untouched', () => {
@@ -110,41 +100,25 @@ describe('size serialisation', () => {
 
 describe('storage helpers', () => {
 	const key = sizeStorageKey('settings');
+	beforeEach(() => localStorage.clear());
 
 	it('prefixes keys with the slidercad convention', () => {
 		expect(key).toBe('slidercad-dialog-size-settings');
 	});
 
 	it('saves and loads', () => {
-		const storage = memoryStorage();
-		saveSize(key, { w: 700, h: 500 }, storage);
-		expect(loadSize(key, storage)).toEqual({ w: 700, h: 500 });
+		saveSize(key, { w: 700, h: 500 });
+		expect(loadSize(key)).toEqual({ w: 700, h: 500 });
 	});
 
 	it('removes the entry when the dialog is back at its content size', () => {
-		const storage = memoryStorage();
-		saveSize(key, { w: 700, h: 500 }, storage);
-		saveSize(key, { w: null, h: null }, storage);
-		expect(storage.data.has(key)).toBe(false);
+		saveSize(key, { w: 700, h: 500 });
+		saveSize(key, { w: null, h: null });
+		expect(localStorage.getItem(key)).toBeNull();
 	});
 
 	it('ignores corrupt stored values', () => {
-		expect(loadSize(key, memoryStorage({ [key]: '{"w":"bad"}' }))).toBeNull();
-	});
-
-	it('survives a throwing storage', () => {
-		const broken = {
-			getItem: () => {
-				throw new Error('blocked');
-			},
-			setItem: () => {
-				throw new Error('blocked');
-			},
-			removeItem: () => {
-				throw new Error('blocked');
-			},
-		};
-		expect(loadSize(key, broken)).toBeNull();
-		expect(() => saveSize(key, { w: 700, h: 500 }, broken)).not.toThrow();
+		localStorage.setItem(key, '{"w":"bad"}');
+		expect(loadSize(key)).toBeNull();
 	});
 });

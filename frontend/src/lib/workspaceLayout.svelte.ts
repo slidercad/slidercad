@@ -4,7 +4,6 @@ import {
 	columnMaxWidth,
 	columnOf,
 	columnWidth,
-	DEFAULT_ARRANGEMENT,
 	isCollapsed,
 	moveFromScreen,
 	openPanes,
@@ -25,36 +24,21 @@ import {
 	type Side,
 } from './layout';
 import { dropAt, type Dock, type Drop, type TabArea } from './paneDrop';
+import { readStored, writeStored } from './storage';
 
 const LAYOUT_STORAGE_KEY = 'slidercad-layout';
 const DOCK_STORAGE_KEY = 'slidercad-dock';
-
-function loadArrangement(): Arrangement {
-	try {
-		return parseArrangement(localStorage.getItem(LAYOUT_STORAGE_KEY));
-	} catch {
-		return DEFAULT_ARRANGEMENT;
-	}
-}
 
 /** The order of the icons in the dock: as the user put them, then any pane that is new since. */
 function loadDockOrder(): PaneId[] {
 	let saved: unknown;
 	try {
-		saved = JSON.parse(localStorage.getItem(DOCK_STORAGE_KEY) ?? '[]');
+		saved = JSON.parse(readStored(DOCK_STORAGE_KEY) ?? '[]');
 	} catch {
 		// The usual order will do.
 	}
 	const known = Array.isArray(saved) ? saved.filter((pane): pane is PaneId => PANE_IDS.includes(pane as PaneId)) : [];
 	return [...new Set([...known, ...PANE_IDS])];
-}
-
-function store(key: string, value: unknown): void {
-	try {
-		localStorage.setItem(key, JSON.stringify(value));
-	} catch {
-		// ignore storage errors
-	}
 }
 
 /** A pane being dragged by its tab or icon, or all those of a slot by their header, and what a drop now does. */
@@ -66,7 +50,7 @@ interface PaneDrag {
 /** The workspace's panes and their sizes. Kept per machine in localStorage, not in settings. */
 class WorkspaceLayout {
 	/** As the user arranged it. Replaced whole, never changed in place. */
-	arrangement = $state.raw<Arrangement>(loadArrangement());
+	arrangement = $state.raw<Arrangement>(parseArrangement(readStored(LAYOUT_STORAGE_KEY)));
 	/** Every pane, in the order of their icons in the dock. It is no part of a layout, so that they stay put. */
 	dockOrder = $state.raw<PaneId[]>(loadDockOrder());
 	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
@@ -211,7 +195,7 @@ class WorkspaceLayout {
 			this.collapse(drag.panes);
 		} else if (to.place === 'icon') {
 			this.dockOrder = to.order;
-			store(DOCK_STORAGE_KEY, to.order);
+			writeStored(DOCK_STORAGE_KEY, JSON.stringify(to.order));
 		} else {
 			this.move(drag.panes, to);
 		}
@@ -276,7 +260,7 @@ class WorkspaceLayout {
 	}
 
 	save(): void {
-		store(LAYOUT_STORAGE_KEY, this.arrangement);
+		writeStored(LAYOUT_STORAGE_KEY, JSON.stringify(this.arrangement));
 	}
 
 	/** Changes sizes in the user's own arrangement. */

@@ -22,6 +22,7 @@ import {
 	DEFAULT_REFERENCE_EDGE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
 } from './referenceDisplay';
+import { readStored, writeStored } from './storage';
 import { LIGHT_THEMES } from './themes';
 
 const VIEWER_PREFS_STORAGE_KEY = 'slidercad-viewer-prefs';
@@ -155,7 +156,7 @@ function loadDisplayPrefs(): ViewerDisplayPrefs {
 		grid: [...DEFAULT_DISPLAY_PREFS.grid],
 	};
 	try {
-		const raw = localStorage.getItem(VIEWER_PREFS_STORAGE_KEY);
+		const raw = readStored(VIEWER_PREFS_STORAGE_KEY);
 		if (!raw) return prefs;
 		const parsed: unknown = JSON.parse(raw);
 		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return prefs;
@@ -349,11 +350,7 @@ export class CadViewportController {
 	}
 
 	private flushSavePrefs(): void {
-		try {
-			localStorage.setItem(VIEWER_PREFS_STORAGE_KEY, JSON.stringify(this.prefs));
-		} catch {
-			// ignore storage errors
-		}
+		writeStored(VIEWER_PREFS_STORAGE_KEY, JSON.stringify(this.prefs));
 	}
 
 	private handleViewerNotify(change: ChangeNotification): void {

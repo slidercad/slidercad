@@ -44,7 +44,9 @@ import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } fro
 import { buildSpecPresets, hasDynamicFields, type DynamicState } from './dynamic';
 import { RequestSequence } from './requestSequence';
 import { DEFAULT_THEME, normalizeTheme } from './themes';
+import { errorMessage } from './errors';
 import type { PaneId } from './layout';
+import { readStored, writeStored } from './storage';
 import { workspaceLayout } from './workspaceLayout.svelte';
 import {
 	applyBindings,
@@ -108,40 +110,19 @@ const RENDER_DEBOUNCE_MS = 180;
 export const READ_ONLY_LIBRARY_HINT = 'This library is read-only, so its presets cannot be changed.';
 
 function loadTagSort(): TagSortMode {
-	try {
-		const raw = localStorage.getItem(EXPLORER_TAG_SORT_STORAGE_KEY);
-		if (raw === 'alpha' || raw === 'count') {
-			return raw;
-		}
-	} catch {
-		// ignore storage errors
-	}
-	return 'alpha';
+	return readStored(EXPLORER_TAG_SORT_STORAGE_KEY) === 'count' ? 'count' : 'alpha';
 }
 
 function loadCollapsedFolders(): Record<string, boolean> {
+	let saved: unknown;
 	try {
-		const raw = localStorage.getItem(COLLAPSED_TREE_STORAGE_KEY);
-		if (!raw) return {};
-		const parsed: unknown = JSON.parse(raw);
-		if (Array.isArray(parsed)) {
-			const out: Record<string, boolean> = {};
-			for (const k of parsed) {
-				if (typeof k === 'string' && k) out[k] = true;
-			}
-			return out;
-		}
-		if (parsed && typeof parsed === 'object') {
-			const out: Record<string, boolean> = {};
-			for (const [k, v] of Object.entries(parsed)) {
-				if (k && typeof v === 'boolean') out[k] = v;
-			}
-			return out;
-		}
+		saved = JSON.parse(readStored(COLLAPSED_TREE_STORAGE_KEY) ?? '{}');
 	} catch {
-		// ignore storage errors
+		return {};
 	}
-	return {};
+	// Before v0.7 it was a list of the collapsed keys.
+	if (Array.isArray(saved)) return Object.fromEntries(saved.map((key) => [key, true]));
+	return Object.fromEntries(Object.entries(saved ?? {}).filter(([, collapsed]) => typeof collapsed === 'boolean'));
 }
 
 function normalizeSlash(p: string): string {
@@ -335,11 +316,7 @@ export class StudioState {
 
 	setTagSort(mode: TagSortMode): void {
 		this.tagSort = mode;
-		try {
-			localStorage.setItem(EXPLORER_TAG_SORT_STORAGE_KEY, mode);
-		} catch {
-			// ignore storage errors
-		}
+		writeStored(EXPLORER_TAG_SORT_STORAGE_KEY, mode);
 	}
 
 	toggleTagSort(): void {
@@ -395,11 +372,7 @@ export class StudioState {
 	}
 
 	private saveCollapsedFolders(): void {
-		try {
-			localStorage.setItem(COLLAPSED_TREE_STORAGE_KEY, JSON.stringify(this.collapsedFolders));
-		} catch {
-			// ignore storage errors
-		}
+		writeStored(COLLAPSED_TREE_STORAGE_KEY, JSON.stringify(this.collapsedFolders));
 	}
 
 	isFolderCollapsed(key: string): boolean {
@@ -845,14 +818,8 @@ export class StudioState {
 		if (this.initialized) return;
 		this.initialized = true;
 
-		try {
-			const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
-			if (savedTheme) {
-				this.applyThemeDom(savedTheme);
-			}
-		} catch {
-			// ignore storage errors
-		}
+		const savedTheme = readStored(THEME_STORAGE_KEY);
+		if (savedTheme) this.applyThemeDom(savedTheme);
 
 		this.unsubscribeSSE = api.subscribeEvents({
 			onFileChanged: (path) => {
@@ -1290,11 +1257,7 @@ export class StudioState {
 		document.documentElement.setAttribute('data-theme', t);
 		document.body.removeAttribute('data-theme');
 		this.viewport?.setTheme(t);
-		try {
-			localStorage.setItem(THEME_STORAGE_KEY, t);
-		} catch {
-			// ignore
-		}
+		writeStored(THEME_STORAGE_KEY, t);
 	}
 
 	sectionStyle = $derived<SectionStyle>(this.config.section_style === 'cards' ? 'cards' : 'full-width');
@@ -1372,7 +1335,7 @@ export class StudioState {
 			// Not before the config is known: until then theme-init.js's copy is on the page.
 			applyAccentColors(this.theme, this.accentColors);
 		} catch (err) {
-			this.workerError = err instanceof Error ? err.message : String(err);
+			this.workerError = errorMessage(err);
 		}
 	}
 
@@ -1402,7 +1365,7 @@ export class StudioState {
 			await this.applySavedConfig(resp);
 			void this.refreshAppUpdate();
 		} catch (err) {
-			this.workerError = err instanceof Error ? err.message : String(err);
+			this.workerError = errorMessage(err);
 		}
 	}
 
@@ -1563,7 +1526,7 @@ export class StudioState {
 		} catch (err) {
 			this.models = [];
 			this.libraryErrors = {};
-			this.modelsError = err instanceof Error ? err.message : String(err);
+			this.modelsError = errorMessage(err);
 		} finally {
 			this.modelsLoading = false;
 		}
@@ -1735,7 +1698,7 @@ export class StudioState {
 			this.observedHasPreview = false;
 			this.pendingRender = null;
 			this.viewport?.clear();
-			this.modelLoadError = err instanceof Error ? err.message : String(err);
+			this.modelLoadError = errorMessage(err);
 			this.modelLoadTraceback = err instanceof ApiRequestError ? (err.traceback ?? '') : '';
 			this.modelLoadSummary = err instanceof ApiRequestError ? (err.summary ?? '') : '';
 		} finally {
@@ -2075,7 +2038,7 @@ export class StudioState {
 			this.viewport?.clear();
 			this.status = {
 				kind: 'error',
-				error: err instanceof Error ? err.message : String(err),
+				error: errorMessage(err),
 				traceback: err instanceof ApiRequestError ? err.traceback : undefined,
 				summary: err instanceof ApiRequestError ? err.summary : undefined,
 			};
@@ -2225,7 +2188,7 @@ export class StudioState {
 			}
 		} catch (err) {
 			if (this.isCurrentModel(modelId)) {
-				const error = err instanceof Error ? err.message : String(err);
+				const error = errorMessage(err);
 				this.status = { kind: 'error', action: 'Update failed', error };
 			}
 		} finally {
@@ -2564,7 +2527,7 @@ export class StudioState {
 			return { ok: true, cancelled: false, path: resp.path, size: resp.size };
 		} catch (err) {
 			this.lastExportPath = '';
-			const error = err instanceof Error ? err.message : String(err);
+			const error = errorMessage(err);
 			const traceback = err instanceof ApiRequestError ? err.traceback : undefined;
 			const summary = err instanceof ApiRequestError ? err.summary : undefined;
 			this.status = {
@@ -2659,7 +2622,7 @@ export class StudioState {
 			this.status = {
 				kind: 'error',
 				action: "Couldn't open the editor",
-				error: err instanceof Error ? err.message : String(err),
+				error: errorMessage(err),
 			};
 		}
 	}
@@ -2680,7 +2643,7 @@ export class StudioState {
 			this.status = {
 				kind: 'error',
 				action: "Couldn't reveal the file",
-				error: err instanceof Error ? err.message : String(err),
+				error: errorMessage(err),
 			};
 		}
 	}
@@ -2708,7 +2671,7 @@ export class StudioState {
 			this.status = {
 				kind: 'error',
 				action: "Couldn't reveal the exported file",
-				error: err instanceof Error ? err.message : String(err),
+				error: errorMessage(err),
 			};
 		}
 	}
@@ -2728,7 +2691,7 @@ export class StudioState {
 			this.status = {
 				kind: 'error',
 				action: "Couldn't open the slicer",
-				error: err instanceof Error ? err.message : String(err),
+				error: errorMessage(err),
 			};
 		}
 	}
@@ -2853,7 +2816,7 @@ export class StudioState {
 					if (this.activeModelId === modelId && seq === this.fileReloadSeq) {
 						this.status = {
 							kind: 'error',
-							error: err instanceof Error ? err.message : String(err),
+							error: errorMessage(err),
 							traceback: err instanceof ApiRequestError ? err.traceback : undefined,
 							summary: err instanceof ApiRequestError ? err.summary : undefined,
 						};
