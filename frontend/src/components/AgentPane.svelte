@@ -93,8 +93,8 @@
 					/>
 					<ToolbarButton
 						label="New Model…"
-						title="Ask for a new model"
-						disabled={!agentSession.library}
+						title={agentSession.library?.read_only ? 'Read-only library' : 'Ask for a new model'}
+						disabled={!agentSession.library || agentSession.library.read_only}
 						onclick={() => agentSession.library && studio.askForNewModel(agentSession.library.id)}
 					/>
 				</div>

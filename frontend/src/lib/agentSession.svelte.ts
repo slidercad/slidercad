@@ -132,11 +132,13 @@ class AgentSession {
 		if (idle && this.current) void this.start(this.current.id);
 	}
 
-	/** Starts an agent in place of the one that runs. */
+	/** Starts an agent in place of the one that runs, or resumes its last conversation where that was. */
 	async start(agentId: string, { resume = false, libraryId = '' } = {}): Promise<void> {
-		if (libraryId) this.pickedLibraryId = libraryId;
+		if (this.starting) return;
+		const picked = resume ? this.session?.library_id : libraryId;
+		if (picked) this.pickedLibraryId = picked;
 		const { library, terminal, connection } = this;
-		if (!library || !terminal || !connection || this.starting) return;
+		if (!library || !terminal || !connection) return;
 		this.starting = true;
 		this.stopChoosing();
 		// The pane makes room for its toolbar first, so the agent starts at the size it will have.
@@ -168,9 +170,9 @@ class AgentSession {
 		if (this.terminal) this.connection?.command({ type: 'resize', ...this.terminal.size() });
 	}
 
-	/** Marks the pane as having something new, unless the user is looking at it. */
+	/** Marks the pane as having something new, unless the user has it open. */
 	notice(): void {
-		this.unseen = !workspaceLayout.isOnScreen('agent');
+		this.unseen = !workspaceLayout.isOpen('agent');
 	}
 
 	/** Shows the pane and sends the agent a request about a library, or starts one to send it to. */
@@ -186,6 +188,7 @@ class AgentSession {
 		const { request, terminal, session } = this;
 		if (!request || !terminal || this.sending) return;
 		this.sending = true;
+		this.stopChoosing();
 		terminal.focus();
 		// Another session may start meanwhile, and ask something first.
 		const sent = await terminal.submit(request.text, () => this.running && this.session?.id === session?.id);

@@ -1,6 +1,8 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentCommand, AgentListener, AgentState } from './agentStream';
+import { collapsePanes } from './layout';
+import type { Drop } from './paneDrop';
 import type { Library } from './types';
 
 const sent: AgentCommand[] = [];
@@ -117,6 +119,23 @@ describe('agentSession', () => {
 		expect(agentSession.library?.id).toBe('mine');
 	});
 
+	it('continues a session in its own library, also while a request waits for another', async () => {
+		const { agentSession } = await setup();
+		page.onState({ ...found, session: { ...running, running: false } });
+		agentSession.request = { text: 'Make a hook', libraryId: 'second' };
+		void agentSession.start('claude', { resume: true });
+		expect(await started()).toMatchObject([{ library: 'mine', continue: true }]);
+	});
+
+	it('does not take a library for later while an agent starts', async () => {
+		const { agentSession } = await setup();
+		page.onState(found);
+		void agentSession.start('claude');
+		void agentSession.start('claude', { libraryId: 'second' });
+		expect(await started()).toHaveLength(1);
+		expect(agentSession.library?.id).toBe('mine');
+	});
+
 	it('names the agents that were used, the latest first, and would ask the one that runs', async () => {
 		const { agentSession } = await setup();
 		page.onState({ ...found, recent: ['codex', 'gone', 'claude'] });
@@ -171,6 +190,14 @@ describe('agentSession', () => {
 		expect(agentSession.sending).toBe(false);
 	});
 
+	it('goes back to the agent that runs to send it a request', async () => {
+		const { agentSession } = await setup();
+		page.onState({ ...found, session: running });
+		agentSession.choosing = true;
+		agentSession.ask('Make a hook', 'mine');
+		expect(agentSession.choosing).toBe(false);
+	});
+
 	it('sends a request only to the session it was meant for', async () => {
 		const { agentSession, terminal } = await setup();
 		page.onState({ ...found, session: running });
@@ -201,6 +228,16 @@ describe('agentSession', () => {
 		workspaceLayout.collapse(['agent']);
 		page.onState({ ...found, session: { ...running, running: false } });
 		expect(agentSession.unseen).toBe(true);
+	});
+
+	it('goes by where the user has the pane to mark it, not by where a drag shows it for now', async () => {
+		const { agentSession, workspaceLayout } = await setup();
+		workspaceLayout.show('agent');
+		const arrangement = collapsePanes(workspaceLayout.arrangement, ['agent']);
+		workspaceLayout.drag = { panes: ['agent'], drop: { to: { place: 'dock' }, arrangement } as Drop };
+		expect(workspaceLayout.isOnScreen('agent')).toBe(false);
+		agentSession.notice();
+		expect(agentSession.unseen).toBe(false);
 	});
 
 	it('leaves the terminal to be read once the agent has ended, also after the page reloads', async () => {

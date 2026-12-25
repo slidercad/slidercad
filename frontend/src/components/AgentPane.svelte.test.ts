@@ -164,7 +164,19 @@ describe('AgentPane', () => {
 		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
 		flushSync();
 		expect(button('Edit Model…')!.disabled).toBe(true);
+		expect(button('New Model…')!.disabled).toBe(true);
 		studio.activeModel = null;
+	});
+
+	it('names the library an agent would start in, also one that is read-only', () => {
+		const work = { id: 'work', name: 'Work', path: '/work' };
+		studio.config = { ...studio.config, libraries: [work, { ...mine, read_only: true }] };
+		receive({ session });
+		button('Other Agents…')!.click();
+		flushSync();
+		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
+		expect(libraries.value).toBe('mine');
+		expect([...libraries.options].map(({ value }) => value)).toEqual(['mine', 'work']);
 	});
 
 	it('says how to get an agent when there is none', () => {
