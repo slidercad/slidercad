@@ -3,7 +3,6 @@ import type {
 	AppUpdateStatus,
 	LibrariesStatusResponse,
 	LibraryChangeResponse,
-	CancelRenderResponse,
 	DynamicResponse,
 	CliStatus,
 	ConfigResponse,
@@ -13,7 +12,6 @@ import type {
 	ExportFormat,
 	ExportQuality,
 	ExportResult,
-	HealthCheckResponse,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
 	Library,
@@ -49,7 +47,6 @@ import type {
 	SkillInstallResponse,
 	SkillRemoveCustomResponse,
 	SkillsStatusResponse,
-	LibraryInitContextResponse,
 	TransferFilesRequest,
 	TransferFilesResponse,
 	UpdateCheck,
@@ -170,10 +167,6 @@ export function saveLayouts(layouts: SavedLayout[]): Promise<void> {
 	});
 }
 
-export function getHealth(): Promise<HealthCheckResponse> {
-	return fetchJSON<HealthCheckResponse>('/api/health');
-}
-
 export function getSetupDefaults(): Promise<SetupDefaultsResponse> {
 	return fetchJSON<SetupDefaultsResponse>('/api/setup/defaults');
 }
@@ -286,8 +279,8 @@ export function windowClose(): Promise<void> {
 	return fetchJSON<void>('/api/window/close', { method: 'POST' });
 }
 
-export function cancelRender(): Promise<CancelRenderResponse> {
-	return fetchJSON<CancelRenderResponse>('/api/render/cancel', { method: 'POST' });
+export function cancelRender(): Promise<void> {
+	return fetchJSON<void>('/api/render/cancel', { method: 'POST' });
 }
 
 export function scaffoldModel(payload: ScaffoldRequest): Promise<ScaffoldResponse> {
@@ -861,15 +854,10 @@ export function skillDownloadUrl(): string {
 	return '/api/skills/download';
 }
 
-export function initLibraryContext(
-	libraryIds: string[],
-	options?: { writeAgentsMD?: boolean },
-): Promise<LibraryInitContextResponse> {
-	return fetchJSON<LibraryInitContextResponse>('/api/libraries/init-context', {
+/** Writes an AGENTS.md for AI agents into each library that has none. */
+export function initLibraryContext(libraryIds: string[]): Promise<void> {
+	return fetchJSON<void>('/api/libraries/init-context', {
 		method: 'POST',
-		body: JSON.stringify({
-			library_ids: libraryIds,
-			...(options?.writeAgentsMD !== undefined ? { write_agents_md: options.writeAgentsMD } : {}),
-		}),
+		body: JSON.stringify({ library_ids: libraryIds }),
 	});
 }

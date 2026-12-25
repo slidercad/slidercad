@@ -4,7 +4,6 @@ import type { AppUpdateStatus } from './types';
 
 function status(overrides: Partial<AppUpdateStatus>): AppUpdateStatus {
 	return {
-		current_version: 'v0.3.1',
 		latest_version: '',
 		update_available: false,
 		is_dev: false,
@@ -47,12 +46,11 @@ describe('describeAppUpdate', () => {
 	});
 
 	it('never offers an update to a development build', () => {
-		expect(
-			describeAppUpdate(status({ checked_at, current_version: 'dev', is_dev: true, latest_version: '0.4.0' })),
-		).toEqual({ text: 'Development build · latest release is v0.4.0', tone: 'neutral' });
-		expect(describeAppUpdate(status({ checked_at, current_version: 'dev', is_dev: true }))?.text).toBe(
-			'Development build',
-		);
+		expect(describeAppUpdate(status({ checked_at, is_dev: true, latest_version: '0.4.0' }))).toEqual({
+			text: 'Development build · latest release is v0.4.0',
+			tone: 'neutral',
+		});
+		expect(describeAppUpdate(status({ checked_at, is_dev: true }))?.text).toBe('Development build');
 	});
 });
 

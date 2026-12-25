@@ -5,7 +5,7 @@
  * that text from a layer that beats ours, so the role token has to be applied as an
  * important utility. Base-coloured badges and solid fills need nothing.
  */
-export const TONE_TEXT_CLASS = {
+const TONE_TEXT_CLASS = {
 	primary: 'text-(--primary-text-color)!',
 	secondary: 'text-(--secondary-text-color)!',
 	accent: 'text-(--accent-text-color)!',

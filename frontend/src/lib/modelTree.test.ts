@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	ancestorFolderKeysForModel,
 	ancestorKeysForModel,
 	buildModelTree,
 	collectFolderKeys,
@@ -28,8 +27,6 @@ function makeModel(overrides: Partial<ModelInfo> & { id: string; name: string })
 		path: `/tmp/${localId}.py`,
 		rel_path: `${localId}.py`,
 		description: '',
-		params_class: 'Params',
-		entrypoint: 'create_model',
 		dir: '/tmp',
 		...overrides,
 	};
@@ -191,15 +188,6 @@ describe('filtering', () => {
 describe('reveal & cross-library helpers', () => {
 	const other: Library = { id: 'other', name: 'Other Models', path: '/other' };
 
-	it('returns library and ancestor directory keys for root and nested models', () => {
-		expect(ancestorFolderKeysForModel({ library_id: 'cad', folders: [] })).toEqual(['lib:cad']);
-		expect(ancestorFolderKeysForModel({ library_id: 'cad', folders: ['components', 'gridfinity'] })).toEqual([
-			'lib:cad',
-			'folder:cad:components',
-			'folder:cad:components/gridfinity',
-		]);
-	});
-
 	it('checks whether a model exists anywhere in a tree (including filtered trees)', () => {
 		const models = [...conventional, makeModel({ id: 'other/cap', name: 'Cap' })];
 		const fullTree = buildModelTree([CAD, other], models, {});
@@ -241,7 +229,7 @@ describe('reveal & cross-library helpers', () => {
 
 	it('sorts specs after components and supports is:spec search token', () => {
 		const models: ModelInfo[] = [
-			makeModel({ id: 'cad/a_spec', name: 'A Spec', role: 'spec', entrypoint: '' }),
+			makeModel({ id: 'cad/a_spec', name: 'A Spec', role: 'spec' }),
 			makeModel({ id: 'cad/b_comp', name: 'B Comp', role: 'component' }),
 			makeModel({ id: 'cad/c_model', name: 'C Model', role: 'model' }),
 		];

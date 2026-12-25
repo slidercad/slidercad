@@ -190,12 +190,10 @@ export class StudioState {
 	readOnlyNotices = $state<ReadOnlyLibraryChange[]>([]);
 	/** Libraries whose notice was dismissed or acted on; they stay quiet for the session. */
 	private handledReadOnlyLibraries = new Set<string>();
-	resolvedPython = $state('');
 	hasDesktop = $state(false);
 	os = $state('');
 	appVersion = $state('dev');
 	windowMaximized = $state(false);
-	workerRunning = $state(false);
 	workerError = $state('');
 	/** Set when config.json could not be read at startup, until the user dismisses it. */
 	configProblem = $state<{ error: string; backupPath: string } | null>(null);
@@ -335,10 +333,6 @@ export class StudioState {
 		}
 	}
 
-	clearRoleFilters(): void {
-		this.selectedRoles = [];
-	}
-
 	setTagSort(mode: TagSortMode): void {
 		this.tagSort = mode;
 		try {
@@ -369,11 +363,6 @@ export class StudioState {
 		if (next) {
 			this.selectedTagSlugs = [];
 		}
-	}
-
-	clearTagFilters(): void {
-		this.selectedTagSlugs = [];
-		this.filterUntagged = false;
 	}
 
 	clearFilterDrawer(): void {
@@ -1364,7 +1353,6 @@ export class StudioState {
 				...resp.config,
 				libraries: resp.config.libraries ?? [],
 			};
-			this.resolvedPython = resp.resolved_python;
 			this.needsOnboarding = Boolean(resp.needs_onboarding);
 			this.hasDesktop = resp.has_desktop;
 			this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
@@ -1372,7 +1360,6 @@ export class StudioState {
 			if (resp.version) {
 				this.appVersion = resp.version;
 			}
-			this.workerRunning = resp.worker_running;
 			this.workerError = resp.worker_error;
 			// Never cleared here: the server forgets the error at the next save, often before the user has read it.
 			if (resp.config_error) {
@@ -1481,7 +1468,6 @@ export class StudioState {
 		const prevLibs = this.config.libraries ?? [];
 		const nextLibs = resp.config.libraries ?? [];
 		this.config = { ...resp.config, libraries: nextLibs };
-		this.resolvedPython = resp.resolved_python;
 		if (typeof resp.needs_onboarding === 'boolean') {
 			this.needsOnboarding = resp.needs_onboarding;
 		}
@@ -1496,7 +1482,6 @@ export class StudioState {
 		if (resp.config.export_quality) {
 			this.exportQuality = resp.config.export_quality;
 		}
-		this.workerRunning = resp.worker_running;
 		this.workerError = resp.worker_error;
 
 		// Clear param memory for removed or relocated libraries

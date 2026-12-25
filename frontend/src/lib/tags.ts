@@ -6,7 +6,7 @@ export interface KnownTag {
 	count: number;
 }
 
-export interface FilterTagOption {
+interface FilterTagOption {
 	slug: string;
 	label: string;
 	count: number;

@@ -83,8 +83,6 @@ function makeModel(id: string, pyPath: string): ModelInfo {
 		rel_path: `${localId}/${localId}.py`,
 		parametric: true,
 		description: '',
-		params_class: 'Params',
-		entrypoint: 'create_model',
 		dir: `/lib/${localId}`,
 	};
 }
@@ -332,7 +330,6 @@ describe('StudioState', () => {
 			const spec: ModelInfo = {
 				...makeModel('lib/magnet_disc', '/lib/magnet_disc/magnet_disc.py'),
 				role: 'spec',
-				entrypoint: '',
 			};
 			const field = (name: string) => ({
 				name,
@@ -1046,37 +1043,28 @@ describe('StudioState agent skill update badge', () => {
 
 	it('stays off when the bundled skill is already installed everywhere', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: false,
 			embedded_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(false);
 	});
 
 	it('turns on when an update is available and nothing was dismissed', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(true);
 	});
 
 	it('turns off once the matching hash is dismissed, and back on for a newer one', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:aaa',
 			dismissed_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(false);
 
@@ -1086,7 +1074,7 @@ describe('StudioState agent skill update badge', () => {
 	});
 
 	it('does not refresh status in server mode', async () => {
-		mockApi.getSkillsStatus.mockResolvedValue({ has_desktop: false, targets: [] });
+		mockApi.getSkillsStatus.mockResolvedValue({ targets: [] });
 		state.hasDesktop = false;
 		await state.refreshSkillsStatus();
 		expect(mockApi.getSkillsStatus).not.toHaveBeenCalled();
@@ -1095,13 +1083,10 @@ describe('StudioState agent skill update badge', () => {
 
 	it('clears the update dot once the AI Agents tab has been seen', async () => {
 		const pending = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:bbb',
 			dismissed_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		state.skillsStatus = pending;
 		mockApi.dismissSkillUpdate.mockResolvedValue({ status: { ...pending, dismissed_hash: 'sha256:bbb' } });
@@ -1303,7 +1288,6 @@ describe('StudioState agent skill update badge', () => {
 describe('StudioState app update badge', () => {
 	let state: StudioState;
 	const available = {
-		current_version: 'v0.3.1',
 		latest_version: '0.4.0',
 		update_available: true,
 		release_url: 'https://github.com/slidercad/slidercad/releases/tag/v0.4.0',
@@ -1870,7 +1854,7 @@ describe('StudioState tags & browse mode', () => {
 		expect(state.hasActiveFilterDrawer).toBe(true);
 		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Hardware']);
 
-		state.clearRoleFilters();
+		state.clearFilterDrawer();
 		expect(state.hasActiveRoleFilter).toBe(false);
 
 		// Search query facets explorerTags
@@ -2096,8 +2080,6 @@ describe('StudioState tags & browse mode', () => {
 				path: '/lib/bin.py',
 				rel_path: 'bin.py',
 				description: '',
-				params_class: 'BinParams',
-				entrypoint: 'create_bin',
 				dir: '/lib',
 				tags: ['Gridfinity'],
 			},
@@ -2534,8 +2516,6 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 			defaults: { tab: { length: 6 } },
 			components: {
 				'lib/components/tab': {
-					id: 'lib/components/tab',
-					name: 'Tab',
 					defaults: { length: 6 },
 					presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 				},

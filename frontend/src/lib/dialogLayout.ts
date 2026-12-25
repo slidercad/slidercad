@@ -33,7 +33,7 @@ export interface StoredSize {
 /** How much of the dialog must stay on screen so it can always be grabbed again. */
 export const MIN_VISIBLE_PX = 32;
 /** Gap kept between a resized dialog and the viewport edge (matches the 2rem CSS caps). */
-export const VIEWPORT_MARGIN_PX = 32;
+const VIEWPORT_MARGIN_PX = 32;
 
 const STORAGE_PREFIX = 'slidercad-dialog-size-';
 const MAX_ABS_PX = 100_000;

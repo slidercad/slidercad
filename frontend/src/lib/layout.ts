@@ -70,7 +70,7 @@ const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
 };
 
 export const SPLITTER_SIZE = 1;
-export const VIEWPORT_MIN_WIDTH = 420;
+const VIEWPORT_MIN_WIDTH = 420;
 export const SLOT_MIN_HEIGHT = 100;
 
 const SIDES: readonly Side[] = ['left', 'right'];

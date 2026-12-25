@@ -16,7 +16,7 @@ function screenOf(terminal: Terminal): string {
 }
 
 /** How often a screen shows a text, or what agents show in place of a long one: "[Pasted text #1 +4 lines]". */
-export function timesShown(screen: string, text: string): number {
+function timesShown(screen: string, text: string): number {
 	const tail = lettersOf(text).slice(-TAIL_LENGTH);
 	return screen.split(tail).length + screen.split(/pasted/i).length - 2;
 }

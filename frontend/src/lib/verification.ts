@@ -60,11 +60,6 @@ export function getPresetVerification(preset: Preset | null | undefined): {
 	return { status, note };
 }
 
-export function hasVerificationDetails(v: PresetVerification | null | undefined): boolean {
-	if (!v) return false;
-	return v.status !== 'unverified' || Boolean((v.note ?? '').trim());
-}
-
 export function formatVerificationTooltip(status: VerificationStatus, note: string, modified = false): string {
 	const meta = getVerificationMeta(status);
 	const parts: string[] = [`Verification: ${meta.label}`];

@@ -1,5 +1,5 @@
 /** The opacity the worker gives reference geometry whose model sets no colour. */
-export const DEFAULT_REFERENCE_OPACITY = 0.25;
+const DEFAULT_REFERENCE_OPACITY = 0.25;
 export const DEFAULT_SHOW_REFERENCE_EDGES = true;
 export const DEFAULT_REFERENCE_EDGE_OPACITY = 0.2;
 
