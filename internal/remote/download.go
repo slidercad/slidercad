@@ -20,6 +20,9 @@ import (
 const (
 	maxArchiveBytes int64 = 100 * 1024 * 1024 // 100 MiB
 	maxZipEntries   int   = 5000
+
+	// progressInterval keeps progress reports from outrunning whoever shows them.
+	progressInterval = 100 * time.Millisecond
 )
 
 // Variables rather than constants so tests can lower them instead of writing
@@ -120,6 +123,70 @@ func ValidateDownloadURL(rawURL string, allowedHosts []string, allowLoopback boo
 	return fmt.Errorf("archive host %q is not in allowlist", host)
 }
 
+// OpenDownload requests rawURL if ValidateDownloadURL accepts it, and follows redirects only to URLs it
+// accepts too. The caller checks the status of the response and closes its body.
+func OpenDownload(ctx context.Context, rawURL string, allowedHosts []string, allowLoopback bool, userAgent string) (*http.Response, error) {
+	if err := ValidateDownloadURL(rawURL, allowedHosts, allowLoopback); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if userAgent == "" {
+		userAgent = "SliderCAD"
+	}
+	req.Header.Set("User-Agent", userAgent)
+
+	client := &http.Client{
+		Timeout: 5 * time.Minute,
+		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return ValidateDownloadURL(r.URL.String(), allowedHosts, allowLoopback)
+		},
+	}
+	return client.Do(req)
+}
+
+// SaveDownload copies the body of an archive download to dst and returns its size. It fails once the
+// archive proves larger than maxBytes, whatever size the server claimed. kind says in error messages
+// what sort of archive it is, such as "uv ", and may be empty. onProgress may be nil.
+func SaveDownload(ctx context.Context, dst io.Writer, resp *http.Response, maxBytes int64, kind string, onProgress func(downloaded int64)) (int64, error) {
+	tooLarge := fmt.Errorf("%sarchive exceeds maximum allowed size (%d bytes)", kind, maxBytes)
+	if resp.ContentLength > maxBytes {
+		return 0, tooLarge
+	}
+	body := io.LimitReader(resp.Body, maxBytes+1)
+	buf := make([]byte, 32*1024)
+	var downloaded int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, readErr := body.Read(buf)
+		if n > 0 {
+			downloaded += int64(n)
+			if downloaded > maxBytes {
+				return 0, tooLarge
+			}
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return 0, fmt.Errorf("write temp %sarchive: %w", kind, err)
+			}
+			if onProgress != nil {
+				onProgress(downloaded)
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return downloaded, nil
+		}
+		if readErr != nil {
+			return 0, fmt.Errorf("read %sdownload stream: %w", kind, readErr)
+		}
+	}
+}
+
 // DownloadArchive fetches a zip archive and safely extracts it into an empty or
 // missing TargetDir, stripping a single top-level folder. The caller reports
 // the final "done" stage, since only it knows what was downloaded.
@@ -174,36 +241,13 @@ func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(
 		Message: "Connecting to GitHub...",
 	})
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return 0, fmt.Errorf("create download request: %w", err)
-	}
-	userAgent := opts.UserAgent
-	if userAgent == "" {
-		userAgent = "SliderCAD"
-	}
-	req.Header.Set("User-Agent", userAgent)
-
-	client := &http.Client{
-		Timeout: 5 * time.Minute,
-		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			return ValidateDownloadURL(r.URL.String(), opts.AllowedHosts, opts.AllowLoopback)
-		},
-	}
-	resp, err := client.Do(req)
+	resp, err := OpenDownload(ctx, rawURL, opts.AllowedHosts, opts.AllowLoopback, opts.UserAgent)
 	if err != nil {
 		return 0, fmt.Errorf("download archive: %w", err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
-	}
-	if resp.ContentLength > maxArchiveBytes {
-		return 0, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
 	}
 
 	tmpFile, err := os.CreateTemp("", "slidercad-archive-*.zip")
@@ -217,40 +261,21 @@ func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(
 	}()
 
 	totalBytes := resp.ContentLength
-	var downloaded int64
-	buf := make([]byte, 32*1024)
 	lastEmit := time.Now()
-	limitedBody := io.LimitReader(resp.Body, maxArchiveBytes+1)
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return 0, err
+	downloaded, err := SaveDownload(ctx, tmpFile, resp, maxArchiveBytes, "", func(downloaded int64) {
+		if time.Since(lastEmit) < progressInterval {
+			return
 		}
-		n, rerr := limitedBody.Read(buf)
-		if n > 0 {
-			downloaded += int64(n)
-			if downloaded > maxArchiveBytes {
-				return 0, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
-			}
-			if _, werr := tmpFile.Write(buf[:n]); werr != nil {
-				return 0, fmt.Errorf("write temp archive: %w", werr)
-			}
-			if time.Since(lastEmit) >= 100*time.Millisecond {
-				emit(DownloadProgress{
-					Stage:           "downloading",
-					Message:         fmt.Sprintf("Downloading %s...", label),
-					BytesDownloaded: downloaded,
-					TotalBytes:      totalBytes,
-				})
-				lastEmit = time.Now()
-			}
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			return 0, fmt.Errorf("read download stream: %w", rerr)
-		}
+		emit(DownloadProgress{
+			Stage:           "downloading",
+			Message:         fmt.Sprintf("Downloading %s...", label),
+			BytesDownloaded: downloaded,
+			TotalBytes:      totalBytes,
+		})
+		lastEmit = time.Now()
+	})
+	if err != nil {
+		return 0, err
 	}
 
 	emit(DownloadProgress{
@@ -403,7 +428,7 @@ func extractZipSafe(
 		filesAdded++
 		processed++
 
-		if time.Since(lastEmit) >= 100*time.Millisecond {
+		if time.Since(lastEmit) >= progressInterval {
 			emit(DownloadProgress{
 				Stage:          "extracting",
 				Message:        fmt.Sprintf("Extracting files (%d / %d)...", processed, totalFiles),

@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,11 +14,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 
-	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/remote"
 )
 
@@ -72,15 +68,13 @@ var uvReleaseAssets = map[string]uvReleaseAsset{
 	},
 }
 
-type uvDownloadOptions struct {
-	BaseURL      string
-	TargetPath   string
-	GOOS         string
-	GOARCH       string
-	AllowedHosts []string
-	// AllowLoopback lets tests serve the archive from a local server.
-	AllowLoopback bool
-	Asset         *uvReleaseAsset
+// uvDownload is one uv release to install, at targetPath.
+type uvDownload struct {
+	baseURL    string
+	asset      uvReleaseAsset
+	targetPath string
+	// allowLoopback lets tests serve the archive from a local server.
+	allowLoopback bool
 }
 
 func uvAssetForPlatform(goos, goarch string) (uvReleaseAsset, error) {
@@ -92,198 +86,97 @@ func uvAssetForPlatform(goos, goarch string) (uvReleaseAsset, error) {
 	return asset, nil
 }
 
-func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(InstallEvent)) (string, error) {
-	goos := opts.GOOS
-	if goos == "" {
-		goos = runtime.GOOS
+// downloadUV fetches a uv release, checks its SHA-256 digest and puts the program at its target path.
+func downloadUV(ctx context.Context, d uvDownload, report reporter) error {
+	archiveURL := d.baseURL + "/" + d.asset.ArchiveName
+	if err := remote.ValidateDownloadURL(archiveURL, uvAllowedArchiveHosts, d.allowLoopback); err != nil {
+		return err
 	}
-	goarch := opts.GOARCH
-	if goarch == "" {
-		goarch = runtime.GOARCH
-	}
-
-	var asset uvReleaseAsset
-	if opts.Asset != nil {
-		asset = *opts.Asset
-	} else {
-		var err error
-		asset, err = uvAssetForPlatform(goos, goarch)
-		if err != nil {
-			return "", err
-		}
+	if err := os.MkdirAll(filepath.Dir(d.targetPath), 0o755); err != nil {
+		return fmt.Errorf("create studio tools directory: %w", err)
 	}
 
-	expectedSHA := strings.ToLower(strings.TrimSpace(asset.SHA256))
-	if len(expectedSHA) != 64 {
-		return "", fmt.Errorf("invalid uv archive SHA-256 configuration (%d chars)", len(expectedSHA))
-	}
-	if _, err := hex.DecodeString(expectedSHA); err != nil {
-		return "", fmt.Errorf("invalid uv archive SHA-256 hex: %w", err)
-	}
-
-	baseURL := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
-	if baseURL == "" {
-		baseURL = uvReleaseBaseURL
-	}
-	archiveURL := baseURL + "/" + asset.ArchiveName
-
-	allowedHosts := opts.AllowedHosts
-	if len(allowedHosts) == 0 {
-		allowedHosts = uvAllowedArchiveHosts
-	}
-	if err := remote.ValidateDownloadURL(archiveURL, allowedHosts, opts.AllowLoopback); err != nil {
-		return "", err
-	}
-
-	targetPath := config.ExpandPath(opts.TargetPath)
-	if targetPath == "" {
-		var err error
-		targetPath, err = config.StudioUVPath()
-		if err != nil {
-			return "", fmt.Errorf("resolve studio uv path: %w", err)
-		}
-	}
-	targetDir := filepath.Dir(targetPath)
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return "", fmt.Errorf("create studio tools directory: %w", err)
-	}
-
-	emit := func(ev InstallEvent) {
-		if onEvent != nil {
-			onEvent(ev)
-		}
-	}
-
-	emit(InstallEvent{
-		Stage:   "bootstrapping_uv",
-		Message: fmt.Sprintf("Downloading uv %s...", PinnedUVVersion),
-	})
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL, nil)
+	report.message("bootstrapping_uv", "Downloading uv %s...", PinnedUVVersion)
+	archivePath, err := fetchUVArchive(ctx, archiveURL, d)
 	if err != nil {
-		return "", fmt.Errorf("create uv download request: %w", err)
+		return err
 	}
-	req.Header.Set("User-Agent", "SliderCAD")
+	defer os.Remove(archivePath)
 
-	client := &http.Client{
-		Timeout: 5 * time.Minute,
-		CheckRedirect: func(r *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			return remote.ValidateDownloadURL(r.URL.String(), allowedHosts, opts.AllowLoopback)
-		},
+	report.message("bootstrapping_uv", "Verifying and extracting uv...")
+	if err := installUVBinary(archivePath, d.asset.IsZip, d.targetPath); err != nil {
+		return err
 	}
+	report.message("bootstrapping_uv", "uv %s ready.", PinnedUVVersion)
+	return nil
+}
 
-	resp, err := client.Do(req)
+// fetchUVArchive downloads the archive to a temporary file, which the caller removes. It returns one
+// only when its digest is the pinned one.
+func fetchUVArchive(ctx context.Context, archiveURL string, d uvDownload) (archivePath string, err error) {
+	resp, err := remote.OpenDownload(ctx, archiveURL, uvAllowedArchiveHosts, d.allowLoopback, "")
 	if err != nil {
 		return "", fmt.Errorf("download uv archive: %w", err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download uv archive failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
 	}
-	if resp.ContentLength > maxUVArchiveBytes {
-		return "", fmt.Errorf("uv archive exceeds maximum allowed size (%d bytes)", maxUVArchiveBytes)
-	}
 
-	tmpArchive, err := os.CreateTemp("", "slidercad-uv-*")
+	archive, err := os.CreateTemp("", "slidercad-uv-*")
 	if err != nil {
 		return "", fmt.Errorf("create temp uv archive: %w", err)
 	}
-	tmpArchivePath := tmpArchive.Name()
 	defer func() {
-		_ = tmpArchive.Close()
-		_ = os.Remove(tmpArchivePath)
+		_ = archive.Close()
+		if err != nil {
+			_ = os.Remove(archive.Name())
+		}
 	}()
 
 	hasher := sha256.New()
-	limited := io.LimitReader(resp.Body, maxUVArchiveBytes+1)
-	buf := make([]byte, 32*1024)
-	var downloaded int64
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		n, rerr := limited.Read(buf)
-		if n > 0 {
-			downloaded += int64(n)
-			if downloaded > maxUVArchiveBytes {
-				return "", fmt.Errorf("uv archive exceeds maximum allowed size (%d bytes)", maxUVArchiveBytes)
-			}
-			if _, werr := tmpArchive.Write(buf[:n]); werr != nil {
-				return "", fmt.Errorf("write temp uv archive: %w", werr)
-			}
-			_, _ = hasher.Write(buf[:n])
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			return "", fmt.Errorf("read uv download stream: %w", rerr)
-		}
+	if _, err := remote.SaveDownload(ctx, io.MultiWriter(archive, hasher), resp, maxUVArchiveBytes, "uv ", nil); err != nil {
+		return "", err
 	}
-
-	actualSHA := hex.EncodeToString(hasher.Sum(nil))
-	if subtle.ConstantTimeCompare([]byte(actualSHA), []byte(expectedSHA)) != 1 {
-		return "", fmt.Errorf("uv archive SHA-256 mismatch: got %s, want %s", actualSHA, expectedSHA)
+	if got := hex.EncodeToString(hasher.Sum(nil)); got != d.asset.SHA256 {
+		return "", fmt.Errorf("uv archive SHA-256 mismatch: got %s, want %s", got, d.asset.SHA256)
 	}
-
-	if err := tmpArchive.Close(); err != nil {
+	if err := archive.Close(); err != nil {
 		return "", fmt.Errorf("close temp uv archive: %w", err)
 	}
+	return archive.Name(), nil
+}
 
-	emit(InstallEvent{
-		Stage:   "bootstrapping_uv",
-		Message: "Verifying and extracting uv...",
-	})
-
-	binaryName := "uv"
-	if goos == "windows" {
-		binaryName = "uv.exe"
-	}
-
-	tmpBin, err := os.CreateTemp(targetDir, ".uv-tmp-*")
+// installUVBinary extracts the program named like targetPath from the archive and moves it there in one step.
+func installUVBinary(archivePath string, isZip bool, targetPath string) (err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(targetPath), ".uv-tmp-*")
 	if err != nil {
-		return "", fmt.Errorf("create temp uv binary: %w", err)
+		return fmt.Errorf("create temp uv binary: %w", err)
 	}
-	tmpBinPath := tmpBin.Name()
-	cleanupTmpBin := true
 	defer func() {
-		if cleanupTmpBin {
-			_ = tmpBin.Close()
-			_ = os.Remove(tmpBinPath)
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
 		}
 	}()
 
-	if asset.IsZip {
-		if err := extractUVFromZip(tmpArchivePath, binaryName, tmpBin); err != nil {
-			return "", err
-		}
-	} else {
-		if err := extractUVFromTarGz(tmpArchivePath, binaryName, tmpBin); err != nil {
-			return "", err
-		}
+	extract := extractUVFromTarGz
+	if isZip {
+		extract = extractUVFromZip
 	}
-
-	if err := tmpBin.Chmod(0o755); err != nil {
-		return "", fmt.Errorf("chmod uv binary: %w", err)
+	if err := extract(archivePath, filepath.Base(targetPath), tmp); err != nil {
+		return err
 	}
-	if err := tmpBin.Close(); err != nil {
-		return "", fmt.Errorf("close uv binary: %w", err)
+	if err := tmp.Chmod(0o755); err != nil {
+		return fmt.Errorf("chmod uv binary: %w", err)
 	}
-	if err := os.Rename(tmpBinPath, targetPath); err != nil {
-		return "", fmt.Errorf("install uv binary: %w", err)
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close uv binary: %w", err)
 	}
-	cleanupTmpBin = false
-
-	emit(InstallEvent{
-		Stage:   "bootstrapping_uv",
-		Message: fmt.Sprintf("uv %s ready.", PinnedUVVersion),
-	})
-	return targetPath, nil
+	if err := os.Rename(tmp.Name(), targetPath); err != nil {
+		return fmt.Errorf("install uv binary: %w", err)
+	}
+	return nil
 }
 
 func extractUVFromTarGz(archivePath, binaryName string, dst io.Writer) error {

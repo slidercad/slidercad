@@ -20,7 +20,7 @@ import (
 type InstallOptions struct {
 	LibraryRoots  []string
 	TargetVenvDir string // defaults to config.StudioVenvDir()
-	UVPath        string // optional override (primarily for tests); defaults to EnsureUV
+	UVPath        string // optional override (primarily for tests); defaults to ensureUV
 	SDKFS         fs.FS  // optional embedded python/ FS for installing the bundled slidercad package
 	// Upgrade moves build123d and ocp_tessellate to the newest versions that the libraries'
 	// requirements.txt files allow. Without it an install never touches packages already present.
@@ -32,6 +32,21 @@ type InstallEvent struct {
 	Stage   string // bootstrapping_uv, creating_venv, installing_packages, verifying, done
 	Message string
 	LogLine string
+}
+
+// reporter tells whoever started an install what it is doing. A nil one tells nobody.
+type reporter func(InstallEvent)
+
+func (r reporter) message(stage, format string, args ...any) {
+	if r != nil {
+		r(InstallEvent{Stage: stage, Message: fmt.Sprintf(format, args...)})
+	}
+}
+
+func (r reporter) logLine(stage, line string) {
+	if r != nil {
+		r(InstallEvent{Stage: stage, LogLine: line})
+	}
 }
 
 // InstallResult describes the resulting Python virtual environment.
@@ -48,6 +63,7 @@ func InstallEnvironment(
 	opts InstallOptions,
 	onEvent func(InstallEvent),
 ) (InstallResult, error) {
+	report := reporter(onEvent)
 	venvDir, err := opts.venvDir()
 	if err != nil {
 		return InstallResult{}, err
@@ -55,138 +71,118 @@ func InstallEnvironment(
 	if err := os.MkdirAll(filepath.Dir(venvDir), 0o755); err != nil {
 		return InstallResult{}, fmt.Errorf("create venv parent directory: %w", err)
 	}
-
-	workDir := filepath.Dir(venvDir)
-	emit := func(ev InstallEvent) {
-		if onEvent != nil {
-			onEvent(ev)
-		}
-	}
-
-	// Step 0: Ensure uv is available (reuse existing uv or download pinned release).
-	uvPath, err := opts.uvPath(ctx, emit)
+	uvPath, err := opts.uvPath(ctx, report)
 	if err != nil {
 		return InstallResult{}, err
 	}
 
-	// Step 1: Validate existing virtual environment before reuse, or create a clean one.
 	venvPython := config.VenvPythonExecutable(venvDir)
-	needCreate := true
-	if _, err := os.Stat(venvPython); err == nil {
-		emit(InstallEvent{
-			Stage:   "creating_venv",
-			Message: fmt.Sprintf("Validating existing virtual environment at %s...", venvDir),
-		})
-		existing := ProbeExecutable(ctx, venvPython, "studio_venv", "")
-		if existing.Error == "" && existing.VersionOK {
-			needCreate = false
-			emit(InstallEvent{
-				Stage:   "creating_venv",
-				Message: fmt.Sprintf("Using existing virtual environment at %s...", venvDir),
-			})
-		} else {
-			emit(InstallEvent{
-				Stage:   "creating_venv",
-				Message: fmt.Sprintf("Existing virtual environment at %s is broken or incomplete; recreating...", venvDir),
-			})
+	if !venvUsable(ctx, venvDir, venvPython, report) {
+		if err := createVenv(ctx, uvPath, venvDir, venvPython, report); err != nil {
+			return InstallResult{}, err
 		}
 	}
-
-	if needCreate {
-		// uv refuses to create over an existing environment, including one whose interpreter
-		// is missing. Only remove a directory that is ours or is recognisably a venv.
-		_, pyErr := os.Stat(venvPython)
-		defaultVenv, _ := config.StudioVenvDir()
-		_, cfgErr := os.Stat(filepath.Join(venvDir, "pyvenv.cfg"))
-		if pyErr == nil || cfgErr == nil || config.SamePath(venvDir, defaultVenv) {
-			if err := os.RemoveAll(venvDir); err != nil {
-				return InstallResult{}, fmt.Errorf("remove broken virtual environment: %w", err)
-			}
-		}
-
-		emit(InstallEvent{
-			Stage:   "creating_venv",
-			Message: fmt.Sprintf("Creating shared SliderCAD virtual environment (Python %s) at %s...", ManagedPythonVersion, venvDir),
-		})
-		args := []string{
-			"venv",
-			"--python", ManagedPythonVersion,
-			"--python-preference", "only-managed",
-			venvDir,
-		}
-		if err := runStreamingCmd(ctx, workDir, uvPath, args, "creating_venv", emit); err != nil {
-			return InstallResult{}, fmt.Errorf("create virtual environment with uv: %w", err)
-		}
+	if err := installPackages(ctx, opts, uvPath, venvDir, venvPython, report); err != nil {
+		return InstallResult{}, err
 	}
 
+	report.message("verifying", "Verifying build123d installation...")
+	candidate, err := verifyInstalled(ctx, venvPython)
+	if err != nil {
+		return InstallResult{}, err
+	}
+	report.message("done", "Python environment is ready!")
+	return InstallResult{PythonPath: venvPython, Candidate: candidate}, nil
+}
+
+// venvUsable reports whether the environment at venvDir exists and its Python works.
+func venvUsable(ctx context.Context, venvDir, venvPython string, report reporter) bool {
 	if _, err := os.Stat(venvPython); err != nil {
-		return InstallResult{}, fmt.Errorf("virtual environment python not found at %s", venvPython)
+		return false
+	}
+	report.message("creating_venv", "Validating existing virtual environment at %s...", venvDir)
+	existing := ProbeExecutable(ctx, venvPython, "studio_venv", "")
+	if existing.Error != "" || !existing.VersionOK {
+		report.message("creating_venv", "Existing virtual environment at %s is broken or incomplete; recreating...", venvDir)
+		return false
+	}
+	report.message("creating_venv", "Using existing virtual environment at %s...", venvDir)
+	return true
+}
+
+// createVenv makes a new environment at venvDir, in place of a broken one.
+func createVenv(ctx context.Context, uvPath, venvDir, venvPython string, report reporter) error {
+	// uv refuses to create over an existing environment, including one whose interpreter
+	// is missing. Only remove a directory that is ours or is recognisably a venv.
+	_, pyErr := os.Stat(venvPython)
+	defaultVenv, _ := config.StudioVenvDir()
+	_, cfgErr := os.Stat(filepath.Join(venvDir, "pyvenv.cfg"))
+	if pyErr == nil || cfgErr == nil || config.SamePath(venvDir, defaultVenv) {
+		if err := os.RemoveAll(venvDir); err != nil {
+			return fmt.Errorf("remove broken virtual environment: %w", err)
+		}
 	}
 
-	// Step 2: Install pinned build123d + ocp_tessellate ranges
-	emit(InstallEvent{
-		Stage:   "installing_packages",
-		Message: "Installing build123d and ocp_tessellate (this may take a few minutes)...",
-	})
+	report.message("creating_venv", "Creating shared SliderCAD virtual environment (Python %s) at %s...", ManagedPythonVersion, venvDir)
+	args := []string{
+		"venv",
+		"--python", ManagedPythonVersion,
+		"--python-preference", "only-managed",
+		venvDir,
+	}
+	if err := runStreamingCmd(ctx, filepath.Dir(venvDir), uvPath, args, "creating_venv", report); err != nil {
+		return fmt.Errorf("create virtual environment with uv: %w", err)
+	}
+	if _, err := os.Stat(venvPython); err != nil {
+		return fmt.Errorf("virtual environment python not found at %s", venvPython)
+	}
+	return nil
+}
+
+// installPackages installs the CAD packages, the bundled slidercad package and what the libraries require.
+func installPackages(ctx context.Context, opts InstallOptions, uvPath, venvDir, venvPython string, report reporter) error {
+	report.message("installing_packages", "Installing build123d and ocp_tessellate (this may take a few minutes)...")
 
 	// An upgrade resolves the libraries' requirements in the same uv run, so a pin such as
 	// build123d==0.13 holds the upgrade back instead of being broken by it afterwards.
 	reqFiles := FindRequirementsFiles(opts.LibraryRoots)
-	installArgs, installDir := cadInstallPlan(venvPython, workDir, opts.Upgrade, reqFiles)
-	if err := runStreamingCmd(ctx, installDir, uvPath, installArgs, "installing_packages", emit); err != nil {
-		return InstallResult{}, fmt.Errorf("install packages with uv: %w", err)
+	args, dir := cadInstallPlan(venvPython, filepath.Dir(venvDir), opts.Upgrade, reqFiles)
+	if err := runStreamingCmd(ctx, dir, uvPath, args, "installing_packages", report); err != nil {
+		return fmt.Errorf("install packages with uv: %w", err)
 	}
 
-	if opts.SDKFS != nil {
-		if err := InstallSDKPackage(ctx, uvPath, venvPython, opts.SDKFS, emit); err != nil {
-			return InstallResult{}, err
+	if err := installSDKPackage(ctx, uvPath, venvPython, opts.SDKFS, report); err != nil {
+		return err
+	}
+	if opts.Upgrade {
+		return nil
+	}
+	for _, reqFile := range reqFiles {
+		libDir := filepath.Dir(reqFile)
+		libName := filepath.Base(libDir)
+		report.message("installing_packages", "Installing dependencies from %s/requirements.txt...", libName)
+		args := []string{"pip", "install", "--python", venvPython, "-r", reqFile}
+		if err := runStreamingCmd(ctx, libDir, uvPath, args, "installing_packages", report); err != nil {
+			return fmt.Errorf("install %s/requirements.txt with uv: %w", libName, err)
 		}
 	}
+	return nil
+}
 
-	if !opts.Upgrade {
-		// Optional: install requirements.txt from any configured library
-		for _, reqFile := range reqFiles {
-			libName := filepath.Base(filepath.Dir(reqFile))
-			emit(InstallEvent{
-				Stage:   "installing_packages",
-				Message: fmt.Sprintf("Installing dependencies from %s/requirements.txt...", libName),
-			})
-			reqWorkDir := filepath.Dir(reqFile)
-			args := []string{"pip", "install", "--python", venvPython, "-r", reqFile}
-			if err := runStreamingCmd(ctx, reqWorkDir, uvPath, args, "installing_packages", emit); err != nil {
-				return InstallResult{}, fmt.Errorf("install %s/requirements.txt with uv: %w", libName, err)
-			}
-		}
-	}
-
-	// Step 3: Verify installation
-	emit(InstallEvent{
-		Stage:   "verifying",
-		Message: "Verifying build123d installation...",
-	})
+// verifyInstalled checks that the environment can now render models.
+func verifyInstalled(ctx context.Context, venvPython string) (PythonCandidate, error) {
 	cand := ProbeExecutable(ctx, venvPython, "studio_venv", "")
-	if cand.Error != "" {
-		return InstallResult{}, fmt.Errorf("verify installed python: %s", cand.Error)
+	switch {
+	case cand.Error != "":
+		return cand, fmt.Errorf("verify installed python: %s", cand.Error)
+	case !cand.HasBuild123d:
+		return cand, errors.New("installation completed, but build123d was not detected in the new virtual environment")
+	case !cand.Build123dSupported():
+		return cand, fmt.Errorf("installation completed, but build123d %s is below the minimum required version %s", cand.Build123dVersion, MinBuild123dVersion)
+	case !cand.HasOCPTessellate:
+		return cand, errors.New("installation completed, but ocp_tessellate was not detected in the new virtual environment")
 	}
-	if !cand.HasBuild123d {
-		return InstallResult{}, errors.New("installation completed, but build123d was not detected in the new virtual environment")
-	}
-	if !cand.Build123dSupported() {
-		return InstallResult{}, fmt.Errorf("installation completed, but build123d %s is below the minimum required version %s", cand.Build123dVersion, MinBuild123dVersion)
-	}
-	if !cand.HasOCPTessellate {
-		return InstallResult{}, errors.New("installation completed, but ocp_tessellate was not detected in the new virtual environment")
-	}
-
-	emit(InstallEvent{
-		Stage:   "done",
-		Message: "Python environment is ready!",
-	})
-
-	return InstallResult{
-		PythonPath: venvPython,
-		Candidate:  cand,
-	}, nil
+	return cand, nil
 }
 
 // venvDir is the virtual environment this run targets.
@@ -202,11 +198,11 @@ func (o InstallOptions) venvDir() (string, error) {
 }
 
 // uvPath is the uv executable to run, bootstrapping it when none is installed.
-func (o InstallOptions) uvPath(ctx context.Context, emit func(InstallEvent)) (string, error) {
+func (o InstallOptions) uvPath(ctx context.Context, report reporter) (string, error) {
 	if uv := config.ExpandPath(o.UVPath); uv != "" {
 		return uv, nil
 	}
-	uv, err := EnsureUV(ctx, emit)
+	uv, err := ensureUV(ctx, report)
 	if err != nil {
 		return "", fmt.Errorf("ensure uv: %w", err)
 	}
@@ -248,7 +244,7 @@ func runStreamingCmd(
 	binary string,
 	args []string,
 	stage string,
-	emit func(InstallEvent),
+	report reporter,
 ) error {
 	cmd := exec.CommandContext(ctx, binary, args...)
 	configureCmd(cmd)
@@ -286,12 +282,7 @@ func runStreamingCmd(
 			if len(lastLines) > 12 {
 				lastLines = lastLines[len(lastLines)-12:]
 			}
-			if emit != nil {
-				emit(InstallEvent{
-					Stage:   stage,
-					LogLine: line,
-				})
-			}
+			report.logLine(stage, line)
 		}
 		_, _ = io.Copy(io.Discard, pr)
 	}()

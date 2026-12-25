@@ -151,14 +151,14 @@ func writeWheel(out io.Writer, sdkFS fs.FS, files []string, version string) erro
 	return nil
 }
 
-// InstallSDKPackage builds and installs the bundled slidercad wheel into pythonPath
-// via uv pip install (offline, --no-deps --force-reinstall).
-func InstallSDKPackage(
+// installSDKPackage builds and installs the bundled slidercad wheel into pythonPath
+// via uv pip install (offline, --no-deps --force-reinstall). It does nothing without an sdkFS.
+func installSDKPackage(
 	ctx context.Context,
 	uvPath string,
 	pythonPath string,
 	sdkFS fs.FS,
-	emit func(InstallEvent),
+	report reporter,
 ) error {
 	if sdkFS == nil {
 		return nil
@@ -173,12 +173,7 @@ func InstallSDKPackage(
 	if err != nil {
 		return err
 	}
-	if emit != nil {
-		emit(InstallEvent{
-			Stage:   "installing_packages",
-			Message: fmt.Sprintf("Installing bundled slidercad %s package...", version),
-		})
-	}
+	report.message("installing_packages", "Installing bundled slidercad %s package...", version)
 	args := []string{
 		"pip", "install",
 		"--python", pythonPath,
@@ -186,7 +181,7 @@ func InstallSDKPackage(
 		"--force-reinstall",
 		wheelPath,
 	}
-	if err := runStreamingCmd(ctx, tmpDir, uvPath, args, "installing_packages", emit); err != nil {
+	if err := runStreamingCmd(ctx, tmpDir, uvPath, args, "installing_packages", report); err != nil {
 		return fmt.Errorf("install bundled slidercad package with uv: %w", err)
 	}
 	return nil
@@ -222,5 +217,5 @@ func EnsureManagedVenvSDK(ctx context.Context, pythonPath string, sdkFS fs.FS) e
 	if !ok {
 		return nil
 	}
-	return InstallSDKPackage(ctx, uvPath, managedPy, sdkFS, nil)
+	return installSDKPackage(ctx, uvPath, managedPy, sdkFS, nil)
 }

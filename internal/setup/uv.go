@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,15 +20,27 @@ const (
 	PinnedUVVersion = "0.13.10"
 )
 
-// EnsureUV returns the path to an existing uv executable if found on PATH, in standard
+// ensureUV returns the path to an existing uv executable if found on PATH, in standard
 // user locations, or in SliderCAD's managed tools directory. If uv is not installed, it
 // downloads the pinned astral-sh/uv release, verifies its SHA-256 digest, and installs
 // it atomically into SliderCAD's managed tools directory.
-func EnsureUV(ctx context.Context, onEvent func(InstallEvent)) (string, error) {
+func ensureUV(ctx context.Context, report reporter) (string, error) {
 	if existing, ok := FindUV(); ok {
 		return existing, nil
 	}
-	return downloadUV(ctx, uvDownloadOptions{}, onEvent)
+	asset, err := uvAssetForPlatform(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return "", err
+	}
+	targetPath, err := config.StudioUVPath()
+	if err != nil {
+		return "", fmt.Errorf("resolve studio uv path: %w", err)
+	}
+	d := uvDownload{baseURL: uvReleaseBaseURL, asset: asset, targetPath: targetPath}
+	if err := downloadUV(ctx, d, report); err != nil {
+		return "", err
+	}
+	return targetPath, nil
 }
 
 // FindUV locates the `uv` executable on PATH, in SliderCAD's managed tools directory,
