@@ -7,6 +7,7 @@ import {
 	DEFAULT_ARRANGEMENT,
 	foldToFit,
 	isCollapsed,
+	moveFromScreen,
 	movePanes,
 	openPanes,
 	parseArrangement,
@@ -354,5 +355,14 @@ describe('in the desktop app', () => {
 		const tabs = { slots: [{ panes: ['explorer', 'agent'] as PaneId[], height: 1 }] };
 		expect(desktop.columnWidth(tabs, 'minWidth')).toBe(desktop.PANES.agent.minWidth);
 		expect(desktop.columnWidth(tabs, 'width')).toBe(desktop.PANES.agent.width);
+	});
+});
+
+describe('panes dragged together out of a window that widened meanwhile', () => {
+	it('leave every column they were in, so none is there twice', () => {
+		const apart = move(DEFAULT_ARRANGEMENT, ['readme', { place: 'column', side: 'right' }]);
+		// Narrow, the two are tabs of one slot and are dragged as one; wide again at the drop, they are not.
+		const moved = moveFromScreen(apart, ['params', 'readme'], { place: 'below', pane: 'explorer' }, 1600);
+		expect(shape(moved)).toEqual([['explorer/params+readme'], []]);
 	});
 });

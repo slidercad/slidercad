@@ -319,12 +319,19 @@ export function movePanes(arrangement: Arrangement, moved: PaneId[], to: Destina
 	return next;
 }
 
-/** Takes panes out of their column, along with the slots or the column they leave empty, and returns it. */
+/**
+ * Takes panes out of the arrangement, along with the slots and columns that leaves empty, and returns the
+ * column the first was in. The others may be elsewhere: tabs of one slot only while the window is narrow.
+ */
 function takePanes(arrangement: Arrangement, taken: PaneId[]): Column {
 	const from = columnOf(arrangement, taken[0]);
-	for (const slot of from.slots) slot.panes = slot.panes.filter((pane) => !taken.includes(pane));
-	from.slots = from.slots.filter((slot) => slot.panes.length > 0);
-	for (const side of SIDES) arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
+	for (const side of SIDES) {
+		for (const column of arrangement[side]) {
+			for (const slot of column.slots) slot.panes = slot.panes.filter((pane) => !taken.includes(pane));
+			column.slots = column.slots.filter((slot) => slot.panes.length > 0);
+		}
+		arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
+	}
 	return from;
 }
 
