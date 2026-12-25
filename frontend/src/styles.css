@@ -2722,6 +2722,11 @@ dialog.studio-dialog {
 		cursor: pointer;
 	}
 
+	/* Drawn inside the button, as the list around them clips what is outside it. */
+	.agent-start__agent:focus-visible {
+		outline-offset: calc(-1 * var(--focus-ring-width));
+	}
+
 	.agent-start__agent:hover {
 		background-color: var(--agent-start-agent-hover-bg);
 	}

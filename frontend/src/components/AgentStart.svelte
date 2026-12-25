@@ -28,7 +28,7 @@
 
 <div class="agent-start">
 	{#if agentSession.looking || agentSession.starting}
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-2" role="status">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>{agentSession.starting ? 'Starting…' : 'Looking for AI agents…'}</span>
 		</div>

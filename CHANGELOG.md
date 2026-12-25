@@ -48,6 +48,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **The keyboard focus is no longer lost when the pane it is in is hidden**, by a shortcut, a layout or another tab. It moves to the pane's icon.
 - **Manage Layouts keeps the keyboard focus** while you rename or delete a layout.
 - **A click outside a dialog does the same on Linux and macOS as on Windows:** in Manage Layouts and Manage Presets it first leaves the row being changed.
+- **The AI Agent pane's list of agents shows which one has the keyboard focus.**
 
 ## [0.14.1] - 2026-12-23
 
