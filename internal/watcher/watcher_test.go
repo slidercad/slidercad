@@ -505,3 +505,45 @@ func TestWatcherReportsAUserPresetFolderMovedAway(t *testing.T) {
 	}
 	expectEvent(t, events, folder)
 }
+
+func TestWatcherFollowsARenamedFolder(t *testing.T) {
+	root := t.TempDir()
+	before, after := filepath.Join(root, "clips"), filepath.Join(root, "hooks")
+	testutil.WriteFile(t, filepath.Join(before, "small", "clip.py"), "A = 1\n")
+	events := make(chan string, 4)
+	w := New(func(p string) { events <- p }, nil)
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(before, after); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, events, "")
+	for _, model := range []string{filepath.Join(after, "small", "clip.py"), filepath.Join(after, "hook.py")} {
+		testutil.WriteFile(t, model, "A = 2\n")
+		expectEvent(t, events, model)
+	}
+}
+
+func TestWatcherLetsGoOfAFolderMovedAway(t *testing.T) {
+	root, trash := t.TempDir(), filepath.Join(t.TempDir(), "clips")
+	folder := filepath.Join(root, "clips")
+	testutil.WriteFile(t, filepath.Join(folder, "small", "clip.py"), "A = 1\n")
+	events := make(chan string, 4)
+	w := New(func(p string) { events <- p }, nil)
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(folder, trash); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, events, folder)
+	testutil.WriteFile(t, filepath.Join(trash, "small", "clip.py"), "A = 2\n")
+	select {
+	case path := <-events:
+		t.Errorf("reported %s, which is no longer in the library", path)
+	case <-time.After(600 * time.Millisecond):
+	}
+}

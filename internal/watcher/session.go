@@ -185,6 +185,8 @@ func (s *watchSession) dropFolder(dir string) {
 func (s *watchSession) forgetFolder(dir string) {
 	for watched := range s.watchedDirs {
 		if watched == dir || isInside(watched, dir) {
+			// On Linux the watch of a folder in one that moved goes along with it, and keeps the old path.
+			_ = s.fsw.Remove(watched)
 			delete(s.watchedDirs, watched)
 		}
 	}
