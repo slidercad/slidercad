@@ -61,10 +61,10 @@ type Checker struct {
 	cache  *cache
 	source Source
 	now    func() time.Time
-	// checkMu and libMu serialize release and library checks, so concurrent
+	// releaseMu and libraryMu serialize release and library checks, so concurrent
 	// callers share one request.
-	checkMu sync.Mutex
-	libMu   sync.Mutex
+	releaseMu sync.Mutex
+	libraryMu sync.Mutex
 }
 
 // NewChecker returns a Checker caching at cachePath (memory only when empty).
@@ -88,12 +88,12 @@ func (c *Checker) LatestRelease(ctx context.Context, currentVersion string, mode
 		return statusFor(currentVersion, rec), nil
 	}
 
-	c.checkMu.Lock()
-	defer c.checkMu.Unlock()
+	c.releaseMu.Lock()
+	defer c.releaseMu.Unlock()
 
 	rec, cached := c.cache.appRelease()
 	if mode == Force || c.stale(cached, rec.CheckedAt) {
-		next, err := c.fetch(ctx, rec)
+		next, err := c.fetchRelease(ctx, rec)
 		if err != nil {
 			return statusFor(currentVersion, rec), err
 		}
@@ -103,7 +103,7 @@ func (c *Checker) LatestRelease(ctx context.Context, currentVersion string, mode
 	return statusFor(currentVersion, rec), nil
 }
 
-func (c *Checker) fetch(ctx context.Context, prev releaseRecord) (releaseRecord, error) {
+func (c *Checker) fetchRelease(ctx context.Context, prev releaseRecord) (releaseRecord, error) {
 	rel, etag, notModified, err := c.source.LatestRelease(ctx, releaseOwner, releaseRepo, prev.ETag)
 	now := c.now()
 	switch {
@@ -172,8 +172,8 @@ type LibraryHead struct {
 func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode) (map[string]LibraryHead, error) {
 	out := make(map[string]LibraryHead, len(sources))
 	if mode != CachedOnly {
-		c.libMu.Lock()
-		defer c.libMu.Unlock()
+		c.libraryMu.Lock()
+		defer c.libraryMu.Unlock()
 	}
 	var firstErr error
 	seen := make(map[string]bool, len(sources))
@@ -187,30 +187,35 @@ func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode)
 			continue // several libraries from one repository share one request
 		}
 		seen[key] = true
-		rec, cached := c.cache.libraryHead(key)
-		// The cache file is plain JSON on disk and its commit ends up in URLs.
-		if cached && rec.Commit != "" && !remote.ValidCommitSHA(rec.Commit) {
-			rec, cached = headRecord{}, false
+		rec, known, err := c.libraryHead(ctx, owner, repo, mode)
+		if err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("%s: %w", key, err)
 		}
-		if mode == Force || (mode == Auto && c.stale(cached, rec.CheckedAt)) {
-			next, err := c.fetchHead(ctx, owner, repo, rec)
-			if err != nil {
-				if firstErr == nil {
-					firstErr = fmt.Errorf("%s: %w", key, err)
-				}
-				if !cached {
-					continue
-				}
-			} else {
-				c.cache.setLibraryHead(key, next)
-				rec, cached = next, true
-			}
-		}
-		if cached {
+		if known {
 			out[key] = LibraryHead{Commit: rec.Commit, Date: rec.Date, CheckedAt: rec.CheckedAt}
 		}
 	}
 	return out, firstErr
+}
+
+// libraryHead answers for one repository. When GitHub does not, it still returns what the cache knows,
+// with the error.
+func (c *Checker) libraryHead(ctx context.Context, owner, repo string, mode Mode) (rec headRecord, known bool, err error) {
+	key := remote.SourceFor(owner, repo)
+	rec, known = c.cache.libraryHead(key)
+	// The cache file is plain JSON on disk and its commit ends up in URLs.
+	if rec.Commit != "" && !remote.ValidCommitSHA(rec.Commit) {
+		rec, known = headRecord{}, false
+	}
+	if mode == Force || (mode == Auto && c.stale(known, rec.CheckedAt)) {
+		next, err := c.fetchHead(ctx, owner, repo, rec)
+		if err != nil {
+			return rec, known, err
+		}
+		c.cache.setLibraryHead(key, next)
+		return next, true, nil
+	}
+	return rec, known, nil
 }
 
 // RecordLibraryHead stores a library's latest commit that the caller has just read
@@ -222,8 +227,8 @@ func (c *Checker) RecordLibraryHead(source string, commit remote.Commit) {
 	if !ok || !remote.ValidCommitSHA(commit.SHA) {
 		return
 	}
-	c.libMu.Lock()
-	defer c.libMu.Unlock()
+	c.libraryMu.Lock()
+	defer c.libraryMu.Unlock()
 	c.cache.setLibraryHead(remote.SourceFor(owner, repo), headRecord{Commit: commit.SHA, Date: commit.Date, CheckedAt: c.now()})
 }
 
