@@ -239,6 +239,8 @@ func cadInstallPlan(venvPython, defaultDir string, upgrade bool, reqFiles []stri
 	return args, dir
 }
 
+// runStreamingCmd runs a program in workDir, reporting each line it prints. When it fails, the error
+// ends with the last of them.
 func runStreamingCmd(
 	ctx context.Context,
 	workDir string,
@@ -249,11 +251,7 @@ func runStreamingCmd(
 ) error {
 	cmd := exec.CommandContext(ctx, binary, args...)
 	proctree.HideConsole(cmd)
-	if workDir != "" {
-		if st, err := os.Stat(workDir); err == nil && st.IsDir() {
-			cmd.Dir = workDir
-		}
-	}
+	cmd.Dir = workDir
 	// Encourage unbuffered output from Python/pip/uv
 	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1", "PIP_NO_INPUT=1")
 
@@ -267,7 +265,7 @@ func runStreamingCmd(
 		return err
 	}
 
-	var lastLines []string
+	var lastLine string
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
@@ -279,10 +277,7 @@ func runStreamingCmd(
 			if line == "" {
 				continue
 			}
-			lastLines = append(lastLines, line)
-			if len(lastLines) > 12 {
-				lastLines = lastLines[len(lastLines)-12:]
-			}
+			lastLine = line
 			report.logLine(stage, line)
 		}
 		_, _ = io.Copy(io.Discard, pr)
@@ -297,14 +292,15 @@ func runStreamingCmd(
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if len(lastLines) > 0 {
-			return fmt.Errorf("%w: %s", waitErr, lastLines[len(lastLines)-1])
+		if lastLine != "" {
+			return fmt.Errorf("%w: %s", waitErr, lastLine)
 		}
 		return waitErr
 	}
 	return nil
 }
 
+// scanLinesOrCR is a bufio.SplitFunc that also ends a line at a carriage return, as progress bars do.
 func scanLinesOrCR(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if atEOF && len(data) == 0 {
 		return 0, nil, nil

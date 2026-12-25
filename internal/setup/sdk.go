@@ -192,14 +192,8 @@ func installSDKPackage(
 // bundled version of the slidercad package installed (so VS Code / Pylance and standalone
 // CLI runs match the running app). Unmanaged user environments are never modified.
 func EnsureManagedVenvSDK(ctx context.Context, pythonPath string, sdkFS fs.FS) error {
-	if sdkFS == nil || strings.TrimSpace(pythonPath) == "" {
-		return nil
-	}
 	managedPy := config.StudioVenvPython()
-	if managedPy == "" || !config.SamePath(pythonPath, managedPy) {
-		return nil
-	}
-	if _, err := os.Stat(managedPy); err != nil {
+	if sdkFS == nil || !config.SamePath(pythonPath, managedPy) {
 		return nil
 	}
 

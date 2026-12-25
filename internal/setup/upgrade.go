@@ -39,9 +39,7 @@ func PreviewUpgrade(ctx context.Context, opts InstallOptions) (UpgradePreview, e
 	args = append(args, "--dry-run")
 	cmd := exec.CommandContext(ctx, uvPath, args...)
 	proctree.HideConsole(cmd)
-	if st, err := os.Stat(dir); err == nil && st.IsDir() {
-		cmd.Dir = dir
-	}
+	cmd.Dir = dir
 	// uv prints its plan on stderr.
 	var out bytes.Buffer
 	cmd.Stdout = &out
