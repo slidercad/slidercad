@@ -41,7 +41,7 @@
 <div class:nav-pane__sections={holdsLibraries}>
 	{#each nodes as node, i (node.key)}
 		{#if node.kind === 'folder'}
-			{@const collapsed = studio.isFolderCollapsed(node.key)}
+			{@const collapsed = studio.explorer.isFolderCollapsed(node.key)}
 			{@const isLibrary = node.nodeType === 'library'}
 			{@const prevNode = i > 0 ? nodes[i - 1] : undefined}
 			<!--
@@ -57,7 +57,7 @@
 				&& !(
 					prevNode?.kind === 'folder'
 					&& prevNode.nodeType === 'library'
-					&& studio.isFolderCollapsed(prevNode.key)
+					&& studio.explorer.isFolderCollapsed(prevNode.key)
 				)}
 			<div class={isLibrary ? 'nav-pane__section' : ''} class:nav-pane__band-gap={spaceAbove}>
 				<!--
@@ -72,7 +72,7 @@
 						: 'rounded-field'}"
 					aria-expanded={!collapsed}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}
-					onclick={() => studio.toggleFolder(node.key)}
+					onclick={() => studio.explorer.toggleFolder(node.key)}
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'folder', node })}
 				>
 					<!--
@@ -195,7 +195,7 @@
 			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'tone-text--error' : isComponent ? 'text-secondary-text' : isSpec ? 'text-accent-text' : 'text-primary-text'}`}
 			{@const hasPresets = Boolean(node.presets && node.presets.length > 0)}
 			{@const defaultCollapsed = !node.presetsExpandedByDefault}
-			{@const presetsCollapsed = hasPresets ? studio.isNodeCollapsed(node.key, defaultCollapsed) : true}
+			{@const presetsCollapsed = hasPresets ? studio.explorer.isNodeCollapsed(node.key, defaultCollapsed) : true}
 			{@const hasVisibleActivePreset =
 				isActive
 				&& !presetsCollapsed
@@ -223,7 +223,7 @@
 								// The open model behaves like a folder: clicking it again shows or hides its
 								// presets. One still loading, or that failed to, loads again instead.
 								studio.activeModel?.id === node.model.id && !studio.modelLoading
-									? studio.toggleNodeCollapsed(node.key, defaultCollapsed)
+									? studio.explorer.toggleNodeCollapsed(node.key, defaultCollapsed)
 									: studio.selectModel(node.model.id)}
 							oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 						>
@@ -276,11 +276,11 @@
 							title={presetsCollapsed
 								? `Show ${node.presets?.length ?? 0} preset${(node.presets?.length ?? 0) === 1 ? '' : 's'}`
 								: 'Hide presets'}
-							onclick={() => studio.toggleNodeCollapsed(node.key, defaultCollapsed)}
+							onclick={() => studio.explorer.toggleNodeCollapsed(node.key, defaultCollapsed)}
 						>
 							<span
 								class="nav-tree__preset-count"
-								class:nav-tree__preset-count--visible={studio.isFiltering}
+								class:nav-tree__preset-count--visible={studio.explorer.isFiltering}
 							>
 								{node.presets?.length ?? 0}
 							</span>

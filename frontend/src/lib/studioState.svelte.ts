@@ -5,28 +5,9 @@ import { updatableSkillTargetIds } from './agentSkills';
 import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
-import {
-	ancestorKeysForModel,
-	buildModelTree,
-	collectFolderKeys,
-	collectPresetModelNodes,
-	filterModelsByQueryAndRole,
-	isModelRenderable,
-	modelRole,
-	treeContainsModel,
-	type ExplorerRole,
-	type TreeModelNode,
-	type TreeNode,
-} from './modelTree';
-import {
-	collectKnownTags,
-	computeExplorerTags,
-	normalizeTags,
-	tagSlug,
-	type ExplorerTagSummary,
-	type KnownTag,
-	type TagSortMode,
-} from './tags';
+import { ExplorerState } from './explorerState.svelte';
+import { isModelRenderable } from './modelTree';
+import { collectKnownTags, normalizeTags, type KnownTag } from './tags';
 import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
@@ -109,29 +90,11 @@ import type {
 } from './types';
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
-const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
-const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
 const MAX_SETUP_LOG_LINES = 300;
 
 /** Why a read-only library takes no library presets, where a save offers Library. */
 export const READ_ONLY_LIBRARY_HINT = 'This library is read-only, so its presets cannot be changed.';
-
-function loadTagSort(): TagSortMode {
-	return readStored(EXPLORER_TAG_SORT_STORAGE_KEY) === 'count' ? 'count' : 'alpha';
-}
-
-function loadCollapsedFolders(): Record<string, boolean> {
-	let saved: unknown;
-	try {
-		saved = JSON.parse(readStored(COLLAPSED_TREE_STORAGE_KEY) ?? '{}');
-	} catch {
-		return {};
-	}
-	// Before v0.7 it was a list of the collapsed keys.
-	if (Array.isArray(saved)) return Object.fromEntries(saved.map((key) => [key, true]));
-	return Object.fromEntries(Object.entries(saved ?? {}).filter(([, collapsed]) => typeof collapsed === 'boolean'));
-}
 
 function normalizeSlash(p: string): string {
 	return p.replace(/\\/g, '/');
@@ -295,211 +258,18 @@ export class StudioState {
 	parametersPane = $state.raw<HTMLElement | null>(null);
 	readmePane = $state.raw<HTMLElement | null>(null);
 
+	/** Every tag of the models and their presets, for the tag fields to suggest. */
+	knownTags = $derived<KnownTag[]>(collectKnownTags(this.models));
+	readonly explorer = new ExplorerState(this);
+
 	private navigation = new NavigationHistory();
 	canGoBack = $derived(this.navigation.back.some((place) => this.canVisit(place)));
 	canGoForward = $derived(this.navigation.forward.some((place) => this.canVisit(place)));
 	libraryErrors = $state<Record<string, string>>({});
 	modelsLoading = $state(false);
 	modelsError = $state('');
-	searchQuery = $state('');
-	filterDrawerOpen = $state(false);
-	selectedRoles = $state<ExplorerRole[]>([]);
-	selectedTagSlugs = $state<string[]>([]);
-	filterUntagged = $state(false);
-	tagSort = $state<TagSortMode>(loadTagSort());
-	collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
-	nodeCollapseOverrides = $state<Record<string, boolean>>({});
-	explorerRevealRequest = $state<{ modelId: string; seq: number } | null>(null);
-
-	availableRoles = $derived.by<ExplorerRole[]>(() => {
-		const present = new Set<ExplorerRole>();
-		for (const model of this.models) {
-			present.add(modelRole(model));
-		}
-		return (['model', 'component', 'spec'] as const).filter((r) => present.has(r));
-	});
-	hasActiveRoleFilter = $derived(this.selectedRoles.length > 0);
-	hasActiveTagFilter = $derived(this.selectedTagSlugs.length > 0 || this.filterUntagged);
-	hasActiveFilterDrawer = $derived(this.hasActiveRoleFilter || this.hasActiveTagFilter);
-	isFiltering = $derived(this.searchQuery.trim() !== '' || this.hasActiveFilterDrawer);
-	knownTags = $derived.by<KnownTag[]>(() => collectKnownTags(this.models));
-	explorerScopedModels = $derived.by<ModelInfo[]>(() =>
-		filterModelsByQueryAndRole(this.models, this.searchQuery, this.selectedRoles),
-	);
-	explorerTags = $derived.by<ExplorerTagSummary>(() =>
-		computeExplorerTags(this.explorerScopedModels, this.selectedTagSlugs, {
-			sort: this.tagSort,
-			allModels: this.models,
-		}),
-	);
-
-	modelTree = $derived.by<TreeNode[]>(() => {
-		const libs = this.config.libraries;
-		return buildModelTree(libs, this.models, this.libraryErrors, {
-			query: this.searchQuery,
-			roles: this.selectedRoles,
-			tags: this.selectedTagSlugs,
-			untagged: this.filterUntagged,
-		});
-	});
-
-	/** Whether any folder or list of presets in the Explorer is open. */
-	hasExpandedTreeNodes = $derived(
-		(!this.isFiltering && collectFolderKeys(this.modelTree).some((key) => !this.isFolderCollapsed(key)))
-			|| collectPresetModelNodes(this.modelTree).some(
-				(node) => !this.isNodeCollapsed(node.key, !node.presetsExpandedByDefault),
-			),
-	);
-	canExpandFolders = $derived(!this.isFiltering && this.modelTree.length > 0 && !this.hasExpandedTreeNodes);
-
-	toggleRoleFilter(role: ExplorerRole): void {
-		if (this.selectedRoles.includes(role)) {
-			this.selectedRoles = this.selectedRoles.filter((r) => r !== role);
-		} else {
-			this.selectedRoles = [...this.selectedRoles, role];
-		}
-	}
-
-	setTagSort(mode: TagSortMode): void {
-		this.tagSort = mode;
-		writeStored(EXPLORER_TAG_SORT_STORAGE_KEY, mode);
-	}
-
-	toggleTagSort(): void {
-		this.setTagSort(this.tagSort === 'alpha' ? 'count' : 'alpha');
-	}
-
-	toggleTagFilter(rawTag: string): void {
-		const slug = tagSlug(rawTag);
-		if (!slug) return;
-		this.filterUntagged = false;
-		if (this.selectedTagSlugs.includes(slug)) {
-			this.selectedTagSlugs = this.selectedTagSlugs.filter((s) => s !== slug);
-		} else {
-			this.selectedTagSlugs = [...this.selectedTagSlugs, slug];
-		}
-	}
-
-	toggleUntaggedFilter(): void {
-		const next = !this.filterUntagged;
-		this.filterUntagged = next;
-		if (next) {
-			this.selectedTagSlugs = [];
-		}
-	}
-
-	clearFilterDrawer(): void {
-		this.selectedRoles = [];
-		this.selectedTagSlugs = [];
-		this.filterUntagged = false;
-	}
-
-	clearExplorerFilters(): void {
-		this.searchQuery = '';
-		this.clearFilterDrawer();
-	}
-
-	isNodeCollapsed(key: string, defaultCollapsed = false): boolean {
-		if (key in this.nodeCollapseOverrides) {
-			return this.nodeCollapseOverrides[key];
-		}
-		return defaultCollapsed;
-	}
-
-	toggleNodeCollapsed(key: string, defaultCollapsed = false): void {
-		const nextCollapsed = !this.isNodeCollapsed(key, defaultCollapsed);
-		const next = { ...this.nodeCollapseOverrides };
-		if (nextCollapsed === defaultCollapsed) {
-			delete next[key];
-		} else {
-			next[key] = nextCollapsed;
-		}
-		this.nodeCollapseOverrides = next;
-	}
-
-	private saveCollapsedFolders(): void {
-		writeStored(COLLAPSED_TREE_STORAGE_KEY, JSON.stringify(this.collapsedFolders));
-	}
-
-	isFolderCollapsed(key: string): boolean {
-		if (this.isFiltering) {
-			return false;
-		}
-		return Boolean(this.collapsedFolders[key]);
-	}
-
-	toggleFolder(key: string): void {
-		const next = { ...this.collapsedFolders };
-		if (this.isFolderCollapsed(key)) {
-			delete next[key];
-		} else {
-			next[key] = true;
-		}
-		this.collapsedFolders = next;
-		this.saveCollapsedFolders();
-	}
-
-	expandAllFolders(): void {
-		const next = { ...this.collapsedFolders };
-		for (const key of collectFolderKeys(this.modelTree)) {
-			delete next[key];
-		}
-		this.collapsedFolders = next;
-		this.saveCollapsedFolders();
-	}
-
-	collapseAll(): void {
-		if (!this.isFiltering) {
-			const nextFolders = { ...this.collapsedFolders };
-			for (const key of collectFolderKeys(this.modelTree)) {
-				nextFolders[key] = true;
-			}
-			this.collapsedFolders = nextFolders;
-			this.saveCollapsedFolders();
-		}
-
-		const presetModels = collectPresetModelNodes(this.modelTree);
-		if (presetModels.length > 0) {
-			const nextNodes = { ...this.nodeCollapseOverrides };
-			for (const node of presetModels) {
-				const defaultCollapsed = !node.presetsExpandedByDefault;
-				if (defaultCollapsed) {
-					delete nextNodes[node.key];
-				} else {
-					nextNodes[node.key] = true;
-				}
-			}
-			this.nodeCollapseOverrides = nextNodes;
-		}
-	}
-
-	revealModelInExplorer(modelId: string): void {
-		if (this.isFiltering && !treeContainsModel(this.modelTree, modelId)) {
-			this.clearExplorerFilters();
-		}
-		const keys = ancestorKeysForModel(this.modelTree, modelId);
-		if (keys.length > 0) {
-			const next = { ...this.collapsedFolders };
-			let changed = false;
-			for (const key of keys) {
-				if (next[key]) {
-					delete next[key];
-					changed = true;
-				}
-			}
-			if (changed) {
-				this.collapsedFolders = next;
-				this.saveCollapsedFolders();
-			}
-		}
-		this.explorerRevealRequest = {
-			modelId,
-			seq: (this.explorerRevealRequest?.seq ?? 0) + 1,
-		};
-	}
-
 	async openComponent(componentId: string): Promise<void> {
-		this.revealModelInExplorer(componentId);
+		this.explorer.reveal(componentId);
 		await this.selectModel(componentId);
 	}
 
@@ -1092,7 +862,7 @@ export class StudioState {
 		}
 		this.leavePlace();
 		workspaceLayout.show('readme');
-		this.revealModelInExplorer(modelId);
+		this.explorer.reveal(modelId);
 		await this.loadModel(modelId);
 	}
 
@@ -1169,7 +939,7 @@ export class StudioState {
 		if (!place) return;
 		const { modelId, readmeModelId } = place;
 		if (modelId !== this.activeModelId) {
-			this.revealModelInExplorer(modelId);
+			this.explorer.reveal(modelId);
 			// Unsaved edits are remembered with their preset, and naming one would discard them.
 			void this.loadModel(modelId, this.paramMemory.has(modelId) ? undefined : place.presetKey);
 		}
