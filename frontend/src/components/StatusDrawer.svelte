@@ -13,7 +13,7 @@
 		summary?: string;
 		message: string;
 		traceback?: string;
-		/** Held by the caller, so that closing the drawer does not forget what was just copied. */
+		/** Held by the caller, so that closing this does not forget what was just copied. */
 		copier: Copier;
 		onDismiss: () => void;
 	}
