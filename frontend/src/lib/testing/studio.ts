@@ -69,7 +69,7 @@ export function makeModel(id: string, parts: Partial<ModelInfo> = {}): ModelInfo
 	};
 }
 
-export function basePreset(params: ParamsRecord = {}): Preset {
+function basePreset(params: ParamsRecord = {}): Preset {
 	return { key: 'base', label: 'Base', description: '', source: 'base', params };
 }
 
@@ -86,7 +86,7 @@ export function makeDetail(model: ModelInfo, width: number, preferredKey = ''): 
 }
 
 /** The server's answer with the settings it has now. */
-export function makeConfigResponse(config: Partial<ConfigResponse['config']> = {}): ConfigResponse {
+function makeConfigResponse(config: Partial<ConfigResponse['config']> = {}): ConfigResponse {
 	return {
 		config: { libraries: [], python_path: '', export_dir: '', theme: 'slider-dark', ...config },
 		needs_onboarding: false,
