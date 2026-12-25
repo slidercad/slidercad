@@ -402,7 +402,6 @@ def _check_single_entry(
             "tier": tier,
             "entrypoint": entrypoint,
             "has_preview": has_preview,
-            "ok": not any(c["severity"] == "error" for c in checks),
             "checks": checks,
         }
 
@@ -657,9 +656,12 @@ def run_check(
         strictly = strict and (preset is not None or check.get("scope") != "user")
         return check["severity"] == "error" or (strictly and check["severity"] == "warning")
 
+    for report_of_file in file_reports:
+        report_of_file["ok"] = not any(fails(c) for c in report_of_file["checks"])
+
     warnings = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "warning")
     errors = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "error")
-    failed = sum(1 for f in file_reports if any(fails(c) for c in f["checks"]))
+    failed = sum(1 for f in file_reports if not f["ok"])
     passed = len(file_reports) - failed
     overall_ok = failed == 0
 

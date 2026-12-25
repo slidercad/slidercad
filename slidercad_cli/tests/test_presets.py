@@ -439,3 +439,9 @@ def test_check_of_one_preset_does_not_call_it_unknown_when_its_file_is_unreadabl
     code, report = check.run_check([lib.root / folder], preset="mine")
     codes = [c["code"] for c in report["files"][0]["checks"] if c["severity"] == "error"]
     assert (code, codes) == (1, ["invalid-user-presets"])
+
+
+def test_a_strict_check_marks_the_files_it_fails(lib: Library) -> None:
+    (lib.root / "box" / "presets.json").write_text('{"presets": {"big": {"label": "Big"}}}', encoding="utf-8")
+    code, report = check.run_check([lib.root / "box"], strict=True, no_build=True)
+    assert (code, report["ok"], [f["ok"] for f in report["files"]]) == (1, False, [False])
