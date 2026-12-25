@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -117,26 +116,20 @@ func newSchemaStub(t *testing.T) *schemaStub {
 
 func (st *schemaStub) setDefaults(t *testing.T, js string) {
 	t.Helper()
-	if err := os.WriteFile(st.defaults, []byte(js), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, st.defaults, js)
 }
 
 func (st *schemaStub) setBlocked(t *testing.T, blocked bool) {
 	t.Helper()
 	if blocked {
-		if err := os.WriteFile(st.block, nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, st.block, "")
 	} else if err := os.Remove(st.block); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 }
 
 func (st *schemaStub) do(method, path, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	st.srv.Handler().ServeHTTP(rec, newAPIRequest(method, path, bytes.NewBufferString(body)))
-	return rec
+	return serve(st.srv, method, path, body)
 }
 
 // savePreset saves a preset and returns the response, failing if it takes longer than a build would.

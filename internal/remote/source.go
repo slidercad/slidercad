@@ -93,11 +93,6 @@ func ArchiveURL(owner, repo, ref string) string {
 	return fmt.Sprintf("https://github.com/%s/%s/archive/%s.zip", owner, repo, ref)
 }
 
-// RepoURL is the repository's GitHub page.
-func RepoURL(owner, repo string) string {
-	return fmt.Sprintf("https://github.com/%s/%s", owner, repo)
-}
-
 // CompareURL is GitHub's page of commits and changed files between two commits.
 func CompareURL(owner, repo, from, to string) string {
 	return fmt.Sprintf("https://github.com/%s/%s/compare/%s...%s", owner, repo, from, to)

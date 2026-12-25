@@ -38,9 +38,7 @@ func TestWorkerPythonInside(t *testing.T) {
 	srv, _, root := newLibraryTestServer(t, &stubDialogs{}, true)
 	setPython := func(py string) {
 		t.Helper()
-		if _, err := srv.cfgStore.Update(func(c *config.Config) { c.PythonPath = py }); err != nil {
-			t.Fatal(err)
-		}
+		changeConfig(t, srv, func(c *config.Config) { c.PythonPath = py })
 	}
 	setPython(filepath.Join(root, ".venv", "bin", "python"))
 	if !srv.workerPythonInside(root) {
@@ -55,12 +53,8 @@ func TestWorkerPythonInside(t *testing.T) {
 func TestSweepLibraryLeftoversMovesInterruptedUpdateIntoBackups(t *testing.T) {
 	srv, _, root := newLibraryTestServer(t, &stubDialogs{}, true)
 	leftover := filepath.Join(filepath.Dir(root), ".slidercad-old-models-abc123")
-	if err := os.MkdirAll(leftover, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(leftover, "mine.py"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, leftover)
+	writeTestFile(t, filepath.Join(leftover, "mine.py"), "x")
 	configDir, err := config.ConfigDir()
 	if err != nil {
 		t.Fatal(err)
@@ -94,12 +88,10 @@ func TestLibraryUpdateAbortsWhenLibraryChangesDuringDownload(t *testing.T) {
 			srv, _, root := newLibraryTestServer(t, &stubDialogs{}, true)
 			archive := srv.archiveURL
 			srv.archiveURL = func(owner, repo, ref string) string {
-				if _, err := srv.cfgStore.Update(func(c *config.Config) { tc.change(c, root) }); err != nil {
-					t.Fatal(err)
-				}
+				changeConfig(t, srv, func(c *config.Config) { tc.change(c, root) })
 				return archive(owner, repo, ref)
 			}
-			out := postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2}, tc.wantHTTP)
+			out := serveJSON(t, srv, http.MethodPost, "/api/libraries/models/update", map[string]any{"commit": libV2}, tc.wantHTTP)
 			if out["code"] != tc.wantCode {
 				t.Fatalf("response = %v", out)
 			}
@@ -124,7 +116,7 @@ func TestLibraryUpdateInUseDoesNotAnnounceChange(t *testing.T) {
 	t.Cleanup(func() { held.Close() })
 	events := captureSSE(srv)
 
-	out := postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2}, http.StatusConflict)
+	out := serveJSON(t, srv, http.MethodPost, "/api/libraries/models/update", map[string]any{"commit": libV2}, http.StatusConflict)
 	if out["code"] != "library_in_use" {
 		t.Fatalf("response = %v", out)
 	}

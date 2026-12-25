@@ -3,7 +3,6 @@ package server
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,10 +14,8 @@ import (
 )
 
 func postDownloadProject(srv *Server, target string) *httptest.ResponseRecorder {
-	body, _ := json.Marshal(map[string]any{"target_dir": target})
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/setup/download-project", bytes.NewReader(body)))
-	return rec
+	body := map[string]any{"target_dir": target}
+	return serve(srv, http.MethodPost, "/api/setup/download-project", body)
 }
 
 func TestDownloadProjectRejectsUnsafeTargets(t *testing.T) {
@@ -32,14 +29,10 @@ func TestDownloadProjectRejectsUnsafeTargets(t *testing.T) {
 	}
 
 	readOnly := filepath.Join(base, "readonly")
-	if err := os.MkdirAll(readOnly, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	mkdir(t, readOnly)
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{{ID: "ro", Name: "RO", Path: readOnly, ReadOnly: true}}
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	if rec := postDownloadProject(srv, filepath.Join(readOnly, "inner")); rec.Code != http.StatusForbidden {
 		t.Fatalf("read-only library target: status %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -48,9 +41,7 @@ func TestDownloadProjectRejectsUnsafeTargets(t *testing.T) {
 	for kind, makeLink := range linkKinds {
 		t.Run(kind, func(t *testing.T) {
 			outside := filepath.Join(t.TempDir(), "outside")
-			if err := os.MkdirAll(outside, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, outside)
 			link := filepath.Join(t.TempDir(), "linked")
 			makeLink(t, outside, link)
 
@@ -103,9 +94,7 @@ func TestDownloadProjectKeepsNonEmptyTargetUntouched(t *testing.T) {
 
 	target := t.TempDir()
 	mine := filepath.Join(target, "mine.txt")
-	if err := os.WriteFile(mine, []byte("keep"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, mine, "keep")
 	if rec := postDownloadProject(srv, target); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "not empty") {
 		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -126,13 +115,10 @@ func TestSetupCompleteKeepsPendingOriginsWhenSaveFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgFile := filepath.Join(cfgDir, "config.json")
-	if err := os.MkdirAll(cfgFile, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, cfgFile)
 
-	body, _ := json.Marshal(map[string]any{"libraries": []map[string]any{{"name": "Models", "path": dir}}})
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/setup/complete", bytes.NewReader(body)))
+	body := map[string]any{"libraries": []map[string]any{{"name": "Models", "path": dir}}}
+	rec := serve(srv, http.MethodPost, "/api/setup/complete", body)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("expected the save to fail, got %d %s", rec.Code, rec.Body.String())
 	}

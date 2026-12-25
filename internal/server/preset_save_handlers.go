@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -19,47 +18,53 @@ type presetValuesRequest struct {
 }
 
 // presetValues asks the worker's preset engine what a save of req keeps and what it is measured
-// against: the model's defaults, or below, the library preset a user's changes sit on.
+// against: the model's defaults, or below, the library preset a user's changes sit on. On failure
+// it writes the error response and returns false.
 func (s *Server) presetValues(
-	ctx context.Context,
+	w http.ResponseWriter,
+	r *http.Request,
 	modelID string,
 	schema *worker.SchemaResponse,
 	req presetValuesRequest,
 	below *presets.Preset,
-) (presets.Values, error) {
+) (presets.Values, bool) {
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
 	body := map[string]any{
-		"is_spec":           schema.Model.Role == "spec",
+		"is_spec":           isSpec(schema),
 		"defaults":          schema.Defaults,
 		"fields":            schema.Fields,
-		"components":        s.loadComponentBundles(ctx, modelID, schema.Fields),
+		"components":        s.loadComponentBundles(r.Context(), modelID, schema.Fields),
 		"params":            req.Params,
 		"component_presets": req.ComponentPresets,
 	}
 	if below != nil {
 		body["below"] = below
 	}
-	prepared, err := s.worker.PrepareSave(ctx, body)
+	prepared, err := s.worker.PrepareSave(r.Context(), body)
+	if errors.Is(err, worker.ErrInvalidPresetValues) {
+		writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
+		return presets.Values{}, false
+	}
 	if err != nil {
-		return presets.Values{}, err
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return presets.Values{}, false
 	}
 	return presets.Values{
 		// A standalone spec preset has no Base to diff against, so it stores every field;
 		// a user layer over a library spec preset diffs sparsely against the preset below.
-		FullSnapshot:     schema.Model.Role == "spec" && below == nil,
+		FullSnapshot:     isSpec(schema) && below == nil,
 		CurrentParams:    prepared.Params,
 		Baseline:         prepared.Baseline,
-		SchemaShape:      buildSchemaShape(schema.Defaults, schema.Fields),
+		SchemaShape:      buildSchemaShape(schema),
 		ComponentPresets: prepared.ComponentPresets,
-	}, nil
+	}, true
 }
 
 // presetSchema starts the worker and returns the model's schema, or writes the error response.
 func (s *Server) presetSchema(w http.ResponseWriter, r *http.Request, modelID string) (*worker.SchemaResponse, bool) {
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
+	if !s.requireWorker(w, r) {
 		return nil, false
 	}
 	schema, err := s.worker.CachedSchema(r.Context(), modelID)
@@ -72,17 +77,13 @@ func (s *Server) presetSchema(w http.ResponseWriter, r *http.Request, modelID st
 
 // writePresetSaved answers a save with the preset it selects and every preset as it now stands.
 func (s *Server) writePresetSaved(w http.ResponseWriter, r *http.Request, modelID, key string, schema *worker.SchemaResponse) {
-	presetList, componentBundles, ok := s.presetListing(w, r, modelID, schema)
+	answer, ok := s.presetAnswer(w, r, modelID, schema)
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                true,
-		"selected_key":      key,
-		"presets":           presetList,
-		"components":        componentBundles,
-		"preset_save_scope": s.cfgStore.Get().PresetSaveScope,
-	})
+	answer["selected_key"] = key
+	answer["preset_save_scope"] = s.cfgStore.Get().PresetSaveScope
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func presetScope(raw string) string {
@@ -122,13 +123,8 @@ func (s *Server) handleCreatePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	values, err := s.presetValues(r.Context(), modelID, schema, req.presetValuesRequest, nil)
-	if err != nil {
-		if errors.Is(err, worker.ErrInvalidPresetValues) {
-			writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
-			return
-		}
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+	values, ok := s.presetValues(w, r, modelID, schema, req.presetValuesRequest, nil)
+	if !ok {
 		return
 	}
 
@@ -180,31 +176,26 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if key == "base" && schema.Model.Role == "spec" {
+	if key == "base" && isSpec(schema) {
 		writeError(w, http.StatusBadRequest, "invalid_preset_key", "Specs have no base preset")
 		return
 	}
 
 	var below *presets.Preset
 	if scope == "user" && key != "base" {
-		list, err := presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema.Defaults, schema.Fields), schemaBasePresetMeta(schema))
+		list, err := listPresets(modelID, schema)
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 			return
 		}
 		below = presets.LayerBelow(list, key)
 	}
-	values, err := s.presetValues(r.Context(), modelID, schema, req.presetValuesRequest, below)
-	if err != nil {
-		if errors.Is(err, worker.ErrInvalidPresetValues) {
-			writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
-			return
-		}
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+	values, ok := s.presetValues(w, r, modelID, schema, req.presetValuesRequest, below)
+	if !ok {
 		return
 	}
 
-	err = presets.Update(modelID, schema.Model.Dir, key, scope, values)
+	err := presets.Update(modelID, schema.Model.Dir, key, scope, values)
 	if errors.Is(err, presets.ErrPresetNotFound) {
 		writeError(w, http.StatusNotFound, "preset_not_found", err.Error())
 		return
@@ -227,7 +218,7 @@ func (s *Server) handleRevertPreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if key == "base" && schema.Model.Role == "spec" {
+	if key == "base" && isSpec(schema) {
 		writeError(w, http.StatusBadRequest, "invalid_preset_key", "Specs have no base preset")
 		return
 	}

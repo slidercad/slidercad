@@ -51,10 +51,10 @@ workstation:
       library's files itself: the user asked to move them out, and a failure at
       any step restores both libraries.
     - Scaffolding writes (demo library, new model,
-      `/api/libraries/init-context`, workspace `AGENTS.md`) and skill `.zip`
-      saves refuse to write through a directory link, rejecting POSIX symlinks
-      and Windows junctions alike, so a link planted in a library root cannot
-      redirect those writes outside it.
+      `/api/libraries/init-context`, workspace `AGENTS.md`) refuse to write
+      through a directory link, rejecting POSIX symlinks and Windows junctions
+      alike, so a link planted in a library root cannot redirect those writes
+      outside it.
     - Agent skill installs (`/api/skills/*`) are desktop-only; in `-tags server`
       mode they are refused and only the read-only `.zip` download is served, so
       a web client can never write into the host's home folder. The destination

@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,42 +20,30 @@ type skillsTestResponse struct {
 	Code      string                 `json:"code"`
 	Cancelled bool                   `json:"cancelled"`
 	Action    string                 `json:"action"`
-	Path      string                 `json:"path"`
 	Result    *skills.InstallResult  `json:"result"`
 	Results   []skills.InstallResult `json:"results"`
 	Status    skillsStatusResponse   `json:"status"`
 }
 
-func serveSkills(t *testing.T, srv *Server, method, target, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(method, target, strings.NewReader(body)))
-	return rec
-}
-
 func postSkills(t *testing.T, srv *Server, target, body string, wantStatus int) skillsTestResponse {
 	t.Helper()
-	rec := serveSkills(t, srv, http.MethodPost, target, body)
+	rec := serve(srv, http.MethodPost, target, body)
 	if rec.Code != wantStatus {
 		t.Fatalf("POST %s status = %d, want %d: %s", target, rec.Code, wantStatus, rec.Body.String())
 	}
 	var resp skillsTestResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode %s: %v", target, err)
-	}
+	decode(t, rec, &resp)
 	return resp
 }
 
 func getSkillsStatus(t *testing.T, srv *Server) skillsStatusResponse {
 	t.Helper()
-	rec := serveSkills(t, srv, http.MethodGet, "/api/skills/status", "")
+	rec := serve(srv, http.MethodGet, "/api/skills/status", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/skills/status = %d: %s", rec.Code, rec.Body.String())
 	}
 	var resp skillsStatusResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode status: %v", err)
-	}
+	decode(t, rec, &resp)
 	return resp
 }
 
@@ -69,16 +56,6 @@ func targetStatus(t *testing.T, status skillsStatusResponse, id string) skills.T
 	}
 	t.Fatalf("target %q missing from status", id)
 	return skills.TargetStatus{}
-}
-
-func testHomeDir(t *testing.T) string {
-	t.Helper()
-	// newTestServer has already redirected HOME and USERPROFILE to a temp dir.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("UserHomeDir: %v", err)
-	}
-	return home
 }
 
 // installStaleSkill leaves a clean install of an older skill in a target.
@@ -95,9 +72,7 @@ func installStaleSkill(t *testing.T, targetID string) {
 
 func setDismissedHash(t *testing.T, srv *Server, hash string) {
 	t.Helper()
-	if _, err := srv.cfgStore.Update(func(c *config.Config) { c.DismissedSkillHash = hash }); err != nil {
-		t.Fatalf("update config: %v", err)
-	}
+	changeConfig(t, srv, func(c *config.Config) { c.DismissedSkillHash = hash })
 }
 
 func persistedDismissedHash(t *testing.T) string {
@@ -143,15 +118,13 @@ func assertSkillZip(t *testing.T, data []byte) {
 func TestSkillsStatusAndInstall(t *testing.T) {
 	srv := newTestServer(t, &stubDialogs{})
 	home := testHomeDir(t)
-	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(home, ".claude"))
 
 	status := getSkillsStatus(t, srv)
-	if !status.HasDesktop || status.HasUpdates || len(status.Targets) != 7 {
+	if status.HasUpdates || len(status.Targets) != 7 {
 		t.Fatalf("unexpected status: %+v", status)
 	}
-	if !strings.HasPrefix(status.EmbeddedHash, "sha256:") || status.Build123dVersion != skills.Build123dVersion || status.AppVersion != "dev" {
+	if !strings.HasPrefix(status.EmbeddedHash, "sha256:") {
 		t.Fatalf("unexpected status metadata: %+v", status)
 	}
 	if claude := targetStatus(t, status, "claude"); !claude.Detected || claude.Status != skills.StatusNotInstalled {
@@ -174,9 +147,7 @@ func TestSkillsStatusAndInstall(t *testing.T) {
 	}
 
 	// One modified target fails the whole request before anything is written.
-	if err := os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine\n")
 	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["codex","claude"]}`, http.StatusConflict)
 	if resp.OK || resp.Code != "skill_modified" {
 		t.Fatalf("unexpected conflict response: %+v", resp)
@@ -199,9 +170,7 @@ func TestSkillsStatusAndInstall(t *testing.T) {
 	assertBackupLocation(t, resp.Results[0].BackupPath)
 
 	// Replacing without a backup is the user's choice too.
-	if err := os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("mine again\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine again\n")
 	resp = postSkills(t, srv, "/api/skills/install", `{"target_ids":["claude"],"replace_ids":["claude"]}`, http.StatusOK)
 	if !resp.OK || len(resp.Results) != 1 || resp.Results[0].BackupPath != "" {
 		t.Fatalf("unexpected response: %+v", resp)
@@ -214,9 +183,7 @@ func TestSkillsStatusAndInstall(t *testing.T) {
 func TestSkillsInstallFailureStatus(t *testing.T) {
 	srv := newTestServer(t, &stubDialogs{})
 	// A file where the agent folder belongs makes the write itself fail.
-	if err := os.WriteFile(filepath.Join(testHomeDir(t), ".codex"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(testHomeDir(t), ".codex"), "")
 	resp := postSkills(t, srv, "/api/skills/install", `{"target_ids":["codex"]}`, http.StatusInternalServerError)
 	if resp.OK || resp.Code != "skill_install_failed" {
 		t.Fatalf("unexpected response: %+v", resp)
@@ -251,7 +218,7 @@ func TestSkillsDismissedHashAndUpdates(t *testing.T) {
 	}
 
 	resp := postSkills(t, srv, "/api/skills/dismiss-update", "", http.StatusOK)
-	if !resp.OK || resp.Status.DismissedHash != status.EmbeddedHash || !resp.Status.HasUpdates || !resp.Status.HasDesktop {
+	if !resp.OK || resp.Status.DismissedHash != status.EmbeddedHash || !resp.Status.HasUpdates {
 		t.Fatalf("unexpected dismiss response: %+v", resp)
 	}
 	if got := persistedDismissedHash(t); got != status.EmbeddedHash {
@@ -313,9 +280,7 @@ func TestSkillsInstallCustom(t *testing.T) {
 	}
 
 	// Picking a modified folder tracks it without overwriting.
-	if err := os.WriteFile(filepath.Join(dest, "SKILL.md"), []byte("mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(dest, "SKILL.md"), "mine\n")
 	resp = postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
 	if !resp.OK || resp.Action != "modified" || targetStatus(t, resp.Status, customID).Status != skills.StatusModified {
 		t.Fatalf("expected modified action, got %+v", resp)
@@ -331,9 +296,7 @@ func TestSkillsInstallCustom(t *testing.T) {
 
 	// Picking a built-in agent skills folder does not duplicate it into custom_skill_dirs.
 	claudeSkills := filepath.Join(testHomeDir(t), ".claude", "skills")
-	if err := os.MkdirAll(claudeSkills, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, claudeSkills)
 	dialogs.dirPath = claudeSkills
 	resp = postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
 	if resp.Result == nil || resp.Result.TargetID != "claude" {
@@ -361,9 +324,7 @@ func TestSkillsCustomLifecycleAndRemove(t *testing.T) {
 	srv := newTestServer(t, dialogs)
 
 	customParent := filepath.Join(t.TempDir(), "dotfiles", "skills")
-	if err := os.MkdirAll(customParent, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, customParent)
 	dialogs.dirPath = customParent
 	resp := postSkills(t, srv, "/api/skills/install-custom", `{}`, http.StatusOK)
 	customID := resp.Result.TargetID
@@ -409,58 +370,17 @@ func TestSkillsCustomLifecycleAndRemove(t *testing.T) {
 	}
 }
 
-func TestSkillsSaveZip(t *testing.T) {
-	dialogs := &stubDialogs{}
-	srv := newTestServer(t, dialogs)
-	home := testHomeDir(t)
-
-	if resp := postSkills(t, srv, "/api/skills/save-zip", "", http.StatusOK); !resp.OK || !resp.Cancelled {
-		t.Fatalf("expected cancelled, got %+v", resp)
-	}
-	if dialogs.lastSaveDir != home || dialogs.lastSave != "slidercad-modeling-skill.zip" {
-		t.Fatalf("dialog defaults = %q %q", dialogs.lastSaveDir, dialogs.lastSave)
-	}
-
-	out := filepath.Join(t.TempDir(), "skill.zip")
-	dialogs.savePath = out
-	resp := postSkills(t, srv, "/api/skills/save-zip", "", http.StatusOK)
-	if !resp.OK || resp.Cancelled || resp.Path != out {
-		t.Fatalf("unexpected response: %+v", resp)
-	}
-	data, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("read zip: %v", err)
-	}
-	assertSkillZip(t, data)
-
-	secret := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(secret, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "link.zip")
-	if err := os.Symlink(secret, link); err != nil {
-		t.Skipf("symlinks unsupported on this platform: %v", err)
-	}
-	dialogs.savePath = link
-	if resp := postSkills(t, srv, "/api/skills/save-zip", "", http.StatusConflict); resp.Code != "symlink_not_allowed" {
-		t.Fatalf("code = %q", resp.Code)
-	}
-	if data, err := os.ReadFile(secret); err != nil || string(data) != "keep" {
-		t.Fatalf("symlink target overwritten: %q %v", data, err)
-	}
-}
-
 func TestSkillsServerMode(t *testing.T) {
 	srv := newTestServer(t, nil)
 	home := testHomeDir(t)
 	installStaleSkill(t, "claude")
 
-	rec := serveSkills(t, srv, http.MethodGet, "/api/skills/status", "")
+	rec := serve(srv, http.MethodGet, "/api/skills/status", nil)
 	if !strings.Contains(rec.Body.String(), `"targets":[]`) {
 		t.Fatalf("expected empty targets array: %s", rec.Body.String())
 	}
 	status := getSkillsStatus(t, srv)
-	if status.HasDesktop || status.HasUpdates || status.EmbeddedHash == "" || status.AppVersion == "" || status.Build123dVersion == "" {
+	if status.HasUpdates || status.EmbeddedHash == "" {
 		t.Fatalf("unexpected server-mode status: %+v", status)
 	}
 
@@ -468,7 +388,6 @@ func TestSkillsServerMode(t *testing.T) {
 		"/api/skills/install",
 		"/api/skills/install-custom",
 		"/api/skills/custom/remove",
-		"/api/skills/save-zip",
 		"/api/skills/dismiss-update",
 	} {
 		if resp := postSkills(t, srv, target, `{"target_ids":["codex"]}`, http.StatusBadRequest); resp.Code != "desktop_unavailable" {
@@ -479,7 +398,7 @@ func TestSkillsServerMode(t *testing.T) {
 		t.Fatalf("server mode wrote to the home directory")
 	}
 
-	rec = serveSkills(t, srv, http.MethodGet, "/api/skills/download", "")
+	rec = serve(srv, http.MethodGet, "/api/skills/download", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("download status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -502,11 +421,10 @@ func TestSkillsUnavailable(t *testing.T) {
 		{http.MethodPost, "/api/skills/install"},
 		{http.MethodPost, "/api/skills/install-custom"},
 		{http.MethodPost, "/api/skills/custom/remove"},
-		{http.MethodPost, "/api/skills/save-zip"},
 		{http.MethodPost, "/api/skills/dismiss-update"},
 	}
 	for _, req := range requests {
-		rec := serveSkills(t, srv, req.method, req.target, `{}`)
+		rec := serve(srv, req.method, req.target, `{}`)
 		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"skill_unavailable"`) {
 			t.Fatalf("%s %s = %d %s", req.method, req.target, rec.Code, rec.Body.String())
 		}

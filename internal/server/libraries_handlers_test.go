@@ -94,19 +94,16 @@ func newLibraryTestServer(t *testing.T, dialogs DesktopDialogs, tracked bool) (*
 	if !tracked {
 		origin = config.LibraryOrigin{}
 	}
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{{ID: "models", Name: "SliderCAD Models", Path: root, ReadOnly: true, Origin: origin}}
 		c.OnboardingCompleted = true
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	return srv, gh, root
 }
 
 func libraryStatusOf(t *testing.T, srv *Server, query string) libraryStatus {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/libraries/status"+query, nil))
+	rec := serve(srv, http.MethodGet, "/api/libraries/status"+query, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: %d %s", rec.Code, rec.Body.String())
 	}
@@ -117,24 +114,11 @@ func libraryStatusOf(t *testing.T, srv *Server, query string) libraryStatus {
 	return resp.Libraries[0]
 }
 
-func postLibraryChange(t *testing.T, srv *Server, path string, body map[string]any, want int) map[string]any {
-	t.Helper()
-	raw, _ := json.Marshal(body)
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, path, bytes.NewReader(raw)))
-	if rec.Code != want {
-		t.Fatalf("POST %s: %d, want %d: %s", path, rec.Code, want, rec.Body.String())
-	}
-	var out map[string]any
-	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	return out
-}
-
 func TestLibraryStatusAndUpdate(t *testing.T) {
 	srv, gh, root := newLibraryTestServer(t, &stubDialogs{}, true)
 
 	st := libraryStatusOf(t, srv, "?check=now")
-	if !st.Updatable || st.UpdateAvailable || st.LocallyModified || st.Source != "github.com/slidercad/models" || st.RepoURL != "https://github.com/slidercad/models" {
+	if !st.Updatable || st.UpdateAvailable || st.LocallyModified || st.Source != "github.com/slidercad/models" {
 		t.Fatalf("installed status = %+v", st)
 	}
 
@@ -146,19 +130,17 @@ func TestLibraryStatusAndUpdate(t *testing.T) {
 	}
 
 	// Local edits block the update until the user confirms they may be discarded.
-	if err := os.WriteFile(filepath.Join(root, "box", "box.py"), []byte("my edit\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(root, "box", "box.py"), "my edit\n")
 	if st := libraryStatusOf(t, srv, ""); !st.LocallyModified {
 		t.Fatalf("edit not detected: %+v", st)
 	}
-	out := postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2}, http.StatusConflict)
+	out := serveJSON(t, srv, http.MethodPost, "/api/libraries/models/update", map[string]any{"commit": libV2}, http.StatusConflict)
 	if out["code"] != "library_modified" {
 		t.Fatalf("update with edits: %v", out)
 	}
-	postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": "main"}, http.StatusBadRequest)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/models/update", map[string]any{"commit": "main"}, http.StatusBadRequest)
 
-	out = postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "discard_modified": true}, http.StatusOK)
+	out = serveJSON(t, srv, http.MethodPost, "/api/libraries/models/update", map[string]any{"commit": libV2, "discard_modified": true}, http.StatusOK)
 	if out["backup_path"] != nil && out["backup_path"] != "" {
 		t.Fatalf("discarded edits were backed up: %v", out["backup_path"])
 	}
@@ -183,12 +165,12 @@ func TestLibraryAdopt(t *testing.T) {
 	}
 
 	// A different commit than the folder holds: nothing is recorded.
-	out := postLibraryChange(t, srv, "/api/libraries/models/adopt", map[string]any{"commit": libV2}, http.StatusConflict)
+	out := serveJSON(t, srv, http.MethodPost, "/api/libraries/models/adopt", map[string]any{"commit": libV2}, http.StatusConflict)
 	if out["code"] != "library_modified" || srv.cfgStore.Get().Libraries[0].Origin.Commit != "" {
 		t.Fatalf("mismatched adopt: %v", out)
 	}
 
-	postLibraryChange(t, srv, "/api/libraries/models/adopt", map[string]any{"commit": libV1}, http.StatusOK)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/models/adopt", map[string]any{"commit": libV1}, http.StatusOK)
 	origin := srv.cfgStore.Get().Libraries[0].Origin
 	hash, _ := libraries.TreeHash(root)
 	if origin.Commit != libV1 || origin.Source != "github.com/slidercad/models" || origin.TreeHash != hash {
@@ -202,7 +184,7 @@ func TestLibraryAdopt(t *testing.T) {
 func TestLibraryChangesAreDesktopOnly(t *testing.T) {
 	srv, _, _ := newLibraryTestServer(t, nil, true)
 	for _, path := range []string{"/api/libraries/models/update", "/api/libraries/models/adopt"} {
-		if out := postLibraryChange(t, srv, path, map[string]any{"commit": libV2}, http.StatusBadRequest); out["code"] != "desktop_unavailable" {
+		if out := serveJSON(t, srv, http.MethodPost, path, map[string]any{"commit": libV2}, http.StatusBadRequest); out["code"] != "desktop_unavailable" {
 			t.Fatalf("%s in server mode: %v", path, out)
 		}
 	}
@@ -213,12 +195,8 @@ func TestFindExistingLibrary(t *testing.T) {
 	base := config.DefaultWorkspaceDir()
 	write := func(dir, manifest string) string {
 		p := filepath.Join(base, dir)
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(p, "library.json"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, p)
+		writeTestFile(t, filepath.Join(p, "library.json"), manifest)
 		return p
 	}
 	models := write("slidercad-models", `{"id":"slidercad_models","source":"https://github.com/SliderCAD/models.git"}`)
@@ -241,13 +219,9 @@ func TestFindExistingLibrary(t *testing.T) {
 
 func TestLibraryStatusDescribesGitCheckouts(t *testing.T) {
 	srv, _, root := newLibraryTestServer(t, &stubDialogs{}, true)
-	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(root, ".git"))
 	for name, content := range map[string]string{"HEAD": "ref: refs/heads/main\n", "config": "[remote \"origin\"]\n\turl = https://github.com/slidercad/models.git\n"} {
-		if err := os.WriteFile(filepath.Join(root, ".git", name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, filepath.Join(root, ".git", name), content)
 	}
 	st := libraryStatusOf(t, srv, "")
 	if !st.IsGitRepo || st.Updatable || st.GitRemote != "github.com/slidercad/models" || st.GitBranch != "main" {

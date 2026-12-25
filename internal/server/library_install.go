@@ -23,12 +23,9 @@ import (
 // nothing else, so what the user approved is what runs.
 
 type resolvedSource struct {
-	Owner      string    `json:"owner"`
-	Repo       string    `json:"repo"`
 	Source     string    `json:"source"`
 	Commit     string    `json:"commit"`
 	CommitDate time.Time `json:"commit_date,omitzero"`
-	HTMLURL    string    `json:"html_url"`
 }
 
 // handleResolveSource serves GET /api/libraries/resolve-source?source=...: the
@@ -55,12 +52,9 @@ func (s *Server) handleResolveSource(w http.ResponseWriter, r *http.Request) {
 	}
 	s.updateChecker().RecordLibraryHead(remote.SourceFor(owner, repo), commit)
 	writeJSON(w, http.StatusOK, resolvedSource{
-		Owner:      owner,
-		Repo:       repo,
 		Source:     remote.SourceFor(owner, repo),
 		Commit:     commit.SHA,
 		CommitDate: commit.Date,
-		HTMLURL:    remote.RepoURL(owner, repo),
 	})
 }
 
@@ -114,27 +108,22 @@ func (s *Server) handleInstallSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "workspace_unavailable", "SliderCAD's library folder could not be found")
 		return
 	}
-	dirName := repo
+	dirName, label := repo, source
 	if owner == starterOwner && repo == starterRepo {
-		dirName = setup.StarterDirName
+		dirName, label = setup.StarterDirName, starterLabel
 	}
 	target := setup.FreeDir(base, dirName)
 	defer s.readOnly.hold(target)()
 
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
 
-	label := source
-	if owner == starterOwner && repo == starterRepo {
-		label = starterLabel
-	}
 	progress := s.libraryProgressBroadcaster("library-install")
 	var origin config.LibraryOrigin
-	err = downloadStaged(target, func(staging string) error {
+	err := downloadStaged(target, func(staging string) error {
 		var err error
 		origin, err = libraries.Fetch(ctx, libraries.FetchOptions{
 			Owner: owner, Repo: repo, Commit: req.Commit, TargetDir: staging, Label: label,
@@ -144,7 +133,7 @@ func (s *Server) handleInstallSource(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Download cancelled"})
+			writeCancelled(w, "Download cancelled")
 			return
 		}
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
@@ -167,7 +156,7 @@ func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req 
 	dir, err := filepath.Abs(setup.ExpandPath(req.ExistingPath))
 	base := config.DefaultWorkspaceDir()
 	// Only SliderCAD's own workspace, so a request cannot probe arbitrary folders.
-	if err != nil || base == "" || config.SamePath(dir, base) || !isPathContainedInAny(dir, []string{base}) {
+	if err != nil || base == "" || config.SamePath(dir, base) || !isPathInside(dir, base) {
 		writeError(w, http.StatusBadRequest, "invalid_path", "Only a folder inside SliderCAD's library folder can be added this way")
 		return
 	}
@@ -177,17 +166,13 @@ func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 	m, ok := readManifest(dir)
-	matches := ok && ((req.Source != "" && sameSource(m.Source, req.Source)) ||
-		(req.Source == "" && req.ID != "" && namespaceID(m.ID) == namespaceID(req.ID)))
-	if !matches {
+	if !ok || !m.satisfies(req.ID, req.Source) {
 		writeError(w, http.StatusBadRequest, "library_mismatch", "That folder's library.json does not name the requested library")
 		return
 	}
-	for _, lib := range s.cfgStore.Get().Libraries {
-		if config.SamePath(lib.Path, dir) {
-			writeError(w, http.StatusConflict, "library_exists", fmt.Sprintf("That folder is already in SliderCAD as %q", lib.Name))
-			return
-		}
+	if lib, ok := libraryAt(s.cfgStore.Get().Libraries, dir); ok {
+		writeError(w, http.StatusConflict, "library_exists", fmt.Sprintf("That folder is already in SliderCAD as %q", lib.Name))
+		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -201,20 +186,12 @@ func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req 
 func (s *Server) registerInstalledLibrary(w http.ResponseWriter, r *http.Request, lib config.Library) {
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
-	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		c.Libraries = append(c.Libraries, lib)
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	cfg, ok := s.updateConfig(w, func(c *config.Config) { c.Libraries = append(c.Libraries, lib) })
+	if !ok {
 		return
 	}
 	resp := s.applyLibraries(r.Context(), cfg)
-	var added config.Library
-	for _, l := range cfg.Libraries {
-		if config.SamePath(l.Path, lib.Path) {
-			added = l
-		}
-	}
+	added, _ := libraryAt(cfg.Libraries, lib.Path)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"library":  added,
@@ -226,11 +203,7 @@ func (s *Server) registerInstalledLibrary(w http.ResponseWriter, r *http.Request
 // libraryWithSource finds a configured library that already comes from source.
 func (s *Server) libraryWithSource(source string) (config.Library, bool) {
 	for _, lib := range s.cfgStore.Get().Libraries {
-		libSource := lib.Origin.Source
-		if libSource == "" {
-			libSource = manifestSource(lib.Path)
-		}
-		if libSource != "" && sameSource(libSource, source) {
+		if sameSource(librarySource(lib), source) {
 			return lib, true
 		}
 	}

@@ -22,37 +22,17 @@ func newTransferTestServer(t *testing.T, files map[string]string) (srv *Server, 
 	for rel, content := range files {
 		writeTestFile(t, filepath.Join(locked, filepath.FromSlash(rel)), content)
 	}
-	if err := os.MkdirAll(mine, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, mine)
 	py := findTestPython(t)
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{
 			{ID: "models", Name: "SliderCAD Models", Path: locked, ReadOnly: true},
 			{ID: "mine", Name: "My Models", Path: mine},
 		}
 		c.PythonPath = py
 		c.OnboardingCompleted = true
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	return srv, locked, mine
-}
-
-func readTestFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func mustNotExist(t *testing.T, path string) {
-	t.Helper()
-	if _, err := os.Lstat(path); err == nil {
-		t.Fatalf("%s should not exist", path)
-	}
 }
 
 func filesOf(t *testing.T, out map[string]any) []string {
@@ -71,7 +51,7 @@ func TestTransferMovesModelWithPresetsAndRewritesImports(t *testing.T) {
 		"clip/README.md":    "stays\n",
 		"components/tab.py": "Y = 1\n",
 	})
-	out := postLibraryChange(t, srv, transferURL,
+	out := serveJSON(t, srv, http.MethodPost, transferURL,
 		map[string]any{"paths": []string{"clip/clip.py"}, "to_library_id": "mine", "delete_source": true}, http.StatusOK)
 	if got, want := filesOf(t, out), []string{"clip/clip.py", "clip/presets.json"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("files = %v, want %v", got, want)
@@ -82,8 +62,8 @@ func TestTransferMovesModelWithPresetsAndRewritesImports(t *testing.T) {
 	if got := readTestFile(t, filepath.Join(mine, "clip", "presets.json")); got != `{"presets":{}}` {
 		t.Fatalf("moved presets = %q", got)
 	}
-	mustNotExist(t, filepath.Join(locked, "clip", "clip.py"))
-	mustNotExist(t, filepath.Join(locked, "clip", "presets.json"))
+	wantNotExist(t, filepath.Join(locked, "clip", "clip.py"))
+	wantNotExist(t, filepath.Join(locked, "clip", "presets.json"))
 	if got := readTestFile(t, filepath.Join(locked, "clip", "README.md")); got != "stays\n" {
 		t.Fatalf("unrelated file changed: %q", got)
 	}
@@ -94,7 +74,7 @@ func TestTransferMovesModelWithPresetsAndRewritesImports(t *testing.T) {
 
 func TestTransferCopyKeepsTheOriginalAndRemovesEmptyFoldersOnMove(t *testing.T) {
 	srv, locked, mine := newTransferTestServer(t, map[string]string{"deep/er/part.py": "x = 1\n"})
-	postLibraryChange(t, srv, transferURL,
+	serveJSON(t, srv, http.MethodPost, transferURL,
 		map[string]any{"paths": []string{"deep/er/part.py"}, "to_library_id": "mine"}, http.StatusOK)
 	if readTestFile(t, filepath.Join(locked, "deep", "er", "part.py")) != "x = 1\n" ||
 		readTestFile(t, filepath.Join(mine, "deep", "er", "part.py")) != "x = 1\n" {
@@ -104,9 +84,9 @@ func TestTransferCopyKeepsTheOriginalAndRemovesEmptyFoldersOnMove(t *testing.T) 
 	if err := os.RemoveAll(filepath.Join(mine, "deep")); err != nil {
 		t.Fatal(err)
 	}
-	postLibraryChange(t, srv, transferURL,
+	serveJSON(t, srv, http.MethodPost, transferURL,
 		map[string]any{"paths": []string{"deep/er/part.py"}, "to_library_id": "mine", "delete_source": true}, http.StatusOK)
-	mustNotExist(t, filepath.Join(locked, "deep"))
+	wantNotExist(t, filepath.Join(locked, "deep"))
 }
 
 func TestTransferFilesMovedTogetherKeepPlainImportsOfEachOther(t *testing.T) {
@@ -116,7 +96,7 @@ func TestTransferFilesMovedTogetherKeepPlainImportsOfEachOther(t *testing.T) {
 		"utils.py":            "Z = 1\n",
 		"components/other.py": "from utils import Z\n",
 	})
-	postLibraryChange(t, srv, transferURL, map[string]any{
+	serveJSON(t, srv, http.MethodPost, transferURL, map[string]any{
 		"paths": []string{"clip/clip.py", "components/tab.py"}, "to_library_id": "mine", "delete_source": true,
 	}, http.StatusOK)
 	// tab.py moved with clip.py, so clip.py finds it in its new library; utils.py stayed behind.
@@ -159,14 +139,14 @@ func TestTransferRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out := postLibraryChange(t, srv, tc.url, tc.body, tc.want)
+			out := serveJSON(t, srv, http.MethodPost, tc.url, tc.body, tc.want)
 			if out["code"] != tc.code {
 				t.Fatalf("code = %v, want %s", out["code"], tc.code)
 			}
 		})
 	}
 	// Nothing was written or removed by any refusal, including the partly valid request.
-	mustNotExist(t, filepath.Join(mine, "clip.py"))
+	wantNotExist(t, filepath.Join(mine, "clip.py"))
 	for _, name := range []string{"clip.py", "taken.py", "fresh.py", "fresh.presets.json"} {
 		if _, err := os.Stat(filepath.Join(locked, name)); err != nil {
 			t.Fatalf("%s was removed: %v", name, err)
@@ -189,24 +169,24 @@ func TestTransferRefusesLinksOutOfTheLibrary(t *testing.T) {
 	}
 
 	for _, rel := range []string{"linked/secret.py", "secret_link.py"} {
-		out := postLibraryChange(t, srv, transferURL, map[string]any{"paths": []string{rel}, "to_library_id": "mine"}, http.StatusForbidden)
+		out := serveJSON(t, srv, http.MethodPost, transferURL, map[string]any{"paths": []string{rel}, "to_library_id": "mine"}, http.StatusForbidden)
 		if out["code"] != "forbidden_path" {
 			t.Fatalf("%s: %v", rel, out)
 		}
 	}
-	mustNotExist(t, filepath.Join(mine, "secret.py"))
-	mustNotExist(t, filepath.Join(mine, "linked"))
+	wantNotExist(t, filepath.Join(mine, "secret.py"))
+	wantNotExist(t, filepath.Join(mine, "linked"))
 
 	// A destination folder that is a link out of the destination library.
 	if err := os.Symlink(outside, filepath.Join(mine, "escape")); err != nil {
 		t.Skipf("cannot create symlinks here: %v", err)
 	}
 	writeTestFile(t, filepath.Join(locked, "escape", "clip.py"), "x = 1\n")
-	out := postLibraryChange(t, srv, transferURL, map[string]any{"paths": []string{"escape/clip.py"}, "to_library_id": "mine"}, http.StatusForbidden)
+	out := serveJSON(t, srv, http.MethodPost, transferURL, map[string]any{"paths": []string{"escape/clip.py"}, "to_library_id": "mine"}, http.StatusForbidden)
 	if out["code"] != "forbidden_path" {
 		t.Fatalf("destination link: %v", out)
 	}
-	mustNotExist(t, filepath.Join(outside, "clip.py"))
+	wantNotExist(t, filepath.Join(outside, "clip.py"))
 }
 
 func TestTransferRollsBackEverythingWhenAFileCannotBeMoved(t *testing.T) {
@@ -216,7 +196,7 @@ func TestTransferRollsBackEverythingWhenAFileCannotBeMoved(t *testing.T) {
 		"utils.py":       "Z = 1\n",
 		"b/b.py":         "from utils import (\n", // does not parse, so its imports cannot be rewritten
 	})
-	out := postLibraryChange(t, srv, transferURL, map[string]any{
+	out := serveJSON(t, srv, http.MethodPost, transferURL, map[string]any{
 		"paths": []string{"a/a.py", "b/b.py"}, "to_library_id": "mine", "delete_source": true,
 	}, http.StatusUnprocessableEntity)
 	if out["code"] != "import_rewrite_failed" {
@@ -248,7 +228,7 @@ func TestRemovingOriginalsIsUndoneWhenOneCannotBeRemoved(t *testing.T) {
 	if err := removeTransferredSources(j, items); err == nil {
 		t.Fatal("expected the removal to fail")
 	}
-	mustNotExist(t, filepath.Join(dir, "a.py"))
+	wantNotExist(t, filepath.Join(dir, "a.py"))
 	j.rollback()
 	if readTestFile(t, filepath.Join(dir, "a.py")) != "x = 1\n" || readTestFile(t, filepath.Join(dir, "a.presets.json")) != "{}" {
 		t.Fatal("the removed originals were not restored")

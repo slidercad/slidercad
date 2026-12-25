@@ -67,12 +67,8 @@ func originFor(prev []config.Library, li libraryInput) config.LibraryOrigin {
 			return config.LibraryOrigin{}
 		}
 	}
-	for _, p := range prev {
-		if config.SamePath(p.Path, li.Path) {
-			return p.Origin
-		}
-	}
-	return config.LibraryOrigin{}
+	atPath, _ := libraryAt(prev, li.Path)
+	return atPath.Origin
 }
 
 // rememberPendingOrigin holds the origin of a folder downloaded during

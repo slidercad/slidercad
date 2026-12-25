@@ -1,9 +1,7 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,16 +21,13 @@ func newInstallTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 func TestResolveSourceNamesTheLatestCommit(t *testing.T) {
 	srv := newInstallTestServer(t, &stubDialogs{})
 
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/libraries/resolve-source?source=https://github.com/SliderCAD/models.git", nil))
+	rec := serve(srv, http.MethodGet, "/api/libraries/resolve-source?source=https://github.com/SliderCAD/models.git", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("resolve: %d %s", rec.Code, rec.Body.String())
 	}
 	var got resolvedSource
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Source != "github.com/slidercad/models" || got.Commit != libV1 || got.HTMLURL != "https://github.com/slidercad/models" {
+	decode(t, rec, &got)
+	if got.Source != "github.com/slidercad/models" || got.Commit != libV1 {
 		t.Fatalf("resolved = %+v", got)
 	}
 
@@ -41,8 +36,7 @@ func TestResolveSourceNamesTheLatestCommit(t *testing.T) {
 		"?source=":                  http.StatusBadRequest,
 		"?source=someone/elsewhere": http.StatusNotFound,
 	} {
-		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/libraries/resolve-source"+query, nil))
+		rec := serve(srv, http.MethodGet, "/api/libraries/resolve-source"+query, nil)
 		if rec.Code != want {
 			t.Errorf("resolve %s: %d, want %d", query, rec.Code, want)
 		}
@@ -52,10 +46,10 @@ func TestResolveSourceNamesTheLatestCommit(t *testing.T) {
 func TestInstallSourceDownloadsTheApprovedCommit(t *testing.T) {
 	srv := newInstallTestServer(t, &stubDialogs{})
 
-	postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "commit": "main"}, http.StatusBadRequest)
-	postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"source": "not a repo", "commit": libV1}, http.StatusBadRequest)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "commit": "main"}, http.StatusBadRequest)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"source": "not a repo", "commit": libV1}, http.StatusBadRequest)
 
-	out := postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "commit": libV1}, http.StatusOK)
+	out := serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "commit": libV1}, http.StatusOK)
 	if out["ok"] != true || out["config"] == nil || out["statuses"] == nil {
 		t.Fatalf("install response: %v", out)
 	}
@@ -76,7 +70,7 @@ func TestInstallSourceDownloadsTheApprovedCommit(t *testing.T) {
 		t.Fatalf("downloaded file: %q %v", b, err)
 	}
 
-	again := postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"source": "github.com/slidercad/models", "commit": libV2}, http.StatusConflict)
+	again := serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"source": "github.com/slidercad/models", "commit": libV2}, http.StatusConflict)
 	if again["code"] != "library_exists" || len(srv.cfgStore.Get().Libraries) != 1 {
 		t.Fatalf("second install: %v", again)
 	}
@@ -87,20 +81,14 @@ func TestInstallSourceAddsAnExistingWorkspaceFolder(t *testing.T) {
 	base := config.DefaultWorkspaceDir()
 	write := func(dir, manifest string) string {
 		p := filepath.Join(base, dir)
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(p, "library.json"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, p)
+		writeTestFile(t, filepath.Join(p, "library.json"), manifest)
 		return p
 	}
 	models := write("slidercad-models", `{"id":"slidercad_models","source":"github.com/slidercad/models"}`)
 	helpers := write("helpers", `{"id":"helpers"}`)
 	outside := filepath.Join(t.TempDir(), "elsewhere")
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, outside)
 
 	for _, body := range []map[string]any{
 		{"source": "github.com/slidercad/models", "existing_path": outside},
@@ -108,14 +96,14 @@ func TestInstallSourceAddsAnExistingWorkspaceFolder(t *testing.T) {
 		{"source": "github.com/slidercad/models", "existing_path": helpers},
 		{"id": "other", "existing_path": helpers},
 	} {
-		postLibraryChange(t, srv, "/api/libraries/install-source", body, http.StatusBadRequest)
+		serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", body, http.StatusBadRequest)
 	}
 	if n := len(srv.cfgStore.Get().Libraries); n != 0 {
 		t.Fatalf("refused requests added %d libraries", n)
 	}
 
-	postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "existing_path": models}, http.StatusOK)
-	postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"id": "helpers", "existing_path": helpers}, http.StatusOK)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "existing_path": models}, http.StatusOK)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"id": "helpers", "existing_path": helpers}, http.StatusOK)
 	libs := srv.cfgStore.Get().Libraries
 	if len(libs) != 2 {
 		t.Fatalf("libraries = %+v", libs)
@@ -126,17 +114,16 @@ func TestInstallSourceAddsAnExistingWorkspaceFolder(t *testing.T) {
 			t.Fatalf("added library = %+v", lib)
 		}
 	}
-	postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"id": "helpers", "existing_path": helpers}, http.StatusConflict)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"id": "helpers", "existing_path": helpers}, http.StatusConflict)
 }
 
 func TestInstallSourceIsDesktopOnly(t *testing.T) {
 	srv := newInstallTestServer(t, nil)
-	out := postLibraryChange(t, srv, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "commit": libV1}, http.StatusBadRequest)
+	out := serveJSON(t, srv, http.MethodPost, "/api/libraries/install-source", map[string]any{"source": "slidercad/models", "commit": libV1}, http.StatusBadRequest)
 	if out["code"] != "desktop_unavailable" {
 		t.Fatalf("install in server mode: %v", out)
 	}
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/libraries/resolve-source?source=slidercad/models", nil))
+	rec := serve(srv, http.MethodGet, "/api/libraries/resolve-source?source=slidercad/models", nil)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("resolve in server mode: %d", rec.Code)
 	}

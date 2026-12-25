@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
-	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/skills"
 )
 
@@ -22,19 +21,16 @@ const (
 )
 
 type skillsStatusResponse struct {
-	HasDesktop       bool                  `json:"has_desktop"`
-	Targets          []skills.TargetStatus `json:"targets"`
-	HasUpdates       bool                  `json:"has_updates"`
-	EmbeddedHash     string                `json:"embedded_hash"`
-	DismissedHash    string                `json:"dismissed_hash,omitempty"`
-	AppVersion       string                `json:"app_version"`
-	Build123dVersion string                `json:"build123d_version"`
+	Targets       []skills.TargetStatus `json:"targets"`
+	HasUpdates    bool                  `json:"has_updates"`
+	EmbeddedHash  string                `json:"embedded_hash"`
+	DismissedHash string                `json:"dismissed_hash,omitempty"`
 }
 
-// SetSkillAssets configures the embedded modeling skill filesystem.
 // msgSkillInstallUnavailable is the desktop_unavailable message for skill installs.
 const msgSkillInstallUnavailable = "Skill installation is unavailable in server mode"
 
+// SetSkillAssets configures the embedded modeling skill filesystem.
 func (s *Server) SetSkillAssets(skillFS fs.FS) {
 	s.skillFS = skillFS
 }
@@ -103,31 +99,21 @@ func writeSkillInstallError(w http.ResponseWriter, err error) {
 	writeError(w, status, code, err.Error())
 }
 
-// baseSkillsStatus describes the bundled skill without touching the host home
-// directory.
-func (s *Server) baseSkillsStatus(embeddedHash string) skillsStatusResponse {
-	return skillsStatusResponse{
-		Targets:          []skills.TargetStatus{},
-		EmbeddedHash:     embeddedHash,
-		AppVersion:       s.Version(),
-		Build123dVersion: skills.Build123dVersion,
-	}
-}
-
 func (s *Server) desktopSkillsStatus(homeDir, embeddedHash string) skillsStatusResponse {
 	cfg := s.cfgStore.Get()
-	status := s.baseSkillsStatus(embeddedHash)
-	status.HasDesktop = true
-	status.Targets = append(
+	targets := append(
 		skills.Inspect(homeDir, embeddedHash),
 		skills.InspectCustom(cfg.CustomSkillDirs, homeDir, embeddedHash)...,
 	)
-	skills.LinkTargets(status.Targets)
-	status.HasUpdates = slices.ContainsFunc(status.Targets, func(t skills.TargetStatus) bool {
-		return t.Status == skills.StatusUpdateAvailable
-	})
-	status.DismissedHash = cfg.DismissedSkillHash
-	return status
+	skills.LinkTargets(targets)
+	return skillsStatusResponse{
+		Targets: targets,
+		HasUpdates: slices.ContainsFunc(targets, func(t skills.TargetStatus) bool {
+			return t.Status == skills.StatusUpdateAvailable
+		}),
+		EmbeddedHash:  embeddedHash,
+		DismissedHash: cfg.DismissedSkillHash,
+	}
 }
 
 // statusAfterInstall reports the new target states and forgets a dismissed
@@ -154,7 +140,8 @@ func (s *Server) handleSkillsStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.hasDesktop() {
-		writeJSON(w, http.StatusOK, s.baseSkillsStatus(hash))
+		// A server build says nothing about the host's home folder.
+		writeJSON(w, http.StatusOK, skillsStatusResponse{Targets: []skills.TargetStatus{}, EmbeddedHash: hash})
 		return
 	}
 	home, ok := requireHomeDir(w)
@@ -248,49 +235,17 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	builtInID, isBuiltIn := skills.MatchBuiltInTarget(home, dest)
-	targetID := builtInID
+	targetID, isBuiltIn := skills.MatchBuiltInTarget(home, dest)
 	if !isBuiltIn {
 		targetID = skills.CustomTargetID(dest)
 	}
-	persistCustomDir := func() bool {
-		if isBuiltIn {
-			return true
-		}
-		if _, err := s.cfgStore.Update(func(c *config.Config) {
-			c.CustomSkillDirs = append(c.CustomSkillDirs, dest)
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
-			return false
-		}
-		return true
-	}
-
-	switch {
-	case inspectStatus == skills.StatusUpToDate:
-		if !persistCustomDir() {
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"cancelled": false,
-			"action":    "tracked",
-			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
-			"status":    s.statusAfterInstall(home, hash),
-		})
-	// A folder with local changes is tracked, never overwritten on adding: the
-	// user replaces it from the list, where they choose whether to back it up.
-	case inspectStatus == skills.StatusModified:
-		if !persistCustomDir() {
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"cancelled": false,
-			"action":    "modified",
-			"result":    skills.InstallResult{TargetID: targetID, Path: dest},
-			"status":    s.desktopSkillsStatus(home, hash),
-		})
+	action, result := "tracked", skills.InstallResult{TargetID: targetID, Path: dest}
+	switch inspectStatus {
+	case skills.StatusUpToDate:
+	case skills.StatusModified:
+		// A folder with local changes is tracked, never overwritten on adding: the
+		// user replaces it from the list, where they choose whether to back it up.
+		action = "modified"
 	default:
 		opts, ok := s.skillInstallOptions(w, nil, nil)
 		if !ok {
@@ -302,17 +257,20 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		installed.TargetID = targetID
-		if !persistCustomDir() {
+		action, result = "installed", installed
+	}
+	if !isBuiltIn {
+		if _, ok := s.updateConfig(w, func(c *config.Config) { c.CustomSkillDirs = append(c.CustomSkillDirs, dest) }); !ok {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"cancelled": false,
-			"action":    "installed",
-			"result":    installed,
-			"status":    s.statusAfterInstall(home, hash),
-		})
 	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"cancelled": false,
+		"action":    action,
+		"result":    result,
+		"status":    s.statusAfterInstall(home, hash),
+	})
 }
 
 func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request) {
@@ -340,18 +298,13 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 	}
 
 	found := false
-	if _, err := s.cfgStore.Update(func(c *config.Config) {
-		kept := make([]string, 0, len(c.CustomSkillDirs))
-		for _, dir := range c.CustomSkillDirs {
-			if skills.CustomTargetID(skills.ResolveCustomDest(dir)) == targetID {
-				found = true
-				continue
-			}
-			kept = append(kept, dir)
-		}
-		c.CustomSkillDirs = kept
-	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if _, ok := s.updateConfig(w, func(c *config.Config) {
+		c.CustomSkillDirs = slices.DeleteFunc(c.CustomSkillDirs, func(dir string) bool {
+			match := skills.CustomTargetID(skills.ResolveCustomDest(dir)) == targetID
+			found = found || match
+			return match
+		})
+	}); !ok {
 		return
 	}
 	if !found {
@@ -362,54 +315,6 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 		"ok":     true,
 		"status": s.statusAfterInstall(home, hash),
 	})
-}
-
-func (s *Server) handleSkillsSaveZip(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
-		return
-	}
-	skillFS, ok := s.requireSkill(w)
-	if !ok {
-		return
-	}
-	home, ok := requireHomeDir(w)
-	if !ok {
-		return
-	}
-
-	outPath, err := s.dialogs.SaveFile("Save SliderCAD Modeling Skill", home, skillZipFilename, "ZIP Archive", "*.zip")
-	if err != nil && !isDialogCancelError(err) {
-		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
-		return
-	}
-	if err != nil || strings.TrimSpace(outPath) == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
-		return
-	}
-	absPath, err := filepath.Abs(outPath)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_path", err.Error())
-		return
-	}
-	if err := rejectSymlinkTarget(absPath); err != nil {
-		if errors.Is(err, errSymlinkNotAllowed) {
-			writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
-		return
-	}
-
-	data, err := skills.BuildZip(skillFS, s.Version())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
-		return
-	}
-	if err := fsutil.WriteFileAtomic(absPath, data, 0o644); err != nil {
-		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": false, "path": absPath})
 }
 
 func (s *Server) handleSkillsDownload(w http.ResponseWriter, r *http.Request) {
@@ -442,10 +347,7 @@ func (s *Server) handleSkillsDismissUpdate(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if _, err := s.cfgStore.Update(func(c *config.Config) {
-		c.DismissedSkillHash = hash
-	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	if _, ok := s.updateConfig(w, func(c *config.Config) { c.DismissedSkillHash = hash }); !ok {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
