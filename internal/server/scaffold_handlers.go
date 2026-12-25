@@ -383,7 +383,7 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 
 // demoTargetDir resolves the folder a demo library goes in, which must be empty or not exist yet.
 func demoTargetDir(requested string) (string, error) {
-	targetDir := setup.ExpandPath(requested)
+	targetDir := config.ExpandPath(requested)
 	if targetDir == "" {
 		var err error
 		if targetDir, err = defaultDemoTargetDir(); err != nil {

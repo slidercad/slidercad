@@ -77,11 +77,6 @@ var rootOnlySkipDirs = map[string]struct{}{
 	"test":    {},
 }
 
-// ExpandPath expands a leading "~" to the user's home directory and cleans the path.
-func ExpandPath(p string) string {
-	return config.ExpandPath(p)
-}
-
 // InspectProjectDir inspects a folder path without running Python so UI feedback is instant.
 func InspectProjectDir(dir string) ProjectDirInfo {
 	clean := config.ExpandPath(dir)

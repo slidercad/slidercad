@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 // Library represents a configured build123d project / model library folder.
@@ -54,7 +56,7 @@ func NormalizeLibraries(libs []Library) []Library {
 		if lib.Path == "" {
 			continue
 		}
-		key := pathDedupeKey(lib.Path)
+		key := fsutil.PathKey(lib.Path)
 		if _, dup := seenPaths[key]; dup {
 			continue
 		}

@@ -153,7 +153,7 @@ func (s *Server) handleInstallSource(w http.ResponseWriter, r *http.Request) {
 // library.json names the requested library. It stays untracked until the user
 // checks it for updates, which adopts it.
 func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req installSourceRequest) {
-	dir, err := filepath.Abs(setup.ExpandPath(req.ExistingPath))
+	dir, err := filepath.Abs(config.ExpandPath(req.ExistingPath))
 	base := config.DefaultWorkspaceDir()
 	// Only SliderCAD's own workspace, so a request cannot probe arbitrary folders.
 	if err != nil || base == "" || config.SamePath(dir, base) || !isPathInside(dir, base) {

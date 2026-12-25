@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
-	"github.com/slidercad/slidercad/internal/setup"
 )
 
 // configResponse answers every request that reads or changes the config.
@@ -85,10 +84,10 @@ func (s *Server) applyConfigUpdate(c *config.Config, req configUpdate) {
 		}
 	}
 	if req.PythonPath != nil {
-		c.PythonPath = setup.ExpandPath(*req.PythonPath)
+		c.PythonPath = config.ExpandPath(*req.PythonPath)
 	}
 	if req.ExportDir != nil {
-		c.ExportDir = setup.ExpandPath(*req.ExportDir)
+		c.ExportDir = config.ExpandPath(*req.ExportDir)
 	}
 	if req.OnboardingSkipped != nil {
 		c.OnboardingSkipped = *req.OnboardingSkipped

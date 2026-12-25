@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 const (
@@ -139,7 +141,7 @@ func NormalizeCustomSkillDirs(dirs []string) []string {
 	seen := make(map[string]struct{}, len(dirs))
 	for _, dir := range dirs {
 		dir = ExpandPath(dir)
-		key := pathDedupeKey(dir)
+		key := fsutil.PathKey(dir)
 		if _, dup := seen[key]; dup || dir == "" {
 			continue
 		}

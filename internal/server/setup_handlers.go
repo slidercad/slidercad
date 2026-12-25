@@ -86,7 +86,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	target := setup.ExpandPath(req.TargetDir)
+	target := config.ExpandPath(req.TargetDir)
 	if !s.checkNewLibraryDir(w, target) {
 		return
 	}
@@ -284,7 +284,7 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	dir := setup.ExpandPath(req.Path)
+	dir := config.ExpandPath(req.Path)
 	if !s.checkNewLibraryDir(w, dir) {
 		return
 	}
@@ -330,7 +330,7 @@ func (s *Server) readOnlyLibraryForPath(target string) (config.Library, bool) {
 		if !lib.ReadOnly {
 			continue
 		}
-		libPath := setup.ExpandPath(lib.Path)
+		libPath := config.ExpandPath(lib.Path)
 		if libPath != "" && isPathInside(resolvedTarget, resolvePathWithMissingTail(libPath)) {
 			return lib, true
 		}
@@ -363,8 +363,8 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	exportDir := setup.ExpandPath(req.ExportDir)
-	pythonPath := setup.ExpandPath(req.PythonPath)
+	exportDir := config.ExpandPath(req.ExportDir)
+	pythonPath := config.ExpandPath(req.PythonPath)
 
 	// Keep python_path empty when it matches SliderCAD's auto-detected shared venv.
 	// Explicit choices (such as a specific library .venv or conda env) are persisted so

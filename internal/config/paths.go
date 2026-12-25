@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 // ExpandPath expands a leading "~" to the user's home directory and cleans the path.
@@ -25,14 +27,6 @@ func ExpandPath(p string) string {
 	return filepath.Clean(trimmed)
 }
 
-func pathDedupeKey(p string) string {
-	clean := filepath.Clean(p)
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(clean)
-	}
-	return clean
-}
-
 // SamePath reports whether two filesystem paths refer to the same location after
 // expanding leading "~" and cleaning separators (case-insensitive on Windows).
 func SamePath(a, b string) bool {
@@ -41,7 +35,7 @@ func SamePath(a, b string) bool {
 	if ea == "" || eb == "" {
 		return false
 	}
-	return pathDedupeKey(ea) == pathDedupeKey(eb)
+	return fsutil.PathKey(ea) == fsutil.PathKey(eb)
 }
 
 // ConfigDir returns ~/.config/slidercad (or OS equivalent), creating it if needed.
