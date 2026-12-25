@@ -368,3 +368,23 @@ def test_show_current_reports_a_component_preset_file_it_cannot_read(
     open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets={})
     assert cli_main(["show", "--current"]) == 1
     assert "lib/components/tab: Invalid JSON" in capsys.readouterr().out
+
+
+def test_show_current_blames_a_bad_setting_on_the_command_line(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
+    open_in_app(model="lib/box", preset="big", params=_on_screen(width=81.5), component_presets=picks)
+    assert cli_main(["show", "--current", "--with", "widht=10"]) == 2
+    assert "--with widht: no such parameter" in capsys.readouterr().err
+
+
+def test_show_current_takes_no_settings_until_the_app_has_the_values(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    open_in_app(model="lib/box")
+    assert cli_main(["show", "--current"]) == 0
+    capsys.readouterr()
+    assert cli_main(["show", "--current", "--with", "width=10"]) == 1
+    text = capsys.readouterr().out
+    assert "has not loaded this model's values" in text and "WITH PRESET" not in text

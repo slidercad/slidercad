@@ -137,8 +137,9 @@ def run_show(
         "presets": [],
         "links": [],
     }
+    changed: list[str] = []
     if open_model is not None:
-        result["current"] = {"preset": open_model.preset, "changed": []}
+        result["current"] = {"preset": open_model.preset, "changed": changed}
     if item["kind"] == "script" or item["error"]:
         return result
 
@@ -175,14 +176,17 @@ def run_show(
             result["error"] = f"Could not compare what is on screen with its preset: {exc}"
             return result
         result["current"]["changed"] = changed
-        preset, settings, evaluating = open_model.preset, [*changed, *settings], has_geometry
+        preset, evaluating = open_model.preset, has_geometry
+    elif open_model is not None and settings and not result["error"]:
+        result["error"] = "SliderCAD has not loaded this model's values, so there is nothing for --with to change"
+        return result
     if evaluating and not result["error"]:
         try:
-            result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings)
+            result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings, on_screen=changed)
+        except workspace.SetupError:
+            raise
         except Exception as exc:
             # What is on screen can be a moment behind the files, which is no reason to show nothing.
-            if isinstance(exc, workspace.SetupError) and open_model is None:
-                raise
             result["error"] = f"Could not evaluate these values: {exc}"
     return result
 
