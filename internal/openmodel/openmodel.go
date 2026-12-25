@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,14 +52,9 @@ func Publish(dir string) (*Publisher, error) {
 		return nil, err
 	}
 	removeLeftovers(dir)
-	lock, err := os.CreateTemp(dir, "app-*"+lockSuffix)
+	lock, err := createLock(dir)
 	if err != nil {
 		return nil, err
-	}
-	if err := lockExclusive(lock, true); err != nil {
-		_ = lock.Close()
-		_ = os.Remove(lock.Name())
-		return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
 	}
 	p := &Publisher{lock: lock, statePath: statePathFor(lock.Name())}
 	if err := p.Set(State{}); err != nil {
@@ -66,6 +62,26 @@ func Publish(dir string) (*Publisher, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+// createLock makes a lock file in dir and locks it.
+func createLock(dir string) (*os.File, error) {
+	for {
+		lock, err := os.CreateTemp(dir, "app-*"+lockSuffix)
+		if err != nil {
+			return nil, err
+		}
+		if err := lockExclusive(lock, true); err != nil {
+			_ = lock.Close()
+			_ = os.Remove(lock.Name())
+			return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
+		}
+		// Until it was locked, another app that is starting could take it for a leftover and remove it.
+		if _, err := os.Stat(lock.Name()); !errors.Is(err, fs.ErrNotExist) {
+			return lock, nil
+		}
+		_ = lock.Close()
+	}
 }
 
 // Set replaces the published state.
@@ -141,16 +157,23 @@ func isHeld(lockPath string) bool {
 	return errors.Is(lockShared(f), errHeld)
 }
 
+// removeLeftovers removes the files of apps that no longer run. It holds each lock meanwhile, so an app that
+// has just made its lock file finds out once it gets the lock itself.
 func removeLeftovers(dir string) {
 	for _, lockPath := range lockFiles(dir) {
 		f, err := os.OpenFile(lockPath, os.O_RDWR, 0)
 		if err != nil {
 			continue
 		}
-		err = lockExclusive(f, false)
+		if lockExclusive(f, false) != nil {
+			_ = f.Close()
+			continue
+		}
+		_ = os.Remove(statePathFor(lockPath))
+		err = os.Remove(lockPath)
 		_ = f.Close()
-		if err == nil {
-			_ = os.Remove(statePathFor(lockPath))
+		if err != nil {
+			// Windows removes a file only once nobody has it open, which spares one an app has just made.
 			_ = os.Remove(lockPath)
 		}
 	}
