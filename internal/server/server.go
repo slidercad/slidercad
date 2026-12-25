@@ -134,7 +134,7 @@ type Server struct {
 	envUpgrading atomic.Bool
 }
 
-// SetVersion sets the build version reported by /api/config and /api/health.
+// SetVersion sets the build version reported by /api/config.
 func (s *Server) SetVersion(v string) {
 	if trimmed := strings.TrimSpace(v); trimmed != "" {
 		s.version = trimmed
@@ -382,12 +382,11 @@ func (s *Server) middleware(next http.Handler, allowWailsInternal bool) http.Han
 }
 
 func (s *Server) registerRoutes() {
-	// Config & Health
+	// Config
 	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	s.mux.HandleFunc("POST /api/config", s.handleSaveConfig)
 	s.mux.HandleFunc("POST /api/config/appearance", s.handleSaveAppearance)
 	s.mux.HandleFunc("POST /api/config/layouts", s.handleSaveLayouts)
-	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 
 	// Onboarding & Environment Setup
 	s.mux.HandleFunc("GET /api/setup/defaults", s.handleSetupDefaults)
@@ -455,7 +454,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/skills/install", s.handleSkillsInstall)
 	s.mux.HandleFunc("POST /api/skills/install-custom", s.handleSkillsInstallCustom)
 	s.mux.HandleFunc("POST /api/skills/custom/remove", s.handleSkillsRemoveCustom)
-	s.mux.HandleFunc("POST /api/skills/save-zip", s.handleSkillsSaveZip)
 	s.mux.HandleFunc("GET /api/skills/download", s.handleSkillsDownload)
 	s.mux.HandleFunc("POST /api/skills/dismiss-update", s.handleSkillsDismissUpdate)
 

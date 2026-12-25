@@ -13,7 +13,6 @@ import type {
 	ExportFormat,
 	ExportQuality,
 	ExportResult,
-	HealthCheckResponse,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
 	Library,
@@ -168,10 +167,6 @@ export function saveLayouts(layouts: SavedLayout[]): Promise<void> {
 		method: 'POST',
 		body: JSON.stringify({ layouts }),
 	});
-}
-
-export function getHealth(): Promise<HealthCheckResponse> {
-	return fetchJSON<HealthCheckResponse>('/api/health');
 }
 
 export function getSetupDefaults(): Promise<SetupDefaultsResponse> {

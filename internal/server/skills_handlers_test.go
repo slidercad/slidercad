@@ -21,7 +21,6 @@ type skillsTestResponse struct {
 	Code      string                 `json:"code"`
 	Cancelled bool                   `json:"cancelled"`
 	Action    string                 `json:"action"`
-	Path      string                 `json:"path"`
 	Result    *skills.InstallResult  `json:"result"`
 	Results   []skills.InstallResult `json:"results"`
 	Status    skillsStatusResponse   `json:"status"`
@@ -409,47 +408,6 @@ func TestSkillsCustomLifecycleAndRemove(t *testing.T) {
 	}
 }
 
-func TestSkillsSaveZip(t *testing.T) {
-	dialogs := &stubDialogs{}
-	srv := newTestServer(t, dialogs)
-	home := testHomeDir(t)
-
-	if resp := postSkills(t, srv, "/api/skills/save-zip", "", http.StatusOK); !resp.OK || !resp.Cancelled {
-		t.Fatalf("expected cancelled, got %+v", resp)
-	}
-	if dialogs.lastSaveDir != home || dialogs.lastSave != "slidercad-modeling-skill.zip" {
-		t.Fatalf("dialog defaults = %q %q", dialogs.lastSaveDir, dialogs.lastSave)
-	}
-
-	out := filepath.Join(t.TempDir(), "skill.zip")
-	dialogs.savePath = out
-	resp := postSkills(t, srv, "/api/skills/save-zip", "", http.StatusOK)
-	if !resp.OK || resp.Cancelled || resp.Path != out {
-		t.Fatalf("unexpected response: %+v", resp)
-	}
-	data, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("read zip: %v", err)
-	}
-	assertSkillZip(t, data)
-
-	secret := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(secret, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "link.zip")
-	if err := os.Symlink(secret, link); err != nil {
-		t.Skipf("symlinks unsupported on this platform: %v", err)
-	}
-	dialogs.savePath = link
-	if resp := postSkills(t, srv, "/api/skills/save-zip", "", http.StatusConflict); resp.Code != "symlink_not_allowed" {
-		t.Fatalf("code = %q", resp.Code)
-	}
-	if data, err := os.ReadFile(secret); err != nil || string(data) != "keep" {
-		t.Fatalf("symlink target overwritten: %q %v", data, err)
-	}
-}
-
 func TestSkillsServerMode(t *testing.T) {
 	srv := newTestServer(t, nil)
 	home := testHomeDir(t)
@@ -468,7 +426,6 @@ func TestSkillsServerMode(t *testing.T) {
 		"/api/skills/install",
 		"/api/skills/install-custom",
 		"/api/skills/custom/remove",
-		"/api/skills/save-zip",
 		"/api/skills/dismiss-update",
 	} {
 		if resp := postSkills(t, srv, target, `{"target_ids":["codex"]}`, http.StatusBadRequest); resp.Code != "desktop_unavailable" {
@@ -502,7 +459,6 @@ func TestSkillsUnavailable(t *testing.T) {
 		{http.MethodPost, "/api/skills/install"},
 		{http.MethodPost, "/api/skills/install-custom"},
 		{http.MethodPost, "/api/skills/custom/remove"},
-		{http.MethodPost, "/api/skills/save-zip"},
 		{http.MethodPost, "/api/skills/dismiss-update"},
 	}
 	for _, req := range requests {

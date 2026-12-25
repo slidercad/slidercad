@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
-	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/skills"
 )
 
@@ -362,54 +361,6 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 		"ok":     true,
 		"status": s.statusAfterInstall(home, hash),
 	})
-}
-
-func (s *Server) handleSkillsSaveZip(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w, msgSkillInstallUnavailable) {
-		return
-	}
-	skillFS, ok := s.requireSkill(w)
-	if !ok {
-		return
-	}
-	home, ok := requireHomeDir(w)
-	if !ok {
-		return
-	}
-
-	outPath, err := s.dialogs.SaveFile("Save SliderCAD Modeling Skill", home, skillZipFilename, "ZIP Archive", "*.zip")
-	if err != nil && !isDialogCancelError(err) {
-		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
-		return
-	}
-	if err != nil || strings.TrimSpace(outPath) == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
-		return
-	}
-	absPath, err := filepath.Abs(outPath)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_path", err.Error())
-		return
-	}
-	if err := rejectSymlinkTarget(absPath); err != nil {
-		if errors.Is(err, errSymlinkNotAllowed) {
-			writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
-		return
-	}
-
-	data, err := skills.BuildZip(skillFS, s.Version())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
-		return
-	}
-	if err := fsutil.WriteFileAtomic(absPath, data, 0o644); err != nil {
-		writeError(w, http.StatusInternalServerError, "skill_zip_failed", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": false, "path": absPath})
 }
 
 func (s *Server) handleSkillsDownload(w http.ResponseWriter, r *http.Request) {

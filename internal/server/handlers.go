@@ -432,36 +432,6 @@ func (s *Server) handleSaveLayouts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	running, lastErr := s.worker.Status()
-	starting := s.worker.Starting()
-	if starting || !running {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"version":         s.Version(),
-			"worker_running":  running,
-			"worker_starting": starting,
-			"worker_error":    lastErr,
-			"health":          nil,
-			"health_error":    "",
-		})
-		return
-	}
-
-	health, healthErr := s.worker.Health(r.Context())
-	healthErrStr := ""
-	if healthErr != nil {
-		healthErrStr = healthErr.Error()
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"version":         s.Version(),
-		"worker_running":  running,
-		"worker_starting": false,
-		"worker_error":    lastErr,
-		"health":          health,
-		"health_error":    healthErrStr,
-	})
-}
-
 func nearestExistingDir(p string) string {
 	cur := setup.ExpandPath(p)
 	for cur != "" {

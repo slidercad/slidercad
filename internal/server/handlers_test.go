@@ -34,7 +34,6 @@ type stubDialogs struct {
 	lastDirStart string
 	filePath     string
 	fileErr      error
-	savePath     string
 	saveErr      error
 	lastSaveDir  string
 	lastSave     string
@@ -58,10 +57,7 @@ func (d *stubDialogs) ChooseFile(title, startDir string) (string, error) {
 func (d *stubDialogs) SaveFile(title, defaultDir, defaultFilename, filterName, filterPattern string) (string, error) {
 	d.lastSaveDir = defaultDir
 	d.lastSave = defaultFilename
-	if d.saveErr != nil {
-		return "", d.saveErr
-	}
-	return d.savePath, nil
+	return "", d.saveErr
 }
 
 type stubWindow struct {
@@ -3362,10 +3358,10 @@ func TestDefaultDemoTargetDirAndDemoScaffoldAppendsExistingLibraries(t *testing.
 	}
 }
 
-func TestVersionReportingInConfigAndHealth(t *testing.T) {
+func TestConfigReportsTheVersion(t *testing.T) {
 	srv := newTestServer(t, nil)
 
-	checkVersions := func(want string) {
+	checkVersion := func(want string) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/config", nil))
@@ -3380,25 +3376,11 @@ func TestVersionReportingInConfigAndHealth(t *testing.T) {
 			t.Fatalf("/api/config version = %q, want %q", cfg.Version, want)
 		}
 
-		rec = httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/health", nil))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /api/health status = %d, body = %s", rec.Code, rec.Body.String())
-		}
-		var health struct {
-			Version string `json:"version"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &health); err != nil {
-			t.Fatalf("decode /api/health: %v", err)
-		}
-		if health.Version != want {
-			t.Fatalf("/api/health version = %q, want %q", health.Version, want)
-		}
 	}
 
-	checkVersions("dev")
+	checkVersion("dev")
 	srv.SetVersion("v0.1.0-alpha")
-	checkVersions("v0.1.0-alpha")
+	checkVersion("v0.1.0-alpha")
 }
 
 type initContextResponse struct {

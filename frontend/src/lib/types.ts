@@ -201,14 +201,6 @@ export interface SetupLogEvent {
 	line: string;
 }
 
-export interface HealthCheckResponse {
-	worker_running: boolean;
-	worker_starting?: boolean;
-	worker_error: string;
-	health?: HealthResponse | null;
-	health_error?: string;
-}
-
 export interface DialogResponse {
 	path: string;
 	cancelled: boolean;
