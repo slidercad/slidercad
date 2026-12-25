@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 func setTestHomeEnv(t *testing.T, home string) {
@@ -36,7 +37,7 @@ func findTestPython(t *testing.T) string {
 			continue
 		}
 		cmd := exec.Command(p, "--version")
-		configureCmd(cmd)
+		proctree.HideConsole(cmd)
 		if err := cmd.Run(); err == nil {
 			return p
 		}

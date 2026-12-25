@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 // UpgradePreview is what uv would change if the CAD packages were upgraded.
@@ -37,7 +38,7 @@ func PreviewUpgrade(ctx context.Context, opts InstallOptions) (UpgradePreview, e
 	args, dir := cadInstallPlan(venvPython, filepath.Dir(venvDir), true, FindRequirementsFiles(opts.LibraryRoots))
 	args = append(args, "--dry-run")
 	cmd := exec.CommandContext(ctx, uvPath, args...)
-	configureCmd(cmd)
+	proctree.HideConsole(cmd)
 	if st, err := os.Stat(dir); err == nil && st.IsDir() {
 		cmd.Dir = dir
 	}

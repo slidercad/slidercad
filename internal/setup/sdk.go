@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 var sdkVersionRe = regexp.MustCompile(`(?m)^__version__\s*=\s*"([^"]+)"`)
@@ -208,7 +209,7 @@ func EnsureManagedVenvSDK(ctx context.Context, pythonPath string, sdkFS fs.FS) e
 	}
 
 	cmd := exec.CommandContext(ctx, managedPy, "-c", "import slidercad; print(getattr(slidercad, '__version__', ''))")
-	configureCmd(cmd)
+	proctree.HideConsole(cmd)
 	if out, err := cmd.Output(); err == nil && strings.TrimSpace(string(out)) == wantVer {
 		return nil
 	}

@@ -13,8 +13,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const createNoWindow = 0x08000000
-
 // Tree is a process and everything it started.
 type Tree struct {
 	process *os.Process
@@ -22,11 +20,17 @@ type Tree struct {
 	job     windows.Handle
 }
 
-// Configure keeps cmd from opening a console window.
+// Configure prepares cmd for Attach, which needs nothing on Windows, and keeps it from opening a
+// console window.
 func Configure(cmd *exec.Cmd) {
+	HideConsole(cmd)
+}
+
+// HideConsole keeps cmd from opening a console window.
+func HideConsole(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createNoWindow,
+		CreationFlags: windows.CREATE_NO_WINDOW,
 	}
 }
 

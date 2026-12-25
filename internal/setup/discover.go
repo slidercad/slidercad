@@ -15,6 +15,7 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 type rawCandidate struct {
@@ -277,7 +278,7 @@ func discoverPyLauncherPaths(ctx context.Context) []string {
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, pyExe, "-0p")
-	configureCmd(cmd)
+	proctree.HideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil

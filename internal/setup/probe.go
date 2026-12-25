@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 const (
@@ -158,7 +159,7 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 	defer cancel()
 
 	cmd := exec.CommandContext(probeCtx, cleanPath, "-c", probeSnippet)
-	configureCmd(cmd)
+	proctree.HideConsole(cmd)
 	// Stop waiting for output shortly after a timeout kill, even if a child
 	// process the interpreter started still holds stdout open.
 	cmd.WaitDelay = time.Second

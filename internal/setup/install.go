@@ -14,6 +14,7 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 // InstallOptions configures automated shared SliderCAD virtual environment creation and package setup.
@@ -247,7 +248,7 @@ func runStreamingCmd(
 	report reporter,
 ) error {
 	cmd := exec.CommandContext(ctx, binary, args...)
-	configureCmd(cmd)
+	proctree.HideConsole(cmd)
 	if workDir != "" {
 		if st, err := os.Stat(workDir); err == nil && st.IsDir() {
 			cmd.Dir = workDir
