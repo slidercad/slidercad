@@ -117,10 +117,17 @@ class WorkspaceLayout {
 		this.shown = inFront(this.shown, [pane]);
 	}
 
+	/**
+	 * What `show` last put on screen, in a new object each time. That is a pane the user opened, not one that
+	 * came out along with it or from behind another's tab.
+	 */
+	opened = $state.raw<{ pane: PaneId } | null>(null);
+
 	/** Puts a pane on screen: in front of its slot, and opened with its group if it is collapsed. */
 	show(pane: PaneId): void {
 		this.bringToFront(pane);
 		if (this.isCollapsed(pane)) this.setArrangement(openPanes(this.arrangement, [pane]));
+		this.opened = { pane };
 	}
 
 	isCollapsed(pane: PaneId): boolean {

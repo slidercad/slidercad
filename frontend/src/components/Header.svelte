@@ -14,6 +14,7 @@
 	import MenuItem from './MenuItem.svelte';
 	import IconButton from './IconButton.svelte';
 	import { iconButtonClass } from '../lib/iconButton';
+	import { dropdownMenu } from '../lib/dropdownMenu';
 
 	let isMac = $derived(studio.os === 'darwin');
 
@@ -81,9 +82,6 @@
 	function selectTheme(themeId: string) {
 		// The theme applies either way; Settings is where a failed save is reported.
 		studio.setTheme(themeId).catch(() => {});
-		if (document.activeElement instanceof HTMLElement) {
-			document.activeElement.blur();
-		}
 	}
 </script>
 
@@ -124,7 +122,7 @@
 		<LayoutMenu />
 
 		<!-- Theme Switcher Dropdown -->
-		<div class="dropdown dropdown-end">
+		<div class="dropdown dropdown-end" {@attach dropdownMenu}>
 			<div
 				tabindex="0"
 				role="button"

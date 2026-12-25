@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slidercad/slidercad/internal/openmodel"
 )
@@ -54,6 +55,11 @@ func fakePython(args []string) int {
 		if code, ok := strings.CutPrefix(a, "exit="); ok {
 			n, _ := strconv.Atoi(code)
 			return n
+		}
+		// Says that it runs by making a file, and stays.
+		if started, ok := strings.CutPrefix(a, "wait="); ok {
+			_ = os.WriteFile(started, nil, 0o644)
+			time.Sleep(20 * time.Second)
 		}
 	}
 	return 0

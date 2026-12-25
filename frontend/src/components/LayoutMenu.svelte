@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dropdownMenu } from '../lib/dropdownMenu';
 	import { iconButtonClass } from '../lib/iconButton';
 	import { BUILT_IN_LAYOUTS, type NamedLayout } from '../lib/layout';
 	import { layouts } from '../lib/layouts.svelte';
@@ -18,26 +19,6 @@
 	 */
 
 	let allKeys = $derived(allPanesKeys(studio));
-
-	/** The menu is open while something in it has the focus. */
-	function closeMenu() {
-		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-	}
-
-	function pick(layout: NamedLayout) {
-		layouts.pick(layout);
-		closeMenu();
-	}
-
-	function toggleAll() {
-		workspaceLayout.toggleAll();
-		closeMenu();
-	}
-
-	function openDialog(dialog: 'save' | 'manage') {
-		closeMenu();
-		layouts.dialog = dialog;
-	}
 </script>
 
 {#snippet item(layout: NamedLayout, title: string)}
@@ -46,7 +27,7 @@
 			label={layout.name}
 			{title}
 			selected={layouts.inUse?.name === layout.name}
-			onclick={() => pick(layout)}
+			onclick={() => layouts.pick(layout)}
 		>
 			{#snippet leading()}
 				<LayoutIcon arrangement={layout.arrangement} class="menu-list__icon" />
@@ -55,7 +36,7 @@
 	</li>
 {/snippet}
 
-<div class="dropdown dropdown-end">
+<div class="dropdown dropdown-end" {@attach dropdownMenu}>
 	<div
 		tabindex="0"
 		role="button"
@@ -85,7 +66,7 @@
 			<MenuItem
 				icon={workspaceLayout.anyOnScreen ? LucideEyeOff : LucideEye}
 				label={workspaceLayout.anyOnScreen ? 'Collapse All Panes' : 'Restore Panes'}
-				onclick={toggleAll}
+				onclick={() => workspaceLayout.toggleAll()}
 			>
 				{#snippet trailing()}
 					{#if allKeys}
@@ -95,11 +76,11 @@
 			</MenuItem>
 		</li>
 		<li>
-			<MenuItem icon={LucidePlus} label="Save Current Layout…" onclick={() => openDialog('save')} />
+			<MenuItem icon={LucidePlus} label="Save Current Layout…" onclick={() => (layouts.dialog = 'save')} />
 		</li>
 		{#if layouts.saved.length > 0}
 			<li>
-				<MenuItem icon={LucideListChecks} label="Manage Layouts…" onclick={() => openDialog('manage')} />
+				<MenuItem icon={LucideListChecks} label="Manage Layouts…" onclick={() => (layouts.dialog = 'manage')} />
 			</li>
 		{/if}
 	</ul>

@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestSetupOnboardingHandlers(t *testing.T) {
@@ -70,6 +72,29 @@ func TestSetupOnboardingHandlers(t *testing.T) {
 	}
 	if cfgResp.Config.ExportDir != config.DefaultExportDir() {
 		t.Fatalf("blank export dir saved as %q, want the default", cfgResp.Config.ExportDir)
+	}
+}
+
+func TestSetupCompleteKeepsAPythonWhosePathDiffersOnlyInCase(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("such paths are different files only where case counts")
+	}
+	srv := newTestServer(t, nil)
+	venvDir, err := config.StudioVenvDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := filepath.Join(venvDir, "bin", "python")
+	testutil.WriteFile(t, shared, "")
+	if config.StudioVenvPython() != shared {
+		t.Fatalf("shared python = %q", config.StudioVenvPython())
+	}
+	other := filepath.Join(filepath.Dir(venvDir), strings.ToUpper(filepath.Base(venvDir)), "bin", "python")
+	for chosen, want := range map[string]string{shared: "", other: other} {
+		mustServe(t, srv, http.MethodPost, "/api/setup/complete", map[string]any{"python_path": chosen})
+		if got := srv.cfgStore.Get().PythonPath; got != want {
+			t.Errorf("choosing %q saved %q, want %q", chosen, got, want)
+		}
 	}
 }
 

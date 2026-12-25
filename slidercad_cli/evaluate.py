@@ -33,11 +33,12 @@ def evaluate(
     fields: Sequence[Field],
     preset: str | None,
     settings: Sequence[str],
+    on_screen: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """The answers for `preset` (default Base) with each `PATH=VALUE` of `settings` applied in order.
+    """The answers for `preset` (default Base) with each `PATH=VALUE` applied in order: `on_screen`, then `settings`.
 
-    Raises SetupError when the preset or a setting is not one the model takes, and ValueError when
-    the params class refuses the values.
+    Raises SetupError when the preset or one of `settings` is not one the model takes, and ValueError when one of
+    `on_screen` is not, or the params class refuses the values.
     """
     bundles = workspace.collect_component_bundles(state, fields)
     try:
@@ -49,6 +50,11 @@ def evaluate(
         **(entry.get("component_presets") or {}),
         **((entry.get("user_layer") or {}).get("component_presets") or {}),
     }
+    for setting in on_screen:
+        try:
+            _apply_setting(values, fields, bundles, picks, setting)
+        except workspace.SetupError as exc:  # not something the caller typed
+            raise ValueError(str(exc)) from exc
     for setting in settings:
         _apply_setting(values, fields, bundles, picks, setting)
     bind_values(values, fields)
@@ -58,7 +64,7 @@ def evaluate(
         raise ValueError(answer["error"])
     return {
         "preset": preset_key,
-        "with": list(settings),
+        "with": [*on_screen, *settings],
         "fields": list(_field_answers(fields, values, values, answer["fields"], bundles, picks)),
     }
 

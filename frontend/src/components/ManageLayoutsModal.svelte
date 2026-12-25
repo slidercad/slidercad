@@ -15,6 +15,10 @@
 	let busy = $state(false);
 	let error = $state('');
 	let nameInputEl: HTMLInputElement | undefined = $state();
+	let listEl: HTMLUListElement | undefined = $state();
+	let keepButtonEl: HTMLButtonElement | undefined = $state();
+	let closeButtonEl: HTMLButtonElement | undefined = $state();
+	const takenId = $props.id();
 
 	let open = $derived(layouts.dialog === 'manage');
 	let cleanName = $derived(cleanLayoutName(newName));
@@ -35,7 +39,7 @@
 
 	/** Escape leaves the row being changed first, then the dialog. */
 	function cancel() {
-		if (editing && !busy) editing = null;
+		if (editing && !busy) leave();
 		else closeModal();
 	}
 
@@ -44,17 +48,42 @@
 		newName = name;
 		error = '';
 		await tick();
+		// WebKit does not focus a box for selecting its text.
+		nameInputEl?.focus();
 		nameInputEl?.select();
 	}
 
-	async function run(change: () => Promise<void>) {
+	async function startDelete(name: string) {
+		editing = { name, action: 'delete' };
+		await tick();
+		keepButtonEl?.focus();
+	}
+
+	/** The pressed button goes away with each step, so the focus is handed to the one that takes its place. */
+	async function focusButton(label: string) {
+		await tick();
+		listEl?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus();
+	}
+
+	/** Back to the row's buttons, on the one that was pressed. */
+	function leave() {
+		if (!editing) return;
+		const { name, action } = editing;
+		editing = null;
+		void focusButton(`${action === 'rename' ? 'Rename' : 'Delete'} ${name}`);
+	}
+
+	async function run(change: () => Promise<void>, done: () => void) {
 		busy = true;
 		error = '';
 		try {
 			await change();
 			editing = null;
+			done();
 		} catch (err) {
 			error = errorMessage(err);
+			// What had the focus was off meanwhile, which drops it.
+			void tick().then(() => (nameInputEl ?? keepButtonEl)?.focus());
 		} finally {
 			busy = false;
 		}
@@ -64,8 +93,13 @@
 		e.preventDefault();
 		const name = editing?.name;
 		if (!name || !cleanName || nameTaken) return;
-		if (cleanName === name) editing = null;
-		else void run(() => layouts.rename(name, cleanName));
+		const next = cleanName;
+		if (next === name) leave();
+		else
+			void run(
+				() => layouts.rename(name, next),
+				() => void focusButton(`Rename ${next}`),
+			);
 	}
 </script>
 
@@ -76,7 +110,7 @@
 				No saved layouts. Save one from the layout menu in the title bar.
 			</div>
 		{:else}
-			<ul class="space-y-1" aria-label="Saved layouts">
+			<ul bind:this={listEl} class="space-y-1" aria-label="Saved layouts">
 				{#each layouts.saved as { name, arrangement } (name)}
 					{@const action = editing && sameLayoutName(editing.name, name) ? editing.action : null}
 					<li class="rounded-field border border-base-300 px-2 py-1 text-xs">
@@ -92,6 +126,7 @@
 										maxlength="60"
 										aria-label="New name for {name}"
 										aria-invalid={nameTaken ? 'true' : undefined}
+										aria-describedby={nameTaken ? takenId : undefined}
 										class="input-bordered input min-w-0 flex-1 input-xs"
 										class:input-error={nameTaken}
 									/>
@@ -102,12 +137,7 @@
 									>
 										Rename
 									</button>
-									<button
-										type="button"
-										class="btn btn-ghost btn-xs"
-										disabled={busy}
-										onclick={() => (editing = null)}
-									>
+									<button type="button" class="btn btn-ghost btn-xs" disabled={busy} onclick={leave}>
 										Cancel
 									</button>
 								</form>
@@ -118,15 +148,20 @@
 										type="button"
 										class="btn btn-error btn-xs"
 										disabled={busy}
-										onclick={() => void run(() => layouts.delete(name))}
+										onclick={() =>
+											void run(
+												() => layouts.delete(name),
+												() => void tick().then(() => closeButtonEl?.focus()),
+											)}
 									>
 										Delete
 									</button>
 									<button
+										bind:this={keepButtonEl}
 										type="button"
 										class="btn btn-ghost btn-xs"
 										disabled={busy}
-										onclick={() => (editing = null)}
+										onclick={leave}
 									>
 										Cancel
 									</button>
@@ -144,13 +179,13 @@
 										label="Delete {name}"
 										title="Delete"
 										disabled={busy}
-										onclick={() => (editing = { name, action: 'delete' })}
+										onclick={() => void startDelete(name)}
 									/>
 								{/if}
 							{/if}
 						</div>
 						{#if action === 'rename' && nameTaken}
-							<p class="hint hint--error">Another layout has this name.</p>
+							<p id={takenId} class="hint hint--error">Another layout has this name.</p>
 						{/if}
 					</li>
 				{/each}
@@ -164,7 +199,15 @@
 
 	{#snippet footer()}
 		<div class="flex justify-end">
-			<button type="button" class="btn btn-ghost btn-sm" disabled={busy} onclick={closeModal}>Close</button>
+			<button
+				bind:this={closeButtonEl}
+				type="button"
+				class="btn btn-ghost btn-sm"
+				disabled={busy}
+				onclick={closeModal}
+			>
+				Close
+			</button>
 		</div>
 	{/snippet}
 </DialogShell>

@@ -240,14 +240,16 @@ def _check_spec(
         return
 
     keys_to_check = [preset_filter] if preset_filter is not None else list(preset_map.keys())
+    failed = False
     for pkey in keys_to_check:
         pentry = preset_map[pkey]
         try:
             coercion.instantiate_dataclass(params_cls, pentry.get("params") or {})
         except Exception as exc:
             add("spec-preset-error", "error", f"Preset {pkey!r}: {exc}", key=pkey)
-            return
-    add("spec", "ok", f"spec valid ({len(keys_to_check)} preset(s))")
+            failed = True
+    if not failed:
+        add("spec", "ok", f"spec valid ({len(keys_to_check)} preset(s))")
 
 
 def _check_builds(
@@ -400,7 +402,6 @@ def _check_single_entry(
             "tier": tier,
             "entrypoint": entrypoint,
             "has_preview": has_preview,
-            "ok": not any(c["severity"] == "error" for c in checks),
             "checks": checks,
         }
 
@@ -462,6 +463,10 @@ def _check_single_entry(
     if presets_err:
         add("invalid-presets-json", "error", presets_err)
         return finish(**out_meta)
+    if wrong := presets.wrong_types(presets_doc):
+        for key, message in wrong:
+            add("invalid-type", "error", f"{message}, so SliderCAD does not read presets.json", key=key)
+        return finish(**out_meta)
 
     fields = schema_resp.get("fields") or []
     defaults = schema_resp.get("defaults") or {}
@@ -495,7 +500,8 @@ def _check_single_entry(
         _check_user_presets(state, meta, module, schema_resp, user_presets, no_build=no_build)
 
     if role == "spec":
-        if preset_filter in preset_map or preset_filter not in user_presets.keys:
+        is_the_users = preset_filter in user_presets.keys or user_presets.unreadable
+        if preset_filter is None or preset_filter in preset_map or not is_the_users:
             _check_spec(meta, module, file_label, preset_map, preset_filter, add)
         check_user_presets()
         return finish(**out_meta)
@@ -504,8 +510,10 @@ def _check_single_entry(
     if preset_filter is not None:
         known = list(dict.fromkeys([key for key, _ in cases] + user_presets.keys))
         if preset_filter not in known:
-            message = f"Unknown preset {preset_filter!r} (available: {', '.join(known)})"
-            add("unknown-preset", "error", message, key=preset_filter)
+            # It may well be in the user's file, which has been reported already.
+            if not user_presets.unreadable:
+                message = f"Unknown preset {preset_filter!r} (available: {', '.join(known)})"
+                add("unknown-preset", "error", message, key=preset_filter)
             return finish(**out_meta)
         cases = [case for case in cases if case[0] == preset_filter]
 
@@ -553,6 +561,7 @@ class _UserPresets:
     ) -> None:
         self._only = only
         self._add = add
+        self.unreadable = False
         self.entries: dict[str, Any] = {}  # as they are in the file, by key
         self.presets: list[dict[str, Any]] = []  # as the app opens them
         path = workspace.user_presets_file(state, meta)
@@ -560,10 +569,16 @@ class _UserPresets:
             doc = presets.load(path) if path is not None else {}
         except ValueError as exc:
             self.add("invalid-user-presets", "error", str(exc))
+            self.unreadable = True
             return
-        listing = presets.listing(library_doc, doc, is_spec=meta.get("role") == "spec")
+        is_spec = meta.get("role") == "spec"
+        listing = presets.listing(library_doc, doc, is_spec=is_spec)
         self.presets = [p for p in listing if presets.origin(p) and only in (None, p["key"])]
-        entries = {**(doc.get("presets") or {}), "base": doc.get("base")}
+        entries = {key: entry or {} for key, entry in (doc.get("presets") or {}).items()} | {"base": doc.get("base")}
+        if "base" in (doc.get("presets") or {}) and only in (None, "base"):
+            self.add("reserved-preset-key", "warning", "'base' under 'presets' is reserved and ignored", key="base")
+        if is_spec and entries.pop("base") is not None and only is None:
+            self.add("spec-base-block", "warning", "A spec has no Base, so the 'base' block is ignored", key="base")
         self.entries = {str(key): e for key, e in entries.items() if e is not None and only in (None, key)}
 
     @property
@@ -599,10 +614,6 @@ def _check_user_presets(
     own = {preset["key"] for preset in user.presets if preset["source"] == "user"}
     problems = 0
     for key, entry in user.entries.items():
-        if not isinstance(entry, Mapping):
-            user.add("invalid-preset", "error", f"Preset {key!r} must be an object", key=key)
-            problems += 1
-            continue
         for diag in validate_preset_values(fields, key, entry, components, is_spec=is_spec and key in own):
             user.add(diag["code"], diag["severity"], diag["message"], key=diag.get("key"), path=diag.get("path"))
             problems += 1
@@ -645,9 +656,12 @@ def run_check(
         strictly = strict and (preset is not None or check.get("scope") != "user")
         return check["severity"] == "error" or (strictly and check["severity"] == "warning")
 
+    for report_of_file in file_reports:
+        report_of_file["ok"] = not any(fails(c) for c in report_of_file["checks"])
+
     warnings = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "warning")
     errors = sum(1 for f in file_reports for c in f["checks"] if c["severity"] == "error")
-    failed = sum(1 for f in file_reports if any(fails(c) for c in f["checks"]))
+    failed = sum(1 for f in file_reports if not f["ok"])
     passed = len(file_reports) - failed
     overall_ok = failed == 0
 

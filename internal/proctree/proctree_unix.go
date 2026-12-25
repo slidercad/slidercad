@@ -22,14 +22,19 @@ func Attach(process *os.Process) *Tree {
 // HideConsole does nothing: only Windows opens a console window for a program.
 func HideConsole(*exec.Cmd) {}
 
-// End asks the tree to end, as closing its terminal would, and kills what is left once done closes or
-// the grace period is over.
+// End asks the tree to end, as closing its terminal would, and kills it when the grace period is over.
+// done closes once its process has exited and Close was called.
 func (t *Tree) End(done <-chan struct{}, grace time.Duration) {
-	if err := syscall.Kill(-t.process.Pid, syscall.SIGHUP); err == nil {
+	switch err := syscall.Kill(-t.process.Pid, syscall.SIGHUP); err {
+	case nil:
 		select {
 		case <-done:
+			return
 		case <-time.After(grace):
 		}
+	case syscall.ESRCH:
+		// Nothing is left of it, and its ID may be another's soon.
+		return
 	}
 	t.Kill()
 }
@@ -41,5 +46,8 @@ func (t *Tree) Kill() {
 	}
 }
 
-// Close releases the tree once its process has exited.
-func (t *Tree) Close() {}
+// Close ends whatever the process left running. Call it as soon as that has exited: its ID stays taken only
+// while something is left in its group.
+func (t *Tree) Close() {
+	_ = syscall.Kill(-t.process.Pid, syscall.SIGKILL)
+}

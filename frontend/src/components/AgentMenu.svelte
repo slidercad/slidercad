@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { agentSession } from '../lib/agentSession.svelte';
+	import { dropdownMenu } from '../lib/dropdownMenu';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideBot from '~icons/lucide/bot';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
@@ -15,12 +16,6 @@
 
 	let session = $derived(agentSession.session);
 
-	/** The menu is open while something in it has the focus. */
-	function pick(action: () => void) {
-		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-		action();
-	}
-
 	/** Picking what already runs changes nothing. The New Session button is there to start over. */
 	function change(agentId: string, libraryId: string) {
 		const same = agentId === session?.agent_id && libraryId === session.library_id;
@@ -29,7 +24,7 @@
 </script>
 
 {#if session}
-	<div class="dropdown min-w-0 flex-1">
+	<div class="dropdown min-w-0 flex-1" {@attach dropdownMenu}>
 		<!-- Not a <button>: WebKit does not focus one on a click, so the menu would not open. -->
 		<div
 			tabindex="0"
@@ -50,41 +45,39 @@
 						label={agent.label}
 						title="New session"
 						selected={agent.id === session.agent_id}
-						onclick={() => pick(() => change(agent.id, session.library_id))}
+						onclick={() => change(agent.id, session.library_id)}
 					/>
 				</li>
 			{/each}
 			<li>
-				<MenuItem
-					icon={LucideEllipsis}
-					label="Other Agents…"
-					onclick={() => pick(() => (agentSession.choosing = true))}
-				/>
+				<MenuItem icon={LucideEllipsis} label="Other Agents…" onclick={() => (agentSession.choosing = true)} />
 			</li>
-			<li class="my-1 border-t border-base-300" role="separator"></li>
-			<!-- They scroll once there are many, and the entry below stays in reach. -->
-			<li class="max-h-64 overflow-y-auto">
-				<ul class="flex flex-col gap-(--menu-list-gap)">
-					{#each studio.writableLibraries as library (library.id)}
-						<li>
-							<MenuItem
-								icon={LucideLayers}
-								label={library.name || library.id}
-								title="New session"
-								selected={library.id === session.library_id}
-								onclick={() => pick(() => change(session.agent_id, library.id))}
-							/>
-						</li>
-					{/each}
-				</ul>
-			</li>
+			{#if studio.writableLibraries.length > 0}
+				<li class="my-1 border-t border-base-300" role="separator"></li>
+				<!-- They scroll once there are many, and the entry below stays in reach. -->
+				<li class="max-h-64 overflow-y-auto">
+					<ul class="flex flex-col gap-(--menu-list-gap)">
+						{#each studio.writableLibraries as library (library.id)}
+							<li>
+								<MenuItem
+									icon={LucideLayers}
+									label={library.name || library.id}
+									title="New session"
+									selected={library.id === session.library_id}
+									onclick={() => change(session.agent_id, library.id)}
+								/>
+							</li>
+						{/each}
+					</ul>
+				</li>
+			{/if}
 			{#if session.can_continue}
 				<li class="my-1 border-t border-base-300" role="separator"></li>
 				<li>
 					<MenuItem
 						icon={LucideHistory}
 						label="Continue Last Session"
-						onclick={() => pick(() => agentSession.start(session.agent_id, { resume: true }))}
+						onclick={() => agentSession.start(session.agent_id, { resume: true })}
 					/>
 				</li>
 			{/if}

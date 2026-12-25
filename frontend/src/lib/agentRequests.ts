@@ -53,7 +53,7 @@ export function modelOnScreen(
  */
 export function newModelRequest(folder: string, part: string): string {
 	return [
-		`Make a new SliderCAD model in ${folder}. Use the slidercad-modeling skill, and follow the AGENTS.md there.`,
+		`Make a new SliderCAD model in ${safeText(folder)}. Use the slidercad-modeling skill, and follow the AGENTS.md there.`,
 		`The part: ${part.trim() || '[what it is, what it holds or attaches to, and its rough size]'}`,
 		'Before you write code, list the dimensions you plan to use and which of them should be sliders, ask about any measurement you would have to guess, and wait for my answer. Once it is built and checked, tell me its name in SliderCAD.',
 	].join('\n\n');

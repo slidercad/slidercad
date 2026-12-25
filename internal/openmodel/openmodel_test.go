@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -95,5 +96,26 @@ func TestLatestIsTheAppUsedLast(t *testing.T) {
 	}
 	if got := readState(t, Latest(dir)); got.Model != "lib/first" {
 		t.Fatalf("Latest = %q, want the app whose model changed last", got.Model)
+	}
+}
+
+func TestAppsThatStartTogetherAreAllSeen(t *testing.T) {
+	for range 100 {
+		dir := t.TempDir()
+		var starting sync.WaitGroup
+		for range 8 {
+			starting.Go(func() {
+				p, err := Publish(dir)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				t.Cleanup(p.Close)
+				if _, err := os.Stat(p.statePath); err != nil || !isHeld(p.lock.Name()) {
+					t.Errorf("a running app cannot be seen: %v", err)
+				}
+			})
+		}
+		starting.Wait()
 	}
 }

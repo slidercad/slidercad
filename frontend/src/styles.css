@@ -376,7 +376,9 @@ input.no-spinner {
 	--grab-after: var(--splitter-grab);
 	/* How far the glow sits from the line itself */
 	--shift: 0px;
-	--glow-offset: calc(var(--grab-before) + 0.5px - var(--splitter-glow-width) / 2 + var(--shift));
+	--glow-offset: calc(
+		var(--grab-before) + var(--splitter-line-width) / 2 - var(--splitter-glow-width) / 2 + var(--shift)
+	);
 	--glow:
 		transparent calc(50% - var(--splitter-glow-length) / 2), var(--splitter-glow-color) 35%,
 		var(--splitter-glow-color) 65%, transparent calc(50% + var(--splitter-glow-length) / 2);
@@ -392,7 +394,7 @@ input.no-spinner {
 	content: '';
 	position: absolute;
 	opacity: 0;
-	transition: opacity 120ms ease;
+	transition: opacity var(--splitter-fade) ease;
 }
 
 .splitter:hover::before {
@@ -400,13 +402,14 @@ input.no-spinner {
 	transition-delay: var(--splitter-hover-delay);
 }
 
+.splitter:focus-visible::before,
 .splitter.dragging::before {
 	opacity: 1;
 	transition-delay: 0s;
 }
 
 .splitter-v {
-	width: 1px;
+	width: var(--splitter-line-width);
 	cursor: col-resize;
 }
 
@@ -416,7 +419,7 @@ input.no-spinner {
 }
 
 .splitter-h {
-	height: 1px;
+	height: var(--splitter-line-width);
 	width: 100%;
 	cursor: row-resize;
 }
@@ -562,6 +565,9 @@ dialog.studio-dialog {
 		/* The lines that divide the window into panes and sections. Each theme sets its own below. */
 		--pane-line-color: var(--color-base-300);
 		--splitter-color: var(--pane-line-color);
+		/* The same as SPLITTER_SIZE in layout.ts, which the grid leaves for it. */
+		--splitter-line-width: 1px;
+		--splitter-fade: 120ms;
 		--splitter-active-color: var(--color-primary);
 		/* How far to each side a splitter can be grabbed. In Cards it is the gap beside it, and this much of the card. */
 		--splitter-grab: 3px;
@@ -693,13 +699,18 @@ dialog.studio-dialog {
 		--terminal-bright-white: var(--color-base-content);
 		/* What is above and in place of it: the agent's name and buttons, and the list to start one from */
 		--agent-toolbar-gap: calc(var(--spacing) * 2);
+		--agent-toolbar-requests-gap: var(--spacing);
 		--agent-menu-font-size: var(--text-xs);
 		--agent-menu-gap: calc(var(--spacing) * 1.5);
 		--agent-menu-pad: var(--spacing);
 		--agent-menu-radius: var(--radius-field);
+		--agent-menu-agent-font-weight: var(--font-weight-medium);
+		--agent-menu-chevron-size: calc(var(--spacing) * 3);
 		--agent-menu-hover-bg: var(--list-item-hover-bg);
 		--agent-request-max-height: calc(var(--spacing) * 48);
 		--agent-request-pad: calc(var(--spacing) * 2);
+		--agent-request-radius: var(--radius-field);
+		--agent-request-line-height: var(--leading-relaxed);
 		--agent-request-border-color: var(--pane-line-color);
 		--agent-start-font-size: var(--text-xs);
 		--agent-start-gap: calc(var(--spacing) * 3);
@@ -707,6 +718,7 @@ dialog.studio-dialog {
 		--agent-start-agent-pad: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
 		--agent-start-agent-border-color: var(--pane-line-color);
 		--agent-start-agent-hover-bg: var(--list-item-hover-bg);
+		--agent-start-agents-radius: var(--radius-field);
 		--agent-start-icon-size: calc(var(--spacing) * 3.5);
 
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
@@ -755,6 +767,7 @@ dialog.studio-dialog {
 		--viewport-stage-pad: calc(var(--spacing) * 2);
 		--viewer-line-color: var(--field-border-color);
 		--viewport-status-bar-pad-x: 0.75rem;
+		--viewport-status-bar-grip-gap: var(--spacing);
 		--viewport-status-bar-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
 
 		/* Parameters: height and text of a parameter's inline controls (input, steppers, reset, select) */
@@ -2708,7 +2721,7 @@ dialog.studio-dialog {
 		width: 100%;
 		overflow: hidden;
 		border: var(--border) solid var(--agent-start-agent-border-color);
-		border-radius: var(--radius-field);
+		border-radius: var(--agent-start-agents-radius);
 	}
 
 	.agent-start__agent {
@@ -2719,6 +2732,11 @@ dialog.studio-dialog {
 		padding: var(--agent-start-agent-pad);
 		text-align: start;
 		cursor: pointer;
+	}
+
+	/* Drawn inside the button, as the list around them clips what is outside it. */
+	.agent-start__agent:focus-visible {
+		outline-offset: calc(-1 * var(--focus-ring-width));
 	}
 
 	.agent-start__agent:hover {
@@ -2738,9 +2756,9 @@ dialog.studio-dialog {
 		overflow-y: auto;
 		max-height: var(--agent-request-max-height);
 		border: var(--border) solid var(--agent-request-border-color);
-		border-radius: var(--radius-field);
+		border-radius: var(--agent-request-radius);
 		padding: var(--agent-request-pad);
-		line-height: var(--leading-relaxed);
+		line-height: var(--agent-request-line-height);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
@@ -2756,7 +2774,7 @@ dialog.studio-dialog {
 		display: flex;
 		flex-shrink: 0;
 		margin-inline-start: auto;
-		gap: var(--spacing);
+		gap: var(--agent-toolbar-requests-gap);
 	}
 
 	.agent-menu__trigger {
@@ -2780,13 +2798,13 @@ dialog.studio-dialog {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-weight: 500;
+		font-weight: var(--agent-menu-agent-font-weight);
 	}
 
 	.agent-menu__chevron {
 		flex-shrink: 0;
-		width: calc(var(--spacing) * 3);
-		height: calc(var(--spacing) * 3);
+		width: var(--agent-menu-chevron-size);
+		height: var(--agent-menu-chevron-size);
 	}
 
 	/* While a pane is dragged, by its header or its icon, the workspace has the pointer. */
@@ -2842,7 +2860,10 @@ dialog.studio-dialog {
 	}
 
 	.pane-drag-label {
-		margin: var(--pane-drag-label-offset);
+		/* Below and right of the pointer, but no further than the workspace's edges. A percentage of a
+		   translation is of the label's own size. */
+		translate: min(var(--pane-drag-label-offset), var(--room-x) - 100%)
+			min(var(--pane-drag-label-offset), var(--room-y) - 100%);
 		border: var(--border) solid var(--pane-drag-label-border-color);
 		border-radius: var(--pane-drag-label-radius);
 		background-color: var(--pane-drag-label-bg);
@@ -2862,6 +2883,6 @@ dialog.studio-dialog {
 	}
 
 	.workspace-viewport--corner .viewport-status-bar {
-		padding-right: calc(var(--window-resize-corner-size) + 0.25rem);
+		padding-right: calc(var(--window-resize-corner-size) + var(--viewport-status-bar-grip-gap));
 	}
 }

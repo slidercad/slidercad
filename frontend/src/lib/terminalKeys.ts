@@ -12,6 +12,8 @@ export function terminalKey(
 	{ mac, hasSelection }: { mac: boolean; hasSelection: boolean },
 ): TerminalKey {
 	const { ctrlKey, metaKey, altKey, shiftKey } = event;
+	// An input method that is composing has the key. WebKit says so only by the code for the one that ends it.
+	if (event.isComposing || event.keyCode === 229) return 'terminal';
 	const key = event.key.toLowerCase();
 	if (key === 'enter' && shiftKey && !ctrlKey && !metaKey && !altKey) return 'newline';
 	if (altKey || !(ctrlKey || metaKey)) return 'terminal';

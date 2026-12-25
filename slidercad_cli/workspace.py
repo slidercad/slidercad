@@ -225,7 +225,9 @@ def model_presets(state: WorkerState, meta: Mapping[str, Any], *, with_user: boo
     return ModelPresets(
         listing,
         presets.opening_key(listing, presets.preferred_key(library, user)),
-        presets.normalize_tags([*(library.get("tags") or ()), *(user.get("tags") or ())]),
+        presets.normalize_tags(
+            [*presets.normalize_tags(library.get("tags")), *presets.normalize_tags(user.get("tags"))]
+        ),
     )
 
 

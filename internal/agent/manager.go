@@ -100,6 +100,9 @@ type pageCommand struct {
 // through a reload.
 type Manager struct {
 	store *config.Store
+	// ctx is cancelled when SliderCAD quits.
+	ctx    context.Context
+	cancel context.CancelFunc
 	// look finds the agents and the folders they need on PATH.
 	look func(context.Context) ([]installed, []string)
 
@@ -116,6 +119,7 @@ type Manager struct {
 	looking bool
 	agents  []installed
 	folders []string
+	// current is the session whose terminal is open, or nil.
 	current *session
 	// ending is set while SliderCAD ends the current session.
 	ending  bool
@@ -130,6 +134,7 @@ func NewManager(store *config.Store) *Manager {
 		folders := searchFolders(loginShellPath(ctx))
 		return findAgents(folders), folders
 	}}
+	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.changed = sync.NewCond(&m.mu)
 	return m
 }
@@ -191,6 +196,7 @@ func (m *Manager) deliver(out *outbox) {
 			return
 		}
 		message := out.messages[0]
+		out.messages[0] = nil // or the array keeps what was sent in memory
 		out.messages = out.messages[1:]
 		m.mu.Unlock()
 		// It fails only once the page has gone, and the next one gets everything again.
@@ -225,16 +231,7 @@ func (m *Manager) handle(cmd pageCommand) {
 		go m.stop()
 	case "start":
 		// Not here: it may wait for the last agent to end, and the page still has to be heard.
-		go func() {
-			problem := m.start(cmd)
-			if problem == "" {
-				return
-			}
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			m.problem = problem
-			m.sendState()
-		}()
+		go m.start(cmd)
 	}
 }
 
@@ -247,7 +244,7 @@ func (m *Manager) session() *session {
 
 func (m *Manager) findAgents() {
 	m.mu.Lock()
-	if m.looking {
+	if m.looking || m.closed {
 		m.mu.Unlock()
 		return
 	}
@@ -255,20 +252,33 @@ func (m *Manager) findAgents() {
 	m.sendState()
 	m.mu.Unlock()
 
-	agents, folders := m.look(context.Background())
+	agents, folders := m.look(m.ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.agents, m.folders = agents, folders
 	m.looking, m.looked = false, true
+	m.changed.Broadcast()
 	m.sendState()
 }
 
-// start replaces the session with a new one, or returns a sentence saying why it could not.
-func (m *Manager) start(cmd pageCommand) (problem string) {
+// start replaces the session with a new one, or tells the page why it could not.
+func (m *Manager) start(cmd pageCommand) {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
+	problem := m.replaceSession(cmd)
+	if problem == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.problem = problem
+	m.sendState()
+}
 
+// replaceSession starts a session in place of the current one, or returns a sentence saying why it could
+// not. Call it with startMu held.
+func (m *Manager) replaceSession(cmd pageCommand) (problem string) {
 	m.mu.Lock()
 	m.problem = ""
 	agent, found := findByID(m.agents, cmd.Agent)
@@ -353,26 +363,33 @@ func (m *Manager) print(info *SessionInfo, output []byte) {
 	if len(m.history) > 2*historySize {
 		m.history = append([]byte(nil), m.history[len(m.history)-historySize:]...)
 	}
-	full := func() bool { return m.outbox != nil && m.outbox.size > outboxSize }
-	if m.ending && full() {
+	over := func(limit int) bool { return m.outbox != nil && m.outbox.size > limit }
+	// The page gets the last lines of an agent that exits even when it is behind, but not all that something
+	// the agent left running may print.
+	if m.ending && over(outboxSize) || over(2*outboxSize) {
 		return
 	}
 	m.send(msgOutput, output)
 	// An agent that prints faster than the page can show waits, as in any terminal.
-	for full() && m.current != nil && !m.ending && m.info == info {
+	for over(outboxSize) && m.current != nil && !m.current.hasExited() && !m.ending && m.info == info {
 		m.changed.Wait()
 	}
 }
 
 // watch tells the page when a session ends.
 func (m *Manager) watch(s *session, info *SessionInfo) {
+	<-s.exited
+	m.mu.Lock()
+	// Its last output must be read before its terminal closes, however far behind the page is.
+	m.changed.Broadcast()
+	m.mu.Unlock()
+
 	<-s.done
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.current == s {
 		m.current = nil
 	}
-	m.changed.Broadcast()
 	info.Running, info.Stopped, info.ExitCode = false, s.stopped.Load(), s.exitCode
 	if m.info == info {
 		m.sendState()
@@ -407,12 +424,19 @@ func (m *Manager) setEnding(ending bool) {
 	m.changed.Broadcast()
 }
 
-// Close stops the agent for good, when SliderCAD quits.
+// Close stops the agent for good, and a search for agents with the shell it runs, when SliderCAD quits.
 func (m *Manager) Close() {
+	m.cancel()
 	m.mu.Lock()
 	m.closed = true
 	m.mu.Unlock()
 	m.stop()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for m.looking {
+		m.changed.Wait()
+	}
 }
 
 // sendState sends the pane its State. Call it with mu held.

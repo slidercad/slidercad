@@ -20,17 +20,18 @@ type mergedEntry struct {
 // layer may rename or retag its library preset; its verification is its own, because the
 // library's describes values the layer has changed.
 func (m mergedEntry) display() (label, description string, tags []string, verification *Verification) {
-	label, description, tags = m.entry.Label, m.entry.Description, m.entry.Tags
+	label, description = strings.TrimSpace(m.entry.Label), strings.TrimSpace(m.entry.Description)
+	tags = NormalizeTags(m.entry.Tags)
 	verification = m.entry.Verification
 	if m.layer != nil {
-		label = cmp.Or(m.layer.Label, label)
-		description = cmp.Or(m.layer.Description, description)
-		if len(m.layer.Tags) > 0 {
-			tags = m.layer.Tags
+		label = cmp.Or(strings.TrimSpace(m.layer.Label), label)
+		description = cmp.Or(strings.TrimSpace(m.layer.Description), description)
+		if own := NormalizeTags(m.layer.Tags); len(own) > 0 {
+			tags = own
 		}
 		verification = m.layer.Verification
 	}
-	return cmp.Or(label, m.key), description, NormalizeTags(tags), NormalizeVerification(verification)
+	return cmp.Or(label, m.key), description, tags, NormalizeVerification(verification)
 }
 
 // mergePresetEntries merges library and user preset entries in file order: library presets

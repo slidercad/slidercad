@@ -91,7 +91,7 @@ export interface NamedLayout {
 }
 
 /** SliderCAD's own layouts, the default first. They are named for where they have panes, not for which ones. */
-export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane([
+const OWN_LAYOUTS: NamedLayout[] = [
 	{
 		name: 'Left and Right',
 		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
@@ -104,18 +104,19 @@ export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane([
 		name: 'Single Column',
 		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
 	},
-	...(PANE_IDS.includes('agent')
-		? [
-				{
-					name: 'Left Stack and Wide Right',
-					arrangement: {
-						left: [newColumn(['explorer'], ['params', 'readme'])],
-						right: [newColumn(['agent'])],
-					},
-				},
-			]
-		: []),
-]);
+	{
+		name: 'Left Stack and Wide Right',
+		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [newColumn(['agent'])] },
+	},
+];
+
+/** Also of those a browser does not offer, so that no saved layout takes one and then doubles it on the desktop. */
+export const BUILT_IN_NAMES = OWN_LAYOUTS.map((layout) => layout.name);
+
+/** Those this window can show all of. */
+export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane(
+	OWN_LAYOUTS.filter(({ arrangement }) => panesOf(arrangement).every((pane) => PANE_IDS.includes(pane))),
+);
 
 function withEveryPane(layouts: NamedLayout[]): NamedLayout[] {
 	return layouts.map(({ name, arrangement }) => ({ name, arrangement: withPanesOfWindow(arrangement) }));
@@ -129,6 +130,9 @@ function withPanesOfWindow(arrangement: Arrangement): Arrangement {
 	const next = structuredClone(arrangement);
 	const panes = panesOf(next);
 	for (const pane of panes) if (!PANE_IDS.includes(pane)) takePanes(next, [pane]);
+	next.collapsedGroups = next.collapsedGroups
+		?.map((group) => group.filter((pane) => PANE_IDS.includes(pane)))
+		.filter((group) => group.length > 0);
 	const missing = PANE_IDS.filter((pane) => !panes.includes(pane));
 	for (const pane of missing) next.right.unshift(newColumn([pane]));
 	return missing.reduce((arrangement, pane) => collapsePanes(arrangement, [pane]), next);
@@ -201,11 +205,15 @@ function sideRoom(columnCount: number, workspaceWidth: number): number {
 	return workspaceWidth - VIEWPORT_MIN_WIDTH - columnCount * SPLITTER_SIZE;
 }
 
+/** The least width that the columns on screen and their splitters can have. */
+export function leastWidth(arrangement: Arrangement): number {
+	const { left, right } = withoutCollapsed(arrangement);
+	return sum([...left, ...right].map((column) => columnWidth(column, 'minWidth') + SPLITTER_SIZE));
+}
+
 /** Whether every column on screen fits at its smallest beside a usable 3D view. */
 export function arrangementFits(arrangement: Arrangement, workspaceWidth: number): boolean {
-	const { left, right } = withoutCollapsed(arrangement);
-	const columns = [...left, ...right];
-	return sum(columns.map((c) => columnWidth(c, 'minWidth'))) <= sideRoom(columns.length, workspaceWidth);
+	return leastWidth(arrangement) <= workspaceWidth - VIEWPORT_MIN_WIDTH;
 }
 
 /** Sizes as wanted when they fit in `room`; otherwise each gives up the same share of what it has above its least. */
@@ -319,12 +327,19 @@ export function movePanes(arrangement: Arrangement, moved: PaneId[], to: Destina
 	return next;
 }
 
-/** Takes panes out of their column, along with the slots or the column they leave empty, and returns it. */
+/**
+ * Takes panes out of the arrangement, along with the slots and columns that leaves empty, and returns the
+ * column the first was in. The others may be elsewhere: tabs of one slot only while the window is narrow.
+ */
 function takePanes(arrangement: Arrangement, taken: PaneId[]): Column {
 	const from = columnOf(arrangement, taken[0]);
-	for (const slot of from.slots) slot.panes = slot.panes.filter((pane) => !taken.includes(pane));
-	from.slots = from.slots.filter((slot) => slot.panes.length > 0);
-	for (const side of SIDES) arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
+	for (const side of SIDES) {
+		for (const column of arrangement[side]) {
+			for (const slot of column.slots) slot.panes = slot.panes.filter((pane) => !taken.includes(pane));
+			column.slots = column.slots.filter((slot) => slot.panes.length > 0);
+		}
+		arrangement[side] = arrangement[side].filter((column) => column.slots.length > 0);
+	}
 	return from;
 }
 

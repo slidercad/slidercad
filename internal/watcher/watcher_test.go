@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -423,5 +424,137 @@ func TestWatcherReportsUserPresetChanges(t *testing.T) {
 	case p := <-pyEvents:
 		t.Fatalf("the user presets folder was taken for a library: %s", p)
 	case <-time.After(400 * time.Millisecond):
+	}
+}
+
+// A demo library that is deleted and made again has the path it had before.
+func TestWatchRenewsTheWatchOfAFolderMadeAgain(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "library")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan string, 16)
+	w := New(func(p string) { events <- p }, nil)
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, events, root)
+
+	model := filepath.Join(root, "part.py")
+	testutil.WriteFile(t, model, "x = 1\n")
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFile(t, model, "x = 2\n")
+	expectEvent(t, events, model)
+}
+
+// The page reloads the open model for a change that may concern it, and takes no path for any change.
+func TestWatcherReportsNoPathForABurstOfSeveralFiles(t *testing.T) {
+	root := t.TempDir()
+	events := make(chan string, 16)
+	w := New(func(p string) { events <- p }, nil)
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	open, other := filepath.Join(root, "open.py"), filepath.Join(root, "other.py")
+	testutil.WriteFile(t, open, "x = 1\n")
+	testutil.WriteFile(t, other, "x = 1\n")
+	expectEvent(t, events, "")
+	testutil.WriteFile(t, open, "x = 2\n")
+	testutil.WriteFile(t, open, "x = 3\n")
+	expectEvent(t, events, open)
+}
+
+func TestWatcherReportsReadmesOfAMovedFolder(t *testing.T) {
+	root, outside := t.TempDir(), filepath.Join(t.TempDir(), "clip")
+	inside := filepath.Join(root, "clip")
+	testutil.WriteFile(t, filepath.Join(outside, "README.md"), "# Clip\n")
+	readmes := make(chan string, 4)
+	w := New(nil, nil)
+	w.OnReadmeChange(func(p string) { readmes <- p })
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	for _, move := range [][2]string{{outside, inside}, {inside, outside}} {
+		if err := os.Rename(move[0], move[1]); err != nil {
+			t.Fatal(err)
+		}
+		expectEvent(t, readmes, inside)
+	}
+}
+
+func TestWatcherReportsAUserPresetFolderMovedAway(t *testing.T) {
+	userPresets := t.TempDir()
+	folder := filepath.Join(userPresets, "my-lib")
+	testutil.WriteFile(t, filepath.Join(folder, "box--0a1b2c3d.json"), "{}")
+	events := make(chan string, 4)
+	w := New(nil, func(p string) { events <- p })
+	w.IncludeUserPresets(userPresets)
+	defer w.Stop()
+	if err := w.Watch([]string{t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(folder, filepath.Join(t.TempDir(), "trash")); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, events, folder)
+}
+
+// skipIfWatchedFoldersStayPut skips a test that renames a folder with a watched one in it. Windows refuses that.
+func skipIfWatchedFoldersStayPut(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not rename a folder while one inside it is watched")
+	}
+}
+
+func TestWatcherFollowsARenamedFolder(t *testing.T) {
+	skipIfWatchedFoldersStayPut(t)
+	root := t.TempDir()
+	before, after := filepath.Join(root, "clips"), filepath.Join(root, "hooks")
+	testutil.WriteFile(t, filepath.Join(before, "small", "clip.py"), "A = 1\n")
+	events := make(chan string, 4)
+	w := New(func(p string) { events <- p }, nil)
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(before, after); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, events, "")
+	for _, model := range []string{filepath.Join(after, "small", "clip.py"), filepath.Join(after, "hook.py")} {
+		testutil.WriteFile(t, model, "A = 2\n")
+		expectEvent(t, events, model)
+	}
+}
+
+func TestWatcherLetsGoOfAFolderMovedAway(t *testing.T) {
+	skipIfWatchedFoldersStayPut(t)
+	root, trash := t.TempDir(), filepath.Join(t.TempDir(), "clips")
+	folder := filepath.Join(root, "clips")
+	testutil.WriteFile(t, filepath.Join(folder, "small", "clip.py"), "A = 1\n")
+	events := make(chan string, 4)
+	w := New(func(p string) { events <- p }, nil)
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(folder, trash); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, events, folder)
+	testutil.WriteFile(t, filepath.Join(trash, "small", "clip.py"), "A = 2\n")
+	select {
+	case path := <-events:
+		t.Errorf("reported %s, which is no longer in the library", path)
+	case <-time.After(600 * time.Millisecond):
 	}
 }

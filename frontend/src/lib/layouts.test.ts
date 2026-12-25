@@ -73,4 +73,23 @@ describe('saved layouts', () => {
 		expect(names()).toEqual(['Mine']);
 		expect(saveLayouts.mock.lastCall![0][0]).toEqual(unreadable);
 	});
+
+	it('are told from each other by what is collapsed, when the panes are in the same places', async () => {
+		workspaceLayout.collapse(['params']);
+		await layouts.save('No parameters');
+		layouts.pick(BUILT_IN_LAYOUTS[0]);
+		expect(layouts.inUse).toBe(BUILT_IN_LAYOUTS[0]);
+		workspaceLayout.collapse(['params']);
+		expect(layouts.inUse?.name).toBe('No parameters');
+	});
+
+	it('that share a name in a hand-edited config are listed once, and nameless ones not at all', () => {
+		const layout = (name: string) => ({ name, arrangement: DEFAULT_ARRANGEMENT });
+		studio.config = { ...studio.config, layouts: [layout('Mine'), layout('Mine'), layout('mine'), layout('')] };
+		expect(names()).toEqual(['Mine']);
+	});
+
+	it('cannot take the name of one the desktop app has of its own', () => {
+		expect(layouts.isBuiltIn('left stack and  wide right')).toBe(true);
+	});
 });

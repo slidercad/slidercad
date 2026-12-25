@@ -15,6 +15,43 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Fixed
 
 - **`register_libraries` no longer fails when a `library.json` has a number or `true` as its `requires`**, or, before Python 3.14, when a library folder cannot be searched. It skips them.
+- **`slidercad-cli show --current` says what is wrong when a component's preset file cannot be read**, instead of crashing.
+- **`slidercad-cli show --current --with`** exits with a usage error for a setting the model does not take, and says so when SliderCAD has not loaded the model's values yet instead of applying the setting to Base.
+- **`slidercad-cli show` lists all of your changes to a preset**: a component's preset is no longer hidden by values changed inside it, or an optional section you only turned on.
+- **`slidercad-cli check` names each value of the wrong type in a preset file**, such as a number as a label. The app does not read such a file at all, but `check` passed it. `show` says so too, instead of crashing on some of them.
+- **`slidercad-cli check` reports every spec preset that fails**, not only the first, and names a `base` entry in your own presets that the app ignores.
+- **`slidercad-cli check --strict --json` marks a file that fails on a warning as not `ok`.**
+- **The app and `slidercad-cli` read a hand-edited preset file alike**: a byte-order mark no longer stops the app from reading it, blank names and tags in your own entry leave the library's in place, and the CLI shows verification as the app does.
+- **A pane can no longer end up in two places** when the window gets wider while you drag tabs that a narrow window had put together.
+- **Your AI agent starts only when you open its pane yourself**, or ask it something. It also started when the pane merely came into view, as when you collapsed the tab in front of it, restored your panes, picked a layout or made the window wider. The pane then offers your agents to start.
+- **The layout menu marks the right layout** when two differ only in what is collapsed, as **Single Column** and **Left Stack and Wide Right** do.
+- Saved layouts that share a name in a hand-edited `config.json` are listed once instead of breaking the layout menu.
+- **Dragging panes and dividers ends when it should:** when you switch to another window mid-drag, or the window changes size while you drag a pane, and only for the mouse button or finger that started it. A right-click on a divider no longer starts a resize, and letting go after **Escape** no longer counts as a click.
+- Shortcuts wait until you have let go of a pane. **Ctrl+0** while dragging one could group the collapsed panes as they were only shown for the moment.
+- In a window too narrow for its panes, you can still reorder tabs and drop panes wherever that needs no more room.
+- A pane that gets narrower slides to its new size instead of jumping, and the name that follows a dragged pane is no longer cut off at the window's right and bottom edges.
+- **A request to your AI agent no longer risks answering a question the agent is asking.** SliderCAD presses Enter once the agent shows the request, and could take other text for it: the word "pasted", an earlier request that came back into view, or the start of a new session. When it is not sure, the request waits for you to press **Send**.
+- **Continue goes on with your agent's last session in the library that session was in**, also when a request for another library is waiting.
+- **New Model… in the AI Agent pane is off in a read-only library**, as Edit Model… is.
+- **Ctrl+Shift+S, Ctrl+Shift+E and Ctrl+Shift+F no longer open SliderCAD's own dialogs and search** while you type to your AI agent, and **Ctrl+Shift+C** with nothing selected no longer empties the clipboard.
+- **You can select text in the AI Agent pane after an agent crashed or had to be killed**, and SliderCAD's shortcuts work while some is selected.
+- **A link in the AI Agent pane whose text is not its address shows the address** in a tooltip.
+- **Programs your AI agent leaves running end when it exits** on Linux and macOS too, as they did on Windows and when you pressed Stop.
+- **Stop works on an AI agent that no longer reads what you type.** After a long paste to one, it did nothing.
+- **The open model reloads when you save it together with another file.** It could keep showing the old version until the next save.
+- SliderCAD notices a README, or your own presets, whose folder was moved in or out, and changes in a library folder that was deleted and made again, as the demo library can be.
+- **Renaming a folder in a library no longer mixes up the files in its subfolders** on Linux. SliderCAD went on calling them by the old name, and kept following a folder that was moved out of the library.
+- Ending `slidercad-cli` early, as an AI agent does when a command takes too long, also ends the Python it runs on Linux and macOS.
+- The last lines an AI agent prints before it exits are no longer lost when it printed a lot at once.
+- **Enter in the GitHub repository field of Manage Libraries starts the download**, instead of saving and closing the dialog.
+- **The title bar's and the AI Agent pane's menus close with Escape**, and leave the keyboard focus on their button after you pick something.
+- **Closing a right-click menu puts the keyboard focus back where it was**, and **Tab** now closes it.
+- **Panes can be resized from the keyboard:** move to the line beside one with **Tab**, then use the arrow keys, or **Enter** for its usual size.
+- **The keyboard focus is no longer lost when the pane it is in is hidden**, by a shortcut, a layout or another tab. It moves to the pane's icon.
+- **Manage Layouts keeps the keyboard focus** while you rename or delete a layout, also when that fails.
+- The AI Agent pane's menu no longer has an empty section when all of your libraries are read-only.
+- **A click outside a dialog does the same on Linux and macOS as on Windows:** in Manage Layouts and Manage Presets it first leaves the row being changed.
+- **The AI Agent pane's list of agents shows which one has the keyboard focus.**
 
 ## [0.14.1] - 2026-12-23
 

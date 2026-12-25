@@ -20,6 +20,23 @@ describe('endTerminal', () => {
 		expect(await endedAfter(`${mascot}\x1b[?1049l`)).toEqual({ screen: 'normal', cells: [' ', ''] });
 	});
 
+	it('does not move what the next agent prints', async () => {
+		const terminal = new Terminal({ cols: 20, rows: 5, allowProposedApi: true });
+		endTerminal(terminal);
+		terminal.write('\x1bcab');
+		await new Promise<void>((resolve) => terminal.write('', resolve));
+		await new Promise<void>((resolve) => terminal.write('cd', resolve));
+		expect(terminal.buffer.active.getLine(0)!.translateToString(true)).toBe('abcd');
+	});
+
+	it('gives the mouse back, to select text with', async () => {
+		const terminal = new Terminal({ cols: 20, rows: 5, allowProposedApi: true });
+		terminal.write('\x1b[?1003h\x1b[?1006hab');
+		endTerminal(terminal);
+		await new Promise<void>((resolve) => terminal.write('', resolve));
+		expect(terminal.modes.mouseTrackingMode).toBe('none');
+	});
+
 	it('leaves what the agent printed as it is', async () => {
 		expect(await endedAfter('ab\x1b[H')).toEqual({ screen: 'normal', cells: ['a', 'b'] });
 	});

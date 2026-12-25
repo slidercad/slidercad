@@ -87,10 +87,11 @@ file stops at its first error check:
    `validate_bindings`, `validate_when`) and
    `slidercad.presets.validate_presets` (stale `params` keys, choices a
    parameter no longer has, dangling `component_presets`, `"base"` on a spec,
-   missing labels, invalid `preferred`, and warnings for `bind=`-overwritten
-   fields or missing/generic `base.label` when a non-spec model defines
-   presets). Also warns (`readme-heading`) about a `###` heading under
-   `## Parameters` in the model's README that names no parameter, or several.
+   missing labels, invalid `preferred`, values of the wrong type
+   (`invalid-type`), and warnings for `bind=`-overwritten fields or
+   missing/generic `base.label` when a non-spec model defines presets). Also
+   warns (`readme-heading`) about a `###` heading under `## Parameters` in the
+   model's README that names no parameter, or several.
 4. **Build** (skipped with `--no-build` and for specs): builds `Base` and every
    preset (or `--preset KEY`) through `resolve_preset`, requiring `is_valid`, at
    least one solid, positive volume (when exposed), and a non-zero bounding box.

@@ -66,13 +66,18 @@
 	}
 
 	function handleKey(shown: Terminal, event: KeyboardEvent): boolean {
-		// Nothing to type into: the app has all its shortcuts.
-		if (!agentSession.running && !shown.hasSelection()) return false;
 		const action = terminalKey(event, { mac: studio.os === 'darwin', hasSelection: shown.hasSelection() });
-		if (action === 'terminal') return true;
+		// Nothing to type into: the app has all its shortcuts.
+		if (!agentSession.running && action !== 'copy') return false;
+		if (action === 'terminal') {
+			// The terminal lets go of keys it has no use for, such as Ctrl+Shift+S, and the app would act on them.
+			event.stopPropagation();
+			return true;
+		}
 		if (event.type !== 'keydown') return false;
 		if (action === 'copy') {
 			event.preventDefault();
+			if (!shown.hasSelection()) return false;
 			void copyText(shown.getSelection()).then(() => shown.focus());
 			shown.clearSelection();
 		} else if (action === 'newline') {
@@ -108,7 +113,12 @@
 			cursorBlink: true,
 			fontFamily,
 			fontSize: parseFloat(fontSize),
-			linkHandler: { activate: (_event, url) => openLink(url) },
+			linkHandler: {
+				activate: (_event, url) => openLink(url),
+				// The text of these links can be anything, so the tooltip says where they go.
+				hover: (_event, url) => (host.title = url),
+				leave: () => (host.title = ''),
+			},
 			minimumContrastRatio: MIN_CONTRAST,
 			scrollback: SCROLLBACK_LINES,
 			theme: readTerminalTheme(host),
@@ -130,13 +140,15 @@
 		fit.fit();
 
 		shown.attachCustomKeyEventHandler((event) => handleKey(shown, event));
-		// While it shows old output, the terminal also answers what that asked it, such as its colours.
+		// While it shows old output, the terminal also answers what that asked it, such as its colours, and rings.
 		let replaying = false;
 		shown.onData((data) => {
 			if (!replaying) agentSession.input(data);
 		});
 		shown.onBinary((data) => agentSession.input(Uint8Array.from(data, (char) => char.charCodeAt(0))));
-		shown.onBell(() => agentSession.notice());
+		shown.onBell(() => {
+			if (!replaying) agentSession.notice();
+		});
 		const onPaste = (event: ClipboardEvent) => handlePaste(shown, event);
 		host.addEventListener('paste', onPaste, true);
 
@@ -167,12 +179,13 @@
 				shown.write(output, () => (replaying = false));
 			},
 			end: () => endTerminal(shown),
-			submit: (text) =>
+			submit: (text, wanted) =>
 				submit(
 					shown,
 					text,
 					() => paste(shown, text),
 					() => agentSession.input('\r'),
+					wanted,
 				),
 			focus: () => shown.focus(),
 		});

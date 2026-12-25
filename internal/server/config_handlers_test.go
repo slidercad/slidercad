@@ -58,6 +58,7 @@ func TestSaveLayouts(t *testing.T) {
 		`{"layouts":[{"name":"","arrangement":{}}]}`,
 		`{"layouts":[{"name":" Wide","arrangement":{}}]}`,
 		`{"layouts":[{"name":"Wide"}]}`,
+		`{}`,
 		`{"layouts":[{"name":"Wide","arrangement":[]}]}`,
 	} {
 		if code := save(bad); code != http.StatusBadRequest {

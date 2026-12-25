@@ -25,11 +25,16 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 		Listings []struct {
 			Name      string           `json:"name"`
 			Spec      bool             `json:"spec"`
+			BOM       bool             `json:"bom"` // the files start with a byte-order mark
 			Library   json.RawMessage  `json:"library"`
 			User      json.RawMessage  `json:"user"`
 			Presets   []map[string]any `json:"presets"`
 			Preferred string           `json:"preferred"`
 		} `json:"listings"`
+		Refused []struct {
+			Wrong string          `json:"wrong"`
+			File  json.RawMessage `json:"file"`
+		} `json:"refused"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -49,6 +54,16 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 		}
 	})
 
+	for _, c := range cases.Refused {
+		t.Run("refused for "+c.Wrong, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "presets.json")
+			testutil.WriteFile(t, path, string(c.File))
+			if _, err := readPresetFile(path); err == nil {
+				t.Error("the file was read")
+			}
+		})
+	}
+
 	for _, c := range cases.Listings {
 		t.Run(c.Name, func(t *testing.T) {
 			testutil.IsolateHome(t)
@@ -58,6 +73,9 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 			for path, data := range map[string]json.RawMessage{LibraryPresetPath(modelID, modelDir): c.Library, userPath: c.User} {
 				if data == nil {
 					continue
+				}
+				if c.BOM {
+					data = append([]byte("\ufeff"), data...)
 				}
 				testutil.WriteFile(t, path, string(data))
 			}

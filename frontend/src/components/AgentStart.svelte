@@ -12,6 +12,8 @@
 	 */
 
 	let library = $derived(agentSession.library);
+	/** Those to pick from. The one it would start in is there even if it is read-only, as after a session in it. */
+	let libraries = $derived(library?.read_only ? [library, ...studio.writableLibraries] : studio.writableLibraries);
 	let agents = $derived([...new Set([...agentSession.recent, ...agentSession.agents])]);
 </script>
 
@@ -26,7 +28,7 @@
 
 <div class="agent-start">
 	{#if agentSession.looking || agentSession.starting}
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-2" role="status">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
 			<span>{agentSession.starting ? 'Starting…' : 'Looking for AI agents…'}</span>
 		</div>
@@ -40,7 +42,7 @@
 	{:else if !library}
 		<p>Add a library first. The agent works in its folder.</p>
 	{:else}
-		{#if studio.writableLibraries.length > 1}
+		{#if libraries.length > 1}
 			<label class="agent-start__library">
 				<span>Start your AI agent in</span>
 				<select
@@ -48,7 +50,7 @@
 					onchange={(e) => (agentSession.pickedLibraryId = e.currentTarget.value)}
 					class="select-bordered select w-auto text-xs select-xs"
 				>
-					{#each studio.writableLibraries as each (each.id)}
+					{#each libraries as each (each.id)}
 						<option value={each.id}>{each.name || each.id}</option>
 					{/each}
 				</select>

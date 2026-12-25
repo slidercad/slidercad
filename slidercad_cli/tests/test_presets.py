@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22,10 +23,24 @@ def test_user_file_is_the_one_the_app_writes(case: dict[str, str]) -> None:
 
 
 @pytest.mark.parametrize("case", SHARED_CASES["listings"], ids=lambda case: case["name"])
-def test_listing_is_the_one_the_app_shows(case: dict[str, Any]) -> None:
-    library, user = case.get("library") or {}, case.get("user") or {}
+def test_listing_is_the_one_the_app_shows(case: dict[str, Any], tmp_path: Path) -> None:
+    def read(name: str) -> dict[str, Any]:
+        path = tmp_path / name
+        if name in case:
+            path.write_text(json.dumps(case[name]), encoding="utf-8-sig" if case.get("bom") else "utf-8")
+        return presets.load(path)
+
+    library, user = read("library"), read("user")
     assert presets.listing(library, user, is_spec=case.get("spec", False)) == case["presets"]
     assert presets.preferred_key(library, user) == case["preferred"]
+
+
+@pytest.mark.parametrize("case", SHARED_CASES["refused"], ids=lambda case: case["wrong"])
+def test_what_the_app_refuses_to_read_is_refused_here_too(case: dict[str, Any], tmp_path: Path) -> None:
+    path = tmp_path / "presets.json"
+    path.write_text(json.dumps(case["file"]), encoding="utf-8")
+    with pytest.raises(ValueError, match=f"'{re.escape(case['wrong'])}' must be "):
+        presets.load(path)
 
 
 SCREW = '''
@@ -358,3 +373,100 @@ def test_show_current_says_why_there_is_nothing_to_show(
     assert "--current" in error()
     assert "--current" in error("lib/box", "--current")
     assert "--with" in error("--current", "--preset", "big")
+
+
+def test_show_current_reports_a_component_preset_file_it_cannot_read(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib.save("components/tab")
+    lib.user_file("components/tab").write_text("{", encoding="utf-8")
+    open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets={})
+    assert cli_main(["show", "--current"]) == 1
+    assert "lib/components/tab: Invalid JSON" in capsys.readouterr().out
+
+
+def test_show_current_blames_a_bad_setting_on_the_command_line(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
+    open_in_app(model="lib/box", preset="big", params=_on_screen(width=81.5), component_presets=picks)
+    assert cli_main(["show", "--current", "--with", "widht=10"]) == 2
+    assert "--with widht: no such parameter" in capsys.readouterr().err
+
+
+def test_show_current_takes_no_settings_until_the_app_has_the_values(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    open_in_app(model="lib/box")
+    assert cli_main(["show", "--current"]) == 0
+    capsys.readouterr()
+    assert cli_main(["show", "--current", "--with", "width=10"]) == 1
+    text = capsys.readouterr().out
+    assert "has not loaded this model's values" in text and "WITH PRESET" not in text
+
+
+def test_user_changes_show_both_the_picks_and_the_values(lib: Library) -> None:
+    lib.save(
+        "box",
+        presets={"big": {"component_presets": {"tab": "wide"}, "params": {"tab": {"size": 7.0}, "lid": {}}}},
+    )
+    assert "User changes: tab = wide, tab.size = 7.0, lid = {}" in show.format_text(show.run_show("lib/box"))
+
+
+@pytest.mark.parametrize("tags", [5, "desk"])
+def test_show_says_why_the_app_does_not_read_a_preset_file(lib: Library, tags: Any) -> None:
+    lib.save("box", tags=tags)
+    shown = show.run_show("lib/box")
+    assert "'tags' must be a list" in shown["error"]
+    assert shown["parameters"]
+
+
+def _user_checks(lib: Library, folder: str, **options: Any) -> tuple[int, list[dict[str, Any]]]:
+    code, report = check.run_check([lib.root / folder], **options)
+    return code, [c for f in report["files"] for c in f["checks"] if c.get("scope")]
+
+
+def test_check_names_what_the_app_ignores_in_a_users_file(lib: Library) -> None:
+    lib.save("box", presets={"base": _entry(width=1.0)})
+    code, checks = _user_checks(lib, "box", strict=True)
+    assert code == 0
+    assert [(c["code"], c["severity"]) for c in checks] == [("reserved-preset-key", "warning")]
+
+    lib.save("specs/screw", base={"params": {"d": 9.0}})
+    code, checks = _user_checks(lib, "specs", strict=True)
+    assert code == 0
+    assert [(c["code"], c["severity"]) for c in checks] == [("spec-base-block", "warning")]
+
+
+def test_check_reports_every_spec_preset_that_fails(lib: Library) -> None:
+    source = (
+        SCREW + "\n    def __post_init__(self):\n        if self.d < 0:\n            raise ValueError('negative')\n"
+    )
+    (lib.root / "specs" / "screw" / "screw.py").write_text(source, encoding="utf-8")
+    lib.save("specs/screw", presets={"a": _entry(d=-1.0), "b": _entry(d=-2.0)})
+    _, checks = _user_checks(lib, "specs")
+    assert [c["key"] for c in checks if c["code"] == "spec-preset-error"] == ["a", "b"]
+
+
+@pytest.mark.parametrize("folder", ["box", "specs"])
+def test_check_of_one_preset_does_not_call_it_unknown_when_its_file_is_unreadable(lib: Library, folder: str) -> None:
+    model = "box" if folder == "box" else "specs/screw"
+    lib.save(model)
+    lib.user_file(model).write_text("{", encoding="utf-8")
+    code, report = check.run_check([lib.root / folder], preset="mine")
+    codes = [c["code"] for c in report["files"][0]["checks"] if c["severity"] == "error"]
+    assert (code, codes) == (1, ["invalid-user-presets"])
+
+
+def test_check_names_each_value_of_the_wrong_type(lib: Library) -> None:
+    doc = {"tags": "desk", "presets": {"big": {"label": "Big", "description": 5}, "low": {"label": "Low"}}}
+    (lib.root / "box" / "presets.json").write_text(json.dumps(doc), encoding="utf-8")
+    code, report = check.run_check([lib.root / "box"], no_build=True)
+    wrong = [(c["code"], c.get("key")) for c in report["files"][0]["checks"] if c["severity"] == "error"]
+    assert (code, wrong) == (1, [("invalid-type", None), ("invalid-type", "big")])
+
+
+def test_a_strict_check_marks_the_files_it_fails(lib: Library) -> None:
+    (lib.root / "box" / "presets.json").write_text('{"presets": {"big": {"label": "Big"}}}', encoding="utf-8")
+    code, report = check.run_check([lib.root / "box"], strict=True, no_build=True)
+    assert (code, report["ok"], [f["ok"] for f in report["files"]]) == (1, False, [False])

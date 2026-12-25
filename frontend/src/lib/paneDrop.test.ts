@@ -130,6 +130,23 @@ describe('dropAt', () => {
 	});
 });
 
+describe('dropAt in a window too narrow for the columns it has', () => {
+	/** One column a side, which nothing folds, in less than the two ask for. */
+	const WIDTH = 800;
+	const tabs = [tab('params', 592, 80), tab('readme', 684, 50)];
+	const drop = (pane: PaneId, x: number, y: number) =>
+		landing(dropAt(DEFAULT_ARRANGEMENT, [pane], x, y, { ...WORKSPACE, width: WIDTH }, tabs, DOCK));
+
+	it('still takes what needs no more room, such as another order of tabs', () => {
+		expect(drop('readme', 600, 10)?.to).toEqual({ place: 'tab', pane: 'params', before: true });
+		expect(drop('explorer', 700, 450)?.to).toEqual({ place: 'tab', pane: 'readme' });
+	});
+
+	it('refuses what would need more', () => {
+		expect(drop('readme', 300, 450)).toBeNull();
+	});
+});
+
 describe('dropAt in the dock', () => {
 	/** With three icons, which end at 31, 59 and 87. */
 	const icons = (['explorer', 'params', 'readme'] as const).map((pane, i) => ({

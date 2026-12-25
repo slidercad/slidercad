@@ -30,6 +30,7 @@ vi.mock('./AgentTerminal.svelte', async () => {
 });
 
 import * as api from '../lib/api';
+import type { Arrangement, PaneId } from '../lib/layout';
 import { studio } from '../lib/studioState.svelte';
 import type { SkillsStatusResponse } from '../lib/types';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -57,6 +58,15 @@ const state = (changes: Partial<AgentState>): AgentState => ({
 	recent: [],
 	session: null,
 	...changes,
+});
+
+/** Three columns, which a narrow window folds the AI agent's out of. */
+const sideBySide = (): Arrangement => ({
+	left: [{ width: 280, slots: [{ height: 1, panes: ['explorer'] }] }],
+	right: [
+		{ width: 360, slots: [{ height: 1, panes: ['params', 'readme'] }] },
+		{ width: 520, slots: [{ height: 1, panes: ['agent'] }] },
+	],
 });
 
 describe('AgentPane', () => {
@@ -154,7 +164,19 @@ describe('AgentPane', () => {
 		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
 		flushSync();
 		expect(button('Edit Model…')!.disabled).toBe(true);
+		expect(button('New Model…')!.disabled).toBe(true);
 		studio.activeModel = null;
+	});
+
+	it('names the library an agent would start in, also one that is read-only', () => {
+		const work = { id: 'work', name: 'Work', path: '/work' };
+		studio.config = { ...studio.config, libraries: [work, { ...mine, read_only: true }] };
+		receive({ session });
+		button('Other Agents…')!.click();
+		flushSync();
+		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
+		expect(libraries.value).toBe('mine');
+		expect([...libraries.options].map(({ value }) => value)).toEqual(['mine', 'work']);
 	});
 
 	it('says how to get an agent when there is none', () => {
@@ -239,5 +261,61 @@ describe('AgentPane', () => {
 		button('Continue')!.click();
 		await tick();
 		expect(sent[1]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
+	});
+
+	it('has no empty list of libraries in its menu when it may write to none', () => {
+		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
+		receive({ recent: ['claude'], session });
+		const menu = document.querySelector('.agent-menu__trigger + ul')!;
+		expect(menu.textContent).toContain('Continue Last Session');
+		expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
+	});
+
+	it('starts nothing when a wider window gives it a place of its own', async () => {
+		workspaceLayout.width = 1000;
+		workspaceLayout.setArrangement(sideBySide());
+		workspaceLayout.bringToFront('params');
+		receive({ recent: ['claude'] });
+		sent.length = 0;
+
+		expect(workspaceLayout.isOpen('agent')).toBe(false);
+		workspaceLayout.width = 1920;
+		await tick();
+		await tick();
+		expect(workspaceLayout.isOpen('agent')).toBe(true);
+		expect(sent).toEqual([]);
+	});
+
+	it('starts nothing when it only comes into view with other panes', async () => {
+		workspaceLayout.width = 1920;
+		receive({ recent: ['claude'] });
+		const comesUp = async (how: () => void) => {
+			flushSync();
+			expect(workspaceLayout.isOpen('agent')).toBe(false);
+			sent.length = 0;
+			how();
+			flushSync();
+			await new Promise((resolve) => setTimeout(resolve)); // a start would have been sent by now
+			expect(workspaceLayout.isOpen('agent')).toBe(true);
+			expect(sent).toEqual([]);
+		};
+		const [explorer] = sideBySide().left;
+		const behindParams = { width: 360, slots: [{ height: 1, panes: ['params', 'agent'] as PaneId[] }] };
+		workspaceLayout.setArrangement({ left: [explorer], right: [behindParams] });
+		workspaceLayout.bringToFront('params');
+		await comesUp(() => workspaceLayout.collapse(['params']));
+
+		workspaceLayout.setArrangement(sideBySide());
+		workspaceLayout.toggleAll();
+		await comesUp(() => workspaceLayout.toggleAll());
+
+		workspaceLayout.collapse(['params', 'readme', 'agent']);
+		await comesUp(() => workspaceLayout.show('params'));
+
+		workspaceLayout.collapse(['agent']);
+		studio.showTab('agent');
+		flushSync();
+		await tick();
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
 });

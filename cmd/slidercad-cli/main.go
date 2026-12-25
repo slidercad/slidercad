@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/openmodel"
@@ -92,7 +93,7 @@ func (l launcher) run(args []string) int {
 	cmd := exec.Command(python, append([]string{"-m", "slidercad_cli"}, args...)...)
 	cmd.Env = l.pythonEnv()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = l.stdin, l.stdout, l.stderr
-	err = cmd.Run()
+	err = runForwardingTermination(cmd)
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if code := exitErr.ExitCode(); code >= 0 {
@@ -104,6 +105,27 @@ func (l launcher) run(args []string) int {
 		return l.fail(fmt.Sprintf("cannot run %s: %v", python, err))
 	}
 	return 0
+}
+
+// runForwardingTermination runs cmd, and passes on a request to end that reaches only this process, as from
+// an AI agent whose command took too long. Python would go on building otherwise.
+func runForwardingTermination(cmd *exec.Cmd) error {
+	terminate := make(chan os.Signal, 1)
+	signal.Notify(terminate, syscall.SIGTERM)
+	defer signal.Stop(terminate)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	ended := make(chan struct{})
+	defer close(ended)
+	go func() {
+		select {
+		case sig := <-terminate:
+			_ = cmd.Process.Signal(sig)
+		case <-ended:
+		}
+	}()
+	return cmd.Wait()
 }
 
 func (l launcher) fail(msg string) int {

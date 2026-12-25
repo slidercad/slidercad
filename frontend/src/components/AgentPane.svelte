@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
@@ -15,8 +15,9 @@
 	import ToolbarButton from './ToolbarButton.svelte';
 
 	/**
-	 * The user's own AI agent, in a terminal. It starts when the user opens the pane, never because
-	 * SliderCAD did, and then runs until they stop it or quit. Only the desktop app has this pane.
+	 * The user's own AI agent, in a terminal. It starts when the user opens the pane, not when that is on
+	 * screen as SliderCAD starts or comes into view by itself, and then runs until they stop it or quit. Only
+	 * the desktop app has this pane.
 	 */
 
 	let onScreen = $derived(workspaceLayout.isOpen('agent'));
@@ -27,7 +28,6 @@
 	/** The terminal loads when the pane is first shown or a request is written, which names the agent. It stays. */
 	let Terminal = $state.raw<typeof import('./AgentTerminal.svelte').default>();
 	let loadError = $state('');
-	let mounted = false;
 
 	$effect(() => {
 		if (!studio.hasDesktop || !(onScreen || studio.agentPrompt)) return;
@@ -42,14 +42,11 @@
 		}
 	}
 
-	// A pane that is on screen when SliderCAD starts was not opened by the user now, so nothing runs yet.
 	$effect(() => {
-		if (!onScreen) return;
-		agentSession.unseen = false;
-		if (mounted) agentSession.open();
+		if (onScreen) agentSession.unseen = false;
 	});
-	onMount(() => {
-		mounted = true;
+	$effect(() => {
+		if (workspaceLayout.opened?.pane === 'agent') untrack(() => agentSession.open());
 	});
 
 	let endedText = $derived.by(() => {
@@ -89,8 +86,8 @@
 					/>
 					<ToolbarButton
 						label="New Model…"
-						title="Ask for a new model"
-						disabled={!agentSession.library}
+						title={agentSession.library?.read_only ? 'Read-only library' : 'Ask for a new model'}
+						disabled={!agentSession.library || agentSession.library.read_only}
 						onclick={() => agentSession.library && studio.askForNewModel(agentSession.library.id)}
 					/>
 				</div>

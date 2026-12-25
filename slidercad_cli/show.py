@@ -137,8 +137,9 @@ def run_show(
         "presets": [],
         "links": [],
     }
+    changed: list[str] = []
     if open_model is not None:
-        result["current"] = {"preset": open_model.preset, "changed": []}
+        result["current"] = {"preset": open_model.preset, "changed": changed}
     if item["kind"] == "script" or item["error"]:
         return result
 
@@ -168,17 +169,24 @@ def run_show(
         if entry is None:
             result["error"] = f"The preset open in SliderCAD is no longer there: {open_model.preset}"
             return result
-        bundles = workspace.collect_component_bundles(state, fields)
-        changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+        try:
+            bundles = workspace.collect_component_bundles(state, fields)
+            changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+        except Exception as exc:
+            result["error"] = f"Could not compare what is on screen with its preset: {exc}"
+            return result
         result["current"]["changed"] = changed
-        preset, settings, evaluating = open_model.preset, [*changed, *settings], has_geometry
+        preset, evaluating = open_model.preset, has_geometry
+    elif open_model is not None and settings and not result["error"]:
+        result["error"] = "SliderCAD has not loaded this model's values, so there is nothing for --with to change"
+        return result
     if evaluating and not result["error"]:
         try:
-            result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings)
+            result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings, on_screen=changed)
+        except workspace.SetupError:
+            raise
         except Exception as exc:
             # What is on screen can be a moment behind the files, which is no reason to show nothing.
-            if isinstance(exc, workspace.SetupError) and open_model is None:
-                raise
             result["error"] = f"Could not evaluate these values: {exc}"
     return result
 
@@ -232,6 +240,8 @@ def _flat_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
             out.extend(_flat_values(value, f"{path}."))
         else:
             out.append(f"{path} = {value}")
+        if value == {}:
+            out.append(f"{path} = {{}}")
     return out
 
 
@@ -247,8 +257,8 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     if is_spec:
         lines.append(f"      {', '.join(_flat_values(preset['params']))}")
     if changes := preset.get("user_layer"):
-        values = {**changes.get("component_presets", {}), **changes.get("params", {})}
-        lines.append(f"      User changes: {', '.join(_flat_values(values))}")
+        values = [*_flat_values(changes.get("component_presets", {})), *_flat_values(changes.get("params", {}))]
+        lines.append(f"      User changes: {', '.join(values)}")
     return lines
 
 

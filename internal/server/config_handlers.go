@@ -212,7 +212,8 @@ func (s *Server) handleSaveLayouts(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	if !config.ValidLayouts(req.Layouts) {
+	// A request without the list must not delete every layout.
+	if req.Layouts == nil || !config.ValidLayouts(req.Layouts) {
 		writeError(w, http.StatusBadRequest, "invalid_layouts", "Every layout needs an arrangement and a name of its own")
 		return
 	}
