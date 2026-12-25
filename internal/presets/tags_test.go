@@ -67,7 +67,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	listed := List(modelID, dir, defaults, nil)
+	listed := List(modelID, dir, defaults, false)
 	if !slices.Equal(listed[1].Tags, []string{"Heavy Duty", "Structural"}) {
 		t.Fatalf("Heavy tags after Update = %v", listed[1].Tags)
 	}
@@ -76,7 +76,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	if err := SetVerification(modelID, dir, "heavy", "library", &Verification{Status: StatusVerified}); err != nil {
 		t.Fatalf("SetVerification: %v", err)
 	}
-	listed = List(modelID, dir, defaults, nil)
+	listed = List(modelID, dir, defaults, false)
 	if !slices.Equal(listed[1].Tags, []string{"Heavy Duty", "Structural"}) {
 		t.Fatalf("Heavy tags after SetVerification = %v", listed[1].Tags)
 	}

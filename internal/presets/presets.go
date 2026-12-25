@@ -47,6 +47,12 @@ func (b *BaseSection) hasLayer() bool {
 	return b != nil && (len(b.Params) > 0 || len(b.ComponentPresets) > 0)
 }
 
+// isDescribed reports whether the base preset has a name, description or tags of its own.
+func (b *BaseSection) isDescribed() bool {
+	return b != nil && (strings.TrimSpace(b.Label) != "" || strings.TrimSpace(b.Description) != "" ||
+		len(NormalizeTags(b.Tags)) > 0)
+}
+
 // clearLayer drops the user's changes to the base preset's values, and the verification that
 // described them.
 func (b *BaseSection) clearLayer() {
@@ -92,12 +98,6 @@ type PresetFile struct {
 // with no presets.
 func (f PresetFile) isEmpty() bool {
 	return f.Base == nil && f.Presets.Len() == 0 && strings.TrimSpace(f.Preferred) == "" && len(f.Tags) == 0
-}
-
-// BaseMeta carries options for the synthesized canonical base preset.
-// NoBase marks a spec, whose values all live in its presets: it has no base preset to list.
-type BaseMeta struct {
-	NoBase bool
 }
 
 // Preset is the resolved preset returned to the UI.

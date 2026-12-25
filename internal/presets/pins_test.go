@@ -210,7 +210,7 @@ func TestProjectRenameCarriesTheUsersPinAndLayer(t *testing.T) {
 	if got := PreferredKey("lib/clip", dir); got != "narrow" {
 		t.Fatalf("PreferredKey = %q, want narrow", got)
 	}
-	if list := List("lib/clip", dir, defaults, nil); list[1].Key != "narrow" || list[1].UserLayer == nil {
+	if list := List("lib/clip", dir, defaults, false); list[1].Key != "narrow" || list[1].UserLayer == nil {
 		t.Fatalf("expected the layer under the new key, got %#v", list)
 	}
 }

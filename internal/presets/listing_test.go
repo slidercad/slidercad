@@ -72,7 +72,7 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 			}
 
 			defaults := map[string]any{"width": 40, "height": 10, "tab": map[string]any{"size": 1}}
-			list, err := ListStrict(modelID, modelDir, defaults, &BaseMeta{NoBase: c.Spec})
+			list, err := ListStrict(modelID, modelDir, defaults, c.Spec)
 			if err != nil {
 				t.Fatal(err)
 			}

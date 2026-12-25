@@ -28,7 +28,7 @@ func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 	}
 
 	defaults := map[string]any{"shaft_diameter": 10.0, "cap_style": "chamfer"}
-	list, err := ListStrict("lib/test_model_unique_123", dir, defaults, nil)
+	list, err := ListStrict("lib/test_model_unique_123", dir, defaults, false)
 	if err != nil {
 		t.Fatalf("ListStrict failed: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestListUsesBaseSectionMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
 	}
 
 	defaults := map[string]any{"shaft_diameter": 10.0}
-	list := List("lib/test_custom_base_model", dir, defaults, nil)
+	list := List("lib/test_custom_base_model", dir, defaults, false)
 	if len(list) != 2 {
 		t.Fatalf("expected 2 presets (no duplicate base), got %d: %#v", len(list), list)
 	}
@@ -129,7 +129,7 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 		t.Fatalf("Save beta failed: %v", err)
 	}
 
-	alphaList, err := ListStrict(alphaID, sharedDir, defaults, nil)
+	alphaList, err := ListStrict(alphaID, sharedDir, defaults, false)
 	if err != nil {
 		t.Fatalf("ListStrict alpha failed: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 		t.Fatalf("unexpected alpha presets: %#v", alphaList)
 	}
 
-	betaList, err := ListStrict(betaID, sharedDir, defaults, nil)
+	betaList, err := ListStrict(betaID, sharedDir, defaults, false)
 	if err != nil {
 		t.Fatalf("ListStrict beta failed: %v", err)
 	}
@@ -155,8 +155,8 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 	if err := DowngradeBaseVerificationForFile(filepath.Join(sharedDir, "alpha.py")); err != nil {
 		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
 	}
-	alphaList, _ = ListStrict(alphaID, sharedDir, defaults, nil)
-	betaList, _ = ListStrict(betaID, sharedDir, defaults, nil)
+	alphaList, _ = ListStrict(alphaID, sharedDir, defaults, false)
+	betaList, _ = ListStrict(betaID, sharedDir, defaults, false)
 	if alphaList[0].Verification == nil || alphaList[0].Verification.Status != StatusUnverified || alphaList[0].Verification.Note != "Alpha print OK" {
 		t.Fatalf("expected alpha base downgraded with note preserved, got %#v", alphaList[0].Verification)
 	}
@@ -176,7 +176,7 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := ListStrict("lib/corrupt_model", dir, defaults, nil); err == nil {
+	if _, err := ListStrict("lib/corrupt_model", dir, defaults, false); err == nil {
 		t.Fatalf("expected ListStrict to error on malformed JSON")
 	}
 	if _, err := Create("lib/corrupt_model", dir, CreateOptions{Label: "New", Scope: "library", Values: Values{CurrentParams: map[string]any{"width": 20.0}, Baseline: defaults}}); err == nil {
@@ -206,7 +206,7 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	if err := os.WriteFile(presetPath, unknownKeys, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := ListStrict("lib/corrupt_model", dir, defaults, nil)
+	listed, err := ListStrict("lib/corrupt_model", dir, defaults, false)
 	if err != nil {
 		t.Fatalf("unknown keys must not be a read error: %v", err)
 	}
@@ -241,15 +241,15 @@ func TestUserPresetsCanonicalModelIDWindowsSafeAndCollisionFree(t *testing.T) {
 		t.Fatalf("Save underscore ID failed: %v", err)
 	}
 
-	listA, err := ListStrict(idA, dirA, defaults, nil)
+	listA, err := ListStrict(idA, dirA, defaults, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listB, err := ListStrict(idB, dirB, defaults, nil)
+	listB, err := ListStrict(idB, dirB, defaults, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listUnderscore, err := ListStrict(idUnderscore, dirA, defaults, nil)
+	listUnderscore, err := ListStrict(idUnderscore, dirA, defaults, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestPresetsKeepTheirFileOrder(t *testing.T) {
 	defaults := map[string]any{"size": 4.0}
 	listKeys := func() []string {
 		var keys []string
-		for _, p := range List(modelID, dir, defaults, nil) {
+		for _, p := range List(modelID, dir, defaults, false) {
 			keys = append(keys, p.Key)
 		}
 		return keys

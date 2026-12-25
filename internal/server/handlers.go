@@ -2177,14 +2177,9 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func schemaBasePresetMeta(schema *worker.SchemaResponse) *presets.BaseMeta {
-	if schema == nil {
-		return nil
-	}
-	if schema.Model.Role == "spec" {
-		return &presets.BaseMeta{NoBase: true}
-	}
-	return nil
+// schemaBasePresetMeta reports whether the model is a spec, which has no base preset to list.
+func schemaBasePresetMeta(schema *worker.SchemaResponse) bool {
+	return schema != nil && schema.Model.Role == "spec"
 }
 
 func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {

@@ -41,7 +41,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	if err != nil || key != "thin_clip" {
 		t.Fatalf("Save sparse user failed: key=%q err=%v", key, err)
 	}
-	list := List("lib/clip", dir, defaults, nil)
+	list := List("lib/clip", dir, defaults, false)
 	if len(list) != 2 || list[1].Source != "user" {
 		t.Fatalf("expected user preset, got %#v", list)
 	}
@@ -78,7 +78,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	list = List("lib/clip", dir, defaults, nil)
+	list = List("lib/clip", dir, defaults, false)
 	if len(list) != 2 || list[1].Source != "library" {
 		t.Fatalf("expected the library preset, got %#v", list)
 	}
@@ -108,7 +108,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	if err != nil || renamedKey != "slim_clip" {
 		t.Fatalf("Rename failed: key=%q err=%v", renamedKey, err)
 	}
-	list = List("lib/clip", dir, defaults, nil)
+	list = List("lib/clip", dir, defaults, false)
 	if len(list) != 2 || list[1].Key != "slim_clip" || list[1].Label != "Slim Clip" || list[1].Description != "Updated note" {
 		t.Fatalf("unexpected preset after rename: %#v", list)
 	}
@@ -123,7 +123,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 	if err := Delete("lib/clip", dir, "slim_clip", "library"); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
-	list = List("lib/clip", dir, defaults, nil)
+	list = List("lib/clip", dir, defaults, false)
 	if len(list) != 1 {
 		t.Fatalf("expected 1 preset (base) remaining after delete, got %#v", list)
 	}
@@ -134,7 +134,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	dir := makeCanonicalModelDir(t, "lid")
 	defaults := map[string]any{"diameter": 150.0}
 
-	list := List("lib/lid", dir, defaults, nil)
+	list := List("lib/lid", dir, defaults, false)
 	if len(list) != 1 || list[0].Verification != nil || list[0].Label != "Base" {
 		t.Fatalf("expected single unverified stock base preset, got %#v", list)
 	}
@@ -150,7 +150,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SetVerification base failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, nil)
+	list = List("lib/lid", dir, defaults, false)
 	if len(list) != 1 || list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
 		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
@@ -158,7 +158,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err != nil {
 		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, nil)
+	list = List("lib/lid", dir, defaults, false)
 	if list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
 		t.Fatalf("expected downgraded status with preserved metadata and note, got %#v", list[0])
 	}
@@ -167,7 +167,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 		t.Fatalf("clearing base verification failed: %v", err)
 	}
 	// Base label/description/tags still keep presets.json alive until cleared too.
-	list = List("lib/lid", dir, defaults, nil)
+	list = List("lib/lid", dir, defaults, false)
 	if list[0].Verification != nil || list[0].Label != "Base Lid" {
 		t.Fatalf("expected base metadata preserved after clearing verification, got %#v", list[0])
 	}
@@ -192,7 +192,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	if err := SetVerification("lib/lid", dir, "small_bowl", "user", &Verification{Status: StatusUsable, Note: "Slightly loose"}); err != nil {
 		t.Fatalf("SetVerification user failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, nil)
+	list = List("lib/lid", dir, defaults, false)
 	if len(list) != 2 || list[1].Verification == nil || list[1].Verification.Status != StatusUsable || list[1].Verification.Note != "Slightly loose" {
 		t.Fatalf("unexpected user preset verification: %#v", list)
 	}
@@ -200,7 +200,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 	if err := SetVerification("lib/lid", dir, "small_bowl", "user", &Verification{Status: StatusUnusable, Note: "Skirt too short"}); err != nil {
 		t.Fatalf("SetVerification unusable failed: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, nil)
+	list = List("lib/lid", dir, defaults, false)
 	if list[1].Verification == nil || list[1].Verification.Status != StatusUnusable {
 		t.Fatalf("expected unusable status, got %#v", list[1].Verification)
 	}
@@ -243,7 +243,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Update library: %v", err)
 	}
-	list := List("lib/lid", dir, defaults, nil)
+	list := List("lib/lid", dir, defaults, false)
 	if len(list) != 2 || list[1].Key != "anchor_round_6_cup" || list[1].Description != "Original note" ||
 		list[1].Params["diameter"] != 186.5 {
 		t.Fatalf("unexpected updated library preset: %#v", list)
@@ -260,7 +260,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Update user: %v", err)
 	}
-	list = List("lib/lid", dir, defaults, nil)
+	list = List("lib/lid", dir, defaults, false)
 	got := list[1]
 	if len(list) != 2 || got.Source != "library" || got.Label != "Anchor Hocking Round 6-Cup (1.5 qt)" ||
 		got.Params["diameter"] != 186.5 || got.Verification != nil {
@@ -278,7 +278,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if err != nil || newKey != "anchor_6_cup" {
 		t.Fatalf("Rename: key=%q err=%v", newKey, err)
 	}
-	if list = List("lib/lid", dir, defaults, nil); list[1].UserLayer == nil {
+	if list = List("lib/lid", dir, defaults, false); list[1].UserLayer == nil {
 		t.Fatalf("expected the layer to follow the rename, got %#v", list)
 	}
 
@@ -286,7 +286,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if err := Revert("lib/lid", dir, "anchor_6_cup"); err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
-	if list = List("lib/lid", dir, defaults, nil); list[1].UserLayer != nil || list[1].Params["diameter"] != 186.5 {
+	if list = List("lib/lid", dir, defaults, false); list[1].UserLayer != nil || list[1].Params["diameter"] != 186.5 {
 		t.Fatalf("expected the library preset without a layer, got %#v", list)
 	}
 	if err := Revert("lib/lid", dir, "anchor_6_cup"); !errors.Is(err, ErrPresetNotFound) {
@@ -302,7 +302,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 			t.Fatalf("Update %s: %v", scope, err)
 		}
 	}
-	if list = List("lib/lid", dir, defaults, nil); list[1].UserLayer != nil || list[1].Params["diameter"] != 185.0 {
+	if list = List("lib/lid", dir, defaults, false); list[1].UserLayer != nil || list[1].Params["diameter"] != 185.0 {
 		t.Fatalf("expected the library update to take in the layer, got %#v", list)
 	}
 	if err := Update("lib/lid", dir, "anchor_6_cup", "user", Values{
@@ -314,7 +314,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if err := Delete("lib/lid", dir, "anchor_6_cup", "library"); err != nil {
 		t.Fatal(err)
 	}
-	if list = List("lib/lid", dir, defaults, nil); len(list) != 1 {
+	if list = List("lib/lid", dir, defaults, false); len(list) != 1 {
 		t.Fatalf("expected deleting the library preset to drop its layer, got %#v", list)
 	}
 
@@ -340,7 +340,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Update base: %v", err)
 	}
-	base := List("lib/lid", dir, defaults, nil)[0]
+	base := List("lib/lid", dir, defaults, false)[0]
 	if base.Label != "Standard Lid" || base.UserLayer == nil || base.UserLayer.Params["height"] != 14.0 {
 		t.Fatalf("expected the base preset with the user's layer, got %#v", base)
 	}
@@ -350,7 +350,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 	if err := SetVerification("lib/lid", dir, "base", "user", &Verification{Status: StatusUsable}); err != nil {
 		t.Fatal(err)
 	}
-	if base = List("lib/lid", dir, defaults, nil)[0]; base.Verification == nil || base.Verification.Status != StatusUsable {
+	if base = List("lib/lid", dir, defaults, false)[0]; base.Verification == nil || base.Verification.Status != StatusUsable {
 		t.Fatalf("expected the layer's own verification, got %#v", base.Verification)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "presets.json"))
@@ -361,7 +361,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 	if err := Revert("lib/lid", dir, "base"); err != nil {
 		t.Fatalf("Revert base: %v", err)
 	}
-	if base = List("lib/lid", dir, defaults, nil)[0]; base.UserLayer != nil || base.Verification != nil {
+	if base = List("lib/lid", dir, defaults, false)[0]; base.UserLayer != nil || base.Verification != nil {
 		t.Fatalf("expected the base preset as the library has it, got %#v", base)
 	}
 }
@@ -390,7 +390,7 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 				errCh <- fmt.Errorf("SetVerification(%d): %w", idx, err)
 				return
 			}
-			if _, err := ListStrict(modelID, dir, defaults, nil); err != nil {
+			if _, err := ListStrict(modelID, dir, defaults, false); err != nil {
 				errCh <- fmt.Errorf("ListStrict(%d): %w", idx, err)
 				return
 			}
@@ -402,7 +402,7 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalList, err := ListStrict(modelID, dir, defaults, nil)
+	finalList, err := ListStrict(modelID, dir, defaults, false)
 	if err != nil {
 		t.Fatalf("final ListStrict failed: %v", err)
 	}
@@ -427,7 +427,7 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	if err := MoveToLibrary("lib/clip", dir, "slim"); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
-	list := List("lib/clip", dir, defaults, nil)
+	list := List("lib/clip", dir, defaults, false)
 	moved := list[len(list)-1]
 	if moved.Key != "slim" || moved.Source != "library" || moved.UserLayer != nil {
 		t.Fatalf("expected slim as a library preset with no user layer, got %#v", moved)
@@ -527,7 +527,7 @@ func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
 	if err := Update(modelID, dir, "mine", "user", zeroBase); err != nil {
 		t.Fatal(err)
 	}
-	if list := List(modelID, dir, defaults, nil); len(list) != 3 || list[2].Key != "mine" {
+	if list := List(modelID, dir, defaults, false); len(list) != 3 || list[2].Key != "mine" {
 		t.Fatalf("expected user-only preset 'mine' kept after zero-diff update, got %#v", list)
 	}
 
@@ -545,7 +545,7 @@ func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
 	if err := os.WriteFile(upath, staleUser, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	list := List(modelID, dir, defaults, nil)
+	list := List(modelID, dir, defaults, false)
 	if list[0].UserLayer != nil || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "Good base" {
 		t.Fatalf("expected stale-only base layer ignored and base verification kept, got %#v", list[0])
 	}
