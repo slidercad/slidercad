@@ -116,6 +116,7 @@ type Manager struct {
 	looking bool
 	agents  []installed
 	folders []string
+	// current is the session whose agent runs, or nil.
 	current *session
 	// ending is set while SliderCAD ends the current session.
 	ending  bool
@@ -225,16 +226,7 @@ func (m *Manager) handle(cmd pageCommand) {
 		go m.stop()
 	case "start":
 		// Not here: it may wait for the last agent to end, and the page still has to be heard.
-		go func() {
-			problem := m.start(cmd)
-			if problem == "" {
-				return
-			}
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			m.problem = problem
-			m.sendState()
-		}()
+		go m.start(cmd)
 	}
 }
 
@@ -264,11 +256,23 @@ func (m *Manager) findAgents() {
 	m.sendState()
 }
 
-// start replaces the session with a new one, or returns a sentence saying why it could not.
-func (m *Manager) start(cmd pageCommand) (problem string) {
+// start replaces the session with a new one, or tells the page why it could not.
+func (m *Manager) start(cmd pageCommand) {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
+	problem := m.replaceSession(cmd)
+	if problem == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.problem = problem
+	m.sendState()
+}
 
+// replaceSession starts a session in place of the current one, or returns a sentence saying why it could
+// not. Call it with startMu held.
+func (m *Manager) replaceSession(cmd pageCommand) (problem string) {
 	m.mu.Lock()
 	m.problem = ""
 	agent, found := findByID(m.agents, cmd.Agent)
@@ -366,13 +370,18 @@ func (m *Manager) print(info *SessionInfo, output []byte) {
 
 // watch tells the page when a session ends.
 func (m *Manager) watch(s *session, info *SessionInfo) {
-	<-s.done
+	<-s.exited
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.current == s {
 		m.current = nil
 	}
+	// Its last output must be read before its terminal closes, however far behind the page is.
 	m.changed.Broadcast()
+	m.mu.Unlock()
+
+	<-s.done
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	info.Running, info.Stopped, info.ExitCode = false, s.stopped.Load(), s.exitCode
 	if m.info == info {
 		m.sendState()

@@ -67,6 +67,10 @@ func fakeAgent() {
 			for i := range floodLines {
 				fmt.Printf("#%d:%s\n", i, strings.Repeat("x", floodWidth))
 			}
+		case "deaf":
+			_, _ = term.MakeRaw(int(os.Stdin.Fd()))
+			fmt.Println("not listening")
+			time.Sleep(time.Minute)
 		case "ignore-hangup":
 			signal.Ignore(syscall.SIGHUP)
 			fmt.Println("ignoring hangups")
@@ -243,8 +247,9 @@ func TestAgentThatExitsLeavesItsLastWordsAndCode(t *testing.T) {
 	}
 }
 
-func TestStopEndsWhatTheAgentStarted(t *testing.T) {
-	_, p := started(t)
+// startChild has the agent start a program, and returns its process ID.
+func startChild(p *page) int {
+	p.t.Helper()
 	p.enter("child")
 	_, output := p.waitFor("child", func(_ State, output string) bool {
 		_, after, found := strings.Cut(output, "child is ")
@@ -254,11 +259,28 @@ func TestStopEndsWhatTheAgentStarted(t *testing.T) {
 	number, _, _ := strings.Cut(after, ".")
 	child, err := strconv.Atoi(number)
 	if err != nil {
-		t.Fatal(err)
+		p.t.Fatal(err)
 	}
 	if !processRuns(child) {
-		t.Fatal("the child did not start")
+		p.t.Fatal("the child did not start")
 	}
+	return child
+}
+
+func TestAgentThatExitsTakesWhatItStartedWithIt(t *testing.T) {
+	_, p := started(t)
+	// The child inherits this. Otherwise the terminal's end would do.
+	p.enter("ignore-hangup")
+	p.waitForOutput("ignoring hangups")
+	child := startChild(p)
+	p.enter("exit 0")
+	p.waitFor("end", func(s State, _ string) bool { return !s.Session.Running })
+	p.waitFor("end of the child", func(State, string) bool { return !processRuns(child) })
+}
+
+func TestStopEndsWhatTheAgentStarted(t *testing.T) {
+	_, p := started(t)
+	child := startChild(p)
 	p.command(`{"type":"stop"}`)
 	p.waitFor("end", func(s State, _ string) bool { return !s.Session.Running && s.Session.Stopped })
 	p.waitFor("end of the child", func(State, string) bool { return !processRuns(child) })
@@ -368,6 +390,43 @@ func TestPageThatHangsLeavesTheAgentTimeToEnd(t *testing.T) {
 	if limit := outboxSize + 2*readSize; m.outbox.size > limit {
 		t.Errorf("%d bytes wait for the page, more than %d", m.outbox.size, limit)
 	}
+}
+
+// What an agent prints just before it exits is still in its terminal when the page has fallen behind.
+func TestAgentThatExitsLeavesItsLastWordsForASlowPage(t *testing.T) {
+	m, first := started(t)
+	stuck := stuckPage{&page{t: t, incoming: make(chan []byte, 16)}}
+	go m.Serve(stuck)
+	t.Cleanup(func() { close(stuck.incoming) })
+	first.waitFor("connection", func(State, string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.outbox == nil || m.outbox.conn != Conn(stuck) {
+			return false
+		}
+		m.outbox.size += 2 * outboxSize
+		return true
+	})
+	stuck.enter("exit 3")
+	first.waitFor("end", func(State, string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return !m.info.Running
+	})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !strings.Contains(string(m.history), "last words") {
+		t.Errorf("lost the last output: %q", m.history)
+	}
+}
+
+func TestStopEndsAnAgentThatDoesNotReadItsInput(t *testing.T) {
+	_, p := started(t)
+	p.enter("deaf")
+	p.waitForOutput("not listening")
+	p.enter(strings.Repeat("x", 1<<20))
+	p.command(`{"type":"stop"}`)
+	p.waitFor("end", func(s State, _ string) bool { return !s.Session.Running })
 }
 
 // notText is what a terminal acts on instead of showing. Windows adds some of its own to what an agent prints.

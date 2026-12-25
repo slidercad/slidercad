@@ -36,6 +36,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **You can select text in the AI Agent pane after an agent crashed or had to be killed**, and SliderCAD's shortcuts work while some is selected.
 - **A link in the AI Agent pane whose text is not its address shows the address** in a tooltip.
 - **Programs your AI agent leaves running end when it exits** on Linux and macOS too, as they did on Windows and when you pressed Stop.
+- **Stop works on an AI agent that no longer reads what you type.** After a long paste to one, it did nothing.
+- The last lines an AI agent prints before it exits are no longer lost when it printed a lot at once.
 
 ## [0.14.1] - 2026-12-23
 
