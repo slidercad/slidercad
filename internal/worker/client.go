@@ -33,7 +33,7 @@ const exitGrace = 2 * time.Second
 
 // Manager supervises the persistent Python worker process and provides typed HTTP calls.
 type Manager struct {
-	lifecycleMu sync.Mutex // serializes Start / CancelAndRestart / ConfigureOrRestart / Stop
+	lifecycleMu sync.Mutex // serializes EnsureStarted / CancelAndRestart / ConfigureOrRestart / Stop
 	stateMu     sync.RWMutex
 
 	// libraryInfo is the latest per-library manifest report from any models
@@ -188,15 +188,8 @@ func (m *Manager) cleanupExtractDirLocked() {
 	m.sdkDir = ""
 }
 
-// Start launches the persistent Python worker subprocess and waits for READY <port>.
-func (m *Manager) Start(pythonPath string, libraries []LibrarySpec) error {
-	m.lifecycleMu.Lock()
-	defer m.lifecycleMu.Unlock()
-	return m.startLocked(context.Background(), pythonPath, libraries)
-}
-
 // EnsureStarted guarantees a single running worker without killing an in-flight
-// startup. Concurrent callers wait for an active Start to finish and reuse it.
+// startup. Concurrent callers wait for an active start to finish and reuse it.
 func (m *Manager) EnsureStarted(pythonPath string, libraries []LibrarySpec) error {
 	m.stateMu.RLock()
 	if m.baseURL != "" {
@@ -467,7 +460,7 @@ func (m *Manager) CancelAndRestart(ctx context.Context) error {
 }
 
 // ConfigureOrRestart updates libraries on the warm worker when the Python interpreter
-// is unchanged, avoiding a ~4s cold build123d re-import. Falls back to Restart otherwise.
+// is unchanged, avoiding a ~4s cold build123d re-import. Falls back to a restart otherwise.
 func (m *Manager) ConfigureOrRestart(ctx context.Context, pythonPath string, libraries []LibrarySpec) error {
 	libsCopy := cloneLibraries(libraries)
 
@@ -542,11 +535,6 @@ func (m *Manager) PythonPath() string {
 	m.stateMu.RLock()
 	defer m.stateMu.RUnlock()
 	return m.pythonPath
-}
-
-// Close terminates the Python worker and cleans up temporary files.
-func (m *Manager) Close() {
-	m.Stop()
 }
 
 func (m *Manager) stopLocked() {
@@ -867,55 +855,18 @@ func (m *Manager) postRaw(ctx context.Context, path string, payload any) (int, [
 	return resp.StatusCode, raw, nil
 }
 
-func (m *Manager) Render(ctx context.Context, modelID string, params map[string]any) (*RenderResponse, error) {
-	var out RenderResponse
-	p := "/models/" + url.PathEscape(modelID) + "/render"
-	if err := m.doJSON(ctx, http.MethodPost, p, map[string]any{"params": params}, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-func fallbackStemFromID(modelID string) string {
-	s := strings.TrimSpace(modelID)
-	if idx := strings.Index(s, "::"); idx >= 0 {
-		s = s[idx+2:]
-	}
-	if idx := strings.LastIndex(s, "/"); idx >= 0 {
-		s = s[idx+1:]
-	}
-	if idx := strings.LastIndex(s, "__"); idx >= 0 {
-		s = s[idx+2:]
-	}
-	s = strings.TrimSpace(s)
-
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
-		}
-	}
-	clean := strings.Trim(b.String(), "._ ")
-	if clean == "" {
-		return "model"
-	}
-	return clean
-}
-
-func (m *Manager) ExportName(ctx context.Context, modelID string, params map[string]any) (string, string, error) {
+// ExportName asks the worker what to call an export of modelID with params. stem is empty when the
+// worker has no name to give, as for a model that does not load.
+func (m *Manager) ExportName(ctx context.Context, modelID string, params map[string]any) (stem, libraryID string, err error) {
 	var out ExportNameResponse
 	p := "/models/" + url.PathEscape(modelID) + "/export-name"
 	if err := m.doJSON(ctx, http.MethodPost, p, map[string]any{"params": params}, &out); err != nil {
-		return fallbackStemFromID(modelID), "", err
+		return "", "", err
 	}
-	stem := strings.TrimSpace(out.ExportFilename)
-	if !out.OK || stem == "" {
-		stem = fallbackStemFromID(modelID)
+	if !out.OK {
+		return "", "", nil
 	}
-	return stem, strings.TrimSpace(out.LibraryID), nil
+	return strings.TrimSpace(out.ExportFilename), strings.TrimSpace(out.LibraryID), nil
 }
 
 func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
@@ -1007,14 +958,6 @@ func (m *Manager) ExportToPathWithOptions(ctx context.Context, modelID string, p
 	return &out, nil
 }
 
-func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[string]any, format, outputPath string) (*ExportResponse, error) {
-	return m.ExportToPathWithOptions(ctx, modelID, params, ExportOptions{
-		Format:     format,
-		OutputPath: outputPath,
-		Quality:    "standard",
-	})
-}
-
 // ExportBytesWithOptions exports a model and returns raw bytes using configurable tessellation quality options.
 func (m *Manager) ExportBytesWithOptions(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
 	opts.OutputPath = ""
@@ -1036,11 +979,4 @@ func (m *Manager) ExportBytesWithOptions(ctx context.Context, modelID string, pa
 		return nil, fmt.Errorf("export failed (HTTP %d): %s", resp.StatusCode, string(raw))
 	}
 	return raw, nil
-}
-
-func (m *Manager) ExportBytes(ctx context.Context, modelID string, params map[string]any, format string) ([]byte, error) {
-	return m.ExportBytesWithOptions(ctx, modelID, params, ExportOptions{
-		Format:  format,
-		Quality: "standard",
-	})
 }

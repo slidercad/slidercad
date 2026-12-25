@@ -2062,7 +2062,7 @@ srv.serve_forever()
 		}
 	}()
 
-	if err := crashMgr.Start(pyExe, nil); err != nil {
+	if err := crashMgr.EnsureStarted(pyExe, nil); err != nil {
 		t.Fatalf("start crash worker: %v", err)
 	}
 	crashDeadline := time.After(3 * time.Second)

@@ -134,6 +134,18 @@ if __name__ == "__main__":
     main()
 `
 
+// expectRendered checks that raw is the stub worker's answer for a finished render of modelID.
+func expectRendered(t *testing.T, raw []byte, modelID string) {
+	t.Helper()
+	var resp struct {
+		OK      bool   `json:"ok"`
+		ModelID string `json:"model_id"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || !resp.OK || resp.ModelID != modelID {
+		t.Fatalf("render of %s answered %s (%v)", modelID, raw, err)
+	}
+}
+
 func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 	py := testutil.FindPython(t)
 	// The repository root holds slidercad_worker/, as the embedded filesystem does, and the
@@ -142,8 +154,8 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 	mgr.SetSDKAssets(os.DirFS(filepath.Join("..", "..", "python")))
 	defer mgr.Stop()
 
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start real worker: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("start real worker: %v", err)
 	}
 
 	// Authenticated Go client request succeeds
@@ -213,8 +225,8 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 		}
 	})
 
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 	running, lastErr := mgr.Status()
 	if !running || lastErr != "" {
@@ -265,7 +277,7 @@ func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
 	defer mgr.Stop()
 
 	// Startup itself emits 256 KiB single lines on both stdout and stderr before READY
-	if err := mgr.Start(py, nil); err != nil {
+	if err := mgr.EnsureStarted(py, nil); err != nil {
 		t.Fatalf("Start with 256 KiB startup lines failed: %v", err)
 	}
 
@@ -280,10 +292,7 @@ func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("expected 200, got %d (%s)", status, string(raw))
 	}
-	var parsed RenderResponse
-	if err := json.Unmarshal(raw, &parsed); err != nil || !parsed.OK || parsed.ModelID != "lib/big_logs" {
-		t.Fatalf("unexpected RenderRaw response: err=%v body=%s", err, string(raw))
-	}
+	expectRendered(t, raw, "lib/big_logs")
 }
 
 func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
@@ -291,8 +300,8 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 
 	markerFile := filepath.Join(t.TempDir(), "loop_started.txt")
@@ -339,18 +348,15 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("expected HTTP 200 after restart, got %d (%s)", status, string(raw))
 	}
-	var resp RenderResponse
-	if err := json.Unmarshal(raw, &resp); err != nil || !resp.OK || resp.ModelID != "lib/fast" {
-		t.Fatalf("unexpected subsequent RenderRaw payload: err=%v body=%s", err, string(raw))
-	}
+	expectRendered(t, raw, "lib/fast")
 }
 
 func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 
 	mgr.lifecycleMu.Lock()
@@ -371,13 +377,13 @@ func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 	}
 }
 
-func TestWorkerExportWithOptionsAndFallbackStem(t *testing.T) {
+func TestWorkerExportWithOptions(t *testing.T) {
 	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 
 	lin := 0.0025
@@ -407,19 +413,6 @@ func TestWorkerExportWithOptionsAndFallbackStem(t *testing.T) {
 		t.Fatalf("unexpected export options forwarded: %+v", echoed)
 	}
 
-	cases := map[string]string{
-		"code-cad/container_lid": "container_lid",
-		"lib/sub/part":           "part",
-		"code-cad::sub__part":    "part",
-		"demo/my part (v2)?":     "my_part__v2",
-		"":                       "model",
-		"///":                    "model",
-	}
-	for in, want := range cases {
-		if got := fallbackStemFromID(in); got != want {
-			t.Errorf("fallbackStemFromID(%q) = %q, want %q", in, got, want)
-		}
-	}
 }
 
 func TestWorkerConcurrentConfigureOrRestartAndCancelAndRestart(t *testing.T) {
@@ -500,8 +493,8 @@ srv.serve_forever()
 	initialLibs := []LibrarySpec{{ID: "init", Name: "Init", Path: filepath.Join(stateDir, "init")}}
 	targetLibs := []LibrarySpec{{ID: "updated", Name: "Updated", Path: filepath.Join(stateDir, "updated")}}
 
-	if err := mgr.Start(py, initialLibs); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, initialLibs); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 
 	cfgErrCh := make(chan error, 1)
@@ -580,8 +573,8 @@ srv.serve_forever()
 `
 	mgr := NewManager(workertest.StubFS(stub))
 	defer mgr.Stop()
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 	before, _, _, err := mgr.getConnection()
 	if err != nil {
@@ -627,8 +620,8 @@ srv.serve_forever()
 `
 	mgr := NewManager(workertest.StubFS(stub))
 	defer mgr.Stop()
-	if err := mgr.Start(py, nil); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := mgr.EnsureStarted(py, nil); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
 	}
 
 	if _, _, err := mgr.RenderRaw(context.Background(), "lib/box", nil, false); err == nil {
