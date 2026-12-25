@@ -732,7 +732,7 @@ func TestT1_F14_01_AllowedHostHeaders(t *testing.T) {
 	}
 
 	// Desktop-only internal host must be rejected with 403 on -tags server
-	// (wails.localhost is verified against DesktopMiddleware in internal/server/handlers_test.go).
+	// (wails.localhost is verified against DesktopMiddleware in internal/server/server_test.go).
 	for _, disallowed := range []string{"wails", fmt.Sprintf("wails:%d", srv.port)} {
 		resp, raw, err := srv.doRaw(http.MethodGet, "/api/config", nil, nil, disallowed)
 		if err != nil {
