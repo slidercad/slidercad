@@ -196,6 +196,7 @@ func (m *Manager) deliver(out *outbox) {
 			return
 		}
 		message := out.messages[0]
+		out.messages[0] = nil // or the array keeps what was sent in memory
 		out.messages = out.messages[1:]
 		m.mu.Unlock()
 		// It fails only once the page has gone, and the next one gets everything again.
