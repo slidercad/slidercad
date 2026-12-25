@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { agentSession } from '../lib/agentSession.svelte';
-	import { PANES } from '../lib/layout';
+	import { PANE_IDS, PANES, type PaneId } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { withPaneShortcut } from '../lib/paneHints';
 	import { PANE_ICONS } from '../lib/paneIcons';
@@ -18,7 +18,7 @@
 	 * behind another's tab. A click brings a pane to the front, collapses the one that is there, or opens one
 	 * that is collapsed, with those that were collapsed together with it. Dragging an icon moves its pane, or
 	 * pushes the other icons aside. What is dropped here collapses. At the bottom, apart from them, is the
-	 * button for the settings.
+	 * button for the settings. A pane that is hidden with the focus in it hands the focus to its icon.
 	 */
 
 	let settingsTitle = $derived(
@@ -31,6 +31,21 @@
 	let cancelDrag: (() => void) | undefined;
 
 	onDestroy(() => cancelDrag?.());
+
+	// Before the workspace is updated, as the README is removed rather than hidden.
+	$effect.pre(() => {
+		const hidden = PANE_IDS.filter((pane) => !workspaceLayout.isOnScreen(pane));
+		if (workspaceLayout.drag) return;
+		const held = document.activeElement?.closest<HTMLElement>('[data-workspace-pane]');
+		const pane = held?.dataset.workspacePane as PaneId | undefined;
+		if (!held || !pane || !hidden.includes(pane)) return;
+		void tick().then(() => {
+			// Unless something else has taken it by now.
+			if (document.activeElement === document.body || held.contains(document.activeElement)) {
+				document.getElementById(`pane-dock-${pane}`)?.focus();
+			}
+		});
+	});
 </script>
 
 <div class="pane-dock" class:pane-dock--cards={studio.sectionStyle === 'cards'}>

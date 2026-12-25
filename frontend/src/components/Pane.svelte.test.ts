@@ -238,4 +238,16 @@ describe('Pane', () => {
 			expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
 		}
 	});
+
+	it('has its dock icon take the focus when it is hidden with the focus in it', async () => {
+		const params = mountPane('params');
+		const icon = mountDock();
+		const body = params.querySelector('p')!;
+		body.tabIndex = 0;
+		body.focus();
+		workspaceLayout.collapse(['params']);
+		flushSync();
+		await tick();
+		expect(document.activeElement).toBe(icon('Parameters'));
+	});
 });
