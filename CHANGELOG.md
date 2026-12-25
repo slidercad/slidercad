@@ -44,6 +44,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Enter in the GitHub repository field of Manage Libraries starts the download**, instead of saving and closing the dialog.
 - **The title bar's and the AI Agent pane's menus close with Escape**, and leave the keyboard focus on their button after you pick something.
 - **Closing a right-click menu puts the keyboard focus back where it was**, and **Tab** now closes it.
+- **Panes can be resized from the keyboard:** move to the line beside one with **Tab**, then use the arrow keys, or **Enter** for its usual size.
 
 ## [0.14.1] - 2026-12-23
 

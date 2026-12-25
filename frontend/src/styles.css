@@ -400,6 +400,7 @@ input.no-spinner {
 	transition-delay: var(--splitter-hover-delay);
 }
 
+.splitter:focus-visible::before,
 .splitter.dragging::before {
 	opacity: 1;
 	transition-delay: 0s;

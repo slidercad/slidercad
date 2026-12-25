@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { followPointer } from '../lib/pointerDrag';
 	import type { ExplorerRole } from '../lib/modelTree';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { readStored, writeStored } from '../lib/storage';
@@ -33,6 +32,7 @@
 	import IconButton from './IconButton.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 	import Pane from './Pane.svelte';
+	import Splitter from './Splitter.svelte';
 	import XIcon from './XIcon.svelte';
 
 	const TAG_HEIGHT_STORAGE_KEY = 'slidercad-explorer-tag-height';
@@ -68,7 +68,6 @@
 	let tagBarEl: HTMLDivElement | undefined = $state();
 	let treeScrollEl: HTMLDivElement | undefined = $state();
 	let tagBarMaxHeightPx = $state<number | null>(loadTagBarHeight());
-	let draggingTagSplitter = $state(false);
 	let contextMenu = $state<{
 		open: boolean;
 		x: number;
@@ -134,25 +133,12 @@
 		}
 	}
 
-	function startTagResizeDrag(evt: PointerEvent) {
-		if (evt.button !== 0) return;
-		evt.preventDefault();
-		const target = evt.currentTarget as HTMLElement;
-		target.setPointerCapture(evt.pointerId);
-		draggingTagSplitter = true;
-		const startY = evt.clientY;
+	/** Returns what sets the tag list's height from how far its divider has moved since. */
+	function startTagResize(): (distance: number) => void {
 		const startHeight = tagBarEl ? tagBarEl.getBoundingClientRect().height : (tagBarMaxHeightPx ?? 112);
 		const minH = 28;
 		const maxH = Math.max(96, Math.floor((sidebarEl?.getBoundingClientRect().height ?? 500) * 0.55));
-
-		followPointer(
-			evt,
-			(e) => (tagBarMaxHeightPx = Math.max(minH, Math.min(maxH, startHeight + (e.clientY - startY)))),
-			() => {
-				draggingTagSplitter = false;
-				saveTagBarHeight(tagBarMaxHeightPx);
-			},
-		);
+		return (distance) => (tagBarMaxHeightPx = Math.max(minH, Math.min(maxH, startHeight + distance)));
 	}
 
 	function resetTagBarHeight() {
@@ -389,16 +375,13 @@
 			{/if}
 		</div>
 		{#if hasTagContent}
-			<div
-				class="splitter splitter-h"
-				class:dragging={draggingTagSplitter}
-				role="separator"
-				aria-orientation="horizontal"
-				aria-label="Resize tag filter area"
-				title="Drag to resize tags · Double-click to reset"
-				onpointerdown={startTagResizeDrag}
-				ondblclick={resetTagBarHeight}
-			></div>
+			<Splitter
+				orientation="horizontal"
+				pane="tags"
+				onStart={startTagResize}
+				onEnd={() => saveTagBarHeight(tagBarMaxHeightPx)}
+				onReset={resetTagBarHeight}
+			/>
 		{/if}
 	{/if}
 
