@@ -334,7 +334,7 @@ func (s *Server) readOnlyLibraryForPath(target string) (config.Library, bool) {
 			continue
 		}
 		resolvedRoot := resolvePathWithMissingTail(libPath)
-		if isPathContainedInAny(resolvedTarget, []string{resolvedRoot}) {
+		if isPathInside(resolvedTarget, resolvedRoot) {
 			return lib, true
 		}
 	}

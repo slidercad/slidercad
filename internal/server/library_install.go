@@ -156,7 +156,7 @@ func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req 
 	dir, err := filepath.Abs(setup.ExpandPath(req.ExistingPath))
 	base := config.DefaultWorkspaceDir()
 	// Only SliderCAD's own workspace, so a request cannot probe arbitrary folders.
-	if err != nil || base == "" || config.SamePath(dir, base) || !isPathContainedInAny(dir, []string{base}) {
+	if err != nil || base == "" || config.SamePath(dir, base) || !isPathInside(dir, base) {
 		writeError(w, http.StatusBadRequest, "invalid_path", "Only a folder inside SliderCAD's library folder can be added this way")
 		return
 	}

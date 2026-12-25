@@ -507,7 +507,7 @@ func (s *Server) workerPythonInside(root string) bool {
 		if py == "" {
 			continue
 		}
-		if abs, err := filepath.Abs(py); err == nil && isPathContainedInAny(abs, []string{root}) {
+		if abs, err := filepath.Abs(py); err == nil && isPathInside(abs, root) {
 			return true
 		}
 	}

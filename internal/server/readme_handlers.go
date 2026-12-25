@@ -76,7 +76,7 @@ func libraryFile(lib config.Library, rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !isPathContainedInAny(target, []string{root}) {
+	if !isPathInside(target, root) {
 		return "", errors.New("path is not inside the library")
 	}
 	if !isRegularFile(target) {

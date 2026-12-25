@@ -119,60 +119,50 @@ func isWindowsReservedDeviceName(name string) bool {
 	}
 }
 
+// maxExportStem bounds an export's file name, in bytes and without its extension.
+const maxExportStem = 120
+
+// sanitizeExportStem turns what a user or a model calls an export into a file name every system
+// takes, without its folder or extension; fallback when nothing is left of it.
 func sanitizeExportStem(raw, fallback string) string {
-	normalized := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
-	if idx := strings.LastIndex(normalized, "/"); idx >= 0 {
-		normalized = normalized[idx+1:]
-	}
-	base := strings.TrimSpace(normalized)
-	lower := strings.ToLower(base)
-	for _, ext := range []string{".step", ".stp", ".stl", ".3mf"} {
-		if strings.HasSuffix(lower, ext) {
-			base = base[:len(base)-len(ext)]
+	name := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
+	name = strings.TrimSpace(name[strings.LastIndex(name, "/")+1:])
+	lower := strings.ToLower(name)
+	for _, format := range exportFormats {
+		if strings.HasSuffix(lower, "."+format) {
+			name = strings.TrimSpace(name[:len(name)-len(format)-1])
 			break
 		}
 	}
-	base = strings.TrimSpace(base)
-	var b strings.Builder
-	for _, r := range base {
+	name = strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('_')
+			return r
 		}
-	}
-	clean := strings.Trim(b.String(), "._- ")
-	if len(clean) > 120 {
-		clean = strings.TrimRight(clean[:120], "._- ")
-	}
-	if clean == "" {
+		return '_'
+	}, name)
+	stem := clampExportStem(strings.Trim(name, "._- "))
+	if stem == "" {
 		return fallback
 	}
-	if isWindowsReservedDeviceName(clean) {
-		clean = "export_" + clean
-		if len(clean) > 120 {
-			clean = strings.TrimRight(clean[:120], "._- ")
-		}
+	if isWindowsReservedDeviceName(stem) {
+		stem = clampExportStem("export_" + stem)
 	}
-	return clean
+	return stem
 }
 
-func fallbackStemFromID(modelID string) string {
-	s := strings.TrimSpace(modelID)
-	if idx := strings.LastIndex(s, "/"); idx >= 0 {
-		s = s[idx+1:]
+func clampExportStem(stem string) string {
+	if len(stem) <= maxExportStem {
+		return stem
 	}
-	return sanitizeExportStem(s, "model")
+	return strings.TrimRight(stem[:maxExportStem], "._- ")
 }
 
-func isValidExportFormat(fmtName string) bool {
-	switch fmtName {
-	case "step", "stp", "stl", "3mf":
-		return true
-	default:
-		return false
-	}
+// exportFormats are the formats a model exports to, by file extension.
+var exportFormats = []string{"step", "stp", "stl", "3mf"}
+
+func isExportFormat(format string) bool {
+	return slices.Contains(exportFormats, format)
 }
 
 // normalizeExportQuality tidies a quality's name, blank being standard. ok is false when there is
@@ -368,15 +358,12 @@ func (s *Server) handleSaveLayouts(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// nearestExistingDir is p, or the closest folder above it that exists, or else the home folder.
 func nearestExistingDir(p string) string {
 	cur := setup.ExpandPath(p)
 	for cur != "" {
-		if info, err := os.Stat(cur); err == nil {
-			if info.IsDir() {
-				return cur
-			}
-			cur = filepath.Dir(cur)
-			continue
+		if info, err := os.Stat(cur); err == nil && info.IsDir() {
+			return cur
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
@@ -386,13 +373,6 @@ func nearestExistingDir(p string) string {
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		return home
-	}
-	return ""
-}
-
-func firstLibraryPath(cfg config.Config) string {
-	if len(cfg.Libraries) > 0 {
-		return cfg.Libraries[0].Path
 	}
 	return ""
 }
@@ -414,7 +394,14 @@ func isDialogCancelError(err error) bool {
 		strings.HasSuffix(msg, ": canceled")
 }
 
-func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
+// handleDialog shows a native picker and answers with the path chosen in it. It opens at the
+// folder the request names, or at fallback when it names none.
+func (s *Server) handleDialog(
+	w http.ResponseWriter,
+	r *http.Request,
+	fallback func(config.Config) string,
+	choose func(startDir string) (string, error),
+) {
 	if !s.requireDesktop(w, msgDialogsUnavailable) {
 		return
 	}
@@ -426,98 +413,50 @@ func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
 	}
 	startDir := strings.TrimSpace(req.Current)
 	if startDir == "" {
-		startDir = firstLibraryPath(s.cfgStore.Get())
+		startDir = fallback(s.cfgStore.Get())
 	}
-	if startDir == "" {
+	chosen, err := choose(nearestExistingDir(startDir))
+	if err != nil && !isDialogCancelError(err) {
+		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
+		return
+	}
+	if err != nil {
+		chosen = ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": chosen, "cancelled": chosen == ""})
+}
+
+func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
+	s.handleDialog(w, r, func(cfg config.Config) string {
+		if len(cfg.Libraries) > 0 {
+			return cfg.Libraries[0].Path
+		}
 		// Libraries SliderCAD downloads or scaffolds land here, so with nothing better to
 		// go on it is where the next one most likely belongs. Without this the picker
 		// opened wherever the OS last left it, which contradicted where setup had just put
 		// the starter library.
-		startDir = config.DefaultWorkspaceDir()
-	}
-	startDir = nearestExistingDir(startDir)
-	dir, err := s.dialogs.ChooseDirectory("Select Model Library Folder", startDir)
-	if err != nil {
-		if isDialogCancelError(err) {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"path":      "",
-				"cancelled": true,
-			})
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"path":      dir,
-		"cancelled": dir == "",
+		return config.DefaultWorkspaceDir()
+	}, func(startDir string) (string, error) {
+		return s.dialogs.ChooseDirectory("Select Model Library Folder", startDir)
 	})
 }
 
 func (s *Server) handleDialogPython(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w, msgDialogsUnavailable) {
-		return
-	}
-	var req struct {
-		Current string `json:"current"`
-	}
-	if !decodeJSON(w, r, &req, true) {
-		return
-	}
-	startDir := strings.TrimSpace(req.Current)
-	if startDir == "" {
-		startDir = firstLibraryPath(s.cfgStore.Get())
-	}
-	startDir = nearestExistingDir(startDir)
-	p, err := s.dialogs.ChooseFile("Select Python Interpreter", startDir)
-	if err != nil {
-		if isDialogCancelError(err) {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"path":      "",
-				"cancelled": true,
-			})
-			return
+	s.handleDialog(w, r, func(cfg config.Config) string {
+		if len(cfg.Libraries) > 0 {
+			return cfg.Libraries[0].Path
 		}
-		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"path":      p,
-		"cancelled": p == "",
+		return ""
+	}, func(startDir string) (string, error) {
+		return s.dialogs.ChooseFile("Select Python Interpreter", startDir)
 	})
 }
 
 func (s *Server) handleDialogExportDir(w http.ResponseWriter, r *http.Request) {
-	if !s.requireDesktop(w, msgDialogsUnavailable) {
-		return
-	}
-	var req struct {
-		Current string `json:"current"`
-	}
-	if !decodeJSON(w, r, &req, true) {
-		return
-	}
-	cfg := s.cfgStore.Get()
-	startDir := strings.TrimSpace(req.Current)
-	if startDir == "" {
-		startDir = cfg.ExportDir
-	}
-	startDir = nearestExistingDir(startDir)
-	dir, err := s.dialogs.ChooseDirectory("Select Default Export Folder", startDir)
-	if err != nil {
-		if isDialogCancelError(err) {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"path":      "",
-				"cancelled": true,
-			})
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"path":      dir,
-		"cancelled": dir == "",
+	s.handleDialog(w, r, func(cfg config.Config) string {
+		return cfg.ExportDir
+	}, func(startDir string) (string, error) {
+		return s.dialogs.ChooseDirectory("Select Default Export Folder", startDir)
 	})
 }
 
@@ -1404,211 +1343,189 @@ func splitCommandTokens(raw string) ([]string, error) {
 	return tokens, nil
 }
 
-func resolveContainmentRoots(cfg config.Config, includeExports bool) []string {
-	var rawRoots []string
-	rawRoots = append(rawRoots, cfg.LibraryRoots()...)
+// containmentRoots resolves the folders a desktop action may touch: the libraries, and the export
+// folder when includeExports is set. A folder that does not exist is left out.
+func containmentRoots(cfg config.Config, includeExports bool) []string {
+	folders := cfg.LibraryRoots()
 	if includeExports {
-		if exp := cfg.ExportDir; exp != "" {
-			rawRoots = append(rawRoots, exp)
+		folders = append(folders, cfg.ExportDir)
+	}
+	var roots []string
+	for _, folder := range folders {
+		if folder == "" {
+			continue
+		}
+		if real, err := resolvePath(folder); err == nil {
+			roots = append(roots, real)
 		}
 	}
-	var resolved []string
-	seen := make(map[string]struct{}, len(rawRoots))
-	for _, r := range rawRoots {
-		abs, err := filepath.Abs(r)
-		if err != nil {
-			continue
-		}
-		eval, err := filepath.EvalSymlinks(abs)
-		if err != nil {
-			continue
-		}
-		if _, ok := seen[eval]; ok {
-			continue
-		}
-		seen[eval] = struct{}{}
-		resolved = append(resolved, eval)
-	}
-	return resolved
+	return roots
 }
 
-func isPathContainedInAny(target string, roots []string) bool {
-	for _, root := range roots {
-		rel, err := filepath.Rel(root, target)
-		if err != nil {
-			continue
-		}
-		if rel == "." {
-			return true
-		}
-		if rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return true
-		}
+// resolvePath makes a path absolute and follows its links.
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
 	}
-	return false
+	return filepath.EvalSymlinks(abs)
 }
 
-func (s *Server) validateDesktopPath(w http.ResponseWriter, r *http.Request, includeExports bool, requireFile bool) (config.Config, string, bool) {
+// isPathInside reports whether target is root or lies below it. Both must be resolved already.
+func isPathInside(target, root string) bool {
+	rel, err := filepath.Rel(root, target)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// desktopTarget reads the path a desktop action names and resolves it, or writes the error and
+// reports false. The path must exist, inside a library or, with includeExports, the export folder.
+func (s *Server) desktopTarget(w http.ResponseWriter, r *http.Request, includeExports, requireFile bool) (string, bool) {
 	if !s.requireDesktop(w, msgDesktopActionsUnavailable) {
-		return config.Config{}, "", false
+		return "", false
 	}
 	var req struct {
 		Path string `json:"path"`
 	}
 	if !decodeJSON(w, r, &req, false) {
-		return config.Config{}, "", false
+		return "", false
 	}
-	rawPath := strings.TrimSpace(req.Path)
+	target, err := resolveDesktopTarget(req.Path, containmentRoots(s.cfgStore.Get(), includeExports), requireFile)
+	if err != nil {
+		writeFailure(w, err, "invalid_path")
+		return "", false
+	}
+	return target, true
+}
+
+func resolveDesktopTarget(raw string, roots []string, requireFile bool) (string, error) {
+	rawPath := strings.TrimSpace(raw)
 	if rawPath == "" {
-		writeError(w, http.StatusBadRequest, "invalid_path", "Path is required")
-		return config.Config{}, "", false
+		return "", refuse(http.StatusBadRequest, "invalid_path", "Path is required")
 	}
-	expanded := setup.ExpandPath(rawPath)
-	absPath, err := filepath.Abs(expanded)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_path", "Invalid path")
-		return config.Config{}, "", false
+	target, err := resolvePath(setup.ExpandPath(rawPath))
+	if os.IsNotExist(err) {
+		return "", refuse(http.StatusNotFound, "path_not_found", "Target path does not exist")
 	}
-	resolvedPath, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
-		if os.IsNotExist(err) {
-			writeError(w, http.StatusNotFound, "path_not_found", "Target path does not exist")
-			return config.Config{}, "", false
-		}
-		writeError(w, http.StatusBadRequest, "invalid_path", err.Error())
-		return config.Config{}, "", false
+		return "", refuse(http.StatusBadRequest, "invalid_path", "%v", err)
 	}
-	info, err := os.Stat(resolvedPath)
+	info, err := os.Stat(target)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "path_not_found", err.Error())
-		return config.Config{}, "", false
+		return "", refuse(http.StatusNotFound, "path_not_found", "%v", err)
 	}
 	if requireFile && info.IsDir() {
-		writeError(w, http.StatusBadRequest, "invalid_path", "Target path must be a file")
-		return config.Config{}, "", false
+		return "", refuse(http.StatusBadRequest, "invalid_path", "Target path must be a file")
 	}
 	// EvalSymlinks resolves POSIX symlinks but leaves a Windows junction in
 	// place, so anything still a link here would pass containment below while
 	// pointing outside the configured roots. Paths *through* a junction already
 	// fail EvalSymlinks, so only the final component can reach this point.
-	if linkInfo, err := os.Lstat(resolvedPath); err == nil && fsutil.IsLink(resolvedPath, linkInfo) {
-		writeError(w, http.StatusConflict, "symlink_not_allowed", "Refusing to act on a directory link")
-		return config.Config{}, "", false
+	if linkInfo, err := os.Lstat(target); err == nil && fsutil.IsLink(target, linkInfo) {
+		return "", refuse(http.StatusConflict, "symlink_not_allowed", "Refusing to act on a directory link")
 	}
-
-	cfg := s.cfgStore.Get()
-	roots := resolveContainmentRoots(cfg, includeExports)
-	if !isPathContainedInAny(resolvedPath, roots) {
-		writeError(w, http.StatusForbidden, "forbidden_path", "Path is outside configured library and export directories")
-		return config.Config{}, "", false
+	if !slices.ContainsFunc(roots, func(root string) bool { return isPathInside(target, root) }) {
+		return "", refuse(http.StatusForbidden, "forbidden_path", "Path is outside configured library and export directories")
 	}
-	return cfg, resolvedPath, true
+	return target, nil
 }
 
-func buildDesktopCommand(customCmd, targetPath string, reveal bool) (string, []string, error) {
-	if strings.TrimSpace(customCmd) != "" {
-		tokens, err := splitCommandTokens(customCmd)
-		if err != nil {
-			return "", nil, err
-		}
-		if len(tokens) > 0 {
-			replaced := false
-			for i := 1; i < len(tokens); i++ {
-				if strings.Contains(tokens[i], "{file}") || strings.Contains(tokens[i], "{path}") {
-					tokens[i] = strings.ReplaceAll(tokens[i], "{file}", targetPath)
-					tokens[i] = strings.ReplaceAll(tokens[i], "{path}", targetPath)
-					replaced = true
-				}
-			}
-			if !replaced {
-				tokens = append(tokens, targetPath)
-			}
-			return tokens[0], tokens[1:], nil
+// openCommand is the program that opens target, and its arguments: the user's own command when one
+// is set, with target in place of {file} or {path} or else at the end, or the system's default.
+func openCommand(custom, target string) (string, []string, error) {
+	tokens, err := splitCommandTokens(custom)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(tokens) == 0 {
+		switch runtime.GOOS {
+		case "darwin":
+			return "open", []string{target}, nil
+		case "windows":
+			return "explorer.exe", []string{target}, nil
+		default:
+			return "xdg-open", []string{target}, nil
 		}
 	}
+	name, args := tokens[0], tokens[1:]
+	placeholders := strings.NewReplacer("{file}", target, "{path}", target)
+	placed := false
+	for i, arg := range args {
+		args[i] = placeholders.Replace(arg)
+		placed = placed || args[i] != arg
+	}
+	if !placed {
+		args = append(args, target)
+	}
+	return name, args, nil
+}
 
+// revealCommand is the program that shows target in the system's file manager, and its arguments.
+func revealCommand(target string) (string, []string) {
 	switch runtime.GOOS {
 	case "darwin":
-		if reveal {
-			return "open", []string{"-R", targetPath}, nil
-		}
-		return "open", []string{targetPath}, nil
+		return "open", []string{"-R", target}
 	case "windows":
-		if reveal {
-			return "explorer.exe", []string{"/select," + targetPath}, nil
-		}
-		return "explorer.exe", []string{targetPath}, nil
+		return "explorer.exe", []string{"/select," + target}
 	default:
-		if reveal {
-			dir := targetPath
-			if info, err := os.Stat(targetPath); err == nil && !info.IsDir() {
-				dir = filepath.Dir(targetPath)
-			}
-			return "xdg-open", []string{dir}, nil
+		// xdg-open cannot select a file, so it opens the folder that holds it.
+		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			target = filepath.Dir(target)
 		}
-		return "xdg-open", []string{targetPath}, nil
+		return "xdg-open", []string{target}
 	}
+}
+
+func (s *Server) runDesktopCommand(w http.ResponseWriter, name string, args []string) {
+	if err := s.desktopRunner(name, args...); err != nil {
+		writeError(w, http.StatusInternalServerError, "desktop_launch_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleDesktopOpenEditor(w http.ResponseWriter, r *http.Request) {
-	cfg, resolvedPath, ok := s.validateDesktopPath(w, r, false, false)
+	target, ok := s.desktopTarget(w, r, false, false)
 	if !ok {
 		return
 	}
+	editor := s.cfgStore.Get().EditorCommand
 	// The system's default for a folder is its file manager, or on macOS launching it when it is an app.
-	if info, err := os.Stat(resolvedPath); strings.TrimSpace(cfg.EditorCommand) == "" && (err != nil || info.IsDir()) {
+	if info, err := os.Stat(target); strings.TrimSpace(editor) == "" && (err != nil || info.IsDir()) {
 		writeError(w, http.StatusBadRequest, "editor_not_configured", "Set an editor command in Settings to open folders")
 		return
 	}
-	cmdName, args, err := buildDesktopCommand(cfg.EditorCommand, resolvedPath, false)
+	name, args, err := openCommand(editor, target)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_editor_command", err.Error())
 		return
 	}
-	if err := s.desktopRunner(cmdName, args...); err != nil {
-		writeError(w, http.StatusInternalServerError, "desktop_launch_failed", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.runDesktopCommand(w, name, args)
 }
 
 func (s *Server) handleDesktopRevealFile(w http.ResponseWriter, r *http.Request) {
-	_, resolvedPath, ok := s.validateDesktopPath(w, r, true, false)
+	target, ok := s.desktopTarget(w, r, true, false)
 	if !ok {
 		return
 	}
-	cmdName, args, err := buildDesktopCommand("", resolvedPath, true)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_command", err.Error())
-		return
-	}
-	if err := s.desktopRunner(cmdName, args...); err != nil {
-		writeError(w, http.StatusInternalServerError, "desktop_launch_failed", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	name, args := revealCommand(target)
+	s.runDesktopCommand(w, name, args)
 }
 
 func (s *Server) handleDesktopOpenSlicer(w http.ResponseWriter, r *http.Request) {
-	cfg, resolvedPath, ok := s.validateDesktopPath(w, r, true, true)
+	target, ok := s.desktopTarget(w, r, true, true)
 	if !ok {
 		return
 	}
-	ext := strings.ToLower(filepath.Ext(resolvedPath))
-	if ext != ".stl" && ext != ".3mf" && ext != ".step" && ext != ".stp" {
+	if !isExportFormat(strings.TrimPrefix(strings.ToLower(filepath.Ext(target)), ".")) {
 		writeError(w, http.StatusBadRequest, "invalid_slicer_file", "Slicer actions only support .stl, .3mf, .step, or .stp files")
 		return
 	}
-	cmdName, args, err := buildDesktopCommand(cfg.SlicerCommand, resolvedPath, false)
+	name, args, err := openCommand(s.cfgStore.Get().SlicerCommand, target)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_slicer_command", err.Error())
 		return
 	}
-	if err := s.desktopRunner(cmdName, args...); err != nil {
-		writeError(w, http.StatusInternalServerError, "desktop_launch_failed", err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.runDesktopCommand(w, name, args)
 }
 
 // attachModelSummary adds what the worker does not know about a model: its tags, its presets and
@@ -1816,133 +1733,120 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 	}
 }
 
+type exportRequest struct {
+	Params            map[string]any `json:"params"`
+	Format            string         `json:"format"`
+	Quality           string         `json:"quality"`
+	LinearDeflection  *float64       `json:"linear_deflection"`
+	AngularDeflection *float64       `json:"angular_deflection"`
+	Filename          string         `json:"filename"`
+}
+
+// options validates what the export is asked to be. A blank quality takes defaultQuality.
+func (req exportRequest) options(defaultQuality string) (worker.ExportOptions, error) {
+	format := strings.ToLower(strings.TrimSpace(req.Format))
+	if format == "" {
+		format = "step"
+	}
+	if !isExportFormat(format) {
+		return worker.ExportOptions{}, refuse(http.StatusBadRequest, "invalid_export_format", "Unsupported export format: %s", req.Format)
+	}
+	if strings.TrimSpace(req.Quality) == "" {
+		req.Quality = defaultQuality
+	}
+	quality, err := validateExportQuality(req.Quality, req.LinearDeflection, req.AngularDeflection)
+	if err != nil {
+		return worker.ExportOptions{}, refuse(http.StatusBadRequest, "invalid_export_quality", "%v", err)
+	}
+	return worker.ExportOptions{
+		Format:            format,
+		Quality:           quality,
+		LinearDeflection:  req.LinearDeflection,
+		AngularDeflection: req.AngularDeflection,
+	}, nil
+}
+
+// handleExportModel exports a model to a file the user picks in the desktop app, or as a browser
+// download in a server build.
 func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
 	}
-	var req struct {
-		Params            map[string]any `json:"params"`
-		Format            string         `json:"format"`
-		Quality           string         `json:"quality"`
-		LinearDeflection  *float64       `json:"linear_deflection"`
-		AngularDeflection *float64       `json:"angular_deflection"`
-		Filename          string         `json:"filename"`
-	}
+	var req exportRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
-
-	fmtName := strings.ToLower(strings.TrimSpace(req.Format))
-	if fmtName == "" {
-		fmtName = "step"
-	}
-	if !isValidExportFormat(fmtName) {
-		writeError(w, http.StatusBadRequest, "invalid_export_format", fmt.Sprintf("Unsupported export format: %s", req.Format))
-		return
-	}
-
-	cfg := s.cfgStore.Get()
-	qualityInput := req.Quality
-	if strings.TrimSpace(qualityInput) == "" {
-		qualityInput = cfg.ExportQuality
-	}
-	quality, err := validateExportQuality(qualityInput, req.LinearDeflection, req.AngularDeflection)
+	opts, err := req.options(s.cfgStore.Get().ExportQuality)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_export_quality", err.Error())
+		writeFailure(w, err, "invalid_export")
 		return
 	}
-
 	if !s.requireWorker(w, r) {
 		return
 	}
-
-	var stem string
-	var libraryID string
-	if customStem := strings.TrimSpace(req.Filename); customStem != "" {
-		stem = sanitizeExportStem(customStem, fallbackStemFromID(modelID))
-		if lib, _, found := strings.Cut(modelID, "/"); found {
-			libraryID = lib
-		}
+	filename := s.exportStem(r.Context(), modelID, req) + "." + opts.Format
+	if s.hasDesktop() {
+		s.exportToFile(w, r, modelID, req.Params, opts, filename)
 	} else {
-		var nameErr error
-		stem, libraryID, nameErr = s.worker.ExportName(r.Context(), modelID, req.Params)
-		if nameErr != nil || strings.TrimSpace(stem) == "" {
-			stem = fallbackStemFromID(modelID)
-		} else {
-			stem = sanitizeExportStem(stem, fallbackStemFromID(modelID))
-		}
-		if libraryID == "" {
-			if lib, _, found := strings.Cut(modelID, "/"); found {
-				libraryID = lib
-			}
+		s.exportDownload(w, r, modelID, req.Params, opts, filename)
+	}
+}
+
+// exportStem names an export: as the user typed it, or as the model's export_filename gives it, or
+// else after the model.
+func (s *Server) exportStem(ctx context.Context, modelID string, req exportRequest) string {
+	stem := req.Filename
+	if strings.TrimSpace(stem) == "" {
+		if name, _, err := s.worker.ExportName(ctx, modelID, req.Params); err == nil {
+			stem = name
 		}
 	}
-	defaultFile := fmt.Sprintf("%s.%s", stem, fmtName)
+	return sanitizeExportStem(stem, sanitizeExportStem(modelID, "model"))
+}
 
-	opts := worker.ExportOptions{
-		Format:            fmtName,
-		Quality:           quality,
-		LinearDeflection:  req.LinearDeflection,
-		AngularDeflection: req.AngularDeflection,
-	}
-
-	if !s.hasDesktop() {
-		raw, err := s.worker.ExportBytesWithOptions(r.Context(), modelID, req.Params, opts)
-		if err != nil {
-			if strings.Contains(err.Error(), "export failed (HTTP 404)") || strings.Contains(err.Error(), "Unknown model:") {
-				writeError(w, http.StatusNotFound, "model_not_found", err.Error())
-				return
-			}
-			if strings.Contains(err.Error(), "export failed (HTTP 400)") {
-				writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-				return
-			}
-			if strings.Contains(err.Error(), "export failed (HTTP ") {
-				writeError(w, http.StatusUnprocessableEntity, "export_failed", err.Error())
-				return
-			}
-			writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-			return
+func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
+	raw, err := s.worker.ExportBytesWithOptions(r.Context(), modelID, params, opts)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "export failed (HTTP 404)"), strings.Contains(msg, "Unknown model:"):
+			writeError(w, http.StatusNotFound, "model_not_found", msg)
+		case strings.Contains(msg, "export failed (HTTP 400)"):
+			writeError(w, http.StatusBadRequest, "bad_request", msg)
+		case strings.Contains(msg, "export failed (HTTP "):
+			writeError(w, http.StatusUnprocessableEntity, "export_failed", msg)
+		default:
+			writeError(w, http.StatusBadGateway, "worker_error", msg)
 		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		if disp := mime.FormatMediaType("attachment", map[string]string{"filename": defaultFile}); disp != "" {
-			w.Header().Set("Content-Disposition", disp)
-		} else {
-			w.Header().Set("Content-Disposition", "attachment")
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(raw)
 		return
 	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	_, _ = w.Write(raw)
+}
 
-	filterName := strings.ToUpper(fmtName) + " Files"
-	filterPattern := "*." + fmtName
-
-	exportDir := cfg.ExportDir
+func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
+	exportDir := s.cfgStore.Get().ExportDir
 	if exportDir != "" {
 		_ = os.MkdirAll(exportDir, 0o755)
 	}
-
-	outPath, err := s.dialogs.SaveFile("Export "+strings.ToUpper(fmtName), exportDir, defaultFile, filterName, filterPattern)
-	if err != nil {
-		if isDialogCancelError(err) {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
-			return
-		}
+	format := strings.ToUpper(opts.Format)
+	outPath, err := s.dialogs.SaveFile("Export "+format, exportDir, filename, format+" Files", "*."+opts.Format)
+	if err != nil && !isDialogCancelError(err) {
 		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
 		return
 	}
-	if outPath == "" {
+	if err != nil || outPath == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
 		return
 	}
 
 	opts.OutputPath = outPath
-	resp, err := s.worker.ExportToPathWithOptions(r.Context(), modelID, req.Params, opts)
+	resp, err := s.worker.ExportToPathWithOptions(r.Context(), modelID, params, opts)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return

@@ -77,15 +77,6 @@ func cleanLibraryRelPath(raw string) (string, bool) {
 	return clean, true
 }
 
-// resolvedLibraryRoot is the library folder with symlinks resolved, as containment is judged against.
-func resolvedLibraryRoot(lib config.Library) (string, error) {
-	abs, err := filepath.Abs(lib.Path)
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(abs)
-}
-
 // planTransfer checks every path against the libraries' real locations and returns the source library
 // and what to copy out of it. Nothing on disk changes.
 func (s *Server) planTransfer(fromID string, req transferRequest) (from config.Library, items []transferItem, err error) {
@@ -107,11 +98,11 @@ func (s *Server) planTransfer(fromID string, req transferRequest) (from config.L
 	if len(req.Paths) == 0 || len(req.Paths) > maxTransferFiles {
 		return from, nil, refuse(http.StatusBadRequest, "invalid_path", "Name between 1 and %d files to transfer", maxTransferFiles)
 	}
-	srcRoot, err := resolvedLibraryRoot(from)
+	srcRoot, err := resolvePath(from.Path)
 	if err != nil {
 		return from, nil, refuse(http.StatusNotFound, "path_not_found", "The library folder is not available")
 	}
-	dstRoot, err := resolvedLibraryRoot(to)
+	dstRoot, err := resolvePath(to.Path)
 	if err != nil {
 		return from, nil, refuse(http.StatusNotFound, "path_not_found", "The destination library folder is not available")
 	}
@@ -147,7 +138,7 @@ func planTransferItem(rel, srcRoot, dstRoot string) (transferItem, error) {
 		}
 		return item, refuse(http.StatusBadRequest, "invalid_path", "%s: %v", rel, err)
 	}
-	if !isPathContainedInAny(real, []string{srcRoot}) {
+	if !isPathInside(real, srcRoot) {
 		return item, refuse(http.StatusForbidden, "forbidden_path", "%s is outside the library", rel)
 	}
 	if !isPlainFile(src) {
@@ -161,7 +152,7 @@ func planTransferItem(rel, srcRoot, dstRoot string) (transferItem, error) {
 	dst := filepath.Join(dstRoot, filepath.FromSlash(rel))
 	// A folder of the destination that is a link could lead out of it; the file is not there yet,
 	// so judge the nearest part that is.
-	if !isPathContainedInAny(resolvePathWithMissingTail(dst), []string{dstRoot}) {
+	if !isPathInside(resolvePathWithMissingTail(dst), dstRoot) {
 		return item, refuse(http.StatusForbidden, "forbidden_path", "%s would land outside the destination library", rel)
 	}
 	item.dst = dst
@@ -286,7 +277,7 @@ func (s *Server) runTransfer(ctx context.Context, from config.Library, items []t
 		if err = removeTransferredSources(j, items); err != nil {
 			return nil, fmt.Errorf("remove the originals: %w", err)
 		}
-		if root, rerr := resolvedLibraryRoot(from); rerr == nil {
+		if root, rerr := resolvePath(from.Path); rerr == nil {
 			for _, it := range items {
 				removeEmptyParents(filepath.Dir(it.src), root)
 			}
@@ -320,7 +311,7 @@ func removeTransferredSources(j *transferJournal, items []transferItem) error {
 
 // removeEmptyParents removes dir and its parents while they are empty, stopping at root.
 func removeEmptyParents(dir, root string) {
-	for isPathContainedInAny(dir, []string{root}) && !config.SamePath(dir, root) {
+	for isPathInside(dir, root) && !config.SamePath(dir, root) {
 		if err := os.Remove(dir); err != nil {
 			return
 		}
