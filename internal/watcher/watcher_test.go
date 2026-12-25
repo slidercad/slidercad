@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -506,7 +507,16 @@ func TestWatcherReportsAUserPresetFolderMovedAway(t *testing.T) {
 	expectEvent(t, events, folder)
 }
 
+// skipIfWatchedFoldersStayPut skips a test that renames a folder with a watched one in it. Windows refuses that.
+func skipIfWatchedFoldersStayPut(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not rename a folder while one inside it is watched")
+	}
+}
+
 func TestWatcherFollowsARenamedFolder(t *testing.T) {
+	skipIfWatchedFoldersStayPut(t)
 	root := t.TempDir()
 	before, after := filepath.Join(root, "clips"), filepath.Join(root, "hooks")
 	testutil.WriteFile(t, filepath.Join(before, "small", "clip.py"), "A = 1\n")
@@ -527,6 +537,7 @@ func TestWatcherFollowsARenamedFolder(t *testing.T) {
 }
 
 func TestWatcherLetsGoOfAFolderMovedAway(t *testing.T) {
+	skipIfWatchedFoldersStayPut(t)
 	root, trash := t.TempDir(), filepath.Join(t.TempDir(), "clips")
 	folder := filepath.Join(root, "clips")
 	testutil.WriteFile(t, filepath.Join(folder, "small", "clip.py"), "A = 1\n")
