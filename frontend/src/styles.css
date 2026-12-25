@@ -9,8 +9,7 @@
 	--text-2xs: 0.6875rem;
 	--text-3xs: 0.625rem;
 }
-/* No built-in daisyUI themes: SliderCAD ships only the three it defines below, so
-   `themes: false` keeps the stock palettes (and their CSS) out of the bundle. */
+
 /*
  * Utilities for the coloured roles (text-primary-text, text-secondary-text, hover:..., text-brand and
  * bg-brand). `inline` keeps the var() reference, so they follow whichever theme the element sits in.
@@ -22,6 +21,8 @@
 	--color-brand: var(--brand-color);
 }
 
+/* No built-in daisyUI themes: SliderCAD ships only the three it defines below, so
+   `themes: false` keeps the stock palettes (and their CSS) out of the bundle. */
 @plugin 'daisyui' {
 	themes: false;
 	exclude: themecontroller;
@@ -514,11 +515,7 @@ dialog.studio-dialog {
 }
 
 .input-error:focus,
-.input-error:focus-within,
-.select-error:focus,
-.select-error:focus-within,
-.textarea-error:focus,
-.textarea-error:focus-within {
+.input-error:focus-within {
 	outline-color: var(--focus-ring-error-color);
 	border-color: var(--focus-border-error-color);
 }
@@ -787,7 +784,6 @@ dialog.studio-dialog {
 		/* AI Agents list: secondary text (paths, status another row owns) */
 		--agent-skills-secondary-opacity: 0.6;
 
-		/* FormField: a label, the control, and optional help text under it */
 		/* ColorField: a swatch that opens hue, saturation and lightness sliders */
 		--color-field-swatch-size: 2rem;
 		--color-field-swatch-radius: var(--radius-field);
@@ -796,6 +792,7 @@ dialog.studio-dialog {
 		--color-field-track-height: 0.625rem;
 		--color-field-thumb-size: 1rem;
 
+		/* FormField: a label, the control, and optional help text under it */
 		--form-field-gap: 0.375rem;
 		--form-field-body-gap: 0.25rem;
 		--form-field-label-font-size: var(--text-xs);
@@ -1078,8 +1075,6 @@ dialog.studio-dialog {
 			var(--color-base-100)
 		);
 	}
-
-	/* Scrolls itself: the app locks html and body to the window, and a Settings preview will sit in a pane. */
 }
 
 /* These change what daisyUI's tab classes set, and its layers are inside utilities, so rules in the
@@ -1162,6 +1157,7 @@ dialog.studio-dialog {
 }
 
 @layer components {
+	/* Scrolls itself: the app locks html and body to the window. */
 	.theme-gallery {
 		height: 100%;
 		overflow: auto;
@@ -1467,10 +1463,6 @@ dialog.studio-dialog {
 	/* Coloured text (or icon) on a base background, legible on every theme. A daisyUI
 	   button takes its colour from --btn-rest-fg at rest and --btn-fg on hover, both set
 	   in a layer that beats ours, so a .btn carrying a tone class sets them too. */
-	.tone-text--primary,
-	.tone-text--secondary,
-	.tone-text--accent,
-	.tone-text--neutral,
 	.tone-text--error,
 	.tone-text--warning,
 	.tone-text--info,
@@ -1478,22 +1470,6 @@ dialog.studio-dialog {
 		color: var(--tone-text-color);
 		--btn-rest-fg: var(--tone-text-color);
 		--btn-fg: var(--tone-text-color) !important;
-	}
-
-	.tone-text--primary {
-		--tone-text-color: var(--primary-text-color);
-	}
-
-	.tone-text--secondary {
-		--tone-text-color: var(--secondary-text-color);
-	}
-
-	.tone-text--accent {
-		--tone-text-color: var(--accent-text-color);
-	}
-
-	.tone-text--neutral {
-		--tone-text-color: var(--neutral-text-color);
 	}
 
 	.tone-text--error {
@@ -1774,11 +1750,7 @@ dialog.studio-dialog {
 		min-width: calc(var(--buttons) * (var(--nav-pane-action-width) + var(--nav-pane-actions-gap)));
 	}
 
-	.nav-pane__body {
-		padding-inline: var(--nav-pane-gutter);
-		padding-block: var(--nav-pane-pad-y);
-	}
-
+	.nav-pane__body,
 	.nav-pane__notice {
 		padding-inline: var(--nav-pane-gutter);
 		padding-block: var(--nav-pane-pad-y);
