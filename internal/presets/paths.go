@@ -2,7 +2,6 @@ package presets
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -44,12 +43,7 @@ func LibraryPresetPath(modelID, modelDir string) string {
 	if strings.TrimSpace(modelDir) == "" {
 		return ""
 	}
-	cleanDir := filepath.Clean(modelDir)
-	stem := extractModelStem(modelID)
-	if stem != "" && filepath.Base(cleanDir) != stem {
-		return filepath.Join(cleanDir, stem+".presets.json")
-	}
-	return filepath.Join(cleanDir, "presets.json")
+	return presetPathIn(filepath.Clean(modelDir), extractModelStem(modelID))
 }
 
 // LibraryPresetPathForScript resolves the library-scope preset file path directly from a .py file path.
@@ -59,9 +53,12 @@ func LibraryPresetPathForScript(pyPath string) string {
 		return ""
 	}
 	clean := filepath.Clean(trimmed)
-	dir := filepath.Dir(clean)
-	base := filepath.Base(clean)
-	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	file := filepath.Base(clean)
+	return presetPathIn(filepath.Dir(clean), strings.TrimSuffix(file, filepath.Ext(file)))
+}
+
+// presetPathIn is where the model file <stem>.py in dir keeps its presets.
+func presetPathIn(dir, stem string) string {
 	if stem != "" && filepath.Base(dir) != stem {
 		return filepath.Join(dir, stem+".presets.json")
 	}
@@ -93,12 +90,7 @@ func userPresetPath(modelID string) (string, error) {
 		return "", err
 	}
 	libID, relLocal := splitModelID(modelID)
-	safeLib := "_default"
-	if strings.TrimSpace(libID) != "" {
-		safeLib = sanitizeSlugForFilename(libID, "_default")
-	}
-	safeSlug := sanitizeSlugForFilename(relLocal, "model")
-	sum := sha256.Sum256([]byte(modelID))
-	hex8 := hex.EncodeToString(sum[:4])
-	return filepath.Join(baseDir, safeLib, fmt.Sprintf("%s--%s.json", safeSlug, hex8)), nil
+	hash := sha256.Sum256([]byte(modelID))
+	return filepath.Join(baseDir, sanitizeSlugForFilename(libID, "_default"),
+		fmt.Sprintf("%s--%x.json", sanitizeSlugForFilename(relLocal, "model"), hash[:4])), nil
 }

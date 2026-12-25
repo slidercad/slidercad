@@ -44,18 +44,15 @@ func NormalizeVerification(v *Verification) *Verification {
 	}
 }
 
+// normalizeComponentPresets trims group paths and preset keys and drops pairs missing either.
+// Returns nil when empty.
 func normalizeComponentPresets(raw map[string]string) map[string]string {
-	if len(raw) == 0 {
-		return nil
-	}
 	out := make(map[string]string, len(raw))
-	for k, v := range raw {
-		ck := strings.TrimSpace(k)
-		cv := strings.TrimSpace(v)
-		if ck == "" || cv == "" {
-			continue
+	for path, key := range raw {
+		path, key = strings.TrimSpace(path), strings.TrimSpace(key)
+		if path != "" && key != "" {
+			out[path] = key
 		}
-		out[ck] = cv
 	}
 	if len(out) == 0 {
 		return nil
@@ -76,33 +73,21 @@ func TagSlug(raw string) string {
 // (keeping the first-seen trimmed display label), and sorts alphabetically
 // (case-insensitively). Returns nil when empty.
 func NormalizeTags(raw []string) []string {
-	if len(raw) == 0 {
-		return nil
-	}
+	var tags []string
 	seen := make(map[string]struct{}, len(raw))
-	out := make([]string, 0, len(raw))
 	for _, item := range raw {
 		label := strings.TrimSpace(item)
 		slug := TagSlug(label)
-		if slug == "" {
-			continue
-		}
-		if _, ok := seen[slug]; ok {
+		if _, dup := seen[slug]; dup || slug == "" {
 			continue
 		}
 		seen[slug] = struct{}{}
-		out = append(out, label)
+		tags = append(tags, label)
 	}
-	if len(out) == 0 {
-		return nil
-	}
-	slices.SortFunc(out, func(a, b string) int {
-		if c := cmp.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a, b)
+	slices.SortFunc(tags, func(a, b string) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
 	})
-	return out
+	return tags
 }
 
 // Slugify converts a human label into a clean preset key.
