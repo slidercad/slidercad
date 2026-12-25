@@ -76,6 +76,7 @@ describe('AgentPane', () => {
 		[...document.querySelectorAll<HTMLButtonElement>('#agent-pane button')].find(
 			(each) => (each.getAttribute('aria-label') ?? each.textContent?.trim()) === name,
 		);
+	const menuOf = (label: string) => document.querySelector(`#agent-pane [aria-label^="${label}: "] + ul`)!;
 	const receive = (changes: Partial<AgentState>) => {
 		page.listener!.onState(state(changes));
 		flushSync();
@@ -122,14 +123,13 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
 
-	it('changes the agent and the library from its menu, which has only the agents that were used', async () => {
+	it('changes the agent and the library from their menus, which have every agent found', async () => {
 		const downloaded = { id: 'downloaded', name: 'Downloaded', path: '/downloaded', read_only: true };
 		studio.config = {
 			...studio.config,
 			libraries: [mine, downloaded, { id: 'work', name: 'Work', path: '/work' }],
 		};
 		receive({ session, recent: ['claude'] });
-		expect(button('Cursor')).toBeUndefined();
 		expect(button('Downloaded')).toBeUndefined();
 		button('Claude Code')!.click();
 		button('Mine')!.click();
@@ -140,43 +140,23 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', library: 'work' }]);
 		receive({ session: { ...session, id: 1, library_id: 'work', library_name: 'Work' }, recent: ['claude'] });
 
-		button('Other Agents…')!.click();
-		flushSync();
+		button('Cursor')!.click();
+		await tick();
+		expect(sent[1]).toMatchObject({ type: 'start', agent: 'cursor', library: 'work' });
+		button('Look for Agents')!.click();
+		expect(sent[2]).toEqual({ type: 'look' });
+	});
+
+	it('starts the first session in the library picked', async () => {
+		studio.config = { ...studio.config, libraries: [mine, { id: 'work', name: 'Work', path: '/work' }] };
+		receive({});
 		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
-		expect(libraries.value).toBe('work');
-		libraries.value = 'mine';
+		expect(libraries.value).toBe('mine');
+		libraries.value = 'work';
 		libraries.dispatchEvent(new Event('change', { bubbles: true }));
 		button('Start Cursor')!.click();
 		await tick();
-		expect(sent[1]).toMatchObject({ type: 'start', agent: 'cursor', library: 'mine' });
-		expect(document.querySelector('.agent-start')).toBeNull();
-	});
-
-	it('asks for a change to the open model as it is on screen, unless its library is read-only', () => {
-		studio.activeModel = { name: 'Bin', path: '/mine/bin.py', library_id: 'mine' } as typeof studio.activeModel;
-		receive({ session });
-		button('Edit Model…')!.click();
-		expect(studio.agentPrompt).toEqual({
-			libraryId: 'mine',
-			model: { name: 'Bin', path: '/mine/bin.py', values: 'its default values' },
-		});
-		studio.agentPrompt = null;
-		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
-		flushSync();
-		expect(button('Edit Model…')!.disabled).toBe(true);
-		expect(button('New Model…')!.disabled).toBe(true);
-		studio.activeModel = null;
-	});
-
-	it('names the library an agent would start in, also one that is read-only', () => {
-		const work = { id: 'work', name: 'Work', path: '/work' };
-		studio.config = { ...studio.config, libraries: [work, { ...mine, read_only: true }] };
-		receive({ session });
-		button('Other Agents…')!.click();
-		flushSync();
-		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
-		expect(libraries.value).toBe('mine');
-		expect([...libraries.options].map(({ value }) => value)).toEqual(['mine', 'work']);
+		expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', library: 'work' }]);
 	});
 
 	it('says how to get an agent when there is none', () => {
@@ -199,31 +179,39 @@ describe('AgentPane', () => {
 		const updated = () => skills('up_to_date', '2026-12-23T09:00:15Z');
 		const install = vi.spyOn(api, 'installSkills');
 		const outOfDate = 'SliderCAD skill is out of date';
-		const startNew = 'Start a new session to use the updated SliderCAD skill.';
+		const startNew = 'SliderCAD skill updated. Start a new session to use it.';
 
 		beforeEach(() => {
 			install.mockReset();
 			studio.skillsStatus = old();
 		});
 		afterEach(() => {
+			vi.useRealTimers();
 			studio.skillsStatus = null;
 		});
 
 		it('is updated from the pane, which is all that an agent needs that notices the change', async () => {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 			receive({ session: { ...session, started_at: opened }, recent: ['claude'] });
 			expect(text()).toContain(`Claude Code's ${outOfDate}`);
 			install.mockResolvedValue({ ok: true, results: [], status: updated() });
 			button('Update')!.click();
 			await vi.waitFor(() => expect(text()).not.toContain(outOfDate));
 			expect(install).toHaveBeenCalledWith(['claude', 'cursor']);
+			expect(text()).toContain('SliderCAD skill updated. Claude Code uses it from your next message.');
 			expect(text()).not.toContain(startNew);
+			vi.advanceTimersByTime(6000);
+			flushSync();
+			expect(text()).not.toContain('skill updated');
 		});
 
 		it('takes a new session for an agent that does not notice', async () => {
-			studio.skillsStatus = updated();
 			const running = { ...session, agent_id: 'cursor', agent_label: 'Cursor', started_at: opened };
 			receive({ session: running, recent: ['cursor'] });
-			expect(text()).toContain(startNew);
+			install.mockResolvedValue({ ok: true, results: [], status: updated() });
+			button('Update')!.click();
+			await vi.waitFor(() => expect(text()).toContain(startNew));
+			expect(text().match(/skill updated/g)).toHaveLength(1);
 			button('New Session')!.click();
 			await tick();
 			expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', continue: false }]);
@@ -251,24 +239,33 @@ describe('AgentPane', () => {
 		});
 	});
 
-	it('stops a session, and offers to go on once it has ended', async () => {
+	it('starts over from the menu while the agent runs, and from the pane once it has ended', async () => {
+		const menu = () => menuOf('Agent').textContent;
 		receive({ session });
-		button('Stop')!.click();
-		expect(sent).toEqual([{ type: 'stop' }]);
-		receive({ session: { ...session, running: false, exit_code: 2 } });
+		expect(menu()).toContain('Continue Last Session');
+		button('New Session')!.click();
+		await tick();
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', continue: false }]);
+
+		receive({ session: { ...session, id: 1 } });
+		expect(document.querySelector('.agent-terminal--ended')).toBeNull();
+		button('End session')!.click();
+		expect(sent[1]).toEqual({ type: 'stop' });
+		receive({ session: { ...session, id: 1, running: false, exit_code: 2 } });
 		expect(text()).toContain('Claude Code ended with an error (code 2).');
-		expect(button('Stop')!.disabled).toBe(true);
+		expect(button('End session')).toBeUndefined();
+		expect(document.querySelector('.agent-terminal--ended')).not.toBeNull();
+		expect(menu()).not.toContain('Session');
+		expect(button('New Session')).toBeDefined();
 		button('Continue')!.click();
 		await tick();
-		expect(sent[1]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
+		expect(sent[2]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
 	});
 
-	it('has no empty list of libraries in its menu when it may write to none', () => {
+	it('has the library in use in its menu, also when it may write to none', () => {
 		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
 		receive({ recent: ['claude'], session });
-		const menu = document.querySelector('.agent-menu__trigger + ul')!;
-		expect(menu.textContent).toContain('Continue Last Session');
-		expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
+		expect(menuOf('Library').textContent!.trim()).toBe('Mine');
 	});
 
 	it('starts nothing when a wider window gives it a place of its own', async () => {

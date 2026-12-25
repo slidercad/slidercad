@@ -11,6 +11,17 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **Your AI agent exports to the export folder set in SliderCAD**, and asks before it puts a file anywhere else. Update your agent's skill to get this.
+- **The AI Agent pane has fewer buttons.** A power button ends the session, in place of the stop icon. **New Session** is in the menu at the agent's name while the agent runs, and in the pane once it has ended.
+- **The AI Agent pane has a menu for the agent and one for the library**, in place of one for both. The agent's lists every agent found, so **Other Agents…** is gone.
+- **The AI Agent pane confirms that it updated your agent's SliderCAD skill**, and says when your agent starts to use it.
+
+### Fixed
+
+- **An AI agent that has ended no longer looks as if it still runs.** Some, such as Antigravity, leave their prompt on screen. Ending a session now clears it. After an error, what the agent printed stays, faded, for you to read and copy.
+
+### Removed
+
+- **Edit Model…** and **New Model…** in the AI Agent pane. Type what you want to the agent, which knows the model you have open.
 
 ## [0.14.2] - 2026-12-25
 

@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { agentSession } from '../lib/agentSession.svelte';
+	import { agentSession, endedWell } from '../lib/agentSession.svelte';
 	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
-	import LucideCircleStop from '~icons/lucide/circle-stop';
-	import LucidePlus from '~icons/lucide/plus';
-	import AgentMenu from './AgentMenu.svelte';
+	import LucidePower from '~icons/lucide/power';
 	import AgentSkillNotice from './AgentSkillNotice.svelte';
 	import AgentStart from './AgentStart.svelte';
+	import AgentToolbar from './AgentToolbar.svelte';
 	import Alert from './Alert.svelte';
 	import IconButton from './IconButton.svelte';
 	import Pane from './Pane.svelte';
@@ -23,7 +22,6 @@
 	let onScreen = $derived(workspaceLayout.isOpen('agent'));
 	let session = $derived(agentSession.session);
 	let ended = $derived(session !== null && !session.running && !agentSession.starting);
-	let model = $derived(studio.modelLoading ? null : studio.activeModel);
 
 	/** The terminal loads when the pane is first shown or a request is written, which names the agent. It stays. */
 	let Terminal = $state.raw<typeof import('./AgentTerminal.svelte').default>();
@@ -51,47 +49,20 @@
 
 	let endedText = $derived.by(() => {
 		if (!session) return '';
-		if (session.stopped || session.exit_code === 0) return `${session.agent_label} has ended.`;
+		if (endedWell(session)) return `${session.agent_label} has ended.`;
 		return `${session.agent_label} ended with an error (code ${session.exit_code}).`;
 	});
 </script>
 
 <Pane pane="agent" id="agent-pane">
 	{#snippet actions()}
-		{#if session}
-			<IconButton
-				label="New session"
-				icon={LucidePlus}
-				disabled={agentSession.starting}
-				onclick={() => void agentSession.start(session.agent_id)}
-			/>
-			<IconButton
-				label="Stop"
-				icon={LucideCircleStop}
-				disabled={!session.running}
-				onclick={() => agentSession.stop()}
-			/>
+		{#if session?.running}
+			<IconButton label="End session" icon={LucidePower} onclick={() => agentSession.stop()} />
 		{/if}
 	{/snippet}
 	{#snippet toolbar()}
 		{#if session || agentSession.starting}
-			<div class="agent-toolbar">
-				<AgentMenu />
-				<div class="agent-toolbar__requests">
-					<ToolbarButton
-						label="Edit Model…"
-						title={studio.activeLibraryReadOnly ? 'Read-only library' : 'Ask for a change'}
-						disabled={!model || studio.activeLibraryReadOnly}
-						onclick={() => studio.askToEditModel()}
-					/>
-					<ToolbarButton
-						label="New Model…"
-						title={agentSession.library?.read_only ? 'Read-only library' : 'Ask for a new model'}
-						disabled={!agentSession.library || agentSession.library.read_only}
-						onclick={() => agentSession.library && studio.askForNewModel(agentSession.library.id)}
-					/>
-				</div>
-			</div>
+			<AgentToolbar />
 		{/if}
 	{/snippet}
 	{#if agentSession.error || loadError}
@@ -112,7 +83,7 @@
 	{/if}
 	{#if ended && session}
 		<div class="nav-pane__notice">
-			<Alert variant={session.stopped || session.exit_code === 0 ? 'info' : 'warning'}>
+			<Alert variant={endedWell(session) ? 'info' : 'warning'}>
 				{#snippet action()}
 					{#if session.can_continue}
 						<ToolbarButton
@@ -131,11 +102,11 @@
 			</Alert>
 		</div>
 	{/if}
-	<div class="agent-terminal" class:agent-terminal--idle={!session || agentSession.choosing}>
+	<div class="agent-terminal" class:agent-terminal--idle={!session} class:agent-terminal--ended={ended}>
 		{#if Terminal}
 			<Terminal />
 		{/if}
-		{#if !session || agentSession.choosing}
+		{#if !session}
 			<AgentStart />
 		{/if}
 	</div>

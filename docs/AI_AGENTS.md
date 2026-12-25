@@ -20,22 +20,17 @@ The desktop app can run your agent beside your model. Click the robot icon in
 the dock at the left of the window, or press **Ctrl+4** (**⌘4** on macOS), and
 pick your agent. From then on it starts when you open the pane. It works in the
 library of the model you have open, or in your own library when that one is
-read-only. The menu at the agent's name starts it in another library, switches
-to another agent you have used, or goes on with the last conversation, for when
-SliderCAD closed before it was finished. **Other Agents…** there lists every
-agent found.
+read-only. The menu at the agent's name switches to another agent, starts a new
+session, or goes on with the last conversation, for when SliderCAD closed before
+it was finished. The menu at the library's name starts the agent in another
+library.
 
 The pane runs the agent's command-line program, with the account and settings
 you already use there. It finds Claude Code, Codex, Gemini CLI, Antigravity,
 GitHub Copilot, Cursor and OpenCode. If yours is missing, install its
 command-line version, check that it starts in a terminal, and press **Look for
-Agents** in that list.
+Agents** in the pane, which is in the agent's menu once you have started one.
 
-- **Edit Model…** asks for a change to the model you have open. Say what should
-  be different, and SliderCAD adds the model's file, its preset and the values
-  you changed. **Ask** sends your agent the request you see.
-- **New Model…** asks for a new part in the same way. For everything after that,
-  type in the terminal.
 - **The agent knows which model you have open**, with the preset and values on
   screen, so _"make the walls thicker"_ or _"save this as a preset"_ is enough.
   This works for an agent outside SliderCAD too, while SliderCAD is running. It
@@ -46,7 +41,8 @@ Agents** in that list.
   interrupts the agent when none is selected.
 - Collapsing the pane leaves the agent working. A dot on its icon means the
   agent rang or ended. Closing SliderCAD ends it.
-- **New session** starts over in the same library.
+- The power button ends the session. The pane then offers to continue it or to
+  start a new one.
 - When SliderCAD has a newer skill than your agent, the pane says so, and
   **Update** installs it. Claude Code and Codex use it from your next message.
   For the others, the pane then offers a new session.
