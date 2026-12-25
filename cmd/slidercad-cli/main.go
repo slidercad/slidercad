@@ -81,7 +81,7 @@ func (l launcher) run(args []string) int {
 	if cfg.NeedsOnboarding() {
 		return l.fail(setupMessage)
 	}
-	if _, err := os.Stat(filepath.Join(l.cliDir, "slidercad_cli", "__main__.py")); err != nil {
+	if _, err := os.Stat(filepath.Join(l.cliDir, filepath.FromSlash(config.CLIEntryPoint))); err != nil {
 		return l.fail(setupMessage)
 	}
 	python, err := exec.LookPath(cfg.ResolvePython())

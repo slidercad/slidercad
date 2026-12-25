@@ -14,6 +14,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- `slidercad-cli` asks you to open SliderCAD once, instead of failing with an `ImportError`, when it runs while SliderCAD is starting for the first time.
 - **`register_libraries` no longer fails when a `library.json` has a number or `true` as its `requires`**, or, before Python 3.14, when a library folder cannot be searched. It skips them.
 
 ## [0.14.1] - 2026-12-23

@@ -108,6 +108,9 @@ func StudioVenvDir() (string, error) {
 	return dataSubdir("venv")
 }
 
+// CLIEntryPoint is the file in CLIDir that slidercad-cli runs. The app writes it last, so the rest is there too.
+const CLIEntryPoint = "slidercad_cli/__main__.py"
+
 // CLIDir returns the folder slidercad-cli runs its Python from. The app writes the CLI, the
 // worker it drives and the bundled slidercad package there on startup, beside the managed venv,
 // so the launcher finds a stable copy rather than the worker's per-launch temp folder.
