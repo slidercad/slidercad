@@ -183,31 +183,39 @@ describe('AgentPane', () => {
 		const updated = () => skills('up_to_date', '2026-12-23T09:00:15Z');
 		const install = vi.spyOn(api, 'installSkills');
 		const outOfDate = 'SliderCAD skill is out of date';
-		const startNew = 'Start a new session to use the updated SliderCAD skill.';
+		const startNew = 'SliderCAD skill updated. Start a new session to use it.';
 
 		beforeEach(() => {
 			install.mockReset();
 			studio.skillsStatus = old();
 		});
 		afterEach(() => {
+			vi.useRealTimers();
 			studio.skillsStatus = null;
 		});
 
 		it('is updated from the pane, which is all that an agent needs that notices the change', async () => {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 			receive({ session: { ...session, started_at: opened }, recent: ['claude'] });
 			expect(text()).toContain(`Claude Code's ${outOfDate}`);
 			install.mockResolvedValue({ ok: true, results: [], status: updated() });
 			button('Update')!.click();
 			await vi.waitFor(() => expect(text()).not.toContain(outOfDate));
 			expect(install).toHaveBeenCalledWith(['claude', 'cursor']);
+			expect(text()).toContain('SliderCAD skill updated. Claude Code uses it from your next message.');
 			expect(text()).not.toContain(startNew);
+			vi.advanceTimersByTime(6000);
+			flushSync();
+			expect(text()).not.toContain('skill updated');
 		});
 
 		it('takes a new session for an agent that does not notice', async () => {
-			studio.skillsStatus = updated();
 			const running = { ...session, agent_id: 'cursor', agent_label: 'Cursor', started_at: opened };
 			receive({ session: running, recent: ['cursor'] });
-			expect(text()).toContain(startNew);
+			install.mockResolvedValue({ ok: true, results: [], status: updated() });
+			button('Update')!.click();
+			await vi.waitFor(() => expect(text()).toContain(startNew));
+			expect(text().match(/skill updated/g)).toHaveLength(1);
 			button('New Session')!.click();
 			await tick();
 			expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', continue: false }]);

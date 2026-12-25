@@ -6,9 +6,12 @@
 	import Alert from './Alert.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
+	/** Long enough to read, and then the terminal has the room again. */
+	const CONFIRMATION_MS = 6000;
+
 	/**
 	 * Says in the AI Agent pane that the agent works from an old version of the SliderCAD skill: the one
-	 * installed is out of date, or the session has not noticed that it was updated.
+	 * installed is out of date, or the session has not noticed that it was updated. An update from here is confirmed for a moment.
 	 */
 
 	let agent = $derived(agentSession.current);
@@ -22,16 +25,29 @@
 
 	let updating = $state(false);
 	let error = $state('');
+	let confirmation = $state('');
 	/** What the user closed: the notice for one version of the skill, or for one session. */
 	let dismissed = $state<string[]>([]);
 	let subject = $derived(outdated ? `skill ${studio.skillsStatus?.embedded_hash}` : `session ${session?.id}`);
 	let shown = $derived(Boolean(agent) && (outdated || needsNewSession) && !dismissed.includes(subject));
+
+	$effect(() => {
+		if (!confirmation) return;
+		const timer = setTimeout(() => (confirmation = ''), CONFIRMATION_MS);
+		return () => clearTimeout(timer);
+	});
 
 	async function update() {
 		updating = true;
 		error = '';
 		try {
 			await studio.updateSkills();
+			// Where it takes a new session, the notice of that says that the skill was updated.
+			if (!needsNewSession) {
+				confirmation = session?.running
+					? `SliderCAD skill updated. ${agent?.label} uses it from your next message.`
+					: 'SliderCAD skill updated.';
+			}
 		} catch (err) {
 			error = errorMessage(err);
 		} finally {
@@ -43,6 +59,11 @@
 {#if error}
 	<div class="nav-pane__notice">
 		<Alert variant="error" onDismiss={() => (error = '')}>Could not update the skill: {error}</Alert>
+	</div>
+{/if}
+{#if confirmation}
+	<div class="nav-pane__notice">
+		<Alert variant="success" onDismiss={() => (confirmation = '')}>{confirmation}</Alert>
 	</div>
 {/if}
 {#if shown && agent}
@@ -68,7 +89,7 @@
 			{#if outdated}
 				{agent.label}'s SliderCAD skill is out of date.
 			{:else}
-				Start a new session to use the updated SliderCAD skill.
+				SliderCAD skill updated. Start a new session to use it.
 			{/if}
 		</Alert>
 	</div>
