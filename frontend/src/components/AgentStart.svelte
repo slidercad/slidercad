@@ -52,7 +52,7 @@
 		{:else}
 			<p>Start your AI agent in <strong>{library.name || library.id}</strong>.</p>
 		{/if}
-		<ul class="agent-start__agents">
+		<ul class="agent-start__buttons">
 			{#each agents as agent (agent.id)}
 				<li>
 					<ToolbarButton

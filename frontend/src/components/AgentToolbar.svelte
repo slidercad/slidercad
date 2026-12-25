@@ -61,7 +61,7 @@
 					<li>
 						<MenuItem
 							icon={LucideHistory}
-							label="Continue Last Session"
+							label="Resume Last Session"
 							onclick={() => agentSession.start(session.agent_id, { resume: true })}
 						/>
 					</li>

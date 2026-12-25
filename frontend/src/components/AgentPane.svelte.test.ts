@@ -242,24 +242,40 @@ describe('AgentPane', () => {
 	it('starts over from the menu while the agent runs, and from the pane once it has ended', async () => {
 		const menu = () => menuOf('Agent').textContent;
 		receive({ session });
-		expect(menu()).toContain('Continue Last Session');
+		expect(menu()).toContain('Resume Last Session');
 		button('New Session')!.click();
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', continue: false }]);
 
 		receive({ session: { ...session, id: 1 } });
-		expect(document.querySelector('.agent-terminal--ended')).toBeNull();
+		expect(document.querySelector('.agent-terminal--failed')).toBeNull();
 		button('End session')!.click();
 		expect(sent[1]).toEqual({ type: 'stop' });
 		receive({ session: { ...session, id: 1, running: false, exit_code: 2 } });
 		expect(text()).toContain('Claude Code ended with an error (code 2).');
 		expect(button('End session')).toBeUndefined();
-		expect(document.querySelector('.agent-terminal--ended')).not.toBeNull();
+		expect(document.querySelector('.agent-terminal--failed')).not.toBeNull();
 		expect(menu()).not.toContain('Session');
 		expect(button('New Session')).toBeDefined();
-		button('Continue')!.click();
+		button('Resume Last Session')!.click();
 		await tick();
 		expect(sent[2]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
+	});
+
+	it('offers to go on in place of the terminal, with no warning, once the user has ended the agent', () => {
+		receive({ session: { ...session, running: false, stopped: true, exit_code: 129 } });
+		const next = document.querySelector('.agent-start')!;
+		expect(next.textContent).toContain('Claude Code has ended.');
+		expect([...next.querySelectorAll('button')].map((each) => each.textContent!.trim())).toEqual([
+			'Resume Last Session',
+			'New Session',
+		]);
+		expect(document.querySelector('#agent-pane .alert')).toBeNull();
+		// Shown, it would lie over the buttons and take their clicks.
+		expect(document.querySelector('.agent-terminal--idle')).not.toBeNull();
+		receive({ session: { ...session, can_continue: false, running: false } });
+		expect(button('Resume Last Session')).toBeUndefined();
+		expect(button('New Session')).toBeDefined();
 	});
 
 	it('has the library in use in its menu, also when it may write to none', () => {

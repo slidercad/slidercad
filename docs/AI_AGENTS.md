@@ -21,9 +21,8 @@ the dock at the left of the window, or press **Ctrl+4** (**⌘4** on macOS), and
 pick your agent. From then on it starts when you open the pane. It works in the
 library of the model you have open, or in your own library when that one is
 read-only. The menu at the agent's name switches to another agent, starts a new
-session, or goes on with the last conversation, for when SliderCAD closed before
-it was finished. The menu at the library's name starts the agent in another
-library.
+session, or resumes the last one, for when SliderCAD closed before it was
+finished. The menu at the library's name starts the agent in another library.
 
 The pane runs the agent's command-line program, with the account and settings
 you already use there. It finds Claude Code, Codex, Gemini CLI, Antigravity,
@@ -41,7 +40,7 @@ Agents** in the pane, which is in the agent's menu once you have started one.
   interrupts the agent when none is selected.
 - Collapsing the pane leaves the agent working. A dot on its icon means the
   agent rang or ended. Closing SliderCAD ends it.
-- The power button ends the session. The pane then offers to continue it or to
+- The power button ends the session. The pane then offers to resume it or to
   start a new one.
 - When SliderCAD has a newer skill than your agent, the pane says so, and
   **Update** installs it. Claude Code and Codex use it from your next message.
