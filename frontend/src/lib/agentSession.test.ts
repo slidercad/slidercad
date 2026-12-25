@@ -43,7 +43,7 @@ async function setup() {
 		clear: vi.fn(),
 		replay: vi.fn(),
 		end: vi.fn(),
-		submit: vi.fn(() => Promise.resolve(true)),
+		submit: vi.fn((_text: string, _wanted: () => boolean) => Promise.resolve(true)),
 		focus: vi.fn(),
 	};
 	agentSession.attach(terminal);
@@ -152,11 +152,11 @@ describe('agentSession', () => {
 		page.onState({ ...found, session: { ...running, library_id: 'second' } });
 		expect(terminal.submit).not.toHaveBeenCalled();
 		await agentSession.sendRequest();
-		expect(terminal.submit).toHaveBeenLastCalledWith('Make a hook');
+		expect(terminal.submit).toHaveBeenLastCalledWith('Make a hook', expect.any(Function));
 		expect(agentSession.request).toBeNull();
 
 		agentSession.ask('Make a lid', 'mine');
-		expect(terminal.submit).toHaveBeenLastCalledWith('Make a lid');
+		expect(terminal.submit).toHaveBeenLastCalledWith('Make a lid', expect.any(Function));
 		expect(await started()).toHaveLength(1);
 		expect(agentSession.request).toBeNull();
 	});
@@ -169,6 +169,27 @@ describe('agentSession', () => {
 		await laidOut();
 		expect(agentSession.request?.text).toBe('Make a hook');
 		expect(agentSession.sending).toBe(false);
+	});
+
+	it('sends a request only to the session it was meant for', async () => {
+		const { agentSession, terminal } = await setup();
+		page.onState({ ...found, session: running });
+		agentSession.ask('Make a hook', 'mine');
+		const wanted = terminal.submit.mock.lastCall![1];
+		expect(wanted()).toBe(true);
+		page.onState({ ...found, session: { ...running, running: false } });
+		expect(wanted()).toBe(false);
+		page.onState({ ...found, session: { ...running, id: 1 } });
+		expect(wanted()).toBe(false);
+	});
+
+	it('keeps a request made while another is sent', async () => {
+		const { agentSession } = await setup();
+		page.onState({ ...found, session: running });
+		agentSession.ask('Make a hook', 'mine');
+		agentSession.ask('Make a lid', 'mine');
+		await laidOut();
+		expect(agentSession.request?.text).toBe('Make a lid');
 	});
 
 	it('marks the pane when the agent ends out of sight', async () => {

@@ -167,12 +167,13 @@
 				shown.write(output, () => (replaying = false));
 			},
 			end: () => endTerminal(shown),
-			submit: (text) =>
+			submit: (text, wanted) =>
 				submit(
 					shown,
 					text,
 					() => paste(shown, text),
 					() => agentSession.input('\r'),
+					wanted,
 				),
 			focus: () => shown.focus(),
 		});

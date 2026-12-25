@@ -14,8 +14,11 @@ interface AgentTerminal {
 	replay(output: Uint8Array): void;
 	/** Leaves what is there to be read, once the agent has ended. */
 	end(): void;
-	/** Types text and sends it once it shows in the prompt. False when it does not, and is not sent. */
-	submit(text: string): Promise<boolean>;
+	/**
+	 * Types text and sends it once it shows in the prompt. False when it does not, or is no longer `wanted`,
+	 * and is not sent.
+	 */
+	submit(text: string, wanted: () => boolean): Promise<boolean>;
 	focus(): void;
 }
 
@@ -180,13 +183,15 @@ class AgentSession {
 
 	/** Sends the request that waits. It stays when the agent does not take it, as while that asks something. */
 	async sendRequest(): Promise<void> {
-		const { request, terminal } = this;
+		const { request, terminal, session } = this;
 		if (!request || !terminal || this.sending) return;
 		this.sending = true;
 		terminal.focus();
-		const sent = await terminal.submit(request.text);
+		// Another session may start meanwhile, and ask something first.
+		const sent = await terminal.submit(request.text, () => this.running && this.session?.id === session?.id);
 		this.sending = false;
-		if (sent) this.request = null;
+		// The user may have asked for something else meanwhile.
+		if (sent && this.request === request) this.request = null;
 	}
 }
 
