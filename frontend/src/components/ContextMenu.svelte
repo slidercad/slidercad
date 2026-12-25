@@ -3,8 +3,8 @@
 
 	/**
 	 * A right-click menu at (x, y): kept inside the window, closed by a click
-	 * elsewhere, Escape, scrolling or the window losing focus, and walked with the
-	 * arrow keys. Put MenuItems in it.
+	 * elsewhere, Escape, Tab, scrolling or the window losing focus, and walked with
+	 * the arrow keys. Closing it gives the focus back. Put MenuItems in it.
 	 */
 	interface Props {
 		open: boolean;
@@ -45,6 +45,8 @@
 	// Global dismissal listeners: outside pointerdown/click, Escape, scroll, window blur/resize
 	$effect(() => {
 		if (!open) return;
+		const opener = document.activeElement;
+		let menu: HTMLDivElement | undefined;
 
 		const handleOutsidePress = (e: MouseEvent) => {
 			if (e.target instanceof Node && menuEl?.contains(e.target)) return;
@@ -52,7 +54,7 @@
 		};
 
 		const handleKeyDown = (e: KeyboardEvent) => {
-			if (e.key === 'Escape') {
+			if (e.key === 'Escape' || e.key === 'Tab') {
 				e.preventDefault();
 				e.stopPropagation();
 				onClose();
@@ -97,7 +99,8 @@
 		window.addEventListener('resize', handleWindowDismiss);
 
 		queueMicrotask(() => {
-			menuEl?.focus({ preventScroll: true });
+			menu = menuEl;
+			menu?.focus({ preventScroll: true });
 		});
 
 		return () => {
@@ -107,6 +110,11 @@
 			window.removeEventListener('scroll', handleScroll, true);
 			window.removeEventListener('blur', handleWindowDismiss);
 			window.removeEventListener('resize', handleWindowDismiss);
+			// Unless what was picked, or what was pressed outside, has the focus by now.
+			const focused = document.activeElement;
+			if (opener instanceof HTMLElement && (focused === document.body || menu?.contains(focused))) {
+				opener.focus({ preventScroll: true });
+			}
 		};
 	});
 </script>

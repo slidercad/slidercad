@@ -42,6 +42,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - Ending `slidercad-cli` early, as an AI agent does when a command takes too long, also ends the Python it runs on Linux and macOS.
 - The last lines an AI agent prints before it exits are no longer lost when it printed a lot at once.
 - **Enter in the GitHub repository field of Manage Libraries starts the download**, instead of saving and closing the dialog.
+- **The title bar's and the AI Agent pane's menus close with Escape**, and leave the keyboard focus on their button after you pick something.
+- **Closing a right-click menu puts the keyboard focus back where it was**, and **Tab** now closes it.
 
 ## [0.14.1] - 2026-12-23
 
