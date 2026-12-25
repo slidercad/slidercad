@@ -22,10 +22,6 @@ func terminateProcess(pid int) error {
 	return syscall.Kill(pid, syscall.SIGTERM)
 }
 
-func terminateGroup(pgid int) error {
-	return syscall.Kill(-pgid, syscall.SIGTERM)
-}
-
 func killProcess(pid int) error {
 	return syscall.Kill(pid, syscall.SIGKILL)
 }
@@ -41,14 +37,6 @@ func groupAlive(pgid int) bool {
 func isProcessAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
-// processRow is one line of the process table, used to find the worker children a server spawned.
-type processRow struct {
-	pid  int
-	ppid int
-	pgid int
-	args string
 }
 
 func listProcesses() ([]processRow, error) {

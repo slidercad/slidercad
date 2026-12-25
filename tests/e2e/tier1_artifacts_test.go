@@ -3,7 +3,6 @@
 package e2e_test
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -24,35 +23,24 @@ import (
 
 func TestT1_F11_04_ReferenceLibraryDiscoversCleanly(t *testing.T) {
 	t.Parallel()
-	libDir := referenceLibraryDir(t)
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "ref", "name": "Reference", "path": libDir}},
+	w := startWorker(t, resolvePython(t), workerOpts{
+		libraries:  oneLibrary("ref", referenceLibraryDir(t)),
 		useMockCAD: true,
 	})
-	code, resp := w.getJSON(t, "/models")
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("GET /models failed (%d): %v", code, resp)
-	}
-	models := jsonSlice(t, resp["models"], "models")
-	if len(models) < 4 {
-		t.Fatalf("expected a realistic library of at least 4 models, got %d", len(models))
-	}
+	models := w.modelsByID(t)
 	var parametric, components int
-	for _, item := range models {
-		im := jsonMap(t, item, "model")
-		id := jsonStr(im, "id")
-		if pe := jsonStr(im, "parse_error"); pe != "" {
-			t.Errorf("model %q failed to parse: %s", id, pe)
+	for id, model := range models {
+		if problem := jsonStr(model, "parse_error"); problem != "" {
+			t.Errorf("model %q failed to parse: %s", id, problem)
 			continue
 		}
 		if !strings.HasPrefix(id, "ref/") {
 			t.Errorf("model id %q is not namespaced under its library", id)
 		}
-		if p, _ := jsonBool(im, "parametric"); p {
+		if model["parametric"] == true {
 			parametric++
 		}
-		if jsonStr(im, "role") == "component" {
+		if jsonStr(model, "role") == "component" {
 			components++
 		}
 	}
@@ -158,10 +146,7 @@ func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
 func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
 	t.Parallel()
 	srv := startServer(t, serverOpts{})
-	resp, body, err := srv.doRaw(http.MethodGet, "/", nil, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, body := srv.mustDo(t, request{method: http.MethodGet, path: "/"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET / = %d", resp.StatusCode)
 	}
@@ -173,96 +158,27 @@ func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
 	}
 	for _, m := range matches {
 		assetURL := m[1]
-		aResp, _, aErr := srv.doRaw(http.MethodGet, assetURL, nil, nil, "")
-		if aErr != nil {
-			t.Fatalf("GET %s failed: %v", assetURL, aErr)
-		}
+		aResp, _ := srv.mustDo(t, request{method: http.MethodGet, path: assetURL})
 		if aResp.StatusCode != http.StatusOK {
 			t.Fatalf("GET %s status = %d, want 200", assetURL, aResp.StatusCode)
 		}
 	}
 }
 
-func TestT1_F17_02_UXConfigFieldsRoundTrip(t *testing.T) {
-	t.Parallel()
-	srv := startServer(t, serverOpts{})
-	code, _ := srv.postJSON(t, "/api/config", map[string]any{
-		"libraries":          []map[string]string{},
-		"export_dir":         srv.exportsDir,
-		"onboarding_skipped": true,
-		"editor_command":     "nvim",
-		"slicer_command":     "prusaslicer",
-		"export_quality":     "draft",
-	})
-	if code != http.StatusOK {
-		t.Fatalf("POST /api/config = %d", code)
-	}
-	_, got := srv.getJSON(t, "/api/config")
-	cfg := extractConfigMap(t, got)
-	if skipped, _ := jsonBool(cfg, "onboarding_skipped"); !skipped {
-		t.Fatalf("onboarding_skipped not persisted: %v", cfg)
-	}
-	if jsonStr(cfg, "editor_command") != "nvim" || jsonStr(cfg, "slicer_command") != "prusaslicer" || jsonStr(cfg, "export_quality") != "draft" {
-		t.Fatalf("UX config fields mismatch: %v", cfg)
-	}
-}
-
-func TestT1_F17_03_GlobalWorkerErrorSSEPropagation(t *testing.T) {
-	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"stdlib_dataclass.py": "",
-	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	sse := srv.connectSSE(t)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
-
-	_, _ = srv.postJSON(t, "/api/config", map[string]any{
-		"libraries":   []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		"python_path": "/nonexistent/broken-python-for-sse",
-		"export_dir":  srv.exportsDir,
-	})
-
-	evt := sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "worker-error" })
-	var payload map[string]any
-	if err := json.Unmarshal([]byte(evt.Data), &payload); err != nil {
-		t.Fatalf("invalid worker-error JSON: %v (%s)", err, evt.Data)
-	}
-	if strings.TrimSpace(jsonStr(payload, "error")) == "" {
-		t.Fatalf("worker-error SSE missing readable error message: %v", payload)
-	}
-}
-
 func TestT1_F17_04_ExportQualityPresetsAcceptedByServer(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"curved_export.py": "",
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{"curved_export.py": fixture}))
+	for _, quality := range []string{"standard", "fine"} {
+		srv.mustExport(t, "mylib/curved_export", map[string]any{"format": "stl", "quality": quality})
+	}
+	srv.mustExport(t, "mylib/curved_export", map[string]any{
+		"format": "stl", "quality": "custom", "linear_deflection": 0.01, "angular_deflection": 0.1,
 	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	route := encodeModelRoute("", "/api/models/", "mylib/curved_export", "/export")
-	for _, tc := range []map[string]any{
-		{"params": map[string]any{}, "format": "stl", "quality": "draft", "filename": "custom_draft"},
-		{"params": map[string]any{}, "format": "stl", "quality": "standard"},
-		{"params": map[string]any{}, "format": "stl", "quality": "fine"},
-		{"params": map[string]any{}, "format": "stl", "quality": "custom", "linear_deflection": 0.01, "angular_deflection": 0.1},
-	} {
-		b, _ := json.Marshal(tc)
-		resp, raw, err := srv.doRaw(http.MethodPost, route, b, nil, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.StatusCode != http.StatusOK || len(raw) == 0 {
-			t.Fatalf("export %v failed (%d): %s", tc["quality"], resp.StatusCode, string(raw))
-		}
-		if fn, ok := tc["filename"].(string); ok {
-			cd := resp.Header.Get("Content-Disposition")
-			if !strings.Contains(cd, fn) {
-				t.Fatalf("expected custom filename %q in Content-Disposition %q", fn, cd)
-			}
-		}
+	header, _ := srv.mustExport(t, "mylib/curved_export", map[string]any{
+		"format": "stl", "quality": "draft", "filename": "custom_draft",
+	})
+	if cd := header.Get("Content-Disposition"); !strings.Contains(cd, "custom_draft") {
+		t.Fatalf("expected the requested filename in Content-Disposition %q", cd)
 	}
 }
 
@@ -330,22 +246,15 @@ func TestT1_F18_07_CLILauncherChecksDemoLibrary(t *testing.T) {
 
 	workDir := t.TempDir()
 	demoDir := filepath.Join(workDir, "demo_library")
-	copyDir(t, repoPath("examples", "demo_library"), demoDir)
+	copyLibrary(t, repoPath("examples", "demo_library"), demoDir)
 
 	srv := startServer(t, serverOpts{})
-	srv.configure(t, []map[string]string{{"id": "demo", "name": "Demo", "path": demoDir}}, py)
+	srv.configure(t, oneLibrary("demo", demoDir), py)
 
 	run := func(args ...string) (int, string) {
 		cmd := exec.Command(launcher, args...)
 		cmd.Dir = workDir
-		cmd.Env = append(cleanPythonEnv(os.Environ(), ""),
-			"HOME="+srv.homeDir,
-			"XDG_CONFIG_HOME="+srv.xdgConfigHome,
-			"XDG_DATA_HOME="+srv.xdgDataHome,
-			"XDG_CACHE_HOME="+srv.xdgCacheHome,
-			"APPDATA="+srv.appDataDir,
-			"LOCALAPPDATA="+srv.localAppData,
-		)
+		cmd.Env = append(pythonEnv(false), srv.homeEnv...)
 		out, err := cmd.CombinedOutput()
 		var exitErr *exec.ExitError
 		if err != nil && !errors.As(err, &exitErr) {

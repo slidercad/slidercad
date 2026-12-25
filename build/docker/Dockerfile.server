@@ -39,7 +39,6 @@ RUN go mod download
 COPY . .
 COPY --from=frontend-builder /src/frontend/dist ./frontend/dist
 
-RUN sed -i '/^replace/d' go.mod || true
 RUN CGO_ENABLED=${CGO_ENABLED} go build -tags server,production -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${APP_VERSION}" -o /out/slidercad-server . \
     && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${APP_VERSION}" -o /out/slidercad-cli ./cmd/slidercad-cli
 

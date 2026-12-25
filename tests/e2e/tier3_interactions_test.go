@@ -18,265 +18,154 @@ import (
 // T3-01: Concurrent Preset Mutations + SSE (F9 + F10 + F14)
 func TestT3_01_ConcurrentPresetMutationsAndSSE(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"box/box.py": `from dataclasses import dataclass
-import build123d as b3d
-
-@dataclass
-class BoxParams:
-    width: float = 10.0
-
-def create_box(params: BoxParams):
-    return b3d.Box(params.width, 10.0, 10.0)
-`,
-	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
+	libDir := setupTempModelLib(t, map[string]string{"box/box.py": boxModel})
+	srv := startMockServer(t, libDir)
 	sse := srv.connectSSE(t)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
 
-	route := encodeModelRoute("", "/api/models/", "mylib/box", "/presets")
+	route := srv.modelPath("mylib/box", "/presets")
 	var wg sync.WaitGroup
-	errs := make(chan error, 10)
-	keys := make([]string, 10)
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			payload, _ := json.Marshal(map[string]any{
-				"label":  fmt.Sprintf("p%d", idx),
+	for i := range 10 {
+		wg.Go(func() {
+			resp, raw, err := srv.do(request{method: http.MethodPost, path: route, json: map[string]any{
+				"label":  fmt.Sprintf("p%d", i),
 				"scope":  "library",
-				"params": map[string]any{"width": float64(20 + idx)},
-			})
-			resp, raw, err := srv.doRaw(http.MethodPost, route, payload, nil, "")
+				"params": map[string]any{"width": float64(20 + i)},
+			}})
 			if err != nil {
-				errs <- err
-				return
+				t.Errorf("save p%d: %v", i, err)
+			} else if resp.StatusCode != http.StatusOK {
+				t.Errorf("save p%d = %d: %s", i, resp.StatusCode, raw)
 			}
-			if resp.StatusCode != http.StatusOK {
-				errs <- fmt.Errorf("p%d status %d: %s", idx, resp.StatusCode, string(raw))
-				return
-			}
-			var body map[string]any
-			if err := json.Unmarshal(raw, &body); err != nil || body["ok"] != true {
-				errs <- fmt.Errorf("p%d bad response: %s", idx, string(raw))
-				return
-			}
-			keys[idx] = jsonStr(body, "selected_key")
-		}(i)
+		})
 	}
 	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatalf("concurrent preset save failed: %v", err)
-	}
-
-	raw, err := os.ReadFile(filepath.Join(libDir, "box", "presets.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var disk map[string]any
-	if err := json.Unmarshal(raw, &disk); err != nil {
-		t.Fatal(err)
-	}
-	presetsMap := jsonMap(t, disk["presets"], "disk.presets")
-	for i := 0; i < 10; i++ {
-		if _, ok := presetsMap[keys[i]]; !ok {
-			t.Fatalf("lost preset update for p%d (%q) in %v", i, keys[i], presetsMap)
+	saved := jsonMap(t, readJSONFile(t, filepath.Join(libDir, "box", "presets.json"))["presets"], "disk.presets")
+	for i := range 10 {
+		if _, ok := saved[fmt.Sprintf("p%d", i)]; !ok {
+			t.Fatalf("lost preset update for p%d in %v", i, saved)
 		}
 	}
 
 	// Verify SSE receives presets-changed with strictly increasing integer IDs
-	evt := sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
-	prevID, err := strconv.Atoi(evt.ID)
+	first := sse.waitFor(t, 5*time.Second, "presets-changed")
+	firstID, err := strconv.Atoi(first.ID)
 	if err != nil {
-		t.Fatalf("presets-changed SSE missing integer id: %+v", evt)
+		t.Fatalf("presets-changed SSE missing integer id: %+v", first)
 	}
-	// Trigger one more presets edit to assert strictly increasing sequence ID
-	_, _ = srv.postJSON(t, route, map[string]any{
+	srv.mustPost(t, route, map[string]any{
 		"label":  "p_seq_check",
 		"scope":  "library",
 		"params": map[string]any{"width": 99.0},
 	})
-	evt2 := sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "presets-changed" })
-	nextID, err := strconv.Atoi(evt2.ID)
-	if err != nil || nextID <= prevID {
-		t.Fatalf("expected strictly increasing SSE id > %d, got %q", prevID, evt2.ID)
+	next := sse.waitFor(t, 5*time.Second, "presets-changed")
+	if nextID, err := strconv.Atoi(next.ID); err != nil || nextID <= firstID {
+		t.Fatalf("expected strictly increasing SSE id > %d, got %q", firstID, next.ID)
 	}
 }
 
 // T3-02: Config Reload + Worker Reconfigure + Auth (F1 + F8 + F12 + F14)
 func TestT3_02_ConfigReloadWorkerReconfigureAndRecovery(t *testing.T) {
 	t.Parallel()
-	libA := setupTempModelLib(t, map[string]string{
-		"part_a.py": `from dataclasses import dataclass
-import build123d as b3d
-
-@dataclass
-class PartAParams:
-    size: float = 10.0
-
-def create_part_a(params: PartAParams):
-    return b3d.Box(params.size, 10.0, 10.0)
-`,
-	})
-	libB := setupTempModelLib(t, map[string]string{
-		"part_b.py": `from dataclasses import dataclass
-import build123d as b3d
-
-@dataclass
-class PartBParams:
-    size: float = 20.0
-
-def create_part_b(params: PartBParams):
-    return b3d.Box(params.size, 20.0, 20.0)
-`,
-	})
-
+	libA := setupTempModelLib(t, map[string]string{"box.py": boxModel})
+	libB := setupTempModelLib(t, map[string]string{"box.py": boxModel})
 	srv := startServer(t, serverOpts{useMockCAD: true})
 	sse := srv.connectSSE(t)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
 
-	srv.configure(t, []map[string]string{{"id": "lib-a", "name": "LibA", "path": libA}}, "")
-	_, mA := srv.getJSON(t, "/api/models")
-	if !strings.Contains(fmt.Sprint(mA["models"]), "lib-a/part_a") {
-		t.Fatalf("expected lib-a/part_a, got %v", mA)
+	srv.configure(t, oneLibrary("lib-a", libA), "")
+	if models := srv.modelsByID(t); models["lib-a/box"] == nil {
+		t.Fatalf("expected lib-a/box, got %v", models)
 	}
 
 	// Switch libraries to lib-b
-	srv.configure(t, []map[string]string{{"id": "lib-b", "name": "LibB", "path": libB}}, "")
-	_, mB := srv.getJSON(t, "/api/models")
-	mBText := fmt.Sprint(mB["models"])
-	if !strings.Contains(mBText, "lib-b/part_b") || strings.Contains(mBText, "lib-a/part_a") {
-		t.Fatalf("expected only lib-b/part_b after library switch, got %v", mB)
+	srv.configure(t, oneLibrary("lib-b", libB), "")
+	if models := srv.modelsByID(t); models["lib-b/box"] == nil || len(models) != 1 {
+		t.Fatalf("expected only lib-b/box after library switch, got %v", models)
 	}
 
-	// Switch python_path to invalid -> worker-error SSE emitted
-	_, _ = srv.postJSON(t, "/api/config", map[string]any{
-		"libraries":   []map[string]string{{"id": "lib-b", "name": "LibB", "path": libB}},
-		"python_path": "/nonexistent/bad-python",
-		"export_dir":  srv.exportsDir,
-	})
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "worker-error" })
-
-	// Restore valid python_path -> auto-recovers and renders lib-b/part_b
-	srv.configure(t, []map[string]string{{"id": "lib-b", "name": "LibB", "path": libB}}, resolvePython(t))
-	rCode, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "lib-b/part_b", "/render"), map[string]any{"params": map[string]any{}})
-	if rCode != http.StatusOK || !rResp["ok"].(bool) {
-		t.Fatalf("lib-b/part_b render after python_path recovery failed (%d): %v", rCode, rResp)
+	// Switch python_path to invalid -> worker-error SSE emitted, with a message to show
+	srv.configure(t, oneLibrary("lib-b", libB), "/nonexistent/bad-python")
+	failed := sse.waitFor(t, 5*time.Second, "worker-error")
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(failed.Data), &payload); err != nil || strings.TrimSpace(jsonStr(payload, "error")) == "" {
+		t.Fatalf("worker-error SSE has no readable error (%v): %s", err, failed.Data)
 	}
+
+	// Restore valid python_path -> auto-recovers and renders lib-b/box
+	srv.configure(t, oneLibrary("lib-b", libB), "")
+	srv.mustRender(t, "lib-b/box", nil)
 }
 
 // T3-03: Scaffold -> Discover -> Render -> Export -> Preset Verify (F5 + F6 + F7 + F9 + F14)
 func TestT3_03_ScaffoldDiscoverRenderExportPresetVerify(t *testing.T) {
 	t.Parallel()
 	srv := startServer(t, serverOpts{useMockCAD: true})
-	libDir := filepath.Join(t.TempDir(), "fresh_lib")
-	_ = os.MkdirAll(libDir, 0o755)
-	srv.configure(t, []map[string]string{{"id": "fresh", "name": "Fresh", "path": libDir}}, "")
+	libDir := mkdir(t, "fresh_lib")
+	srv.configure(t, oneLibrary("fresh", libDir), "")
 
-	sCode, sResp := srv.postJSON(t, "/api/models/scaffold", map[string]any{
+	code, resp := srv.postJSON(t, "/api/models/scaffold", map[string]any{
 		"mode":       "new",
 		"library_id": "fresh",
 		"name":       "my_part",
 	})
-	if sCode != http.StatusOK {
-		t.Fatalf("scaffold new model failed (%d): %v", sCode, sResp)
+	if code != http.StatusOK {
+		t.Fatalf("scaffold new model failed (%d): %v", code, resp)
 	}
-	if _, err := os.Stat(filepath.Join(libDir, "my_part", "my_part.py")); err != nil {
-		t.Fatalf("scaffolded my_part/my_part.py missing: %v", err)
+	// The new model uses the slidercad package, not a copy of its helpers in the library.
+	if source := string(readFile(t, filepath.Join(libDir, "my_part", "my_part.py"))); !strings.Contains(source, "from slidercad import") {
+		t.Fatalf("scaffolded model should import from slidercad:\n%s", source)
 	}
 	if _, err := os.Stat(filepath.Join(libDir, "utils", "params.py")); !os.IsNotExist(err) {
-		t.Fatalf("scaffolded library should not vendor utils/params.py")
+		t.Fatalf("scaffolded library should not vendor utils/params.py (err=%v)", err)
 	}
 
-	_, list := srv.getJSON(t, "/api/models")
-	models := jsonSlice(t, list["models"], "models")
-	firstModel := jsonMap(t, models[0], "m")
-	firstParametric, _ := jsonBool(firstModel, "parametric")
-	if len(models) != 1 || jsonStr(firstModel, "id") != "fresh/my_part" || !firstParametric {
-		t.Fatalf("unexpected discovered models: %v", models)
+	if models := srv.modelsByID(t); len(models) != 1 || models["fresh/my_part"]["parametric"] != true {
+		t.Fatalf("expected only fresh/my_part, parametric, got %v", models)
 	}
+	detail := srv.mustGet(t, srv.modelPath("fresh/my_part", ""))
+	renderParts(t, srv.mustRender(t, "fresh/my_part", nil))
 
-	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", ""))
-	if dCode != http.StatusOK || !detail["ok"].(bool) {
-		t.Fatalf("GET detail failed (%d): %v", dCode, detail)
-	}
+	_, exported := srv.mustExport(t, "fresh/my_part", map[string]any{"format": "stl", "quality": "fine"})
+	requireValidExport(t, "stl", exported)
 
-	rCode, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", "/render"), map[string]any{"params": map[string]any{}})
-	if rCode != http.StatusOK || !rResp["ok"].(bool) {
-		t.Fatalf("render failed (%d): %v", rCode, rResp)
-	}
-	if _, hasShapes := rResp["shapes"]; !hasShapes {
-		t.Fatalf("render missing shapes")
-	}
-
-	expPayload, _ := json.Marshal(map[string]any{"params": map[string]any{}, "format": "stl", "quality": "fine"})
-	expResp, expRaw, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "fresh/my_part", "/export"), expPayload, nil, "")
-	if err != nil || expResp.StatusCode != http.StatusOK || len(expRaw) == 0 {
-		t.Fatalf("export STL failed (%v, %v): %s", err, expResp, string(expRaw))
-	}
-	_ = decodeSTLTriangleCount(t, expRaw)
-
-	pCode, pResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "fresh/my_part", "/presets"), map[string]any{
+	srv.mustPost(t, srv.modelPath("fresh/my_part", "/presets"), map[string]any{
 		"label":        "Verified Fine",
 		"scope":        "library",
 		"params":       jsonMap(t, detail["defaults"], "defaults"),
 		"verification": map[string]any{"status": "verified", "note": "E2E verified"},
 	})
-	if pCode != http.StatusOK || !pResp["ok"].(bool) {
-		t.Fatalf("save verified preset failed (%d): %v", pCode, pResp)
-	}
 }
 
 // T3-04: update-defaults -> Watcher -> Cache Invalidation -> Render (F2 + F4 + F5 + F10)
 func TestT3_04_UpdateDefaultsWatcherCacheInvalidationRender(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
-
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	srv := startMockServer(t, libDir)
 	sse := srv.connectSSE(t)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
 
-	renderRoute := encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render")
-	_, r1 := srv.postJSON(t, renderRoute, map[string]any{"params": map[string]any{}})
-	if cached, exists := jsonBool(r1, "cached"); exists && cached {
+	if first := srv.mustRender(t, "mylib/stdlib_dataclass", nil); first["cached"] == true {
 		t.Fatalf("first render expected cached=false")
 	}
-	_, r2 := srv.postJSON(t, renderRoute, map[string]any{"params": map[string]any{}})
-	if cached, _ := jsonBool(r2, "cached"); !cached {
+	if second := srv.mustRender(t, "mylib/stdlib_dataclass", nil); second["cached"] != true {
 		t.Fatalf("second render expected cached=true")
 	}
 
-	curSHA := sha256HexFile(t, pyFile)
-	uCode, uResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/update-defaults"), map[string]any{
+	srv.mustPost(t, srv.modelPath("mylib/stdlib_dataclass", "/update-defaults"), map[string]any{
 		"params":          map[string]any{"width": 25.0},
 		"dry_run":         false,
-		"expected_sha256": curSHA,
+		"expected_sha256": sha256HexFile(t, filepath.Join(libDir, "stdlib_dataclass.py")),
 	})
-	if uCode != http.StatusOK || !uResp["ok"].(bool) {
-		t.Fatalf("update-defaults failed (%d): %v", uCode, uResp)
+	sse.waitFor(t, 5*time.Second, "file-changed")
+
+	detail := srv.mustGet(t, srv.modelPath("mylib/stdlib_dataclass", ""))
+	if got := jsonMap(t, detail["defaults"], "defaults")["width"]; got != 25.0 {
+		t.Fatalf("detail defaults.width = %v, want 25.0", got)
 	}
-
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "file-changed" })
-
-	_, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", ""))
-	defaults := jsonMap(t, detail["defaults"], "defaults")
-	if defaults["width"] != 25.0 {
-		t.Fatalf("detail defaults.width = %v, want 25.0", defaults["width"])
-	}
-
-	_, r3 := srv.postJSON(t, renderRoute, map[string]any{"params": map[string]any{}})
-	if cached, exists := jsonBool(r3, "cached"); exists && cached {
+	updated := srv.mustRender(t, "mylib/stdlib_dataclass", nil)
+	if updated["cached"] == true {
 		t.Fatalf("render after update-defaults should invalidate cache (cached=false), got true")
 	}
-	bb := jsonMap(t, r3["bbox"], "r3.bbox")
-	if bb["dx"] != 25.0 {
-		t.Fatalf("expected updated bbox dx=25.0 after update-defaults, got %v", bb)
+	if box := jsonMap(t, updated["bbox"], "bbox"); box["dx"] != 25.0 {
+		t.Fatalf("expected updated bbox dx=25.0 after update-defaults, got %v", box)
 	}
 }
 
@@ -284,92 +173,46 @@ func TestT3_04_UpdateDefaultsWatcherCacheInvalidationRender(t *testing.T) {
 func TestT3_05_InfiniteLoopCancelRespawnAndSSEHealth(t *testing.T) {
 	t.Parallel()
 	libDir := setupTempModelLib(t, map[string]string{
-		"infinite_loop.py":    "",
-		"stdlib_dataclass.py": "",
+		"infinite_loop.py":    fixture,
+		"stdlib_dataclass.py": fixture,
 	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
+	srv := startMockServer(t, libDir)
 	sse := srv.connectSSE(t)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
 
-	goroutineADone := make(chan int, 1)
-	go func() {
-		b, _ := json.Marshal(map[string]any{"params": map[string]any{"loop": true}})
-		resp, _, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/infinite_loop", "/render"), b, nil, "")
-		if err != nil {
-			goroutineADone <- -1
-			return
-		}
-		goroutineADone <- resp.StatusCode
-	}()
-
-	time.Sleep(400 * time.Millisecond)
-	cCode, _ := srv.postJSON(t, "/api/render/cancel", map[string]any{})
-	if cCode != http.StatusOK {
-		t.Fatalf("cancel status = %d", cCode)
+	requireReturned := srv.startEndlessRender(t)
+	time.Sleep(500 * time.Millisecond)
+	if code, resp := srv.postJSON(t, "/api/render/cancel", map[string]any{}); code != http.StatusOK {
+		t.Fatalf("POST /api/render/cancel = %d: %v", code, resp)
 	}
+	requireReturned()
+	srv.mustRender(t, "mylib/stdlib_dataclass", nil)
 
-	select {
-	case <-goroutineADone:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("goroutine A did not unblock within 5s of cancel")
-	}
-
-	// Verify SSE stayed connected and receives subsequent file-changed event
-	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
-	orig, _ := os.ReadFile(pyFile)
-	_ = os.WriteFile(pyFile, append(orig, []byte("\n# after-cancel\n")...), 0o644)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "file-changed" })
-
-	// Goroutine B renders valid model immediately
-	bDone := make(chan bool, 1)
-	go func() {
-		code, resp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{"params": map[string]any{}})
-		bDone <- (code == http.StatusOK && resp["ok"] == true)
-	}()
-	if !<-bDone {
-		t.Fatalf("goroutine B render after cancel failed")
-	}
+	// SSE stayed connected, and the next edit reloads the worker as usual
+	appendToFile(t, filepath.Join(libDir, "stdlib_dataclass.py"), "\n# after-cancel\n")
+	sse.waitFor(t, 5*time.Second, "file-changed")
+	srv.mustRender(t, "mylib/stdlib_dataclass", nil)
 }
 
 // T3-06: UTF-8 BOM + PEP 604 + Optional[bool] "" + Presets Round-Trip
 func TestT3_06_UTF8BOMTypingEmptyBoolAndPresetsRoundTrip(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
+	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": fixture})
+	srv := startMockServer(t, libDir)
 
-	pRoute := encodeModelRoute("", "/api/models/", "mylib/typing_bom", "/presets")
-	sCode, sResp := srv.postJSON(t, pRoute, map[string]any{
+	route := srv.modelPath("mylib/typing_bom", "/presets")
+	srv.mustPost(t, route, map[string]any{
 		"label":  "BOM Combo",
 		"scope":  "library",
 		"params": map[string]any{"opt_float": 12.5, "opt_bool": nil, "tags": []string{"m3"}},
 	})
-	if sCode != http.StatusOK || !sResp["ok"].(bool) {
-		t.Fatalf("save BOM preset failed (%d): %v", sCode, sResp)
-	}
-
-	_, gResp := srv.getJSON(t, pRoute)
-	if ok, _ := jsonBool(gResp, "ok"); !ok {
-		t.Fatalf("reload presets failed: %v", gResp)
-	}
-	if _, err := os.ReadFile(filepath.Join(libDir, "typing_bom.presets.json")); err != nil {
-		t.Fatalf("expected typing_bom.presets.json: %v", err)
-	}
+	srv.mustGet(t, route)
+	readJSONFile(t, filepath.Join(libDir, "typing_bom.presets.json"))
 
 	// Render with opt_bool="" and opt_float=12.5 -> verify opt_bool coerced to None (not False!)
-	rCode, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/typing_bom", "/render"), map[string]any{
-		"params": map[string]any{"opt_float": 12.5, "opt_bool": "", "tags": []string{"m3"}},
-	})
-	if rCode != http.StatusOK || !rResp["ok"].(bool) {
-		t.Fatalf("BOM render failed (%d): %v", rCode, rResp)
-	}
-	shapes := jsonMap(t, rResp["shapes"], "shapes")
-	parts := jsonSlice(t, shapes["parts"], "parts")
-	partName := jsonStr(jsonMap(t, parts[0], "part0"), "name")
-	if !strings.Contains(partName, "flag_none") || !strings.Contains(partName, "tags_1") {
-		t.Fatalf("expected part label reflecting opt_bool=None and 1 tag, got %q", partName)
+	render := srv.mustRender(t, "mylib/typing_bom", map[string]any{"opt_float": 12.5, "opt_bool": "", "tags": []string{"m3"}})
+	name := jsonStr(jsonMap(t, renderParts(t, render)[0], "part"), "name")
+	if !strings.Contains(name, "flag_none") || !strings.Contains(name, "tags_1") {
+		t.Fatalf("expected part label reflecting opt_bool=None and 1 tag, got %q", name)
 	}
 }
 
@@ -390,52 +233,44 @@ def create_box(params: BoxParams):
 `,
 		"box/presets.json": `{"presets":{"tall":{"label":"Tall","params":{"width":12.0,"height":20.0}}}}`,
 	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-	route := func(suffix string) string { return encodeModelRoute("", "/api/models/", "mylib/box", suffix) }
-	tall := func(resp map[string]any) map[string]any {
+	srv := startMockServer(t, libDir)
+	// requireTall sends a request that answers with the presets, and checks what "tall" now builds.
+	requireTall := func(when string, r request, width, height float64) {
 		t.Helper()
-		for _, p := range jsonSlice(t, resp["presets"], "presets") {
-			if preset := jsonMap(t, p, "preset"); jsonStr(preset, "key") == "tall" {
-				return preset
-			}
+		code, resp := srv.callJSON(t, r)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %s %s = %d: %v", when, r.method, r.path, code, resp)
 		}
-		t.Fatalf("no tall preset in %v", resp)
-		return nil
-	}
-	resolved := func(preset map[string]any) map[string]any {
-		return jsonMap(t, preset["resolved_params"], "resolved_params")
+		for _, item := range jsonSlice(t, resp["presets"], "presets") {
+			preset := jsonMap(t, item, "preset")
+			if jsonStr(preset, "key") != "tall" {
+				continue
+			}
+			got := jsonMap(t, preset["resolved_params"], "resolved_params")
+			if got["width"] != width || got["height"] != height {
+				t.Fatalf("%s: tall resolves to %v, want width %v and height %v", when, got, width, height)
+			}
+			return
+		}
+		t.Fatalf("%s: no tall preset in %v", when, resp)
 	}
 
-	code, resp := srv.requestJSON(t, http.MethodPut, route("/presets/tall"), map[string]any{
-		"scope":  "user",
-		"params": map[string]any{"width": 12.0, "height": 25.0},
-	})
-	if code != http.StatusOK {
-		t.Fatalf("user update failed (%d): %v", code, resp)
-	}
-	if got := resolved(tall(resp)); got["height"] != 25.0 || got["width"] != 12.0 {
-		t.Fatalf("resolved after user update = %v", got)
-	}
+	requireTall("after the user's update", request{
+		method: http.MethodPut,
+		path:   srv.modelPath("mylib/box", "/presets/tall"),
+		json:   map[string]any{"scope": "user", "params": map[string]any{"width": 12.0, "height": 25.0}},
+	}, 12, 25)
 
 	// The library fixes the preset's width; the user only changed its height.
-	fixed := `{"presets":{"tall":{"label":"Tall","params":{"width":14.0,"height":20.0}}}}`
-	if err := os.WriteFile(filepath.Join(libDir, "box", "presets.json"), []byte(fixed), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	code, resp = srv.getJSON(t, route("/presets"))
-	if code != http.StatusOK {
-		t.Fatalf("GET presets failed (%d): %v", code, resp)
-	}
-	if got := resolved(tall(resp)); got["height"] != 25.0 || got["width"] != 14.0 {
-		t.Fatalf("resolved after the library fix = %v, want width 14 and the user's height 25", got)
-	}
+	writeFile(t, filepath.Join(libDir, "box", "presets.json"),
+		`{"presets":{"tall":{"label":"Tall","params":{"width":14.0,"height":20.0}}}}`)
+	requireTall("after the library's fix", request{
+		method: http.MethodGet,
+		path:   srv.modelPath("mylib/box", "/presets"),
+	}, 14, 25)
 
-	code, resp = srv.requestJSON(t, http.MethodDelete, route("/presets/tall/user-layer"), nil)
-	if code != http.StatusOK {
-		t.Fatalf("revert failed (%d): %v", code, resp)
-	}
-	if got := resolved(tall(resp)); got["height"] != 20.0 {
-		t.Fatalf("resolved after revert = %v, want the library's height 20", got)
-	}
+	requireTall("after Revert", request{
+		method: http.MethodDelete,
+		path:   srv.modelPath("mylib/box", "/presets/tall/user-layer"),
+	}, 14, 20)
 }

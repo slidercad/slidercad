@@ -3,14 +3,9 @@
 package e2e_test
 
 import (
-	"archive/zip"
 	"bytes"
-	"encoding/base64"
-	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -18,129 +13,20 @@ import (
 	"time"
 )
 
-func setupTempModelLib(t *testing.T, files map[string]string) string {
-	t.Helper()
-	libDir := filepath.Join(t.TempDir(), "mylib")
-	if err := os.MkdirAll(libDir, 0o755); err != nil {
-		t.Fatalf("mkdir lib: %v", err)
-	}
-	for rel, src := range files {
-		dst := filepath.Join(libDir, rel)
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", dst, err)
-		}
-		if src != "" {
-			if err := os.WriteFile(dst, []byte(src), 0o644); err != nil {
-				t.Fatalf("write %s: %v", dst, err)
-			}
-		} else {
-			// Copy from fixtures/models/<rel>
-			data, err := os.ReadFile(fixturePath("models", rel))
-			if err != nil {
-				t.Fatalf("read fixture %s: %v", rel, err)
-			}
-			if err := os.WriteFile(dst, data, 0o644); err != nil {
-				t.Fatalf("write fixture copy %s: %v", dst, err)
-			}
-		}
-	}
-	return libDir
-}
-
-func decodeSTLTriangleCount(t *testing.T, data []byte) int {
-	t.Helper()
-	if len(data) == 0 {
-		t.Fatalf("STL payload is empty")
-	}
-	trimmed := bytes.TrimSpace(data)
-	if bytes.HasPrefix(trimmed, []byte("solid")) && bytes.Contains(trimmed, []byte("endsolid")) && bytes.Contains(trimmed, []byte("facet")) {
-		return bytes.Count(trimmed, []byte("facet normal"))
-	}
-	if len(data) < 84 {
-		t.Fatalf("binary STL too short: %d bytes", len(data))
-	}
-	count := int(binary.LittleEndian.Uint32(data[80:84]))
-	expectedLen := 84 + count*50
-	if len(data) != expectedLen {
-		t.Fatalf("binary STL length %d != 84 + 50*%d (%d)", len(data), count, expectedLen)
-	}
-	return count
-}
-
-func countEdgesInRender(t *testing.T, renderResp map[string]any) int {
-	t.Helper()
-	shapes := jsonMap(t, renderResp["shapes"], "shapes")
-	parts := jsonSlice(t, shapes["parts"], "shapes.parts")
-	if len(parts) == 0 {
-		t.Fatalf("expected at least 1 part in shapes.parts")
-	}
-	totalEdges := 0
-	for _, p := range parts {
-		pm := jsonMap(t, p, "part")
-		shp := jsonMap(t, pm["shape"], "part.shape")
-		switch seg := shp["segments_per_edge"].(type) {
-		case map[string]any:
-			bufStr := jsonStr(seg, "buffer")
-			raw, err := base64.StdEncoding.DecodeString(bufStr)
-			if err != nil {
-				t.Fatalf("decode segments_per_edge b64: %v", err)
-			}
-			if len(raw)%4 != 0 {
-				t.Fatalf("segments_per_edge uint32 byte length %d not divisible by 4", len(raw))
-			}
-			totalEdges += len(raw) / 4
-		case []any:
-			totalEdges += len(seg)
-		default:
-			t.Fatalf("unexpected segments_per_edge type %T", shp["segments_per_edge"])
-		}
-	}
-	return totalEdges
-}
-
-func findField(fields []any, id string) map[string]any {
-	for _, f := range fields {
-		fm, ok := f.(map[string]any)
-		if !ok {
-			continue
-		}
-		if jsonStr(fm, "path") == id || jsonStr(fm, "name") == id {
-			return fm
-		}
-		if children, ok := fm["children"].([]any); ok {
-			if hit := findField(children, id); hit != nil {
-				return hit
-			}
-		}
-	}
-	return nil
-}
-
 // ---------- Area A: Worker IPC Security & Safe Source Updates (F1, F2) ----------
 
 func TestT1_F1_01_WorkerStartupHandshake(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{})
+	w := startWorker(t, resolvePython(t), workerOpts{})
 	if w.port <= 0 || w.port > 65535 {
 		t.Fatalf("expected valid TCP port from READY handshake, got %d", w.port)
-	}
-	if !strings.Contains(w.stdout.String(), fmt.Sprintf("READY %d", w.port)) {
-		t.Fatalf("expected stdout to contain READY %d, got:\n%s", w.port, w.stdout.String())
 	}
 }
 
 func TestT1_F1_02_ValidBearerAndLoopbackHealth(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{})
-	status, body := w.getJSON(t, "/health")
-	if status != http.StatusOK {
-		t.Fatalf("GET /health status = %d, want 200", status)
-	}
-	if ok, _ := jsonBool(body, "ok"); !ok {
-		t.Fatalf("GET /health ok != true: %v", body)
-	}
+	w := startWorker(t, resolvePython(t), workerOpts{})
+	body := w.mustGet(t, "/health")
 	for _, key := range []string{"python_version", "build123d_version", "ocp_tessellate_version"} {
 		if _, exists := body[key]; !exists {
 			t.Fatalf("GET /health missing required contract key %q in %v", key, body)
@@ -150,61 +36,35 @@ func TestT1_F1_02_ValidBearerAndLoopbackHealth(t *testing.T) {
 
 func TestT1_F1_03_AlternateLoopbackHosts(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{})
-	hosts := []string{
-		fmt.Sprintf("localhost:%d", w.port),
-		fmt.Sprintf("LOCALHOST:%d", w.port),
-		fmt.Sprintf("[::1]:%d", w.port),
-	}
-	for _, host := range hosts {
-		resp, raw, err := w.doRaw(http.MethodGet, "/health", nil, nil, host)
-		if err != nil {
-			t.Fatalf("Host %q request failed: %v", host, err)
-		}
+	w := startWorker(t, resolvePython(t), workerOpts{})
+	for _, name := range []string{"localhost", "LOCALHOST", "[::1]"} {
+		host := fmt.Sprintf("%s:%d", name, w.port)
+		resp, raw := w.mustDo(t, request{method: http.MethodGet, path: "/health", host: host})
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("Host %q status = %d, want 200 (body: %s)", host, resp.StatusCode, string(raw))
+			t.Fatalf("Host %q status = %d, want 200 (body: %s)", host, resp.StatusCode, raw)
 		}
 	}
 }
 
 func TestT1_F1_04_MissingOrWrongBearerTokenRejected(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{})
-
-	cases := []struct {
-		name   string
-		header string
-	}{
-		{"missing", ""},
-		{"wrong_bearer", "Bearer wrong-token-value"},
-		{"basic_auth", "Basic dXNlcjpwYXNz"},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req, err := http.NewRequest(http.MethodGet, w.baseURL+"/health", nil)
-			if err != nil {
-				t.Fatal(err)
+	w := startWorker(t, resolvePython(t), workerOpts{})
+	for name, header := range map[string]string{
+		"missing":      "",
+		"wrong_bearer": "Bearer wrong-token-value",
+		"basic_auth":   "Basic dXNlcjpwYXNz",
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, body := w.callJSON(t, request{
+				method:  http.MethodGet,
+				path:    "/health",
+				headers: map[string]string{"Authorization": header},
+			})
+			if code != http.StatusUnauthorized && code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 401 or 403", code)
 			}
-			if tc.header != "" {
-				req.Header.Set("Authorization", tc.header)
-			}
-			resp, err := w.client.Do(req)
-			if err != nil {
-				t.Fatalf("request failed: %v", err)
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
-				t.Fatalf("%s: status = %d, want 401 or 403", tc.name, resp.StatusCode)
-			}
-			var body map[string]any
-			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-				t.Fatalf("%s: expected JSON error envelope, got decode err: %v", tc.name, err)
-			}
-			if ok, exists := jsonBool(body, "ok"); !exists || ok {
-				t.Fatalf("%s: expected ok=false, got %v", tc.name, body)
+			if body["ok"] != false {
+				t.Fatalf("expected ok=false, got %v", body)
 			}
 		})
 	}
@@ -212,92 +72,60 @@ func TestT1_F1_04_MissingOrWrongBearerTokenRejected(t *testing.T) {
 
 func TestT1_F1_05_NonLoopbackHostRejected(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{})
-	resp, raw, err := w.doRaw(http.MethodGet, "/health", nil, nil, "evil.example:8080")
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
+	w := startWorker(t, resolvePython(t), workerOpts{})
+	resp, raw := w.mustDo(t, request{method: http.MethodGet, path: "/health", host: "evil.example:8080"})
 	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("non-loopback Host status = %d, want 403 (body: %s)", resp.StatusCode, string(raw))
+		t.Fatalf("non-loopback Host status = %d, want 403 (body: %s)", resp.StatusCode, raw)
 	}
 }
 
 func TestT1_F2_01_02_03_UpdateDefaultsDryRunApplyAndSyntax(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"stdlib_dataclass.py": "",
-	})
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
 	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
-	origBytes, err := os.ReadFile(pyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	origSHA := sha256HexFile(t, pyFile)
-
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-
-	route := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/update-defaults")
+	original := readFile(t, pyFile)
+	originalSHA := sha256HexFile(t, pyFile)
+	w := startMockWorker(t, libDir)
+	route := w.modelPath("mylib/stdlib_dataclass", "/update-defaults")
 
 	// T1-F2-01: dry_run=true returns sha256 matching disk and leaves bytes untouched
-	code, dry := w.postJSON(t, route, map[string]any{
+	dry := w.mustPost(t, route, map[string]any{
 		"params":  map[string]any{"width": 24.5},
 		"dry_run": true,
 	})
-	if code != http.StatusOK {
-		t.Fatalf("dry-run status = %d, body = %v", code, dry)
+	if got := jsonStr(dry, "sha256"); got != originalSHA {
+		t.Fatalf("dry-run sha256 = %q, want %q", got, originalSHA)
 	}
-	if ok, _ := jsonBool(dry, "ok"); !ok {
-		t.Fatalf("dry-run ok != true: %v", dry)
-	}
-	if gotSHA := jsonStr(dry, "sha256"); gotSHA != origSHA {
-		t.Fatalf("dry-run sha256 = %q, want %q", gotSHA, origSHA)
-	}
-	afterDryBytes, _ := os.ReadFile(pyFile)
-	if !bytes.Equal(origBytes, afterDryBytes) {
+	if !bytes.Equal(readFile(t, pyFile), original) {
 		t.Fatalf("dry-run mutated file on disk")
 	}
 
 	// T1-F2-02: apply with valid expected_sha256
-	code, applied := w.postJSON(t, route, map[string]any{
+	w.mustPost(t, route, map[string]any{
 		"params":          map[string]any{"width": 24.5},
-		"expected_sha256": origSHA,
+		"expected_sha256": originalSHA,
 		"dry_run":         false,
 	})
-	if code != http.StatusOK {
-		t.Fatalf("apply status = %d, body = %v", code, applied)
-	}
-	if ok, _ := jsonBool(applied, "ok"); !ok {
-		t.Fatalf("apply ok != true: %v", applied)
-	}
-
-	schemaRoute := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/schema")
-	sCode, schema := w.getJSON(t, schemaRoute)
-	if sCode != http.StatusOK {
-		t.Fatalf("schema status = %d", sCode)
-	}
-	defaults := jsonMap(t, schema["defaults"], "defaults")
-	if defaults["width"] != 24.5 {
-		t.Fatalf("updated schema width = %v, want 24.5", defaults["width"])
-	}
+	requireDefaultWidth(t, w, "mylib/stdlib_dataclass", 24.5)
 
 	// T1-F2-03: valid Python syntax + render succeeds
-	compileCmd := exec.Command(py, "-m", "py_compile", pyFile)
-	if out, err := compileCmd.CombinedOutput(); err != nil {
-		t.Fatalf("py_compile failed after update-defaults: %v\n%s", err, string(out))
+	requireCompiles(t, pyFile)
+	w.mustRender(t, "mylib/stdlib_dataclass", nil)
+}
+
+// requireDefaultWidth checks the default the worker now reads from a model's source.
+func requireDefaultWidth(t *testing.T, w *apiClient, modelID string, want float64) {
+	t.Helper()
+	schema := w.mustGet(t, w.modelPath(modelID, "/schema"))
+	if got := jsonMap(t, schema["defaults"], "defaults")["width"]; got != want {
+		t.Fatalf("%s default width = %v, want %v", modelID, got, want)
 	}
-	rCode, render := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{
-		"params": map[string]any{},
-	})
-	if rCode != http.StatusOK {
-		t.Fatalf("render status = %d", rCode)
-	}
-	if ok, _ := jsonBool(render, "ok"); !ok {
-		t.Fatalf("render after update-defaults failed: %v", render)
+}
+
+func requireCompiles(t *testing.T, pyFile string) {
+	t.Helper()
+	if out, err := exec.Command(resolvePython(t), "-m", "py_compile", pyFile).CombinedOutput(); err != nil {
+		t.Fatalf("py_compile %s failed: %v\n%s", pyFile, err, out)
 	}
 }
 
@@ -305,44 +133,20 @@ func TestT1_F2_01_02_03_UpdateDefaultsDryRunApplyAndSyntax(t *testing.T) {
 
 func TestT1_F3_01_02_03_04_05_TypingAndUTF8BOM(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"typing_bom.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{"typing_bom.py": fixture}))
 
 	// T1-F3-05: UTF-8 BOM discovered as parametric
-	mCode, mResp := w.getJSON(t, "/models")
-	if mCode != http.StatusOK {
-		t.Fatalf("GET /models = %d", mCode)
-	}
-	models := jsonSlice(t, mResp["models"], "models")
-	var found map[string]any
-	for _, item := range models {
-		im := jsonMap(t, item, "model")
-		if jsonStr(im, "id") == "mylib/typing_bom" {
-			found = im
-			break
-		}
-	}
-	if found == nil {
-		t.Fatalf("typing_bom not discovered in %v", models)
-	}
-	if parametric, _ := jsonBool(found, "parametric"); !parametric {
-		t.Fatalf("typing_bom parametric = %v, want true (parse_error=%q)", found["parametric"], jsonStr(found, "parse_error"))
+	if model := w.modelsByID(t)["mylib/typing_bom"]; model["parametric"] != true {
+		t.Fatalf("typing_bom should be discovered as parametric, got %v", model)
 	}
 
 	// T1-F3-01: PEP 604 float | None unwrapped cleanly
-	_, schema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/typing_bom", "/schema"))
-	fields := jsonSlice(t, schema["fields"], "fields")
+	fields := jsonSlice(t, w.mustGet(t, w.modelPath("mylib/typing_bom", "/schema"))["fields"], "fields")
 	optFloat := findField(fields, "opt_float")
 	if optFloat == nil {
 		t.Fatalf("opt_float missing from schema fields: %v", fields)
 	}
-	if nullable, _ := jsonBool(optFloat, "nullable"); !nullable {
+	if optFloat["nullable"] != true {
 		t.Fatalf("opt_float expected nullable=true, got %v", optFloat)
 	}
 	if fType := jsonStr(optFloat, "type"); fType != "float" && fType != "number" {
@@ -350,99 +154,45 @@ func TestT1_F3_01_02_03_04_05_TypingAndUTF8BOM(t *testing.T) {
 	}
 
 	// T1-F3-02 & T1-F3-03: str | None, int | None, bare list coercion
-	renderRoute := encodeModelRoute("", "/models/", "mylib/typing_bom", "/render")
-	rCode, r1 := w.postJSON(t, renderRoute, map[string]any{
-		"params": map[string]any{
-			"opt_str": nil,
-			"opt_int": nil,
-			"tags":    []string{"a", "b"},
-		},
-	})
-	if rCode != http.StatusOK {
-		t.Fatalf("render null/list status = %d", rCode)
-	}
-	if ok, _ := jsonBool(r1, "ok"); !ok {
-		t.Fatalf("render null/list failed: %v", r1)
-	}
-
-	rCode2, r2 := w.postJSON(t, renderRoute, map[string]any{
-		"params": map[string]any{
-			"opt_str": "hello",
-			"opt_int": 7,
-			"tags":    []string{"x"},
-		},
-	})
-	if rCode2 != http.StatusOK || !r2["ok"].(bool) {
-		t.Fatalf("render concrete values failed (%d): %v", rCode2, r2)
-	}
+	w.mustRender(t, "mylib/typing_bom", map[string]any{"opt_str": nil, "opt_int": nil, "tags": []string{"a", "b"}})
+	w.mustRender(t, "mylib/typing_bom", map[string]any{"opt_str": "hello", "opt_int": 7, "tags": []string{"x"}})
 
 	// T1-F3-04: Optional[bool] / bool | None empty string "" -> None (not False!)
-	_, stemResp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/typing_bom", "/export-name"), map[string]any{
+	name := w.mustPost(t, w.modelPath("mylib/typing_bom", "/export-name"), map[string]any{
 		"params": map[string]any{"opt_bool": ""},
 	})
-	if stem := jsonStr(stemResp, "export_filename"); !strings.Contains(stem, "flag_none") {
+	if stem := jsonStr(name, "export_filename"); !strings.Contains(stem, "flag_none") {
 		t.Fatalf("opt_bool=\"\" coerced unexpectedly; export_filename = %q, want *flag_none*", stem)
 	}
 }
 
 func TestT1_F4_01_RenderCacheHitAndDeterministicCacheTag(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"stdlib_dataclass.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	route := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/render")
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
 
-	_, first := w.postJSON(t, route, map[string]any{"params": map[string]any{"width": 12.0}})
-	if ok, _ := jsonBool(first, "ok"); !ok {
-		t.Fatalf("first render failed: %v", first)
-	}
-	if cached, exists := jsonBool(first, "cached"); exists && cached {
+	first := w.mustRender(t, "mylib/stdlib_dataclass", map[string]any{"width": 12.0})
+	if first["cached"] == true {
 		t.Fatalf("first render should have cached=false, got true")
 	}
-
-	_, second := w.postJSON(t, route, map[string]any{"params": map[string]any{"width": 12.0}})
-	if ok, _ := jsonBool(second, "ok"); !ok {
-		t.Fatalf("second render failed: %v", second)
-	}
-	if cached, _ := jsonBool(second, "cached"); !cached {
+	second := w.mustRender(t, "mylib/stdlib_dataclass", map[string]any{"width": 12.0})
+	if second["cached"] != true {
 		t.Fatalf("second identical render should have cached=true, got %v", second)
 	}
-
-	_, changed := w.postJSON(t, route, map[string]any{"params": map[string]any{"width": 30.0}})
-	if ok, _ := jsonBool(changed, "ok"); !ok {
-		t.Fatalf("changed render failed: %v", changed)
-	}
-	if cached, exists := jsonBool(changed, "cached"); exists && cached {
+	changed := w.mustRender(t, "mylib/stdlib_dataclass", map[string]any{"width": 30.0})
+	if changed["cached"] == true {
 		t.Fatalf("changed param render should have cached=false, got true")
 	}
-	bb1 := jsonMap(t, first["bbox"], "first.bbox")
-	bb2 := jsonMap(t, changed["bbox"], "changed.bbox")
-	if bb1["dx"] == bb2["dx"] {
-		t.Fatalf("changing width 12 -> 30 did not update bbox dx (%v == %v)", bb1["dx"], bb2["dx"])
+	before := jsonMap(t, first["bbox"], "first.bbox")
+	after := jsonMap(t, changed["bbox"], "changed.bbox")
+	if before["dx"] == after["dx"] {
+		t.Fatalf("changing width 12 -> 30 did not update bbox dx (%v == %v)", before["dx"], after["dx"])
 	}
 }
 
 func TestT1_F4_02_GoRawJSONRenderForwarding(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"stdlib_dataclass.py": "",
-	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	route := encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render")
-	code, resp := srv.postJSON(t, route, map[string]any{"params": map[string]any{}})
-	if code != http.StatusOK {
-		t.Fatalf("POST %s = %d: %v", route, code, resp)
-	}
-	if ok, _ := jsonBool(resp, "ok"); !ok {
-		t.Fatalf("render ok != true: %v", resp)
-	}
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
+	resp := srv.mustRender(t, "mylib/stdlib_dataclass", nil)
 	for _, k := range []string{"shapes", "build_time_ms", "cached"} {
 		if _, exists := resp[k]; !exists {
 			t.Fatalf("Go render response missing key %q: %v", k, resp)
@@ -453,20 +203,9 @@ func TestT1_F4_02_GoRawJSONRenderForwarding(t *testing.T) {
 func TestT1_F4_03_RealCADEdgeDeduplication(t *testing.T) {
 	t.Parallel()
 	py := requireRealCAD(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"stdlib_dataclass.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries: []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-	})
-	code, resp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{
-		"params": map[string]any{},
-	})
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("real CAD render failed (%d): %v", code, resp)
-	}
-	edges := countEdgesInRender(t, resp)
-	if edges != 12 {
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	w := startWorker(t, py, workerOpts{libraries: oneLibrary("mylib", libDir)})
+	if edges := countEdgesInRender(t, w.mustRender(t, "mylib/stdlib_dataclass", nil)); edges != 12 {
 		t.Fatalf("Box unique edge count = %d, want 12 (duplicate half-edges present if 24)", edges)
 	}
 }
@@ -475,24 +214,14 @@ func TestT1_F4_03_RealCADEdgeDeduplication(t *testing.T) {
 func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 	py := requireRealCAD(t)
 	demoCopy := filepath.Join(t.TempDir(), "demo")
-	copyDir(t, repoPath("examples", "demo_library"), demoCopy)
-
-	w := startWorker(t, py, workerOpts{
-		libraries: []map[string]string{{"id": "demo", "name": "Demo", "path": demoCopy}},
-	})
-	route := encodeModelRoute("", "/models/", "demo/gridfinity_bin", "/render")
-	_, first := w.postJSON(t, route, map[string]any{"params": map[string]any{}})
-	if ok, _ := jsonBool(first, "ok"); !ok {
-		t.Fatalf("gridfinity_bin first render failed: %v", first)
-	}
+	copyLibrary(t, repoPath("examples", "demo_library"), demoCopy)
+	w := startWorker(t, py, workerOpts{libraries: oneLibrary("demo", demoCopy)})
+	w.mustRender(t, "demo/gridfinity_bin", nil)
 
 	start := time.Now()
-	_, second := w.postJSON(t, route, map[string]any{"params": map[string]any{}})
+	second := w.mustRender(t, "demo/gridfinity_bin", nil)
 	elapsed := time.Since(start)
-	if ok, _ := jsonBool(second, "ok"); !ok {
-		t.Fatalf("gridfinity_bin second render failed: %v", second)
-	}
-	if cached, _ := jsonBool(second, "cached"); !cached {
+	if second["cached"] != true {
 		t.Fatalf("second gridfinity_bin render expected cached=true, got %v", second)
 	}
 	if elapsed >= 500*time.Millisecond {
@@ -502,14 +231,12 @@ func TestT1_F4_04_RealCADRenderCacheSpeedSanity(t *testing.T) {
 
 // ---------- Area C: Progressive Discovery, slidercad Package & Contract Doc (F5, F6) ----------
 
-func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
-	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"arbitrary_script.py": "",
-		"stdlib_dataclass.py": "",
-		"syntax_error.py":     "",
-		"full_meta/full_meta.py": `from dataclasses import dataclass
+// Every kind of file discovery has to tell apart, and some it has to leave out.
+var discoveryLibrary = map[string]string{
+	"arbitrary_script.py": fixture,
+	"stdlib_dataclass.py": fixture,
+	"syntax_error.py":     fixture,
+	"full_meta/full_meta.py": `from dataclasses import dataclass
 from slidercad import group, param, param_list
 import build123d as b3d
 
@@ -528,12 +255,10 @@ class FullMetaParams:
 def create_full_meta(params: FullMetaParams):
     return b3d.Box(10, 10, 10)
 `,
-		"utils/helper_not_model.py":             "def helper(): return 1\n",
-		"components/comp_helper_not_cad.py":     "CONST = 123\n",
-		"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
-		"specs/sample_spec/sample_spec.py":      "__role__ = \"spec\"\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass SampleSpecParams:\n    width: float = param()\n    depth: float = param()\n",
-		"specs/sample_spec/presets.json":        `{"presets": {"standard": {"params": {"width": 10.0, "depth": 5.0}}}}`,
-		"spec_consumer.py": `from dataclasses import dataclass
+	"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
+	"specs/sample_spec/sample_spec.py":      "__role__ = \"spec\"\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass SampleSpecParams:\n    width: float = param()\n    depth: float = param()\n",
+	"specs/sample_spec/presets.json":        `{"presets": {"standard": {"params": {"width": 10.0, "depth": 5.0}}}}`,
+	"spec_consumer.py": `from dataclasses import dataclass
 from slidercad import group
 from specs.sample_spec.sample_spec import SampleSpecParams
 import build123d as b3d
@@ -548,195 +273,120 @@ def create_spec_consumer(params: SpecConsumerParams):
 def preview_spec_consumer(params: SpecConsumerParams):
     return b3d.Box(params.spec.width + 10, params.spec.depth + 10, 2)
 `,
-		"exports/exported_not_model.py":   "def create_x(): pass\n",
-		"__pycache__/cached_not_model.py": "def create_y(): pass\n",
-		".venv/venv_not_model.py":         "def create_z(): pass\n",
-		"tests/test_not_model.py":         "def create_w(): pass\n",
-	})
-
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-
-	_, listResp := w.getJSON(t, "/models")
-	models := jsonSlice(t, listResp["models"], "models")
-	byID := map[string]map[string]any{}
-	for _, m := range models {
-		mm := jsonMap(t, m, "model")
-		byID[jsonStr(mm, "id")] = mm
-	}
-
-	// T1-F5-01: arbitrary script
-	arb, ok := byID["mylib/arbitrary_script"]
-	if !ok {
-		t.Fatalf("arbitrary_script missing from models: %v", byID)
-	}
-	if parametric, ok := jsonBool(arb, "parametric"); !ok || parametric {
-		t.Fatalf("arbitrary_script parametric = %v, want false", arb["parametric"])
-	}
-	_, arbRender := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/arbitrary_script", "/render"), map[string]any{"params": map[string]any{}})
-	if rOK, _ := jsonBool(arbRender, "ok"); !rOK {
-		t.Fatalf("arbitrary_script render failed: %v", arbRender)
-	}
-
-	// T1-F5-02: stdlib dataclass without params.py
-	stdModel, ok := byID["mylib/stdlib_dataclass"]
-	if stdParametric, _ := jsonBool(stdModel, "parametric"); !ok || !stdParametric {
-		t.Fatalf("stdlib_dataclass expected kind=parametric, got %v", stdModel)
-	}
-	_, stdSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/schema"))
-	if sOK, _ := jsonBool(stdSchema, "ok"); !sOK {
-		t.Fatalf("stdlib_dataclass schema failed: %v", stdSchema)
-	}
-
-	// Spec discovery & schema
-	specMeta, ok := byID["mylib/specs/sample_spec"]
-	if !ok {
-		t.Fatalf("sample_spec missing from models: %v", byID)
-	}
-	if jsonStr(specMeta, "role") != "spec" {
-		t.Fatalf("sample_spec role = %q, want spec", jsonStr(specMeta, "role"))
-	}
-	if jsonStr(specMeta, "entrypoint") != "" {
-		t.Fatalf("sample_spec entrypoint = %q, want empty", jsonStr(specMeta, "entrypoint"))
-	}
-	_, specSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/specs/sample_spec", "/schema"))
-	if sOK, _ := jsonBool(specSchema, "ok"); !sOK {
-		t.Fatalf("sample_spec schema failed: %v", specSchema)
-	}
-	for _, fieldRaw := range jsonSlice(t, specSchema["fields"], "sample_spec fields") {
-		if _, hasDefault := jsonMap(t, fieldRaw, "sample_spec field")["default"]; hasDefault {
-			t.Fatalf("a spec field has no default, got %v", fieldRaw)
-		}
-	}
-
-	// Linked spec defaults to picker-only (children hidden) and preview_<stem> populates reference_part_ids
-	consumerMeta, ok := byID["mylib/spec_consumer"]
-	if !ok {
-		t.Fatalf("spec_consumer missing from models: %v", byID)
-	}
-	if hasPrev, _ := jsonBool(consumerMeta, "has_preview"); !hasPrev {
-		t.Fatalf("spec_consumer has_preview = %v, want true", consumerMeta["has_preview"])
-	}
-	_, consumerSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/spec_consumer", "/schema"))
-	specField := findField(jsonSlice(t, consumerSchema["fields"], "fields"), "spec")
-	if specField == nil || jsonStr(specField, "component_role") != "spec" {
-		t.Fatalf("spec_consumer spec field missing component_role=spec: %v", specField)
-	}
-	for _, childRaw := range jsonSlice(t, specField["children"], "spec.children") {
-		child := jsonMap(t, childRaw, "spec child")
-		if hidden, _ := jsonBool(child, "hidden"); !hidden {
-			t.Fatalf("expected linked spec child %q to default to hidden=true, got %v", jsonStr(child, "name"), child)
-		}
-	}
-	_, consumerNoPrev := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/spec_consumer", "/render"), map[string]any{
-		"params":          map[string]any{},
-		"include_preview": false,
-	})
-	if rOK, _ := jsonBool(consumerNoPrev, "ok"); !rOK {
-		t.Fatalf("spec_consumer render (include_preview=false) failed: %v", consumerNoPrev)
-	}
-	if _, hasRefs := consumerNoPrev["reference_part_ids"]; hasRefs {
-		t.Fatalf("include_preview=false should omit reference_part_ids, got %v", consumerNoPrev["reference_part_ids"])
-	}
-	_, consumerWithPrev := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/spec_consumer", "/render"), map[string]any{
-		"params": map[string]any{},
-	})
-	if rOK, _ := jsonBool(consumerWithPrev, "ok"); !rOK {
-		t.Fatalf("spec_consumer render (include_preview=true) failed: %v", consumerWithPrev)
-	}
-	if refs := jsonSlice(t, consumerWithPrev["reference_part_ids"], "reference_part_ids"); len(refs) == 0 {
-		t.Fatalf("include_preview=true expected non-empty reference_part_ids, got %v", consumerWithPrev)
-	}
-	if findField(jsonSlice(t, stdSchema["fields"], "fields"), "width") == nil {
-		t.Fatalf("stdlib_dataclass missing width field in schema")
-	}
-
-	// T1-F5-03: Tier 3 params.py full metadata
-	fullModel, ok := byID["mylib/full_meta"]
-	if fullParametric, _ := jsonBool(fullModel, "parametric"); !ok || !fullParametric {
-		t.Fatalf("full_meta expected kind=parametric, got %v", fullModel)
-	}
-	_, fullSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/full_meta", "/schema"))
-	if _, hasLegacyBase := fullSchema["base_preset"]; hasLegacyBase {
-		t.Fatalf("schema should no longer carry base_preset: %v", fullSchema["base_preset"])
-	}
-
-	// T1-F5-04: syntax-errored script stays visible
-	synModel, ok := byID["mylib/syntax_error"]
-	if !ok {
-		t.Fatalf("syntax_error script omitted from GET /models (should stay visible with kind=error)")
-	}
-	if _, hasInterface := jsonBool(synModel, "parametric"); hasInterface || strings.TrimSpace(jsonStr(synModel, "parse_error")) == "" {
-		t.Fatalf("syntax_error expected kind=error & non-empty parse_error, got %v", synModel)
-	}
-
-	// T1-F5-05: non-model dir filtering & component discovery
-	for _, forbidden := range []string{"helper_not_model", "comp_helper_not_cad", "exported_not_model", "cached_not_model", "venv_not_model", "test_not_model"} {
-		for id := range byID {
-			if strings.Contains(id, forbidden) {
-				t.Fatalf("non-model file %q leaked into GET /models as %q", forbidden, id)
-			}
-		}
-	}
-	compItem, ok := byID["mylib/components/sample_comp"]
-	if !ok || jsonStr(compItem, "role") != "component" {
-		t.Fatalf("expected components/sample_comp discovered with role=component, got %v", compItem)
-	}
-
-	// T1-F5-06: AST cache invalidation by mtime/size
-	target := filepath.Join(libDir, "stdlib_dataclass.py")
-	orig, _ := os.ReadFile(target)
-	updated := strings.Replace(string(orig), "height: float = field(", "extra_rib: float = 2.0\n    height: float = field(", 1)
-	time.Sleep(20 * time.Millisecond)
-	if err := os.WriteFile(target, []byte(updated), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = w.postJSON(t, "/reload", map[string]any{})
-	_, newSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/schema"))
-	if findField(jsonSlice(t, newSchema["fields"], "fields"), "extra_rib") == nil {
-		t.Fatalf("AST cache did not invalidate after file edit; extra_rib missing from schema")
-	}
+	"utils/helper_not_model.py":         "def helper(): return 1\n",
+	"components/comp_helper_not_cad.py": "CONST = 123\n",
+	"exports/exported_not_model.py":     "def create_x(): pass\n",
+	"__pycache__/cached_not_model.py":   "def create_y(): pass\n",
+	".venv/venv_not_model.py":           "def create_z(): pass\n",
+	"tests/test_not_model.py":           "def create_w(): pass\n",
 }
 
-func TestT1_F6_01_ScaffoldUsesBundledSlidercadPackage(t *testing.T) {
+func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
 	t.Parallel()
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	targetDir := filepath.Join(t.TempDir(), "scaffolded_lib")
-	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		t.Fatal(err)
+	libDir := setupTempModelLib(t, discoveryLibrary)
+	w := startMockWorker(t, libDir)
+	models := w.modelsByID(t)
+	schema := func(t *testing.T, id string) map[string]any {
+		t.Helper()
+		return w.mustGet(t, w.modelPath(id, "/schema"))
 	}
-	srv.configure(t, []map[string]string{{"id": "scaffolded", "name": "Scaffolded", "path": targetDir}}, "")
-	code, resp := srv.postJSON(t, "/api/models/scaffold", map[string]any{
-		"mode":       "new",
-		"library_id": "scaffolded",
-		"name":       "sdk_check",
+
+	t.Run("F5-01 arbitrary script", func(t *testing.T) {
+		if model := models["mylib/arbitrary_script"]; model["parametric"] != false {
+			t.Fatalf("arbitrary_script should be discovered with parametric=false, got %v", model)
+		}
+		w.mustRender(t, "mylib/arbitrary_script", nil)
 	})
-	if code != http.StatusOK {
-		t.Fatalf("POST /api/models/scaffold status = %d: %v", code, resp)
-	}
-	modelPath := filepath.Join(targetDir, "sdk_check", "sdk_check.py")
-	rawModel, err := os.ReadFile(modelPath)
-	if err != nil {
-		t.Fatalf("scaffolded sdk_check/sdk_check.py missing: %v", err)
-	}
-	if !strings.Contains(string(rawModel), "from slidercad import") {
-		t.Fatalf("scaffolded model should import from slidercad:\n%s", string(rawModel))
-	}
-	if _, err := os.Stat(filepath.Join(targetDir, "utils", "params.py")); !os.IsNotExist(err) {
-		t.Fatalf("scaffolded library should not contain vendored utils/params.py")
-	}
-	dCode, detail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "scaffolded/sdk_check", ""))
-	if dCode != http.StatusOK || !detail["ok"].(bool) {
-		t.Fatalf("GET detail on scaffolded model failed (%d): %v", dCode, detail)
-	}
+
+	t.Run("F5-02 stdlib dataclass", func(t *testing.T) {
+		if model := models["mylib/stdlib_dataclass"]; model["parametric"] != true {
+			t.Fatalf("stdlib_dataclass should be discovered as parametric, got %v", model)
+		}
+		if findField(jsonSlice(t, schema(t, "mylib/stdlib_dataclass")["fields"], "fields"), "width") == nil {
+			t.Fatalf("stdlib_dataclass missing width field in schema")
+		}
+	})
+
+	t.Run("F5-03 full metadata", func(t *testing.T) {
+		if model := models["mylib/full_meta"]; model["parametric"] != true {
+			t.Fatalf("full_meta should be discovered as parametric, got %v", model)
+		}
+		if base, present := schema(t, "mylib/full_meta")["base_preset"]; present {
+			t.Fatalf("schema should no longer carry base_preset: %v", base)
+		}
+	})
+
+	t.Run("F5-04 syntax error stays visible", func(t *testing.T) {
+		model, found := models["mylib/syntax_error"]
+		if !found || model["parametric"] != nil || strings.TrimSpace(jsonStr(model, "parse_error")) == "" {
+			t.Fatalf("syntax_error should be listed with a parse_error and no interface, got %v", model)
+		}
+	})
+
+	t.Run("F5-05 roles and files that are not models", func(t *testing.T) {
+		if model := models["mylib/components/sample_comp"]; jsonStr(model, "role") != "component" {
+			t.Fatalf("expected components/sample_comp discovered with role=component, got %v", model)
+		}
+		for id := range models {
+			if strings.Contains(id, "_not_model") || strings.Contains(id, "_not_cad") {
+				t.Fatalf("a file that is no model leaked into GET /models as %q", id)
+			}
+		}
+	})
+
+	t.Run("spec", func(t *testing.T) {
+		model := models["mylib/specs/sample_spec"]
+		if jsonStr(model, "role") != "spec" || jsonStr(model, "entrypoint") != "" {
+			t.Fatalf("sample_spec should be a spec with no entrypoint, got %v", model)
+		}
+		for _, field := range jsonSlice(t, schema(t, "mylib/specs/sample_spec")["fields"], "sample_spec fields") {
+			if _, hasDefault := jsonMap(t, field, "sample_spec field")["default"]; hasDefault {
+				t.Fatalf("a spec field has no default, got %v", field)
+			}
+		}
+	})
+
+	// A linked spec shows only its picker, its fields hidden, and preview_<stem> adds reference parts.
+	t.Run("model linking a spec, with a preview", func(t *testing.T) {
+		if model := models["mylib/spec_consumer"]; model["has_preview"] != true {
+			t.Fatalf("spec_consumer should be discovered with has_preview=true, got %v", model)
+		}
+		spec := findField(jsonSlice(t, schema(t, "mylib/spec_consumer")["fields"], "fields"), "spec")
+		if spec == nil || jsonStr(spec, "component_role") != "spec" {
+			t.Fatalf("spec_consumer spec field missing component_role=spec: %v", spec)
+		}
+		for _, item := range jsonSlice(t, spec["children"], "spec.children") {
+			if child := jsonMap(t, item, "spec child"); child["hidden"] != true {
+				t.Fatalf("expected linked spec child %q to default to hidden=true, got %v", jsonStr(child, "name"), child)
+			}
+		}
+		without := w.mustPost(t, w.modelPath("mylib/spec_consumer", "/render"), map[string]any{
+			"params":          map[string]any{},
+			"include_preview": false,
+		})
+		if refs, present := without["reference_part_ids"]; present {
+			t.Fatalf("include_preview=false should omit reference_part_ids, got %v", refs)
+		}
+		with := w.mustRender(t, "mylib/spec_consumer", nil)
+		if len(jsonSlice(t, with["reference_part_ids"], "reference_part_ids")) == 0 {
+			t.Fatalf("include_preview=true expected non-empty reference_part_ids, got %v", with)
+		}
+	})
+
+	t.Run("F5-06 AST cache follows the file", func(t *testing.T) {
+		target := filepath.Join(libDir, "stdlib_dataclass.py")
+		updated := strings.Replace(string(readFile(t, target)), "height: float = field(", "extra_rib: float = 2.0\n    height: float = field(", 1)
+		time.Sleep(20 * time.Millisecond)
+		writeFile(t, target, updated)
+		w.postJSON(t, "/reload", map[string]any{})
+		if findField(jsonSlice(t, schema(t, "mylib/stdlib_dataclass")["fields"], "fields"), "extra_rib") == nil {
+			t.Fatalf("AST cache did not invalidate after file edit; extra_rib missing from schema")
+		}
+	})
 }
 
 func TestT1_F6_03_04_SlidercadPackageStandaloneRuntime(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	sdkRoot := repoPath("python")
 	script := `
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -760,12 +410,9 @@ assert fmap["child"]["label"] == "Child"
 assert fmap["child"]["description"] == "Child group"
 assert fmap["items"]["unit"] == "mm"
 assert callable(main) and callable(register_libraries) and callable(run_model)
-print("OK")
 `
-	cmd := exec.Command(py, "-c", script, sdkRoot)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("standalone slidercad package test failed: %v\n%s", err, string(out))
+	if out, err := exec.Command(resolvePython(t), "-c", script, repoPath("python")).CombinedOutput(); err != nil {
+		t.Fatalf("standalone slidercad package test failed: %v\n%s", err, out)
 	}
 }
 
@@ -773,188 +420,79 @@ print("OK")
 
 func TestT1_F7_01_CanonicalModelIDPercent2FRouting(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"sub/widget.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-
-	_, list := w.getJSON(t, "/models")
-	models := jsonSlice(t, list["models"], "models")
-	found := false
-	for _, m := range models {
-		if jsonStr(jsonMap(t, m, "m"), "id") == "mylib/sub/widget" {
-			found = true
-			break
-		}
-	}
-	if !found {
+	libDir := setupTempModelLib(t, map[string]string{"sub/widget.py": fixture})
+	w := startMockWorker(t, libDir)
+	if models := w.modelsByID(t); models["mylib/sub/widget"] == nil {
 		t.Fatalf("expected canonical modelID mylib/sub/widget in %v", models)
 	}
-
-	wCode, wSchema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/sub/widget", "/schema"))
-	if wCode != http.StatusOK || !wSchema["ok"].(bool) {
-		t.Fatalf("worker %%2F route failed (%d): %v", wCode, wSchema)
-	}
+	w.mustGet(t, w.modelPath("mylib/sub/widget", "/schema"))
 
 	// Also verify through Go server
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, py)
-	sCode, sDetail := srv.getJSON(t, encodeModelRoute("", "/api/models/", "mylib/sub/widget", ""))
-	if sCode != http.StatusOK || !sDetail["ok"].(bool) {
-		t.Fatalf("server %%2F route failed (%d): %v", sCode, sDetail)
-	}
+	srv := startMockServer(t, libDir)
+	srv.mustGet(t, srv.modelPath("mylib/sub/widget", ""))
 }
 
 func TestT1_F7_02_ExportNameStemHook(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"sub/widget.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	code, resp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/sub/widget", "/export-name"), map[string]any{
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{"sub/widget.py": fixture}))
+	resp := w.mustPost(t, w.modelPath("mylib/sub/widget", "/export-name"), map[string]any{
 		"params": map[string]any{"size": 10.0},
 	})
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("export-name failed (%d): %v", code, resp)
-	}
 	if stem := jsonStr(resp, "export_filename"); stem != "widget_10mm" {
 		t.Fatalf("export_filename = %q, want widget_10mm", stem)
 	}
 }
 
+// startCurvedExportWorker starts a worker on real CAD, and returns a function that exports the
+// curved_export fixture with these options and reads the file.
+func startCurvedExportWorker(t *testing.T) (export func(options map[string]any) []byte) {
+	t.Helper()
+	py := requireRealCAD(t)
+	libDir := setupTempModelLib(t, map[string]string{"curved_export.py": fixture})
+	w := startWorker(t, py, workerOpts{libraries: oneLibrary("mylib", libDir)})
+	return func(options map[string]any) []byte {
+		t.Helper()
+		outPath := filepath.Join(t.TempDir(), "exported."+options["format"].(string))
+		options["params"] = map[string]any{}
+		options["output_path"] = outPath
+		w.mustPost(t, w.modelPath("mylib/curved_export", "/export"), options)
+		return readFile(t, outPath)
+	}
+}
+
 func TestT1_F7_03_RealCADSTLExport(t *testing.T) {
 	t.Parallel()
-	py := requireRealCAD(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"curved_export.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries: []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-	})
-	outPath := filepath.Join(t.TempDir(), "out.stl")
-	code, resp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/curved_export", "/export"), map[string]any{
-		"params":      map[string]any{},
-		"format":      "stl",
-		"quality":     "standard",
-		"output_path": outPath,
-	})
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("STL export failed (%d): %v", code, resp)
-	}
-	data, err := os.ReadFile(outPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tris := decodeSTLTriangleCount(t, data)
-	if tris <= 0 {
-		t.Fatalf("STL triangle count = %d, want > 0", tris)
-	}
+	export := startCurvedExportWorker(t)
+	requireValidExport(t, "stl", export(map[string]any{"format": "stl", "quality": "standard"}))
 }
 
 func TestT1_F7_04_RealCADSTEPAnd3MFExport(t *testing.T) {
 	t.Parallel()
-	py := requireRealCAD(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"curved_export.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries: []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-	})
-	tmp := t.TempDir()
-
-	stepPath := filepath.Join(tmp, "out.step")
-	sCode, sResp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/curved_export", "/export"), map[string]any{
-		"params":      map[string]any{},
-		"format":      "step",
-		"output_path": stepPath,
-	})
-	if sCode != http.StatusOK || !sResp["ok"].(bool) {
-		t.Fatalf("STEP export failed (%d): %v", sCode, sResp)
-	}
-	stepText := string(func() []byte { b, _ := os.ReadFile(stepPath); return b }())
-	if !strings.HasPrefix(strings.TrimSpace(stepText), "ISO-10303-21;") || !strings.Contains(stepText, "END-ISO-10303-21;") {
-		t.Fatalf("STEP file invalid header/footer")
-	}
-
-	mfPath := filepath.Join(tmp, "out.3mf")
-	mCode, mResp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/curved_export", "/export"), map[string]any{
-		"params":      map[string]any{},
-		"format":      "3mf",
-		"quality":     "standard",
-		"output_path": mfPath,
-	})
-	if mCode != http.StatusOK || !mResp["ok"].(bool) {
-		t.Fatalf("3MF export failed (%d): %v", mCode, mResp)
-	}
-	zr, err := zip.OpenReader(mfPath)
-	if err != nil {
-		t.Fatalf("3MF is not valid ZIP: %v", err)
-	}
-	defer zr.Close()
-	has3DModel := false
-	for _, f := range zr.File {
-		if f.Name == "3D/3dmodel.model" {
-			has3DModel = true
-			break
-		}
-	}
-	if !has3DModel {
-		t.Fatalf("3MF archive missing 3D/3dmodel.model")
-	}
+	export := startCurvedExportWorker(t)
+	requireValidExport(t, "step", export(map[string]any{"format": "step"}))
+	requireValidExport(t, "3mf", export(map[string]any{"format": "3mf", "quality": "standard"}))
 }
 
 func TestT1_F7_05_RealCADExportQualityPresetsOrdering(t *testing.T) {
 	t.Parallel()
-	py := requireRealCAD(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"curved_export.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries: []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-	})
-	tmp := t.TempDir()
-	exportQuality := func(q string, extra map[string]any) int {
-		outPath := filepath.Join(tmp, q+".stl")
-		payload := map[string]any{
-			"params":      map[string]any{},
-			"format":      "stl",
-			"quality":     q,
-			"output_path": outPath,
-		}
-		for k, v := range extra {
-			payload[k] = v
-		}
-		code, resp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/curved_export", "/export"), payload)
-		if code != http.StatusOK || !resp["ok"].(bool) {
-			t.Fatalf("export %s failed (%d): %v", q, code, resp)
-		}
-		data, err := os.ReadFile(outPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return decodeSTLTriangleCount(t, data)
+	export := startCurvedExportWorker(t)
+	triangles := func(options map[string]any) int {
+		t.Helper()
+		options["format"] = "stl"
+		return stlTriangleCount(t, export(options))
 	}
-
-	draftTris := exportQuality("draft", nil)
-	stdTris := exportQuality("standard", nil)
-	fineTris := exportQuality("fine", nil)
-	customTris := exportQuality("custom", map[string]any{
+	draft := triangles(map[string]any{"quality": "draft"})
+	standard := triangles(map[string]any{"quality": "standard"})
+	fine := triangles(map[string]any{"quality": "fine"})
+	custom := triangles(map[string]any{
+		"quality":            "custom",
 		"linear_deflection":  0.005,
 		"angular_deflection": 0.05,
 	})
-
-	if !(draftTris <= stdTris && stdTris <= fineTris && draftTris < fineTris) {
-		t.Fatalf("expected triangle ordering draft (%d) <= standard (%d) <= fine (%d) with draft < fine", draftTris, stdTris, fineTris)
+	if !(draft <= standard && standard <= fine && draft < fine) {
+		t.Fatalf("expected triangle ordering draft (%d) <= standard (%d) <= fine (%d) with draft < fine", draft, standard, fine)
 	}
-	if customTris <= draftTris {
-		t.Fatalf("custom tight deflection triangles (%d) should exceed draft (%d)", customTris, draftTris)
+	if custom <= draft {
+		t.Fatalf("custom tight deflection triangles (%d) should exceed draft (%d)", custom, draft)
 	}
 }

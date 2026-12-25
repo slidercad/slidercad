@@ -36,10 +36,6 @@ func terminateProcess(pid int) error {
 	return taskkillTree(pid)
 }
 
-func terminateGroup(pgid int) error {
-	return taskkillTree(pgid)
-}
-
 func killProcess(pid int) error {
 	return taskkillTree(pid)
 }
@@ -65,13 +61,6 @@ func isProcessAlive(pid int) bool {
 		return false
 	}
 	return code == stillActive
-}
-
-type processRow struct {
-	pid  int
-	ppid int
-	pgid int
-	args string
 }
 
 func listProcesses() ([]processRow, error) {
