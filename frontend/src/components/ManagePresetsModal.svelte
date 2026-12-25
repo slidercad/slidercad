@@ -3,21 +3,13 @@
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { studio } from '../lib/studioState.svelte';
-	import {
-		BASE_PRESET_KEY,
-		describeUserLayerChanges,
-		isCustomBaseLabel,
-		presetDisplayDescription,
-	} from '../lib/presetSelection';
+	import { BASE_PRESET_KEY, describeUserLayerChanges, presetDisplayDescription } from '../lib/presetSelection';
 	import type { Preset, VerificationStatus } from '../lib/types';
-	import {
-		VERIFICATION_STATUSES,
-		formatVerificationTooltip,
-		getPresetVerification,
-		getVerificationMeta,
-	} from '../lib/verification';
+	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import PresetEditForm from './PresetEditForm.svelte';
+	import PresetVerifyForm from './PresetVerifyForm.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucideFolderInput from '~icons/lucide/folder-input';
@@ -40,10 +32,8 @@
 	let savingModelTags = $state(false);
 	let queuedModelTags: string[] | null = null;
 
-	// Inline edit state (name, description)
+	// The row whose name and description are being edited.
 	let editingKey = $state<string | null>(null);
-	let editLabel = $state('');
-	let editDescription = $state('');
 
 	// Inline preset tags state
 	let taggingKey = $state<string | null>(null);
@@ -52,10 +42,8 @@
 	let savingPresetTags = $state(false);
 	let queuedPresetTags: { preset: Preset; tags: string[] } | null = null;
 
-	// Inline verification state
+	// The row whose verification is being edited.
 	let verifyingKey = $state<string | null>(null);
-	let verifyStatus = $state<VerificationStatus>('unverified');
-	let verifyNote = $state('');
 
 	// Inline delete confirm state
 	let deletingKey = $state<string | null>(null);
@@ -223,13 +211,6 @@
 		manageError = '';
 		manageSuccess = '';
 		editingKey = preset.key;
-		if (preset.key === BASE_PRESET_KEY) {
-			editLabel = isCustomBaseLabel(preset.label) ? preset.label : '';
-			editDescription = preset.description;
-		} else {
-			editLabel = preset.label;
-			editDescription = preset.description;
-		}
 	}
 
 	function startVerify(preset: Preset) {
@@ -238,25 +219,17 @@
 		deletingKey = null;
 		manageError = '';
 		manageSuccess = '';
-		const ver = getPresetVerification(preset);
 		verifyingKey = preset.key;
-		verifyStatus = ver.status;
-		verifyNote = ver.note;
 	}
 
-	async function submitVerify(preset: Preset) {
+	async function submitVerify(preset: Preset, status: VerificationStatus, note: string) {
 		actionBusy = true;
 		manageError = '';
 		manageSuccess = '';
 		try {
-			await studio.updatePresetVerification(
-				preset.key,
-				studio.presetVerificationScope(preset),
-				verifyStatus,
-				verifyNote,
-			);
+			await studio.updatePresetVerification(preset.key, studio.presetVerificationScope(preset), status, note);
 			verifyingKey = null;
-			const meta = getVerificationMeta(verifyStatus);
+			const meta = getVerificationMeta(status);
 			manageSuccess = `Updated verification for "${preset.label}" (${meta.label}).`;
 		} catch (err) {
 			manageError = errorMessage(err);
@@ -265,8 +238,8 @@
 		}
 	}
 
-	async function submitEdit(preset: Preset) {
-		const trimmed = editLabel.replace(/\s+/g, ' ').trim();
+	async function submitEdit(preset: Preset, label: string, description: string) {
+		const trimmed = label.replace(/\s+/g, ' ').trim();
 		if (!trimmed && preset.key !== 'base') {
 			manageError = 'Preset name is required.';
 			return;
@@ -275,7 +248,7 @@
 		manageError = '';
 		manageSuccess = '';
 		try {
-			await studio.renamePreset(preset.key, preset.source, trimmed, editDescription.trim());
+			await studio.renamePreset(preset.key, preset.source, trimmed, description.trim());
 			editingKey = null;
 			manageSuccess = preset.key === 'base' ? 'Updated Base preset.' : `Updated preset "${trimmed}".`;
 		} catch (err) {
@@ -448,96 +421,19 @@
 			{@const baseVerLabel = getVerificationMeta(baseVer.status).label}
 			<div class="space-y-2 rounded-box border border-base-300 bg-base-200/60 px-3 py-2">
 				{#if editingKey === canonicalBase.key}
-					<form
-						class="space-y-2"
-						onsubmit={(e) => {
-							e.preventDefault();
-							void submitEdit(canonicalBase);
-						}}
-					>
-						<label class="block space-y-1">
-							<span class="hint block font-medium">Preset Name</span>
-							<input
-								type="text"
-								bind:value={editLabel}
-								placeholder="Base"
-								class="input-bordered input w-full bg-base-100 text-xs input-xs"
-							/>
-						</label>
-						<label class="block space-y-1">
-							<span class="hint block font-medium">Description</span>
-							<textarea
-								bind:value={editDescription}
-								rows="2"
-								placeholder="Optional short note shown on hover"
-								class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"
-							></textarea>
-						</label>
-						<div class="flex justify-end gap-1.5">
-							<button
-								type="button"
-								class="btn btn-ghost btn-xs"
-								disabled={actionBusy}
-								onclick={() => {
-									editingKey = null;
-								}}
-							>
-								Cancel
-							</button>
-							<button type="submit" class="btn btn-primary btn-xs" disabled={actionBusy}> Save </button>
-						</div>
-					</form>
+					<PresetEditForm
+						preset={canonicalBase}
+						busy={actionBusy}
+						onSave={(label, description) => void submitEdit(canonicalBase, label, description)}
+						onCancel={() => (editingKey = null)}
+					/>
 				{:else if verifyingKey === canonicalBase.key}
-					<form
-						class="space-y-2"
-						onsubmit={(e) => {
-							e.preventDefault();
-							void submitVerify(canonicalBase);
-						}}
-					>
-						<div class="flex items-center gap-1.5">
-							<span class="truncate text-xs font-semibold">{canonicalBase.label}</span>
-							<PresetSourceBadges preset={canonicalBase} />
-						</div>
-						<div class="grid grid-cols-4 gap-1.5">
-							{#each VERIFICATION_STATUSES as opt (opt.value)}
-								{@const active = verifyStatus === opt.value}
-								<button
-									type="button"
-									aria-pressed={active}
-									title={opt.hint}
-									class="flex cursor-pointer items-center justify-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
-										? `${opt.selectedButtonClass} font-semibold`
-										: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
-									onclick={() => {
-										verifyStatus = opt.value;
-									}}
-								>
-									<VerificationIcon status={opt.value} class="h-3.5 w-3.5 shrink-0" />
-									<span class="truncate">{opt.label}</span>
-								</button>
-							{/each}
-						</div>
-						<textarea
-							bind:value={verifyNote}
-							rows="2"
-							placeholder="Optional verification notes (material, measurements, tolerances, fit feedback...)"
-							class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"
-						></textarea>
-						<div class="flex justify-end gap-1.5">
-							<button
-								type="button"
-								class="btn btn-ghost btn-xs"
-								disabled={actionBusy}
-								onclick={() => {
-									verifyingKey = null;
-								}}
-							>
-								Cancel
-							</button>
-							<button type="submit" class="btn btn-primary btn-xs" disabled={actionBusy}> Save </button>
-						</div>
-					</form>
+					<PresetVerifyForm
+						preset={canonicalBase}
+						busy={actionBusy}
+						onSave={(status, note) => void submitVerify(canonicalBase, status, note)}
+						onCancel={() => (verifyingKey = null)}
+					/>
 				{:else}
 					<div class="flex items-center justify-between gap-2">
 						<div class="min-w-0">
@@ -656,100 +552,19 @@
 					{@const verLabel = getVerificationMeta(ver.status).label}
 					<div class="space-y-2 rounded-box border border-base-300 bg-base-200/40 px-3 py-2">
 						{#if editingKey === preset.key}
-							<form
-								class="space-y-2"
-								onsubmit={(e) => {
-									e.preventDefault();
-									void submitEdit(preset);
-								}}
-							>
-								<label class="block space-y-1">
-									<span class="hint block font-medium">Preset Name</span>
-									<input
-										type="text"
-										bind:value={editLabel}
-										placeholder="Preset name"
-										class="input-bordered input w-full bg-base-100 text-xs input-xs"
-									/>
-								</label>
-								<label class="block space-y-1">
-									<span class="hint block font-medium">Description</span>
-									<textarea
-										bind:value={editDescription}
-										rows="2"
-										placeholder="Optional short note shown on hover"
-										class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"
-									></textarea>
-								</label>
-								<div class="flex justify-end gap-1.5">
-									<button
-										type="button"
-										class="btn btn-ghost btn-xs"
-										disabled={actionBusy}
-										onclick={() => {
-											editingKey = null;
-										}}
-									>
-										Cancel
-									</button>
-									<button type="submit" class="btn btn-primary btn-xs" disabled={actionBusy}>
-										Save
-									</button>
-								</div>
-							</form>
+							<PresetEditForm
+								{preset}
+								busy={actionBusy}
+								onSave={(label, description) => void submitEdit(preset, label, description)}
+								onCancel={() => (editingKey = null)}
+							/>
 						{:else if verifyingKey === preset.key}
-							<form
-								class="space-y-2"
-								onsubmit={(e) => {
-									e.preventDefault();
-									void submitVerify(preset);
-								}}
-							>
-								<div class="flex items-center gap-1.5">
-									<span class="truncate text-xs font-semibold">{preset.label}</span>
-									<PresetSourceBadges {preset} />
-								</div>
-								<div class="grid grid-cols-4 gap-1.5">
-									{#each VERIFICATION_STATUSES as opt (opt.value)}
-										{@const active = verifyStatus === opt.value}
-										<button
-											type="button"
-											aria-pressed={active}
-											title={opt.hint}
-											class="flex cursor-pointer items-center justify-center gap-1.5 rounded-field border px-2 py-1 text-left text-2xs focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid {active
-												? `${opt.selectedButtonClass} font-semibold`
-												: 'border-base-300 bg-base-100 hover:border-base-content/30'}"
-											onclick={() => {
-												verifyStatus = opt.value;
-											}}
-										>
-											<VerificationIcon status={opt.value} class="h-3.5 w-3.5 shrink-0" />
-											<span class="truncate">{opt.label}</span>
-										</button>
-									{/each}
-								</div>
-								<textarea
-									bind:value={verifyNote}
-									rows="2"
-									placeholder="Optional verification notes (material, measurements, tolerances, fit feedback...)"
-									class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"
-								></textarea>
-								<div class="flex justify-end gap-1.5">
-									<button
-										type="button"
-										class="btn btn-ghost btn-xs"
-										disabled={actionBusy}
-										onclick={() => {
-											verifyingKey = null;
-										}}
-									>
-										Cancel
-									</button>
-									<button type="submit" class="btn btn-primary btn-xs" disabled={actionBusy}>
-										Save
-									</button>
-								</div>
-							</form>
+							<PresetVerifyForm
+								{preset}
+								busy={actionBusy}
+								onSave={(status, note) => void submitVerify(preset, status, note)}
+								onCancel={() => (verifyingKey = null)}
+							/>
 						{:else}
 							<div class="flex items-center justify-between gap-2">
 								<div class="min-w-0">
