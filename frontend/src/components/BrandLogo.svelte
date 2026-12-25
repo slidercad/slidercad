@@ -1,12 +1,12 @@
 <script lang="ts">
+	/** The SliderCAD cube and name. */
 	interface Props {
-		variant?: 'cube' | 'wordmark';
-		/** Wordmark size: large for the welcome screen, compact for the title bar. */
+		/** Large for the welcome screen, compact for the title bar. */
 		size?: 'large' | 'compact';
 		class?: string;
 	}
 
-	let { variant = 'cube', size = 'large', class: className = '' }: Props = $props();
+	let { size = 'large', class: className = '' }: Props = $props();
 </script>
 
 {#snippet cubeSvg(svgClass: string)}
@@ -27,27 +27,23 @@
 	</svg>
 {/snippet}
 
-{#if variant === 'cube'}
-	{@render cubeSvg(className || 'h-4 w-auto text-brand shrink-0')}
-{:else}
-	<div class="wordmark {size === 'compact' ? 'wordmark--compact' : ''} {className}" role="img" aria-label="SliderCAD">
-		{#if size === 'compact'}
-			{@render cubeSvg('h-4 w-auto shrink-0 text-brand')}
-		{:else}
-			<div
-				class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-base-300 bg-base-200 shadow-sm"
-			>
-				{@render cubeSvg('w-10 h-auto text-brand')}
-			</div>
-		{/if}
-		<div class="wordmark__text">
-			<span class="wordmark__name">
-				<span class="text-base-content">SLIDER</span><span class="text-brand">CAD</span>
-			</span>
-			<div class="wordmark__track">
-				<div class="wordmark__fill"></div>
-				<div class="wordmark__knob"></div>
-			</div>
+<div class="wordmark {size === 'compact' ? 'wordmark--compact' : ''} {className}" role="img" aria-label="SliderCAD">
+	{#if size === 'compact'}
+		{@render cubeSvg('h-4 w-auto shrink-0 text-brand')}
+	{:else}
+		<div
+			class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-base-300 bg-base-200 shadow-sm"
+		>
+			{@render cubeSvg('w-10 h-auto text-brand')}
+		</div>
+	{/if}
+	<div class="wordmark__text">
+		<span class="wordmark__name">
+			<span class="text-base-content">SLIDER</span><span class="text-brand">CAD</span>
+		</span>
+		<div class="wordmark__track">
+			<div class="wordmark__fill"></div>
+			<div class="wordmark__knob"></div>
 		</div>
 	</div>
-{/if}
+</div>

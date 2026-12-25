@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { errorMessage } from '../lib/errors';
 	import { cleanLayoutName, layouts, sameLayoutName } from '../lib/layouts.svelte';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import Alert from './Alert.svelte';
@@ -53,7 +54,7 @@
 			await change();
 			editing = null;
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		} finally {
 			busy = false;
 		}

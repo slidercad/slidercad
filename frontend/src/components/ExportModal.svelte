@@ -1,11 +1,13 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
+	import { readStored, writeStored } from '../lib/storage';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportFormat, ExportQuality } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PathInput from './PathInput.svelte';
+	import PythonTraceback from './PythonTraceback.svelte';
 
 	const formId = $props.id();
 
@@ -13,23 +15,8 @@
 	const VALID_FORMATS = new Set<ExportFormat>(['step', 'stl', '3mf']);
 
 	function loadExportFormat(): ExportFormat {
-		try {
-			const raw = localStorage.getItem(FORMAT_STORAGE_KEY);
-			if (raw && VALID_FORMATS.has(raw as ExportFormat)) {
-				return raw as ExportFormat;
-			}
-		} catch {
-			// ignore storage errors
-		}
-		return 'stl';
-	}
-
-	function saveExportFormat(fmt: ExportFormat): void {
-		try {
-			localStorage.setItem(FORMAT_STORAGE_KEY, fmt);
-		} catch {
-			// ignore storage errors
-		}
+		const stored = readStored(FORMAT_STORAGE_KEY) as ExportFormat | null;
+		return stored && VALID_FORMATS.has(stored) ? stored : 'stl';
 	}
 
 	interface FormatOption {
@@ -81,15 +68,7 @@
 
 	let isOpen = $derived(studio.exportModalOpen && Boolean(studio.activeModel) && studio.activeModelRenderable);
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => initializeForm());
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(() => isOpen, initializeForm);
 
 	function closeModal() {
 		if (studio.exporting) return;
@@ -98,7 +77,7 @@
 
 	function handleFormatChange(next: ExportFormat) {
 		format = next;
-		saveExportFormat(next);
+		writeStored(FORMAT_STORAGE_KEY, next);
 		exportError = '';
 		exportTraceback = '';
 		exportSummary = '';
@@ -333,13 +312,7 @@
 					{/if}
 					<p class="font-mono break-words whitespace-pre-wrap select-text">{exportError}</p>
 					{#if exportTraceback}
-						<details class="w-full pt-1">
-							<summary class="cursor-pointer text-3xs opacity-75 select-none">
-								Show Python traceback
-							</summary>
-							<pre
-								class="mt-1 max-h-40 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{exportTraceback}</pre>
-						</details>
+						<PythonTraceback traceback={exportTraceback} class="max-h-40" />
 					{/if}
 				</Alert>
 			{/if}

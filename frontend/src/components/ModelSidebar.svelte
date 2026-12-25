@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import type { ExplorerRole } from '../lib/modelTree';
 	import { scrollOffset } from '../lib/scrollOffset';
+	import { readStored, writeStored } from '../lib/storage';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -42,26 +43,12 @@
 	};
 
 	function loadTagBarHeight(): number | null {
-		try {
-			const raw = localStorage.getItem(TAG_HEIGHT_STORAGE_KEY);
-			if (!raw) return null;
-			const parsed = Number(raw);
-			return Number.isFinite(parsed) && parsed >= 28 ? parsed : null;
-		} catch {
-			return null;
-		}
+		const stored = Number(readStored(TAG_HEIGHT_STORAGE_KEY));
+		return Number.isFinite(stored) && stored >= 28 ? stored : null;
 	}
 
 	function saveTagBarHeight(height: number | null) {
-		try {
-			if (height === null) {
-				localStorage.removeItem(TAG_HEIGHT_STORAGE_KEY);
-			} else {
-				localStorage.setItem(TAG_HEIGHT_STORAGE_KEY, String(Math.round(height)));
-			}
-		} catch {
-			// ignore storage errors
-		}
+		writeStored(TAG_HEIGHT_STORAGE_KEY, height === null ? null : String(Math.round(height)));
 	}
 
 	let newModelOpen = $state(false);

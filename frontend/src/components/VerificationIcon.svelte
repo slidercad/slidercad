@@ -9,12 +9,11 @@
 	interface Props {
 		status: VerificationStatus;
 		class?: string;
-		inheritColor?: boolean;
 	}
 
-	let { status, class: className = 'h-3.5 w-3.5', inheritColor = false }: Props = $props();
+	let { status, class: className = 'h-3.5 w-3.5' }: Props = $props();
 
-	const colorClass = $derived(inheritColor ? '' : getVerificationMeta(status).iconClass);
+	const colorClass = $derived(getVerificationMeta(status).iconClass);
 </script>
 
 {#if status === 'verified'}

@@ -3,14 +3,14 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamLabel from './ParamLabel.svelte';
-	import { deepClone, getParamByPath, isPlainObject, paramsEqual, prefixFieldPaths } from '../lib/params';
-	import { isFieldShown } from '../lib/dynamic';
+	import { deepClone, isPlainObject, paramsEqual, prefixFieldPaths } from '../lib/params';
+	import { describeParamValue, fieldValue, summarizeListItem } from '../lib/paramValues';
 	import type { ParamField as ParamFieldType, ParamsRecord, ParamUpdateMode } from '../lib/types';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideCopy from '~icons/lucide/copy';
 	import LucidePlus from '~icons/lucide/plus';
-	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 	import Badge from './Badge.svelte';
+	import ResetButton from './ResetButton.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
 	interface Props {
@@ -32,25 +32,12 @@
 	let isStructured = $derived(itemSchema.type === 'group');
 	let itemLabel = $derived(itemSchema.label || 'Item');
 
-	let rawValue = $derived(getParamByPath(rootParams, field.path));
-	let currentValue = $derived(rawValue !== undefined ? rawValue : field.default);
+	let currentValue = $derived(fieldValue(field, rootParams));
 	let isAutoNull = $derived(Boolean(field.nullable && (currentValue === null || currentValue === undefined)));
 	let items = $derived<unknown[]>(Array.isArray(currentValue) ? currentValue : []);
 
-	let rawPresetDefault = $derived(getParamByPath(presetDefaults, field.path));
-	let presetDefaultValue = $derived(rawPresetDefault !== undefined ? rawPresetDefault : field.default);
+	let presetDefaultValue = $derived(fieldValue(field, presetDefaults));
 	let isModified = $derived(!paramsEqual(currentValue, presetDefaultValue));
-
-	let resetActionLabel = $derived.by(() => {
-		if (presetDefaultValue === null || presetDefaultValue === undefined) {
-			return `Reset ${field.label} to Auto`;
-		}
-		if (Array.isArray(presetDefaultValue)) {
-			const n = presetDefaultValue.length;
-			return `Reset ${field.label} to ${n} ${n === 1 ? 'item' : 'items'}`;
-		}
-		return `Reset ${field.label}`;
-	});
 
 	// Client-only stable keys & disclosure state per list item (never serialized into params)
 	let nextKey = 0;
@@ -169,44 +156,6 @@
 		openKeys = { ...openKeys, [key]: !openKeys[key] };
 	}
 
-	const PRIORITY_NUM_NAMES = new Set(['length', 'width', 'height', 'diameter', 'radius', 'size', 'depth', 'offset']);
-
-	function summarizeItem(item: unknown, children: ParamFieldType[]): string {
-		if (!isPlainObject(item)) return '';
-
-		for (const keyName of ['name', 'label', 'title', 'id']) {
-			const val = item[keyName];
-			if (typeof val === 'string' && val.trim() !== '') {
-				return val.trim();
-			}
-		}
-
-		const visibleChildren = children.filter((c) => isFieldShown(c, undefined, rootParams, item));
-		const enumTokens: string[] = [];
-		const priorityNumTokens: string[] = [];
-		const otherNumTokens: string[] = [];
-
-		for (const child of visibleChildren) {
-			const raw = item[child.name];
-			const val = raw !== undefined ? raw : child.default;
-			if (val === null || val === undefined || val === '') continue;
-
-			if (child.type === 'enum' && enumTokens.length < 2) {
-				enumTokens.push(String(val));
-			} else if ((child.type === 'int' || child.type === 'float') && typeof val === 'number' && val !== 0) {
-				const formatted = child.unit ? `${val} ${child.unit}` : String(val);
-				if (PRIORITY_NUM_NAMES.has(child.name)) {
-					priorityNumTokens.push(formatted);
-				} else {
-					otherNumTokens.push(formatted);
-				}
-			}
-		}
-
-		const tokens = [...enumTokens, ...priorityNumTokens, ...otherNumTokens].slice(0, 3);
-		return tokens.join(' · ');
-	}
-
 	function scopedChildrenFor(index: number): ParamFieldType[] {
 		const prefix = `${field.path}.${index}`;
 		return (itemSchema.children ?? []).map((child) => prefixFieldPaths(child, prefix));
@@ -236,15 +185,10 @@
 			{/if}
 			{@render readmeLink?.()}
 			{#if isModified}
-				<button
-					type="button"
-					class="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full p-0.5 text-primary-text transition-colors hover:bg-primary/15 focus-visible:outline-offset-1 focus-visible:outline-primary focus-visible:outline-solid"
-					title={resetActionLabel}
-					aria-label={resetActionLabel}
+				<ResetButton
+					label="Reset {field.label} to {describeParamValue(presetDefaultValue, field, 'Auto')}"
 					onclick={handleResetList}
-				>
-					<LucideRotateCcw class="h-3 w-3" aria-hidden="true" />
-				</button>
+				/>
 			{/if}
 		</div>
 
@@ -286,7 +230,7 @@
 				{@const isOpen = Boolean(openKeys[key])}
 				{@const panelId = `${listUid}-item-${key}`}
 				{@const itemObj = isPlainObject(item) ? item : {}}
-				{@const summaryText = summarizeItem(itemObj, itemSchema.children ?? [])}
+				{@const summaryText = summarizeListItem(itemObj, itemSchema.children ?? [], rootParams)}
 				{@const scopedChildren = scopedChildrenFor(index)}
 				<li class="min-w-0 overflow-hidden rounded-lg border border-base-300 bg-base-100/75">
 					<div class="flex min-w-0 items-center gap-1 px-2 py-1.5">

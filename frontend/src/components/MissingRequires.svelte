@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { errorMessage } from '../lib/errors';
 	import { requirementAction, requirementLabel } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Library, LibraryMissingRequirement } from '../lib/types';
@@ -44,7 +45,7 @@
 			if (resp.ok && resp.library) oninstalled?.(resp.library);
 			else error = resp.error || 'The library was not added.';
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		} finally {
 			adding = false;
 			onbusychange?.(false);

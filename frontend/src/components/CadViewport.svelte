@@ -115,7 +115,7 @@
 				{:else if !studio.hasLibraries}
 					<div class="pointer-events-auto max-w-md space-y-5 text-center">
 						<div class="space-y-3">
-							<BrandLogo variant="wordmark" class="mx-auto" />
+							<BrandLogo class="mx-auto" />
 							<p class="text-sm leading-relaxed opacity-75">
 								Connect a build123d model library or start with the built-in demo to explore interactive
 								parameters and 3D previews.
@@ -141,7 +141,7 @@
 					</div>
 				{:else}
 					<div class="space-y-3 text-center">
-						<BrandLogo variant="wordmark" class="mx-auto opacity-85" />
+						<BrandLogo class="mx-auto opacity-85" />
 						<div class="text-xs opacity-60">Select a model from the sidebar to render</div>
 					</div>
 				{/if}
