@@ -76,6 +76,7 @@ describe('AgentPane', () => {
 		[...document.querySelectorAll<HTMLButtonElement>('#agent-pane button')].find(
 			(each) => (each.getAttribute('aria-label') ?? each.textContent?.trim()) === name,
 		);
+	const menuOf = (label: string) => document.querySelector(`#agent-pane [aria-label^="${label}: "] + ul`)!;
 	const receive = (changes: Partial<AgentState>) => {
 		page.listener!.onState(state(changes));
 		flushSync();
@@ -122,7 +123,7 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
 
-	it('changes the agent and the library from its menu, which has only the agents that were used', async () => {
+	it('changes the agent and the library from their menus, which have only the agents that were used', async () => {
 		const downloaded = { id: 'downloaded', name: 'Downloaded', path: '/downloaded', read_only: true };
 		studio.config = {
 			...studio.config,
@@ -244,7 +245,7 @@ describe('AgentPane', () => {
 	});
 
 	it('starts over from the menu while the agent runs, and from the pane once it has ended', async () => {
-		const menu = () => document.querySelector('.agent-menu__trigger + ul')!.textContent;
+		const menu = () => menuOf('Agent').textContent;
 		receive({ session });
 		expect(menu()).toContain('Continue Last Session');
 		button('New Session')!.click();
@@ -274,12 +275,10 @@ describe('AgentPane', () => {
 		expect(text()).toContain('Claude Code has ended.');
 	});
 
-	it('has no empty list of libraries in its menu when it may write to none', () => {
+	it('has the library in use in its menu, also when it may write to none', () => {
 		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
 		receive({ recent: ['claude'], session });
-		const menu = document.querySelector('.agent-menu__trigger + ul')!;
-		expect(menu.textContent).toContain('Continue Last Session');
-		expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
+		expect(menuOf('Library').textContent!.trim()).toBe('Mine');
 	});
 
 	it('starts nothing when a wider window gives it a place of its own', async () => {

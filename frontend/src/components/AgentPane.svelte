@@ -5,9 +5,9 @@
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucidePower from '~icons/lucide/power';
-	import AgentMenu from './AgentMenu.svelte';
 	import AgentSkillNotice from './AgentSkillNotice.svelte';
 	import AgentStart from './AgentStart.svelte';
+	import AgentToolbar from './AgentToolbar.svelte';
 	import Alert from './Alert.svelte';
 	import IconButton from './IconButton.svelte';
 	import Pane from './Pane.svelte';
@@ -62,7 +62,7 @@
 	{/snippet}
 	{#snippet toolbar()}
 		{#if session || agentSession.starting}
-			<AgentMenu />
+			<AgentToolbar />
 		{/if}
 	{/snippet}
 	{#if agentSession.error || loadError}

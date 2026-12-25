@@ -698,13 +698,15 @@ dialog.studio-dialog {
 		--terminal-bright-cyan: color-mix(in oklab, var(--terminal-cyan) 80%, var(--color-base-content));
 		--terminal-bright-white: var(--color-base-content);
 		/* What is above and in place of it: the agent's name and buttons, and the list to start one from */
-		--agent-menu-font-size: var(--text-xs);
-		--agent-menu-gap: calc(var(--spacing) * 1.5);
-		--agent-menu-pad: var(--spacing);
-		--agent-menu-radius: var(--radius-field);
-		--agent-menu-agent-font-weight: var(--font-weight-medium);
-		--agent-menu-chevron-size: calc(var(--spacing) * 3);
-		--agent-menu-hover-bg: var(--list-item-hover-bg);
+		--agent-toolbar-gap: calc(var(--spacing) * 2);
+		--agent-picker-font-size: var(--text-xs);
+		--agent-picker-gap: calc(var(--spacing) * 1.5);
+		--agent-picker-pad: var(--spacing);
+		--agent-picker-radius: var(--radius-field);
+		--agent-picker-font-weight: var(--font-weight-medium);
+		--agent-picker-icon-size: calc(var(--spacing) * 3.5);
+		--agent-picker-chevron-size: calc(var(--spacing) * 3);
+		--agent-picker-hover-bg: var(--list-item-hover-bg);
 		--agent-request-max-height: calc(var(--spacing) * 48);
 		--agent-request-pad: calc(var(--spacing) * 2);
 		--agent-request-radius: var(--radius-field);
@@ -2762,34 +2764,43 @@ dialog.studio-dialog {
 		overflow-wrap: anywhere;
 	}
 
-	.agent-menu__trigger {
+	.agent-toolbar {
+		display: flex;
+		gap: var(--agent-toolbar-gap);
+		/* The first icon starts on the gutter, like the title above it. */
+		margin-inline-start: calc(-1 * var(--agent-picker-pad));
+	}
+
+	/* Long names are cut short, to keep both on one line. */
+	.agent-picker {
+		min-width: 0;
+	}
+
+	.agent-picker__trigger {
 		display: flex;
 		align-items: center;
-		gap: var(--agent-menu-gap);
-		/* Its text starts on the gutter, like the title above it. */
-		margin-inline-start: calc(-1 * var(--agent-menu-pad));
-		max-width: fit-content;
-		border-radius: var(--agent-menu-radius);
-		padding: var(--agent-menu-pad);
-		font-size: var(--agent-menu-font-size);
+		gap: var(--agent-picker-gap);
+		border-radius: var(--agent-picker-radius);
+		padding: var(--agent-picker-pad);
+		font-size: var(--agent-picker-font-size);
+		font-weight: var(--agent-picker-font-weight);
 		cursor: pointer;
 	}
 
-	.agent-menu__trigger:hover {
-		background-color: var(--agent-menu-hover-bg);
+	.agent-picker__trigger:hover {
+		background-color: var(--agent-picker-hover-bg);
 	}
 
-	.agent-menu__agent {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-weight: var(--agent-menu-agent-font-weight);
-	}
-
-	.agent-menu__chevron {
+	.agent-picker__icon {
 		flex-shrink: 0;
-		width: var(--agent-menu-chevron-size);
-		height: var(--agent-menu-chevron-size);
+		width: var(--agent-picker-icon-size);
+		height: var(--agent-picker-icon-size);
+	}
+
+	.agent-picker__chevron {
+		flex-shrink: 0;
+		width: var(--agent-picker-chevron-size);
+		height: var(--agent-picker-chevron-size);
 	}
 
 	/* While a pane is dragged, by its header or its icon, the workspace has the pointer. */
