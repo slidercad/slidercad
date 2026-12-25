@@ -8,6 +8,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **The AI Agent pane has fewer buttons.** A power button ends the session, in place of the stop icon. **New Session** is in the menu at the agent's name while the agent runs, and in the pane once it has ended.
+
+### Removed
+
+- **Edit Model…** and **New Model…** in the AI Agent pane. Type what you want to the agent, which knows the model you have open.
+
 ## [0.14.2] - 2026-12-25
 
 ### Changed

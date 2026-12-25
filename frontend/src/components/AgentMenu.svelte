@@ -7,16 +7,18 @@
 	import LucideEllipsis from '~icons/lucide/ellipsis';
 	import LucideHistory from '~icons/lucide/history';
 	import LucideLayers from '~icons/lucide/layers';
+	import LucidePlus from '~icons/lucide/plus';
 	import MenuItem from './MenuItem.svelte';
 
 	/**
 	 * The name of the agent in the pane and its library, which open a menu to start one in their place: another
-	 * agent the user has run, or the same one in another library they can edit.
+	 * agent the user has run, or the same one in another library they can edit. While one runs, the menu also
+	 * starts over or goes back to the last conversation. The pane itself offers both once it has ended.
 	 */
 
 	let session = $derived(agentSession.session);
 
-	/** Picking what already runs changes nothing. The New Session button is there to start over. */
+	/** Picking what already runs changes nothing. New Session is there to start over. */
 	function change(agentId: string, libraryId: string) {
 		const same = agentId === session?.agent_id && libraryId === session.library_id;
 		if (!same || !session.running) void agentSession.start(agentId, { libraryId });
@@ -24,7 +26,7 @@
 </script>
 
 {#if session}
-	<div class="dropdown min-w-0 flex-1" {@attach dropdownMenu}>
+	<div class="dropdown" {@attach dropdownMenu}>
 		<!-- Not a <button>: WebKit does not focus one on a click, so the menu would not open. -->
 		<div
 			tabindex="0"
@@ -71,15 +73,24 @@
 					</ul>
 				</li>
 			{/if}
-			{#if session.can_continue}
+			{#if session.running}
 				<li class="my-1 border-t border-base-300" role="separator"></li>
 				<li>
 					<MenuItem
-						icon={LucideHistory}
-						label="Continue Last Session"
-						onclick={() => agentSession.start(session.agent_id, { resume: true })}
+						icon={LucidePlus}
+						label="New Session"
+						onclick={() => agentSession.start(session.agent_id)}
 					/>
 				</li>
+				{#if session.can_continue}
+					<li>
+						<MenuItem
+							icon={LucideHistory}
+							label="Continue Last Session"
+							onclick={() => agentSession.start(session.agent_id, { resume: true })}
+						/>
+					</li>
+				{/if}
 			{/if}
 		</ul>
 	</div>

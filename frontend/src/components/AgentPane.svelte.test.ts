@@ -152,22 +152,6 @@ describe('AgentPane', () => {
 		expect(document.querySelector('.agent-start')).toBeNull();
 	});
 
-	it('asks for a change to the open model as it is on screen, unless its library is read-only', () => {
-		studio.activeModel = { name: 'Bin', path: '/mine/bin.py', library_id: 'mine' } as typeof studio.activeModel;
-		receive({ session });
-		button('Edit Model…')!.click();
-		expect(studio.agentPrompt).toEqual({
-			libraryId: 'mine',
-			model: { name: 'Bin', path: '/mine/bin.py', values: 'its default values' },
-		});
-		studio.agentPrompt = null;
-		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
-		flushSync();
-		expect(button('Edit Model…')!.disabled).toBe(true);
-		expect(button('New Model…')!.disabled).toBe(true);
-		studio.activeModel = null;
-	});
-
 	it('names the library an agent would start in, also one that is read-only', () => {
 		const work = { id: 'work', name: 'Work', path: '/work' };
 		studio.config = { ...studio.config, libraries: [work, { ...mine, read_only: true }] };
@@ -251,16 +235,35 @@ describe('AgentPane', () => {
 		});
 	});
 
-	it('stops a session, and offers to go on once it has ended', async () => {
+	it('starts over from the menu while the agent runs, and from the pane once it has ended', async () => {
+		const menu = () => document.querySelector('.agent-menu__trigger + ul')!.textContent;
 		receive({ session });
-		button('Stop')!.click();
-		expect(sent).toEqual([{ type: 'stop' }]);
-		receive({ session: { ...session, running: false, exit_code: 2 } });
+		expect(menu()).toContain('Continue Last Session');
+		button('New Session')!.click();
+		await tick();
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', continue: false }]);
+
+		receive({ session: { ...session, id: 1 } });
+		button('End session')!.click();
+		expect(sent[1]).toEqual({ type: 'stop' });
+		receive({ session: { ...session, id: 1, running: false, exit_code: 2 } });
 		expect(text()).toContain('Claude Code ended with an error (code 2).');
-		expect(button('Stop')!.disabled).toBe(true);
+		expect(button('End session')).toBeUndefined();
+		expect(menu()).not.toContain('Session');
+		expect(button('New Session')).toBeDefined();
 		button('Continue')!.click();
 		await tick();
-		expect(sent[1]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
+		expect(sent[2]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
+	});
+
+	it('does not offer to go on beside the list of agents', () => {
+		receive({ session: { ...session, running: false } });
+		button('Other Agents…')!.click();
+		flushSync();
+		expect(text()).not.toContain('has ended');
+		button('Cancel')!.click();
+		flushSync();
+		expect(text()).toContain('Claude Code has ended.');
 	});
 
 	it('has no empty list of libraries in its menu when it may write to none', () => {
