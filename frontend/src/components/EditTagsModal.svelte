@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { appendTags, tagsEqual } from '../lib/tags';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -38,19 +38,14 @@
 	const effectiveTags = $derived(appendTags(draftTags, tagDraft, lockedTags));
 	const isDirty = $derived(!tagsEqual(effectiveTags, tags));
 
-	let wasOpen = false;
-	$effect(() => {
-		if (open && !wasOpen) {
-			wasOpen = true;
-			untrack(() => {
-				draftTags = [...tags];
-				tagDraft = '';
-				formError = '';
-			});
-		} else if (!open && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(
+		() => open,
+		() => {
+			draftTags = [...tags];
+			tagDraft = '';
+			formError = '';
+		},
+	);
 
 	function closeModal() {
 		if (saving) return;

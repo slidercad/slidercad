@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { UpdateDefaultsResponse } from '../lib/types';
@@ -76,22 +76,17 @@
 		model?.rel_path ? (model.library_name ? `${model.library_name}/${model.rel_path}` : model.rel_path) : '',
 	);
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => {
-				previewData = null;
-				previewError = '';
-				applyError = '';
-				applySuccess = '';
-				acknowledged = false;
-				void loadPreview(true);
-			});
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(
+		() => isOpen,
+		() => {
+			previewData = null;
+			previewError = '';
+			applyError = '';
+			applySuccess = '';
+			acknowledged = false;
+			void loadPreview(true);
+		},
+	);
 
 	// Close if active model changes underneath while open
 	let prevModelId = studio.activeModelId;

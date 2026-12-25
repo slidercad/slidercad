@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename } from '../lib/paths';
 	import { studio, type PresetScope } from '../lib/studioState.svelte';
 	import { getPresetVerification } from '../lib/verification';
@@ -35,21 +35,16 @@
 		}
 	});
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => {
-				formError = '';
-				advancedOpen = false;
-				// Customizations the user already keeps stay theirs unless they pick otherwise.
-				const preferLibrary = studio.config.preset_save_scope === 'library' && !preset?.user_layer;
-				scope = !libraryBlocked && preferLibrary ? 'library' : 'user';
-			});
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(
+		() => isOpen,
+		() => {
+			formError = '';
+			advancedOpen = false;
+			// Customizations the user already keeps stay theirs unless they pick otherwise.
+			const preferLibrary = studio.config.preset_save_scope === 'library' && !preset?.user_layer;
+			scope = !libraryBlocked && preferLibrary ? 'library' : 'user';
+		},
+	);
 
 	function closeModal() {
 		if (saving) return;

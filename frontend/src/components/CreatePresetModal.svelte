@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { normalizePresetLabel, slugifyPresetLabel, suggestNewPresetName } from '../lib/presetNaming';
 	import { pathBasename } from '../lib/paths';
 	import { READ_ONLY_LIBRARY_HINT, studio, type PresetScope } from '../lib/studioState.svelte';
@@ -65,19 +65,16 @@
 		}
 	});
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => initializeForm());
+	onOpen(
+		() => isOpen,
+		() => {
+			initializeForm();
 			queueMicrotask(() => {
 				nameInputEl?.focus();
 				nameInputEl?.select();
 			});
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+		},
+	);
 
 	function closeModal() {
 		if (saving) return;

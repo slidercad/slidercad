@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { tick } from 'svelte';
 	import * as api from '../lib/api';
 	import { errorMessage } from '../lib/errors';
 	import { hasLibraryFromSource, isMissingRequirement } from '../lib/libraryStatus';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { joinPath, libraryFolderName, pathDirname, pathsEqual } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { Library } from '../lib/types';
@@ -187,26 +188,20 @@
 		row?.querySelector<HTMLElement>('[data-library-action]')?.focus();
 	}
 
-	let wasOpen = false;
-	$effect(() => {
-		const isOpen = studio.librariesOpen;
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => {
-				initializeLibraries();
-				checkError = '';
-				createOpen = false;
-				createName = '';
-				installOpen = false;
-				installInput = '';
-				installSource = '';
-				void studio.refreshLibraryStatus();
-				void revealFocusedLibrary();
-			});
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(
+		() => studio.librariesOpen,
+		() => {
+			initializeLibraries();
+			checkError = '';
+			createOpen = false;
+			createName = '';
+			installOpen = false;
+			installInput = '';
+			installSource = '';
+			void studio.refreshLibraryStatus();
+			void revealFocusedLibrary();
+		},
+	);
 
 	function buildPayloadLibraries(): Library[] {
 		return libraries

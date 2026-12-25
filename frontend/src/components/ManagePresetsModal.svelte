@@ -1,7 +1,7 @@
 <script lang="ts">
 	import RowActionButton from './RowActionButton.svelte';
-	import { untrack } from 'svelte';
 	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import {
 		BASE_PRESET_KEY,
@@ -99,15 +99,7 @@
 
 	let isOpen = $derived(studio.managePresetsModalOpen && Boolean(studio.activeModel));
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => initializeState());
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(() => isOpen, initializeState);
 
 	function closeModal() {
 		if (actionBusy) return;

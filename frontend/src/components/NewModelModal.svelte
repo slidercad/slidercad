@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelRole } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -61,18 +61,15 @@
 		}
 	}
 
-	let wasOpen = false;
-	$effect(() => {
-		if (open && !wasOpen) {
-			wasOpen = true;
-			untrack(() => initializeForm());
+	onOpen(
+		() => open,
+		() => {
+			initializeForm();
 			queueMicrotask(() => {
 				nameInputEl?.focus();
 			});
-		} else if (!open && wasOpen) {
-			wasOpen = false;
-		}
-	});
+		},
+	);
 
 	function closeModal() {
 		if (creating) return;

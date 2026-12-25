@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
 	import { readStored, writeStored } from '../lib/storage';
 	import { studio } from '../lib/studioState.svelte';
@@ -67,15 +67,7 @@
 
 	let isOpen = $derived(studio.exportModalOpen && Boolean(studio.activeModel) && studio.activeModelRenderable);
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => initializeForm());
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+	onOpen(() => isOpen, initializeForm);
 
 	function closeModal() {
 		if (studio.exporting) return;
