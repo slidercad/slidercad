@@ -173,7 +173,7 @@ from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
 
 Every eligible `.py` file is inspected statically via Python's `ast` module
 (UTF-8 / UTF-8 BOM via `utf-8-sig`). Nothing is executed during discovery. Each
-discovered file is described by three independent fields:
+discovered file is described by four independent fields:
 
 | Field         | Answers                                       | Values                               | Source                                                                                             |
 | ------------- | --------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------- |
@@ -228,8 +228,8 @@ name it should have. Hints are produced only when the file imports `build123d`
 | `params-misnamed`     | No `<Stem>Params` exists, but `create_<stem>`'s argument is annotated with a class in the file, or a `*Param`/`*Params`/`*Parameters` class differs from it only by underscores, a plural, or one typo | Rename `MyBraketParams` to `MyBracketParams` so its fields become sliders.                                            |
 
 Extra `create_*` functions (for example `create_fastener_cutout`) are ordinary
-helpers and are never reported. The hints are plain data so a command-line check
-can reuse them later.
+helpers and are never reported. The hints are plain data, so
+`slidercad-cli check` reports them too.
 
 ### 2.2 Broken files keep their identity
 

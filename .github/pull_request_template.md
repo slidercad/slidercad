@@ -21,8 +21,8 @@
 <!-- Summarize the checks/tests you ran locally. -->
 
 - [ ] `python tools/check.py` passes
-- [ ] Updated any E2E tests whose asserted behaviour this changes _(the suite
-      itself runs before releases; see `docs/TEST_INFRA.md`)_
+- [ ] Updated any E2E tests whose asserted behaviour this changes _(CI runs the
+      suite; see `docs/TEST_INFRA.md`)_
 
 ## Checklist
 

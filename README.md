@@ -127,8 +127,8 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
   `draft`/`standard`/`fine`/`custom` tessellation quality presets and optional
   `export_filename(params)` naming; quick desktop actions (**Open in Editor**,
   **Reveal in Folder**, **Open in Slicer**); built-in offline demo library;
-  **Create New** scaffolding; first-launch Python/`uv` onboarding wizard; and 6
-  curated daisyUI themes.
+  **Create New** scaffolding; first-launch Python/`uv` onboarding wizard; and
+  three themes (Dark, Gray and Light).
 - **Desktop & Web-Portable Server Modes**: Run as a native Wails v3 desktop app
   (Linux, macOS, Windows) or compile a headless HTTP/SSE server (`-tags server`,
   with included `Dockerfile.server`) serving browser downloads—backed by strict

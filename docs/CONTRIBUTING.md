@@ -59,6 +59,7 @@ included in the production build.
 slidercad/
 ├── main.go                  # Entrypoint (build-tag agnostic)
 ├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo library, slidercad-modeling skill
+├── cmd/slidercad-cli/       # Launcher that runs slidercad_cli with SliderCAD's Python
 ├── internal/
 │   ├── agent/               # The user's AI agent in a terminal, for the AI Agent pane (desktop only)
 │   ├── config/              # Atomic config.json persistence
@@ -68,11 +69,16 @@ slidercad/
 │   │   ├── window_*.go      #   Frameless window chrome & Windows WndProc guard
 │   │   └── icon_*.go        #   Linux .desktop entry & icon provisioning
 │   ├── fsutil/              # Shared filesystem helpers (atomic writes, link detection)
+│   ├── libraries/           # Installs, tracks & updates model libraries downloaded from GitHub
+│   ├── openmodel/           # Tells slidercad-cli which model is open in the desktop app
 │   ├── presets/             # presets.json storage & sparse diffs
 │   ├── proctree/            # Stops a process with everything it started, on every system
+│   ├── readme/              # Library & model README.md files as HTML that is safe to show
+│   ├── remote/              # Outbound network access: GitHub API client & archive downloads
 │   ├── server/              # Web-portable Go net/http REST API + SSE (zero Wails imports)
 │   ├── setup/               # Python/uv detection, provisioning, starter downloads
 │   ├── skills/              # Bundled modeling-skill install & packaging
+│   ├── updates/             # Checks GitHub for a newer SliderCAD release
 │   ├── watcher/             # Recursive fsnotify hot-reload watcher
 │   └── worker/              # Persistent Python worker supervisor & bearer-token IPC
 ├── python/
@@ -81,6 +87,7 @@ slidercad/
 │   └── tests/               # Stdlib-only package unit tests
 ├── slidercad_worker/        # Persistent Python worker: AST discovery, render, export & update-defaults
 │   └── tests/               # Pytest unit suite (runs without build123d)
+├── slidercad_cli/           # Headless CLI for models, presets & exports (see docs/CLI.md)
 ├── frontend/                # Svelte 5 + TypeScript + Tailwind v4 + daisyUI v5 SPA
 ├── tests/e2e/               # Opaque-box E2E suite (//go:build e2e; see docs/TEST_INFRA.md)
 └── docs/                    # Contract, contributing, security, and testing docs
@@ -170,7 +177,7 @@ Formatting is owned by tools; run them rather than formatting by hand.
 - Keep pure logic and API clients in `frontend/src/lib/*.ts` with co-located
   `*.test.ts` Vitest tests; keep `.svelte` components focused on UI.
 - Use daisyUI v5 semantic theme tokens (`bg-base-100`, `text-base-content`,
-  `btn-primary`, etc.) so all 6 curated themes work consistently. Scope
+  `btn-primary`, etc.) so all three themes work consistently. Scope
   `three-cad-viewer` overrides under `#cad-viewer-root` in
   `frontend/src/styles.css`.
 - Keep `CadViewport` permanently mounted and lazy-loaded (no inline `<script>`
