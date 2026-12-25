@@ -681,7 +681,7 @@ dialog.studio-dialog {
 		--terminal-font-family: var(--font-mono);
 		--terminal-font-size: var(--text-xs);
 		--terminal-pad: calc(var(--spacing) * 2);
-		--terminal-ended-opacity: 0.5;
+		--terminal-failed-opacity: 0.5;
 		--terminal-black: var(--color-base-300);
 		--terminal-red: var(--error-text-color);
 		--terminal-green: var(--success-text-color);
@@ -2669,7 +2669,7 @@ dialog.studio-dialog {
 		visibility: hidden;
 	}
 
-	/* The AI Agent pane's body: the terminal, and until the first session the start screen over it. */
+	/* The AI Agent pane's body: the terminal, and over it what starts a session, before the first and after one. */
 	.agent-terminal {
 		position: relative;
 		flex: 1;
@@ -2687,8 +2687,8 @@ dialog.studio-dialog {
 	}
 
 	/* What an agent that failed left there, which may be a prompt that looks as if it still ran. */
-	.agent-terminal--ended .agent-terminal__screen {
-		opacity: var(--terminal-ended-opacity);
+	.agent-terminal--failed .agent-terminal__screen {
+		opacity: var(--terminal-failed-opacity);
 	}
 
 	.agent-terminal--idle .agent-terminal__screen {
@@ -2712,7 +2712,7 @@ dialog.studio-dialog {
 	}
 
 	.agent-start__library,
-	.agent-start__agents {
+	.agent-start__buttons {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
