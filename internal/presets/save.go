@@ -11,44 +11,6 @@ var ErrPresetExists = errors.New("a preset with that name already exists")
 // ErrPresetNotFound is returned when the preset to change is not in the scope given.
 var ErrPresetNotFound = errors.New("preset not found")
 
-// Values says what a saved preset stores: the UI's current values, kept as a sparse diff
-// against Baseline (what the preset sits on, as the worker's preset engine gives it), or in
-// full when FullSnapshot is set (for standalone spec presets, which have no Base to diff against).
-type Values struct {
-	FullSnapshot     bool
-	CurrentParams    map[string]any
-	Baseline         map[string]any
-	SchemaShape      map[string]any
-	ComponentPresets map[string]string
-}
-
-// stored returns the component presets and params a preset entry keeps.
-func (v Values) stored() (map[string]string, map[string]any) {
-	shape := v.SchemaShape
-	if shape == nil {
-		shape = v.Baseline
-	}
-	compPresets := normalizeComponentPresets(v.ComponentPresets)
-	if !v.FullSnapshot {
-		return compPresets, sparseDiffWithShape(v.CurrentParams, v.Baseline, shape)
-	}
-	params := FilterParams(v.CurrentParams, shape)
-	// A group that names a component preset still stores only what differs from it.
-	for compPath := range compPresets {
-		curSub, curOk := getMapAtPath(v.CurrentParams, compPath)
-		baseSub, baseOk := getMapAtPath(v.Baseline, compPath)
-		shapeSub, _ := getMapAtPath(shape, compPath)
-		curMap, curIsMap := curSub.(map[string]any)
-		baseMap, baseIsMap := baseSub.(map[string]any)
-		shapeMap, _ := shapeSub.(map[string]any)
-		if curOk && baseOk && curIsMap && baseIsMap {
-			subDiff := sparseDiffWithShape(curMap, baseMap, shapeMap)
-			setOrDeleteAtPath(params, compPath, subDiff, len(subDiff) == 0)
-		}
-	}
-	return compPresets, params
-}
-
 // CreateOptions describes a new preset.
 type CreateOptions struct {
 	Label       string
@@ -339,10 +301,23 @@ func dropUserLayerLocked(modelID, key string) error {
 	return writePresetFile(userPath, userFile)
 }
 
-// unverified resets a preset's verification after its values change, keeping the note.
-func unverified(v *Verification) *Verification {
-	if v == nil {
-		return nil
+// findMatchingKey locates an existing non-base preset key matching the given label
+// (case-insensitive trimmed label match first, then slugified key match).
+func findMatchingKey(entries PresetEntries, label string) (string, bool) {
+	trimmed := strings.TrimSpace(label)
+	if trimmed == "" || entries.Len() == 0 {
+		return "", false
 	}
-	return NormalizeVerification(&Verification{Status: StatusUnverified, Note: v.Note})
+
+	for k, e := range entries.All() {
+		if k != "base" && strings.EqualFold(strings.TrimSpace(e.Label), trimmed) {
+			return k, true
+		}
+	}
+
+	slug := Slugify(trimmed)
+	if slug != "base" && entries.Has(slug) {
+		return slug, true
+	}
+	return "", false
 }
