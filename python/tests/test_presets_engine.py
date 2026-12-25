@@ -644,3 +644,9 @@ def test_validate_presets_checks_base_label() -> None:
         {},
     )
     assert complete_base == []
+
+
+def test_a_blank_pick_does_not_turn_on_the_optional_group_around_it() -> None:
+    fields = [_group("lid", [_group("lid.screw", [], component_id="lib/screw")])]
+    preset = {"component_presets": {"lid.screw": "  "}}
+    assert resolve_preset({"lid": None}, fields, preset, {}) == {"lid": None}
