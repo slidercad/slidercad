@@ -77,13 +77,13 @@ func newFixture(t *testing.T, python string, withCLI bool) fixture {
 		writeFile(t, filepath.Join(cliDir, "slidercad_cli", "__main__.py"), "")
 	}
 	t.Setenv(fakePythonEnv, "1")
+	t.Setenv("PYTHONPATH", filepath.Join(root, "user-path"))
 	f := fixture{stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{}}
 	f.l = launcher{
 		configPath:    cfgPath,
 		cliDir:        cliDir,
 		openModelsDir: filepath.Join(root, "data", "open-models"),
 		version:       "v9.9.9",
-		environ:       append(os.Environ(), "PYTHONPATH="+filepath.Join(root, "user-path")),
 		stdin:         strings.NewReader(""),
 		stdout:        f.stdout,
 		stderr:        f.stderr,
@@ -230,12 +230,5 @@ func TestVersionNeedsNoSetup(t *testing.T) {
 	}
 	if got := f.stdout.String(); got != "slidercad-cli v9.9.9\n" {
 		t.Fatalf("stdout = %q", got)
-	}
-}
-
-func TestSetEnvReplacesExistingKey(t *testing.T) {
-	env := setEnv([]string{"A=1", "PYTHONPATH=old", "B=2"}, "PYTHONPATH", "new")
-	if got := strings.Join(env, ","); got != "A=1,B=2,PYTHONPATH=new" {
-		t.Fatalf("setEnv = %q", got)
 	}
 }

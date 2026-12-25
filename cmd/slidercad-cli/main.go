@@ -15,8 +15,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/openmodel"
@@ -30,13 +28,12 @@ const (
 	setupMessage = "Open SliderCAD once to finish setup."
 )
 
-// launcher holds everything run reads from the machine, so tests can point it at a temp folder.
+// launcher holds the paths and streams run uses, so tests can point it at a temp folder.
 type launcher struct {
 	configPath    string
 	cliDir        string
 	openModelsDir string
 	version       string
-	environ       []string
 	stdin         io.Reader
 	stdout        io.Writer
 	stderr        io.Writer
@@ -48,7 +45,6 @@ func main() {
 
 	l := launcher{
 		version: appVersion,
-		environ: os.Environ(),
 		stdin:   os.Stdin,
 		stdout:  os.Stdout,
 		stderr:  os.Stderr,
@@ -123,50 +119,16 @@ func (l launcher) fail(msg string) int {
 // empty value says that it is not.
 func (l launcher) pythonEnv() []string {
 	pythonPath := l.cliDir
-	if existing := lookupEnv(l.environ, "PYTHONPATH"); existing != "" {
+	if existing := os.Getenv("PYTHONPATH"); existing != "" {
 		pythonPath += string(os.PathListSeparator) + existing
 	}
-	env := l.environ
-	for _, kv := range [][2]string{
-		{"PYTHONPATH", pythonPath},
-		{"PYTHONSAFEPATH", "1"},
-		{"SLIDERCAD_SDK_DIR", l.cliDir},
-		{"SLIDERCAD_CONFIG_PATH", l.configPath},
-		{"SLIDERCAD_OPEN_MODEL_FILE", openmodel.Latest(l.openModelsDir)},
-		{"SLIDERCAD_VERSION", l.version},
-	} {
-		env = setEnv(env, kv[0], kv[1])
-	}
-	return env
-}
-
-func envKeyMatches(entry, key string) bool {
-	name, _, ok := strings.Cut(entry, "=")
-	if !ok {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(name, key)
-	}
-	return name == key
-}
-
-func lookupEnv(env []string, key string) string {
-	for _, entry := range env {
-		if envKeyMatches(entry, key) {
-			_, value, _ := strings.Cut(entry, "=")
-			return value
-		}
-	}
-	return ""
-}
-
-func setEnv(env []string, key, value string) []string {
-	out := make([]string, 0, len(env)+1)
-	for _, entry := range env {
-		if !envKeyMatches(entry, key) {
-			out = append(out, entry)
-		}
-	}
-	return append(out, key+"="+value)
+	// Of a name given twice, exec.Cmd uses the last value.
+	return append(os.Environ(),
+		"PYTHONPATH="+pythonPath,
+		"PYTHONSAFEPATH=1",
+		"SLIDERCAD_SDK_DIR="+l.cliDir,
+		"SLIDERCAD_CONFIG_PATH="+l.configPath,
+		"SLIDERCAD_OPEN_MODEL_FILE="+openmodel.Latest(l.openModelsDir),
+		"SLIDERCAD_VERSION="+l.version,
+	)
 }
