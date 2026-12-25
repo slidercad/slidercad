@@ -24,6 +24,9 @@
 	let ended = $derived(session !== null && !session.running && !agentSession.starting);
 	let failed = $derived(ended && session !== null && !endedWell(session));
 
+	/** Nothing in the terminal to see, so what starts a session is in its place. */
+	let idle = $derived(!session || (ended && !failed));
+
 	/** The terminal loads when the pane is first shown or a request is written, which names the agent. It stays. */
 	let Terminal = $state.raw<typeof import('./AgentTerminal.svelte').default>();
 	let loadError = $state('');
@@ -50,21 +53,22 @@
 </script>
 
 {#snippet restartButtons()}
-	{#if session?.can_continue}
-		<ToolbarButton
-			label="Continue"
-			title="Continue last session"
-			tone="primary"
-			onclick={() => void agentSession.start(session.agent_id, { resume: true })}
-		/>
-	{/if}
-	{#if session}
-		<ToolbarButton
-			label="New Session"
-			tone={session.can_continue ? 'neutral' : 'primary'}
-			onclick={() => void agentSession.start(session.agent_id)}
-		/>
-	{/if}
+	<div class="agent-start__buttons">
+		{#if session?.can_continue}
+			<ToolbarButton
+				label="Resume Last Session"
+				tone="primary"
+				onclick={() => void agentSession.start(session.agent_id, { resume: true })}
+			/>
+		{/if}
+		{#if session}
+			<ToolbarButton
+				label="New Session"
+				tone={session.can_continue ? 'neutral' : 'primary'}
+				onclick={() => void agentSession.start(session.agent_id)}
+			/>
+		{/if}
+	</div>
 {/snippet}
 
 <Pane pane="agent" id="agent-pane">
@@ -96,21 +100,21 @@
 	{/if}
 	{#if session && failed}
 		<div class="nav-pane__notice">
-			<Alert variant="warning" action={restartButtons}>
-				{session.agent_label} ended with an error (code {session.exit_code}).
+			<Alert variant="warning" title="{session.agent_label} ended with an error (code {session.exit_code}).">
+				{@render restartButtons()}
 			</Alert>
 		</div>
 	{/if}
-	<div class="agent-terminal" class:agent-terminal--idle={!session} class:agent-terminal--failed={failed}>
+	<div class="agent-terminal" class:agent-terminal--idle={idle} class:agent-terminal--failed={failed}>
 		{#if Terminal}
 			<Terminal />
 		{/if}
 		{#if !session}
 			<AgentStart />
-		{:else if ended && !failed}
+		{:else if idle}
 			<div class="agent-start">
 				<p role="status">{session.agent_label} has ended.</p>
-				<div class="agent-start__buttons">{@render restartButtons()}</div>
+				{@render restartButtons()}
 			</div>
 		{/if}
 	</div>

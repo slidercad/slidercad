@@ -242,7 +242,7 @@ describe('AgentPane', () => {
 	it('starts over from the menu while the agent runs, and from the pane once it has ended', async () => {
 		const menu = () => menuOf('Agent').textContent;
 		receive({ session });
-		expect(menu()).toContain('Continue Last Session');
+		expect(menu()).toContain('Resume Last Session');
 		button('New Session')!.click();
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', continue: false }]);
@@ -257,7 +257,7 @@ describe('AgentPane', () => {
 		expect(document.querySelector('.agent-terminal--failed')).not.toBeNull();
 		expect(menu()).not.toContain('Session');
 		expect(button('New Session')).toBeDefined();
-		button('Continue')!.click();
+		button('Resume Last Session')!.click();
 		await tick();
 		expect(sent[2]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
 	});
@@ -267,12 +267,14 @@ describe('AgentPane', () => {
 		const next = document.querySelector('.agent-start')!;
 		expect(next.textContent).toContain('Claude Code has ended.');
 		expect([...next.querySelectorAll('button')].map((each) => each.textContent!.trim())).toEqual([
-			'Continue',
+			'Resume Last Session',
 			'New Session',
 		]);
 		expect(document.querySelector('#agent-pane .alert')).toBeNull();
+		// Shown, it would lie over the buttons and take their clicks.
+		expect(document.querySelector('.agent-terminal--idle')).not.toBeNull();
 		receive({ session: { ...session, can_continue: false, running: false } });
-		expect(button('Continue')).toBeUndefined();
+		expect(button('Resume Last Session')).toBeUndefined();
 		expect(button('New Session')).toBeDefined();
 	});
 
