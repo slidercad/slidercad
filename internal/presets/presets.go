@@ -259,33 +259,21 @@ func sanitizeSlugForFilename(raw, fallback string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	s = nonSafeFilenameChar.ReplaceAllString(s, "_")
 	s = strings.Trim(s, "_-")
-	if s == "" || s == "." || s == ".." {
-		return fallback
-	}
 	if len(s) > 64 {
 		s = strings.Trim(s[:64], "_-")
-		if s == "" {
-			return fallback
-		}
+	}
+	if s == "" {
+		return fallback
 	}
 	return s
 }
 
+// extractModelStem returns the last segment of a model ID, which is its file's name without ".py",
+// or "" when that is no file name.
 func extractModelStem(modelID string) string {
 	s := strings.TrimSpace(modelID)
-	if s == "" {
-		return ""
-	}
-	if idx := strings.LastIndex(s, "/"); idx >= 0 {
-		s = s[idx+1:]
-	} else if _, local, ok := strings.Cut(s, "::"); ok {
-		if idx := strings.LastIndex(local, "__"); idx >= 0 {
-			s = local[idx+2:]
-		} else {
-			s = local
-		}
-	}
-	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\:`) {
+	s = s[strings.LastIndex(s, "/")+1:]
+	if s == "." || s == ".." || strings.ContainsAny(s, `\:`) {
 		return ""
 	}
 	return s
@@ -334,9 +322,6 @@ func UserRoot() (string, error) {
 // splitModelID separates a canonical model ID into its library slug and library-relative part.
 func splitModelID(modelID string) (libID, relLocal string) {
 	if l, r, ok := strings.Cut(modelID, "/"); ok {
-		return l, r
-	}
-	if l, r, ok := strings.Cut(modelID, "::"); ok {
 		return l, r
 	}
 	return "", modelID
