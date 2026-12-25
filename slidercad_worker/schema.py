@@ -11,7 +11,7 @@ from typing import Any, Literal, get_args, get_origin
 
 from slidercad._typing import is_union_type, safe_get_type_hints, unwrap_optional
 from slidercad.dynamic import is_dynamic
-from slidercad.params import build_spec_instance, is_spec, spec_preset_params, validate_spec_class
+from slidercad.params import build_instance, is_spec, spec_preset_params, validate_spec_class
 
 from . import discovery
 
@@ -313,7 +313,7 @@ def introspect_dataclass(
                 if isinstance(default_val, nested_cls):
                     nested_instance = default_val
                 elif default_val is None and comp_preset:
-                    nested_instance = build_spec_instance(nested_cls, spec_preset_params(nested_cls, comp_preset))
+                    nested_instance = build_instance(nested_cls, spec_preset_params(nested_cls, comp_preset))
             elif spec and isinstance(default_val, nested_cls):
                 nested_instance = default_val
             nested_fields, nested_defaults = introspect_dataclass(
