@@ -45,6 +45,11 @@ describe('terminalKey', () => {
 		expect(press('Ctrl+v', { mac: true })).toBe('terminal');
 	});
 
+	it('leaves every key to an input method that is composing', () => {
+		const event = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, isComposing: true });
+		expect(terminalKey(event, { mac: true, hasSelection: false })).toBe('terminal');
+	});
+
 	it('gives Shift+Enter a new line', () => {
 		expect(press('Shift+Enter')).toBe('newline');
 	});

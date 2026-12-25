@@ -30,6 +30,7 @@ describe('requests', () => {
 		const request = newModelRequest('/mine', ' A wall hook\n');
 		expect(request).toContain('SliderCAD model in /mine. Use the slidercad-modeling skill');
 		expect(request).toContain('The part: A wall hook\n\n');
+		expect(newModelRequest('/mi\x1bne', 'A lid')).toContain('model in /mi ne.');
 		expect(newModelRequest('/mine', ' ')).toContain('The part: [what it is');
 	});
 

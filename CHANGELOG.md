@@ -32,6 +32,9 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **A request to your AI agent no longer risks answering a question the agent is asking.** SliderCAD presses Enter once the agent shows the request, and could take other text for it: the word "pasted", an earlier request that came back into view, or the start of a new session. When it is not sure, the request waits for you to press **Send**.
 - **Continue goes on with your agent's last session in the library that session was in**, also when a request for another library is waiting.
 - **New Model… in the AI Agent pane is off in a read-only library**, as Edit Model… is.
+- **Ctrl+Shift+S, Ctrl+Shift+E and Ctrl+Shift+F no longer open SliderCAD's own dialogs and search** while you type to your AI agent, and **Ctrl+Shift+C** with nothing selected no longer empties the clipboard.
+- **You can select text in the AI Agent pane after an agent crashed or had to be killed**, and SliderCAD's shortcuts work while some is selected.
+- **A link in the AI Agent pane whose text is not its address shows the address** in a tooltip.
 
 ## [0.14.1] - 2026-12-23
 
