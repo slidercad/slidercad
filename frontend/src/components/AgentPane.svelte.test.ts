@@ -30,6 +30,7 @@ vi.mock('./AgentTerminal.svelte', async () => {
 });
 
 import * as api from '../lib/api';
+import { PANE_IDS, type Arrangement } from '../lib/layout';
 import { studio } from '../lib/studioState.svelte';
 import type { SkillsStatusResponse } from '../lib/types';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -57,6 +58,15 @@ const state = (changes: Partial<AgentState>): AgentState => ({
 	recent: [],
 	session: null,
 	...changes,
+});
+
+/** Three columns, which a narrow window folds the AI agent's out of. */
+const sideBySide = (): Arrangement => ({
+	left: [{ width: 280, slots: [{ height: 1, panes: ['explorer'] }] }],
+	right: [
+		{ width: 360, slots: [{ height: 1, panes: ['params', 'readme'] }] },
+		{ width: 520, slots: [{ height: 1, panes: ['agent'] }] },
+	],
 });
 
 describe('AgentPane', () => {
@@ -239,5 +249,34 @@ describe('AgentPane', () => {
 		button('Continue')!.click();
 		await tick();
 		expect(sent[1]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
+	});
+
+	it('starts nothing when a wider window gives it a place of its own', async () => {
+		workspaceLayout.width = 1000;
+		workspaceLayout.setArrangement(sideBySide());
+		workspaceLayout.bringToFront('params');
+		receive({ recent: ['claude'] });
+		sent.length = 0;
+
+		expect(workspaceLayout.isOpen('agent')).toBe(false);
+		workspaceLayout.width = 1920;
+		await tick();
+		await tick();
+		expect(workspaceLayout.isOpen('agent')).toBe(true);
+		expect(sent).toEqual([]);
+	});
+
+	it('is not opened by Restore Panes when its own button did not collapse it', async () => {
+		workspaceLayout.width = 1920;
+		workspaceLayout.setArrangement(sideBySide());
+		for (const pane of PANE_IDS) workspaceLayout.collapse([pane]);
+		receive({ recent: ['claude'] });
+		sent.length = 0;
+
+		workspaceLayout.toggleAll();
+		await tick();
+		expect(workspaceLayout.isCollapsed('params')).toBe(false);
+		expect(workspaceLayout.isCollapsed('agent')).toBe(true);
+		expect(sent).toEqual([]);
 	});
 });

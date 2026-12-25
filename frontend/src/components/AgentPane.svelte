@@ -42,11 +42,15 @@
 		}
 	}
 
-	// A pane that is on screen when SliderCAD starts was not opened by the user now, so nothing runs yet.
+	// Nothing runs for a pane the user did not open now: one on screen when SliderCAD starts, or one that a
+	// wider window gives a place of its own, out from behind another's tab.
+	let widthBefore = workspaceLayout.width;
 	$effect(() => {
+		const resized = workspaceLayout.width !== widthBefore;
+		widthBefore = workspaceLayout.width;
 		if (!onScreen) return;
 		agentSession.unseen = false;
-		if (mounted) agentSession.open();
+		if (mounted && !resized) agentSession.open();
 	});
 	onMount(() => {
 		mounted = true;

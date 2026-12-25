@@ -144,8 +144,11 @@ class WorkspaceLayout {
 
 	/** Whether any pane is on screen beside the 3D view. */
 	anyOnScreen = $derived(panesOf(this.screen).length > 0);
-	/** What toggleAll last collapsed, which is what it opens again. */
-	private collapsedByToggle: PaneId[] = PANE_IDS;
+	/**
+	 * What toggleAll last collapsed, which is what it opens again. Before that, every pane but the AI agent,
+	 * as opening that one starts a program.
+	 */
+	private collapsedByToggle: PaneId[] = PANE_IDS.filter((pane) => pane !== 'agent');
 
 	/** Collapses every column that is on screen, or opens them again once none is. */
 	toggleAll(): void {
