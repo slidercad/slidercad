@@ -10,91 +10,52 @@ import (
 	"github.com/slidercad/slidercad/internal/testutil"
 )
 
-func TestStudioVenvDirOSPaths(t *testing.T) {
+func TestDataDirOnEverySystem(t *testing.T) {
 	home := filepath.Join(string(os.PathSeparator), "Users", "maker")
-	homeFn := func() (string, error) { return home, nil }
-
-	darwinPath, err := studioVenvDirForOS("darwin", func(string) string { return "" }, homeFn)
-	if err != nil {
-		t.Fatalf("darwin error: %v", err)
-	}
-	wantDarwin := filepath.Join(home, "Library", "Caches", AppDirName, "venv")
-	if darwinPath != wantDarwin {
-		t.Fatalf("darwin path = %q, want %q", darwinPath, wantDarwin)
-	}
-	if strings.Contains(darwinPath, " ") {
-		t.Fatalf("darwin venv path must be space-free, got %q", darwinPath)
-	}
-
-	linuxXDG, err := studioVenvDirForOS("linux", func(k string) string {
-		if k == "XDG_DATA_HOME" {
-			return "/var/tmp/xdg-data"
+	elsewhere := filepath.Join(string(os.PathSeparator), "var", "tmp", "data")
+	for _, c := range []struct{ goos, variable, want string }{
+		{"darwin", "", filepath.Join(home, "Library", "Caches", AppDirName)},
+		{"darwin", "XDG_DATA_HOME", filepath.Join(home, "Library", "Caches", AppDirName)},
+		{"linux", "XDG_DATA_HOME", filepath.Join(elsewhere, AppDirName)},
+		{"linux", "", filepath.Join(home, ".local", "share", AppDirName)},
+		{"windows", "LOCALAPPDATA", filepath.Join(elsewhere, AppDirName)},
+		{"windows", "", filepath.Join(home, "AppData", "Local", AppDirName)},
+	} {
+		getenv := func(name string) string {
+			if name == c.variable {
+				return elsewhere
+			}
+			return ""
 		}
-		return ""
-	}, homeFn)
-	if err != nil {
-		t.Fatalf("linux XDG error: %v", err)
-	}
-	if linuxXDG != filepath.Join("/var/tmp/xdg-data", AppDirName, "venv") {
-		t.Fatalf("linux XDG path = %q", linuxXDG)
-	}
-
-	linuxFallback, err := studioVenvDirForOS("linux", func(string) string { return "" }, homeFn)
-	if err != nil {
-		t.Fatalf("linux fallback error: %v", err)
-	}
-	if linuxFallback != filepath.Join(home, ".local", "share", AppDirName, "venv") {
-		t.Fatalf("linux fallback path = %q", linuxFallback)
-	}
-
-	winEnv, err := studioVenvDirForOS("windows", func(k string) string {
-		if k == "LOCALAPPDATA" {
-			return filepath.Join(home, "AppData", "Local")
+		got, err := dataDir(c.goos, getenv, func() (string, error) { return home, nil })
+		if err != nil || got != c.want {
+			t.Errorf("%s with %q set: %q (%v), want %q", c.goos, c.variable, got, err, c.want)
 		}
-		return ""
-	}, homeFn)
-	if err != nil {
-		t.Fatalf("windows env error: %v", err)
-	}
-	if winEnv != filepath.Join(home, "AppData", "Local", AppDirName, "venv") {
-		t.Fatalf("windows env path = %q", winEnv)
-	}
-
-	darwinUV, err := studioUVPathForOS("darwin", func(string) string { return "" }, homeFn)
-	if err != nil {
-		t.Fatalf("darwin uv path error: %v", err)
-	}
-	if darwinUV != filepath.Join(home, "Library", "Caches", AppDirName, "tools", "uv") {
-		t.Fatalf("darwin uv path = %q", darwinUV)
-	}
-
-	linuxUV, err := studioUVPathForOS("linux", func(string) string { return "" }, homeFn)
-	if err != nil {
-		t.Fatalf("linux uv path error: %v", err)
-	}
-	if linuxUV != filepath.Join(home, ".local", "share", AppDirName, "tools", "uv") {
-		t.Fatalf("linux uv path = %q", linuxUV)
-	}
-
-	winUV, err := studioUVPathForOS("windows", func(k string) string {
-		if k == "LOCALAPPDATA" {
-			return filepath.Join(home, "AppData", "Local")
+		if strings.Contains(got, " ") {
+			t.Errorf("%s: the managed venv needs a path without spaces, got %q", c.goos, got)
 		}
-		return ""
-	}, homeFn)
-	if err != nil {
-		t.Fatalf("windows uv path error: %v", err)
 	}
-	if winUV != filepath.Join(home, "AppData", "Local", AppDirName, "tools", "uv.exe") {
-		t.Fatalf("windows uv path = %q", winUV)
-	}
+}
 
-	winFallback, err := studioVenvDirForOS("windows", func(string) string { return "" }, homeFn)
+func TestFoldersInTheDataDir(t *testing.T) {
+	testutil.IsolateHome(t)
+	base, err := dataDir(runtime.GOOS, os.Getenv, os.UserHomeDir)
 	if err != nil {
-		t.Fatalf("windows fallback error: %v", err)
+		t.Fatal(err)
 	}
-	if winFallback != filepath.Join(home, "AppData", "Local", AppDirName, "venv") {
-		t.Fatalf("windows fallback path = %q", winFallback)
+	uv := filepath.Join("tools", "uv")
+	if runtime.GOOS == "windows" {
+		uv += ".exe"
+	}
+	for want, get := range map[string]func() (string, error){
+		"venv":        StudioVenvDir,
+		"cli":         CLIDir,
+		"open-models": OpenModelsDir,
+		uv:            StudioUVPath,
+	} {
+		if got, err := get(); err != nil || got != filepath.Join(base, want) {
+			t.Errorf("%s is at %q (%v), want it in %q", want, got, err, base)
+		}
 	}
 }
 
@@ -125,24 +86,5 @@ func TestSamePath(t *testing.T) {
 	wantCase := runtime.GOOS == "windows"
 	if gotCase != wantCase {
 		t.Fatalf("SamePath(%q, %q) = %v, want %v on %s", target, altCase, gotCase, wantCase, runtime.GOOS)
-	}
-}
-
-func TestCLIDirSitsBesideManagedVenv(t *testing.T) {
-	home := filepath.Join(string(os.PathSeparator), "Users", "maker")
-	homeFn := func() (string, error) { return home, nil }
-	noEnv := func(string) string { return "" }
-	for _, goos := range []string{"darwin", "linux", "windows"} {
-		venv, err := studioVenvDirForOS(goos, noEnv, homeFn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cli, err := cliDirForOS(goos, noEnv, homeFn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if filepath.Dir(cli) != filepath.Dir(venv) || filepath.Base(cli) != "cli" {
-			t.Fatalf("%s: CLI dir %q is not a 'cli' folder beside the venv %q", goos, cli, venv)
-		}
 	}
 }

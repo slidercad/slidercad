@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,20 +17,11 @@ func VenvPythonExecutable(venvDir string) string {
 	return filepath.Join(venvDir, "bin", "python")
 }
 
-// StudioVenvPython returns the Python executable inside SliderCAD's shared managed venv if present.
-func StudioVenvPython() string {
-	venvDir, err := StudioVenvDir()
-	if err != nil {
-		return ""
-	}
-	candidates := []string{
-		filepath.Join(venvDir, "bin", "python"),
-		filepath.Join(venvDir, "bin", "python3"),
-	}
-	if runtime.GOOS == "windows" {
-		candidates = []string{
-			filepath.Join(venvDir, "Scripts", "python.exe"),
-		}
+// venvPython returns the Python executable inside a venv directory if present.
+func venvPython(venvDir string) string {
+	candidates := []string{VenvPythonExecutable(venvDir)}
+	if runtime.GOOS != "windows" {
+		candidates = append(candidates, filepath.Join(venvDir, "bin", "python3"))
 	}
 	for _, cand := range candidates {
 		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
@@ -39,30 +31,22 @@ func StudioVenvPython() string {
 	return ""
 }
 
+// StudioVenvPython returns the Python executable inside SliderCAD's shared managed venv if present.
+func StudioVenvPython() string {
+	venvDir, err := StudioVenvDir()
+	if err != nil {
+		return ""
+	}
+	return venvPython(venvDir)
+}
+
 // FindDirVenvPython returns the Python executable inside <dir>/.venv or <dir>/venv if present.
 func FindDirVenvPython(dir string) string {
 	root := ExpandPath(dir)
 	if root == "" {
 		return ""
 	}
-	candidates := []string{
-		filepath.Join(root, ".venv", "bin", "python"),
-		filepath.Join(root, ".venv", "bin", "python3"),
-		filepath.Join(root, "venv", "bin", "python"),
-		filepath.Join(root, "venv", "bin", "python3"),
-	}
-	if runtime.GOOS == "windows" {
-		candidates = []string{
-			filepath.Join(root, ".venv", "Scripts", "python.exe"),
-			filepath.Join(root, "venv", "Scripts", "python.exe"),
-		}
-	}
-	for _, cand := range candidates {
-		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-			return cand
-		}
-	}
-	return ""
+	return cmp.Or(venvPython(filepath.Join(root, ".venv")), venvPython(filepath.Join(root, "venv")))
 }
 
 // ResolvePython determines the shared Python executable to use:

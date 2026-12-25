@@ -77,104 +77,66 @@ func FilePath() (string, error) {
 	return filepath.Join(dir, "config.json"), nil
 }
 
-func studioDataDirForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
+// dataDir returns the space-free folder SliderCAD keeps its own files in, on the given system:
+// - darwin: ~/Library/Caches/slidercad
+// - windows: %LOCALAPPDATA%\slidercad
+// - linux/other: $XDG_DATA_HOME/slidercad or ~/.local/share/slidercad
+func dataDir(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
+	variable, underHome := "XDG_DATA_HOME", filepath.Join(".local", "share")
 	switch goos {
 	case "darwin":
-		home, err := userHome()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, "Library", "Caches", AppDirName), nil
+		variable, underHome = "", filepath.Join("Library", "Caches")
 	case "windows":
-		if local := strings.TrimSpace(getenv("LOCALAPPDATA")); local != "" {
-			return filepath.Join(local, AppDirName), nil
-		}
-		home, err := userHome()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, "AppData", "Local", AppDirName), nil
-	default:
-		if xdg := strings.TrimSpace(getenv("XDG_DATA_HOME")); xdg != "" {
-			return filepath.Join(xdg, AppDirName), nil
-		}
-		home, err := userHome()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, ".local", "share", AppDirName), nil
+		variable, underHome = "LOCALAPPDATA", filepath.Join("AppData", "Local")
 	}
-}
-
-// StudioVenvDir returns the space-free OS-native path to SliderCAD's shared managed virtual environment:
-// - darwin: ~/Library/Caches/slidercad/venv
-// - windows: %LOCALAPPDATA%\slidercad\venv
-// - linux/other: $XDG_DATA_HOME/slidercad/venv or ~/.local/share/slidercad/venv
-func StudioVenvDir() (string, error) {
-	return studioVenvDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
-}
-
-func studioVenvDirForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
-	base, err := studioDataDirForOS(goos, getenv, userHome)
+	if variable != "" {
+		if base := strings.TrimSpace(getenv(variable)); base != "" {
+			return filepath.Join(base, AppDirName), nil
+		}
+	}
+	home, err := userHome()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "venv"), nil
+	return filepath.Join(home, underHome, AppDirName), nil
+}
+
+func dataSubdir(name string) (string, error) {
+	base, err := dataDir(runtime.GOOS, os.Getenv, os.UserHomeDir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, name), nil
+}
+
+// StudioVenvDir returns SliderCAD's shared managed virtual environment.
+func StudioVenvDir() (string, error) {
+	return dataSubdir("venv")
 }
 
 // CLIDir returns the folder slidercad-cli runs its Python from. The app writes the CLI, the
 // worker it drives and the bundled slidercad package there on startup, beside the managed venv,
 // so the launcher finds a stable copy rather than the worker's per-launch temp folder.
 func CLIDir() (string, error) {
-	return cliDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
-}
-
-func cliDirForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
-	base, err := studioDataDirForOS(goos, getenv, userHome)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "cli"), nil
+	return dataSubdir("cli")
 }
 
 // OpenModelsDir returns the folder where running apps say which model they have open, for
 // slidercad-cli to read (see internal/openmodel).
 func OpenModelsDir() (string, error) {
-	base, err := studioDataDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "open-models"), nil
+	return dataSubdir("open-models")
 }
 
-// StudioToolsDir returns the OS-native path to SliderCAD's managed helper binaries directory (e.g. uv).
-func StudioToolsDir() (string, error) {
-	return studioToolsDirForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
-}
-
-func studioToolsDirForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
-	base, err := studioDataDirForOS(goos, getenv, userHome)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "tools"), nil
-}
-
-// StudioUVPath returns the OS-native path to SliderCAD's managed uv binary.
+// StudioUVPath returns SliderCAD's managed uv binary.
 func StudioUVPath() (string, error) {
-	return studioUVPathForOS(runtime.GOOS, os.Getenv, os.UserHomeDir)
-}
-
-func studioUVPathForOS(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
-	toolsDir, err := studioToolsDirForOS(goos, getenv, userHome)
+	toolsDir, err := dataSubdir("tools")
 	if err != nil {
 		return "", err
 	}
-	name := "uv"
-	if goos == "windows" {
-		name = "uv.exe"
+	if runtime.GOOS == "windows" {
+		return filepath.Join(toolsDir, "uv.exe"), nil
 	}
-	return filepath.Join(toolsDir, name), nil
+	return filepath.Join(toolsDir, "uv"), nil
 }
 
 // DefaultWorkspaceDir returns the managed parent directory for what SliderCAD
