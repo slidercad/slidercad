@@ -100,6 +100,9 @@ type pageCommand struct {
 // through a reload.
 type Manager struct {
 	store *config.Store
+	// ctx is cancelled when SliderCAD quits.
+	ctx    context.Context
+	cancel context.CancelFunc
 	// look finds the agents and the folders they need on PATH.
 	look func(context.Context) ([]installed, []string)
 
@@ -131,6 +134,7 @@ func NewManager(store *config.Store) *Manager {
 		folders := searchFolders(loginShellPath(ctx))
 		return findAgents(folders), folders
 	}}
+	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.changed = sync.NewCond(&m.mu)
 	return m
 }
@@ -239,7 +243,7 @@ func (m *Manager) session() *session {
 
 func (m *Manager) findAgents() {
 	m.mu.Lock()
-	if m.looking {
+	if m.looking || m.closed {
 		m.mu.Unlock()
 		return
 	}
@@ -247,12 +251,13 @@ func (m *Manager) findAgents() {
 	m.sendState()
 	m.mu.Unlock()
 
-	agents, folders := m.look(context.Background())
+	agents, folders := m.look(m.ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.agents, m.folders = agents, folders
 	m.looking, m.looked = false, true
+	m.changed.Broadcast()
 	m.sendState()
 }
 
@@ -416,12 +421,19 @@ func (m *Manager) setEnding(ending bool) {
 	m.changed.Broadcast()
 }
 
-// Close stops the agent for good, when SliderCAD quits.
+// Close stops the agent for good, and a search for agents with the shell it runs, when SliderCAD quits.
 func (m *Manager) Close() {
+	m.cancel()
 	m.mu.Lock()
 	m.closed = true
 	m.mu.Unlock()
 	m.stop()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for m.looking {
+		m.changed.Wait()
+	}
 }
 
 // sendState sends the pane its State. Call it with mu held.

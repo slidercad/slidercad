@@ -429,6 +429,28 @@ func TestStopEndsAnAgentThatDoesNotReadItsInput(t *testing.T) {
 	p.waitFor("end", func(s State, _ string) bool { return !s.Session.Running })
 }
 
+func TestCloseEndsTheSearchForAgents(t *testing.T) {
+	m := newTestManager(t)
+	searching, ended := make(chan struct{}), make(chan struct{})
+	m.look = func(ctx context.Context) ([]installed, []string) {
+		close(searching)
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+		close(ended)
+		return nil, nil
+	}
+	connect(t, m)
+	<-searching
+	m.Close()
+	select {
+	case <-ended:
+	default:
+		t.Error("the search went on after SliderCAD quit")
+	}
+}
+
 // notText is what a terminal acts on instead of showing. Windows adds some of its own to what an agent prints.
 var notText = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\s`)
 
