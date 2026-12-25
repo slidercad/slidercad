@@ -1592,7 +1592,7 @@ def test_library_root_is_the_folder_added_whatever_it_is_called(tmp_path: Path) 
 
     libraries = library_isolation.Libraries()
     libraries.configure([{"id": "repo-models", "name": "Models", "path": str(repo / "models")}])
-    assert libraries.get("repo-models")["import_roots"] == [(repo / "models").resolve()]
+    assert libraries.get("repo-models")["root"] == (repo / "models").resolve()
 
 
 def test_library_namespace_never_shadows_active_library_local_packages(tmp_path: Path, cad_warmup_done: None) -> None:

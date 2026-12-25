@@ -124,8 +124,7 @@ def _cross_library_namespace_hint(
         return ""
     suggestions: list[str] = []
     for alias, target_lib in sorted(resolved_namespaces.items()):
-        roots = target_lib.get("import_roots") or []
-        if library_isolation.module_resolves_under_roots(missing, roots):
+        if library_isolation.module_resolves_under_roots(missing, [target_lib["root"]]):
             suggestions.append(f"'{alias}.{missing}'")
             if len(suggestions) >= 3:
                 break

@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from slidercad._manifest import read_manifest
 from slidercad.libraries import _slidercad_config_path
 from slidercad.presets import resolve_component_preset, resolve_preset
 
@@ -127,8 +128,8 @@ def find_ad_hoc_library_root(target: Path) -> Path:
 
 
 def _entry_for_dir(root: Path, used_ids: set[str]) -> dict[str, Any]:
-    manifest, _ = library_isolation.parse_library_manifest(root)
-    base_slug = library_isolation.slugify_library_id(manifest.get("id") or root.name)
+    manifest, _ = read_manifest(root)
+    base_slug = library_isolation.slugify_library_id(manifest["id"] or root.name)
     lib_id = _unique_library_id(base_slug, used_ids)
     return {
         "id": lib_id,

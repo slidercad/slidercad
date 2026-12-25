@@ -26,46 +26,50 @@ runs in this one interpreter; it hands the actual work to the modules below.
 
 ## Modules
 
-| Module               | What it owns                                                                                                                                                    |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `__main__`           | Command line, startup, the `READY` handshake.                                                                                                                   |
-| `bootstrap`          | Put the bundled `slidercad` SDK first on `sys.path` before importing worker/CLI modules.                                                                        |
-| `http_api`           | Loopback HTTP server: host and token checks, body limits, routing.                                                                                              |
-| `state`              | `WorkerState` (one method per route, the lock, render supersession) and `RenderCache`.                                                                          |
-| `errors`             | `HttpError`, an exception carrying an HTTP status back to Go.                                                                                                   |
-| `cad_warmup`         | Importing build123d / OCP in the background, and what was found.                                                                                                |
-| `library_isolation`  | `Libraries`: the configured libraries, their `library.json`, and keeping each library's imports apart (`sys.path`, module snapshots, cross-library namespaces). |
-| `discovery`          | Finding models by parsing source, never importing it; the per-file parse cache.                                                                                 |
-| `model_loader`       | Importing a model file and calling its entrypoint; capturing `show()` from plain scripts.                                                                       |
-| `import_diagnostics` | Rewriting `ImportError`s into messages that say what to fix.                                                                                                    |
-| `schema`             | Turning a Params dataclass (or a function signature) into the UI's parameter schema.                                                                            |
-| `coercion`           | Turning the UI's JSON values back into the types a model declares.                                                                                              |
-| `presets`            | Where a model's `presets.json` lives; reading a component preset. Go owns presets otherwise.                                                                    |
-| `update_defaults`    | "Save as defaults": rewriting default literals in a model's source.                                                                                             |
-| `rename`             | Renaming a model's display name, file or folder.                                                                                                                |
-| `source_edit`        | Shared machinery for source edits: `SourceFile`, `apply_spans`, literal formatting, atomic writes.                                                              |
-| `tessellate`         | Turning build results into the mesh payload the viewer draws.                                                                                                   |
-| `export`             | Writing STL / STEP / 3MF, quality presets, export file names.                                                                                                   |
+| Module               | What it owns                                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `__main__`           | Command line, startup, the `READY` handshake.                                                                                            |
+| `bootstrap`          | Put the bundled `slidercad` SDK first on `sys.path` before importing worker/CLI modules.                                                 |
+| `http_api`           | Loopback HTTP server: host and token checks, body limits, routing.                                                                       |
+| `state`              | `WorkerState` (one method per route, the lock, render supersession) and `RenderCache`.                                                   |
+| `errors`             | `HttpError`, an exception carrying an HTTP status back to Go.                                                                            |
+| `cad_warmup`         | Importing build123d / OCP in the background, and what was found.                                                                         |
+| `library_isolation`  | `Libraries`: the configured libraries and keeping each library's imports apart (`sys.path`, module snapshots, cross-library namespaces). |
+| `discovery`          | Finding models by parsing source, never importing it; the per-file parse cache.                                                          |
+| `model_loader`       | Importing a model file and calling its entrypoint; capturing `show()` from plain scripts.                                                |
+| `import_diagnostics` | Rewriting `ImportError`s into messages that say what to fix.                                                                             |
+| `schema`             | Turning a Params dataclass (or a function signature) into the UI's parameter schema.                                                     |
+| `coercion`           | Turning the UI's JSON values back into the types a model declares.                                                                       |
+| `presets`            | Where a model's `presets.json` lives; reading a component preset. Go owns presets otherwise.                                             |
+| `update_defaults`    | "Save as defaults": rewriting default literals in a model's source.                                                                      |
+| `rename`             | Renaming a model's display name, file or folder.                                                                                         |
+| `source_edit`        | Shared machinery for source edits: `SourceFile`, `apply_spans`, literal formatting, atomic writes.                                       |
+| `tessellate`         | Turning build results into the mesh payload the viewer draws.                                                                            |
+| `export`             | Writing STL / STEP / 3MF, quality presets, export file names.                                                                            |
+
+`library.json` itself, and which library meets a `requires` entry, are read by
+the SDK's `slidercad._manifest`, so the app, the CLI and standalone scripts
+agree.
 
 ## Where to look when…
 
-| Symptom                                                             | Start in                                                                          |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| A model is missing from the Explorer, or listed with the wrong tier | `discovery` (`iter_model_files`, `inspect_script_ast`)                            |
-| An Explorer row flickers while a file is being edited               | `discovery.read_model_file` (last-good-parse fallback)                            |
-| `ModuleNotFoundError` / `ImportError` from a model                  | `import_diagnostics`, then `library_isolation`                                    |
-| One library picks up another library's `utils` or `components`      | `library_isolation.Libraries.activate`                                            |
-| `import other_library.x` fails across libraries                     | `library_isolation.Libraries.resolve_namespaces` and the library's `library.json` |
-| A slider has the wrong range, type or label                         | `schema`                                                                          |
-| A value from the UI reaches the model as the wrong type             | `coercion`                                                                        |
-| A plain script shows nothing, or the wrong shape                    | `model_loader.extract_script_geometry`                                            |
-| A render is slow to update, or appears stale                        | `state.WorkerState.render` (supersession, `RenderCache`)                          |
-| Mesh looks wrong, or colours and names are off                      | `tessellate`                                                                      |
-| Export fails, or the file name is wrong                             | `export` (`filename_stem` for names)                                              |
-| "Save as defaults" refuses a field, or writes the wrong thing       | `update_defaults` (one `_plan_*` function per kind of field)                      |
-| Rename refused or left files behind                                 | `rename.apply`                                                                    |
-| An edit to a model file broke its formatting or encoding            | `source_edit.SourceFile` / `apply_spans`                                          |
-| The worker never reports ready, or Go cannot reach it               | `__main__`, `http_api`, then `internal/worker` on the Go side                     |
+| Symptom                                                             | Start in                                                                   |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| A model is missing from the Explorer, or listed with the wrong tier | `discovery` (`iter_model_files`, `inspect_script_ast`)                     |
+| An Explorer row flickers while a file is being edited               | `discovery.read_model_file` (last-good-parse fallback)                     |
+| `ModuleNotFoundError` / `ImportError` from a model                  | `import_diagnostics`, then `library_isolation`                             |
+| One library picks up another library's `utils` or `components`      | `library_isolation.Libraries.activate`                                     |
+| `import other_library.x` fails across libraries                     | `library_isolation.Libraries.resolve_namespaces` and `slidercad._manifest` |
+| A slider has the wrong range, type or label                         | `schema`                                                                   |
+| A value from the UI reaches the model as the wrong type             | `coercion`                                                                 |
+| A plain script shows nothing, or the wrong shape                    | `model_loader.extract_script_geometry`                                     |
+| A render is slow to update, or appears stale                        | `state.WorkerState.render` (supersession, `RenderCache`)                   |
+| Mesh looks wrong, or colours and names are off                      | `tessellate`                                                               |
+| Export fails, or the file name is wrong                             | `export` (`filename_stem` for names)                                       |
+| "Save as defaults" refuses a field, or writes the wrong thing       | `update_defaults` (one `_plan_*` function per kind of field)               |
+| Rename refused or left files behind                                 | `rename.apply`                                                             |
+| An edit to a model file broke its formatting or encoding            | `source_edit.SourceFile` / `apply_spans`                                   |
+| The worker never reports ready, or Go cannot reach it               | `__main__`, `http_api`, then `internal/worker` on the Go side              |
 
 ## Conventions
 

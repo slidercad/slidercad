@@ -10,7 +10,6 @@ and STL/STEP/3MF exports into the library's ``exports/`` folder.
 from __future__ import annotations
 
 import argparse
-import inspect
 import types
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import is_dataclass
@@ -19,7 +18,7 @@ from typing import Any, Literal, cast
 
 from ._naming import canonical_params_name, entrypoint_name, is_params_name, preview_name
 from .class_presets import load_preset
-from .libraries import _find_current_library_root
+from .libraries import _find_current_library_root, caller_frame
 from .params import _read_presets_doc
 
 ExportFormat = Literal["stl", "step", "3mf"]
@@ -86,12 +85,8 @@ def get_exports_dir(
         path = None
 
     if caller_file is None:
-        frame = inspect.currentframe()
-        try:
-            caller = frame.f_back if frame is not None else None
-            caller_file = caller.f_code.co_filename if caller is not None else ""
-        finally:
-            del frame
+        caller = caller_frame()
+        caller_file = caller.f_code.co_filename if caller is not None else ""
 
     root = _find_current_library_root(caller_file) or Path.cwd()
     if path is None:
@@ -180,12 +175,8 @@ def run_model(
     formats = _normalize_export_formats(export)
 
     if caller_file is None:
-        frame = inspect.currentframe()
-        try:
-            caller = frame.f_back if frame is not None else None
-            caller_file = caller.f_code.co_filename if caller is not None else ""
-        finally:
-            del frame
+        caller = caller_frame()
+        caller_file = caller.f_code.co_filename if caller is not None else ""
 
     exported: list[Path] = []
 
@@ -284,13 +275,9 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
         ns = vars(module)
         caller_file_raw = getattr(module, "__file__", None)
     else:
-        frame = inspect.currentframe()
-        try:
-            caller = frame.f_back if frame is not None else None
-            ns = caller.f_globals if caller is not None else {}
-            caller_file_raw = ns.get("__file__")
-        finally:
-            del frame
+        caller = caller_frame()
+        ns = caller.f_globals if caller is not None else {}
+        caller_file_raw = ns.get("__file__")
 
     if not caller_file_raw:
         raise RuntimeError("slidercad.main() requires a module with __file__")

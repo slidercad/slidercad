@@ -5,21 +5,18 @@ Read the Libraries class first; the functions above it are the mechanics it uses
 
 from __future__ import annotations
 
-import importlib.machinery
 import importlib.util
-import json
-import keyword
 import os
 import re
 import sys
-import types
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-# The bundled SDK sits beside this package, and standalone runs use the same module, so the
-# rule for resolving a library's own imports exists exactly once.
+# The bundled SDK sits beside this package, and standalone runs use the same modules, so the
+# rules for finding a library and resolving its own imports exist exactly once.
 from slidercad import _library_imports
+from slidercad._manifest import libraries_meeting, namespace_id, read_manifest
 
 from . import discovery, errors
 
@@ -29,117 +26,27 @@ def slugify_library_id(raw: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(raw).strip().lower()).strip("-") or "library"
 
 
-def normalize_namespace_id(raw: Any) -> str:
-    """Normalize a string into a valid lowercase Python identifier, or empty string."""
-    if not isinstance(raw, str):
-        return ""
-    s = re.sub(r"[^a-z0-9_]+", "_", raw.strip().lower()).strip("_")
-    if not s or not s.isidentifier() or keyword.iskeyword(s):
-        return ""
-    return s
-
-
-def _normalize_source(raw: Any) -> str:
-    """Normalize a repository source URL/slug for matching (e.g. github.com/owner/repo)."""
-    if not isinstance(raw, str):
-        return ""
-    s = raw.strip()
-    if not s:
-        return ""
-    for prefix in ("https://", "http://", "ssh://", "git://"):
-        if s.lower().startswith(prefix):
-            s = s[len(prefix) :]
-            break
-    if s.startswith("git@") and ":" in s:
-        host, rest = s[4:].split(":", 1)
-        s = f"{host}/{rest}"
-    s = s.rstrip("/")
-    if s.lower().endswith(".git"):
-        s = s[:-4]
-    return s.rstrip("/").lower()
-
-
-def _repo_name_from_source(source: str) -> str:
-    if not source:
-        return ""
-    return normalize_namespace_id(source.rsplit("/", 1)[-1])
-
-
-def parse_library_manifest(root: Path) -> tuple[dict[str, Any], str]:
-    """Read optional `library.json` at `root`, returning (manifest_dict, error_message)."""
-    empty: dict[str, Any] = {"id": "", "source": "", "requires": []}
-    manifest_path = root / "library.json"
-    if not manifest_path.is_file():
-        return empty, ""
-    try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
-        return empty, f"Invalid library.json: {exc}"
-    if not isinstance(raw, dict):
-        return empty, "Invalid library.json: root must be a JSON object"
-
-    manifest_id = normalize_namespace_id(raw.get("id"))
-    source = _normalize_source(raw.get("source"))
-    requires: list[dict[str, str]] = []
-    raw_reqs = raw.get("requires")
-    if isinstance(raw_reqs, list):
-        for item in raw_reqs:
-            if not isinstance(item, dict):
-                continue
-            req_id = normalize_namespace_id(item.get("id"))
-            req_source = _normalize_source(item.get("source"))
-            alias = normalize_namespace_id(item.get("as")) or req_id or _repo_name_from_source(req_source)
-            if not alias or (not req_id and not req_source):
-                continue
-            requires.append({"id": req_id, "source": req_source, "alias": alias})
-
-    return {"id": manifest_id, "source": source, "requires": requires}, ""
-
-
-def make_library_namespace_module(alias: str, import_roots: list[Path]) -> types.ModuleType:
-    """Create a synthetic PEP 420 namespace package mapping `alias` to `import_roots`."""
-    locs = [str(r) for r in import_roots]
-    spec = importlib.machinery.ModuleSpec(alias, loader=None, is_package=True)
-    spec.submodule_search_locations = locs
-    mod = importlib.util.module_from_spec(spec)
-    mod.__path__ = list(locs)
-    setattr(mod, _library_imports.NAMESPACE_MARKER, True)
-    return mod
-
-
 def module_belongs_to_roots(mod: Any, roots: list[Path]) -> bool:
     """Detect whether a loaded module or namespace package originates under any of `roots`."""
-    if not roots:
-        return False
-    mod_file = getattr(mod, "__file__", None)
-    if mod_file:
-        try:
-            if path_is_within(Path(mod_file).resolve(), roots):
-                return True
-        except Exception:
-            pass
+    return bool(roots) and any(path_is_within(location, roots) for location in _module_locations(mod))
 
-    # Handle PEP 420 namespace packages (e.g. utils/ or components/ without __init__.py)
-    mod_path = getattr(mod, "__path__", None)
-    if mod_path is not None:
-        try:
-            for entry in list(mod_path):
-                if path_is_within(Path(str(entry)).resolve(), roots):
-                    return True
-        except Exception:
-            pass
 
+def _module_locations(mod: Any) -> Iterator[Path]:
+    """The file a module was loaded from and, for a package, the folders it holds.
+
+    A PEP 420 namespace package (a folder without __init__.py) has only the folders. Reading them
+    fails once its parent package is gone, so each place is read on its own.
+    """
     spec = getattr(mod, "__spec__", None)
-    locs = getattr(spec, "submodule_search_locations", None) if spec is not None else None
-    if locs is not None:
+    for places in (
+        [getattr(mod, "__file__", None)],
+        getattr(mod, "__path__", None),
+        getattr(spec, "submodule_search_locations", None),
+    ):
         try:
-            for entry in list(locs):
-                if path_is_within(Path(str(entry)).resolve(), roots):
-                    return True
+            yield from [Path(str(place)).resolve() for place in places or () if place]
         except Exception:
-            pass
-
-    return False
+            continue
 
 
 def path_is_within(candidate: Path, roots: list[Path]) -> bool:
@@ -194,8 +101,8 @@ def remove_from_sys_path(roots: list[Path]) -> None:
     sys.path[:] = [p for p in sys.path if p not in root_strs]
 
 
-def append_to_sys_path(roots: list[Path]) -> None:
-    """Append a library's import roots to sys.path, in order, without duplicates.
+def append_to_sys_path(root: Path) -> None:
+    """Put a library's root last on sys.path, moving it there if it is already on it.
 
     Appending rather than prepending is deliberate. A library root is a folder the user
     organises freely, so it may hold a package whose name collides with a standard library
@@ -203,14 +110,12 @@ def append_to_sys_path(roots: list[Path]) -> None:
     Ahead of sys.path such a package shadows the real module for the whole worker process,
     including imports build123d makes later. Behind it, the real module always wins and the
     collision costs only that one name, which discovery reports. Only the active library's
-    roots are ever on sys.path (see Libraries.activate), so nothing is gained by placing them
+    root is ever on sys.path (see Libraries.activate), so nothing is gained by placing it
     first: the library's own helpers are reachable either way.
     """
-    for r in roots:
-        r_str = str(r)
-        if r_str in sys.path:
-            sys.path.remove(r_str)
-        sys.path.append(r_str)
+    if str(root) in sys.path:
+        sys.path.remove(str(root))
+    sys.path.append(str(root))
 
 
 def _is_library_module(mod: Any, roots: list[Path]) -> bool:
@@ -283,14 +188,13 @@ class Libraries:
             lib_name = str(raw.get("name") or "").strip() or root.name or lib_id
             if lib_id in next_by_id:
                 continue
+            # The folder the user added is the library: no folder name inside or around it
+            # changes what is importable.
             entry = {
                 "id": lib_id,
                 "name": lib_name,
                 "path": str(root),
                 "root": root,
-                # The folder the user added is the library: no folder name inside or around it
-                # changes what is importable.
-                "import_roots": [root],
             }
             next_libs.append(entry)
             next_by_id[lib_id] = entry
@@ -298,34 +202,25 @@ class Libraries:
         self.entries = next_libs
         self.by_id = next_by_id
         self.refresh_manifests()
-        _library_imports.install(self.all_import_roots())
+        _library_imports.install(self.roots())
 
     def refresh_manifests(self) -> None:
         """Re-read each library's library.json (namespace id, source, requires)."""
         for lib in self.entries:
-            manifest, err = parse_library_manifest(lib["root"])
-            manifest_id = manifest["id"]
-            lib["manifest_id"] = manifest_id
-            lib["default_namespace"] = manifest_id or normalize_namespace_id(lib["id"])
+            manifest, err = read_manifest(lib["root"])
+            lib["manifest_id"] = manifest["id"]
+            lib["default_namespace"] = manifest["id"] or namespace_id(lib["id"])
             lib["source"] = manifest["source"]
             lib["requires"] = manifest["requires"]
             lib["manifest_error"] = err
 
-    def all_import_roots(self) -> list[Path]:
-        roots: list[Path] = []
-        seen: set[Path] = set()
-        for lib in self.entries:
-            for r in lib["import_roots"]:
-                if r not in seen:
-                    seen.add(r)
-                    roots.append(r)
-        return roots
+    def roots(self) -> list[Path]:
+        """Every library's folder, which is what goes on sys.path to import from it."""
+        return list(dict.fromkeys(lib["root"] for lib in self.entries))
 
     def remove_roots_except(self, keep: list[Path]) -> None:
         """Take every library root but `keep` off sys.path."""
-        other_roots = [r for r in self.all_import_roots() if r not in keep]
-        if other_roots:
-            remove_from_sys_path(other_roots)
+        remove_from_sys_path([root for root in self.roots() if root not in keep])
 
     def resolve_namespaces(
         self, library_id: str
@@ -344,39 +239,21 @@ class Libraries:
         ambiguous: dict[str, list[str]] = {}
 
         # 1. Explicit `requires` entries in library.json (consumer-scoped aliases)
-        for req in lib.get("requires") or []:
-            alias = req["alias"]
-            req_source = req.get("source", "")
-            req_id = req.get("id", "")
-            source_matches: list[dict[str, Any]] = []
-            id_matches: list[dict[str, Any]] = []
-            for other in others:
-                other_source = other.get("source", "")
-                if req_source and other_source:
-                    if req_source == other_source:
-                        source_matches.append(other)
-                    continue
-                if req_id and req_id in {
-                    other.get("manifest_id", ""),
-                    other.get("default_namespace", ""),
-                    normalize_namespace_id(other.get("id", "")),
-                }:
-                    id_matches.append(other)
-            matches = source_matches if source_matches else id_matches
+        for requirement in lib["requires"]:
+            alias = requirement["alias"]
+            matches = libraries_meeting(requirement, others)
             if len(matches) == 1:
                 resolved[alias] = matches[0]
-            elif len(matches) == 0:
-                missing_requires[alias] = req
+            elif not matches:
+                missing_requires[alias] = requirement
             else:
-                ambiguous[alias] = [m["name"] for m in matches]
+                ambiguous[alias] = [match["name"] for match in matches]
 
         # 2. Default namespaces for all other registered libraries
         by_ns: dict[str, list[dict[str, Any]]] = {}
         for other in others:
-            ns = other.get("default_namespace", "")
-            if not ns:
-                continue
-            by_ns.setdefault(ns, []).append(other)
+            if other["default_namespace"]:
+                by_ns.setdefault(other["default_namespace"], []).append(other)
 
         for ns, group in by_ns.items():
             if ns in resolved or ns in missing_requires or ns in ambiguous:
@@ -390,45 +267,38 @@ class Libraries:
 
         return resolved, missing_requires, ambiguous
 
-    def _install_namespaces(self, library_id: str) -> None:
-        """Put a namespace module in sys.modules for each alias `library_id` can import."""
-        lib = self.by_id.get(library_id)
-        active_roots: list[Path] = list(lib["import_roots"]) if lib else []
-        resolved, _missing, _ambiguous = self.resolve_namespaces(library_id)
-        all_roots = self.all_import_roots()
-        other_roots = [r for r in all_roots if r not in active_roots]
-        for alias, target_lib in resolved.items():
-            if alias in sys.stdlib_module_names:
-                continue
-            # Never shadow a top-level module or package defined in the active library
-            # (e.g., utils/, components/, or a local domain package).
-            if module_resolves_under_roots(alias, active_roots):
+    def _install_namespaces(self, lib: dict[str, Any]) -> None:
+        """Put a namespace module in sys.modules for each alias `lib` can import, unless the name is taken."""
+        resolved, _missing, _ambiguous = self.resolve_namespaces(lib["id"])
+        own_root = [lib["root"]]
+        for alias, target in resolved.items():
+            # Never shadow a top-level module or package of the library's own (utils/, components/).
+            if alias in sys.stdlib_module_names or module_resolves_under_roots(alias, own_root):
                 continue
             existing = sys.modules.get(alias)
-            if existing is not None:
-                if getattr(existing, _library_imports.NAMESPACE_MARKER, False):
-                    if module_belongs_to_roots(existing, target_lib["import_roots"]):
-                        continue
-                    sys.modules.pop(alias, None)
-                elif module_belongs_to_roots(existing, active_roots):
-                    # Preserve an already-imported local module/package of the active library
-                    continue
-                elif module_belongs_to_roots(existing, other_roots):
-                    sys.modules.pop(alias, None)
-                else:
-                    # Do not shadow an already-imported stdlib or third-party package
-                    continue
+            if existing is None:
+                taken = self._is_installed_package(alias)
+            elif getattr(existing, _library_imports.NAMESPACE_MARKER, False):
+                taken = module_belongs_to_roots(existing, [target["root"]])  # by this very library
             else:
-                saved_path = list(sys.path)
-                try:
-                    remove_from_sys_path(all_roots)
-                    if importlib.util.find_spec(alias) is not None:
-                        continue
-                except Exception:
-                    pass
-                finally:
-                    sys.path[:] = saved_path
-            sys.modules[alias] = make_library_namespace_module(alias, target_lib["import_roots"])
+                # What another library imported under this name makes way. A module of the
+                # active library, the standard library or an installed package does not.
+                taken = module_belongs_to_roots(existing, own_root) or not module_belongs_to_roots(
+                    existing, self.roots()
+                )
+            if not taken:
+                sys.modules[alias] = _library_imports.namespace_package(alias, [target["root"]])
+
+    def _is_installed_package(self, name: str) -> bool:
+        """Whether `import name` finds something outside every library."""
+        saved_path = list(sys.path)
+        try:
+            remove_from_sys_path(self.roots())
+            return importlib.util.find_spec(name) is not None
+        except Exception:
+            return False
+        finally:
+            sys.path[:] = saved_path
 
     def activate(self, library_id: str) -> None:
         """Isolate sys.path and library-local modules (utils/, components/) for `library_id`."""
@@ -441,59 +311,37 @@ class Libraries:
         _library_imports.clear_cache()
 
         if self._active_id == library_id:
-            # Keep the roots present and in library order without moving them ahead of
-            # the standard library; see append_to_sys_path for why order matters.
-            append_to_sys_path(lib["import_roots"])
-            self._install_namespaces(library_id)
+            # Keep the root present without moving it ahead of the standard library; see
+            # append_to_sys_path for why order matters.
+            append_to_sys_path(lib["root"])
+            self._install_namespaces(lib)
             return
 
-        all_roots = self.all_import_roots()
-
-        # 1. Snapshot and pop outgoing library-scoped modules (including any
-        #    cross-library modules imported while the outgoing library was active)
+        # Set aside the outgoing library's modules, including any it imported from other libraries.
+        # Before the first activation there are only stray ones of other libraries to drop.
         if self._active_id is not None:
+            outgoing_roots = self.roots()
             snapshot = self._snapshots.setdefault(self._active_id, {})
-            for mod_name in _library_module_names(all_roots):
-                snapshot[mod_name] = sys.modules.pop(mod_name)
-            remove_from_sys_path(all_roots)
         else:
-            # Clear any stray local modules belonging to other libraries before first activation
-            other_roots: list[Path] = []
-            for other_id, other_lib in self.by_id.items():
-                if other_id != library_id:
-                    other_roots.extend(other_lib["import_roots"])
-            if other_roots:
-                for mod_name in _library_module_names(other_roots):
-                    sys.modules.pop(mod_name, None)
-                remove_from_sys_path(other_roots)
+            outgoing_roots = [other["root"] for other in self.by_id.values() if other is not lib]
+            snapshot = {}
+        for mod_name in _library_module_names(outgoing_roots):
+            snapshot[mod_name] = sys.modules.pop(mod_name)
+        remove_from_sys_path(outgoing_roots)
 
-        # 2. Install incoming library roots on sys.path & restore its module snapshot
-        append_to_sys_path(lib["import_roots"])
-
-        cached_local = self._snapshots.get(library_id)
-        if cached_local:
-            for mod_name, mod in cached_local.items():
-                sys.modules[mod_name] = mod
-
-        self._install_namespaces(library_id)
+        # Bring back the incoming library's.
+        append_to_sys_path(lib["root"])
+        sys.modules.update(self._snapshots.get(library_id, {}))
+        self._install_namespaces(lib)
         importlib.invalidate_caches()
         self._active_id = library_id
 
     def unload_all(self) -> None:
         """Drop every model and library module from sys.modules and every root from sys.path."""
-        roots = self.all_import_roots()
-
-        to_delete: list[str] = []
-        for mod_name, mod in list(sys.modules.items()):
-            if mod_name.startswith(MODEL_MODULE_PREFIX):
-                to_delete.append(mod_name)
-                continue
-            if _is_library_module(mod, roots):
-                to_delete.append(mod_name)
-
-        for mod_name in to_delete:
+        roots = self.roots()
+        models = [name for name in list(sys.modules) if name.startswith(MODEL_MODULE_PREFIX)]
+        for mod_name in [*models, *_library_module_names(roots)]:
             sys.modules.pop(mod_name, None)
-
         remove_from_sys_path(roots)
         self._snapshots.clear()
         self._active_id = None
