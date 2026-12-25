@@ -307,6 +307,19 @@ not that the geometry is valid, the presets file is right or importing is free
 of side effects, so check those by reading the code, and tell the user the model
 was checked without SliderCAD.
 
+## Exporting files
+
+When the user wants an STL, STEP or 3MF file, write it to their export folder:
+`export_dir` in SliderCAD's `config.json` (locations in the table under
+[Which Python to use](#which-python-to-use)). Pass it every time, because
+`slidercad-cli` otherwise writes to an `exports/` folder inside the library:
+
+`slidercad-cli export <file> --preset <key> --out "<export_dir>"`
+
+Use another folder only when the user asks for it. If you think a file needs to
+go somewhere else, ask first. If SliderCAD is not installed, use `exports/` at
+the root of the library. Tell the user the full path of each file you wrote.
+
 ## When SliderCAD itself is at fault
 
 Sometimes the app is wrong and the model is right: a preset that will not save,
