@@ -7,6 +7,7 @@
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PathInput from './PathInput.svelte';
+	import PythonTraceback from './PythonTraceback.svelte';
 
 	const formId = $props.id();
 
@@ -311,13 +312,7 @@
 					{/if}
 					<p class="font-mono break-words whitespace-pre-wrap select-text">{exportError}</p>
 					{#if exportTraceback}
-						<details class="w-full pt-1">
-							<summary class="cursor-pointer text-3xs opacity-75 select-none">
-								Show Python traceback
-							</summary>
-							<pre
-								class="mt-1 max-h-40 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{exportTraceback}</pre>
-						</details>
+						<PythonTraceback traceback={exportTraceback} class="max-h-40" />
 					{/if}
 				</Alert>
 			{/if}
