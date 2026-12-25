@@ -58,9 +58,12 @@ describe('submit', () => {
 		expect(await submitTo(ASKING)).toBe(false);
 	});
 
-	it('does not take what an agent says about pasting for the text', async () => {
-		expect(await submitTo(`Copied and pasted 3 lines into [notes].${ASKING}`)).toBe(false);
-	});
+	it.each(['Copied and pasted 3 lines into [notes].', 'Editing [pasted_v2] and [pasted-line-3].', 'See [pasted 2].'])(
+		'does not take what an agent says about pasting for the text: %s',
+		async (output) => {
+			expect(await submitTo(output + ASKING)).toBe(false);
+		},
+	);
 
 	it('does not take an earlier text for this one when it scrolls back into view', async () => {
 		await print(`> [Pasted text #1 +4 lines]\r\nheld by two M4 screws.\r\n1\r\n2\r\n3\r\n4${ASKING}`);

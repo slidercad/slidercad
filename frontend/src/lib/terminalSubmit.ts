@@ -7,10 +7,10 @@ const LOOK_EVERY_MS = 50;
 const TAIL_LENGTH = 24;
 
 /**
- * What agents show in place of a long text, as `lettersOf` leaves it: "[Pasted text #1 +4 lines]",
- * "[Pasted Content 1234 chars]" or "[Pasted ~5 lines]". Each has a number.
+ * What agents show in place of a long text: "[Pasted text #1 +4 lines]", "[Pasted Content 1234 chars]" or
+ * "[Pasted ~5 lines]". This is for what `lettersOf` leaves of it.
  */
-const PASTE_NOTE = /\[pasted[^[\]]*\d[^[\]]*\]/gi;
+const PASTE_NOTE = /\[pasted(?:(?:text|content)\d+|\d+(?:line|char))[^[\]]*\]/gi;
 
 /** Agents wrap text and draw boxes in their own ways, so only letters, digits and a note's brackets count. */
 const lettersOf = (text: string) => text.replace(/[^\p{L}\p{N}[\]]/gu, '');
@@ -25,10 +25,10 @@ function readFrom(terminal: Terminal, first: number): string {
 const readScreen = (terminal: Terminal) => readFrom(terminal, terminal.buffer.active.baseY);
 const readAll = (terminal: Terminal) => readFrom(terminal, 0);
 
-/** Whether `after` shows the end of the text, or some note of a paste, more often than `before`. */
-function showsMore(before: string, after: string, tail: string): boolean {
-	const count = (screen: string, sign: string) => screen.split(sign).length;
-	return [tail, ...(after.match(PASTE_NOTE) ?? [])].some((sign) => count(after, sign) > count(before, sign));
+/** The signs that `after` has more often than `before`. */
+function moreOf(signs: string[], before: string, after: string): string[] {
+	const count = (text: string, sign: string) => text.split(sign).length;
+	return signs.filter((sign) => count(after, sign) > count(before, sign));
 }
 
 /**
@@ -46,13 +46,16 @@ export async function submit(
 	wanted: () => boolean,
 ): Promise<boolean> {
 	const tail = lettersOf(text).slice(-TAIL_LENGTH);
-	const screen = readScreen(terminal);
-	const all = readAll(terminal);
+	const screenBefore = readScreen(terminal);
+	const allBefore = readAll(terminal);
 	paste();
 	for (let waited = 0; waited < SHOW_TIMEOUT_MS; waited += LOOK_EVERY_MS) {
 		await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
 		if (!wanted()) return false;
-		if (showsMore(screen, readScreen(terminal), tail) && showsMore(all, readAll(terminal), tail)) {
+		const screen = readScreen(terminal);
+		const signs = moreOf([tail, ...(screen.match(PASTE_NOTE) ?? [])], screenBefore, screen);
+		// All of it takes longer to read, so only when the screen has something.
+		if (signs.length > 0 && moreOf(signs, allBefore, readAll(terminal)).length > 0) {
 			enter();
 			return true;
 		}
