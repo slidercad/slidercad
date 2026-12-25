@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,15 +17,9 @@ import (
 	"github.com/slidercad/slidercad/internal/proctree"
 )
 
-const (
-	MinBuild123dMajor   = 0
-	MinBuild123dMinor   = 12
-	MinBuild123dVersion = "0.12"
-
-	// MinPythonMinor is the oldest Python 3 SliderCAD runs models on: the floor of the slidercad
-	// package it puts on every interpreter's path.
-	MinPythonMinor = 11
-)
+// minPython is the oldest Python SliderCAD runs models on: the floor of the slidercad package it puts on
+// every interpreter's path.
+var minPython = minorVersion{3, 11}
 
 // PythonCandidate describes a discovered Python interpreter and its CAD readiness.
 type PythonCandidate struct {
@@ -98,18 +90,10 @@ func Probe(ctx context.Context, libraryRoots []string, explicitPython string) Pr
 	_, res.HasUV = FindUV()
 
 	raw := collectCandidatePaths(ctx, libraryRoots, explicitPython)
-	if len(raw) == 0 {
-		return res
-	}
-
 	probed := make([]PythonCandidate, len(raw))
 	var wg sync.WaitGroup
-	for i, rc := range raw {
-		wg.Add(1)
-		go func(idx int, c rawCandidate) {
-			defer wg.Done()
-			probed[idx] = ProbeExecutable(ctx, c.path, c.source, c.detail)
-		}(i, rc)
+	for i, c := range raw {
+		wg.Go(func() { probed[i] = ProbeExecutable(ctx, c.path, c.source, c.detail) })
 	}
 	wg.Wait()
 
@@ -202,21 +186,6 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 	return cand
 }
 
-var build123dVerPrefixRe = regexp.MustCompile(`^\s*v?(\d+)\.(\d+)`)
-
-func isBuild123dVersionOK(version string) bool {
-	m := build123dVerPrefixRe.FindStringSubmatch(version)
-	if len(m) != 3 {
-		return false
-	}
-	maj, err1 := strconv.Atoi(m[1])
-	min, err2 := strconv.Atoi(m[2])
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return maj > MinBuild123dMajor || (maj == MinBuild123dMajor && min >= MinBuild123dMinor)
-}
-
 // Build123dSupported reports whether build123d is installed and meets the minimum version floor.
 func (c PythonCandidate) Build123dSupported() bool {
 	if !c.HasBuild123d {
@@ -225,26 +194,14 @@ func (c PythonCandidate) Build123dSupported() bool {
 	if strings.TrimSpace(c.Build123dVersion) == "" {
 		return true
 	}
-	return isBuild123dVersionOK(c.Build123dVersion)
+	v, ok := parseMinorVersion(c.Build123dVersion)
+	return ok && !v.before(minBuild123d)
 }
 
-// pythonVersionOK reports whether a Python version such as "3.14.2" meets MinPythonMinor.
+// pythonVersionOK reports whether a Python version such as "3.14.2" meets minPython.
 func pythonVersionOK(version string) bool {
-	major, minor, ok := parseMajorMinor(version)
-	return ok && (major > 3 || major == 3 && minor >= MinPythonMinor)
-}
-
-func parseMajorMinor(version string) (int, int, bool) {
-	parts := strings.Split(strings.TrimSpace(version), ".")
-	if len(parts) < 2 {
-		return 0, 0, false
-	}
-	maj, err1 := strconv.Atoi(parts[0])
-	min, err2 := strconv.Atoi(parts[1])
-	if err1 != nil || err2 != nil {
-		return 0, 0, false
-	}
-	return maj, min, true
+	v, ok := parseMinorVersion(version)
+	return ok && !v.before(minPython)
 }
 
 // CanRender reports whether a candidate can actually serve a render: a supported Python

@@ -179,7 +179,7 @@ func verifyInstalled(ctx context.Context, venvPython string) (PythonCandidate, e
 	case !cand.HasBuild123d:
 		return cand, errors.New("installation completed, but build123d was not detected in the new virtual environment")
 	case !cand.Build123dSupported():
-		return cand, fmt.Errorf("installation completed, but build123d %s is below the minimum required version %s", cand.Build123dVersion, MinBuild123dVersion)
+		return cand, fmt.Errorf("installation completed, but build123d %s is below the minimum required version %s", cand.Build123dVersion, minBuild123d)
 	case !cand.HasOCPTessellate:
 		return cand, errors.New("installation completed, but ocp_tessellate was not detected in the new virtual environment")
 	}

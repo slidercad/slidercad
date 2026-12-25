@@ -2,7 +2,6 @@ package setup
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -112,28 +111,27 @@ func TestCADRequirementsFile(t *testing.T) {
 	if len(cadPackages) != 2 || !strings.HasPrefix(cadPackages[0], "build123d") || !strings.HasPrefix(cadPackages[1], "ocp_tessellate") {
 		t.Fatalf("cad-requirements.txt should list build123d and ocp_tessellate, got %v", cadPackages)
 	}
-	if !strings.HasPrefix(cadPackages[0], "build123d>="+MinBuild123dVersion) {
-		t.Fatalf("build123d floor must match MinBuild123dVersion %s: %v", MinBuild123dVersion, cadPackages)
+	if !strings.HasPrefix(cadPackages[0], "build123d>="+minBuild123d.String()+",<"+build123dTestedBelow.String()) {
+		t.Fatalf("read %s up to %s from %q", minBuild123d, build123dTestedBelow, cadPackages[0])
 	}
 }
 
 func TestIsBuild123dTested(t *testing.T) {
 	below := build123dTestedBelow
-	newest := fmt.Sprintf("%d.%d.9", below[0], below[1]-1)
-	untested := fmt.Sprintf("%d.%d.0", below[0], below[1])
+	newest := minorVersion{below.major, below.minor - 1}
 	for version, want := range map[string]bool{
-		"0.12.0":   true,
-		newest:     true,
-		untested:   false,
-		"1.0.0":    false,
-		"":         true,
-		"unparsed": true,
+		"0.12.0":               true,
+		newest.String() + ".9": true,
+		below.String() + ".0":  false,
+		"1.0.0":                false,
+		"":                     true,
+		"unparsed":             true,
 	} {
 		if got := isBuild123dTested(version); got != want {
 			t.Errorf("isBuild123dTested(%q) = %v, want %v", version, got, want)
 		}
 	}
-	if want := fmt.Sprintf("%d.%d", below[0], below[1]-1); Build123dTestedUpTo != want {
+	if want := newest.String(); Build123dTestedUpTo != want {
 		t.Errorf("Build123dTestedUpTo = %q, want %q", Build123dTestedUpTo, want)
 	}
 }

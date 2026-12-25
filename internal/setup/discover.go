@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
@@ -8,8 +9,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +23,7 @@ type rawCandidate struct {
 	detail string
 }
 
-var versionedPythonRe = regexp.MustCompile(`^python3\.(\d+)$`)
+var versionedPythonRe = regexp.MustCompile(`^python(3\.\d+)$`)
 
 // isWindowsStoreStub returns true for Windows Store App Execution Alias python*.exe stubs.
 func isWindowsStoreStub(p string) bool {
@@ -177,58 +176,43 @@ func globDescending(pattern ...string) []string {
 	return matches
 }
 
-// findVersionedPythons scans directories for python3.<minor> binaries
-// and returns them ordered by pythonMinorPriority (3.14 > 3.13 > 3.12 > 3.11 > 3.15+).
+// findVersionedPythons scans directories for supported python3.<minor> binaries
+// and returns them ordered by pythonPriority (3.14 > 3.13 > 3.12 > 3.11 > 3.15+).
 func findVersionedPythons(dirs []string) []string {
-	type entry struct {
-		path  string
-		minor int
-		prio  int
+	type python struct {
+		path    string
+		version minorVersion
 	}
-	var found []entry
-	seen := map[string]bool{}
-
+	var found []python
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
 			m := versionedPythonRe.FindStringSubmatch(e.Name())
-			if len(m) != 2 {
+			if m == nil || e.IsDir() {
 				continue
 			}
-			minor, err := strconv.Atoi(m[1])
-			if err != nil || minor < MinPythonMinor {
+			version, ok := parseMinorVersion(m[1])
+			if !ok || version.before(minPython) {
 				continue
 			}
-			full := filepath.Join(dir, e.Name())
-			if seen[full] {
-				continue
-			}
-			seen[full] = true
-			found = append(found, entry{
-				path:  full,
-				minor: minor,
-				prio:  pythonMinorPriority(3, minor),
-			})
+			found = append(found, python{path: filepath.Join(dir, e.Name()), version: version})
 		}
 	}
 
-	sort.SliceStable(found, func(i, j int) bool {
-		if found[i].prio != found[j].prio {
-			return found[i].prio > found[j].prio
-		}
-		return found[i].minor > found[j].minor
+	slices.SortStableFunc(found, func(a, b python) int {
+		return cmp.Or(
+			cmp.Compare(pythonPriority(b.version), pythonPriority(a.version)),
+			cmp.Compare(b.version.minor, a.version.minor),
+		)
 	})
-	out := make([]string, 0, len(found))
-	for _, f := range found {
-		out = append(out, f.path)
+	paths := make([]string, 0, len(found))
+	for _, p := range found {
+		paths = append(paths, p.path)
 	}
-	return out
+	return paths
 }
 
 func parsePyLauncherOutput(out string) []string {

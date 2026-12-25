@@ -255,9 +255,6 @@ func TestBuild123dVersionFloor(t *testing.T) {
 		{"1.0.0", true},
 	}
 	for _, tc := range cases {
-		if got := isBuild123dVersionOK(tc.version); got != tc.want {
-			t.Errorf("isBuild123dVersionOK(%q) = %v, want %v", tc.version, got, tc.want)
-		}
 		cand := PythonCandidate{
 			Version:          "3.14.0",
 			VersionOK:        true,

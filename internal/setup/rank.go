@@ -1,33 +1,27 @@
 package setup
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 )
 
-// pythonMinorPriority ranks Python versions by build123d/OCP compatibility
+// pythonPriority ranks supported Python versions by build123d/OCP compatibility
 // (managed target 3.14 > 3.13 > 3.12 > 3.11 > newer untargeted minors).
-func pythonMinorPriority(major, minor int) int {
-	if major < 3 {
-		return -200
-	}
-	if major > 3 {
-		return 10
-	}
-	switch {
-	case minor == 14:
+func pythonPriority(v minorVersion) int {
+	switch v {
+	case minorVersion{3, 14}:
 		return 100
-	case minor == 13:
+	case minorVersion{3, 13}:
 		return 95
-	case minor == 12:
+	case minorVersion{3, 12}:
 		return 90
-	case minor == 11:
+	case minorVersion{3, 11}:
 		return 85
-	case minor >= 15:
-		return 40
-	default:
-		return -100
 	}
+	if v.major == 3 {
+		return 40
+	}
+	return 10
 }
 
 // sourceOrder has every PythonCandidate.Source, the most preferred first.
@@ -46,8 +40,8 @@ func candidateScore(c PythonCandidate) int {
 		return score
 	}
 	score += 100
-	if maj, min, ok := parseMajorMinor(c.Version); ok {
-		score += pythonMinorPriority(maj, min) / 2
+	if v, ok := parseMinorVersion(c.Version); ok {
+		score += pythonPriority(v) / 2
 	}
 	switch {
 	case c.Build123dSupported() && c.HasOCPTessellate:
@@ -61,13 +55,11 @@ func candidateScore(c PythonCandidate) int {
 }
 
 func rankCandidates(candidates []PythonCandidate) {
-	sort.SliceStable(candidates, func(i, j int) bool {
-		si := candidateScore(candidates[i])
-		sj := candidateScore(candidates[j])
-		if si != sj {
-			return si > sj
-		}
-		return sourcePriority(candidates[i].Source) < sourcePriority(candidates[j].Source)
+	slices.SortStableFunc(candidates, func(a, b PythonCandidate) int {
+		return cmp.Or(
+			cmp.Compare(candidateScore(b), candidateScore(a)),
+			cmp.Compare(sourcePriority(a.Source), sourcePriority(b.Source)),
+		)
 	})
 }
 
