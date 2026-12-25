@@ -11,44 +11,6 @@ var ErrPresetExists = errors.New("a preset with that name already exists")
 // ErrPresetNotFound is returned when the preset to change is not in the scope given.
 var ErrPresetNotFound = errors.New("preset not found")
 
-// Values says what a saved preset stores: the UI's current values, kept as a sparse diff
-// against Baseline (what the preset sits on, as the worker's preset engine gives it), or in
-// full when FullSnapshot is set (for standalone spec presets, which have no Base to diff against).
-type Values struct {
-	FullSnapshot     bool
-	CurrentParams    map[string]any
-	Baseline         map[string]any
-	SchemaShape      map[string]any
-	ComponentPresets map[string]string
-}
-
-// stored returns the component presets and params a preset entry keeps.
-func (v Values) stored() (map[string]string, map[string]any) {
-	shape := v.SchemaShape
-	if shape == nil {
-		shape = v.Baseline
-	}
-	compPresets := normalizeComponentPresets(v.ComponentPresets)
-	if !v.FullSnapshot {
-		return compPresets, sparseDiffWithShape(v.CurrentParams, v.Baseline, shape)
-	}
-	params := FilterParams(v.CurrentParams, shape)
-	// A group that names a component preset still stores only what differs from it.
-	for compPath := range compPresets {
-		curSub, curOk := getMapAtPath(v.CurrentParams, compPath)
-		baseSub, baseOk := getMapAtPath(v.Baseline, compPath)
-		shapeSub, _ := getMapAtPath(shape, compPath)
-		curMap, curIsMap := curSub.(map[string]any)
-		baseMap, baseIsMap := baseSub.(map[string]any)
-		shapeMap, _ := shapeSub.(map[string]any)
-		if curOk && baseOk && curIsMap && baseIsMap {
-			subDiff := sparseDiffWithShape(curMap, baseMap, shapeMap)
-			setOrDeleteAtPath(params, compPath, subDiff, len(subDiff) == 0)
-		}
-	}
-	return compPresets, params
-}
-
 // CreateOptions describes a new preset.
 type CreateOptions struct {
 	Label       string
@@ -69,50 +31,32 @@ func Create(modelID, modelDir string, opts CreateOptions) (string, error) {
 	if label == "" {
 		return "", errors.New("preset name is required")
 	}
-	libPath := LibraryPresetPath(modelID, modelDir)
-	isLibrary := opts.Scope == "library"
-	if isLibrary && libPath == "" {
-		return "", errors.New("the model's folder is unavailable")
-	}
-	userPath, err := userPresetPath(modelID)
-	if err != nil && !isLibrary {
+	key := Slugify(label)
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
 		return "", err
 	}
-
-	var libFile, userFile PresetFile
-	if libPath != "" {
-		if libFile, err = readPresetFile(libPath); err != nil {
-			return "", err
-		}
+	userFile, err := readUserFile(modelID)
+	if err != nil {
+		return "", err
 	}
-	if userPath != "" {
-		if userFile, err = readPresetFile(userPath); err != nil {
-			return "", err
-		}
+	if nameTaken(libFile.Presets, key, label, "") || nameTaken(userFile.Presets, key, label, "") {
+		return "", ErrPresetExists
 	}
 
-	key := Slugify(label)
-	for _, entries := range []PresetEntries{libFile.Presets, userFile.Presets} {
-		if _, taken := findMatchingKey(entries, label); taken || entries.Has(key) {
-			return "", ErrPresetExists
-		}
+	file, err := openScope(modelID, modelDir, opts.Scope)
+	if err != nil {
+		return "", err
 	}
-
 	compPresets, params := opts.Values.stored()
-	entry := PresetEntry{
+	file.Presets.Set(key, PresetEntry{
 		Label:            label,
 		Description:      strings.TrimSpace(opts.Description),
 		Tags:             NormalizeTags(opts.Tags),
 		ComponentPresets: compPresets,
 		Params:           params,
-	}
-	if isLibrary {
-		libFile.Presets.Set(key, entry)
-		return key, writePresetFile(libPath, libFile)
-	}
-	userFile.Presets.Set(key, entry)
-	userFile.Model = strings.TrimSpace(modelID)
-	return key, writePresetFile(userPath, userFile)
+	})
+	return key, file.save()
 }
 
 // LayerBelow returns the library preset a user-scope Update of key sits on, without the user's
@@ -147,97 +91,88 @@ func Update(modelID, modelDir, key, scope string, values Values) error {
 		return errors.New("preset key is required")
 	}
 	compPresets, params := values.stored()
-	libPath := LibraryPresetPath(modelID, modelDir)
+	switch {
+	case scope == "library" && key == "base":
+		return errors.New("the base preset's values live in the model's code")
+	case scope == "library":
+		return updateLibraryPresetLocked(modelID, modelDir, key, compPresets, params)
+	case key == "base":
+		return updateBaseLayerLocked(modelID, compPresets, params)
+	default:
+		return updateUserEntryLocked(modelID, modelDir, key, compPresets, params)
+	}
+}
 
-	if scope == "library" {
-		if key == "base" {
-			return errors.New("the base preset's values live in the model's code")
+func updateLibraryPresetLocked(modelID, modelDir, key string, compPresets map[string]string, params map[string]any) error {
+	file, err := openLibraryFile(modelID, modelDir)
+	if err != nil {
+		return err
+	}
+	entry, ok := file.Presets.Get(key)
+	if !ok {
+		return ErrPresetNotFound
+	}
+	file.Presets.Set(key, entry.withValues(compPresets, params))
+	if err := file.save(); err != nil {
+		return err
+	}
+	return dropUserLayerLocked(modelID, key)
+}
+
+func updateBaseLayerLocked(modelID string, compPresets map[string]string, params map[string]any) error {
+	file, err := openUserFile(modelID)
+	if err != nil {
+		return err
+	}
+	if len(compPresets) == 0 && len(params) == 0 {
+		if file.Base == nil {
+			return nil
 		}
-		if libPath == "" {
-			return errors.New("the model's folder is unavailable")
-		}
-		libFile, err := readPresetFile(libPath)
+		file.Base.clearLayer()
+		return file.save()
+	}
+	if file.Base == nil {
+		file.Base = &BaseSection{}
+	}
+	file.Base.ComponentPresets, file.Base.Params = compPresets, params
+	file.Base.Verification = unverified(file.Base.Verification)
+	return file.save()
+}
+
+// updateUserEntryLocked updates a preset of the user's own, or their layer on a library preset. A
+// layer left without changes is dropped, unless it renames, describes or tags the preset.
+func updateUserEntryLocked(modelID, modelDir, key string, compPresets map[string]string, params map[string]any) error {
+	file, err := openUserFile(modelID)
+	if err != nil {
+		return err
+	}
+	entry, ok := file.Presets.Get(key)
+	noChanges := len(compPresets) == 0 && len(params) == 0
+	if !ok || noChanges {
+		libFile, err := readLibraryFile(modelID, modelDir)
 		if err != nil {
 			return err
 		}
-		entry, ok := libFile.Presets.Get(key)
-		if !ok {
+		inLibrary := libFile.Presets.Has(key)
+		switch {
+		case !ok && !inLibrary:
 			return ErrPresetNotFound
-		}
-		entry.ComponentPresets, entry.Params = compPresets, params
-		entry.Verification = unverified(entry.Verification)
-		libFile.Presets.Set(key, entry)
-		if err := writePresetFile(libPath, libFile); err != nil {
-			return err
-		}
-		return dropUserLayerLocked(modelID, key)
-	}
-
-	userPath, err := userPresetPath(modelID)
-	if err != nil {
-		return err
-	}
-	userFile, err := readPresetFile(userPath)
-	if err != nil {
-		return err
-	}
-	userFile.Model = strings.TrimSpace(modelID)
-
-	if key == "base" {
-		if len(compPresets) == 0 && len(params) == 0 {
-			if userFile.Base != nil {
-				userFile.Base.ComponentPresets, userFile.Base.Params, userFile.Base.Verification = nil, nil, nil
-				return writePresetFile(userPath, userFile)
-			}
+		case !ok && noChanges:
 			return nil
+		case ok && inLibrary && entry.Label == "" && entry.Description == "" && len(entry.Tags) == 0:
+			file.Presets.Delete(key)
+			return file.save()
 		}
-		if userFile.Base == nil {
-			userFile.Base = &BaseSection{}
-		}
-		userFile.Base.Verification = unverified(userFile.Base.Verification)
-		userFile.Base.ComponentPresets, userFile.Base.Params = compPresets, params
-		return writePresetFile(userPath, userFile)
 	}
+	file.Presets.Set(key, entry.withValues(compPresets, params))
+	return file.save()
+}
 
-	var libFile PresetFile
-	libLoaded := false
-	loadLib := func() error {
-		if libLoaded || libPath == "" {
-			return nil
-		}
-		var readErr error
-		libFile, readErr = readPresetFile(libPath)
-		libLoaded = true
-		return readErr
-	}
-
-	entry, ok := userFile.Presets.Get(key)
-	if len(compPresets) == 0 && len(params) == 0 {
-		if err := loadLib(); err != nil {
-			return err
-		}
-		if ok && libFile.Presets.Has(key) && entry.Label == "" && entry.Description == "" && len(entry.Tags) == 0 {
-			userFile.Presets.Delete(key)
-			return writePresetFile(userPath, userFile)
-		}
-		if !ok && libFile.Presets.Has(key) {
-			return nil
-		}
-	}
-	if !ok {
-		if err := loadLib(); err != nil {
-			return err
-		}
-		if !libFile.Presets.Has(key) {
-			return ErrPresetNotFound
-		}
-		// The user's first changes to a library preset: a layer under its key.
-		entry = PresetEntry{}
-	}
-	entry.ComponentPresets, entry.Params = compPresets, params
-	entry.Verification = unverified(entry.Verification)
-	userFile.Presets.Set(key, entry)
-	return writePresetFile(userPath, userFile)
+// withValues returns the entry holding new values, its verification reset since it described the old.
+func (e PresetEntry) withValues(compPresets map[string]string, params map[string]any) PresetEntry {
+	e.ComponentPresets, e.Params = compPresets, params
+	e.Verification = unverified(e.Verification)
+	return e
 }
 
 // Revert drops the user's changes to a library preset or to the base preset, so it gives the
@@ -247,34 +182,27 @@ func Revert(modelID, modelDir, key string) error {
 	defer storeMu.Unlock()
 
 	key = strings.TrimSpace(key)
-	userPath, err := userPresetPath(modelID)
-	if err != nil {
-		return err
-	}
-	userFile, err := readPresetFile(userPath)
+	file, err := openUserFile(modelID)
 	if err != nil {
 		return err
 	}
 	if key == "base" {
-		if !userFile.Base.hasLayer() {
+		if !file.Base.hasLayer() {
 			return ErrPresetNotFound
 		}
-		userFile.Base.ComponentPresets, userFile.Base.Params, userFile.Base.Verification = nil, nil, nil
-		return writePresetFile(userPath, userFile)
+		file.Base.clearLayer()
+		return file.save()
 	}
 
-	var libFile PresetFile
-	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-		if libFile, err = readPresetFile(libPath); err != nil {
-			return err
-		}
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		return err
 	}
-	if !libFile.Presets.Has(key) || !userFile.Presets.Has(key) {
+	if !libFile.Presets.Has(key) || !file.Presets.Has(key) {
 		return ErrPresetNotFound
 	}
-	userFile.Presets.Delete(key)
-	userFile.Model = strings.TrimSpace(modelID)
-	return writePresetFile(userPath, userFile)
+	file.Presets.Delete(key)
+	return file.save()
 }
 
 // MoveToLibrary moves a preset of the user's own into the library's presets file under the same
@@ -290,15 +218,7 @@ func MoveToLibrary(modelID, modelDir, key string) error {
 	if key == "base" {
 		return errors.New("the base preset's values live in the model's code")
 	}
-	libPath := LibraryPresetPath(modelID, modelDir)
-	if libPath == "" {
-		return errors.New("the model's folder is unavailable")
-	}
-	userPath, err := userPresetPath(modelID)
-	if err != nil {
-		return err
-	}
-	userFile, err := readPresetFile(userPath)
+	userFile, err := openUserFile(modelID)
 	if err != nil {
 		return err
 	}
@@ -306,7 +226,7 @@ func MoveToLibrary(modelID, modelDir, key string) error {
 	if !ok {
 		return ErrPresetNotFound
 	}
-	libFile, err := readPresetFile(libPath)
+	libFile, err := openLibraryFile(modelID, modelDir)
 	if err != nil {
 		return err
 	}
@@ -315,34 +235,30 @@ func MoveToLibrary(modelID, modelDir, key string) error {
 		return ErrPresetExists
 	}
 	libFile.Presets.Set(key, entry)
-	if err := writePresetFile(libPath, libFile); err != nil {
+	if err := libFile.save(); err != nil {
 		return err
 	}
 	userFile.Presets.Delete(key)
-	userFile.Model = strings.TrimSpace(modelID)
-	return writePresetFile(userPath, userFile)
+	return userFile.save()
 }
 
 // dropUserLayerLocked removes the user's layer under key, once the library preset it sat on
 // has taken its values or gone.
 func dropUserLayerLocked(modelID, key string) error {
-	userPath, err := userPresetPath(modelID)
-	if err != nil {
+	file, err := openUserFile(modelID)
+	if err != nil || !file.Presets.Has(key) {
 		return nil
 	}
-	userFile, err := readPresetFile(userPath)
-	if err != nil || !userFile.Presets.Has(key) {
-		return nil
-	}
-	userFile.Presets.Delete(key)
-	userFile.Model = strings.TrimSpace(modelID)
-	return writePresetFile(userPath, userFile)
+	file.Presets.Delete(key)
+	return file.save()
 }
 
-// unverified resets a preset's verification after its values change, keeping the note.
-func unverified(v *Verification) *Verification {
-	if v == nil {
+// moveUserLayerLocked keeps the user's layer on a library preset whose key has changed.
+func moveUserLayerLocked(modelID, oldKey, newKey string) error {
+	file, err := openUserFile(modelID)
+	if err != nil || oldKey == newKey || !file.Presets.Has(oldKey) {
 		return nil
 	}
-	return NormalizeVerification(&Verification{Status: StatusUnverified, Note: v.Note})
+	file.Presets.Rename(oldKey, newKey)
+	return file.save()
 }

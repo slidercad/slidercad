@@ -2105,7 +2105,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !s.hasDesktop() {
-		raw, err := s.worker.ExportBytesWithOptions(r.Context(), modelID, req.Params, opts)
+		raw, err := s.worker.ExportBytes(r.Context(), modelID, req.Params, opts)
 		if err != nil {
 			if strings.Contains(err.Error(), "export failed (HTTP 404)") || strings.Contains(err.Error(), "Unknown model:") {
 				writeError(w, http.StatusNotFound, "model_not_found", err.Error())
@@ -2156,7 +2156,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts.OutputPath = outPath
-	resp, err := s.worker.ExportToPathWithOptions(r.Context(), modelID, req.Params, opts)
+	resp, err := s.worker.ExportToPath(r.Context(), modelID, req.Params, opts)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
@@ -2177,14 +2177,9 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func schemaBasePresetMeta(schema *worker.SchemaResponse) *presets.BaseMeta {
-	if schema == nil {
-		return nil
-	}
-	if schema.Model.Role == "spec" {
-		return &presets.BaseMeta{NoBase: true}
-	}
-	return nil
+// schemaBasePresetMeta reports whether the model is a spec, which has no base preset to list.
+func schemaBasePresetMeta(schema *worker.SchemaResponse) bool {
+	return schema != nil && schema.Model.Role == "spec"
 }
 
 func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {

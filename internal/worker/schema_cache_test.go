@@ -8,20 +8,19 @@ import (
 	"testing"
 )
 
-func newSchemaManager(t *testing.T, handler http.HandlerFunc) *Manager {
+// managerFor returns a manager whose requests handler answers, as if it were a running worker.
+func managerFor(t *testing.T, handler http.HandlerFunc) *Manager {
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	m := NewManager(nil)
-	m.stateMu.Lock()
-	m.baseURL = srv.URL
-	m.stateMu.Unlock()
+	m.running = &process{baseURL: srv.URL}
 	return m
 }
 
 func TestCachedSchemaFetchesOnceUntilInvalidated(t *testing.T) {
 	var calls atomic.Int32
-	m := newSchemaManager(t, func(w http.ResponseWriter, r *http.Request) {
+	m := managerFor(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		_, _ = w.Write([]byte(`{"ok":true,"model":{"id":"lib/a","dir":"/d"},"defaults":{"x":1}}`))
 	})
@@ -49,7 +48,7 @@ func TestCachedSchemaFetchesOnceUntilInvalidated(t *testing.T) {
 
 func TestSchemaErrorsAreNotCached(t *testing.T) {
 	var calls atomic.Int32
-	m := newSchemaManager(t, func(w http.ResponseWriter, r *http.Request) {
+	m := managerFor(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		_, _ = w.Write([]byte(`{"ok":false,"error":"SyntaxError"}`))
 	})
@@ -67,7 +66,7 @@ func TestSchemaFetchStartedBeforeInvalidationIsNotCached(t *testing.T) {
 	inFlight := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32
-	m := newSchemaManager(t, func(w http.ResponseWriter, r *http.Request) {
+	m := managerFor(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			close(inFlight)
 			<-release

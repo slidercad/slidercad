@@ -139,41 +139,10 @@ type SchemaResponse struct {
 	ErrorDetail
 }
 
-type BBox struct {
-	XMin float64 `json:"xmin"`
-	XMax float64 `json:"xmax"`
-	YMin float64 `json:"ymin"`
-	YMax float64 `json:"ymax"`
-	ZMin float64 `json:"zmin"`
-	ZMax float64 `json:"zmax"`
-	DX   float64 `json:"dx"`
-	DY   float64 `json:"dy"`
-	DZ   float64 `json:"dz"`
-}
-
-type RenderResponse struct {
-	OK               bool            `json:"ok"`
-	Superseded       bool            `json:"superseded,omitempty"`
-	Cached           bool            `json:"cached,omitempty"`
-	ModelID          string          `json:"model_id"`
-	BuildTimeMs      float64         `json:"build_time_ms"`
-	TessellateTimeMs float64         `json:"tessellate_time_ms"`
-	BBox             *BBox           `json:"bbox,omitempty"`
-	Shapes           json.RawMessage `json:"shapes,omitempty"`
-	HasPreview       bool            `json:"has_preview,omitempty"`
-	ReferencePartIDs []string        `json:"reference_part_ids,omitempty"`
-	PreviewWarning   string          `json:"preview_warning,omitempty"`
-	PreviewTraceback string          `json:"preview_traceback,omitempty"`
-	ExportFilename   string          `json:"export_filename,omitempty"`
-	Error            string          `json:"error,omitempty"`
-	ErrorDetail
-}
-
 type ExportNameResponse struct {
 	OK             bool   `json:"ok"`
 	ExportFilename string `json:"export_filename,omitempty"`
 	LibraryID      string `json:"library_id,omitempty"`
-	Error          string `json:"error,omitempty"`
 }
 
 type ExportResponse struct {
@@ -238,9 +207,6 @@ type RenameModelResponse struct {
 
 // QualifyImportsResponse answers /libraries/qualify-imports.
 type QualifyImportsResponse struct {
-	OK bool `json:"ok"`
-	// Changed is false when the file had no imports of the source library's own modules.
-	Changed   bool   `json:"changed"`
-	Namespace string `json:"namespace,omitempty"`
-	Error     string `json:"error,omitempty"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }
