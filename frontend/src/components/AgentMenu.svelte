@@ -50,11 +50,7 @@
 				</li>
 			{/each}
 			<li>
-				<MenuItem
-					icon={LucideEllipsis}
-					label="Other Agents…"
-					onclick={() => (agentSession.choosing = true)}
-				/>
+				<MenuItem icon={LucideEllipsis} label="Other Agents…" onclick={() => (agentSession.choosing = true)} />
 			</li>
 			<li class="my-1 border-t border-base-300" role="separator"></li>
 			<!-- They scroll once there are many, and the entry below stays in reach. -->
