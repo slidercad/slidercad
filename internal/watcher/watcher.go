@@ -2,7 +2,6 @@ package watcher
 
 import (
 	"log"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -87,8 +86,9 @@ func isPresetFilename(name string) bool {
 	return strings.HasSuffix(name, ".presets.json") && len(name) > len(".presets.json") && !strings.HasPrefix(name, ".")
 }
 
-func isManifestFilename(name string) bool {
-	return name == "library.json"
+// reloadsModels reports whether a change to a file means asking the worker for the models again.
+func reloadsModels(name string) bool {
+	return strings.HasSuffix(name, ".py") || name == "library.json"
 }
 
 // isEditorTempFile spots the scratch files editors keep beside the file being saved
@@ -109,36 +109,18 @@ func isUserPresetFilename(name string) bool {
 // Watch watches every available folder in roots, replacing any earlier watch. Asked for the roots
 // it already watches, it keeps that watch: replacing it would miss changes made in between.
 func (w *Watcher) Watch(roots []string) error {
-	cleanRoots := make([]string, 0, len(roots))
-	seen := make(map[string]struct{}, len(roots))
-	for _, r := range roots {
-		r = strings.TrimSpace(r)
-		if r == "" {
-			continue
-		}
-		clean := filepath.Clean(r)
-		if _, dup := seen[clean]; dup {
-			continue
-		}
-		st, err := os.Stat(clean)
-		if err != nil || !st.IsDir() {
-			log.Printf("Skipping watch on unavailable library root: %s", clean)
-			continue
-		}
-		seen[clean] = struct{}{}
-		cleanRoots = append(cleanRoots, clean)
-	}
+	roots = availableRoots(roots)
 
 	w.mu.Lock()
 	current, userPresetsDir := w.session, w.userPresetsDir
-	unchanged := current != nil && !current.stopped && slices.Equal(current.roots, cleanRoots)
+	unchanged := current != nil && !current.stopped && slices.Equal(current.roots, roots)
 	w.mu.Unlock()
 	if unchanged {
 		return nil
 	}
 	w.Stop()
 
-	if len(cleanRoots) == 0 {
+	if len(roots) == 0 {
 		return nil
 	}
 
@@ -147,42 +129,60 @@ func (w *Watcher) Watch(roots []string) error {
 		return err
 	}
 
-	watchedDirs := make(map[string]bool)
-	known := make(map[string]bool)
-	for _, root := range cleanRoots {
-		addDirRecursive(fsw, root, root, watchedDirs, func(p string) { known[p] = true })
-	}
-
-	stopCh := make(chan struct{})
 	sess := &watchSession{
-		roots:  cleanRoots,
-		fsw:    fsw,
-		stopCh: stopCh,
+		watcher:        w,
+		roots:          roots,
+		userPresetsDir: userPresetsDir,
+		fsw:            fsw,
+		stopCh:         make(chan struct{}),
+		watchedDirs:    make(map[string]bool),
+		known:          make(map[string]bool),
 	}
-
+	for _, root := range roots {
+		sess.watchTree(root, func(path string) { sess.known[path] = true })
+	}
 	if userPresetsDir != "" {
-		addUserPresetsDir(fsw, userPresetsDir)
+		sess.watchUserPresets(userPresetsDir)
 	}
 
 	w.mu.Lock()
-	onFile := w.onFileChange
-	onReadme := w.onReadmeChange
-	prev := w.session
-	if prev != nil {
-		w.stopSessionLocked(prev)
-	}
+	sess.onFile = w.onFileChange
+	sess.pyChange = sess.callback(w.onPyChange)
+	sess.presets = sess.callback(w.onPresetChange)
+	sess.readmes = sess.callback(w.onReadmeChange)
+	prev := w.session // set by a Watch that ran at the same time
+	w.stopSessionLocked(prev)
 	w.session = sess
 	sess.loopWG.Add(1)
 	w.mu.Unlock()
 
 	if prev != nil {
-		prev.loopWG.Wait()
-		prev.inFlight.Wait()
+		prev.wait()
 	}
 
-	go w.loop(sess, fsw, stopCh, userPresetsDir, watchedDirs, known, onFile, onReadme)
-	log.Printf("Watching %d library root(s) for changes: %s", len(cleanRoots), strings.Join(cleanRoots, ", "))
+	go sess.loop()
+	log.Printf("Watching %d library root(s) for changes: %s", len(roots), strings.Join(roots, ", "))
 	return nil
+}
+
+// availableRoots cleans roots and drops duplicates and folders that are not there.
+func availableRoots(roots []string) []string {
+	available := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		clean := filepath.Clean(strings.TrimSpace(root))
+		if slices.Contains(available, clean) {
+			continue
+		}
+		if !isDir(clean) {
+			log.Printf("Skipping watch on unavailable library root: %s", clean)
+			continue
+		}
+		available = append(available, clean)
+	}
+	return available
 }
 
 func (w *Watcher) stopSessionLocked(sess *watchSession) {
@@ -190,12 +190,8 @@ func (w *Watcher) stopSessionLocked(sess *watchSession) {
 		return
 	}
 	sess.stopped = true
-	if sess.stopCh != nil {
-		close(sess.stopCh)
-	}
-	if sess.fsw != nil {
-		_ = sess.fsw.Close()
-	}
+	close(sess.stopCh)
+	_ = sess.fsw.Close()
 }
 
 // Stop tears down the active watcher and waits until its event loop and any in-flight callbacks finish.
@@ -207,7 +203,6 @@ func (w *Watcher) Stop() {
 	w.mu.Unlock()
 
 	if sess != nil {
-		sess.loopWG.Wait()
-		sess.inFlight.Wait()
+		sess.wait()
 	}
 }

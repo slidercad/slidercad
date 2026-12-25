@@ -13,56 +13,229 @@ import (
 	"github.com/slidercad/slidercad/internal/readme"
 )
 
+// watchSession is one watch over a fixed set of folders, from Watch until Stop or the next Watch.
 type watchSession struct {
-	roots    []string
-	fsw      *fsnotify.Watcher
-	stopCh   chan struct{}
-	stopped  bool
-	loopWG   sync.WaitGroup
-	inFlight sync.WaitGroup
+	watcher        *Watcher
+	roots          []string
+	userPresetsDir string
+	fsw            *fsnotify.Watcher
+	stopCh         chan struct{}
+	stopped        bool // guarded by Watcher.mu
+	loopWG         sync.WaitGroup
+	inFlight       sync.WaitGroup
+
+	// The rest is the event loop's own once it runs.
+
+	watchedDirs map[string]bool
+	// known holds the tracked files that exist, so a write to one is an edit and a create of any
+	// other is an addition.
+	known    map[string]bool
+	onFile   func(FileChange)
+	pyChange debounced
+	presets  debounced
+	readmes  debounced
 }
 
-// addDirRecursive watches targetDir and every folder below it, calling visit with each tracked file found.
-func addDirRecursive(fsw *fsnotify.Watcher, rootDir, targetDir string, watchedDirs map[string]bool, visit func(path string)) (hasPy bool, hasPreset bool) {
-	_ = filepath.WalkDir(targetDir, func(path string, d fs.DirEntry, walkErr error) error {
+// debounced reports the last of a burst of changes, once they have stopped for a short while.
+type debounced struct {
+	timer  *time.Timer
+	report func(path string)
+}
+
+func (d *debounced) schedule(path string) {
+	d.cancel()
+	d.timer = time.AfterFunc(250*time.Millisecond, func() { d.report(path) })
+}
+
+func (d *debounced) cancel() {
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+}
+
+// run calls fn unless the session has ended, and makes Stop wait for it.
+func (s *watchSession) run(fn func()) {
+	s.watcher.mu.Lock()
+	live := s.watcher.session == s && !s.stopped
+	if live {
+		s.inFlight.Add(1)
+	}
+	s.watcher.mu.Unlock()
+	if live {
+		defer s.inFlight.Done()
+		fn()
+	}
+}
+
+// callback returns a debounced call of fn, which may be nil.
+func (s *watchSession) callback(fn func(path string)) debounced {
+	return debounced{report: func(path string) {
+		if fn != nil {
+			s.run(func() { fn(path) })
+		}
+	}}
+}
+
+func (s *watchSession) reportFile(path string, added bool) {
+	if s.onFile != nil {
+		s.run(func() { s.onFile(FileChange{Path: path, Added: added}) })
+	}
+}
+
+// wait returns once the event loop and any callback still running have finished.
+func (s *watchSession) wait() {
+	s.loopWG.Wait()
+	s.inFlight.Wait()
+}
+
+// loop turns filesystem events into callbacks until the session ends.
+func (s *watchSession) loop() {
+	defer s.loopWG.Done()
+	defer func() {
+		s.pyChange.cancel()
+		s.presets.cancel()
+		s.readmes.cancel()
+	}()
+	for {
+		select {
+		case <-s.stopCh:
+			return
+		case event, ok := <-s.fsw.Events:
+			if !ok {
+				return
+			}
+			s.handle(event)
+		case err, ok := <-s.fsw.Errors:
+			if !ok {
+				return
+			}
+			log.Printf("watcher error: %v", err)
+		}
+	}
+}
+
+func (s *watchSession) handle(event fsnotify.Event) {
+	path := filepath.Clean(event.Name)
+	created := event.Has(fsnotify.Create)
+	gone := event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename)
+	switch {
+	case isInside(path, s.userPresetsDir):
+		// The user presets folder holds no models, so none of the rules for libraries apply to it.
+		if event.Op != fsnotify.Chmod {
+			s.handleUserPreset(path, created)
+		}
+	case created && isDir(path):
+		s.addFolder(path)
+	case gone && s.watchedDirs[path]:
+		s.dropFolder(path)
+	case created || gone || event.Has(fsnotify.Write):
+		s.handleFile(path, gone)
+	}
+}
+
+func (s *watchSession) handleUserPreset(path string, created bool) {
+	if isDir(path) {
+		// A library's first user preset creates its folder, with the file already in it.
+		if created && s.watchUserPresets(path) {
+			s.presets.schedule(path)
+		}
+	} else if isUserPresetFilename(filepath.Base(path)) {
+		s.presets.schedule(path)
+	}
+}
+
+// addFolder watches a folder that was created or moved in. The files that arrive with it are additions.
+func (s *watchSession) addFolder(dir string) {
+	if isSkippedDir(filepath.Base(dir)) {
+		return
+	}
+	hasPy, hasPreset := s.watchTree(dir, func(path string) {
+		if !s.known[path] {
+			s.known[path] = true
+			s.reportFile(path, true)
+		}
+	})
+	if hasPy {
+		s.pyChange.schedule(dir)
+	}
+	if hasPreset {
+		s.presets.schedule(dir)
+	}
+}
+
+// dropFolder forgets a watched folder that was removed or renamed, with everything in it.
+func (s *watchSession) dropFolder(dir string) {
+	for watched := range s.watchedDirs {
+		if watched == dir || isInside(watched, dir) {
+			delete(s.watchedDirs, watched)
+		}
+	}
+	for file := range s.known {
+		if isInside(file, dir) {
+			delete(s.known, file)
+		}
+	}
+	s.pyChange.schedule(dir)
+}
+
+func (s *watchSession) handleFile(path string, gone bool) {
+	name := filepath.Base(path)
+	if isTrackedFile(name) {
+		if gone {
+			delete(s.known, path)
+		} else {
+			s.reportFile(path, !s.known[path])
+			s.known[path] = true
+		}
+	}
+	switch {
+	case reloadsModels(name):
+		s.pyChange.schedule(path)
+	case isPresetFilename(name):
+		s.presets.schedule(path)
+	case name == readme.FileName:
+		s.readmes.schedule(path)
+	}
+}
+
+// watchTree watches dir and every folder below it, calling visit with each tracked file found. It
+// reports whether there is a file in them that reloads models, and a presets file.
+func (s *watchSession) watchTree(dir string, visit func(path string)) (hasPy, hasPreset bool) {
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
 		}
+		name := d.Name()
 		if d.IsDir() {
-			name := d.Name()
-			if path != rootDir && isSkippedDir(name) {
+			if path != dir && isSkippedDir(name) {
 				return filepath.SkipDir
 			}
-			clean := filepath.Clean(path)
-			if !watchedDirs[clean] {
-				if err := fsw.Add(clean); err == nil {
-					watchedDirs[clean] = true
-				}
+			if !s.watchedDirs[path] && s.fsw.Add(path) == nil {
+				s.watchedDirs[path] = true
 			}
 			return nil
 		}
-		name := d.Name()
-		if strings.HasSuffix(name, ".py") || isManifestFilename(name) {
+		if reloadsModels(name) {
 			hasPy = true
 		} else if isPresetFilename(name) {
 			hasPreset = true
 		}
-		if visit != nil && isTrackedFile(name) {
-			visit(filepath.Clean(path))
+		if isTrackedFile(name) {
+			visit(path)
 		}
 		return nil
 	})
 	return hasPy, hasPreset
 }
 
-// addUserPresetsDir watches dir, in the user presets folder, and every folder below it. It reports
+// watchUserPresets watches dir, in the user presets folder, and every folder below it. It reports
 // whether there is a presets file in them.
-func addUserPresetsDir(fsw *fsnotify.Watcher, dir string) (hasPreset bool) {
+func (s *watchSession) watchUserPresets(dir string) (hasPreset bool) {
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		switch {
 		case walkErr != nil:
 		case d.IsDir():
-			if err := fsw.Add(path); err != nil {
+			if err := s.fsw.Add(path); err != nil {
 				log.Printf("Not watching user presets in %s: %v", path, err)
 			}
 		case isUserPresetFilename(d.Name()):
@@ -73,189 +246,11 @@ func addUserPresetsDir(fsw *fsnotify.Watcher, dir string) (hasPreset bool) {
 	return hasPreset
 }
 
-func isInside(path, dir string) bool {
-	return dir != "" && strings.HasPrefix(path, dir+string(os.PathSeparator))
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
-// loop turns filesystem events into callbacks until the session ends. known holds the tracked
-// files that exist, so a write to one is an edit and a create of any other is an addition.
-func (w *Watcher) loop(
-	sess *watchSession,
-	fsw *fsnotify.Watcher,
-	stopCh chan struct{},
-	userPresetsDir string,
-	watchedDirs map[string]bool,
-	known map[string]bool,
-	onFile func(FileChange),
-	onReadme func(path string),
-) {
-	var pyTimer *time.Timer
-	var presetTimer *time.Timer
-	var readmeTimer *time.Timer
-	defer func() {
-		for _, t := range []*time.Timer{pyTimer, presetTimer, readmeTimer} {
-			if t != nil {
-				t.Stop()
-			}
-		}
-		sess.loopWG.Done()
-	}()
-
-	runCallback := func(fn func(string), p string) {
-		if fn == nil {
-			return
-		}
-		w.mu.Lock()
-		if w.session != sess || sess.stopped {
-			w.mu.Unlock()
-			return
-		}
-		sess.inFlight.Add(1)
-		w.mu.Unlock()
-		defer sess.inFlight.Done()
-		fn(p)
-	}
-
-	reportFile := func(p string, added bool) {
-		if onFile == nil {
-			return
-		}
-		w.mu.Lock()
-		live := w.session == sess && !sess.stopped
-		if live {
-			sess.inFlight.Add(1)
-		}
-		w.mu.Unlock()
-		if !live {
-			return
-		}
-		defer sess.inFlight.Done()
-		onFile(FileChange{Path: p, Added: added})
-	}
-
-	schedulePy := func(p string) {
-		pathCopy := p
-		if pyTimer != nil {
-			pyTimer.Stop()
-		}
-		pyTimer = time.AfterFunc(250*time.Millisecond, func() {
-			runCallback(w.onPyChange, pathCopy)
-		})
-	}
-	schedulePreset := func(p string) {
-		pathCopy := p
-		if presetTimer != nil {
-			presetTimer.Stop()
-		}
-		presetTimer = time.AfterFunc(250*time.Millisecond, func() {
-			runCallback(w.onPresetChange, pathCopy)
-		})
-	}
-
-	scheduleReadme := func(p string) {
-		if readmeTimer != nil {
-			readmeTimer.Stop()
-		}
-		readmeTimer = time.AfterFunc(250*time.Millisecond, func() {
-			runCallback(onReadme, p)
-		})
-	}
-
-	for {
-		select {
-		case <-stopCh:
-			return
-
-		case event, ok := <-fsw.Events:
-			if !ok {
-				return
-			}
-			cleanName := filepath.Clean(event.Name)
-
-			// The user presets folder holds no models, so none of the rules for libraries apply to it.
-			if isInside(cleanName, userPresetsDir) {
-				if event.Op == fsnotify.Chmod {
-					continue
-				}
-				if info, err := os.Stat(cleanName); err == nil && info.IsDir() {
-					// A library's first user preset creates its folder, with the file already in it.
-					if event.Has(fsnotify.Create) && addUserPresetsDir(fsw, cleanName) {
-						schedulePreset(cleanName)
-					}
-				} else if isUserPresetFilename(filepath.Base(cleanName)) {
-					schedulePreset(cleanName)
-				}
-				continue
-			}
-
-			// Recursively watch newly created or moved-in directories
-			if event.Has(fsnotify.Create) {
-				if info, err := os.Stat(cleanName); err == nil && info.IsDir() {
-					base := filepath.Base(cleanName)
-					if !isSkippedDir(base) {
-						// Files that arrive with a moved-in folder are additions.
-						hasPy, hasPreset := addDirRecursive(fsw, "", cleanName, watchedDirs, func(p string) {
-							if !known[p] {
-								known[p] = true
-								reportFile(p, true)
-							}
-						})
-						if hasPy {
-							schedulePy(cleanName)
-						}
-						if hasPreset {
-							schedulePreset(cleanName)
-						}
-					}
-					continue
-				}
-			}
-
-			// Detect removal/rename of a watched directory (e.g. moving/deleting a category folder)
-			if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-				if watchedDirs[cleanName] {
-					prefix := cleanName + string(os.PathSeparator)
-					for dir := range watchedDirs {
-						if dir == cleanName || strings.HasPrefix(dir, prefix) {
-							delete(watchedDirs, dir)
-						}
-					}
-					for file := range known {
-						if strings.HasPrefix(file, prefix) {
-							delete(known, file)
-						}
-					}
-					schedulePy(cleanName)
-					continue
-				}
-			}
-
-			if !event.Has(fsnotify.Write) && !event.Has(fsnotify.Create) && !event.Has(fsnotify.Remove) && !event.Has(fsnotify.Rename) {
-				continue
-			}
-
-			name := filepath.Base(cleanName)
-			if isTrackedFile(name) {
-				if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-					delete(known, cleanName)
-				} else {
-					reportFile(cleanName, !known[cleanName])
-					known[cleanName] = true
-				}
-			}
-			if strings.HasSuffix(name, ".py") || isManifestFilename(name) {
-				schedulePy(cleanName)
-			} else if isPresetFilename(name) {
-				schedulePreset(cleanName)
-			} else if name == readme.FileName {
-				scheduleReadme(cleanName)
-			}
-
-		case err, ok := <-fsw.Errors:
-			if !ok {
-				return
-			}
-			log.Printf("watcher error: %v", err)
-		}
-	}
+func isInside(path, dir string) bool {
+	return dir != "" && strings.HasPrefix(path, dir+string(os.PathSeparator))
 }
