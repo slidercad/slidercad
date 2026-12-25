@@ -35,6 +35,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Ctrl+Shift+S, Ctrl+Shift+E and Ctrl+Shift+F no longer open SliderCAD's own dialogs and search** while you type to your AI agent, and **Ctrl+Shift+C** with nothing selected no longer empties the clipboard.
 - **You can select text in the AI Agent pane after an agent crashed or had to be killed**, and SliderCAD's shortcuts work while some is selected.
 - **A link in the AI Agent pane whose text is not its address shows the address** in a tooltip.
+- **Programs your AI agent leaves running end when it exits** on Linux and macOS too, as they did on Windows and when you pressed Stop.
 
 ## [0.14.1] - 2026-12-23
 
