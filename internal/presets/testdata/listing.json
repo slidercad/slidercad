@@ -1,5 +1,5 @@
 {
-	"about": "How a model's library and user preset files combine. SliderCAD (internal/presets) and slidercad-cli (slidercad_cli/presets.py) both run these cases, so that what an agent reads is what the app shows.",
+	"about": "How a model's library and user preset files combine. SliderCAD (internal/presets) and slidercad-cli (slidercad_cli/presets.py) both run these cases, so that what an agent reads is what the app shows. Both refuse the files under refused, whole, for the one value named as wrong.",
 	"files": [
 		{ "model": "my-lib/box", "file": "my-lib/box--6466aab0.json" },
 		{ "model": "my-lib/components/pull_tab", "file": "my-lib/components_pull_tab--8f7f0250.json" },
@@ -206,6 +206,51 @@
 				{ "key": "wide", "label": "Wide", "source": "library", "params": { "width": 80 } }
 			],
 			"preferred": "wide"
+		},
+		{
+			"name": "null is a value that is not set",
+			"library": {
+				"preferred": null,
+				"base": null,
+				"presets": {
+					"wide": null,
+					"slim": { "label": null, "tags": null, "verification": null, "params": null }
+				}
+			},
+			"user": { "tags": null, "presets": { "mine": null } },
+			"presets": [
+				{ "key": "base", "label": "Base", "source": "base" },
+				{ "key": "wide", "label": "wide", "source": "library" },
+				{ "key": "slim", "label": "slim", "source": "library" },
+				{ "key": "mine", "label": "mine", "source": "user" }
+			],
+			"preferred": ""
 		}
+	],
+	"refused": [
+		{ "wrong": "preferred", "file": { "preferred": 1 } },
+		{ "wrong": "tags", "file": { "tags": "desk" } },
+		{ "wrong": "tags.1", "file": { "tags": ["desk", 2] } },
+		{ "wrong": "base", "file": { "base": [] } },
+		{ "wrong": "base.label", "file": { "base": { "label": false } } },
+		{ "wrong": "presets", "file": { "presets": [] } },
+		{ "wrong": "presets.wide", "file": { "presets": { "wide": "Wide" } } },
+		{ "wrong": "presets.wide.label", "file": { "presets": { "wide": { "label": 80 } } } },
+		{ "wrong": "presets.wide.description", "file": { "presets": { "wide": { "description": ["80 mm"] } } } },
+		{ "wrong": "presets.wide.tags", "file": { "presets": { "wide": { "tags": "desk" } } } },
+		{ "wrong": "presets.wide.verification", "file": { "presets": { "wide": { "verification": "verified" } } } },
+		{
+			"wrong": "presets.wide.verification.status",
+			"file": { "presets": { "wide": { "verification": { "status": true } } } }
+		},
+		{
+			"wrong": "presets.wide.component_presets",
+			"file": { "presets": { "wide": { "component_presets": "big" } } }
+		},
+		{
+			"wrong": "presets.wide.component_presets.tab",
+			"file": { "presets": { "wide": { "component_presets": { "tab": 3 } } } }
+		},
+		{ "wrong": "presets.wide.params", "file": { "presets": { "wide": { "params": [80] } } } }
 	]
 }

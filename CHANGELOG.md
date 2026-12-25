@@ -18,7 +18,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli show --current` says what is wrong when a component's preset file cannot be read**, instead of crashing.
 - **`slidercad-cli show --current --with`** exits with a usage error for a setting the model does not take, and says so when SliderCAD has not loaded the model's values yet instead of applying the setting to Base.
 - **`slidercad-cli show` lists all of your changes to a preset**: a component's preset is no longer hidden by values changed inside it, or an optional section you only turned on.
-- **`slidercad-cli` no longer crashes on a model's `tags` that are not a list**, and no longer splits a word into letters.
+- **`slidercad-cli check` names each value of the wrong type in a preset file**, such as a number as a label. The app does not read such a file at all, but `check` passed it. `show` says so too, instead of crashing on some of them.
 - **`slidercad-cli check` reports every spec preset that fails**, not only the first, and names a `base` entry in your own presets that the app ignores.
 - **`slidercad-cli check --strict --json` marks a file that fails on a warning as not `ok`.**
 - **The app and `slidercad-cli` read a hand-edited preset file alike**: a byte-order mark no longer stops the app from reading it, blank names and tags in your own entry leave the library's in place, and the CLI shows verification as the app does.

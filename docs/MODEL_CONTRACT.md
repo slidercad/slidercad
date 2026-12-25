@@ -805,7 +805,9 @@ Three terms keep the preset vocabulary unambiguous:
 Library presets are plain JSON with no version envelope. Readers take the keys
 they know and ignore the rest, so adding a field is always safe; during the
 `0.y.z` alpha an incompatible change is allowed to break rather than being
-negotiated through a version number.
+negotiated through a version number. A known key has to hold the type shown
+below, or `null` for a value that is not set: SliderCAD does not read a file in
+which one holds anything else, such as a word where `tags` takes a list.
 
 ```json
 {

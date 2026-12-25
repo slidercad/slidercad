@@ -31,6 +31,10 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 			Presets   []map[string]any `json:"presets"`
 			Preferred string           `json:"preferred"`
 		} `json:"listings"`
+		Refused []struct {
+			Wrong string          `json:"wrong"`
+			File  json.RawMessage `json:"file"`
+		} `json:"refused"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -49,6 +53,16 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 			}
 		}
 	})
+
+	for _, c := range cases.Refused {
+		t.Run("refused for "+c.Wrong, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "presets.json")
+			testutil.WriteFile(t, path, string(c.File))
+			if _, err := readPresetFile(path); err == nil {
+				t.Error("the file was read")
+			}
+		})
+	}
 
 	for _, c := range cases.Listings {
 		t.Run(c.Name, func(t *testing.T) {

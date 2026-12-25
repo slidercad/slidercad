@@ -463,6 +463,10 @@ def _check_single_entry(
     if presets_err:
         add("invalid-presets-json", "error", presets_err)
         return finish(**out_meta)
+    if wrong := presets.wrong_types(presets_doc):
+        for key, message in wrong:
+            add("invalid-type", "error", f"{message}, so SliderCAD does not read presets.json", key=key)
+        return finish(**out_meta)
 
     fields = schema_resp.get("fields") or []
     defaults = schema_resp.get("defaults") or {}
@@ -570,7 +574,7 @@ class _UserPresets:
         is_spec = meta.get("role") == "spec"
         listing = presets.listing(library_doc, doc, is_spec=is_spec)
         self.presets = [p for p in listing if presets.origin(p) and only in (None, p["key"])]
-        entries = {**(doc.get("presets") or {}), "base": doc.get("base")}
+        entries = {key: entry or {} for key, entry in (doc.get("presets") or {}).items()} | {"base": doc.get("base")}
         if "base" in (doc.get("presets") or {}) and only in (None, "base"):
             self.add("reserved-preset-key", "warning", "'base' under 'presets' is reserved and ignored", key="base")
         if is_spec and entries.pop("base") is not None and only is None:
@@ -610,10 +614,6 @@ def _check_user_presets(
     own = {preset["key"] for preset in user.presets if preset["source"] == "user"}
     problems = 0
     for key, entry in user.entries.items():
-        if not isinstance(entry, Mapping):
-            user.add("invalid-preset", "error", f"Preset {key!r} must be an object", key=key)
-            problems += 1
-            continue
         for diag in validate_preset_values(fields, key, entry, components, is_spec=is_spec and key in own):
             user.add(diag["code"], diag["severity"], diag["message"], key=diag.get("key"), path=diag.get("path"))
             problems += 1

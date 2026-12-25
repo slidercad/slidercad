@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,14 @@ def test_listing_is_the_one_the_app_shows(case: dict[str, Any], tmp_path: Path) 
     library, user = read("library"), read("user")
     assert presets.listing(library, user, is_spec=case.get("spec", False)) == case["presets"]
     assert presets.preferred_key(library, user) == case["preferred"]
+
+
+@pytest.mark.parametrize("case", SHARED_CASES["refused"], ids=lambda case: case["wrong"])
+def test_what_the_app_refuses_to_read_is_refused_here_too(case: dict[str, Any], tmp_path: Path) -> None:
+    path = tmp_path / "presets.json"
+    path.write_text(json.dumps(case["file"]), encoding="utf-8")
+    with pytest.raises(ValueError, match=f"'{re.escape(case['wrong'])}' must be "):
+        presets.load(path)
 
 
 SCREW = '''
@@ -405,9 +414,11 @@ def test_user_changes_show_both_the_picks_and_the_values(lib: Library) -> None:
 
 
 @pytest.mark.parametrize("tags", [5, "desk"])
-def test_model_tags_that_are_not_a_list_are_ignored(lib: Library, tags: Any) -> None:
+def test_show_says_why_the_app_does_not_read_a_preset_file(lib: Library, tags: Any) -> None:
     lib.save("box", tags=tags)
-    assert show.run_show("lib/box")["tags"] == []
+    shown = show.run_show("lib/box")
+    assert "'tags' must be a list" in shown["error"]
+    assert shown["parameters"]
 
 
 def _user_checks(lib: Library, folder: str, **options: Any) -> tuple[int, list[dict[str, Any]]]:
@@ -445,6 +456,14 @@ def test_check_of_one_preset_does_not_call_it_unknown_when_its_file_is_unreadabl
     code, report = check.run_check([lib.root / folder], preset="mine")
     codes = [c["code"] for c in report["files"][0]["checks"] if c["severity"] == "error"]
     assert (code, codes) == (1, ["invalid-user-presets"])
+
+
+def test_check_names_each_value_of_the_wrong_type(lib: Library) -> None:
+    doc = {"tags": "desk", "presets": {"big": {"label": "Big", "description": 5}, "low": {"label": "Low"}}}
+    (lib.root / "box" / "presets.json").write_text(json.dumps(doc), encoding="utf-8")
+    code, report = check.run_check([lib.root / "box"], no_build=True)
+    wrong = [(c["code"], c.get("key")) for c in report["files"][0]["checks"] if c["severity"] == "error"]
+    assert (code, wrong) == (1, [("invalid-type", None), ("invalid-type", "big")])
 
 
 def test_a_strict_check_marks_the_files_it_fails(lib: Library) -> None:

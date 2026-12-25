@@ -10,12 +10,25 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 BASE = "base"
 _VERIFICATION_STATUSES = ("unverified", "unusable", "usable", "verified")
+
+# The types in a presets file (PresetFile in Go). The app refuses a file with any other, takes null for a
+# value that is not set, and ignores keys it does not know. _EACH is for the keys that users choose.
+_EACH = "*"
+_ENTRY = {
+    "label": str,
+    "description": str,
+    "tags": [str],
+    "verification": {"status": str, "note": str},
+    "component_presets": {_EACH: str},
+    "params": {},
+}
+_FILE = {"model": str, "preferred": str, "tags": [str], BASE: _ENTRY, "presets": {_EACH: _ENTRY}}
 
 
 def read_file(path: Path) -> tuple[dict[str, Any], str]:
@@ -34,11 +47,39 @@ def read_file(path: Path) -> tuple[dict[str, Any], str]:
 def load(path: Path) -> dict[str, Any]:
     """A presets file, empty when there is none. Raises ValueError for one that cannot be used."""
     doc, error = read_file(path)
-    if not error and not isinstance(doc.get("presets") or {}, dict):
-        error = f"'presets' in {path.name} must be a JSON object"
+    if not error and (wrong := wrong_types(doc)):
+        error = f"{path.name}: {'; '.join(message for _, message in wrong)}"
     if error:
         raise ValueError(error)
     return doc
+
+
+def wrong_types(doc: Mapping[str, Any]) -> list[tuple[str | None, str]]:
+    """The preset it is in, if any, and what is wrong, for each value the app does not take."""
+    out: list[tuple[str | None, str]] = []
+    for path, expected in _mismatches(doc, _FILE, ()):
+        key = path[1] if path[0] == "presets" and len(path) > 1 else BASE if path[0] == BASE else None
+        out.append((key, f"'{'.'.join(path)}' must be {expected}"))
+    return out
+
+
+def _mismatches(value: Any, shape: Any, path: tuple[str, ...]) -> Iterator[tuple[tuple[str, ...], str]]:
+    if value is None:
+        return
+    if isinstance(shape, dict):
+        if not isinstance(value, dict):
+            yield path, "an object"
+            return
+        for key, item in value.items():
+            yield from _mismatches(item, shape.get(key, shape.get(_EACH, object)), (*path, key))
+    elif isinstance(shape, list):
+        if not isinstance(value, list):
+            yield path, "a list"
+            return
+        for i, item in enumerate(value):
+            yield from _mismatches(item, shape[0], (*path, str(i)))
+    elif not isinstance(value, shape):
+        yield path, "text"
 
 
 def user_file(root: Path, model_id: str) -> Path:
@@ -139,11 +180,7 @@ def _values(entry: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _entries(doc: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    return {str(key): entry for key, entry in _mapping(doc.get("presets")).items() if _is_preset(key, entry)}
-
-
-def _is_preset(key: Any, entry: Any) -> bool:
-    return key != BASE and isinstance(entry, Mapping)
+    return {str(key): _mapping(entry) for key, entry in _mapping(doc.get("presets")).items() if key != BASE}
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
