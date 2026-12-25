@@ -26,7 +26,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Your AI agent no longer starts without being asked** when a wider window, or a window reaching its full size at launch, brings its pane out from behind another tab, or when **Restore Panes** opens panes you had not collapsed with it.
 - **The layout menu marks the right layout** when two differ only in what is collapsed, as **Single Column** and **Left Stack and Wide Right** do.
 - Saved layouts that share a name in a hand-edited `config.json` are listed once instead of breaking the layout menu.
-- **Dragging panes and dividers ends when it should:** when you switch to another window mid-drag, and only for the mouse button or finger that started it. A right-click on a divider no longer starts a resize, and letting go after **Escape** no longer counts as a click.
+- **Dragging panes and dividers ends when it should:** when you switch to another window mid-drag, or the window changes size while you drag a pane, and only for the mouse button or finger that started it. A right-click on a divider no longer starts a resize, and letting go after **Escape** no longer counts as a click.
+- Shortcuts wait until you have let go of a pane. **Ctrl+0** while dragging one could group the collapsed panes as they were only shown for the moment.
 - In a window too narrow for its panes, you can still reorder tabs and drop panes wherever that needs no more room.
 - A pane that gets narrower slides to its new size instead of jumping, and the name that follows a dragged pane is no longer cut off at the window's right and bottom edges.
 - **A request to your AI agent no longer risks answering a question the agent is asking.** SliderCAD presses Enter once the agent shows the request, and could take other text for it: the word "pasted", an earlier request that came back into view, or the start of a new session. When it is not sure, the request waits for you to press **Send**.

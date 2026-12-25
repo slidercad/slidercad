@@ -46,16 +46,23 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = fal
 		workspaceLayout.endDrag(cancelled);
 		ignoreClick();
 	});
-	const onKeyDown = (e: KeyboardEvent) => {
-		if (!dragging || e.key !== 'Escape') return;
-		e.preventDefault();
-		e.stopPropagation();
+	const giveUp = () => {
+		if (!dragging) return;
 		cancel();
 		ignoreClickOnRelease();
+	};
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (!dragging) return;
+		// The app does not get the key: a shortcut would change the panes as the drag shows them for now.
+		e.preventDefault();
+		e.stopPropagation();
+		if (e.key === 'Escape') giveUp();
 	};
 	// WebKit selects the text the pointer passes over, even when the press was on text that cannot be selected.
 	window.addEventListener('selectstart', (e) => e.preventDefault(), options);
 	window.addEventListener('keydown', onKeyDown, options);
+	// The tabs and icons are no longer where they were when it started.
+	window.addEventListener('resize', giveUp, options);
 	return cancel;
 }
 

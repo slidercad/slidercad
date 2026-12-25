@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Splitter from './Splitter.svelte';
 
 describe('Splitter', () => {
-	let splitter: Record<string, unknown>;
+	let splitter: Record<string, unknown> | undefined;
 
 	function mountSplitter(orientation: 'vertical' | 'horizontal') {
 		const resize = vi.fn();
@@ -24,7 +24,7 @@ describe('Splitter', () => {
 	}
 
 	afterEach(async () => {
-		await unmount(splitter);
+		if (splitter) await unmount(splitter);
 		document.body.innerHTML = '';
 	});
 
@@ -46,5 +46,16 @@ describe('Splitter', () => {
 		expect(press('Enter')).toBe(true);
 		expect(onReset).toHaveBeenCalledOnce();
 		expect(resize).toHaveBeenCalledTimes(2);
+	});
+
+	it('lets go of the pointer when it goes away during a drag', async () => {
+		const { line, resize, onEnd } = mountSplitter('vertical');
+		line.setPointerCapture = () => {};
+		line.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, bubbles: true }));
+		await unmount(splitter!);
+		splitter = undefined;
+		window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 20 }));
+		expect(resize).not.toHaveBeenCalled();
+		expect(onEnd).toHaveBeenCalledTimes(1);
 	});
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import type { Side } from '../lib/layout';
 	import { followPointer } from '../lib/pointerDrag';
 
@@ -25,6 +26,9 @@
 	const KEY_STEP = 16;
 
 	let dragging = $state(false);
+	let cancelDrag: (() => void) | undefined;
+
+	onDestroy(() => cancelDrag?.());
 
 	function handleKeydown(evt: KeyboardEvent) {
 		if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey) return;
@@ -50,7 +54,7 @@
 		const start = position(evt);
 		const resize = onStart();
 
-		followPointer(
+		cancelDrag = followPointer(
 			evt,
 			(e) => resize(position(e) - start),
 			() => {
