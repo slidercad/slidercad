@@ -163,6 +163,49 @@
 				{ "key": "m45", "label": "M4.5", "source": "user", "params": { "width": 4.5 } }
 			],
 			"preferred": "m45"
+		},
+		{
+			"name": "names, tags and verification read the same however they are typed",
+			"library": {
+				"presets": {
+					"wide": {
+						"label": "  Wide  ",
+						"description": " 80 mm ",
+						"tags": [" desk "],
+						"verification": { "status": " Verified ", "note": " PETG " },
+						"params": { "width": 80 }
+					},
+					"slim": { "label": "Slim", "verification": { "status": "tested" }, "params": { "width": 20 } },
+					"low": { "verification": { "status": "unverified", "note": " " }, "params": { "height": 2 } }
+				}
+			},
+			"user": { "model": "lib/tray", "presets": { "wide": { "label": " ", "tags": [" ", "--"] } } },
+			"presets": [
+				{ "key": "base", "label": "Base", "source": "base" },
+				{
+					"key": "wide",
+					"label": "Wide",
+					"description": "80 mm",
+					"source": "library",
+					"tags": ["desk"],
+					"verification": { "status": "verified", "note": "PETG" },
+					"params": { "width": 80 }
+				},
+				{ "key": "slim", "label": "Slim", "source": "library", "params": { "width": 20 } },
+				{ "key": "low", "label": "low", "source": "library", "params": { "height": 2 } }
+			],
+			"preferred": ""
+		},
+		{
+			"name": "a file may start with a byte-order mark",
+			"bom": true,
+			"library": { "presets": { "wide": { "label": "Wide", "params": { "width": 80 } } } },
+			"user": { "model": "lib/tray", "preferred": "wide" },
+			"presets": [
+				{ "key": "base", "label": "Base", "source": "base" },
+				{ "key": "wide", "label": "Wide", "source": "library", "params": { "width": 80 } }
+			],
+			"preferred": "wide"
 		}
 	]
 }

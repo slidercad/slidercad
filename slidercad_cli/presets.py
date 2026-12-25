@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 BASE = "base"
+_VERIFICATION_STATUSES = ("unverified", "unusable", "usable", "verified")
 
 
 def read_file(path: Path) -> tuple[dict[str, Any], str]:
@@ -102,13 +103,24 @@ def _preset(
     if tags := next((t for e in reversed(named) if (t := normalize_tags(e.get("tags")))), []):
         out["tags"] = tags
     # A verification describes the values it was given for, so the user's changes have their own.
-    if verification := _mapping((user_entry if layer and user_entry else entry).get("verification")):
-        out["verification"] = dict(verification)
+    if verification := _verification((user_entry if layer and user_entry else entry).get("verification")):
+        out["verification"] = verification
     out.setdefault("label", "Base" if key == BASE else key)
     out.update(_values(entry))
     if layer:
         out["user_layer"] = layer
     return out
+
+
+def _verification(raw: Any) -> dict[str, str]:
+    """A verification as the app reads it, or {} for one that says nothing."""
+    status = str(_mapping(raw).get("status") or "").strip().lower()
+    if status not in _VERIFICATION_STATUSES:
+        status = "unverified"
+    note = str(_mapping(raw).get("note") or "").strip()
+    if note:
+        return {"status": status, "note": note}
+    return {} if status == "unverified" else {"status": status}
 
 
 def _values(entry: Mapping[str, Any]) -> dict[str, Any]:

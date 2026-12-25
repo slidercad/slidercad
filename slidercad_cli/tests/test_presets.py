@@ -22,8 +22,14 @@ def test_user_file_is_the_one_the_app_writes(case: dict[str, str]) -> None:
 
 
 @pytest.mark.parametrize("case", SHARED_CASES["listings"], ids=lambda case: case["name"])
-def test_listing_is_the_one_the_app_shows(case: dict[str, Any]) -> None:
-    library, user = case.get("library") or {}, case.get("user") or {}
+def test_listing_is_the_one_the_app_shows(case: dict[str, Any], tmp_path: Path) -> None:
+    def read(name: str) -> dict[str, Any]:
+        path = tmp_path / name
+        if name in case:
+            path.write_text(json.dumps(case[name]), encoding="utf-8-sig" if case.get("bom") else "utf-8")
+        return presets.load(path)
+
+    library, user = read("library"), read("user")
     assert presets.listing(library, user, is_spec=case.get("spec", False)) == case["presets"]
     assert presets.preferred_key(library, user) == case["preferred"]
 

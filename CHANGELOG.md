@@ -21,6 +21,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli` no longer crashes on a model's `tags` that are not a list**, and no longer splits a word into letters.
 - **`slidercad-cli check` reports every spec preset that fails**, not only the first, and names a `base` entry in your own presets that the app ignores.
 - **`slidercad-cli check --strict --json` marks a file that fails on a warning as not `ok`.**
+- **The app and `slidercad-cli` read a hand-edited preset file alike**: a byte-order mark no longer stops the app from reading it, blank names and tags in your own entry leave the library's in place, and the CLI shows verification as the app does.
 
 ## [0.14.1] - 2026-12-23
 

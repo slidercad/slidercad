@@ -25,6 +25,7 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 		Listings []struct {
 			Name      string           `json:"name"`
 			Spec      bool             `json:"spec"`
+			BOM       bool             `json:"bom"` // the files start with a byte-order mark
 			Library   json.RawMessage  `json:"library"`
 			User      json.RawMessage  `json:"user"`
 			Presets   []map[string]any `json:"presets"`
@@ -58,6 +59,9 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 			for path, data := range map[string]json.RawMessage{LibraryPresetPath(modelID, modelDir): c.Library, userPath: c.User} {
 				if data == nil {
 					continue
+				}
+				if c.BOM {
+					data = append([]byte("\ufeff"), data...)
 				}
 				testutil.WriteFile(t, path, string(data))
 			}
