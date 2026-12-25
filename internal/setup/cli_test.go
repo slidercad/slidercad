@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/config"
 )
 
 func TestSyncCLIFilesWritesTreesAndRemovesStaleFiles(t *testing.T) {
@@ -42,6 +44,23 @@ func TestSyncCLIFilesWritesTreesAndRemovesStaleFiles(t *testing.T) {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s still exists after sync", p)
 		}
+	}
+}
+
+// slidercad-cli runs as soon as its entry point is there, also while the app starts for the first time.
+func TestSyncCLIFilesWritesTheEntryPointLast(t *testing.T) {
+	dst := t.TempDir()
+	cli := fstest.MapFS{config.CLIEntryPoint: {Data: []byte("main")}}
+	// A folder where a file has to go, so that writing the worker fails.
+	if err := os.MkdirAll(filepath.Join(dst, "slidercad_worker", "__init__.py", "in_the_way"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	worker := fstest.MapFS{"slidercad_worker/__init__.py": {Data: []byte("worker")}}
+	if err := SyncCLIFiles(dst, cli, worker); err == nil {
+		t.Fatal("the worker was written")
+	}
+	if _, err := os.Stat(filepath.Join(dst, config.CLIEntryPoint)); !os.IsNotExist(err) {
+		t.Error("the entry point was written before the worker")
 	}
 }
 
