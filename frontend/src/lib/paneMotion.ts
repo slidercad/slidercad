@@ -33,6 +33,8 @@ export function noteBeforeSlide(workspace: HTMLElement, moved: PaneId[]): () => 
 					transform: [`translate(${from.x - to.x}px, ${from.y - to.y}px)`, 'none'],
 					width: [`${from.width}px`, `${to.width}px`],
 					height: [`${from.height}px`, `${to.height}px`],
+					// A pane that narrows starts wider than its grid area, which its style keeps it within.
+					maxWidth: ['none', 'none'],
 					// Over the 3D view, which has its new size at once: drawing it for every step would be slow.
 					zIndex: [1, 1],
 				},

@@ -2842,7 +2842,10 @@ dialog.studio-dialog {
 	}
 
 	.pane-drag-label {
-		margin: var(--pane-drag-label-offset);
+		/* Below and right of the pointer, but no further than the workspace's edges. A percentage of a
+		   translation is of the label's own size. */
+		translate: min(var(--pane-drag-label-offset), var(--room-x) - 100%)
+			min(var(--pane-drag-label-offset), var(--room-y) - 100%);
 		border: var(--border) solid var(--pane-drag-label-border-color);
 		border-radius: var(--pane-drag-label-radius);
 		background-color: var(--pane-drag-label-bg);
