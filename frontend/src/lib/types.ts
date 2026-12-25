@@ -1,5 +1,18 @@
 import type { AccentColors } from './accentColors';
 
+/** What an answer says about whether the server did as asked. */
+export interface Result {
+	ok: boolean;
+	error?: string;
+}
+
+/** The same where the user's model code ran, which can fail in ways of its own. */
+export interface ModelResult extends Result {
+	traceback?: string;
+	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
+	summary?: string;
+}
+
 export interface Library {
 	id: string;
 	name: string;
@@ -9,17 +22,6 @@ export interface Library {
 	 * or library presets. Presets saved to the user's settings still work.
 	 */
 	read_only?: boolean;
-	/** Where SliderCAD downloaded the library from. Set only by the server; never sent back. */
-	origin?: LibraryOrigin;
-}
-
-/** The GitHub upstream a downloaded library tracks. */
-export interface LibraryOrigin {
-	/** "github.com/<owner>/<repo>" */
-	source: string;
-	/** Full commit SHA the folder was installed or updated at. */
-	commit: string;
-	tree_hash?: string;
 }
 
 export type ExportQuality = 'draft' | 'standard' | 'fine' | 'custom';
@@ -47,47 +49,25 @@ export interface Config extends AppearanceConfig {
 	/** Where exports are saved. Never blank: the server fills in the default folder. */
 	export_dir: string;
 	preset_save_scope?: 'user' | 'library' | string;
-	onboarding_completed?: boolean;
-	onboarding_skipped?: boolean;
 	editor_command?: string;
 	slicer_command?: string;
 	export_quality?: ExportQuality;
-	dismissed_skill_hash?: string;
-	custom_skill_dirs?: string[];
 	layouts?: SavedLayout[];
-	/** Unset means the mode's default; read `ConfigResponse.updates_check_enabled` for the effective value. */
-	check_for_updates?: boolean;
-	/** Release (without "v") whose update notice the user has seen. */
-	dismissed_app_version?: string;
-}
-
-export interface HealthResponse {
-	ok: boolean;
-	python: string;
-	build123d: boolean;
-	build123d_error: string;
-	ocp_tessellate: boolean;
-	libraries?: Library[];
 }
 
 export interface ConfigResponse {
 	config: Config;
-	resolved_python: string;
-	needs_onboarding?: boolean;
+	needs_onboarding: boolean;
 	has_desktop: boolean;
 	/** Whether SliderCAD checks for updates on its own, with the mode's default applied. */
-	updates_check_enabled?: boolean;
-	os?: string;
-	version?: string;
+	updates_check_enabled: boolean;
+	os: string;
+	version: string;
 	/** Why config.json could not be read at startup; gone once settings are saved again. */
 	config_error?: string;
 	/** The copy kept of an unreadable config.json; absent if it could not be made. */
 	corrupt_backup_path?: string;
-	worker_running: boolean;
-	worker_starting?: boolean;
 	worker_error: string;
-	health?: HealthResponse | null;
-	health_error?: string;
 }
 
 export interface DetectedProject {
@@ -119,10 +99,8 @@ export interface SetupDefaultsResponse {
 	os: string;
 }
 
-export interface SetupInspectDirResponse {
-	ok: boolean;
+export interface SetupInspectDirResponse extends Result {
 	info: ProjectDirInfo;
-	error?: string;
 }
 
 export interface PythonCandidate {
@@ -145,35 +123,26 @@ export interface SetupProbeResponse {
 	recommended?: PythonCandidate | null;
 	has_uv: boolean;
 	managed_python_version: string;
-	os: string;
 	studio_venv_dir: string;
 	requirements_files: string[];
 	/** The newest build123d minor SliderCAD has been tested with, such as `0.14`. */
 	build123d_tested_up_to: string;
 }
 
-export interface SetupDownloadResponse {
-	ok: boolean;
+export interface SetupDownloadResponse extends Result {
 	cancelled?: boolean;
 	project_info?: ProjectDirInfo;
-	error?: string;
 }
 
-export interface SetupInstallEnvResponse {
-	ok: boolean;
+export interface SetupInstallEnvResponse extends Result {
 	cancelled?: boolean;
 	python_path?: string;
-	candidate?: PythonCandidate;
-	error?: string;
 }
 
-export interface SetupUpgradePreviewResponse {
-	ok: boolean;
-	cancelled?: boolean;
+export interface SetupUpgradePreviewResponse extends Result {
 	has_updates?: boolean;
 	/** Package changes in uv's own notation: `- name==old`, `+ name==new`. */
 	summary_lines?: string[];
-	error?: string;
 }
 
 export interface SetupProgressEvent {
@@ -187,23 +156,12 @@ export interface SetupProgressEvent {
 }
 
 export interface SetupLogEvent {
-	task: string;
-	stage: string;
 	line: string;
-}
-
-export interface HealthCheckResponse {
-	worker_running: boolean;
-	worker_starting?: boolean;
-	worker_error: string;
-	health?: HealthResponse | null;
-	health_error?: string;
 }
 
 export interface DialogResponse {
 	path: string;
 	cancelled: boolean;
-	error?: string;
 }
 
 export type ModelRole = 'model' | 'component' | 'spec';
@@ -219,14 +177,12 @@ export interface PresetSummary {
 }
 
 /** A hint from discovery that a name in a model file is one letter or word from being recognised. */
-export interface ModelDiagnostic {
+interface ModelDiagnostic {
 	code: 'entrypoint-misnamed' | 'entrypoint-missing' | 'params-misnamed';
 	/** What to do, in a sentence naming the fix. */
 	message: string;
 	/** The name in the file the hint is about. */
 	symbol: string;
-	/** The name it should have. */
-	suggested: string;
 }
 
 export interface ModelInfo {
@@ -252,8 +208,6 @@ export interface ModelInfo {
 	/** Naming near misses that keep the file from being a parametric model; see `ModelDiagnostic`. */
 	diagnostics?: ModelDiagnostic[];
 	description: string;
-	params_class: string;
-	entrypoint: string;
 	has_preview?: boolean;
 	dir: string;
 	/** The model has its own folder (`<name>/<name>.py`) holding a README.md. */
@@ -275,18 +229,15 @@ export interface OpenModelReport {
 	component_presets?: Record<string, string>;
 }
 
-export interface ModelsResponse {
-	ok: boolean;
+export interface ModelsResponse extends Result {
 	libraries: Library[];
 	models: ModelInfo[];
 	library_errors?: Record<string, string>;
 	/** IDs of the libraries with a README.md at their root. */
 	libraries_with_readme?: string[];
-	error?: string;
 }
 
 export interface ReadmeResponse {
-	ok: boolean;
 	/** Rendered and made safe by the server; see internal/readme. */
 	html: string;
 	/** The headings under `## Parameters`, each naming the parameter it explains. */
@@ -299,7 +250,7 @@ export interface ReadmeHeading {
 	id: string;
 }
 
-export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';
+type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';
 
 export type DynamicKey = 'min' | 'max' | 'when' | 'compatible' | 'preset';
 
@@ -315,11 +266,8 @@ export interface DynamicFieldState {
 	errors?: Partial<Record<DynamicKey, string>>;
 }
 
-export interface DynamicResponse {
-	ok: boolean;
+export interface DynamicResponse extends Result {
 	fields?: Record<string, DynamicFieldState>;
-	error?: string;
-	code?: string;
 }
 
 export interface ParamField {
@@ -387,46 +335,30 @@ export interface Preset {
 }
 
 export interface ComponentPresetBundle {
-	id: string;
-	name: string;
 	defaults: ParamsRecord;
 	fields?: ParamField[];
 	presets: Preset[];
 	presets_error?: string;
 }
 
-export interface ModelDetailResponse {
-	ok: boolean;
+export interface ModelDetailResponse extends ModelResult {
 	model?: ModelInfo;
 	fields?: ParamField[];
 	defaults?: ParamsRecord;
 	presets?: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
 	preferred_key?: string;
-	error?: string;
-	code?: string;
-	traceback?: string;
-	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
-	summary?: string;
 }
 
-export interface BBox {
-	xmin: number;
-	xmax: number;
-	ymin: number;
-	ymax: number;
-	zmin: number;
-	zmax: number;
+interface BBox {
 	dx: number;
 	dy: number;
 	dz: number;
 }
 
-export interface RenderResponse {
-	ok: boolean;
+export interface RenderResponse extends ModelResult {
 	superseded?: boolean;
 	cached?: boolean;
-	model_id?: string;
 	build_time_ms?: number;
 	tessellate_time_ms?: number;
 	bbox?: BBox | null;
@@ -436,30 +368,21 @@ export interface RenderResponse {
 	preview_warning?: string;
 	preview_traceback?: string;
 	export_filename?: string;
-	error?: string;
-	code?: string;
-	traceback?: string;
-	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
-	summary?: string;
 }
 
-export interface CancelRenderResponse {
-	ok: boolean;
-	cancelled?: boolean;
-	error?: string;
-	code?: string;
+export interface ExportOptions {
+	quality?: ExportQuality;
+	/** For the `custom` quality only. */
+	linear_deflection?: number;
+	angular_deflection?: number;
+	filename?: string;
 }
 
-export interface ExportResult {
-	ok: boolean;
+export interface ExportResult extends ModelResult {
 	cancelled?: boolean;
 	path?: string;
 	size?: number;
-	error?: string;
 	code?: string;
-	traceback?: string;
-	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
-	summary?: string;
 }
 
 export interface ScaffoldRequest {
@@ -472,80 +395,54 @@ export interface ScaffoldRequest {
 	role?: ModelRole;
 }
 
-export interface ScaffoldResponse {
-	ok: boolean;
+export interface ScaffoldResponse extends Result {
 	target_dir?: string;
 	library_id?: string;
 	model_id?: string;
-	py_path?: string;
 	config?: ConfigResponse;
-	error?: string;
-	code?: string;
 }
 
-export interface DesktopActionResponse {
-	ok: boolean;
-	error?: string;
-	code?: string;
-}
-
-export interface PresetsResponse {
-	ok: boolean;
+export interface PresetsResponse extends Result {
 	presets: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface SavePresetResponse {
-	ok: boolean;
+export interface SavePresetResponse extends Result {
 	selected_key?: string;
 	presets?: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
 	preset_save_scope?: string;
-	error?: string;
 }
 
-export interface DeletePresetResponse {
-	ok: boolean;
+export interface DeletePresetResponse extends Result {
 	presets?: Preset[];
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface RenamePresetResponse {
-	ok: boolean;
+export interface RenamePresetResponse extends Result {
 	key?: string;
 	presets?: Preset[];
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface SetPreferredPresetResponse {
-	ok: boolean;
+export interface SetPreferredPresetResponse extends Result {
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface SetPresetVerificationResponse {
-	ok: boolean;
+export interface SetPresetVerificationResponse extends Result {
 	presets?: Preset[];
-	error?: string;
 }
 
-export interface SetModelTagsResponse {
-	ok: boolean;
+export interface SetModelTagsResponse extends Result {
 	tags?: string[];
 	library_tags?: string[];
 	user_tags?: string[];
-	error?: string;
 }
 
-export interface DefaultChange {
+interface DefaultChange {
 	path: string;
 	line: number;
-	old_value: unknown;
-	new_value: unknown;
 	old_literal: string;
 	new_literal: string;
 }
@@ -560,17 +457,12 @@ export interface UnsupportedDefaultChange {
 	in_library?: boolean;
 }
 
-export interface UpdateDefaultsResponse {
-	ok: boolean;
-	file?: string;
+export interface UpdateDefaultsResponse extends Result {
 	rel_path?: string;
 	sha256?: string;
 	updated?: number;
 	changes: DefaultChange[];
 	unsupported: UnsupportedDefaultChange[];
-	error?: string;
-	code?: string;
-	traceback?: string;
 }
 
 export interface RenameModelRequest {
@@ -578,16 +470,8 @@ export interface RenameModelRequest {
 	file_stem?: string;
 }
 
-export interface RenameModelResponse {
-	ok: boolean;
-	old_model_id?: string;
+export interface RenameModelResponse extends Result {
 	model_id?: string;
-	name?: string;
-	rel_path?: string;
-	path?: string;
-	changed?: boolean;
-	error?: string;
-	code?: string;
 }
 
 export type ExportFormat = 'step' | 'stl' | '3mf';
@@ -628,38 +512,31 @@ export interface SkillTarget {
 }
 
 export interface SkillsStatusResponse {
-	has_desktop: boolean;
 	targets: SkillTarget[];
 	has_updates: boolean;
 	embedded_hash: string;
 	dismissed_hash?: string;
-	app_version: string;
-	build123d_version: string;
 }
 
 /** A single installed copy. Installs are all-or-nothing, so there is no per-target error. */
-export interface SkillInstallResult {
-	target_id?: string;
+interface SkillInstallResult {
 	path: string;
-	backup_path?: string;
 }
 
-export interface SkillInstallResponse {
-	ok: boolean;
+export interface SkillInstallResponse extends Result {
 	results: SkillInstallResult[];
 	status: SkillsStatusResponse;
 }
 
-export interface SkillInstallCustomResponse {
-	ok: boolean;
+export interface SkillInstallCustomResponse extends Result {
 	cancelled: boolean;
 	action?: 'installed' | 'tracked' | 'modified';
 	result?: SkillInstallResult;
 	status?: SkillsStatusResponse;
 }
 
-export interface SkillRemoveCustomResponse {
-	ok: boolean;
+/** Stopping to track a custom skill folder, or dismissing the update notice. */
+export interface SkillChangeResponse extends Result {
 	status: SkillsStatusResponse;
 }
 
@@ -677,8 +554,6 @@ export interface LibraryStatus {
 	id: string;
 	/** "github.com/<owner>/<repo>", from the origin or else library.json. */
 	source?: string;
-	manifest_id?: string;
-	manifest_error?: string;
 	is_git_repo: boolean;
 	/** A git checkout's origin remote, credentials removed. */
 	git_remote?: string;
@@ -688,14 +563,13 @@ export interface LibraryStatus {
 	updatable: boolean;
 	/** Read-only with a GitHub source, but not tracked yet. */
 	adoptable: boolean;
-	origin?: LibraryOrigin;
+	/** The full commit SHA the folder was installed or updated at. */
+	origin?: { commit: string };
 	latest_commit?: string;
-	latest_commit_date?: string;
 	update_available: boolean;
 	/** The files differ from what SliderCAD installed. */
 	locally_modified: boolean;
 	missing_requires: LibraryMissingRequirement[];
-	repo_url?: string;
 	compare_url?: string;
 }
 
@@ -706,26 +580,19 @@ export interface LibrariesStatusResponse {
 }
 
 /** POST /api/libraries/{id}/adopt and /update. */
-export interface LibraryChangeResponse {
-	ok: boolean;
+export interface LibraryChangeResponse extends Result {
 	cancelled?: boolean;
-	error?: string;
-	origin?: LibraryOrigin;
 	/** Where the replaced folder was kept, when it was. */
 	backup_path?: string;
-	status?: LibraryStatus | null;
 }
 
 /** GET /api/libraries/resolve-source: the commit an install from GitHub would download. */
 export interface ResolvedLibrarySource {
-	owner: string;
-	repo: string;
 	/** "github.com/<owner>/<repo>". */
 	source: string;
 	/** The latest commit of the default branch: what the user is asked to approve. */
 	commit: string;
 	commit_date?: string;
-	html_url: string;
 }
 
 /**
@@ -741,10 +608,7 @@ export interface InstallLibraryRequest {
 	existing_path?: string;
 }
 
-export interface InstallLibraryResponse {
-	ok: boolean;
-	cancelled?: boolean;
-	error?: string;
+export interface InstallLibraryResponse extends Result {
 	/** The library as configured, with the ID the server gave it. */
 	library?: Library;
 	config?: ConfigResponse;
@@ -780,10 +644,7 @@ export interface TransferFilesRequest {
 	delete_source?: boolean;
 }
 
-export interface TransferFilesResponse {
-	ok: boolean;
-	from_library_id: string;
-	to_library_id: string;
+export interface TransferFilesResponse extends Result {
 	/** Every file written, presets files included, relative to the destination library. */
 	files: string[];
 }
@@ -809,33 +670,15 @@ export type UpdateCheck = 'auto' | 'now';
 
 /** GET /api/updates/status: the running build against the latest SliderCAD release. */
 export interface AppUpdateStatus {
-	current_version: string;
 	/** Without a leading "v"; empty until a release is known. */
 	latest_version: string;
 	update_available: boolean;
 	release_url?: string;
-	published_at?: string;
 	checked_at?: string;
 	/** A development build, which never reports an update. */
 	is_dev: boolean;
 	/** The user has already seen the notice for `latest_version`. */
 	dismissed: boolean;
-}
-
-export interface SkillDismissUpdateResponse {
-	ok: boolean;
-	status: SkillsStatusResponse;
-}
-
-export interface LibraryInitContextResult {
-	library_id: string;
-	wrote_agents_md: boolean;
-	skipped: string[];
-}
-
-export interface LibraryInitContextResponse {
-	ok: boolean;
-	results: LibraryInitContextResult[];
 }
 
 /** daisyUI badge colours. `base` adds none, so the badge takes its surface's colours. */

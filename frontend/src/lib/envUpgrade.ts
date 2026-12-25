@@ -1,8 +1,8 @@
 /** The CAD packages SliderCAD installs and can update. */
-export const CAD_PACKAGES = ['build123d', 'ocp_tessellate'] as const;
+const CAD_PACKAGES = ['build123d', 'ocp_tessellate'] as const;
 export type CadPackage = (typeof CAD_PACKAGES)[number];
 
-export interface PackageUpdate {
+interface PackageUpdate {
 	from: string;
 	to: string;
 }

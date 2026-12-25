@@ -1,18 +1,11 @@
 import * as api from './api';
 import { BUILT_IN_LAYOUTS, readArrangement, sameArrangement, type NamedLayout } from './layout';
+import { readStored, writeStored } from './storage';
 import { studio } from './studioState.svelte';
 import type { SavedLayout } from './types';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 const PICKED_STORAGE_KEY = 'slidercad-layout-name';
-
-function loadPicked(): string {
-	try {
-		return localStorage.getItem(PICKED_STORAGE_KEY) ?? '';
-	} catch {
-		return '';
-	}
-}
 
 export function cleanLayoutName(name: string): string {
 	return name.replace(/\s+/g, ' ').trim();
@@ -37,7 +30,7 @@ class Layouts {
 	);
 
 	/** The last one picked or saved, by name. */
-	private picked = $state(loadPicked());
+	private picked = $state(readStored(PICKED_STORAGE_KEY) ?? '');
 
 	/** The one that has the panes where they are. Of several, the one picked: they may differ in sizes. */
 	inUse = $derived.by<NamedLayout | undefined>(() => {
@@ -92,11 +85,7 @@ class Layouts {
 
 	private setPicked(name: string): void {
 		this.picked = name;
-		try {
-			localStorage.setItem(PICKED_STORAGE_KEY, name);
-		} catch {
-			// ignore storage errors
-		}
+		writeStored(PICKED_STORAGE_KEY, name);
 	}
 }
 

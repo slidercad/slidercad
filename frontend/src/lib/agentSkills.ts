@@ -133,7 +133,7 @@ export function isSkillTargetSelectable(target: SkillTarget, coverage: SkillCove
 }
 
 /** Where the copy an agent loads lives, for the row's path column. */
-export interface SkillSource {
+interface SkillSource {
 	/** 'own': the agent's own folder; 'link': reached through a link; 'shared': the shared folder. */
 	kind: 'own' | 'link' | 'shared';
 	text: string;

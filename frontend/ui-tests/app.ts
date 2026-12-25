@@ -10,7 +10,7 @@ import { demoLibraryDir, findPython, serverPath } from './paths';
 type Settings = Record<string, unknown>;
 
 /** SliderCAD open in a browser page, with the parts of it most tests need found by name. */
-export class App {
+class App {
 	constructor(
 		readonly page: Page,
 		/** This test's own copy of the demo library. Tests may change it. */

@@ -89,15 +89,20 @@
 	}>({ open: false, x: 0, y: 0, target: null });
 
 	$effect(() => {
-		if (!studio.hasLibraries && (studio.searchQuery || studio.filterDrawerOpen || studio.hasActiveFilterDrawer)) {
-			studio.searchQuery = '';
-			studio.filterDrawerOpen = false;
-			studio.clearFilterDrawer();
+		if (
+			!studio.hasLibraries
+			&& (studio.explorer.searchQuery
+				|| studio.explorer.filterDrawerOpen
+				|| studio.explorer.hasActiveFilterDrawer)
+		) {
+			studio.explorer.searchQuery = '';
+			studio.explorer.filterDrawerOpen = false;
+			studio.explorer.clearFilterDrawer();
 		}
 	});
 
 	$effect(() => {
-		const req = studio.explorerRevealRequest;
+		const req = studio.explorer.revealRequest;
 		if (!req) return;
 		void tick().then(() => {
 			if (!treeScrollEl) return;
@@ -133,8 +138,8 @@
 	function handleSearchKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
 			event.preventDefault();
-			if (studio.searchQuery) {
-				studio.searchQuery = '';
+			if (studio.explorer.searchQuery) {
+				studio.explorer.searchQuery = '';
 			} else {
 				searchInputEl?.blur();
 			}
@@ -174,9 +179,10 @@
 		saveTagBarHeight(null);
 	}
 
-	let hasTagContent = $derived(studio.explorerTags.tags.length > 0 || studio.explorerTags.untaggedCount > 0);
+	let hasTagContent = $derived(studio.explorer.tags.tags.length > 0 || studio.explorer.tags.untaggedCount > 0);
 	let activeSummaryChipCount = $derived(
-		studio.selectedRoles.length + (studio.filterUntagged ? 1 : studio.selectedTagSlugs.length),
+		studio.explorer.selectedRoles.length
+			+ (studio.explorer.filterUntagged ? 1 : studio.explorer.selectedTagSlugs.length),
 	);
 </script>
 
@@ -212,10 +218,10 @@
 
 		{#if studio.hasLibraries}
 			<CollapseAllButton
-				anyOpen={studio.hasExpandedTreeNodes}
-				canExpand={studio.canExpandFolders}
-				onCollapse={() => studio.collapseAll()}
-				onExpand={() => studio.expandAllFolders()}
+				anyOpen={studio.explorer.hasExpandedTreeNodes}
+				canExpand={studio.explorer.canExpandFolders}
+				onCollapse={() => studio.explorer.collapseAll()}
+				onExpand={() => studio.explorer.expandAllFolders()}
 			/>
 		{/if}
 	{/snippet}
@@ -227,7 +233,7 @@
 					bind:this={searchInputEl}
 					type="search"
 					aria-label="Filter models, tags, and folders"
-					bind:value={studio.searchQuery}
+					bind:value={studio.explorer.searchQuery}
 					onkeydown={handleSearchKeydown}
 					placeholder={studio.config.libraries.length > 1
 						? 'Filter libraries, models, tags...'
@@ -237,51 +243,51 @@
 				/>
 				<IconButton
 					icon={LucideListFilter}
-					label={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
-					title={studio.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
-					pressed={studio.filterDrawerOpen || studio.hasActiveFilterDrawer}
-					class={studio.filterDrawerOpen || studio.hasActiveFilterDrawer
+					label={studio.explorer.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
+					title={studio.explorer.filterDrawerOpen ? 'Hide filters' : 'Filter by type & tags'}
+					pressed={studio.explorer.filterDrawerOpen || studio.explorer.hasActiveFilterDrawer}
+					class={studio.explorer.filterDrawerOpen || studio.explorer.hasActiveFilterDrawer
 						? 'bg-base-content/10 text-primary-text'
 						: ''}
 					onclick={() => {
-						studio.filterDrawerOpen = !studio.filterDrawerOpen;
+						studio.explorer.filterDrawerOpen = !studio.explorer.filterDrawerOpen;
 					}}
 				/>
 			</div>
 		{/if}
-		{#if studio.hasLibraries && !studio.filterDrawerOpen && studio.hasActiveFilterDrawer}
+		{#if studio.hasLibraries && !studio.explorer.filterDrawerOpen && studio.explorer.hasActiveFilterDrawer}
 			<div class="explorer-tag-bar" role="group" aria-label="Active filters">
-				{#each studio.selectedRoles as role (role)}
+				{#each studio.explorer.selectedRoles as role (role)}
 					{@const meta = ROLE_META[role]}
 					{@const RoleIcon = meta.icon}
 					<button
 						type="button"
 						class="explorer-tag-chip explorer-tag-chip--active"
 						title="Remove filter"
-						onclick={() => studio.toggleRoleFilter(role)}
+						onclick={() => studio.explorer.toggleRoleFilter(role)}
 					>
 						<RoleIcon class="h-3 w-3 shrink-0" aria-hidden="true" />
 						<span>{meta.label}</span>
 						<XIcon class="h-2.5 w-2.5 shrink-0" />
 					</button>
 				{/each}
-				{#if studio.filterUntagged}
+				{#if studio.explorer.filterUntagged}
 					<button
 						type="button"
 						class="explorer-tag-chip explorer-tag-chip--active"
 						title="Remove filter"
-						onclick={() => studio.toggleUntaggedFilter()}
+						onclick={() => studio.explorer.toggleUntaggedFilter()}
 					>
 						<span>Untagged</span>
 						<XIcon class="h-2.5 w-2.5 shrink-0" />
 					</button>
 				{:else}
-					{#each studio.explorerTags.tags.filter((t) => t.selected) as tag (tag.slug)}
+					{#each studio.explorer.tags.tags.filter((t) => t.selected) as tag (tag.slug)}
 						<button
 							type="button"
 							class="explorer-tag-chip explorer-tag-chip--active"
 							title="Remove filter"
-							onclick={() => studio.toggleTagFilter(tag.slug)}
+							onclick={() => studio.explorer.toggleTagFilter(tag.slug)}
 						>
 							<span>{tag.label}</span>
 							<XIcon class="h-2.5 w-2.5 shrink-0" />
@@ -289,7 +295,11 @@
 					{/each}
 				{/if}
 				{#if activeSummaryChipCount > 1}
-					<button type="button" class="explorer-tag-bar__clear" onclick={() => studio.clearFilterDrawer()}>
+					<button
+						type="button"
+						class="explorer-tag-bar__clear"
+						onclick={() => studio.explorer.clearFilterDrawer()}
+					>
 						Clear
 					</button>
 				{/if}
@@ -297,20 +307,20 @@
 		{/if}
 	{/snippet}
 
-	{#if studio.hasLibraries && studio.filterDrawerOpen}
+	{#if studio.hasLibraries && studio.explorer.filterDrawerOpen}
 		<div class="explorer-filter-drawer shrink-0" class:explorer-filter-drawer--resizable={hasTagContent}>
-			{#if studio.availableRoles.length > 1}
+			{#if studio.explorer.availableRoles.length > 1}
 				<div class="explorer-filter-drawer__roles" role="group" aria-label="Filter by type">
-					{#each studio.availableRoles as role (role)}
+					{#each studio.explorer.availableRoles as role (role)}
 						{@const meta = ROLE_META[role]}
 						{@const RoleIcon = meta.icon}
-						{@const active = studio.selectedRoles.includes(role)}
+						{@const active = studio.explorer.selectedRoles.includes(role)}
 						<button
 							type="button"
 							class="explorer-tag-chip"
 							class:explorer-tag-chip--active={active}
 							aria-pressed={active}
-							onclick={() => studio.toggleRoleFilter(role)}
+							onclick={() => studio.explorer.toggleRoleFilter(role)}
 						>
 							<RoleIcon class="h-3 w-3 shrink-0 {active ? '' : meta.iconClass}" aria-hidden="true" />
 							<span>{meta.label}</span>
@@ -322,28 +332,28 @@
 			<div class="explorer-filter-drawer__bar">
 				<span class="explorer-filter-drawer__heading">Tags</span>
 				<div class="flex items-center gap-1">
-					{#if studio.hasActiveFilterDrawer}
+					{#if studio.explorer.hasActiveFilterDrawer}
 						<button
 							type="button"
 							class="explorer-tag-bar__clear"
-							onclick={() => studio.clearFilterDrawer()}
+							onclick={() => studio.explorer.clearFilterDrawer()}
 						>
 							Clear
 						</button>
 					{/if}
-					{#if studio.explorerTags.tags.length > 1}
+					{#if studio.explorer.tags.tags.length > 1}
 						<button
 							type="button"
 							class="explorer-tag-bar__sort"
-							aria-label={studio.tagSort === 'alpha'
+							aria-label={studio.explorer.tagSort === 'alpha'
 								? 'Sorted alphabetically (switch to count)'
 								: 'Sorted by count (switch to alphabetical)'}
-							title={studio.tagSort === 'alpha'
+							title={studio.explorer.tagSort === 'alpha'
 								? 'Sorted A–Z · Click to sort by count'
 								: 'Sorted by count · Click to sort A–Z'}
-							onclick={() => studio.toggleTagSort()}
+							onclick={() => studio.explorer.toggleTagSort()}
 						>
-							{#if studio.tagSort === 'alpha'}
+							{#if studio.explorer.tagSort === 'alpha'}
 								<LucideArrowDownAZ class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 							{:else}
 								<LucideArrowDownWideNarrow class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -355,7 +365,7 @@
 
 			{#if !hasTagContent}
 				<p class="hint">
-					{studio.searchQuery.trim() !== '' || studio.hasActiveRoleFilter
+					{studio.explorer.searchQuery.trim() !== '' || studio.explorer.hasActiveRoleFilter
 						? 'No matching tags.'
 						: 'No tags yet.'}
 				</p>
@@ -367,7 +377,7 @@
 					role="group"
 					aria-label="Filter by tags"
 				>
-					{#each studio.explorerTags.tags as tag (tag.slug)}
+					{#each studio.explorer.tags.tags as tag (tag.slug)}
 						<button
 							type="button"
 							class="explorer-tag-chip"
@@ -376,22 +386,22 @@
 							aria-pressed={tag.selected}
 							disabled={!tag.selected && tag.count === 0}
 							title={!tag.selected && tag.count === 0 ? 'No models match with selected tags' : undefined}
-							onclick={() => studio.toggleTagFilter(tag.slug)}
+							onclick={() => studio.explorer.toggleTagFilter(tag.slug)}
 						>
 							<span>{tag.label}</span>
 							<span class="explorer-tag-chip__count">{tag.count}</span>
 						</button>
 					{/each}
-					{#if studio.explorerTags.untaggedCount > 0}
+					{#if studio.explorer.tags.untaggedCount > 0}
 						<button
 							type="button"
 							class="explorer-tag-chip"
-							class:explorer-tag-chip--active={studio.filterUntagged}
-							aria-pressed={studio.filterUntagged}
-							onclick={() => studio.toggleUntaggedFilter()}
+							class:explorer-tag-chip--active={studio.explorer.filterUntagged}
+							aria-pressed={studio.explorer.filterUntagged}
+							onclick={() => studio.explorer.toggleUntaggedFilter()}
 						>
 							<span>Untagged</span>
-							<span class="explorer-tag-chip__count">{studio.explorerTags.untaggedCount}</span>
+							<span class="explorer-tag-chip__count">{studio.explorer.tags.untaggedCount}</span>
 						</button>
 					{/if}
 				</div>
@@ -428,14 +438,14 @@
 			</div>
 		{:else if studio.modelsLoading && studio.models.length === 0}
 			<div class="nav-pane__notice nav-pane__notice--text">Loading models...</div>
-		{:else if studio.modelTree.length === 0}
+		{:else if studio.explorer.tree.length === 0}
 			<div class="nav-pane__notice nav-pane__notice--text space-y-2">
-				{#if studio.isFiltering}
+				{#if studio.explorer.isFiltering}
 					<div>
-						No models match the current filter{#if studio.searchQuery.trim()}
-							("{studio.searchQuery.trim()}"){/if}.
+						No models match the current filter{#if studio.explorer.searchQuery.trim()}
+							("{studio.explorer.searchQuery.trim()}"){/if}.
 					</div>
-					<button type="button" class="btn btn-outline btn-xs" onclick={() => studio.clearExplorerFilters()}>
+					<button type="button" class="btn btn-outline btn-xs" onclick={() => studio.explorer.clearFilters()}>
 						Clear filters
 					</button>
 				{:else}
@@ -446,7 +456,7 @@
 				{/if}
 			</div>
 		{:else}
-			<ModelTreeNodes nodes={studio.modelTree} onContextMenu={handleContextMenu} />
+			<ModelTreeNodes nodes={studio.explorer.tree} onContextMenu={handleContextMenu} />
 		{/if}
 	</div>
 </Pane>

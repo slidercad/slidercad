@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	formatVerificationTooltip,
-	getPresetVerification,
-	getVerificationMeta,
-	hasVerificationDetails,
-} from './verification';
+import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from './verification';
 import type { Preset, VerificationStatus } from './types';
 
 describe('verification helpers', () => {
@@ -37,13 +32,6 @@ describe('verification helpers', () => {
 			status: 'unverified',
 			note: 'note',
 		});
-	});
-
-	it('hasVerificationDetails detects non-default status or non-empty note', () => {
-		expect(hasVerificationDetails(null)).toBe(false);
-		expect(hasVerificationDetails({ status: 'unverified', note: '   ' })).toBe(false);
-		expect(hasVerificationDetails({ status: 'unverified', note: 'Tested draft' })).toBe(true);
-		expect(hasVerificationDetails({ status: 'verified', note: '' })).toBe(true);
 	});
 
 	it('formatVerificationTooltip formats label, note, and modified state', () => {

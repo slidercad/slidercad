@@ -1,6 +1,6 @@
 import type { UnsupportedDefaultChange } from './types';
 
-export interface ExternalComponentGroup {
+interface ExternalComponentGroup {
 	kind: 'external';
 	key: string;
 	ownerClass: string;
@@ -10,7 +10,7 @@ export interface ExternalComponentGroup {
 	items: UnsupportedDefaultChange[];
 }
 
-export interface LocalUnsupportedGroup {
+interface LocalUnsupportedGroup {
 	kind: 'local';
 	key: string;
 	items: UnsupportedDefaultChange[];

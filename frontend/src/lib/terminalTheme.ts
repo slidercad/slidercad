@@ -31,7 +31,7 @@ const COLOR_TOKENS = {
 } satisfies Partial<Record<keyof ITheme, string>>;
 
 /** A computed CSS colour as `#rrggbbaa`, which is all xterm reads. */
-export function terminalColor(css: string): string | undefined {
+function terminalColor(css: string): string | undefined {
 	const color = parseCssColor(css);
 	if (!color) return undefined;
 	const alpha = Math.round(color.alpha * 255)

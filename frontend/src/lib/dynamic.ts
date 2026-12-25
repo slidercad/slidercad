@@ -166,7 +166,7 @@ export function activePickerKey(field: ParamField, value: unknown, selectedKey: 
 }
 
 /** The label of the Auto entry: `Auto (M5)`, or `Auto` while the model has not answered. */
-export function autoPresetLabel(state: DynamicFieldState | undefined, presets: Preset[]): string {
+function autoPresetLabel(state: DynamicFieldState | undefined, presets: Preset[]): string {
 	const chosen = presets.find((p) => p.key === state?.preset);
 	return chosen ? `Auto (${chosen.label})` : 'Auto';
 }
