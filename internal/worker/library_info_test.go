@@ -23,9 +23,7 @@ func TestManagerRemembersLibraryInfoFromModelsResponses(t *testing.T) {
 	if _, ok := m.LibraryInfo("app"); ok {
 		t.Fatal("info before any models response")
 	}
-	m.stateMu.Lock()
-	m.baseURL = srv.URL
-	m.stateMu.Unlock()
+	m.running = &process{baseURL: srv.URL}
 	for name, call := range map[string]func() error{
 		"configure": func() error { _, err := m.Configure(context.Background(), nil); return err },
 		"models":    func() error { _, err := m.ListModels(context.Background()); return err },

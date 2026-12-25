@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,10 +168,11 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 		t.Fatalf("expected Health OK=true, got %+v", health)
 	}
 
-	baseURL, token, _, err := mgr.getConnection()
+	proc, err := mgr.runningProcess()
 	if err != nil {
-		t.Fatalf("getConnection: %v", err)
+		t.Fatalf("runningProcess: %v", err)
 	}
+	baseURL, token := proc.baseURL, proc.token
 	if len(token) != 64 {
 		t.Fatalf("expected 64-char hex token, got len=%d", len(token))
 	}
@@ -234,13 +236,11 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 	}
 
 	// Grab underlying process and kill it mid-session
-	mgr.stateMu.RLock()
-	proc := mgr.cmd.Process
-	mgr.stateMu.RUnlock()
-	if proc == nil {
-		t.Fatalf("expected non-nil worker process")
+	proc, err := mgr.runningProcess()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := proc.Kill(); err != nil {
+	if err := proc.cmd.Process.Kill(); err != nil {
 		t.Fatalf("kill worker: %v", err)
 	}
 
@@ -539,7 +539,7 @@ srv.serve_forever()
 	}
 
 	mgr.stateMu.RLock()
-	mgrLibs := cloneLibraries(mgr.libraries)
+	mgrLibs := slices.Clone(mgr.libraries)
 	mgr.stateMu.RUnlock()
 	if len(mgrLibs) != 1 || mgrLibs[0].ID != "updated" {
 		t.Fatalf("expected manager libraries to be updated=%v, got %+v", targetLibs, mgrLibs)
@@ -576,7 +576,7 @@ srv.serve_forever()
 	if err := mgr.EnsureStarted(py, nil); err != nil {
 		t.Fatalf("EnsureStarted: %v", err)
 	}
-	before, _, _, err := mgr.getConnection()
+	before, err := mgr.runningProcess()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,9 +586,8 @@ srv.serve_forever()
 	if err := mgr.ConfigureOrRestart(ctx, py, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline error, got %v", err)
 	}
-	after, _, _, err := mgr.getConnection()
-	if err != nil || after != before {
-		t.Fatalf("worker was restarted: before=%s after=%s err=%v", before, after, err)
+	if after, err := mgr.runningProcess(); err != nil || after != before {
+		t.Fatalf("worker was restarted (%v)", err)
 	}
 }
 

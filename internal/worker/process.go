@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,25 +30,22 @@ const workerStartupTimeout = 30 * time.Second
 // a generic name such as `worker` would shadow a library's own module of that name.
 const workerPackage = "slidercad_worker"
 
+// process is a Python worker process.
+type process struct {
+	cmd  *exec.Cmd
+	tree *proctree.Tree
+	// done closes once the process has exited and the manager knows it.
+	done    chan struct{}
+	baseURL string
+	token   string
+}
+
 func generateWorkerToken() (string, error) {
 	var buf [32]byte
 	if _, err := rand.Read(buf[:]); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(buf[:]), nil
-}
-
-func envWithWorkerToken(token string) []string {
-	base := os.Environ()
-	out := make([]string, 0, len(base)+1)
-	for _, entry := range base {
-		if strings.HasPrefix(entry, "SLIDERCAD_WORKER_TOKEN=") {
-			continue
-		}
-		out = append(out, entry)
-	}
-	out = append(out, "SLIDERCAD_WORKER_TOKEN="+token)
-	return out
 }
 
 // ensureExtracted writes the worker package (and the slidercad SDK, if configured) to a
@@ -99,9 +97,6 @@ func extractTree(fsys fs.FS, root, dstDir string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return err
-		}
 		return os.WriteFile(dst, data, 0o600)
 	})
 }
@@ -114,6 +109,183 @@ func (m *Manager) cleanupExtractDirLocked() {
 	m.sdkDir = ""
 }
 
+// startLocked replaces any running worker with a new one, and records why when it cannot.
+func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries []LibrarySpec) error {
+	m.stopLocked()
+
+	libraries = slices.Clone(libraries)
+	m.stateMu.Lock()
+	m.pythonPath = pythonPath
+	m.libraries = libraries
+	m.starting = true
+	m.lastErr = ""
+	m.stateMu.Unlock()
+
+	err := m.launchLocked(ctx, pythonPath, libraries)
+
+	m.stateMu.Lock()
+	m.starting = false
+	if err != nil {
+		m.lastErr = err.Error()
+	}
+	m.stateMu.Unlock()
+	return err
+}
+
+// launchLocked starts a worker and waits until it is ready to answer requests.
+func (m *Manager) launchLocked(ctx context.Context, pythonPath string, libraries []LibrarySpec) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	workDir, err := m.ensureExtracted()
+	if err != nil {
+		return err
+	}
+	token, err := generateWorkerToken()
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.Command(pythonPath, m.workerArgs(libraries)...)
+	cmd.Dir = workDir
+	proctree.Configure(cmd)
+	cmd.Env = append(os.Environ(), "SLIDERCAD_WORKER_TOKEN="+token)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("failed to start python (%s): %w", pythonPath, err)
+	}
+	proc := &process{cmd: cmd, tree: proctree.Attach(cmd.Process), done: make(chan struct{}), token: token}
+
+	ready := make(chan readiness, 1)
+	var readers sync.WaitGroup
+	readers.Go(func() { logStderr(stderr) })
+	readers.Go(func() { watchStdout(stdout, ready) })
+
+	// A single goroutine reaps the child once the pipe readers finish.
+	go func() {
+		readers.Wait()
+		waitErr := cmd.Wait()
+		proc.tree.Close()
+		// Recorded before done closes: send waits on done and then expects the manager to
+		// know the worker is gone.
+		m.onProcessExited(proc, waitErr)
+		close(proc.done)
+	}()
+
+	timer := time.NewTimer(workerStartupTimeout)
+	defer timer.Stop()
+
+	select {
+	case r := <-ready:
+		if r.err == nil {
+			proc.baseURL = fmt.Sprintf("http://127.0.0.1:%d", r.port)
+			if err := m.adopt(proc); err != nil {
+				return err
+			}
+			log.Printf("Python worker started (%s) on %s", pythonPath, proc.baseURL)
+			return nil
+		}
+		err = r.err
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timer.C:
+		err = errors.New("timed out waiting for python worker startup (30s)")
+	}
+	proc.tree.Kill()
+	<-proc.done
+	return err
+}
+
+func (m *Manager) workerArgs(libraries []LibrarySpec) []string {
+	args := []string{"-u", "-m", workerPackage, "--port", "0"}
+	if m.sdkDir != "" {
+		args = append(args, "--sdk-dir", m.sdkDir)
+	}
+	if len(libraries) > 0 {
+		if b, err := json.Marshal(libraries); err == nil {
+			args = append(args, "--libraries-json", string(b))
+		}
+	}
+	return args
+}
+
+// adopt makes proc the worker that requests go to, unless it has exited already.
+func (m *Manager) adopt(proc *process) error {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	select {
+	case <-proc.done:
+		return errors.New("python worker exited immediately after READY signal")
+	default:
+		m.running = proc
+		return nil
+	}
+}
+
+// readiness is the port a worker says it listens on, or why it never said.
+type readiness struct {
+	port int
+	err  error
+}
+
+// watchStdout logs the worker's output and sends its "READY <port>" line to ready.
+func watchStdout(stdout io.Reader, ready chan<- readiness) {
+	signaled := false
+	err := eachLine(stdout, func(line string) {
+		line = strings.TrimSpace(line)
+		portText, isReady := strings.CutPrefix(line, "READY ")
+		if signaled || !isReady {
+			if line != "" {
+				log.Printf("[python:out] %s", formatLogSnippet(line))
+			}
+			return
+		}
+		signaled = true
+		port, err := strconv.Atoi(strings.TrimSpace(portText))
+		if err != nil {
+			err = fmt.Errorf("invalid READY port %q: %w", portText, err)
+		}
+		ready <- readiness{port: port, err: err}
+	})
+	if signaled {
+		return
+	}
+	if errors.Is(err, io.EOF) {
+		err = errors.New("python worker exited before READY signal")
+	}
+	ready <- readiness{err: err}
+}
+
+func logStderr(stderr io.Reader) {
+	_ = eachLine(stderr, func(line string) {
+		if line = strings.TrimRight(line, "\r\n"); line != "" {
+			log.Printf("[python] %s", formatLogSnippet(line))
+		}
+	})
+}
+
+// eachLine passes every line of r to fn and returns the error that ended r, io.EOF included. It takes
+// lines of any length: giving up on a long one would leave the worker stuck writing to a full pipe.
+func eachLine(r io.Reader, fn func(line string)) error {
+	br := bufio.NewReaderSize(r, 64*1024)
+	for {
+		line, err := br.ReadString('\n')
+		if line != "" {
+			fn(line)
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
 func formatLogSnippet(line string) string {
 	const maxLogBytes = 512
 	if len(line) <= maxLogBytes {
@@ -122,244 +294,38 @@ func formatLogSnippet(line string) string {
 	return fmt.Sprintf("%s... (%d bytes)", line[:maxLogBytes], len(line))
 }
 
-func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries []LibrarySpec) error {
-	m.stopLocked()
-
-	libsCopy := cloneLibraries(libraries)
-	m.stateMu.Lock()
-	m.pythonPath = pythonPath
-	m.libraries = libsCopy
-	m.workerGen++
-	m.starting = true
-	m.lastErr = ""
-	m.stateMu.Unlock()
-
-	defer func() {
-		m.stateMu.Lock()
-		m.starting = false
-		m.stateMu.Unlock()
-	}()
-
-	if err := ctx.Err(); err != nil {
-		m.setErr(err.Error())
-		return err
+// onProcessExited records that proc is gone. It is a crash when proc was the running worker:
+// stopLocked and a failed start both let go of theirs first.
+func (m *Manager) onProcessExited(proc *process, waitErr error) {
+	var onCrash func(string)
+	msg := "python worker exited unexpectedly"
+	if waitErr != nil {
+		msg = fmt.Sprintf("python worker exited unexpectedly: %v", waitErr)
 	}
-
-	workDir, err := m.ensureExtracted()
-	if err != nil {
-		m.setErr(err.Error())
-		return err
-	}
-
-	token, err := generateWorkerToken()
-	if err != nil {
-		m.setErr(err.Error())
-		return err
-	}
-
-	args := []string{"-u", "-m", workerPackage, "--port", "0"}
-	if m.sdkDir != "" {
-		args = append(args, "--sdk-dir", m.sdkDir)
-	}
-	if len(libsCopy) > 0 {
-		if b, merr := json.Marshal(libsCopy); merr == nil {
-			args = append(args, "--libraries-json", string(b))
-		}
-	}
-
-	cmd := exec.Command(pythonPath, args...)
-	cmd.Dir = workDir
-	proctree.Configure(cmd)
-	cmd.Env = envWithWorkerToken(token)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		m.setErr(err.Error())
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		m.setErr(err.Error())
-		return err
-	}
-
-	if err := cmd.Start(); err != nil {
-		msg := fmt.Sprintf("failed to start python (%s): %v", pythonPath, err)
-		m.setErr(msg)
-		return errors.New(msg)
-	}
-
-	proc := proctree.Attach(cmd.Process)
-	doneCh := make(chan struct{})
-	var ioWG sync.WaitGroup
-	ioWG.Add(2)
-
-	// Drain stderr with unbounded bufio.Reader so long lines (>128 KB) never deadlock.
-	go func() {
-		defer ioWG.Done()
-		br := bufio.NewReaderSize(stderr, 64*1024)
-		for {
-			line, rerr := br.ReadString('\n')
-			if len(line) > 0 {
-				trimmed := strings.TrimRight(line, "\r\n")
-				if trimmed != "" {
-					log.Printf("[python] %s", formatLogSnippet(trimmed))
-				}
-			}
-			if rerr != nil {
-				break
-			}
-		}
-	}()
-
-	readyCh := make(chan int, 1)
-	errCh := make(chan error, 1)
-
-	// Drain stdout with unbounded bufio.Reader and capture READY <port>.
-	go func() {
-		defer ioWG.Done()
-		br := bufio.NewReaderSize(stdout, 64*1024)
-		signaled := false
-		for {
-			line, rerr := br.ReadString('\n')
-			if len(line) > 0 {
-				trimmed := strings.TrimSpace(line)
-				if !signaled && strings.HasPrefix(trimmed, "READY ") {
-					portStr := strings.TrimPrefix(trimmed, "READY ")
-					port, perr := strconv.Atoi(strings.TrimSpace(portStr))
-					if perr != nil {
-						signaled = true
-						errCh <- fmt.Errorf("invalid READY port %q: %w", portStr, perr)
-					} else {
-						signaled = true
-						readyCh <- port
-					}
-				} else if trimmed != "" {
-					log.Printf("[python:out] %s", formatLogSnippet(trimmed))
-				}
-			}
-			if rerr != nil {
-				if !signaled {
-					if errors.Is(rerr, io.EOF) {
-						errCh <- errors.New("python worker exited before READY signal")
-					} else {
-						errCh <- rerr
-					}
-				}
-				break
-			}
-		}
-	}()
-
-	// Single waiter goroutine reaps the child once pipe readers finish.
-	go func() {
-		ioWG.Wait()
-		waitErr := cmd.Wait()
-		proc.Close()
-		// Recorded before doneCh closes: send waits on doneCh and then expects the manager to
-		// know the worker is gone.
-		m.onProcessExited(cmd, waitErr)
-		close(doneCh)
-	}()
-
-	timer := time.NewTimer(workerStartupTimeout)
-	defer timer.Stop()
-
-	select {
-	case port := <-readyCh:
-		m.stateMu.Lock()
-		select {
-		case <-doneCh:
-			m.stateMu.Unlock()
-			err := errors.New("python worker exited immediately after READY signal")
-			m.setErr(err.Error())
-			return err
-		default:
-		}
-		m.cmd = cmd
-		m.proc = proc
-		m.doneCh = doneCh
-		m.baseURL = fmt.Sprintf("http://127.0.0.1:%d", port)
-		m.authToken = token
-		m.stateMu.Unlock()
-		log.Printf("Python worker started (%s) on http://127.0.0.1:%d", pythonPath, port)
-		return nil
-
-	case err := <-errCh:
-		proc.Kill()
-		<-doneCh
-		m.setErr(err.Error())
-		return err
-
-	case <-ctx.Done():
-		proc.Kill()
-		<-doneCh
-		m.setErr(ctx.Err().Error())
-		return ctx.Err()
-
-	case <-timer.C:
-		proc.Kill()
-		<-doneCh
-		msg := "timed out waiting for python worker startup (30s)"
-		m.setErr(msg)
-		return errors.New(msg)
-	}
-}
-
-func (m *Manager) onProcessExited(cmd *exec.Cmd, waitErr error) {
-	var cb func(string)
-	var errMsg string
 
 	m.stateMu.Lock()
-	if m.cmd == cmd {
-		m.cmd = nil
-		m.proc = nil
-		m.doneCh = nil
-		m.baseURL = ""
-		m.authToken = ""
-		m.workerGen++
-		if waitErr != nil {
-			errMsg = fmt.Sprintf("python worker exited unexpectedly: %v", waitErr)
-		} else {
-			errMsg = "python worker exited unexpectedly"
-		}
-		m.lastErr = errMsg
-		cb = m.onUnexpectedExit
+	if m.running == proc {
+		m.running = nil
+		m.lastErr = msg
+		onCrash = m.onUnexpectedExit
 	}
 	m.stateMu.Unlock()
 	m.schemas.clear()
 
-	if cb != nil && errMsg != "" {
-		cb(errMsg)
+	if onCrash != nil {
+		onCrash(msg)
 	}
-}
-
-func (m *Manager) setErr(msg string) {
-	m.stateMu.Lock()
-	m.lastErr = msg
-	m.stateMu.Unlock()
 }
 
 func (m *Manager) stopLocked() {
 	m.stateMu.Lock()
-	cmd := m.cmd
-	proc := m.proc
-	doneCh := m.doneCh
-	m.cmd = nil
-	m.proc = nil
-	m.doneCh = nil
-	m.baseURL = ""
-	m.authToken = ""
-	m.workerGen++
+	proc := m.running
+	m.running = nil
 	m.stateMu.Unlock()
 	m.schemas.clear()
 
 	if proc != nil {
-		proc.Kill()
-	} else if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
-	}
-	if doneCh != nil {
-		<-doneCh
+		proc.tree.Kill()
+		<-proc.done
 	}
 }

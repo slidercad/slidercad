@@ -17,30 +17,25 @@ import (
 // died, which takes the reaper a moment.
 const exitGrace = 2 * time.Second
 
-// getConnection returns the running worker's address and token, and the channel that closes
-// when it exits.
-func (m *Manager) getConnection() (string, string, <-chan struct{}, error) {
+// runningProcess returns the worker to send requests to, or why there is none.
+func (m *Manager) runningProcess() (*process, error) {
 	m.stateMu.RLock()
-	base := m.baseURL
-	token := m.authToken
-	done := m.doneCh
-	lastErr := m.lastErr
-	m.stateMu.RUnlock()
-
-	if base == "" {
-		if lastErr != "" {
-			return "", "", nil, errors.New(lastErr)
-		}
-		return "", "", nil, errors.New("python worker is not running")
+	defer m.stateMu.RUnlock()
+	switch {
+	case m.running != nil:
+		return m.running, nil
+	case m.lastErr != "":
+		return nil, errors.New(m.lastErr)
+	default:
+		return nil, errors.New("python worker is not running")
 	}
-	return base, token, done, nil
 }
 
 // send makes one request to the worker, with body as JSON when it is not nil. When the request
 // fails because the worker died, send returns only once the manager knows it is gone, so the
 // caller's next request starts a new worker rather than reaching for the dead one's port.
 func (m *Manager) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	base, token, done, err := m.getConnection()
+	proc, err := m.runningProcess()
 	if err != nil {
 		return nil, err
 	}
@@ -49,21 +44,19 @@ func (m *Manager) send(ctx context.Context, method, path string, body []byte) (*
 	if body != nil {
 		reader = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, proc.baseURL+path, reader)
 	if err != nil {
 		return nil, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	req.Header.Set("Authorization", "Bearer "+proc.token)
 
 	resp, err := m.httpClient.Do(req)
-	if err != nil && ctx.Err() == nil && done != nil {
+	if err != nil && ctx.Err() == nil {
 		select {
-		case <-done:
+		case <-proc.done:
 		case <-time.After(exitGrace):
 		}
 	}

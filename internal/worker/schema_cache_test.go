@@ -13,9 +13,7 @@ func newSchemaManager(t *testing.T, handler http.HandlerFunc) *Manager {
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	m := NewManager(nil)
-	m.stateMu.Lock()
-	m.baseURL = srv.URL
-	m.stateMu.Unlock()
+	m.running = &process{baseURL: srv.URL}
 	return m
 }
 

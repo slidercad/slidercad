@@ -5,11 +5,9 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"os/exec"
+	"slices"
 	"strings"
 	"sync"
-
-	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 // Manager supervises the persistent Python worker process and provides typed HTTP calls.
@@ -24,22 +22,21 @@ type Manager struct {
 
 	schemas schemaCache
 
-	workerFS         fs.FS
-	sdkFS            fs.FS
-	extractDir       string
-	sdkDir           string
+	httpClient *http.Client
+
+	// Guarded by lifecycleMu.
+	workerFS   fs.FS
+	sdkFS      fs.FS
+	extractDir string
+	sdkDir     string
+
+	// Guarded by stateMu. pythonPath and libraries are what the worker last started or was set up with.
 	pythonPath       string
 	libraries        []LibrarySpec
-	cmd              *exec.Cmd
-	proc             *proctree.Tree
-	doneCh           chan struct{}
-	baseURL          string
-	authToken        string
-	workerGen        uint64
+	running          *process // nil until a worker is ready, and again once it has gone
 	starting         bool
 	lastErr          string
 	onUnexpectedExit func(string)
-	httpClient       *http.Client
 }
 
 // NewManager creates a Python worker manager. workerFS must hold the worker package at
@@ -73,29 +70,15 @@ func (m *Manager) SetOnUnexpectedExit(fn func(string)) {
 	m.stateMu.Unlock()
 }
 
-func cloneLibraries(libs []LibrarySpec) []LibrarySpec {
-	out := make([]LibrarySpec, len(libs))
-	copy(out, libs)
-	return out
-}
-
 // EnsureStarted guarantees a single running worker without killing an in-flight
 // startup. Concurrent callers wait for an active start to finish and reuse it.
 func (m *Manager) EnsureStarted(pythonPath string, libraries []LibrarySpec) error {
-	m.stateMu.RLock()
-	if m.baseURL != "" {
-		m.stateMu.RUnlock()
+	if running, _ := m.Status(); running {
 		return nil
 	}
-	m.stateMu.RUnlock()
-
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
-
-	m.stateMu.RLock()
-	alreadyRunning := m.baseURL != ""
-	m.stateMu.RUnlock()
-	if alreadyRunning {
+	if running, _ := m.Status(); running {
 		return nil
 	}
 	return m.startLocked(context.Background(), pythonPath, libraries)
@@ -112,43 +95,41 @@ func (m *Manager) CancelAndRestart(ctx context.Context) error {
 	}
 
 	m.stateMu.RLock()
-	curPy := m.pythonPath
-	curLibs := cloneLibraries(m.libraries)
+	pythonPath, libraries := m.pythonPath, m.libraries
 	m.stateMu.RUnlock()
 
-	if strings.TrimSpace(curPy) == "" {
+	if strings.TrimSpace(pythonPath) == "" {
 		return errors.New("python interpreter not configured")
 	}
-
-	m.stopLocked()
-	return m.startLocked(ctx, curPy, curLibs)
+	return m.startLocked(ctx, pythonPath, libraries)
 }
 
 // ConfigureOrRestart updates libraries on the warm worker when the Python interpreter
 // is unchanged, avoiding a ~4s cold build123d re-import. Falls back to a restart otherwise.
 func (m *Manager) ConfigureOrRestart(ctx context.Context, pythonPath string, libraries []LibrarySpec) error {
-	libsCopy := cloneLibraries(libraries)
+	libraries = slices.Clone(libraries)
 
 	m.stateMu.Lock()
-	running := m.baseURL != ""
-	curPy := m.pythonPath
-	genBefore := m.workerGen
-	if running && curPy == pythonPath {
-		m.libraries = libsCopy
+	proc := m.running
+	if m.pythonPath != pythonPath {
+		proc = nil
+	}
+	if proc != nil {
+		m.libraries = libraries
 	}
 	m.stateMu.Unlock()
 
-	if running && curPy == pythonPath {
-		resp, err := m.Configure(ctx, libsCopy)
+	if proc != nil {
+		resp, err := m.Configure(ctx, libraries)
 		// A caller that gave up waiting says nothing about the worker's health.
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
 		if err == nil && resp.OK {
 			m.stateMu.Lock()
-			sameWorker := m.workerGen == genBefore && m.baseURL != ""
+			sameWorker := m.running == proc
 			if sameWorker {
-				m.libraries = libsCopy
+				m.libraries = libraries
 				m.lastErr = ""
 			}
 			m.stateMu.Unlock()
@@ -161,14 +142,15 @@ func (m *Manager) ConfigureOrRestart(ctx context.Context, pythonPath string, lib
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 
+	// Another call may have started a worker with this interpreter meanwhile.
 	m.stateMu.RLock()
-	stillRunningSamePy := m.baseURL != "" && m.pythonPath == pythonPath
+	reusable := m.running != nil && m.pythonPath == pythonPath
 	m.stateMu.RUnlock()
-	if stillRunningSamePy {
-		resp, err := m.Configure(ctx, libsCopy)
+	if reusable {
+		resp, err := m.Configure(ctx, libraries)
 		if err == nil && resp.OK {
 			m.stateMu.Lock()
-			m.libraries = libsCopy
+			m.libraries = libraries
 			m.lastErr = ""
 			m.stateMu.Unlock()
 			return nil
@@ -178,7 +160,7 @@ func (m *Manager) ConfigureOrRestart(ctx context.Context, pythonPath string, lib
 		}
 	}
 
-	return m.startLocked(context.Background(), pythonPath, libsCopy)
+	return m.startLocked(context.Background(), pythonPath, libraries)
 }
 
 // Stop terminates the Python worker cleanly and removes temporary worker script files.
@@ -206,7 +188,7 @@ func (m *Manager) PythonPath() string {
 func (m *Manager) Status() (bool, string) {
 	m.stateMu.RLock()
 	defer m.stateMu.RUnlock()
-	return m.baseURL != "", m.lastErr
+	return m.running != nil, m.lastErr
 }
 
 // Starting returns true while the Python worker subprocess is booting.
