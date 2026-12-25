@@ -321,7 +321,10 @@ def _layer(
 def _picks_inside(component_presets: Mapping[str, str], group: Mapping[str, Any]) -> bool:
     """True if ``component_presets`` names a component preset for a group inside ``group``."""
     prefix = f"{group.get('path', '')}."
-    return any(path.startswith(prefix) and (key or "").strip() for path, key in component_presets.items())
+    return any(
+        path.startswith(prefix) and isinstance(key, str) and key.strip() != ""
+        for path, key in component_presets.items()
+    )
 
 
 def _merge(base: Mapping[str, Any], top: Mapping[str, Any]) -> Values:
