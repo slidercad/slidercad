@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -610,7 +611,7 @@ func (s *Server) handlePyFileChanged(path string) {
 			return
 		}
 	} else {
-		log.Printf("Python file changed (%s) -> warm reloaded worker", path)
+		log.Printf("Python file changed (%s) -> warm reloaded worker", cmp.Or(path, "several"))
 	}
 	s.broadcastSSE("file-changed", map[string]string{"path": path})
 }
@@ -632,7 +633,7 @@ func (s *Server) handlePresetFileChanged(path string) {
 	if s.shuttingDown.Load() {
 		return
 	}
-	log.Printf("Presets file changed (%s)", path)
+	log.Printf("Presets file changed (%s)", cmp.Or(path, "several"))
 	s.broadcastSSE("presets-changed", map[string]string{"path": path})
 }
 

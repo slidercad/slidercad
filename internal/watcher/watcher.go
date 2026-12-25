@@ -43,6 +43,8 @@ type Watcher struct {
 	onReadmeChange func(path string)
 }
 
+// New returns a Watcher that calls onPyChange and onPresetChange with the path that changed, or "" for
+// several at once.
 func New(onPyChange, onPresetChange func(path string)) *Watcher {
 	return &Watcher{
 		onPyChange:     onPyChange,
@@ -107,13 +109,14 @@ func isUserPresetFilename(name string) bool {
 }
 
 // Watch watches every available folder in roots, replacing any earlier watch. Asked for the roots
-// it already watches, it keeps that watch: replacing it would miss changes made in between.
+// it already watches, it keeps that watch: replacing it would miss changes made in between. A root that
+// was removed is no longer watched, even if there is a folder there again.
 func (w *Watcher) Watch(roots []string) error {
 	roots = availableRoots(roots)
 
 	w.mu.Lock()
 	current, userPresetsDir := w.session, w.userPresetsDir
-	unchanged := current != nil && !current.stopped && slices.Equal(current.roots, roots)
+	unchanged := current != nil && !current.stopped && !current.rootLost && slices.Equal(current.roots, roots)
 	w.mu.Unlock()
 	if unchanged {
 		return nil
@@ -139,7 +142,11 @@ func (w *Watcher) Watch(roots []string) error {
 		known:          make(map[string]bool),
 	}
 	for _, root := range roots {
-		sess.watchTree(root, func(path string) { sess.known[path] = true })
+		sess.watchTree(root, func(path string) {
+			if isTrackedFile(filepath.Base(path)) {
+				sess.known[path] = true
+			}
+		})
 	}
 	if userPresetsDir != "" {
 		sess.watchUserPresets(userPresetsDir)

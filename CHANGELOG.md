@@ -37,6 +37,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **A link in the AI Agent pane whose text is not its address shows the address** in a tooltip.
 - **Programs your AI agent leaves running end when it exits** on Linux and macOS too, as they did on Windows and when you pressed Stop.
 - **Stop works on an AI agent that no longer reads what you type.** After a long paste to one, it did nothing.
+- **The open model reloads when you save it together with another file.** It could keep showing the old version until the next save.
+- SliderCAD notices a README, or your own presets, whose folder was moved in or out, and changes in a library folder that was deleted and made again, as the demo library can be.
 - The last lines an AI agent prints before it exits are no longer lost when it printed a lot at once.
 
 ## [0.14.1] - 2026-12-23

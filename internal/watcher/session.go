@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ type watchSession struct {
 	fsw            *fsnotify.Watcher
 	stopCh         chan struct{}
 	stopped        bool // guarded by Watcher.mu
+	rootLost       bool // guarded by Watcher.mu; set once one of roots was removed or renamed
 	loopWG         sync.WaitGroup
 	inFlight       sync.WaitGroup
 
@@ -36,14 +38,19 @@ type watchSession struct {
 	readmes  debounced
 }
 
-// debounced reports the last of a burst of changes, once they have stopped for a short while.
+// debounced reports a burst of changes once, when they have stopped for a short while: with their path, or
+// "" when they have several.
 type debounced struct {
 	timer  *time.Timer
+	path   string
 	report func(path string)
 }
 
 func (d *debounced) schedule(path string) {
-	d.cancel()
+	if d.timer != nil && d.timer.Stop() && path != d.path {
+		path = ""
+	}
+	d.path = path
 	d.timer = time.AfterFunc(250*time.Millisecond, func() { d.report(path) })
 }
 
@@ -134,12 +141,16 @@ func (s *watchSession) handle(event fsnotify.Event) {
 }
 
 func (s *watchSession) handleUserPreset(path string, created bool) {
-	if isDir(path) {
+	switch {
+	case isDir(path):
 		// A library's first user preset creates its folder, with the file already in it.
 		if created && s.watchUserPresets(path) {
 			s.presets.schedule(path)
 		}
-	} else if isUserPresetFilename(filepath.Base(path)) {
+	case s.watchedDirs[path]:
+		s.forgetFolder(path)
+		s.presets.schedule(path)
+	case isUserPresetFilename(filepath.Base(path)):
 		s.presets.schedule(path)
 	}
 }
@@ -149,22 +160,29 @@ func (s *watchSession) addFolder(dir string) {
 	if isSkippedDir(filepath.Base(dir)) {
 		return
 	}
-	hasPy, hasPreset := s.watchTree(dir, func(path string) {
-		if !s.known[path] {
+	s.watchTree(dir, func(path string) {
+		name := filepath.Base(path)
+		if isTrackedFile(name) && !s.known[path] {
 			s.known[path] = true
 			s.reportFile(path, true)
 		}
+		s.scheduleFor(name, dir)
 	})
-	if hasPy {
-		s.pyChange.schedule(dir)
-	}
-	if hasPreset {
-		s.presets.schedule(dir)
-	}
 }
 
 // dropFolder forgets a watched folder that was removed or renamed, with everything in it.
 func (s *watchSession) dropFolder(dir string) {
+	if slices.Contains(s.roots, dir) {
+		s.watcher.mu.Lock()
+		s.rootLost = true
+		s.watcher.mu.Unlock()
+	}
+	s.forgetFolder(dir)
+	s.pyChange.schedule(dir)
+	s.readmes.schedule(dir)
+}
+
+func (s *watchSession) forgetFolder(dir string) {
 	for watched := range s.watchedDirs {
 		if watched == dir || isInside(watched, dir) {
 			delete(s.watchedDirs, watched)
@@ -175,7 +193,6 @@ func (s *watchSession) dropFolder(dir string) {
 			delete(s.known, file)
 		}
 	}
-	s.pyChange.schedule(dir)
 }
 
 func (s *watchSession) handleFile(path string, gone bool) {
@@ -188,6 +205,11 @@ func (s *watchSession) handleFile(path string, gone bool) {
 			s.known[path] = true
 		}
 	}
+	s.scheduleFor(name, path)
+}
+
+// scheduleFor schedules the report that a change to a file of this name calls for, with path as its path.
+func (s *watchSession) scheduleFor(name, path string) {
 	switch {
 	case reloadsModels(name):
 		s.pyChange.schedule(path)
@@ -198,9 +220,8 @@ func (s *watchSession) handleFile(path string, gone bool) {
 	}
 }
 
-// watchTree watches dir and every folder below it, calling visit with each tracked file found. It
-// reports whether there is a file in them that reloads models, and a presets file.
-func (s *watchSession) watchTree(dir string, visit func(path string)) (hasPy, hasPreset bool) {
+// watchTree watches dir and every folder below it, calling visit with each file found.
+func (s *watchSession) watchTree(dir string, visit func(path string)) {
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return nil
@@ -215,17 +236,9 @@ func (s *watchSession) watchTree(dir string, visit func(path string)) (hasPy, ha
 			}
 			return nil
 		}
-		if reloadsModels(name) {
-			hasPy = true
-		} else if isPresetFilename(name) {
-			hasPreset = true
-		}
-		if isTrackedFile(name) {
-			visit(path)
-		}
+		visit(path)
 		return nil
 	})
-	return hasPy, hasPreset
 }
 
 // watchUserPresets watches dir, in the user presets folder, and every folder below it. It reports
@@ -237,6 +250,8 @@ func (s *watchSession) watchUserPresets(dir string) (hasPreset bool) {
 		case d.IsDir():
 			if err := s.fsw.Add(path); err != nil {
 				log.Printf("Not watching user presets in %s: %v", path, err)
+			} else if path != s.userPresetsDir {
+				s.watchedDirs[path] = true
 			}
 		case isUserPresetFilename(d.Name()):
 			hasPreset = true
