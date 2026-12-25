@@ -74,4 +74,42 @@ describe('ManageLibrariesModal', () => {
 		await vi.waitFor(() => expect(text()).toContain('There already is a folder /docs/slidercad/taken'));
 		expect(text()).toContain('Model Libraries (0)');
 	});
+
+	it('starts the download, not Save, on Enter in the repository field', async () => {
+		studio.hasDesktop = true;
+		flushSync();
+		button('Download a library from GitHub…').click();
+		flushSync();
+		const input = document.querySelector<HTMLInputElement>('[aria-label="GitHub repository"]')!;
+		const enter = () => {
+			const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+			input.dispatchEvent(event);
+			flushSync();
+			return event;
+		};
+		// Nothing to download yet, and still not Save.
+		expect(enter().defaultPrevented).toBe(true);
+		expect(input.disabled).toBe(false);
+
+		input.value = 'owner/repo';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		expect(enter().defaultPrevented).toBe(true);
+		// The field waits while the download is being confirmed.
+		expect(input.disabled).toBe(true);
+		studio.hasDesktop = false;
+	});
+
+	it('adds a new library once on a double Enter, without complaint', async () => {
+		button('New library…').click();
+		await vi.waitFor(() => expect(text()).toContain('A folder of your own in /docs/slidercad'));
+		const input = document.querySelector<HTMLInputElement>('[aria-label="Library name"]')!;
+		input.value = 'Twice';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		for (let i = 0; i < 2; i++) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		await vi.waitFor(() => expect(text()).toContain('Model Libraries (1)'));
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(text()).not.toContain('already added');
+	});
 });

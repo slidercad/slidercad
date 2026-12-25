@@ -112,6 +112,8 @@
 		if (!path) return;
 		formError = '';
 		const inspected = await api.inspectSetupDir(path).catch(() => null);
+		// Enter again while the folder was being looked at has added it already.
+		if (path !== createPath) return;
 		const inList = libraries.some((l) => pathsEqual(l.path, path, studio.os));
 		if (inList || (inspected?.ok && inspected.info.exists)) {
 			formError = inList
@@ -357,6 +359,12 @@
 								actionLabel="Download…"
 								actionDisabled={busy || installSource !== '' || installInput.trim() === ''}
 								onaction={() => (installSource = installInput.trim())}
+								onkeydown={(e) => {
+									if (e.key !== 'Enter') return;
+									// The download, not Save, which Enter is in the rest of the form.
+									e.preventDefault();
+									if (!busy && installSource === '') installSource = installInput.trim();
+								}}
 							/>
 						{/if}
 						{#if offerStarter && !installSource}

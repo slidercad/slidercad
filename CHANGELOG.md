@@ -41,6 +41,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - SliderCAD notices a README, or your own presets, whose folder was moved in or out, and changes in a library folder that was deleted and made again, as the demo library can be.
 - Ending `slidercad-cli` early, as an AI agent does when a command takes too long, also ends the Python it runs on Linux and macOS.
 - The last lines an AI agent prints before it exits are no longer lost when it printed a lot at once.
+- **Enter in the GitHub repository field of Manage Libraries starts the download**, instead of saving and closing the dialog.
 
 ## [0.14.1] - 2026-12-23
 
