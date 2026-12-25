@@ -47,9 +47,6 @@ func ensureUV(ctx context.Context, report reporter) (string, error) {
 // or in standard per-OS installation directories.
 func FindUV() (string, bool) {
 	home, _ := os.UserHomeDir()
-	if home == "" && runtime.GOOS == "windows" {
-		home = strings.TrimSpace(os.Getenv("USERPROFILE"))
-	}
 	studioUV, _ := config.StudioUVPath()
 	return findUVForOS(
 		runtime.GOOS,
@@ -69,39 +66,32 @@ func findUVForOS(
 	studioUV string,
 	lookPath func(string) (string, error),
 ) (string, bool) {
-	if lookPath != nil {
-		if p, err := lookPath("uv"); err == nil && strings.TrimSpace(p) != "" {
-			return p, true
-		}
+	if p, err := lookPath("uv"); err == nil && strings.TrimSpace(p) != "" {
+		return p, true
 	}
 
-	var candidates []string
-	if studioUV != "" {
-		candidates = append(candidates, studioUV)
+	name := "uv"
+	if goos == "windows" {
+		name = "uv.exe"
+	}
+	candidates := []string{studioUV}
+	if home != "" {
+		candidates = append(candidates,
+			filepath.Join(home, ".local", "bin", name),
+			filepath.Join(home, ".cargo", "bin", name),
+		)
 	}
 	if goos == "windows" {
-		if home != "" {
-			candidates = append(candidates,
-				filepath.Join(home, ".local", "bin", "uv.exe"),
-				filepath.Join(home, ".cargo", "bin", "uv.exe"),
-			)
-		}
 		if localAppData != "" {
 			candidates = append(candidates,
-				filepath.Join(localAppData, "uv", "uv.exe"),
-				filepath.Join(localAppData, "Programs", "uv", "uv.exe"),
+				filepath.Join(localAppData, "uv", name),
+				filepath.Join(localAppData, "Programs", "uv", name),
 			)
 		}
 		if programFiles != "" {
-			candidates = append(candidates, filepath.Join(programFiles, "uv", "uv.exe"))
+			candidates = append(candidates, filepath.Join(programFiles, "uv", name))
 		}
 	} else {
-		if home != "" {
-			candidates = append(candidates,
-				filepath.Join(home, ".local", "bin", "uv"),
-				filepath.Join(home, ".cargo", "bin", "uv"),
-			)
-		}
 		candidates = append(candidates,
 			"/opt/homebrew/bin/uv",
 			"/usr/local/bin/uv",
@@ -110,9 +100,6 @@ func findUVForOS(
 	}
 
 	for _, c := range candidates {
-		if c == "" {
-			continue
-		}
 		if isExecutableFile(c, goos) {
 			return c, true
 		}

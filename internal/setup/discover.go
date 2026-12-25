@@ -186,12 +186,9 @@ func findVersionedPythons(dirs []string) []string {
 		prio  int
 	}
 	var found []entry
-	seen := map[string]struct{}{}
+	seen := map[string]bool{}
 
 	for _, dir := range dirs {
-		if dir == "" {
-			continue
-		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -209,10 +206,10 @@ func findVersionedPythons(dirs []string) []string {
 				continue
 			}
 			full := filepath.Join(dir, e.Name())
-			if _, dup := seen[full]; dup {
+			if seen[full] {
 				continue
 			}
-			seen[full] = struct{}{}
+			seen[full] = true
 			found = append(found, entry{
 				path:  full,
 				minor: minor,
