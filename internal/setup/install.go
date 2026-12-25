@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -325,4 +326,29 @@ func scanLinesOrCR(data []byte, atEOF bool) (advance int, token []byte, err erro
 		return len(data), data, nil
 	}
 	return 0, nil, nil
+}
+
+// FindRequirementsFiles returns deduplicated requirements.txt files present in libraryRoots.
+func FindRequirementsFiles(libraryRoots []string) []string {
+	out := []string{}
+	seen := map[string]struct{}{}
+	for _, root := range libraryRoots {
+		clean := ExpandPath(root)
+		if clean == "" {
+			continue
+		}
+		reqFile := filepath.Join(clean, "requirements.txt")
+		key := reqFile
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		if st, err := os.Stat(reqFile); err == nil && !st.IsDir() {
+			seen[key] = struct{}{}
+			out = append(out, reqFile)
+		}
+	}
+	return out
 }
