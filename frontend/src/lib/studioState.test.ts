@@ -87,6 +87,23 @@ function makeModel(id: string, pyPath: string): ModelInfo {
 	};
 }
 
+/** A 3D view that draws nothing, with `parts` of it replaced. */
+function makeViewport(parts: Partial<CadViewportController> = {}) {
+	return {
+		setTheme: vi.fn(),
+		clear: vi.fn(),
+		renderShapes: vi.fn(),
+		getShowReference: () => true,
+		getShowReferenceEdges: () => true,
+		getReferenceEdgeOpacity: () => 0.2,
+		setReferenceVisibility: vi.fn(),
+		setReferenceOpacities: vi.fn(),
+		setReferenceEdges: vi.fn(),
+		setReferenceEdgeOpacity: vi.fn(),
+		...parts,
+	} as unknown as CadViewportController;
+}
+
 function makeDetail(model: ModelInfo, widthDefault: number, preferredKey = ''): ModelDetailResponse {
 	return {
 		ok: true,
@@ -117,11 +134,7 @@ function makeDetail(model: ModelInfo, widthDefault: number, preferredKey = ''): 
 
 describe('StudioState', () => {
 	let state: StudioState;
-	let fakeViewport: {
-		renderShapes: ReturnType<typeof vi.fn>;
-		clear: ReturnType<typeof vi.fn>;
-		setTheme: ReturnType<typeof vi.fn>;
-	};
+	let fakeViewport: CadViewportController;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -153,11 +166,7 @@ describe('StudioState', () => {
 			export_dir: '/exports',
 			theme: 'dark',
 		};
-		fakeViewport = {
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-			setTheme: vi.fn(),
-		};
+		fakeViewport = makeViewport();
 	});
 
 	afterEach(() => {
@@ -177,13 +186,13 @@ describe('StudioState', () => {
 		await state.selectModel('lib/box');
 		expect(state.hasMesh).toBe(false);
 
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		expect(state.hasMesh).toBe(true);
-		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true);
+		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], null);
 	});
 
 	it('clears viewport and resets hasMesh on clearActiveModel and selectModel failure', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
@@ -231,7 +240,7 @@ describe('StudioState', () => {
 	});
 
 	it('handleFileChanged filters unrelated models, sequences/coalesces rapid reloads, and refreshes preferredKey', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const other = makeModel('lib/other', '/lib/other/other.py');
 		state.models = [box, other];
@@ -366,7 +375,7 @@ describe('StudioState', () => {
 		}
 
 		it('opens on its preferred preset, else its first, and never renders', async () => {
-			state.attachViewport(fakeViewport as unknown as CadViewportController);
+			state.attachViewport(fakeViewport);
 			mockApi.getModel.mockResolvedValueOnce(makeSpecDetail('disc_8x3'));
 			await state.selectModel('lib/magnet_disc');
 			expect(state.selectedPresetKey).toBe('disc_8x3');
@@ -393,7 +402,7 @@ describe('StudioState', () => {
 	});
 
 	it('applyUpdateDefaults refreshes preferredKey and clears param memory when params updated', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		mockApi.getModel
 			.mockResolvedValueOnce(makeDetail(box, 50, 'old_key'))
@@ -417,7 +426,7 @@ describe('StudioState', () => {
 	});
 
 	it('opens a preset dialog on another model after opening that model', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const bin = makeModel('lib/bin', '/lib/bin/bin.py');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50)).mockResolvedValueOnce(makeDetail(bin, 20));
@@ -439,7 +448,7 @@ describe('StudioState', () => {
 	});
 
 	it('setPreferredPreset pins a model other than the open one in the Explorer only', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const bin = makeModel('lib/bin', '/lib/bin/bin.py');
 		state.models = [box, bin];
@@ -509,7 +518,7 @@ describe('StudioState', () => {
 	});
 
 	it('undoes and redoes parameter changes, and forgets them when another model opens', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50)).mockResolvedValueOnce(makeDetail(cap, 20));
@@ -726,7 +735,7 @@ describe('StudioState', () => {
 	});
 
 	it('preserves unsaved param edits in paramMemory across model switches and supports cancelActiveBuild & skipOnboarding', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
 
@@ -794,7 +803,7 @@ describe('StudioState', () => {
 	});
 
 	it('tracks defaultExportFilename and supports resetExportFilename', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel
@@ -941,7 +950,7 @@ describe('StudioState', () => {
 	});
 
 	it('reloads active model when a spec file changes and skips unrelated models', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		const box = makeModel('lib/box', '/lib/box/box.py');
 		const spec: ModelInfo = {
 			...makeModel('lib/profile', '/lib/specs/profile.py'),
@@ -973,13 +982,7 @@ describe('StudioState', () => {
 	it('keeps Reference toggle available for hidden show_reference scripts and surfaces previewWarning', async () => {
 		const scriptModel = makeModel('lib/script_ref', '/lib/script_ref.py');
 		const setReferenceVisibility = vi.fn();
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			setReferenceVisibility,
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(makeViewport({ setReferenceVisibility }));
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(scriptModel, 10));
 		mockApi.renderModel.mockResolvedValueOnce({
@@ -1021,7 +1024,12 @@ describe('StudioState', () => {
 		});
 		state.toggleShowReference();
 		await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/script_ref/Wall']));
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/script_ref', { width: 25 }, expect.any(AbortSignal));
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+			'lib/script_ref',
+			{ width: 25 },
+			expect.any(AbortSignal),
+			true,
+		);
 	});
 });
 
@@ -1111,13 +1119,7 @@ describe('StudioState agent skill update badge', () => {
 	it('builds preview on demand when Reference is toggled on after starting off', async () => {
 		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
 		const setReferenceVisibility = vi.fn();
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => false,
-			setReferenceVisibility,
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(makeViewport({ getShowReference: () => false, setReferenceVisibility }));
 		expect(state.showReference).toBe(false);
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
@@ -1133,7 +1135,7 @@ describe('StudioState agent skill update badge', () => {
 		state.toggleShowReference();
 		await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/lug/Reference']));
 		expect(state.showReference).toBe(true);
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 20 }, expect.any(AbortSignal));
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 20 }, expect.any(AbortSignal), true);
 
 		// Subsequent toggle off/on stays GPU-side with no extra render call.
 		state.toggleShowReference();
@@ -1144,13 +1146,7 @@ describe('StudioState agent skill update badge', () => {
 
 	it('re-triggers preview render if Reference is toggled back ON while a non-preview render is in flight', async () => {
 		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			setReferenceVisibility: vi.fn(),
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(makeViewport());
 
 		// 1. Initial render WITH preview sets lastRenderedWithPreview = true
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
@@ -1190,18 +1186,12 @@ describe('StudioState agent skill update badge', () => {
 		resolveInFlight({ ok: true, shapes: { id: '/lug' } });
 		await vi.waitFor(() => expect(state.rendering).toBe(false));
 		expect(state.referencePartIds).toEqual(['/lug/Ref']);
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 30 }, expect.any(AbortSignal));
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 30 }, expect.any(AbortSignal), true);
 	});
 
 	it('clears stale referencePartIds when a render returns ok: false', async () => {
 		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			setReferenceVisibility: vi.fn(),
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(makeViewport());
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
 		mockApi.renderModel.mockResolvedValueOnce({
@@ -1224,18 +1214,16 @@ describe('StudioState agent skill update badge', () => {
 		const renderShapes = vi.fn();
 		const setReferenceEdges = vi.fn();
 		const setReferenceEdgeOpacity = vi.fn();
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			getShowReferenceEdges: () => false,
-			getReferenceEdgeOpacity: () => 0.5,
-			setReferenceVisibility: vi.fn(),
-			setReferenceOpacities,
-			setReferenceEdges,
-			setReferenceEdgeOpacity,
-			renderShapes,
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(
+			makeViewport({
+				getShowReferenceEdges: () => false,
+				getReferenceEdgeOpacity: () => 0.5,
+				setReferenceOpacities,
+				setReferenceEdges,
+				setReferenceEdgeOpacity,
+				renderShapes,
+			}),
+		);
 
 		expect(state.showReferenceEdges).toBe(false);
 		expect(state.referenceEdgeOpacity).toBe(0.5);

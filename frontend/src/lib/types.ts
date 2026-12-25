@@ -7,7 +7,7 @@ export interface Result {
 }
 
 /** The same where the user's model code ran, which can fail in ways of its own. */
-interface ModelResult extends Result {
+export interface ModelResult extends Result {
 	traceback?: string;
 	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
 	summary?: string;
@@ -57,12 +57,12 @@ export interface Config extends AppearanceConfig {
 
 export interface ConfigResponse {
 	config: Config;
-	needs_onboarding?: boolean;
+	needs_onboarding: boolean;
 	has_desktop: boolean;
 	/** Whether SliderCAD checks for updates on its own, with the mode's default applied. */
-	updates_check_enabled?: boolean;
-	os?: string;
-	version?: string;
+	updates_check_enabled: boolean;
+	os: string;
+	version: string;
 	/** Why config.json could not be read at startup; gone once settings are saved again. */
 	config_error?: string;
 	/** The copy kept of an unreadable config.json; absent if it could not be made. */

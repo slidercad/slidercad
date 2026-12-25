@@ -39,6 +39,7 @@ import {
 import { modelFailure } from './modelFailure';
 import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
+import { pathBasename } from './paths';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey } from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { buildSpecPresets, hasDynamicFields, type DynamicState } from './dynamic';
@@ -81,9 +82,14 @@ import type {
 	SkillsStatusResponse,
 	ConfigResponse,
 	ExportFormat,
+	ExportOptions,
 	ExportQuality,
+	ExportResult,
+	ModelDetailResponse,
 	ModelInfo,
+	ModelResult,
 	OpenModelReport,
+	Result,
 	ParamField,
 	ParamsRecord,
 	ParamUpdateMode,
@@ -92,9 +98,10 @@ import type {
 	ReadOnlyLibraryChange,
 	TransferFilesResponse,
 	ScaffoldRequest,
+	RenameModelRequest,
+	RenderResponse,
 	SavePresetResponse,
 	ScaffoldResponse,
-	SetupLogEvent,
 	SetupProgressEvent,
 	StatusState,
 	UpdateDefaultsResponse,
@@ -105,6 +112,7 @@ const THEME_STORAGE_KEY = 'slidercad-theme';
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
 const RENDER_DEBOUNCE_MS = 180;
+const MAX_SETUP_LOG_LINES = 300;
 
 /** Why a read-only library takes no library presets, where a save offers Library. */
 export const READ_ONLY_LIBRARY_HINT = 'This library is read-only, so its presets cannot be changed.';
@@ -150,6 +158,44 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 	return changedModel.role === 'component' || changedModel.role === 'spec';
 }
 
+/** What went wrong, as the status bar shows it. */
+interface Failure {
+	error: string;
+	traceback?: string;
+	summary?: string;
+}
+
+/** The failure in an answer, with `fallback` for one that does not say what it was. */
+function failureIn({ error, traceback, summary }: ModelResult, fallback: string): Failure {
+	return { error: error || fallback, traceback, summary };
+}
+
+function failureOf(err: unknown): Failure {
+	const error = errorMessage(err);
+	return err instanceof ApiRequestError ? { error, traceback: err.traceback, summary: err.summary } : { error };
+}
+
+/** Throws what the server said when it refused, or `fallback` when it did not say why. */
+function throwIfRefused(resp: Result, fallback: string): void {
+	if (!resp.ok) throw new Error(resp.error || fallback);
+}
+
+function statusesById(statuses: LibraryStatus[]): Record<string, LibraryStatus> {
+	return Object.fromEntries(statuses.map((status) => [status.id, status]));
+}
+
+/** A preset as the Explorer lists it. */
+function presetSummary({ key, label, description, source, tags, user_layer }: Preset): PresetSummary {
+	return {
+		key,
+		label,
+		...(description ? { description } : {}),
+		source,
+		...(tags?.length ? { tags: [...tags] } : {}),
+		...(user_layer ? { user_layer: true } : {}),
+	};
+}
+
 /** What the Explorer's preset menu can do to one preset, each in its own dialog. */
 export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert' | 'move';
 
@@ -159,13 +205,13 @@ export type PresetScope = 'library' | 'user';
 export class StudioState {
 	// Config & environment
 	config = $state<Config>({ libraries: [], python_path: '', export_dir: '', theme: DEFAULT_THEME });
-	hasLibraries = $derived((this.config.libraries?.length ?? 0) > 0);
+	hasLibraries = $derived(this.config.libraries.length > 0);
 
 	/** Libraries SliderCAD must not write into (see `Library.read_only`). */
-	readOnlyLibraryIds = $derived(new Set((this.config.libraries ?? []).filter((l) => l.read_only).map((l) => l.id)));
+	readOnlyLibraryIds = $derived(new Set(this.config.libraries.filter((l) => l.read_only).map((l) => l.id)));
 
 	/** Libraries that can take new models, in configured order. */
-	writableLibraries = $derived((this.config.libraries ?? []).filter((l) => !l.read_only));
+	writableLibraries = $derived(this.config.libraries.filter((l) => !l.read_only));
 
 	/** Files that appeared in a read-only library, one notice per library, until dealt with. */
 	readOnlyNotices = $state<ReadOnlyLibraryChange[]>([]);
@@ -288,7 +334,7 @@ export class StudioState {
 	);
 
 	modelTree = $derived.by<TreeNode[]>(() => {
-		const libs = this.config.libraries ?? [];
+		const libs = this.config.libraries;
 		return buildModelTree(libs, this.models, this.libraryErrors, {
 			query: this.searchQuery,
 			roles: this.selectedRoles,
@@ -564,7 +610,7 @@ export class StudioState {
 		}
 	}
 	selectedComponentPresets = $state<Record<string, string>>({});
-	selectedPresetKey = $state('base');
+	selectedPresetKey = $state(BASE_PRESET_KEY);
 	preferredKey = $state('');
 	defaultExportFilename = $state('');
 	exportFilename = $state('');
@@ -601,17 +647,15 @@ export class StudioState {
 		Boolean(this.activeModel && this.readOnlyLibraryIds.has(this.activeModel.library_id)),
 	);
 
-	selectedPreset = $derived(this.presets.find((p) => p.key === this.selectedPresetKey) ?? null);
+	selectedPreset = $derived(this.presetByKey(this.selectedPresetKey));
 
-	/**
-	 * The active model is loaded, matches `activeModelId`, and can be edited and saved.
-	 */
-	activeModelReady = $derived(
-		Boolean(this.activeModel)
-			&& this.activeModel?.id === this.activeModelId
-			&& !this.modelLoading
-			&& !this.activeModelBroken,
+	/** The active model has loaded. Until then `activeModel` and `params` belong to the one before it. */
+	private activeModelLoaded = $derived(
+		this.activeModel !== null && this.activeModel.id === this.activeModelId && !this.modelLoading,
 	);
+
+	/** The active model is loaded, and can be edited and saved. */
+	activeModelReady = $derived(this.activeModelLoaded && !this.activeModelBroken);
 
 	/**
 	 * What is on screen, for `slidercad-cli show --current`. While a model loads or cannot be read, only which
@@ -630,6 +674,22 @@ export class StudioState {
 
 	private isCurrentModel(modelId: string): boolean {
 		return this.activeModelId === modelId;
+	}
+
+	private presetByKey(key: string): Preset | null {
+		return this.presets.find((p) => p.key === key) ?? null;
+	}
+
+	/** Whether the active model has a preset. All but a spec have the base preset, listed or not. */
+	private hasPreset(key: string): boolean {
+		return this.presetByKey(key) !== null || (key === BASE_PRESET_KEY && !this.activeModelIsSpec);
+	}
+
+	/** Selects a preset with its values; null is the base preset. */
+	private applyPreset(preset: Preset | null): void {
+		this.selectedPresetKey = preset?.key ?? BASE_PRESET_KEY;
+		this.selectedComponentPresets = extractComponentPresetSelections(preset, this.fields, this.components);
+		this.params = presetValues(preset, this.defaults);
 	}
 
 	/** The open model's defaults can be rewritten in its source file (update-defaults). */
@@ -665,8 +725,8 @@ export class StudioState {
 	);
 
 	// Render & status
-	rendering = $state(false);
 	buildStartedAt = $state<number | null>(null);
+	rendering = $derived(this.buildStartedAt !== null);
 	exporting = $state(false);
 	hasMesh = $state(false);
 	/** The opacity the active model gives each reference part on screen, by part ID. */
@@ -714,14 +774,8 @@ export class StudioState {
 		shapes: unknown;
 		resetCamera: boolean;
 	} | null = null;
-	private paramMemory = new Map<
-		string,
-		{
-			params: ParamsRecord;
-			selectedPresetKey: string;
-			selectedComponentPresets: Record<string, string>;
-		}
-	>();
+	/** Unsaved values by model, for when one opens again. */
+	private paramMemory = new Map<string, ParamSnapshot>();
 	private nullableGroupMemory = new Map<string, ParamsRecord>();
 	/** Undo and redo for the active model's parameters; cleared when another model opens. */
 	private history = new ParamHistory();
@@ -729,50 +783,35 @@ export class StudioState {
 	canRedo = $state(false);
 	private latestRenderSeq = 0;
 	private renderAbort: AbortController | null = null;
-	private lastRenderedKey = '';
-	private lastRenderedWithPreview = false;
+	/** The values on screen, as makeRenderKey has them, and whether reference geometry was built with them. */
+	private lastRendered: { key: string; withPreview: boolean } | null = null;
 	private inFlightRenderWithPreview: boolean | null = null;
 	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
 	private unsubscribeSSE: (() => void) | null = null;
 	private initialized = false;
-	private fileReloadSeq = 0;
 	private fileReloadInFlight: Promise<void> | null = null;
+	/** The file to reload next, '' for several and null for none. */
 	private queuedFileChangedPath: string | null = null;
 
 	attachViewport(controller: CadViewportController | null): void {
 		this.viewport = controller;
 		if (controller) {
 			controller.setTheme(this.theme);
-			if (typeof controller.getShowReference === 'function') {
-				this.showReference = controller.getShowReference();
-			}
-			if (typeof controller.getShowReferenceEdges === 'function') {
-				this.showReferenceEdges = controller.getShowReferenceEdges();
-			}
-			if (typeof controller.getReferenceEdgeOpacity === 'function') {
-				this.referenceEdgeOpacity = controller.getReferenceEdgeOpacity();
-			}
-			if (this.pendingRender && this.activeModelId === this.pendingRender.modelId) {
-				const { modelId, shapes, resetCamera } = this.pendingRender;
-				this.pendingRender = null;
-				this.hasMesh = true;
-				this.renderInViewport(controller, modelId, shapes, resetCamera);
-			}
+			this.showReference = controller.getShowReference();
+			this.showReferenceEdges = controller.getShowReferenceEdges();
+			this.referenceEdgeOpacity = controller.getReferenceEdgeOpacity();
+			this.renderPending();
 		}
 	}
 
-	private renderInViewport(
-		controller: CadViewportController,
-		modelId: string,
-		shapes: unknown,
-		resetCamera: boolean,
-	): void {
-		if (this.referencePartIds.length > 0) {
-			controller.renderShapes(modelId, shapes, resetCamera, this.referencePartIds, this.referenceOpacityOverride);
-		} else {
-			controller.renderShapes(modelId, shapes, resetCamera);
-		}
+	/** Draws the last build, once there is a 3D view to draw it in. */
+	private renderPending(): void {
+		if (!this.viewport || !this.pendingRender || !this.isCurrentModel(this.pendingRender.modelId)) return;
+		const { modelId, shapes, resetCamera } = this.pendingRender;
+		this.pendingRender = null;
+		this.hasMesh = true;
+		this.viewport.renderShapes(modelId, shapes, resetCamera, this.referencePartIds, this.referenceOpacityOverride);
 	}
 
 	toggleShowReference(): void {
@@ -780,7 +819,7 @@ export class StudioState {
 		this.viewport?.setReferenceVisibility(this.referencePartIds, this.showReference);
 		const needsPreviewRender = this.rendering
 			? this.inFlightRenderWithPreview === false
-			: !this.lastRenderedWithPreview;
+			: !this.lastRendered?.withPreview;
 		if (this.showReference && this.activeModelHasPreview && needsPreviewRender) {
 			void this.triggerRender(false, true);
 		}
@@ -796,13 +835,13 @@ export class StudioState {
 
 	toggleShowReferenceEdges(): void {
 		this.showReferenceEdges = !this.showReferenceEdges;
-		this.viewport?.setReferenceEdges?.(this.referencePartIds, this.showReferenceEdges);
+		this.viewport?.setReferenceEdges(this.referencePartIds, this.showReferenceEdges);
 	}
 
 	setReferenceEdgeOpacity(opacity: number): void {
 		const clamped = clampReferenceOpacity(opacity);
 		this.referenceEdgeOpacity = clamped;
-		this.viewport?.setReferenceEdgeOpacity?.(this.referencePartIds, clamped);
+		this.viewport?.setReferenceEdgeOpacity(this.referencePartIds, clamped);
 	}
 
 	resetReferenceDisplay(): void {
@@ -836,13 +875,11 @@ export class StudioState {
 					this.status = { kind: 'error', action: 'Worker error', error: err };
 				}
 			},
-			onSetupProgress: (evt: SetupProgressEvent) => {
+			onSetupProgress: (evt) => {
 				this.setupProgress = evt;
 			},
-			onSetupLog: (evt: SetupLogEvent) => {
-				if (!evt.line) return;
-				const next = [...this.setupLogs, evt.line];
-				this.setupLogs = next.length > 300 ? next.slice(next.length - 300) : next;
+			onSetupLog: ({ line }) => {
+				if (line) this.setupLogs = [...this.setupLogs, line].slice(-MAX_SETUP_LOG_LINES);
 			},
 			onReconnect: () => {
 				void this.handleSSEReconnect();
@@ -928,9 +965,7 @@ export class StudioState {
 		try {
 			const resp = await api.getLibrariesStatus(check);
 			if (!this.libraryStatusSeq.isLatest(ticket)) return;
-			const byId: Record<string, LibraryStatus> = {};
-			for (const st of resp.libraries) byId[st.id] = st;
-			this.libraryStatuses = byId;
+			this.libraryStatuses = statusesById(resp.libraries);
 			this.libraryCheckError = resp.check_error ?? '';
 		} catch (err) {
 			if (check === 'now') throw err;
@@ -980,11 +1015,7 @@ export class StudioState {
 		const resp = await api.installLibrarySource(req);
 		if (!resp.ok) return resp;
 		if (resp.config) await this.applySavedConfig(resp.config);
-		if (resp.statuses) {
-			const byId: Record<string, LibraryStatus> = {};
-			for (const st of resp.statuses) byId[st.id] = st;
-			this.libraryStatuses = byId;
-		}
+		if (resp.statuses) this.libraryStatuses = statusesById(resp.statuses);
 		return resp;
 	}
 
@@ -1010,7 +1041,7 @@ export class StudioState {
 	 * Throws ApiRequestError when the server refuses; nothing has moved then.
 	 */
 	async moveReadOnlyFiles(notice: ReadOnlyLibraryChange): Promise<TransferFilesResponse> {
-		const target = moveTarget(this.config.libraries ?? []);
+		const target = moveTarget(this.config.libraries);
 		const paths = movablePaths(notice);
 		if (!target || paths.length === 0) throw new Error('There is nothing to move.');
 		const resp = await api.transferLibraryFiles(notice.library_id, {
@@ -1026,13 +1057,13 @@ export class StudioState {
 
 	/** Lets SliderCAD write into a library again (clears its read-only lock) and closes its notice. */
 	async unlockLibrary(libraryId: string): Promise<void> {
-		const libraries = (this.config.libraries ?? []).map((l) => ({
+		const libraries = this.config.libraries.map((l) => ({
 			id: l.id,
 			name: l.name,
 			path: l.path,
 			read_only: l.id === libraryId ? false : Boolean(l.read_only),
 		}));
-		const resp = await api.saveConfig(libraries, this.config.python_path ?? '', this.config.export_dir);
+		const resp = await api.saveConfig(libraries, this.config.python_path, this.config.export_dir);
 		await this.applySavedConfig(resp);
 		this.dismissReadOnlyNotice(libraryId);
 	}
@@ -1106,13 +1137,11 @@ export class StudioState {
 
 	private currentPlace(): Place | null {
 		if (!this.activeModelId) return null;
-		// While a model is still loading, the selected preset belongs to the previous one.
-		const loaded = this.activeModel?.id === this.activeModelId && !this.modelLoading;
 		return {
 			modelId: this.activeModelId,
 			tab: workspaceLayout.frontOf('readme'),
 			readmeModelId: this.readmeModelId ?? this.activeModelId,
-			presetKey: loaded ? this.selectedPresetKey : undefined,
+			presetKey: this.activeModelLoaded ? this.selectedPresetKey : undefined,
 			parametersTop: this.parametersPane?.scrollTop ?? 0,
 			readmeTop: this.readmePane?.scrollTop ?? 0,
 		};
@@ -1169,7 +1198,7 @@ export class StudioState {
 	presetForAction(action: Exclude<PresetAction, 'verify'>): Preset | null {
 		const target = this.presetActionTarget;
 		if (!target || target.action !== action || this.activeModel?.id !== target.modelId) return null;
-		return this.presets.find((p) => p.key === target.key) ?? null;
+		return this.presetByKey(target.key);
 	}
 
 	/** Opens Manage Presets for a model, opening the model first if needed. */
@@ -1229,16 +1258,11 @@ export class StudioState {
 	}
 
 	destroy(): void {
-		if (this.debounceTimer) {
-			clearTimeout(this.debounceTimer);
-			this.debounceTimer = null;
-		}
+		this.cancelPendingRender();
 		if (this.reloadBadgeTimer) {
 			clearTimeout(this.reloadBadgeTimer);
 			this.reloadBadgeTimer = null;
 		}
-		this.renderAbort?.abort();
-		this.renderAbort = null;
 		this.unsubscribeSSE?.();
 		this.unsubscribeSSE = null;
 		this.initialized = false;
@@ -1312,18 +1336,7 @@ export class StudioState {
 	async loadConfig(): Promise<void> {
 		try {
 			const resp = await api.getConfig();
-			this.config = {
-				...resp.config,
-				libraries: resp.config.libraries ?? [],
-			};
-			this.needsOnboarding = Boolean(resp.needs_onboarding);
-			this.hasDesktop = resp.has_desktop;
-			this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
-			this.os = resp.os ?? '';
-			if (resp.version) {
-				this.appVersion = resp.version;
-			}
-			this.workerError = resp.worker_error;
+			this.takeConfig(resp);
 			// Never cleared here: the server forgets the error at the next save, often before the user has read it.
 			if (resp.config_error) {
 				this.configProblem = { error: resp.config_error, backupPath: resp.corrupt_backup_path ?? '' };
@@ -1337,6 +1350,17 @@ export class StudioState {
 		} catch (err) {
 			this.workerError = errorMessage(err);
 		}
+	}
+
+	/** Takes in the settings, and what the server says about itself along with them. */
+	private takeConfig(resp: ConfigResponse): void {
+		this.config = { ...resp.config, libraries: resp.config.libraries ?? [] };
+		this.needsOnboarding = resp.needs_onboarding;
+		this.hasDesktop = resp.has_desktop;
+		this.updatesCheckEnabled = resp.updates_check_enabled;
+		this.os = resp.os;
+		this.appVersion = resp.version;
+		this.workerError = resp.worker_error;
 	}
 
 	clearSetupStream(): void {
@@ -1356,12 +1380,9 @@ export class StudioState {
 		this.needsOnboarding = false;
 		this.clearSetupStream();
 		try {
-			const resp = await api.saveConfig(
-				this.config.libraries ?? [],
-				this.config.python_path ?? '',
-				this.config.export_dir,
-				{ onboarding_skipped: true },
-			);
+			const resp = await api.saveConfig(this.config.libraries, this.config.python_path, this.config.export_dir, {
+				onboarding_skipped: true,
+			});
 			await this.applySavedConfig(resp);
 			void this.refreshAppUpdate();
 		} catch (err) {
@@ -1370,7 +1391,6 @@ export class StudioState {
 	}
 
 	async finishOnboarding(resp: ConfigResponse): Promise<void> {
-		this.needsOnboarding = Boolean(resp.needs_onboarding);
 		this.onboardingOpen = false;
 		this.clearSetupStream();
 		await this.applySavedConfig(resp);
@@ -1393,98 +1413,84 @@ export class StudioState {
 
 	clearActiveModel(): void {
 		this.resetDynamic();
-		this.cancelPendingRender();
+		this.abandonBuild();
 		this.clearHistory();
-		this.latestRenderSeq++;
-		this.rendering = false;
-		this.buildStartedAt = null;
 		this.activeModelId = null;
-		this.activeModel = null;
+		this.components = {};
+		this.selectedComponentPresets = {};
+		this.nullableGroupMemory.clear();
+		this.selectedPresetKey = BASE_PRESET_KEY;
+		this.lastExportPath = '';
+		this.nameExport('');
+		this.lastRendered = null;
+		this.status = { kind: 'idle' };
+		this.clearModel(null);
+	}
+
+	/** Leaves the open model without values or geometry, for when it closes or cannot be read. */
+	private clearModel(model: ModelInfo | null, failure?: Failure): void {
+		this.closeModelModals();
+		this.activeModel = model;
 		this.fields = [];
 		this.defaults = {};
 		this.params = {};
 		this.presets = [];
-		this.components = {};
-		this.selectedComponentPresets = {};
-		this.nullableGroupMemory.clear();
 		this.preferredKey = '';
-		this.selectedPresetKey = 'base';
-		this.defaultExportFilename = '';
-		this.exportFilename = '';
-		this.exportFilenameEdited = false;
-		this.closeModelModals();
-		this.lastExportPath = '';
-		this.modelLoadError = '';
-		this.modelLoadTraceback = '';
-		this.modelLoadSummary = '';
-		this.lastRenderedKey = '';
-		this.lastRenderedWithPreview = false;
+		this.observedHasPreview = false;
+		this.clearGeometry();
+		this.setModelLoadFailure(failure);
+	}
+
+	private setModelLoadFailure(failure?: Failure): void {
+		this.modelLoadError = failure?.error ?? '';
+		this.modelLoadTraceback = failure?.traceback ?? '';
+		this.modelLoadSummary = failure?.summary ?? '';
+	}
+
+	/** Takes the model out of the 3D view, and forgets a build that waits for the view to be there. */
+	private clearGeometry(): void {
 		this.hasMesh = false;
 		this.modelReferenceOpacities = {};
-		this.observedHasPreview = false;
 		this.pendingRender = null;
-		this.status = { kind: 'idle' };
 		this.viewport?.clear();
 	}
 
+	/** Names the next export after the model, in place of what the user typed for the one before. */
+	private nameExport(filename: string): void {
+		this.defaultExportFilename = filename;
+		this.resetExportFilename();
+	}
+
 	async applySavedConfig(resp: ConfigResponse): Promise<void> {
-		const prevLibs = this.config.libraries ?? [];
-		const nextLibs = resp.config.libraries ?? [];
-		this.config = { ...resp.config, libraries: nextLibs };
-		if (typeof resp.needs_onboarding === 'boolean') {
-			this.needsOnboarding = resp.needs_onboarding;
-		}
-		this.hasDesktop = resp.has_desktop;
-		this.updatesCheckEnabled = Boolean(resp.updates_check_enabled);
-		if (resp.os !== undefined) {
-			this.os = resp.os;
-		}
-		if (resp.version) {
-			this.appVersion = resp.version;
-		}
-		if (resp.config.export_quality) {
-			this.exportQuality = resp.config.export_quality;
-		}
-		this.workerError = resp.worker_error;
+		const before = this.config.libraries;
+		this.takeConfig(resp);
+		if (resp.config.export_quality) this.exportQuality = resp.config.export_quality;
 
-		// Clear param memory for removed or relocated libraries
-		for (const prevLib of prevLibs) {
-			const nextLib = nextLibs.find((l) => l.id === prevLib.id);
-			if (!nextLib || nextLib.path !== prevLib.path) {
-				const prefix = `${prevLib.id}/`;
-				for (const key of this.paramMemory.keys()) {
-					if (key.startsWith(prefix)) {
-						this.paramMemory.delete(key);
-					}
-				}
-			}
+		const { libraries } = this.config;
+		const pathOf = (id: string) => libraries.find((library) => library.id === id)?.path;
+		for (const { id, path } of before) {
+			if (pathOf(id) !== path) this.forgetLibrary(id);
 		}
-
-		// Clear active model if its owning library was removed or its path changed
-		if (this.activeModel) {
-			const libId = this.activeModel.library_id;
-			const prevLib = prevLibs.find((l) => l.id === libId);
-			const nextLib = nextLibs.find((l) => l.id === libId);
-			if (!nextLib || (prevLib && prevLib.path !== nextLib.path)) {
-				this.clearActiveModel();
-			}
-		}
-
 		await this.refreshModels();
 
 		// Drop statuses of libraries that are gone, then re-read the rest: an added,
 		// moved or re-pointed library changes what the Explorer shows for it.
-		const configuredIds = new Set(nextLibs.map((l) => l.id));
-		const kept: Record<string, LibraryStatus> = {};
-		for (const [id, status] of Object.entries(this.libraryStatuses)) {
-			if (configuredIds.has(id)) kept[id] = status;
-		}
-		this.libraryStatuses = kept;
+		this.libraryStatuses = statusesById(
+			Object.values(this.libraryStatuses).filter(({ id }) => pathOf(id) !== undefined),
+		);
 		void this.refreshLibraryStatus();
 
 		if (this.activeModelId && !this.models.some((m) => m.id === this.activeModelId)) {
 			this.clearActiveModel();
 		}
+	}
+
+	/** Drops what is open or unsaved of a library that was removed or is in another folder now. */
+	private forgetLibrary(libraryId: string): void {
+		for (const modelId of this.paramMemory.keys()) {
+			if (modelId.startsWith(`${libraryId}/`)) this.paramMemory.delete(modelId);
+		}
+		if (this.activeModel?.library_id === libraryId) this.clearActiveModel();
 	}
 
 	async refreshModels(): Promise<void> {
@@ -1533,13 +1539,7 @@ export class StudioState {
 	}
 
 	async selectModel(modelId: string, initialPresetKey?: string): Promise<void> {
-		if (
-			initialPresetKey
-			&& this.activeModelId === modelId
-			&& this.activeModel?.id === modelId
-			&& !this.modelLoading
-			&& !this.modelLoadError
-		) {
+		if (initialPresetKey && this.isCurrentModel(modelId) && this.activeModelLoaded && !this.modelLoadError) {
 			this.selectPreset(initialPresetKey);
 			return;
 		}
@@ -1548,170 +1548,94 @@ export class StudioState {
 	}
 
 	private async loadModel(modelId: string, initialPresetKey?: string): Promise<void> {
-		// Save unsaved edits for the outgoing model before switching
-		if (
-			this.activeModelId
-			&& this.activeModelId !== modelId
-			// While a model is still loading, `activeModel` and `params` belong to the previous one.
-			&& this.activeModel?.id === this.activeModelId
-			&& !this.modelLoading
-			&& !this.modelLoadError
-		) {
-			if (this.paramsModified) {
-				this.paramMemory.set(this.activeModelId, {
-					params: deepClone(this.params),
-					selectedPresetKey: this.selectedPresetKey,
-					selectedComponentPresets: { ...this.selectedComponentPresets },
-				});
-			} else {
-				this.paramMemory.delete(this.activeModelId);
-			}
-		}
-
 		const isDifferentModel = this.activeModelId !== modelId;
 		if (isDifferentModel) {
+			this.rememberUnsavedValues();
 			this.resetDynamic();
 			this.closeModelModals();
 			this.clearHistory();
 			this.nullableGroupMemory.clear();
 			this.modelReferenceOpacities = {};
 			this.observedHasPreview = false;
-			this.lastRenderedWithPreview = false;
+			this.lastRendered = null;
 			this.readmeModelId = null;
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
-		this.modelLoadError = '';
-		this.modelLoadTraceback = '';
-		this.modelLoadSummary = '';
+		this.setModelLoadFailure();
 		this.lastExportPath = '';
-		this.defaultExportFilename = '';
-		this.exportFilename = '';
-		this.exportFilenameEdited = false;
+		this.nameExport('');
 		this.pendingRender = null;
 		this.cancelPendingRender();
 
 		try {
 			const resp = await api.getModel(modelId);
-			if (this.activeModelId !== modelId) return;
+			if (!this.isCurrentModel(modelId)) return;
 			if (!resp.ok || !resp.model) {
-				this.closeModelModals();
-				this.activeModel = null;
-				this.fields = [];
-				this.defaults = {};
-				this.params = {};
-				this.presets = [];
-				this.preferredKey = '';
-				this.hasMesh = false;
-				this.modelReferenceOpacities = {};
-				this.observedHasPreview = false;
-				this.pendingRender = null;
-				this.viewport?.clear();
-				this.modelLoadError = resp.error || 'Failed to load model schema';
-				this.modelLoadTraceback = resp.traceback || '';
-				this.modelLoadSummary = resp.summary || '';
+				this.clearModel(null, failureIn(resp, 'Failed to load model schema'));
 				return;
 			}
-
 			if (resp.model.parse_error) {
-				this.closeModelModals();
-				this.activeModel = resp.model;
-				this.fields = [];
-				this.defaults = {};
-				this.params = {};
-				this.presets = [];
-				this.preferredKey = '';
-				this.hasMesh = false;
-				this.modelReferenceOpacities = {};
-				this.observedHasPreview = false;
-				this.pendingRender = null;
-				this.viewport?.clear();
-				this.modelLoadError = resp.error || resp.model.parse_error || 'Failed to parse model script';
-				this.modelLoadTraceback = resp.traceback || '';
-				this.modelLoadSummary = resp.summary || '';
+				this.clearModel(resp.model, failureIn(resp, resp.model.parse_error));
 				return;
 			}
 
-			this.activeModel = resp.model;
-			this.fields = resp.fields ?? [];
-			this.defaults = deepClone(resp.defaults ?? {});
-			this.presets = resp.presets ?? [];
-			this.components = resp.components ?? {};
-			this.applyPreferredKey(resp.preferred_key ?? '');
-
-			const explicitPreset = initialPresetKey
-				? (this.presets.find((p) => p.key === initialPresetKey)
-					?? (initialPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec ? null : undefined))
-				: undefined;
-			const mem = this.paramMemory.get(modelId);
-			if (initialPresetKey && explicitPreset !== undefined) {
-				this.selectedPresetKey = explicitPreset?.key ?? BASE_PRESET_KEY;
-				this.selectedComponentPresets = extractComponentPresetSelections(
-					explicitPreset,
-					this.fields,
-					this.components,
-				);
-				this.params = presetValues(explicitPreset, this.defaults);
-			} else if (mem) {
-				const memPreset =
-					(mem.selectedPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec)
-					|| this.presets.some((p) => p.key === mem.selectedPresetKey)
-						? mem.selectedPresetKey
-						: openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec);
-				this.selectedPresetKey = memPreset;
-				const foundMemPreset = this.presets.find((p) => p.key === memPreset) ?? null;
-				this.selectedComponentPresets = {
-					...extractComponentPresetSelections(foundMemPreset, this.fields, this.components),
-					...(mem.selectedComponentPresets ?? {}),
-				};
-				this.params = normalizeParamsWithFields(
-					mergeWithDefaults(this.defaults, mem.params, this.fields),
-					this.fields,
-				);
+			this.takeModel(resp.model, resp);
+			const unsaved = this.paramMemory.get(modelId);
+			if (initialPresetKey && this.hasPreset(initialPresetKey)) {
+				this.applyPreset(this.presetByKey(initialPresetKey));
+			} else if (unsaved) {
+				this.applyUnsavedValues(unsaved);
 			} else {
-				const opening = this.openingPreset();
-				this.selectedPresetKey = opening?.key ?? BASE_PRESET_KEY;
-				this.selectedComponentPresets = extractComponentPresetSelections(opening, this.fields, this.components);
-				this.params = presetValues(opening, this.defaults);
+				this.applyPreset(this.openingPreset());
 			}
-
-			const stemFallback = resp.model.local_id?.split('/').pop() || modelId;
-			this.defaultExportFilename = stemFallback;
-			this.exportFilename = stemFallback;
-			this.exportFilenameEdited = false;
-			this.lastRenderedKey = '';
-			this.lastRenderedWithPreview = false;
+			this.nameExport(resp.model.local_id.split('/').pop() || modelId);
+			this.lastRendered = null;
 			this.modelLoading = false;
 
 			await this.triggerRender(isDifferentModel, true);
 		} catch (err) {
-			if (this.activeModelId !== modelId) return;
-			this.closeModelModals();
-			this.activeModel = null;
-			this.fields = [];
-			this.defaults = {};
-			this.params = {};
-			this.presets = [];
-			this.preferredKey = '';
-			this.hasMesh = false;
-			this.modelReferenceOpacities = {};
-			this.observedHasPreview = false;
-			this.pendingRender = null;
-			this.viewport?.clear();
-			this.modelLoadError = errorMessage(err);
-			this.modelLoadTraceback = err instanceof ApiRequestError ? (err.traceback ?? '') : '';
-			this.modelLoadSummary = err instanceof ApiRequestError ? (err.summary ?? '') : '';
+			if (!this.isCurrentModel(modelId)) return;
+			this.clearModel(null, failureOf(err));
 		} finally {
-			if (this.activeModelId === modelId) {
-				this.modelLoading = false;
-			}
+			if (this.isCurrentModel(modelId)) this.modelLoading = false;
 		}
+	}
+
+	/** Takes in a model as the server read it from its file. */
+	private takeModel(model: ModelInfo, detail: ModelDetailResponse): void {
+		this.activeModel = model;
+		this.fields = detail.fields ?? [];
+		this.defaults = deepClone(detail.defaults ?? {});
+		this.components = detail.components ?? {};
+		this.presets = detail.presets ?? [];
+		this.applyPreferredKey(detail.preferred_key ?? '');
+	}
+
+	/** Keeps the active model's values, if they were changed, for when it opens again. */
+	private rememberUnsavedValues(): void {
+		if (!this.activeModelId || !this.activeModelLoaded || this.modelLoadError) return;
+		if (this.paramsModified) this.paramMemory.set(this.activeModelId, deepClone(this.paramSnapshot()));
+		else this.paramMemory.delete(this.activeModelId);
+	}
+
+	private applyUnsavedValues(unsaved: ParamSnapshot): void {
+		const key = unsaved.selectedPresetKey;
+		const preset = this.hasPreset(key) ? this.presetByKey(key) : this.openingPreset();
+		this.selectedPresetKey = preset?.key ?? BASE_PRESET_KEY;
+		this.selectedComponentPresets = {
+			...extractComponentPresetSelections(preset, this.fields, this.components),
+			...unsaved.selectedComponentPresets,
+		};
+		this.params = normalizeParamsWithFields(
+			mergeWithDefaults(this.defaults, unsaved.params, this.fields),
+			this.fields,
+		);
 	}
 
 	/** The preset the active model opens on: its preferred one, else Base (null), else a spec's first. */
 	private openingPreset(): Preset | null {
-		const key = openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec);
-		return this.presets.find((p) => p.key === key) ?? null;
+		return this.presetByKey(openingPresetKey(this.presets, this.preferredKey, !this.activeModelIsSpec));
 	}
 
 	/** Where to land when the selected preset is gone: Base (null), or for a spec, which has none, its opening preset. */
@@ -1719,14 +1643,16 @@ export class StudioState {
 		return this.activeModelIsSpec ? this.openingPreset() : null;
 	}
 
+	/** Names the selected preset and leaves the values alone. One deleted since makes way for another. */
+	private selectPresetKey(key: string): void {
+		this.selectedPresetKey = this.hasPreset(key) ? key : (this.presetAfterLoss()?.key ?? BASE_PRESET_KEY);
+	}
+
 	selectPreset(presetKey: string): void {
 		this.recordUndo();
-		const found = this.presets.find((p) => p.key === presetKey) ?? this.presetAfterLoss();
-		this.selectedPresetKey = found ? found.key : BASE_PRESET_KEY;
 		this.exportFilenameEdited = false;
 		this.nullableGroupMemory.clear();
-		this.selectedComponentPresets = extractComponentPresetSelections(found, this.fields, this.components);
-		this.params = presetValues(found, this.defaults);
+		this.applyPreset(this.presetByKey(presetKey) ?? this.presetAfterLoss());
 		if (this.activeModelId) {
 			this.paramMemory.delete(this.activeModelId);
 		}
@@ -1743,7 +1669,7 @@ export class StudioState {
 	}
 
 	selectComponentPreset(groupPath: string, presetKey: string): void {
-		const normalizedKey = presetKey.trim() || 'base';
+		const normalizedKey = presetKey.trim() || BASE_PRESET_KEY;
 		const groupField = collectComponentFields(this.fields).find((f) => f.path === groupPath);
 		if (!groupField) return;
 		const resolved = componentPresetValues(groupField, normalizedKey, this.components);
@@ -1755,15 +1681,11 @@ export class StudioState {
 			this.components,
 		);
 		this.params = setParamByPath(this.params, groupPath, resolved);
-		if (this.debounceTimer) {
-			clearTimeout(this.debounceTimer);
-			this.debounceTimer = null;
-		}
 		void this.triggerRender(false);
 	}
 
 	resetComponentGroupToPreset(groupPath: string): void {
-		const activeKey = this.selectedComponentPresets[groupPath] || 'base';
+		const activeKey = this.selectedComponentPresets[groupPath] || BASE_PRESET_KEY;
 		this.selectComponentPreset(groupPath, activeKey);
 	}
 
@@ -1781,16 +1703,12 @@ export class StudioState {
 			if (remembered) {
 				nextVal = deepClone(remembered);
 			} else if (field.component_id) {
-				const compKey = this.selectedComponentPresets[groupPath] || 'base';
+				const compKey = this.selectedComponentPresets[groupPath] || BASE_PRESET_KEY;
 				nextVal = componentPresetValues(field, compKey, this.components);
 			} else {
 				nextVal = getGroupDefaultsForField(field);
 			}
 			this.params = setParamByPath(this.params, groupPath, nextVal);
-		}
-		if (this.debounceTimer) {
-			clearTimeout(this.debounceTimer);
-			this.debounceTimer = null;
 		}
 		void this.triggerRender(false);
 	}
@@ -1826,6 +1744,11 @@ export class StudioState {
 		this.syncHistoryFlags();
 	}
 
+	/** Older steps would restore values for parameters that no longer exist. */
+	private clearHistoryIfFieldsChange({ fields = [] }: ModelDetailResponse): void {
+		if (JSON.stringify(this.fields) !== JSON.stringify(fields)) this.clearHistory();
+	}
+
 	/** Puts back the parameters before the last change. Returns false when there was nothing to undo. */
 	undoParams(): boolean {
 		return this.restoreSnapshot(this.history.undo(this.paramSnapshot()));
@@ -1838,19 +1761,9 @@ export class StudioState {
 	private restoreSnapshot(snapshot: ParamSnapshot | null): boolean {
 		this.syncHistoryFlags();
 		if (!snapshot) return false;
-		// A preset deleted since lands on the same fallback as any other lost preset.
-		const presetGone =
-			snapshot.selectedPresetKey !== BASE_PRESET_KEY
-			&& !this.presets.some((p) => p.key === snapshot.selectedPresetKey);
-		this.selectedPresetKey = presetGone
-			? (this.presetAfterLoss()?.key ?? BASE_PRESET_KEY)
-			: snapshot.selectedPresetKey;
+		this.selectPresetKey(snapshot.selectedPresetKey);
 		this.selectedComponentPresets = snapshot.selectedComponentPresets;
 		this.params = snapshot.params;
-		if (this.debounceTimer) {
-			clearTimeout(this.debounceTimer);
-			this.debounceTimer = null;
-		}
 		void this.triggerRender(false);
 		return true;
 	}
@@ -1862,49 +1775,46 @@ export class StudioState {
 	updateParam(path: string, value: unknown, mode: ParamUpdateMode = 'debounced'): void {
 		this.recordUndo(path);
 		this.params = setParamByPath(this.params, path, value);
-		if (this.debounceTimer) {
-			clearTimeout(this.debounceTimer);
-			this.debounceTimer = null;
-		}
-		if (mode === 'preview') {
-			return;
-		}
+		this.cancelScheduledRender();
 		if (mode === 'immediate') {
 			void this.triggerRender(false);
-			return;
+		} else if (mode === 'debounced') {
+			this.debounceTimer = setTimeout(() => {
+				this.debounceTimer = null;
+				void this.triggerRender(false);
+			}, RENDER_DEBOUNCE_MS);
 		}
-		this.debounceTimer = setTimeout(() => {
-			this.debounceTimer = null;
-			void this.triggerRender(false);
-		}, RENDER_DEBOUNCE_MS);
 	}
 
 	commitPreviewIfStale(): void {
 		const modelId = this.activeModelId;
 		if (!modelId || this.rendering || this.debounceTimer) return;
-		const currentKey = this.makeRenderKey(modelId, this.params);
-		if (currentKey !== this.lastRenderedKey) {
+		if (this.makeRenderKey(modelId, this.params) !== this.lastRendered?.key) {
 			void this.triggerRender(false);
 		}
 	}
 
+	private cancelScheduledRender(): void {
+		if (this.debounceTimer) clearTimeout(this.debounceTimer);
+		this.debounceTimer = null;
+	}
+
 	private cancelPendingRender(): void {
-		if (this.debounceTimer) {
-			clearTimeout(this.debounceTimer);
-			this.debounceTimer = null;
-		}
-		if (this.renderAbort) {
-			this.renderAbort.abort();
-			this.renderAbort = null;
-		}
+		this.cancelScheduledRender();
+		this.renderAbort?.abort();
+		this.renderAbort = null;
 		this.inFlightRenderWithPreview = null;
 	}
 
-	async cancelActiveBuild(): Promise<void> {
-		this.latestRenderSeq++;
+	/** Cancels the build on its way without another in its place. */
+	private abandonBuild(): void {
 		this.cancelPendingRender();
-		this.rendering = false;
+		this.latestRenderSeq++;
 		this.buildStartedAt = null;
+	}
+
+	async cancelActiveBuild(): Promise<void> {
+		this.abandonBuild();
 		try {
 			await api.cancelRender();
 		} catch {
@@ -1918,40 +1828,20 @@ export class StudioState {
 		if (!modelId) return;
 
 		if (!this.activeModelRenderable) {
-			this.cancelPendingRender();
-			this.latestRenderSeq++;
-			this.rendering = false;
-			this.buildStartedAt = null;
+			this.abandonBuild();
 			this.hasMesh = false;
 			this.pendingRender = null;
-			this.lastRenderedKey = '';
-			this.lastRenderedWithPreview = false;
+			this.lastRendered = null;
 			this.viewport?.clear();
 			this.status = { kind: 'idle' };
 			return;
 		}
 
-		const paramsSnapshot = deepClone(this.params);
-		const renderKey = this.makeRenderKey(modelId, paramsSnapshot);
-		const wantPreview = this.showReference;
-
-		if (
-			!force
-			&& !resetCamera
-			&& renderKey === this.lastRenderedKey
-			&& (!this.activeModelHasPreview || wantPreview === this.lastRenderedWithPreview)
-		) {
-			if (this.debounceTimer) {
-				clearTimeout(this.debounceTimer);
-				this.debounceTimer = null;
-			}
-			if (this.renderAbort) {
-				this.renderAbort.abort();
-				this.renderAbort = null;
-				this.latestRenderSeq++;
-				this.rendering = false;
-				this.buildStartedAt = null;
-			}
+		const params = deepClone(this.params);
+		const key = this.makeRenderKey(modelId, params);
+		const withPreview = this.showReference;
+		if (!force && !resetCamera && this.isBuilt(key, withPreview)) {
+			this.abandonBuild();
 			return;
 		}
 
@@ -1962,94 +1852,70 @@ export class StudioState {
 		const seq = ++this.latestRenderSeq;
 		const abort = new AbortController();
 		this.renderAbort = abort;
-		this.rendering = true;
-		this.inFlightRenderWithPreview = wantPreview;
+		this.inFlightRenderWithPreview = withPreview;
 		this.buildStartedAt = Date.now();
+		// Newer params (e.g., slider drag) make a result stale even before their own build starts.
+		const isStale = () =>
+			seq !== this.latestRenderSeq
+			|| !this.isCurrentModel(modelId)
+			|| this.makeRenderKey(modelId, this.params) !== key;
 
 		try {
-			const resp = wantPreview
-				? await api.renderModel(modelId, paramsSnapshot, abort.signal)
-				: await api.renderModel(modelId, paramsSnapshot, abort.signal, false);
-			if (seq !== this.latestRenderSeq || resp.superseded) return;
-			if (this.activeModelId !== modelId) return;
-
-			// Discard results if the user has already started editing newer params (e.g., slider drag)
-			if (this.makeRenderKey(modelId, this.params) !== renderKey) return;
-
-			if (!resp.ok) {
-				this.lastRenderedKey = '';
-				this.lastRenderedWithPreview = false;
-				this.pendingRender = null;
-				this.hasMesh = false;
-				this.modelReferenceOpacities = {};
-				this.viewport?.clear();
-				this.status = {
-					kind: 'error',
-					error: resp.error || 'Model build failed',
-					traceback: resp.traceback,
-					summary: resp.summary,
-				};
-				return;
+			const resp = await api.renderModel(modelId, params, abort.signal, withPreview);
+			if (resp.superseded || isStale()) return;
+			if (resp.ok) {
+				this.lastRendered = { key, withPreview };
+				this.showBuild(modelId, resp, resetCamera);
+			} else {
+				this.showBuildFailure(failureIn(resp, 'Model build failed'));
 			}
-
-			this.lastRenderedKey = renderKey;
-			this.lastRenderedWithPreview = wantPreview;
-			if (resp.export_filename) {
-				this.defaultExportFilename = resp.export_filename;
-				if (!this.exportFilenameEdited) {
-					this.exportFilename = resp.export_filename;
-				}
-			}
-
-			const refIds = resp.reference_part_ids ?? [];
-			this.modelReferenceOpacities = modelReferenceOpacities(resp.shapes, refIds);
-			if (resp.has_preview || refIds.length > 0) {
-				this.observedHasPreview = true;
-			}
-
-			if (resp.shapes) {
-				if (this.viewport) {
-					this.pendingRender = null;
-					this.hasMesh = true;
-					this.renderInViewport(this.viewport, modelId, resp.shapes, resetCamera);
-				} else {
-					this.pendingRender = { modelId, shapes: resp.shapes, resetCamera };
-				}
-			}
-
-			this.status = {
-				kind: 'ok',
-				bbox: resp.bbox ?? null,
-				buildTimeMs: resp.build_time_ms ?? 0,
-				tessellateTimeMs: resp.tessellate_time_ms ?? 0,
-				cached: resp.cached,
-				...(resp.preview_warning ? { previewWarning: resp.preview_warning } : {}),
-				...(resp.preview_traceback ? { previewTraceback: resp.preview_traceback } : {}),
-			};
 		} catch (err) {
-			if (abort.signal.aborted || seq !== this.latestRenderSeq) return;
-			if (this.activeModelId !== modelId) return;
-			if (this.makeRenderKey(modelId, this.params) !== renderKey) return;
-			this.lastRenderedKey = '';
-			this.lastRenderedWithPreview = false;
-			this.pendingRender = null;
-			this.hasMesh = false;
-			this.modelReferenceOpacities = {};
-			this.viewport?.clear();
-			this.status = {
-				kind: 'error',
-				error: errorMessage(err),
-				traceback: err instanceof ApiRequestError ? err.traceback : undefined,
-				summary: err instanceof ApiRequestError ? err.summary : undefined,
-			};
+			if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err));
 		} finally {
 			if (seq === this.latestRenderSeq) {
 				this.renderAbort = null;
-				this.rendering = false;
 				this.inFlightRenderWithPreview = null;
 				this.buildStartedAt = null;
 			}
 		}
+	}
+
+	/** Whether the last build is of these values, and has the reference geometry if that is wanted. */
+	private isBuilt(key: string, withPreview: boolean): boolean {
+		if (key !== this.lastRendered?.key) return false;
+		return !this.activeModelHasPreview || withPreview === this.lastRendered.withPreview;
+	}
+
+	private showBuild(modelId: string, build: RenderResponse, resetCamera: boolean): void {
+		if (build.export_filename) {
+			this.defaultExportFilename = build.export_filename;
+			if (!this.exportFilenameEdited) this.exportFilename = build.export_filename;
+		}
+
+		const referenceIds = build.reference_part_ids ?? [];
+		this.modelReferenceOpacities = modelReferenceOpacities(build.shapes, referenceIds);
+		if (build.has_preview || referenceIds.length > 0) this.observedHasPreview = true;
+
+		if (build.shapes) {
+			this.pendingRender = { modelId, shapes: build.shapes, resetCamera };
+			this.renderPending();
+		}
+
+		this.status = {
+			kind: 'ok',
+			bbox: build.bbox ?? null,
+			buildTimeMs: build.build_time_ms ?? 0,
+			tessellateTimeMs: build.tessellate_time_ms ?? 0,
+			cached: build.cached,
+			previewWarning: build.preview_warning,
+			previewTraceback: build.preview_traceback,
+		};
+	}
+
+	private showBuildFailure(failure: Failure): void {
+		this.lastRendered = null;
+		this.clearGeometry();
+		this.status = { kind: 'error', ...failure };
 	}
 
 	/** Records a model's preferred preset, in the Explorer's copy of it and, if it is open, its workspace. */
@@ -2070,25 +1936,15 @@ export class StudioState {
 		const basePreset = presets.find((p) => p.key === BASE_PRESET_KEY);
 		const named = presets.filter((p) => p.key !== BASE_PRESET_KEY);
 		const hasBaseMeta = Boolean(basePreset && hasCustomBaseMeta(basePreset));
-		const toSummary = (p: Preset): PresetSummary => ({
-			key: p.key,
-			label: p.label,
-			...(p.description ? { description: p.description } : {}),
-			source: p.source,
-			...(p.tags && p.tags.length > 0 ? { tags: [...p.tags] } : {}),
-			...(p.user_layer ? { user_layer: true } : {}),
-		});
-		const summaries: PresetSummary[] = [];
-		if (!isSpec && basePreset && (named.length > 0 || hasBaseMeta || basePreset.user_layer)) {
-			summaries.push(toSummary(basePreset));
-		}
-		for (const p of named) {
-			summaries.push(toSummary(p));
-		}
-		this.models = this.models.map((m) => (m.id === modelId ? { ...m, presets: summaries } : m));
-		if (this.activeModel?.id === modelId) {
-			this.activeModel = { ...this.activeModel, presets: summaries };
-		}
+		const listsBase = !isSpec && basePreset && (named.length > 0 || hasBaseMeta || basePreset.user_layer);
+		const listed = listsBase ? [basePreset, ...named] : named;
+		this.patchModel(modelId, { presets: listed.map(presetSummary) });
+	}
+
+	/** Changes a model in the Explorer's list and, if it is the active one, there too. */
+	private patchModel(modelId: string, patch: Partial<ModelInfo>): void {
+		this.models = this.models.map((m) => (m.id === modelId ? { ...m, ...patch } : m));
+		if (this.activeModel?.id === modelId) this.activeModel = { ...this.activeModel, ...patch };
 	}
 
 	/** The current values and component preset picks, as a preset save sends them. */
@@ -2114,15 +1970,18 @@ export class StudioState {
 		}
 		if (select && resp.selected_key) {
 			this.selectedPresetKey = resp.selected_key;
-			const savedPreset = this.presets.find((p) => p.key === resp.selected_key) ?? null;
-			this.selectedComponentPresets = extractComponentPresetSelections(savedPreset, this.fields, this.components);
+			this.selectedComponentPresets = extractComponentPresetSelections(
+				this.selectedPreset,
+				this.fields,
+				this.components,
+			);
 		}
 	}
 
 	/** Saves the current values as a new preset and selects it; returns its key. */
 	async createPreset(label: string, description: string, scope: PresetScope, tags: string[]): Promise<string> {
 		const modelId = this.activeModelId;
-		if (!modelId || this.modelLoading || this.activeModel?.id !== modelId) return '';
+		if (!modelId || !this.activeModelLoaded) return '';
 		const resp = await api.createPreset(modelId, {
 			label,
 			description,
@@ -2130,9 +1989,7 @@ export class StudioState {
 			tags,
 			...this.presetValuesPayload(),
 		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to create preset');
-		}
+		throwIfRefused(resp, 'Failed to create preset');
 		this.applySavedPresets(modelId, resp);
 		return resp.selected_key ?? '';
 	}
@@ -2157,11 +2014,9 @@ export class StudioState {
 	/** Saves the current values into an existing preset of the open model. */
 	async updatePreset(key: string, scope: PresetScope): Promise<void> {
 		const modelId = this.activeModelId;
-		if (!modelId || this.modelLoading || this.activeModel?.id !== modelId) return;
+		if (!modelId || !this.activeModelLoaded) return;
 		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload() });
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to update preset');
-		}
+		throwIfRefused(resp, 'Failed to update preset');
 		this.applySavedPresets(modelId, resp);
 	}
 
@@ -2188,8 +2043,7 @@ export class StudioState {
 			}
 		} catch (err) {
 			if (this.isCurrentModel(modelId)) {
-				const error = errorMessage(err);
-				this.status = { kind: 'error', action: 'Update failed', error };
+				this.status = { kind: 'error', action: 'Update failed', error: errorMessage(err) };
 			}
 		} finally {
 			this.savingPreset = false;
@@ -2214,9 +2068,7 @@ export class StudioState {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
 		const resp = await api.movePresetToLibrary(modelId, key);
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to move preset');
-		}
+		throwIfRefused(resp, 'Failed to move preset');
 		this.applySavedPresets(modelId, resp, false);
 	}
 
@@ -2225,14 +2077,10 @@ export class StudioState {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
 		const resp = await api.revertPreset(modelId, key);
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to revert preset');
-		}
+		throwIfRefused(resp, 'Failed to revert preset');
 		this.applySavedPresets(modelId, resp, false);
 		if (this.isCurrentModel(modelId) && this.selectedPresetKey === key) {
-			const reverted = this.selectedPreset;
-			this.selectedComponentPresets = extractComponentPresetSelections(reverted, this.fields, this.components);
-			this.params = presetValues(reverted, this.defaults);
+			this.applyPreset(this.selectedPreset);
 			void this.triggerRender(false);
 		}
 	}
@@ -2251,9 +2099,7 @@ export class StudioState {
 			status,
 			note: note.trim(),
 		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to update preset verification');
-		}
+		throwIfRefused(resp, 'Failed to update preset verification');
 		if (resp.presets) {
 			this.syncModelPresetSummaries(modelId, resp.presets);
 			if (this.isCurrentModel(modelId)) {
@@ -2267,9 +2113,7 @@ export class StudioState {
 		if (!modelId) return;
 
 		const resp = await api.deletePreset(modelId, key, scope);
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to delete preset');
-		}
+		throwIfRefused(resp, 'Failed to delete preset');
 		if (resp.presets) {
 			this.syncModelPresetSummaries(modelId, resp.presets);
 		}
@@ -2284,24 +2128,7 @@ export class StudioState {
 			this.presets = resp.presets;
 		}
 		if (this.selectedPresetKey === key) {
-			const stillPresent = this.presets.find((p) => p.key === key);
-			if (stillPresent) {
-				this.selectedComponentPresets = extractComponentPresetSelections(
-					stillPresent,
-					this.fields,
-					this.components,
-				);
-				this.params = presetValues(stillPresent, this.defaults);
-			} else {
-				const fallback = this.presetAfterLoss();
-				this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
-				this.selectedComponentPresets = extractComponentPresetSelections(
-					fallback,
-					this.fields,
-					this.components,
-				);
-				this.params = presetValues(fallback, this.defaults);
-			}
+			this.applyPreset(this.presetByKey(key) ?? this.presetAfterLoss());
 			this.paramMemory.delete(modelId);
 			void this.triggerRender(false);
 		}
@@ -2323,9 +2150,7 @@ export class StudioState {
 			description,
 			...(tags !== undefined ? { tags } : {}),
 		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to rename preset');
-		}
+		throwIfRefused(resp, 'Failed to rename preset');
 		const newKey = resp.key || oldKey;
 		if (resp.presets) {
 			this.syncModelPresetSummaries(modelId, resp.presets);
@@ -2354,9 +2179,7 @@ export class StudioState {
 		if (!modelId) return;
 
 		const resp = await api.setPreferredPreset(modelId, key);
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to set preferred preset');
-		}
+		throwIfRefused(resp, 'Failed to set preferred preset');
 		this.applyPreferredKey(resp.preferred_key ?? '', modelId);
 	}
 
@@ -2398,26 +2221,16 @@ export class StudioState {
 
 	async setModelTags(modelId: string, tags: string[], scope?: 'library' | 'user'): Promise<void> {
 		const resp = await api.setModelTags(modelId, tags, scope);
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to update model tags');
-		}
-		const patch = {
+		throwIfRefused(resp, 'Failed to update model tags');
+		this.patchModel(modelId, {
 			tags: resp.tags ?? [],
 			library_tags: resp.library_tags ?? [],
 			user_tags: resp.user_tags ?? [],
-		};
-		this.models = this.models.map((m) => (m.id === modelId ? { ...m, ...patch } : m));
-		if (this.activeModel?.id === modelId) {
-			this.activeModel = { ...this.activeModel, ...patch };
-		}
+		});
 	}
 
 	openUpdateSourceModal(): void {
-		this.createPresetModalOpen = false;
-		this.updatePresetModalOpen = false;
-		this.presetDetailsModalOpen = false;
-		this.presetActionTarget = null;
-		this.managePresetsModalOpen = false;
+		this.closeModelModals();
 		this.updateSourceModalOpen = true;
 	}
 
@@ -2426,11 +2239,7 @@ export class StudioState {
 		if (!modelId) {
 			throw new Error('No active model');
 		}
-		return api.updateModelDefaults(modelId, {
-			params: this.params,
-			component_presets: this.selectedComponentPresets,
-			dry_run: true,
-		});
+		return api.updateModelDefaults(modelId, { ...this.presetValuesPayload(), dry_run: true });
 	}
 
 	async applyUpdateDefaults(expectedSha256: string): Promise<UpdateDefaultsResponse> {
@@ -2439,125 +2248,70 @@ export class StudioState {
 			throw new Error('No active model');
 		}
 		const resp = await api.updateModelDefaults(modelId, {
-			params: this.params,
-			component_presets: this.selectedComponentPresets,
+			...this.presetValuesPayload(),
 			dry_run: false,
 			expected_sha256: expectedSha256,
 		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to update model defaults');
-		}
+		throwIfRefused(resp, 'Failed to update model defaults');
 		// Refresh schema/defaults immediately so UI matches updated Python file
-		const schemaResp = await api.getModel(modelId);
-		if (this.activeModelId === modelId && schemaResp.ok && schemaResp.model) {
-			this.activeModel = schemaResp.model;
-			if (JSON.stringify(this.fields) !== JSON.stringify(schemaResp.fields ?? [])) this.clearHistory();
-			this.fields = schemaResp.fields ?? [];
-			this.defaults = deepClone(schemaResp.defaults ?? {});
-			this.components = schemaResp.components ?? {};
-			this.presets = schemaResp.presets ?? [];
-			this.applyPreferredKey(schemaResp.preferred_key ?? '');
+		const detail = await api.getModel(modelId);
+		if (!this.isCurrentModel(modelId) || !detail.ok || !detail.model) return resp;
+		this.clearHistoryIfFieldsChange(detail);
+		this.takeModel(detail.model, detail);
 
-			if ((resp.updated ?? 0) > 0) {
-				this.selectedPresetKey = 'base';
-				this.selectedComponentPresets = extractComponentPresetSelections(null, this.fields, this.components);
-				this.params = presetValues(null, this.defaults);
-				this.lastRenderedKey = '';
-				this.lastRenderedWithPreview = false;
-				this.paramMemory.delete(modelId);
-				void this.triggerRender(false, true);
-			}
+		if ((resp.updated ?? 0) > 0) {
+			this.applyPreset(null);
+			this.lastRendered = null;
+			this.paramMemory.delete(modelId);
+			void this.triggerRender(false, true);
 		}
 		return resp;
 	}
 
-	async exportActiveModel(
-		format: ExportFormat,
-		options?: {
-			quality?: ExportQuality;
-			linear_deflection?: number;
-			angular_deflection?: number;
-			filename?: string;
-		},
-	): Promise<{
-		ok: boolean;
-		cancelled?: boolean;
-		path?: string;
-		size?: number;
-		error?: string;
-		traceback?: string;
-		summary?: string;
-	}> {
+	async exportActiveModel(format: ExportFormat, options: ExportOptions = {}): Promise<ExportResult> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			return { ok: false, error: 'No active model selected' };
 		}
 		this.exporting = true;
 		try {
-			const quality = options?.quality ?? this.exportQuality ?? this.config.export_quality ?? 'standard';
-			const filename = options?.filename ?? (this.exportFilename.trim() || undefined);
 			const resp = await api.exportModel(modelId, this.params, format, this.hasDesktop, {
 				...options,
-				quality,
-				...(filename ? { filename } : {}),
+				quality: options.quality ?? this.exportQuality,
+				filename: options.filename ?? (this.exportFilename.trim() || undefined),
 			});
-			if (!resp.ok) {
-				this.lastExportPath = '';
-				const error = resp.error || 'Export failed';
-				this.status = {
-					kind: 'error',
-					action: 'Export failed',
-					error,
-					traceback: resp.traceback,
-					summary: resp.summary,
-				};
-				return { ok: false, error, traceback: resp.traceback, summary: resp.summary };
-			}
-			if (resp.cancelled) {
-				return { ok: true, cancelled: true };
-			}
-			if (this.hasDesktop && resp.path) {
-				this.lastExportPath = resp.path;
-			} else {
-				this.lastExportPath = '';
-			}
-			const name = resp.path ? resp.path.split(/[\\/]/).pop() || resp.path : `${modelId}.${format}`;
+			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'));
+			if (resp.cancelled) return resp;
+			this.lastExportPath = (this.hasDesktop && resp.path) || '';
+			const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
 			const kb = Math.ceil((resp.size ?? 0) / 1024);
 			this.status = { kind: 'message', message: `Exported ${name} (${kb} KB)` };
-			return { ok: true, cancelled: false, path: resp.path, size: resp.size };
+			return resp;
 		} catch (err) {
-			this.lastExportPath = '';
-			const error = errorMessage(err);
-			const traceback = err instanceof ApiRequestError ? err.traceback : undefined;
-			const summary = err instanceof ApiRequestError ? err.summary : undefined;
-			this.status = {
-				kind: 'error',
-				action: 'Export failed',
-				error,
-				traceback,
-				summary,
-			};
-			return { ok: false, error, traceback, summary };
+			return this.showExportFailure(failureOf(err));
 		} finally {
 			this.exporting = false;
 		}
 	}
 
-	async scaffoldDemo(targetDir?: string, options?: { selectModel?: boolean }): Promise<ScaffoldResponse> {
-		const resp = await api.scaffoldModel({
-			mode: 'demo',
-			...(targetDir ? { target_dir: targetDir } : {}),
-		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to scaffold demo library');
-		}
-		if (resp.config) {
-			await this.applySavedConfig(resp.config);
-		} else {
-			await this.refreshModels();
-		}
-		const shouldSelect = options?.selectModel ?? true;
-		if (shouldSelect) {
+	private showExportFailure(failure: Failure): ExportResult {
+		this.lastExportPath = '';
+		this.status = { kind: 'error', action: 'Export failed', ...failure };
+		return { ok: false, ...failure };
+	}
+
+	/** Creates files in a library, or a whole library, and lists the models there are then. */
+	private async scaffold(request: ScaffoldRequest, fallback: string): Promise<ScaffoldResponse> {
+		const resp = await api.scaffoldModel(request);
+		throwIfRefused(resp, fallback);
+		if (resp.config) await this.applySavedConfig(resp.config);
+		else await this.refreshModels();
+		return resp;
+	}
+
+	async scaffoldDemo(targetDir?: string, { selectModel = true } = {}): Promise<ScaffoldResponse> {
+		const resp = await this.scaffold({ mode: 'demo', target_dir: targetDir }, 'Failed to scaffold demo library');
+		if (selectModel) {
 			if (resp.model_id) {
 				await this.selectModel(resp.model_id);
 			} else if (!this.activeModelId && this.models.length > 0) {
@@ -2567,85 +2321,41 @@ export class StudioState {
 		return resp;
 	}
 
-	async scaffoldNewModel(payload: Omit<ScaffoldRequest, 'mode'>): Promise<ScaffoldResponse> {
-		const resp = await api.scaffoldModel({
-			mode: 'new',
-			...payload,
-		});
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to create new model');
-		}
-		if (resp.config) {
-			await this.applySavedConfig(resp.config);
-		} else {
-			await this.refreshModels();
-		}
-		if (resp.model_id) {
-			await this.selectModel(resp.model_id);
-		}
-		return resp;
+	async scaffoldNewModel(payload: Omit<ScaffoldRequest, 'mode'>): Promise<void> {
+		const resp = await this.scaffold({ mode: 'new', ...payload }, 'Failed to create new model');
+		if (resp.model_id) await this.selectModel(resp.model_id);
 	}
 
-	async renameModel(
-		modelId: string,
-		payload: { name?: string; file_stem?: string },
-	): Promise<{ ok: boolean; model_id?: string; name?: string; rel_path?: string }> {
+	async renameModel(modelId: string, payload: RenameModelRequest): Promise<void> {
 		const resp = await api.renameModel(modelId, payload);
-		if (!resp.ok) {
-			throw new Error(resp.error || 'Failed to rename model');
-		}
-		const wasActive = this.activeModelId === modelId;
-		if (resp.model_id) {
-			this.navigation.renameModel(modelId, resp.model_id);
-			if (this.readmeModelId === modelId) this.readmeModelId = resp.model_id;
+		throwIfRefused(resp, 'Failed to rename model');
+		const newId = resp.model_id;
+		const wasActive = this.isCurrentModel(modelId);
+		if (newId) {
+			this.navigation.renameModel(modelId, newId);
+			if (this.readmeModelId === modelId) this.readmeModelId = newId;
 		}
 		await this.refreshModels();
-		if (wasActive && resp.model_id) {
-			await this.loadModel(resp.model_id);
-		}
-		return resp;
+		if (wasActive && newId) await this.loadModel(newId);
 	}
 
-	async openModelInEditor(path?: string): Promise<void> {
-		const targetPath = path || this.activeModel?.path;
-		if (!this.hasDesktop || !targetPath) return;
+	/** Waits for something asked of the desktop. Why it could not be done goes in the status bar, as `action`. */
+	private async reportFailure(action: string, request: Promise<Result>, fallback: string): Promise<void> {
 		try {
-			const resp = await api.openInEditor(targetPath);
-			if (!resp.ok) {
-				this.status = {
-					kind: 'error',
-					action: "Couldn't open the editor",
-					error: resp.error || 'Failed to open model in editor',
-				};
-			}
+			throwIfRefused(await request, fallback);
 		} catch (err) {
-			this.status = {
-				kind: 'error',
-				action: "Couldn't open the editor",
-				error: errorMessage(err),
-			};
+			this.status = { kind: 'error', action, error: errorMessage(err) };
 		}
 	}
 
-	async revealPath(path?: string): Promise<void> {
-		const targetPath = path || this.activeModel?.path;
-		if (!this.hasDesktop || !targetPath) return;
-		try {
-			const resp = await api.revealFile(targetPath);
-			if (!resp.ok) {
-				this.status = {
-					kind: 'error',
-					action: "Couldn't reveal the file",
-					error: resp.error || 'Failed to reveal file',
-				};
-			}
-		} catch (err) {
-			this.status = {
-				kind: 'error',
-				action: "Couldn't reveal the file",
-				error: errorMessage(err),
-			};
-		}
+	async openModelInEditor(path = this.activeModel?.path): Promise<void> {
+		if (!this.hasDesktop || !path) return;
+		await this.reportFailure("Couldn't open the editor", api.openInEditor(path), 'Failed to open model in editor');
+	}
+
+	async revealPath(path = this.activeModel?.path): Promise<void> {
+		if (!this.hasDesktop || !path) return;
+		await this.reportFailure("Couldn't reveal the file", api.revealFile(path), 'Failed to reveal file');
 	}
 
 	async openActiveModelInEditor(): Promise<void> {
@@ -2658,42 +2368,20 @@ export class StudioState {
 
 	async revealLastExport(): Promise<void> {
 		if (!this.hasDesktop || !this.lastExportPath) return;
-		try {
-			const resp = await api.revealFile(this.lastExportPath);
-			if (!resp.ok) {
-				this.status = {
-					kind: 'error',
-					action: "Couldn't reveal the exported file",
-					error: resp.error || 'Failed to reveal exported file',
-				};
-			}
-		} catch (err) {
-			this.status = {
-				kind: 'error',
-				action: "Couldn't reveal the exported file",
-				error: errorMessage(err),
-			};
-		}
+		await this.reportFailure(
+			"Couldn't reveal the exported file",
+			api.revealFile(this.lastExportPath),
+			'Failed to reveal exported file',
+		);
 	}
 
 	async openLastExportInSlicer(): Promise<void> {
 		if (!this.hasDesktop || !this.lastExportPath) return;
-		try {
-			const resp = await api.openInSlicer(this.lastExportPath);
-			if (!resp.ok) {
-				this.status = {
-					kind: 'error',
-					action: "Couldn't open the slicer",
-					error: resp.error || 'Failed to open in slicer',
-				};
-			}
-		} catch (err) {
-			this.status = {
-				kind: 'error',
-				action: "Couldn't open the slicer",
-				error: errorMessage(err),
-			};
-		}
+		await this.reportFailure(
+			"Couldn't open the slicer",
+			api.openInSlicer(this.lastExportPath),
+			'Failed to open in slicer',
+		);
 	}
 
 	private flashReloadBadge(): void {
@@ -2705,127 +2393,80 @@ export class StudioState {
 		}, 2000);
 	}
 
+	/** Takes in a changed file, '' for any. Changes that come meanwhile are taken in together, once it is done. */
 	handleFileChanged(changedPath = ''): Promise<void> {
 		this.flashReloadBadge();
-
 		if (this.fileReloadInFlight) {
-			if (this.queuedFileChangedPath === null) {
-				this.queuedFileChangedPath = changedPath;
-			} else if (changedPath === '' || this.queuedFileChangedPath === '') {
-				this.queuedFileChangedPath = '';
-			} else if (this.queuedFileChangedPath !== changedPath) {
-				this.queuedFileChangedPath = '';
-			}
+			const queued = this.queuedFileChangedPath;
+			this.queuedFileChangedPath = queued === null || queued === changedPath ? changedPath : '';
 			return this.fileReloadInFlight;
 		}
-
-		let promise!: Promise<void>;
-		promise = (async () => {
-			try {
-				await this.runFileChangedLoop(changedPath);
-			} finally {
-				if (this.fileReloadInFlight === promise) {
-					this.fileReloadInFlight = null;
-				}
-			}
-		})();
-		this.fileReloadInFlight = promise;
-		return promise;
+		this.fileReloadInFlight = this.reloadChangedFiles(changedPath);
+		return this.fileReloadInFlight;
 	}
 
-	private async runFileChangedLoop(initialPath: string): Promise<void> {
-		let nextPath: string | null = initialPath;
-
-		while (nextPath !== null) {
-			const currentPath = nextPath;
-			const seq = ++this.fileReloadSeq;
-
-			await this.refreshModels();
-			if (seq !== this.fileReloadSeq) {
-				nextPath = this.queuedFileChangedPath;
-				this.queuedFileChangedPath = null;
-				continue;
-			}
-
-			const modelId = this.activeModelId;
-			if (modelId && shouldReloadActiveModel(currentPath, this.activeModel, this.models)) {
-				try {
-					const resp = await api.getModel(modelId);
-					if (this.activeModelId === modelId && seq === this.fileReloadSeq) {
-						if (!resp.ok || !resp.model) {
-							this.status = {
-								kind: 'error',
-								error: resp.error || 'Failed to reload model schema',
-								traceback: resp.traceback,
-								summary: resp.summary,
-							};
-						} else if (resp.model.parse_error) {
-							this.activeModel = resp.model;
-							this.status = {
-								kind: 'error',
-								error: resp.error || resp.model.parse_error || 'Failed to parse model script',
-								traceback: resp.traceback,
-								summary: resp.summary,
-							};
-						} else {
-							// Carry over only what the user changed, so edited source defaults take effect.
-							// `params` may still belong to the previous model if this one is loading.
-							const ownsParams = this.activeModel?.id === modelId;
-							const edits = ownsParams ? changedParams(this.params, this.presetDefaults) : {};
-							const componentEdits: Record<string, string> = {};
-							if (ownsParams) {
-								for (const [path, key] of Object.entries(this.selectedComponentPresets)) {
-									if (this.presetComponentPresets[path] !== key) componentEdits[path] = key;
-								}
-							}
-							this.activeModel = resp.model;
-							// Older steps would restore values for parameters that no longer exist.
-							if (JSON.stringify(this.fields) !== JSON.stringify(resp.fields ?? [])) this.clearHistory();
-							this.fields = resp.fields ?? [];
-							this.defaults = deepClone(resp.defaults ?? {});
-							this.components = resp.components ?? {};
-							this.presets = resp.presets ?? [];
-							this.applyPreferredKey(resp.preferred_key ?? '');
-							if (
-								(this.selectedPresetKey !== BASE_PRESET_KEY || this.activeModelIsSpec)
-								&& !this.presets.some((p) => p.key === this.selectedPresetKey)
-							) {
-								this.selectedPresetKey = this.presetAfterLoss()?.key ?? BASE_PRESET_KEY;
-							}
-							const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
-							this.selectedComponentPresets = {
-								...extractComponentPresetSelections(activePreset, this.fields, this.components),
-								...componentEdits,
-							};
-							const base = presetValues(activePreset, this.defaults);
-							this.params = normalizeParamsWithFields(
-								mergeWithDefaults(base, edits, this.fields),
-								this.fields,
-							);
-							this.modelLoadError = '';
-							this.modelLoadTraceback = '';
-							this.modelLoadSummary = '';
-							this.lastRenderedKey = '';
-							this.lastRenderedWithPreview = false;
-							this.observedHasPreview = false;
-
-							await this.triggerRender(false, true);
-						}
-					}
-				} catch (err) {
-					if (this.activeModelId === modelId && seq === this.fileReloadSeq) {
-						this.status = {
-							kind: 'error',
-							error: errorMessage(err),
-							traceback: err instanceof ApiRequestError ? err.traceback : undefined,
-							summary: err instanceof ApiRequestError ? err.summary : undefined,
-						};
-					}
+	private async reloadChangedFiles(changedPath: string): Promise<void> {
+		try {
+			for (let path: string | null = changedPath; path !== null; path = this.takeQueuedFileChange()) {
+				await this.refreshModels();
+				if (this.activeModelId && shouldReloadActiveModel(path, this.activeModel, this.models)) {
+					await this.reloadActiveModel(this.activeModelId);
 				}
 			}
+		} finally {
+			this.fileReloadInFlight = null;
+		}
+	}
 
-			nextPath = this.queuedFileChangedPath;
-			this.queuedFileChangedPath = null;
+	private takeQueuedFileChange(): string | null {
+		const path = this.queuedFileChangedPath;
+		this.queuedFileChangedPath = null;
+		return path;
+	}
+
+	/** Reads the active model from its file again, and builds it with what the user had changed. */
+	private async reloadActiveModel(modelId: string): Promise<void> {
+		try {
+			const resp = await api.getModel(modelId);
+			if (!this.isCurrentModel(modelId)) return;
+			if (!resp.ok || !resp.model) {
+				this.status = { kind: 'error', ...failureIn(resp, 'Failed to reload model schema') };
+				return;
+			}
+			if (resp.model.parse_error) {
+				this.activeModel = resp.model;
+				this.status = { kind: 'error', ...failureIn(resp, resp.model.parse_error) };
+				return;
+			}
+
+			// Carry over only what the user changed, so edited source defaults take effect.
+			// `params` may still belong to the previous model if this one is loading.
+			const ownsParams = this.activeModel?.id === modelId;
+			const edits = ownsParams ? changedParams(this.params, this.presetDefaults) : {};
+			const componentEdits = ownsParams
+				? Object.entries(this.selectedComponentPresets).filter(
+						([path, key]) => this.presetComponentPresets[path] !== key,
+					)
+				: [];
+
+			this.clearHistoryIfFieldsChange(resp);
+			this.takeModel(resp.model, resp);
+			this.selectPresetKey(this.selectedPresetKey);
+			this.selectedComponentPresets = {
+				...extractComponentPresetSelections(this.selectedPreset, this.fields, this.components),
+				...Object.fromEntries(componentEdits),
+			};
+			this.params = normalizeParamsWithFields(
+				mergeWithDefaults(presetValues(this.selectedPreset, this.defaults), edits, this.fields),
+				this.fields,
+			);
+			this.setModelLoadFailure();
+			this.lastRendered = null;
+			this.observedHasPreview = false;
+
+			await this.triggerRender(false, true);
+		} catch (err) {
+			if (this.isCurrentModel(modelId)) this.status = { kind: 'error', ...failureOf(err) };
 		}
 	}
 
@@ -2851,33 +2492,22 @@ export class StudioState {
 			if (resp.components) {
 				this.components = resp.components;
 			}
-			// If user has no local unsaved edits, re-resolve active preset so updated component presets apply immediately.
-			if (!wasModified) {
-				const activePreset = this.presets.find((p) => p.key === this.selectedPresetKey) ?? null;
-				const stillExists =
-					activePreset !== null || (this.selectedPresetKey === BASE_PRESET_KEY && !this.activeModelIsSpec);
-				if (!stillExists) {
-					const fallback = this.presetAfterLoss();
-					this.selectedPresetKey = fallback?.key ?? BASE_PRESET_KEY;
-					this.selectedComponentPresets = extractComponentPresetSelections(
-						fallback,
-						this.fields,
-						this.components,
-					);
-					this.params = presetValues(fallback, this.defaults);
-					void this.triggerRender(false);
-				} else {
-					this.selectedComponentPresets = extractComponentPresetSelections(
-						activePreset,
-						this.fields,
-						this.components,
-					);
-					const nextParams = presetValues(activePreset, this.defaults);
-					if (!paramsEqual(this.params, nextParams)) {
-						this.params = nextParams;
-						void this.triggerRender(false);
-					}
-				}
+			if (wasModified) return;
+			// Without unsaved edits, the preset's new values apply immediately.
+			if (!this.hasPreset(this.selectedPresetKey)) {
+				this.applyPreset(this.presetAfterLoss());
+				void this.triggerRender(false);
+				return;
+			}
+			this.selectedComponentPresets = extractComponentPresetSelections(
+				this.selectedPreset,
+				this.fields,
+				this.components,
+			);
+			const values = presetValues(this.selectedPreset, this.defaults);
+			if (!paramsEqual(this.params, values)) {
+				this.params = values;
+				void this.triggerRender(false);
 			}
 		} catch {
 			// ignore transient errors
