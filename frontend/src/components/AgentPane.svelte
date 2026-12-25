@@ -102,7 +102,7 @@
 			</Alert>
 		</div>
 	{/if}
-	<div class="agent-terminal" class:agent-terminal--idle={!session}>
+	<div class="agent-terminal" class:agent-terminal--idle={!session} class:agent-terminal--ended={ended}>
 		{#if Terminal}
 			<Terminal />
 		{/if}

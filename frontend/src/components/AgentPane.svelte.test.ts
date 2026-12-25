@@ -248,11 +248,13 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', continue: false }]);
 
 		receive({ session: { ...session, id: 1 } });
+		expect(document.querySelector('.agent-terminal--ended')).toBeNull();
 		button('End session')!.click();
 		expect(sent[1]).toEqual({ type: 'stop' });
 		receive({ session: { ...session, id: 1, running: false, exit_code: 2 } });
 		expect(text()).toContain('Claude Code ended with an error (code 2).');
 		expect(button('End session')).toBeUndefined();
+		expect(document.querySelector('.agent-terminal--ended')).not.toBeNull();
 		expect(menu()).not.toContain('Session');
 		expect(button('New Session')).toBeDefined();
 		button('Continue')!.click();
