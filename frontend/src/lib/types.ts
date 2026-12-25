@@ -1,5 +1,18 @@
 import type { AccentColors } from './accentColors';
 
+/** What an answer says about whether the server did as asked. */
+export interface Result {
+	ok: boolean;
+	error?: string;
+}
+
+/** The same where the user's model code ran, which can fail in ways of its own. */
+interface ModelResult extends Result {
+	traceback?: string;
+	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
+	summary?: string;
+}
+
 export interface Library {
 	id: string;
 	name: string;
@@ -86,8 +99,7 @@ export interface SetupDefaultsResponse {
 	os: string;
 }
 
-export interface SetupInspectDirResponse {
-	ok: boolean;
+export interface SetupInspectDirResponse extends Result {
 	info: ProjectDirInfo;
 }
 
@@ -117,22 +129,17 @@ export interface SetupProbeResponse {
 	build123d_tested_up_to: string;
 }
 
-export interface SetupDownloadResponse {
-	ok: boolean;
+export interface SetupDownloadResponse extends Result {
 	cancelled?: boolean;
 	project_info?: ProjectDirInfo;
-	error?: string;
 }
 
-export interface SetupInstallEnvResponse {
-	ok: boolean;
+export interface SetupInstallEnvResponse extends Result {
 	cancelled?: boolean;
 	python_path?: string;
-	error?: string;
 }
 
-export interface SetupUpgradePreviewResponse {
-	ok: boolean;
+export interface SetupUpgradePreviewResponse extends Result {
 	has_updates?: boolean;
 	/** Package changes in uv's own notation: `- name==old`, `+ name==new`. */
 	summary_lines?: string[];
@@ -222,14 +229,12 @@ export interface OpenModelReport {
 	component_presets?: Record<string, string>;
 }
 
-export interface ModelsResponse {
-	ok: boolean;
+export interface ModelsResponse extends Result {
 	libraries: Library[];
 	models: ModelInfo[];
 	library_errors?: Record<string, string>;
 	/** IDs of the libraries with a README.md at their root. */
 	libraries_with_readme?: string[];
-	error?: string;
 }
 
 export interface ReadmeResponse {
@@ -261,10 +266,8 @@ export interface DynamicFieldState {
 	errors?: Partial<Record<DynamicKey, string>>;
 }
 
-export interface DynamicResponse {
-	ok: boolean;
+export interface DynamicResponse extends Result {
 	fields?: Record<string, DynamicFieldState>;
-	error?: string;
 }
 
 export interface ParamField {
@@ -338,18 +341,13 @@ export interface ComponentPresetBundle {
 	presets_error?: string;
 }
 
-export interface ModelDetailResponse {
-	ok: boolean;
+export interface ModelDetailResponse extends ModelResult {
 	model?: ModelInfo;
 	fields?: ParamField[];
 	defaults?: ParamsRecord;
 	presets?: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
 	preferred_key?: string;
-	error?: string;
-	traceback?: string;
-	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
-	summary?: string;
 }
 
 interface BBox {
@@ -358,8 +356,7 @@ interface BBox {
 	dz: number;
 }
 
-export interface RenderResponse {
-	ok: boolean;
+export interface RenderResponse extends ModelResult {
 	superseded?: boolean;
 	cached?: boolean;
 	build_time_ms?: number;
@@ -371,22 +368,21 @@ export interface RenderResponse {
 	preview_warning?: string;
 	preview_traceback?: string;
 	export_filename?: string;
-	error?: string;
-	traceback?: string;
-	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
-	summary?: string;
 }
 
-export interface ExportResult {
-	ok: boolean;
+export interface ExportOptions {
+	quality?: ExportQuality;
+	/** For the `custom` quality only. */
+	linear_deflection?: number;
+	angular_deflection?: number;
+	filename?: string;
+}
+
+export interface ExportResult extends ModelResult {
 	cancelled?: boolean;
 	path?: string;
 	size?: number;
-	error?: string;
 	code?: string;
-	traceback?: string;
-	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
-	summary?: string;
 }
 
 export interface ScaffoldRequest {
@@ -399,69 +395,49 @@ export interface ScaffoldRequest {
 	role?: ModelRole;
 }
 
-export interface ScaffoldResponse {
-	ok: boolean;
+export interface ScaffoldResponse extends Result {
 	target_dir?: string;
 	library_id?: string;
 	model_id?: string;
 	config?: ConfigResponse;
-	error?: string;
 }
 
-export interface DesktopActionResponse {
-	ok: boolean;
-	error?: string;
-}
-
-export interface PresetsResponse {
-	ok: boolean;
+export interface PresetsResponse extends Result {
 	presets: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
 	preferred_key?: string;
 }
 
-export interface SavePresetResponse {
-	ok: boolean;
+export interface SavePresetResponse extends Result {
 	selected_key?: string;
 	presets?: Preset[];
 	components?: Record<string, ComponentPresetBundle>;
 	preset_save_scope?: string;
-	error?: string;
 }
 
-export interface DeletePresetResponse {
-	ok: boolean;
+export interface DeletePresetResponse extends Result {
 	presets?: Preset[];
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface RenamePresetResponse {
-	ok: boolean;
+export interface RenamePresetResponse extends Result {
 	key?: string;
 	presets?: Preset[];
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface SetPreferredPresetResponse {
-	ok: boolean;
+export interface SetPreferredPresetResponse extends Result {
 	preferred_key?: string;
-	error?: string;
 }
 
-export interface SetPresetVerificationResponse {
-	ok: boolean;
+export interface SetPresetVerificationResponse extends Result {
 	presets?: Preset[];
-	error?: string;
 }
 
-export interface SetModelTagsResponse {
-	ok: boolean;
+export interface SetModelTagsResponse extends Result {
 	tags?: string[];
 	library_tags?: string[];
 	user_tags?: string[];
-	error?: string;
 }
 
 interface DefaultChange {
@@ -481,14 +457,12 @@ export interface UnsupportedDefaultChange {
 	in_library?: boolean;
 }
 
-export interface UpdateDefaultsResponse {
-	ok: boolean;
+export interface UpdateDefaultsResponse extends Result {
 	rel_path?: string;
 	sha256?: string;
 	updated?: number;
 	changes: DefaultChange[];
 	unsupported: UnsupportedDefaultChange[];
-	error?: string;
 }
 
 export interface RenameModelRequest {
@@ -496,10 +470,8 @@ export interface RenameModelRequest {
 	file_stem?: string;
 }
 
-export interface RenameModelResponse {
-	ok: boolean;
+export interface RenameModelResponse extends Result {
 	model_id?: string;
-	error?: string;
 }
 
 export type ExportFormat = 'step' | 'stl' | '3mf';
@@ -551,22 +523,20 @@ interface SkillInstallResult {
 	path: string;
 }
 
-export interface SkillInstallResponse {
-	ok: boolean;
+export interface SkillInstallResponse extends Result {
 	results: SkillInstallResult[];
 	status: SkillsStatusResponse;
 }
 
-export interface SkillInstallCustomResponse {
-	ok: boolean;
+export interface SkillInstallCustomResponse extends Result {
 	cancelled: boolean;
 	action?: 'installed' | 'tracked' | 'modified';
 	result?: SkillInstallResult;
 	status?: SkillsStatusResponse;
 }
 
-export interface SkillRemoveCustomResponse {
-	ok: boolean;
+/** Stopping to track a custom skill folder, or dismissing the update notice. */
+export interface SkillChangeResponse extends Result {
 	status: SkillsStatusResponse;
 }
 
@@ -610,10 +580,8 @@ export interface LibrariesStatusResponse {
 }
 
 /** POST /api/libraries/{id}/adopt and /update. */
-export interface LibraryChangeResponse {
-	ok: boolean;
+export interface LibraryChangeResponse extends Result {
 	cancelled?: boolean;
-	error?: string;
 	/** Where the replaced folder was kept, when it was. */
 	backup_path?: string;
 }
@@ -640,9 +608,7 @@ export interface InstallLibraryRequest {
 	existing_path?: string;
 }
 
-export interface InstallLibraryResponse {
-	ok: boolean;
-	error?: string;
+export interface InstallLibraryResponse extends Result {
 	/** The library as configured, with the ID the server gave it. */
 	library?: Library;
 	config?: ConfigResponse;
@@ -678,8 +644,7 @@ export interface TransferFilesRequest {
 	delete_source?: boolean;
 }
 
-export interface TransferFilesResponse {
-	ok: boolean;
+export interface TransferFilesResponse extends Result {
 	/** Every file written, presets files included, relative to the destination library. */
 	files: string[];
 }
@@ -714,11 +679,6 @@ export interface AppUpdateStatus {
 	is_dev: boolean;
 	/** The user has already seen the notice for `latest_version`. */
 	dismissed: boolean;
-}
-
-export interface SkillDismissUpdateResponse {
-	ok: boolean;
-	status: SkillsStatusResponse;
 }
 
 /** daisyUI badge colours. `base` adds none, so the badge takes its surface's colours. */

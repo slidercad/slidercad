@@ -152,7 +152,7 @@ describe('api client', () => {
 		});
 	});
 
-	it('subscribeEvents fires onOpen once initially and onReconnect after disconnect/retry', () => {
+	it('subscribeEvents reports a reconnection once, after a disconnect and retry', () => {
 		const instances: FakeEventSource[] = [];
 		class FakeEventSource {
 			listeners = new Map<string, Array<(evt: Event) => void>>();
@@ -180,7 +180,6 @@ describe('api client', () => {
 
 		globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
 
-		const onOpen = vi.fn();
 		const onReconnect = vi.fn();
 		const onFileChanged = vi.fn();
 
@@ -188,14 +187,16 @@ describe('api client', () => {
 			onFileChanged,
 			onPresetsChanged: vi.fn(),
 			onWorkerError: vi.fn(),
-			onOpen,
+			onReadOnlyLibraryChanged: vi.fn(),
+			onReadmeChanged: vi.fn(),
+			onSetupProgress: vi.fn(),
+			onSetupLog: vi.fn(),
 			onReconnect,
 		});
 
 		expect(instances).toHaveLength(1);
 		instances[0].onopen?.();
 		instances[0].emit('connected', {});
-		expect(onOpen).toHaveBeenCalledTimes(1);
 		expect(onReconnect).not.toHaveBeenCalled();
 
 		instances[0].emit('file-changed', { path: '/lib/box.py' });
@@ -207,7 +208,7 @@ describe('api client', () => {
 		vi.advanceTimersByTime(3000);
 		expect(instances).toHaveLength(2);
 		instances[1].onopen?.();
-		expect(onOpen).toHaveBeenCalledTimes(2);
+		instances[1].emit('connected', {});
 		expect(onReconnect).toHaveBeenCalledTimes(1);
 
 		unsub();
