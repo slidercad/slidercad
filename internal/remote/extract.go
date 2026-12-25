@@ -52,104 +52,63 @@ func ensureNoSymlink(absDest, outPath string) error {
 	return nil
 }
 
-func extractZipSafe(
-	ctx context.Context,
-	zipPath string,
-	absDest string,
-	emit func(DownloadProgress),
-) (filesAdded int, err error) {
+// extractZip unpacks the archive into absDest, without the archive's single top-level folder if it has
+// one. Nothing is written outside absDest or through a link, and the size limits hold whatever sizes the
+// archive claims.
+func extractZip(ctx context.Context, zipPath, absDest string, emit func(DownloadProgress)) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return 0, fmt.Errorf("open zip archive: %w", err)
+		return fmt.Errorf("open zip archive: %w", err)
 	}
 	defer zr.Close()
-
-	if len(zr.File) > maxZipEntries {
-		return 0, fmt.Errorf("archive contains too many entries (%d > %d)", len(zr.File), maxZipEntries)
+	totalFiles := len(zr.File)
+	if totalFiles > maxZipEntries {
+		return fmt.Errorf("archive contains too many entries (%d > %d)", totalFiles, maxZipEntries)
 	}
-
-	stripPrefix := detectSingleRootPrefix(zr.File)
 
 	if err := ensureNoSymlink(absDest, absDest); err != nil {
-		return 0, err
+		return err
 	}
 	if err := os.MkdirAll(absDest, 0o755); err != nil {
-		return 0, fmt.Errorf("create target directory: %w", err)
+		return fmt.Errorf("create target directory: %w", err)
 	}
 
-	totalFiles := len(zr.File)
-	processed := 0
+	rootPrefix := detectSingleRootPrefix(zr.File)
+	var processed, filesAdded int
 	var totalExtracted int64
 	lastEmit := time.Now()
-
 	for _, f := range zr.File {
 		if err := ctx.Err(); err != nil {
-			return filesAdded, err
+			return err
 		}
-
-		// Reject symlink entries inside the zip
-		if f.Mode()&os.ModeSymlink != 0 {
-			return filesAdded, fmt.Errorf("archive contains unsupported symlink entry: %q", f.Name)
+		relName, err := entryName(f, rootPrefix)
+		if err != nil {
+			return err
 		}
-
-		// Normalize zip entry name (zip spec uses forward slashes)
-		rawName := strings.ReplaceAll(f.Name, `\`, "/")
-		if err := validateZipEntryPath(rawName); err != nil {
-			return filesAdded, err
-		}
-
-		relName := rawName
-		if stripPrefix != "" {
-			if !strings.HasPrefix(relName, stripPrefix) {
-				continue
-			}
-			relName = strings.TrimPrefix(relName, stripPrefix)
-		}
-		relName = strings.TrimPrefix(relName, "/")
 		if relName == "" {
 			continue
 		}
-		if err := validateZipEntryPath(relName); err != nil {
-			return filesAdded, err
-		}
-
 		outPath := filepath.Join(absDest, filepath.FromSlash(relName))
-		relCheck, err := filepath.Rel(absDest, outPath)
-		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) || filepath.IsAbs(relCheck) {
-			return filesAdded, fmt.Errorf("unsafe archive path detected: %q", f.Name)
+		if !isInside(absDest, outPath) {
+			return fmt.Errorf("unsafe archive path detected: %q", f.Name)
 		}
-
-		// Unconditionally verify no component in absDest..outPath is an on-disk symlink.
 		if err := ensureNoSymlink(absDest, outPath); err != nil {
-			return filesAdded, err
+			return err
 		}
 
+		processed++
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(outPath, 0o755); err != nil {
-				return filesAdded, fmt.Errorf("create directory %s: %w", relName, err)
+				return fmt.Errorf("create directory %s: %w", relName, err)
 			}
-			processed++
 			continue
 		}
-
-		if f.UncompressedSize64 > uint64(maxSingleFileBytes) {
-			return filesAdded, fmt.Errorf("archive entry %q exceeds single-file limit (%d bytes)", relName, maxSingleFileBytes)
-		}
-		if totalExtracted+int64(f.UncompressedSize64) > maxTotalExtractedBytes {
-			return filesAdded, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
-		}
-
-		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-			return filesAdded, fmt.Errorf("create parent directory for %s: %w", relName, err)
-		}
-
-		written, err := copyZipEntryToFile(f, outPath, maxTotalExtractedBytes-totalExtracted)
+		written, err := extractFile(f, relName, outPath, maxTotalExtractedBytes-totalExtracted)
 		if err != nil {
-			return filesAdded, fmt.Errorf("extract %s: %w", relName, err)
+			return err
 		}
 		totalExtracted += written
 		filesAdded++
-		processed++
 
 		if time.Since(lastEmit) >= progressInterval {
 			emit(DownloadProgress{
@@ -168,7 +127,46 @@ func extractZipSafe(
 		FilesExtracted: processed,
 		TotalFiles:     totalFiles,
 	})
-	return filesAdded, nil
+	return nil
+}
+
+// entryName returns an entry's slash-separated path without the archive's root folder, or "" when that
+// leaves nothing to extract. It refuses links and paths that lead elsewhere.
+func entryName(f *zip.File, rootPrefix string) (string, error) {
+	if f.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("archive contains unsupported symlink entry: %q", f.Name)
+	}
+	// The zip format uses forward slashes, but not every program that writes one does.
+	name := strings.ReplaceAll(f.Name, `\`, "/")
+	if err := validateZipEntryPath(name); err != nil {
+		return "", err
+	}
+	name = strings.TrimPrefix(strings.TrimPrefix(name, rootPrefix), "/")
+	// What is left could be absolute now, as in "root/C:/file".
+	return name, validateZipEntryPath(name)
+}
+
+func isInside(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
+}
+
+// extractFile writes one file, of which no more than remaining bytes may be left to extract, and returns its size.
+func extractFile(f *zip.File, relName, outPath string, remaining int64) (int64, error) {
+	if f.UncompressedSize64 > uint64(maxSingleFileBytes) {
+		return 0, fmt.Errorf("archive entry %q exceeds single-file limit (%d bytes)", relName, maxSingleFileBytes)
+	}
+	if int64(f.UncompressedSize64) > remaining {
+		return 0, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
+	}
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return 0, fmt.Errorf("create parent directory for %s: %w", relName, err)
+	}
+	written, err := copyZipEntryToFile(f, outPath, remaining)
+	if err != nil {
+		return 0, fmt.Errorf("extract %s: %w", relName, err)
+	}
+	return written, nil
 }
 
 func validateZipEntryPath(p string) error {
@@ -223,12 +221,8 @@ func copyZipEntryToFile(f *zip.File, outPath string, remainingTotal int64) (int6
 		return 0, err
 	}
 
-	limit := maxSingleFileBytes
-	if remainingTotal < limit {
-		limit = remainingTotal
-	}
-	lr := io.LimitReader(rc, limit+1)
-	written, copyErr := io.Copy(out, lr)
+	limit := min(maxSingleFileBytes, remainingTotal)
+	written, copyErr := io.Copy(out, io.LimitReader(rc, limit+1))
 	closeErr := out.Close()
 
 	if copyErr != nil {

@@ -168,7 +168,7 @@ func (s *Server) fetchStarter(ctx context.Context, dir string, progress func(rem
 	if archiveURL == nil {
 		archiveURL = remote.ArchiveURL
 	}
-	_, err = remote.DownloadArchive(ctx, remote.DownloadOptions{
+	err = remote.DownloadArchive(ctx, remote.DownloadOptions{
 		URL:       archiveURL(starterOwner, starterRepo, "HEAD"),
 		TargetDir: dir,
 		Label:     starterLabel,

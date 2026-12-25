@@ -34,22 +34,33 @@ func buildTestZip(t *testing.T, entries map[string]string) []byte {
 	return buf.Bytes()
 }
 
+// serveArchive serves data from a local server and returns its URL.
+func serveArchive(t *testing.T, data []byte) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(data)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// downloadTo downloads an archive from a local server into target.
+func downloadTo(target, archiveURL string) error {
+	return DownloadArchive(context.Background(), DownloadOptions{URL: archiveURL, AllowLoopback: true, TargetDir: target}, nil)
+}
+
 func TestDownloadArchive(t *testing.T) {
 	zipBytes := buildTestZip(t, map[string]string{
 		"code-cad-main/README.md":         "# code-cad\n",
 		"code-cad-main/models/box/box.py": "from build123d import Box\n",
 		"code-cad-main/utils/params.py":   "pass\n",
 	})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/zip")
-		_, _ = w.Write(zipBytes)
-	}))
-	defer srv.Close()
+	archiveURL := serveArchive(t, zipBytes)
 
 	target := filepath.Join(t.TempDir(), "my-code-cad")
 	var messages []string
-	added, err := DownloadArchive(context.Background(), DownloadOptions{
-		URL:           srv.URL,
+	err := DownloadArchive(context.Background(), DownloadOptions{
+		URL:           archiveURL,
 		AllowLoopback: true,
 		TargetDir:     target,
 		Label:         "Test Models",
@@ -58,9 +69,6 @@ func TestDownloadArchive(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("DownloadArchive: %v", err)
-	}
-	if added != 3 {
-		t.Fatalf("files added = %d, want 3", added)
 	}
 	for _, rel := range []string{"README.md", "models/box/box.py", "utils/params.py"} {
 		if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(rel))); err != nil {
@@ -72,11 +80,7 @@ func TestDownloadArchive(t *testing.T) {
 	}
 
 	// Re-downloading into a non-empty target must fail cleanly: a library gets a folder of its own
-	if _, err := DownloadArchive(context.Background(), DownloadOptions{
-		URL:           srv.URL,
-		AllowLoopback: true,
-		TargetDir:     target,
-	}, nil); err == nil || !strings.Contains(err.Error(), "not empty") {
+	if err := downloadTo(target, archiveURL); err == nil || !strings.Contains(err.Error(), "not empty") {
 		t.Fatalf("expected non-empty directory error, got %v", err)
 	}
 }
@@ -86,17 +90,10 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 		zipBytes := buildTestZip(t, map[string]string{
 			"code-cad-main/../../evil.txt": "pwned",
 		})
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(zipBytes)
-		}))
-		defer srv.Close()
+		archiveURL := serveArchive(t, zipBytes)
 
 		target := filepath.Join(t.TempDir(), "safe-dir")
-		if _, err := DownloadArchive(context.Background(), DownloadOptions{
-			URL:           srv.URL,
-			AllowLoopback: true,
-			TargetDir:     target,
-		}, nil); err == nil {
+		if err := downloadTo(target, archiveURL); err == nil {
 			t.Fatalf("expected zip-slip error, got nil")
 		}
 	})
@@ -108,7 +105,7 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 			"file:///etc/passwd",
 		}
 		for _, u := range cases {
-			_, err := DownloadArchive(context.Background(), DownloadOptions{
+			err := DownloadArchive(context.Background(), DownloadOptions{
 				URL:       u,
 				TargetDir: filepath.Join(t.TempDir(), "dest"),
 			}, nil)
@@ -124,11 +121,7 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		_, err := DownloadArchive(context.Background(), DownloadOptions{
-			URL:           srv.URL,
-			AllowLoopback: true,
-			TargetDir:     filepath.Join(t.TempDir(), "dest"),
-		}, nil)
+		err := downloadTo(filepath.Join(t.TempDir(), "dest"), srv.URL)
 		if err == nil || !strings.Contains(err.Error(), "non-HTTPS") {
 			t.Fatalf("expected redirect rejection for non-HTTPS URL, got %v", err)
 		}
@@ -145,16 +138,9 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 		}
 		_ = zw.Close()
 
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(buf.Bytes())
-		}))
-		defer srv.Close()
+		archiveURL := serveArchive(t, buf.Bytes())
 
-		_, err := DownloadArchive(context.Background(), DownloadOptions{
-			URL:           srv.URL,
-			AllowLoopback: true,
-			TargetDir:     filepath.Join(t.TempDir(), "dest"),
-		}, nil)
+		err := downloadTo(filepath.Join(t.TempDir(), "dest"), archiveURL)
 		if err == nil || !strings.Contains(err.Error(), "too many entries") {
 			t.Fatalf("expected maxZipEntries error, got %v", err)
 		}
@@ -176,16 +162,9 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 		}
 		_ = zw.Close()
 
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(buf.Bytes())
-		}))
-		defer srv.Close()
+		archiveURL := serveArchive(t, buf.Bytes())
 
-		_, err = DownloadArchive(context.Background(), DownloadOptions{
-			URL:           srv.URL,
-			AllowLoopback: true,
-			TargetDir:     filepath.Join(t.TempDir(), "dest"),
-		}, nil)
+		err = downloadTo(filepath.Join(t.TempDir(), "dest"), archiveURL)
 		if err == nil || !strings.Contains(err.Error(), "single-file limit") {
 			t.Fatalf("expected single-file limit error, got %v", err)
 		}
@@ -210,17 +189,10 @@ func TestDownloadArchiveSecurityHardening(t *testing.T) {
 			t.Fatalf("zip close: %v", err)
 		}
 
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(buf.Bytes())
-		}))
-		defer srv.Close()
+		archiveURL := serveArchive(t, buf.Bytes())
 
 		target := filepath.Join(t.TempDir(), "dest")
-		_, err = DownloadArchive(context.Background(), DownloadOptions{
-			URL:           srv.URL,
-			AllowLoopback: true,
-			TargetDir:     target,
-		}, nil)
+		err = downloadTo(target, archiveURL)
 		if err == nil || !strings.Contains(err.Error(), "symlink") {
 			t.Fatalf("expected symlink zip entry error, got %v", err)
 		}
@@ -235,10 +207,7 @@ func TestDownloadArchiveRejectsJunctions(t *testing.T) {
 		t.Skip("junctions are Windows-only")
 	}
 	zipBytes := buildTestZip(t, map[string]string{"models-main/models/box/box.py": "# box\n"})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(zipBytes)
-	}))
-	defer srv.Close()
+	archiveURL := serveArchive(t, zipBytes)
 
 	junction := func(t *testing.T, targetDir, link string) {
 		t.Helper()
@@ -249,11 +218,7 @@ func TestDownloadArchiveRejectsJunctions(t *testing.T) {
 	}
 	download := func(t *testing.T, target, outside string) {
 		t.Helper()
-		_, err := DownloadArchive(context.Background(), DownloadOptions{
-			URL:           srv.URL,
-			AllowLoopback: true,
-			TargetDir:     target,
-		}, nil)
+		err := downloadTo(target, archiveURL)
 		// A linked target is refused as a link; a link inside one makes it non-empty.
 		if err == nil || !(strings.Contains(err.Error(), "symlink") || strings.Contains(err.Error(), "not empty")) {
 			t.Fatalf("expected link rejection, got %v", err)
@@ -333,7 +298,7 @@ func TestDownloadArchiveRefusesLoopbackInProduction(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := DownloadArchive(context.Background(), DownloadOptions{
+	err := DownloadArchive(context.Background(), DownloadOptions{
 		URL:       srv.URL,
 		TargetDir: filepath.Join(t.TempDir(), "dest"),
 	}, nil)
@@ -385,16 +350,9 @@ func TestDownloadArchiveEnforcesTotalSize(t *testing.T) {
 		t.Fatalf("test archive is %d bytes, over the download limit", buf.Len())
 	}
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(buf.Bytes())
-	}))
-	defer srv.Close()
+	archiveURL := serveArchive(t, buf.Bytes())
 
-	_, err := DownloadArchive(context.Background(), DownloadOptions{
-		URL:           srv.URL,
-		TargetDir:     filepath.Join(t.TempDir(), "dest"),
-		AllowLoopback: true,
-	}, nil)
+	err := downloadTo(filepath.Join(t.TempDir(), "dest"), archiveURL)
 	if err == nil || !strings.Contains(err.Error(), "total uncompressed size") {
 		t.Fatalf("expected total size error, got %v", err)
 	}
@@ -427,15 +385,10 @@ func TestDownloadArchiveEnforcesSizeDespiteSpoofedHeader(t *testing.T) {
 	}
 	copy(data[cd+24:cd+28], []byte{10, 0, 0, 0})
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(data)
-	}))
-	defer srv.Close()
+	archiveURL := serveArchive(t, data)
 
 	target := filepath.Join(t.TempDir(), "dest")
-	if _, err := DownloadArchive(context.Background(), DownloadOptions{
-		URL: srv.URL, TargetDir: target, AllowLoopback: true,
-	}, nil); err == nil {
+	if err := downloadTo(target, archiveURL); err == nil {
 		t.Fatal("expected the oversized entry to be rejected")
 	}
 	if info, err := os.Stat(filepath.Join(target, "huge.bin")); err == nil && info.Size() > maxSingleFileBytes {

@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,8 +43,7 @@ type DownloadOptions struct {
 	URL string
 	// TargetDir must not exist or be empty: a downloaded library gets a folder of its own, so it
 	// is never mixed into the user's files.
-	TargetDir    string
-	AllowedHosts []string
+	TargetDir string
 	// AllowLoopback also accepts http or https URLs on a loopback host, so tests
 	// can serve archives locally. Production code never sets it: a loopback
 	// target reached through a redirect would be a request to the user's own
@@ -132,10 +132,7 @@ func OpenDownload(ctx context.Context, rawURL string, allowedHosts []string, all
 	if err != nil {
 		return nil, err
 	}
-	if userAgent == "" {
-		userAgent = "SliderCAD"
-	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", cmp.Or(userAgent, "SliderCAD"))
 
 	client := &http.Client{
 		Timeout: 5 * time.Minute,
@@ -189,103 +186,108 @@ func SaveDownload(ctx context.Context, dst io.Writer, resp *http.Response, maxBy
 // DownloadArchive fetches a zip archive and safely extracts it into an empty or
 // missing TargetDir, stripping a single top-level folder. The caller reports
 // the final "done" stage, since only it knows what was downloaded.
-func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(DownloadProgress)) (filesAdded int, err error) {
-	rawURL := strings.TrimSpace(opts.URL)
-	if err := ValidateDownloadURL(rawURL, opts.AllowedHosts, opts.AllowLoopback); err != nil {
-		return 0, err
+func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(DownloadProgress)) error {
+	opts.URL = strings.TrimSpace(opts.URL)
+	if err := ValidateDownloadURL(opts.URL, nil, opts.AllowLoopback); err != nil {
+		return err
 	}
-	label := strings.TrimSpace(opts.Label)
-	if label == "" {
-		label = "library"
-	}
-
-	dest := strings.TrimSpace(opts.TargetDir)
-	if dest == "" {
-		return 0, errors.New("target directory is required")
-	}
-	absDest, err := filepath.Abs(dest)
+	absDest, err := checkTargetDir(strings.TrimSpace(opts.TargetDir))
 	if err != nil {
-		return 0, fmt.Errorf("resolve target directory: %w", err)
+		return err
 	}
-
-	if info, lerr := os.Lstat(absDest); lerr == nil {
-		if fsutil.IsLink(absDest, info) {
-			return 0, fmt.Errorf("refusing to extract into symlinked target directory: %s", absDest)
-		}
-	}
-
-	if st, err := os.Stat(absDest); err == nil {
-		if !st.IsDir() {
-			return 0, fmt.Errorf("target path exists and is not a directory: %s", absDest)
-		}
-		entries, rerr := os.ReadDir(absDest)
-		if rerr != nil {
-			return 0, fmt.Errorf("read target directory: %w", rerr)
-		}
-		if len(entries) > 0 {
-			return 0, fmt.Errorf("target directory is not empty: %s", absDest)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return 0, fmt.Errorf("check target directory: %w", err)
-	}
-
 	emit := func(p DownloadProgress) {
 		if onProgress != nil {
 			onProgress(p)
 		}
 	}
 
-	emit(DownloadProgress{
-		Stage:   "downloading",
-		Message: "Connecting to GitHub...",
-	})
-
-	resp, err := OpenDownload(ctx, rawURL, opts.AllowedHosts, opts.AllowLoopback, opts.UserAgent)
+	archivePath, err := fetchArchive(ctx, opts, emit)
 	if err != nil {
-		return 0, fmt.Errorf("download archive: %w", err)
+		return err
+	}
+	defer os.Remove(archivePath)
+	return extractZip(ctx, archivePath, absDest, emit)
+}
+
+// checkTargetDir returns the absolute path of the folder to extract into, which must be missing or
+// empty, and not a link.
+func checkTargetDir(dir string) (string, error) {
+	if dir == "" {
+		return "", errors.New("target directory is required")
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve target directory: %w", err)
+	}
+	if info, err := os.Lstat(absDir); err == nil && fsutil.IsLink(absDir, info) {
+		return "", fmt.Errorf("refusing to extract into symlinked target directory: %s", absDir)
+	}
+
+	st, err := os.Stat(absDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return absDir, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("check target directory: %w", err)
+	}
+	if !st.IsDir() {
+		return "", fmt.Errorf("target path exists and is not a directory: %s", absDir)
+	}
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return "", fmt.Errorf("read target directory: %w", err)
+	}
+	if len(entries) > 0 {
+		return "", fmt.Errorf("target directory is not empty: %s", absDir)
+	}
+	return absDir, nil
+}
+
+// fetchArchive downloads the archive to a temporary file, which the caller removes.
+func fetchArchive(ctx context.Context, opts DownloadOptions, emit func(DownloadProgress)) (archivePath string, err error) {
+	emit(DownloadProgress{Stage: "downloading", Message: "Connecting to GitHub..."})
+	resp, err := OpenDownload(ctx, opts.URL, nil, opts.AllowLoopback, opts.UserAgent)
+	if err != nil {
+		return "", fmt.Errorf("download archive: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
+		return "", fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
 	}
 
-	tmpFile, err := os.CreateTemp("", "slidercad-archive-*.zip")
+	archive, err := os.CreateTemp("", "slidercad-archive-*.zip")
 	if err != nil {
-		return 0, fmt.Errorf("create temp archive file: %w", err)
+		return "", fmt.Errorf("create temp archive file: %w", err)
 	}
-	tmpPath := tmpFile.Name()
 	defer func() {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
+		_ = archive.Close()
+		if err != nil {
+			_ = os.Remove(archive.Name())
+		}
 	}()
 
-	totalBytes := resp.ContentLength
-	lastEmit := time.Now()
-	downloaded, err := SaveDownload(ctx, tmpFile, resp, maxArchiveBytes, "", func(downloaded int64) {
-		if time.Since(lastEmit) < progressInterval {
-			return
-		}
+	label := cmp.Or(strings.TrimSpace(opts.Label), "library")
+	report := func(message string, downloaded int64) {
 		emit(DownloadProgress{
 			Stage:           "downloading",
-			Message:         fmt.Sprintf("Downloading %s...", label),
+			Message:         message,
 			BytesDownloaded: downloaded,
-			TotalBytes:      totalBytes,
+			TotalBytes:      resp.ContentLength,
 		})
-		lastEmit = time.Now()
+	}
+	lastReport := time.Now()
+	downloaded, err := SaveDownload(ctx, archive, resp, maxArchiveBytes, "", func(downloaded int64) {
+		if time.Since(lastReport) >= progressInterval {
+			report(fmt.Sprintf("Downloading %s...", label), downloaded)
+			lastReport = time.Now()
+		}
 	})
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-
-	emit(DownloadProgress{
-		Stage:           "downloading",
-		Message:         "Download complete. Extracting files...",
-		BytesDownloaded: downloaded,
-		TotalBytes:      totalBytes,
-	})
-
-	if err := tmpFile.Close(); err != nil {
-		return 0, fmt.Errorf("close temp archive: %w", err)
+	report("Download complete. Extracting files...", downloaded)
+	if err := archive.Close(); err != nil {
+		return "", fmt.Errorf("close temp archive: %w", err)
 	}
-	return extractZipSafe(ctx, tmpPath, absDest, emit)
+	return archive.Name(), nil
 }
