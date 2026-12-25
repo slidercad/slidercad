@@ -2,23 +2,21 @@ package presets
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestReconcileUserPresetsAdoptsMovedModel(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "can_lid")
 
 	saveUserPresetForTest(t, "lib/models/can_lid", dir, "Tall Lid")
 	if err := SetUserPreferred("lib/models/can_lid", dir, "tall_lid"); err != nil {
 		t.Fatal(err)
 	}
-	oldPath, err := userPresetPath("lib/models/can_lid")
-	if err != nil {
-		t.Fatal(err)
-	}
+	oldPath := mustUserPath(t, "lib/models/can_lid")
 
 	// The model moved to the library root, so discovery now reports a different ID.
 	res, err := ReconcileUserPresets([]string{"lib/can_lid", "lib/other"})
@@ -54,7 +52,7 @@ func TestReconcileUserPresetsAdoptsMovedModel(t *testing.T) {
 }
 
 func TestReconcileUserPresetsLeavesRiskyMatchesAlone(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "clip")
 
 	// Two discovered models share the orphan's stem, so adoption would be a guess.
@@ -93,16 +91,11 @@ func TestReconcileUserPresetsLeavesRiskyMatchesAlone(t *testing.T) {
 }
 
 func TestReconcileSkipsFilesWithoutProvenance(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 
 	// A file written before provenance was recorded has nothing to match on, so it stays put.
 	path := mustUserPath(t, "lib/models/legacy")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(`{"presets":{"old":{"label":"Old"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, path, `{"presets":{"old":{"label":"Old"}}}`)
 
 	res, err := ReconcileUserPresets([]string{"lib/legacy"})
 	if err != nil {
@@ -117,7 +110,7 @@ func TestReconcileSkipsFilesWithoutProvenance(t *testing.T) {
 }
 
 func TestReconcileUserPresetsAdoptsTagsOnlyFile(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	if _, err := SetModelTags("lib/old/bracket", "", "user", []string{"Personal", "Desk"}); err != nil {
 		t.Fatalf("SetModelTags: %v", err)
 	}

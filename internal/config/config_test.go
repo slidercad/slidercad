@@ -11,19 +11,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
-)
 
-func setTestConfigEnv(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	t.Setenv("HOME", root)
-	t.Setenv("USERPROFILE", root)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-config"))
-	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xdg-data"))
-	t.Setenv("AppData", filepath.Join(root, "AppData", "Roaming"))
-	t.Setenv("LOCALAPPDATA", filepath.Join(root, "AppData", "Local"))
-	return root
-}
+	"github.com/slidercad/slidercad/internal/testutil"
+)
 
 func TestNormalizeLibrariesDisambiguatesSameNamedFolders(t *testing.T) {
 	base := t.TempDir()
@@ -61,7 +51,7 @@ func TestNormalizeLibrariesDisambiguatesSameNamedFolders(t *testing.T) {
 }
 
 func TestResolvePythonPriority(t *testing.T) {
-	setTestConfigEnv(t)
+	testutil.IsolateHome(t)
 
 	libA := filepath.Join(t.TempDir(), "lib_a")
 	libB := filepath.Join(t.TempDir(), "lib_b")
@@ -81,12 +71,7 @@ func TestResolvePythonPriority(t *testing.T) {
 
 	// Library .venv picked up when Studio venv and PythonPath are absent
 	libBVenvPy := VenvPythonExecutable(filepath.Join(libB, ".venv"))
-	if err := os.MkdirAll(filepath.Dir(libBVenvPy), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(libBVenvPy, []byte(""), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, libBVenvPy, "")
 	if got := cfg.ResolvePython(); got != libBVenvPy {
 		t.Fatalf("ResolvePython (library venv) = %q, want %q", got, libBVenvPy)
 	}
@@ -97,12 +82,7 @@ func TestResolvePythonPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 	studioPy := VenvPythonExecutable(studioVenvDir)
-	if err := os.MkdirAll(filepath.Dir(studioPy), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(studioPy, []byte(""), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, studioPy, "")
 	if got := cfg.ResolvePython(); got != studioPy {
 		t.Fatalf("ResolvePython (studio venv) = %q, want %q", got, studioPy)
 	}
@@ -116,7 +96,7 @@ func TestResolvePythonPriority(t *testing.T) {
 }
 
 func TestExportDirAlwaysHoldsAFolder(t *testing.T) {
-	setTestConfigEnv(t)
+	testutil.IsolateHome(t)
 	// The default is outside every library.
 	want := filepath.Join(os.Getenv("HOME"), AppDirName, "exports")
 
@@ -237,7 +217,7 @@ func TestStudioVenvDirOSPaths(t *testing.T) {
 }
 
 func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
-	setTestConfigEnv(t)
+	testutil.IsolateHome(t)
 	libPath := t.TempDir()
 
 	store, err := NewStore()
@@ -306,16 +286,14 @@ func TestConfigV1DefaultsOnboardingAndPersistence(t *testing.T) {
 }
 
 func TestCorruptConfigBackedUpAndNotSilentlyWiped(t *testing.T) {
-	setTestConfigEnv(t)
+	testutil.IsolateHome(t)
 	cfgDir, err := ConfigDir()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(cfgDir, "config.json")
-	corruptPayload := []byte("{not valid json: [")
-	if err := os.WriteFile(cfgPath, corruptPayload, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	corruptPayload := "{not valid json: ["
+	testutil.WriteFile(t, cfgPath, corruptPayload)
 
 	store, err := NewStore()
 	if err != nil {
@@ -332,12 +310,12 @@ func TestCorruptConfigBackedUpAndNotSilentlyWiped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to read backup file: %v", err)
 	}
-	if string(backupData) != string(corruptPayload) {
+	if string(backupData) != corruptPayload {
 		t.Fatalf("backup payload mismatch: got %q, want %q", backupData, corruptPayload)
 	}
 	// Original config.json must remain untouched by NewStore()
 	origData, err := os.ReadFile(cfgPath)
-	if err != nil || string(origData) != string(corruptPayload) {
+	if err != nil || string(origData) != corruptPayload {
 		t.Fatalf("NewStore must not overwrite corrupt config.json, got %q err=%v", origData, err)
 	}
 
@@ -351,15 +329,13 @@ func TestCorruptConfigBackedUpAndNotSilentlyWiped(t *testing.T) {
 		t.Fatalf("expected LoadError cleared after successful Update, got %v", store.LoadError())
 	}
 	backupAfter, err := os.ReadFile(backupPath)
-	if err != nil || string(backupAfter) != string(corruptPayload) {
+	if err != nil || string(backupAfter) != corruptPayload {
 		t.Fatalf("corrupt backup must survive subsequent Update")
 	}
 
 	// A config carrying keys this build does not know (including the retired schema_version
 	// envelope) is read normally: unknown keys are ignored, never treated as corruption.
-	if err := os.WriteFile(cfgPath, []byte(`{"schema_version": 99, "future_key": true, "theme": "dark"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, cfgPath, `{"schema_version": 99, "future_key": true, "theme": "dark"}`)
 	store2, err := NewStore()
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
@@ -373,7 +349,7 @@ func TestCorruptConfigBackedUpAndNotSilentlyWiped(t *testing.T) {
 }
 
 func TestStoreConcurrentUpdateAndGetNoDataRace(t *testing.T) {
-	setTestConfigEnv(t)
+	testutil.IsolateHome(t)
 	store, err := NewStore()
 	if err != nil {
 		t.Fatal(err)
@@ -432,7 +408,7 @@ func TestStoreConcurrentUpdateAndGetNoDataRace(t *testing.T) {
 }
 
 func TestSamePath(t *testing.T) {
-	home := setTestConfigEnv(t)
+	home := testutil.IsolateHome(t)
 
 	// Empty paths never match anything
 	if SamePath("", "") || SamePath("   ", "") || SamePath("", ".") {
@@ -462,7 +438,7 @@ func TestSamePath(t *testing.T) {
 }
 
 func TestCustomSkillDirsPersistence(t *testing.T) {
-	home := setTestConfigEnv(t)
+	home := testutil.IsolateHome(t)
 
 	got := NormalizeCustomSkillDirs([]string{
 		"  ",
@@ -593,9 +569,7 @@ func TestLoadReadsWithoutWriting(t *testing.T) {
 	}
 
 	corrupt := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(corrupt, []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, corrupt, "{not json")
 	if _, err := Load(corrupt); err == nil {
 		t.Fatal("Load accepted a corrupt config")
 	}
@@ -607,9 +581,7 @@ func TestLoadReadsWithoutWriting(t *testing.T) {
 		t.Fatalf("Load left %d files in the config folder, want only config.json", len(entries))
 	}
 
-	if err := os.WriteFile(corrupt, []byte(`{"python_path": "/opt/py/bin/python"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, corrupt, `{"python_path": "/opt/py/bin/python"}`)
 	cfg, err := Load(corrupt)
 	if err != nil {
 		t.Fatal(err)

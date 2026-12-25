@@ -6,41 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/slidercad/slidercad/internal/proctree"
+	"github.com/slidercad/slidercad/internal/testutil"
 	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
-
-func findTestPython(t *testing.T) string {
-	t.Helper()
-	candidates := []string{"python3", "python"}
-	if runtime.GOOS == "windows" {
-		candidates = []string{"python", "python3"}
-	}
-	for _, name := range candidates {
-		p, err := exec.LookPath(name)
-		if err != nil || p == "" {
-			continue
-		}
-		norm := strings.ToLower(strings.ReplaceAll(p, `\`, "/"))
-		if strings.Contains(norm, "/microsoft/windowsapps/") {
-			continue
-		}
-		cmd := exec.Command(p, "--version")
-		proctree.Configure(cmd)
-		if err := cmd.Run(); err == nil {
-			return p
-		}
-	}
-	t.Skip("python interpreter not available for worker tests")
-	return ""
-}
 
 // testStubWorkerScript is a pure-stdlib Python worker implementing READY, bearer auth,
 // long pipe output, an infinite-loop render model, and echo export routes for Go supervision tests.
@@ -162,7 +135,7 @@ if __name__ == "__main__":
 `
 
 func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	// The repository root holds slidercad_worker/, as the embedded filesystem does, and the
 	// worker imports the bundled SDK, which main.go always supplies.
 	mgr := NewManager(os.DirFS(filepath.Join("..", "..")))
@@ -228,7 +201,7 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 }
 
 func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
@@ -287,7 +260,7 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 }
 
 func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
@@ -314,7 +287,7 @@ func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
 }
 
 func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
@@ -373,7 +346,7 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 }
 
 func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 
 	if err := mgr.Start(py, nil); err != nil {
@@ -399,7 +372,7 @@ func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 }
 
 func TestWorkerExportWithOptionsAndFallbackStem(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
 
@@ -450,13 +423,11 @@ func TestWorkerExportWithOptionsAndFallbackStem(t *testing.T) {
 }
 
 func TestWorkerConcurrentConfigureOrRestartAndCancelAndRestart(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	stateDir := t.TempDir()
 	hangFlag := filepath.Join(stateDir, "hang_once")
 	enteredFlag := filepath.Join(stateDir, "entered_configure")
-	if err := os.WriteFile(hangFlag, []byte("1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, hangFlag, "1")
 
 	stub := strings.ReplaceAll(strings.ReplaceAll(`
 import json, os, socketserver, sys, time
@@ -583,7 +554,7 @@ srv.serve_forever()
 }
 
 func TestConfigureOrRestartSparesBusyWorker(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	// A stub whose POSTs never answer, standing in for a worker busy with a long build.
 	stub := `
 import socketserver, time
@@ -631,7 +602,7 @@ srv.serve_forever()
 // A request cut off by the worker dying returns only once the manager knows the worker is gone,
 // so the server starts a new one for the next request instead of sending it to a dead port.
 func TestRequestCutOffByWorkerDeathReturnsOnceTheExitIsKnown(t *testing.T) {
-	py := findTestPython(t)
+	py := testutil.FindPython(t)
 	// A stub that dies part-way through answering a render, as a crash in a build would.
 	stub := `
 import os, socketserver

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 // slidercad-cli reads preset files on its own, in Python. testdata/listing.json holds the cases both
@@ -34,16 +36,13 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 	}
 
 	t.Run("files", func(t *testing.T) {
-		setTestPresetEnv(t)
+		testutil.IsolateHome(t)
 		root, err := UserRoot()
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, c := range cases.Files {
-			got, err := userPresetPath(c.Model)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := mustUserPath(t, c.Model)
 			if want := filepath.Join(root, filepath.FromSlash(c.File)); got != want {
 				t.Errorf("user presets of %q = %q, want %q", c.Model, got, want)
 			}
@@ -52,23 +51,15 @@ func TestListingCasesSharedWithTheCLI(t *testing.T) {
 
 	for _, c := range cases.Listings {
 		t.Run(c.Name, func(t *testing.T) {
-			setTestPresetEnv(t)
+			testutil.IsolateHome(t)
 			const modelID = "lib/tray"
 			modelDir := filepath.Join(t.TempDir(), "tray")
-			userPath, err := userPresetPath(modelID)
-			if err != nil {
-				t.Fatal(err)
-			}
+			userPath := mustUserPath(t, modelID)
 			for path, data := range map[string]json.RawMessage{LibraryPresetPath(modelID, modelDir): c.Library, userPath: c.User} {
 				if data == nil {
 					continue
 				}
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, data, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				testutil.WriteFile(t, path, string(data))
 			}
 
 			defaults := map[string]any{"width": 40, "height": 10, "tab": map[string]any{"size": 1}}

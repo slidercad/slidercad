@@ -4,17 +4,17 @@ import (
 	"errors"
 	"os"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "clip")
 
 	// A library ships a preferred preset in its library preset file.
 	libPath := LibraryPresetPath("lib/clip", dir)
-	if err := os.WriteFile(libPath, []byte(`{"preferred":"shipped","presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, libPath, `{"preferred":"shipped","presets":{"shipped":{"label":"Shipped"}}}`)
 	if got := PreferredKey("lib/clip", dir); got != "shipped" {
 		t.Fatalf("library pin: PreferredKey = %q, want %q", got, "shipped")
 	}
@@ -60,16 +60,11 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	}
 
 	// Without a library pin, resetting to Base clears the user pin and leaves no empty file behind.
-	if err := os.WriteFile(libPath, []byte(`{"presets":{"shipped":{"label":"Shipped"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, libPath, `{"presets":{"shipped":{"label":"Shipped"}}}`)
 	if err := SetUserPreferred("lib/clip", dir, ""); err != nil {
 		t.Fatal(err)
 	}
-	path, err := userPresetPath("lib/clip")
-	if err != nil {
-		t.Fatal(err)
-	}
+	path := mustUserPath(t, "lib/clip")
 	if _, serr := os.Stat(path); !os.IsNotExist(serr) {
 		t.Fatalf("expected empty user preset file to be removed, stat err = %v", serr)
 	}
@@ -79,7 +74,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 }
 
 func TestDeleteClearsPinAndRenameCarriesItAcrossScopes(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "clip")
 	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
 
@@ -135,17 +130,15 @@ func TestDeleteClearsPinAndRenameCarriesItAcrossScopes(t *testing.T) {
 // the renamed key or names nothing that exists. The library may be read-only, and its pin is the
 // author's.
 func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "bin")
 	libPath := LibraryPresetPath("lib/bin", dir)
-	shipped := []byte(`{"preferred":"2x2x6u","presets":{"2x2x6u":{"label":"2x2x6u"}}}`)
-	if err := os.WriteFile(libPath, shipped, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	shipped := `{"preferred":"2x2x6u","presets":{"2x2x6u":{"label":"2x2x6u"}}}`
+	testutil.WriteFile(t, libPath, shipped)
 	unchanged := func(step string) {
 		t.Helper()
 		got, err := os.ReadFile(libPath)
-		if err != nil || string(got) != string(shipped) {
+		if err != nil || string(got) != shipped {
 			t.Fatalf("%s rewrote the library's presets.json: %s (err %v)", step, got, err)
 		}
 	}
@@ -171,10 +164,8 @@ func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
 	unchanged("user-scope revert")
 
 	// A stale library pin is left for its author, not cleared by the user's delete.
-	shipped = []byte(`{"preferred":"gone","presets":{"2x2x6u":{"label":"2x2x6u"}}}`)
-	if err := os.WriteFile(libPath, shipped, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	shipped = `{"preferred":"gone","presets":{"2x2x6u":{"label":"2x2x6u"}}}`
+	testutil.WriteFile(t, libPath, shipped)
 	saveUserPresetForTest(t, "lib/bin", dir, "Tall")
 	if err := Delete("lib/bin", dir, "tall", "user"); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -184,12 +175,10 @@ func TestUserScopeChangesNeverWriteProjectFile(t *testing.T) {
 
 // Renaming the library's preset moves the user's pin and their layer on it along with it.
 func TestProjectRenameCarriesTheUsersPinAndLayer(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "clip")
 	libPath := LibraryPresetPath("lib/clip", dir)
-	if err := os.WriteFile(libPath, []byte(`{"presets":{"thin":{"label":"Thin"},"slim_old":{"label":"Old"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, libPath, `{"presets":{"thin":{"label":"Thin"},"slim_old":{"label":"Old"}}}`)
 	defaults := map[string]any{"size": 2.0}
 	if err := Update("lib/clip", dir, "thin", "user", Values{
 		CurrentParams: map[string]any{"size": 3.0},

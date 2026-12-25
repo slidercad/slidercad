@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestTagSlugAndNormalizeTags(t *testing.T) {
@@ -25,7 +27,7 @@ func TestTagSlugAndNormalizeTags(t *testing.T) {
 }
 
 func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "bracket")
 	const modelID = "lib/bracket"
 	defaults := map[string]any{"width": 20.0}
@@ -142,9 +144,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	}
 
 	// Malformed library presets.json is ignored silently.
-	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), "{bad")
 	malformedSummaries := listSummaries()
 	if len(malformedSummaries) != 3 || malformedSummaries[0].Key != "base" || malformedSummaries[1].Key != "heavy" || malformedSummaries[2].Key != "micro" {
 		t.Fatalf("summaries with malformed library file = %+v", malformedSummaries)
@@ -165,7 +165,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 }
 
 func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "bracket")
 	const modelID = "lib/bracket"
 	defaults := map[string]any{"width": 20.0}
@@ -251,10 +251,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	if !slices.Equal(summary.Tags, []string{"Functional", "Workshop"}) {
 		t.Fatalf("Tags after user clear = %v", summary.Tags)
 	}
-	upath, err := userPresetPath(modelID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	upath := mustUserPath(t, modelID)
 	if _, err := os.Stat(upath); !os.IsNotExist(err) {
 		t.Fatalf("expected empty user preset file to be removed, stat err = %v", err)
 	}
@@ -275,9 +272,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	if _, err := SetModelTags(modelID, dir, "invalid", []string{"x"}); err == nil {
 		t.Fatal("expected error for invalid scope")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), "{bad")
 	if _, err := SetModelTags(modelID, dir, "library", []string{"x"}); err == nil {
 		t.Fatal("expected error for malformed library presets.json")
 	}

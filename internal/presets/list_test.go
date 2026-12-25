@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "test_model_unique_123")
 	raw := `{
 		"presets": {
@@ -23,9 +25,7 @@ func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 			}
 		}
 	}`
-	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte(raw), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), raw)
 
 	defaults := map[string]any{"shaft_diameter": 10.0, "cap_style": "chamfer"}
 	list, err := ListStrict("lib/test_model_unique_123", dir, defaults, false)
@@ -47,7 +47,7 @@ func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 }
 
 func TestListUsesBaseSectionMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "test_custom_base_model")
 	raw := `{
 		"base": {
@@ -67,9 +67,7 @@ func TestListUsesBaseSectionMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
 			}
 		}
 	}`
-	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte(raw), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), raw)
 
 	defaults := map[string]any{"shaft_diameter": 10.0}
 	list := List("lib/test_custom_base_model", dir, defaults, false)
@@ -94,7 +92,7 @@ func TestListUsesBaseSectionMetaAndSkipsBaseKeyInPresetsMap(t *testing.T) {
 }
 
 func TestSharedDirectoryStemPresetScoping(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	sharedDir := filepath.Join(t.TempDir(), "shared_scripts")
 	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -166,15 +164,13 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 }
 
 func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "corrupt_model")
 	presetPath := filepath.Join(dir, "presets.json")
 	defaults := map[string]any{"width": 10.0}
 
-	malformed := []byte("{broken json: [1, 2")
-	if err := os.WriteFile(presetPath, malformed, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	malformed := "{broken json: [1, 2"
+	testutil.WriteFile(t, presetPath, malformed)
 
 	if _, err := ListStrict("lib/corrupt_model", dir, defaults, false); err == nil {
 		t.Fatalf("expected ListStrict to error on malformed JSON")
@@ -196,16 +192,14 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	}
 
 	afterMalformed, err := os.ReadFile(presetPath)
-	if err != nil || string(afterMalformed) != string(malformed) {
+	if err != nil || string(afterMalformed) != malformed {
 		t.Fatalf("malformed presets.json must never be wiped or modified, got %q err=%v", afterMalformed, err)
 	}
 
 	// A preset file carrying keys this build does not know (including the retired
 	// schema_version envelope) is read normally: unknown keys are ignored, not rejected.
-	unknownKeys := []byte(`{"schema_version": 2, "future_key": true, "presets": {"a": {"label": "A", "params": {"width": 15}}}}`)
-	if err := os.WriteFile(presetPath, unknownKeys, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	unknownKeys := `{"schema_version": 2, "future_key": true, "presets": {"a": {"label": "A", "params": {"width": 15}}}}`
+	testutil.WriteFile(t, presetPath, unknownKeys)
 	listed, err := ListStrict("lib/corrupt_model", dir, defaults, false)
 	if err != nil {
 		t.Fatalf("unknown keys must not be a read error: %v", err)
@@ -222,7 +216,7 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 }
 
 func TestUserPresetsCanonicalModelIDWindowsSafeAndCollisionFree(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dirA := makeCanonicalModelDir(t, "bin")
 	dirB := makeCanonicalModelDir(t, "bin")
 	defaults := map[string]any{"width": 42.0}
@@ -264,14 +258,8 @@ func TestUserPresetsCanonicalModelIDWindowsSafeAndCollisionFree(t *testing.T) {
 		t.Fatalf("unexpected underscore ID presets (collision?): %#v", listUnderscore)
 	}
 
-	pathA, err := userPresetPath(idA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pathUnderscore, err := userPresetPath(idUnderscore)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pathA := mustUserPath(t, idA)
+	pathUnderscore := mustUserPath(t, idUnderscore)
 	if pathA == pathUnderscore {
 		t.Fatalf("expected distinct user preset files for %q and %q, both mapped to %q", idA, idUnderscore, pathA)
 	}
@@ -282,10 +270,7 @@ func TestUserPresetsCanonicalModelIDWindowsSafeAndCollisionFree(t *testing.T) {
 	}
 
 	// Ensure Windows-unsafe characters in modelID never reach filename
-	unsafePath, err := userPresetPath(`my:lib/sub\part?name*<1>`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	unsafePath := mustUserPath(t, `my:lib/sub\part?name*<1>`)
 	base := filepath.Base(unsafePath)
 	if strings.ContainsAny(base, `\/:*?"<>|`) {
 		t.Fatalf("user preset filename %q contains Windows-unsafe characters", base)
@@ -293,7 +278,7 @@ func TestUserPresetsCanonicalModelIDWindowsSafeAndCollisionFree(t *testing.T) {
 }
 
 func TestPresetsKeepTheirFileOrder(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "bolt")
 	const modelID = "lib/bolt"
 	raw := `{"presets": {
@@ -302,9 +287,7 @@ func TestPresetsKeepTheirFileOrder(t *testing.T) {
 		"m3": {"label": "M3", "params": {"size": 3}}
 	}}`
 	presetsPath := filepath.Join(dir, "presets.json")
-	if err := os.WriteFile(presetsPath, []byte(raw), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, presetsPath, raw)
 	defaults := map[string]any{"size": 4.0}
 	listKeys := func() []string {
 		var keys []string

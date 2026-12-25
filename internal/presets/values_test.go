@@ -1,6 +1,10 @@
 package presets
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
+)
 
 func TestSparseDiffAndFilter(t *testing.T) {
 	defaults := map[string]any{
@@ -97,7 +101,7 @@ func TestSparseDiffWithListItems(t *testing.T) {
 }
 
 func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "can_lid")
 
 	schemaShape := map[string]any{

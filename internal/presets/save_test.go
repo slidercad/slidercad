@@ -10,10 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestSaveSparseVsFullAndDelete(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "clip")
 	defaults := map[string]any{
 		"core": map[string]any{
@@ -130,7 +132,7 @@ func TestSaveSparseVsFullAndDelete(t *testing.T) {
 }
 
 func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "lid")
 	defaults := map[string]any{"diameter": 150.0}
 
@@ -211,7 +213,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 }
 
 func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "lid")
 	defaults := map[string]any{
 		"diameter": 150.0,
@@ -231,9 +233,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
   }
 }
 `
-	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte(initial), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), initial)
 
 	// Updating a hand-keyed library preset keeps its key and name; its verification goes back
 	// to unverified, keeping the note.
@@ -327,12 +327,10 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 }
 
 func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "lid")
 	defaults := map[string]any{"diameter": 150.0, "height": 10.0}
-	if err := os.WriteFile(filepath.Join(dir, "presets.json"), []byte(`{"base": {"label": "Standard Lid"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), `{"base": {"label": "Standard Lid"}}`)
 
 	if err := Update("lib/lid", dir, "base", "user", Values{
 		CurrentParams: map[string]any{"diameter": 150.0, "height": 14.0},
@@ -367,7 +365,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 }
 
 func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "concurrent_part")
 	modelID := "lib/concurrent_part"
 	defaults := map[string]any{"val": 1.0}
@@ -412,12 +410,10 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 }
 
 func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "clip")
 	libPath := LibraryPresetPath("lib/clip", dir)
-	if err := os.WriteFile(libPath, []byte(`{"presets":{"thin":{"label":"Thin"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, libPath, `{"presets":{"thin":{"label":"Thin"}}}`)
 	defaults := map[string]any{"core": map[string]any{"thickness": 10.0}}
 	saveUserPresetForTest(t, "lib/clip", dir, "Slim")
 	if err := SetUserPreferred("lib/clip", dir, "slim"); err != nil {
@@ -455,13 +451,11 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 }
 
 func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
-	setTestPresetEnv(t)
+	testutil.IsolateHome(t)
 	dir := makeCanonicalModelDir(t, "lid")
 	const modelID = "lib/lid"
 	defaults := map[string]any{"diameter": 150.0, "height": 10.0}
-	if err := os.WriteFile(
-		filepath.Join(dir, "presets.json"),
-		[]byte(`{
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), `{
 			"base": {"label": "Standard Lid", "verification": {"status": "verified", "note": "Good base"}},
 			"presets": {
 				"wide": {
@@ -470,11 +464,7 @@ func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
 					"params": {"diameter": 180.0}
 				}
 			}
-		}`),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+		}`)
 
 	// Zero-diff save on base or library preset when no layer exists writes nothing.
 	zeroBase := Values{CurrentParams: defaults, Baseline: defaults}
@@ -485,10 +475,7 @@ func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
 	if err := Update(modelID, dir, "wide", "user", zeroLib); err != nil {
 		t.Fatalf("zero-diff Update wide: %v", err)
 	}
-	upath, err := userPresetPath(modelID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	upath := mustUserPath(t, modelID)
 	if _, err := os.Stat(upath); !os.IsNotExist(err) {
 		t.Fatalf("expected no user preset file written for zero-diff saves, stat err = %v", err)
 	}
@@ -532,19 +519,14 @@ func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
 	}
 
 	// Stale-only raw user layers (dropped by FilterParams) leave UserLayer nil and keep library verification.
-	staleUser := []byte(`{
+	staleUser := `{
 		"model": "lib/lid",
 		"base": {"params": {"removed_field": 1}, "verification": {"status": "unusable", "note": "Old base"}},
 		"presets": {
 			"wide": {"params": {"removed_field": 2}, "verification": {"status": "unusable", "note": "Old wide"}}
 		}
-	}`)
-	if err := os.MkdirAll(filepath.Dir(upath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(upath, staleUser, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	}`
+	testutil.WriteFile(t, upath, staleUser)
 	list := List(modelID, dir, defaults, false)
 	if list[0].UserLayer != nil || list[0].Verification == nil || list[0].Verification.Status != StatusVerified || list[0].Verification.Note != "Good base" {
 		t.Fatalf("expected stale-only base layer ignored and base verification kept, got %#v", list[0])

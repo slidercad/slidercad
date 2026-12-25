@@ -5,6 +5,7 @@ import (
 	"sync"
 )
 
+// storeMu keeps a change to a preset file from working on one that another change is about to write.
 var storeMu sync.Mutex
 
 // VerificationStatus describes the print-testing state of a preset.
@@ -38,8 +39,7 @@ type BaseSection struct {
 }
 
 func (b *BaseSection) isEmpty() bool {
-	return b == nil || (b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil &&
-		!b.hasLayer())
+	return b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil && !b.hasLayer()
 }
 
 // hasLayer reports whether a user-scope base section holds changes to the base preset's values.
