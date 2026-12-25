@@ -388,3 +388,11 @@ def test_show_current_takes_no_settings_until_the_app_has_the_values(
     assert cli_main(["show", "--current", "--with", "width=10"]) == 1
     text = capsys.readouterr().out
     assert "has not loaded this model's values" in text and "WITH PRESET" not in text
+
+
+def test_user_changes_show_both_the_picks_and_the_values(lib: Library) -> None:
+    lib.save(
+        "box",
+        presets={"big": {"component_presets": {"tab": "wide"}, "params": {"tab": {"size": 7.0}, "lid": {}}}},
+    )
+    assert "User changes: tab = wide, tab.size = 7.0, lid = {}" in show.format_text(show.run_show("lib/box"))

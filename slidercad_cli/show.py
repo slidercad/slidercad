@@ -240,6 +240,8 @@ def _flat_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
             out.extend(_flat_values(value, f"{path}."))
         else:
             out.append(f"{path} = {value}")
+        if value == {}:
+            out.append(f"{path} = {{}}")
     return out
 
 
@@ -255,8 +257,8 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     if is_spec:
         lines.append(f"      {', '.join(_flat_values(preset['params']))}")
     if changes := preset.get("user_layer"):
-        values = {**changes.get("component_presets", {}), **changes.get("params", {})}
-        lines.append(f"      User changes: {', '.join(_flat_values(values))}")
+        values = [*_flat_values(changes.get("component_presets", {})), *_flat_values(changes.get("params", {}))]
+        lines.append(f"      User changes: {', '.join(values)}")
     return lines
 
 
