@@ -9,6 +9,8 @@
  * while it still follows its content.
  */
 
+import { readStored, writeStored } from './storage';
+
 export interface Offset {
 	x: number;
 	y: number;
@@ -33,7 +35,7 @@ export interface StoredSize {
 /** How much of the dialog must stay on screen so it can always be grabbed again. */
 export const MIN_VISIBLE_PX = 32;
 /** Gap kept between a resized dialog and the viewport edge (matches the 2rem CSS caps). */
-export const VIEWPORT_MARGIN_PX = 32;
+const VIEWPORT_MARGIN_PX = 32;
 
 const STORAGE_PREFIX = 'slidercad-dialog-size-';
 const MAX_ABS_PX = 100_000;
@@ -86,7 +88,7 @@ function isDimension(v: unknown): v is number | null {
 }
 
 /** Parses a stored size; returns null for anything malformed. */
-export function parseSize(raw: string | null | undefined): StoredSize | null {
+export function parseSize(raw: string | null): StoredSize | null {
 	if (!raw) return null;
 	let parsed: unknown;
 	try {
@@ -102,35 +104,11 @@ export function parseSize(raw: string | null | undefined): StoredSize | null {
 	return { w: obj.w, h: obj.h };
 }
 
-function defaultStorage(): Storage | null {
-	try {
-		return globalThis.localStorage ?? null;
-	} catch {
-		return null;
-	}
-}
-
-export function loadSize(key: string, storage: Pick<Storage, 'getItem'> | null = defaultStorage()): StoredSize | null {
-	try {
-		return parseSize(storage?.getItem(key));
-	} catch {
-		return null;
-	}
+export function loadSize(key: string): StoredSize | null {
+	return parseSize(readStored(key));
 }
 
 /** A content-sized dialog is the default, so it is removed rather than stored. */
-export function saveSize(
-	key: string,
-	size: StoredSize,
-	storage: Pick<Storage, 'setItem' | 'removeItem'> | null = defaultStorage(),
-): void {
-	try {
-		if (size.w === null && size.h === null) {
-			storage?.removeItem(key);
-		} else {
-			storage?.setItem(key, serializeSize(size));
-		}
-	} catch {
-		// ignore storage errors
-	}
+export function saveSize(key: string, size: StoredSize): void {
+	writeStored(key, size.w === null && size.h === null ? null : serializeSize(size));
 }

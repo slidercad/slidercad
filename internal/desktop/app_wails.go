@@ -11,56 +11,26 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func isDialogCancelled(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(strings.TrimSpace(err.Error()))
-	switch msg {
-	case "cancelled", "canceled", "cancelled by user", "canceled by user":
-		return true
-	}
-	return strings.Contains(msg, "cancelled by user") ||
-		strings.Contains(msg, "canceled by user") ||
-		strings.Contains(msg, "user cancelled") ||
-		strings.Contains(msg, "user canceled") ||
-		strings.HasSuffix(msg, ": cancelled") ||
-		strings.HasSuffix(msg, ": canceled")
-}
-
-// wailsDialogs bridges Wails3 native OS dialogs into internal/server.DesktopDialogs.
+// wailsDialogs bridges Wails3 native OS dialogs into internal/server.DesktopDialogs. Each returns ""
+// when the user cancels.
 type wailsDialogs struct {
 	app *application.App
 }
 
 func (d *wailsDialogs) ChooseDirectory(title, startDir string) (string, error) {
-	dlg := d.app.Dialog.OpenFile().
-		SetTitle(title).
-		CanChooseDirectories(true).
-		CanChooseFiles(false)
-	if startDir != "" {
-		dlg.SetDirectory(startDir)
-	}
-	path, err := dlg.PromptForSingleSelection()
-	if isDialogCancelled(err) {
-		return "", nil
-	}
-	return path, err
+	return d.open(title, startDir, d.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false))
 }
 
 func (d *wailsDialogs) ChooseFile(title, startDir string) (string, error) {
-	dlg := d.app.Dialog.OpenFile().
-		SetTitle(title).
-		CanChooseFiles(true).
-		CanChooseDirectories(false)
+	return d.open(title, startDir, d.app.Dialog.OpenFile().CanChooseFiles(true).CanChooseDirectories(false))
+}
+
+func (d *wailsDialogs) open(title, startDir string, dlg *application.OpenFileDialogStruct) (string, error) {
+	dlg.SetTitle(title)
 	if startDir != "" {
 		dlg.SetDirectory(startDir)
 	}
-	path, err := dlg.PromptForSingleSelection()
-	if isDialogCancelled(err) {
-		return "", nil
-	}
-	return path, err
+	return emptyIfCancelled(dlg.PromptForSingleSelection())
 }
 
 func (d *wailsDialogs) SaveFile(title, defaultDir, defaultFilename, filterName, filterPattern string) (string, error) {
@@ -73,11 +43,26 @@ func (d *wailsDialogs) SaveFile(title, defaultDir, defaultFilename, filterName, 
 	if title != "" {
 		dlg.SetMessage(title)
 	}
-	path, err := dlg.PromptForSingleSelection()
+	return emptyIfCancelled(dlg.PromptForSingleSelection())
+}
+
+func emptyIfCancelled(path string, err error) (string, error) {
 	if isDialogCancelled(err) {
 		return "", nil
 	}
 	return path, err
+}
+
+// isDialogCancelled recognises a cancelled dialog by its message, as Wails has no error value for one.
+func isDialogCancelled(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(err.Error())), "canceled", "cancelled")
+	return msg == "cancelled" ||
+		strings.HasSuffix(msg, ": cancelled") ||
+		strings.Contains(msg, "cancelled by user") ||
+		strings.Contains(msg, "user cancelled")
 }
 
 // wailsWindow bridges Wails3 frameless window controls into internal/server.DesktopWindow.
@@ -85,32 +70,16 @@ type wailsWindow struct {
 	win *application.WebviewWindow
 }
 
-func (w *wailsWindow) Minimise() {
-	if w.win != nil {
-		w.win.Minimise()
-	}
-}
+func (w *wailsWindow) Minimise() { w.win.Minimise() }
 
 func (w *wailsWindow) ToggleMaximise() bool {
-	if w.win == nil {
-		return false
-	}
 	w.win.ToggleMaximise()
 	return w.win.IsMaximised()
 }
 
-func (w *wailsWindow) IsMaximised() bool {
-	if w.win == nil {
-		return false
-	}
-	return w.win.IsMaximised()
-}
+func (w *wailsWindow) IsMaximised() bool { return w.win.IsMaximised() }
 
-func (w *wailsWindow) Close() {
-	if w.win != nil {
-		w.win.Close()
-	}
-}
+func (w *wailsWindow) Close() { w.win.Close() }
 
 // NewDialogs returns the native OS dialog bridge for desktop builds.
 func NewDialogs() server.DesktopDialogs {

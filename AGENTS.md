@@ -76,7 +76,7 @@
       mirrored.
     - Models use `insert(...)`, not `add(...)`: `build123d` deprecated the
       latter in 0.13. `insert` has existed since 0.12, which is the floor in
-      `internal/setup/install.go`.
+      `internal/setup/cad-requirements.txt`.
     - **Progressive contract & DX philosophy**:
         - **Plain Python first, progressive power tools:** Keep the entry floor
           at vanilla `build123d` (Tier 1 scripts, Tier 2 typed `create_<stem>`

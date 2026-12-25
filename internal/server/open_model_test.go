@@ -1,9 +1,7 @@
 package server
 
 import (
-	"bytes"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -13,9 +11,7 @@ import (
 )
 
 func setOpenModel(srv *Server, body string) int {
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPut, "/api/open-model", bytes.NewBufferString(body)))
-	return rec.Code
+	return serve(srv, http.MethodPut, "/api/open-model", body).Code
 }
 
 func TestOpenModelIsPublishedUntilTheAppQuits(t *testing.T) {

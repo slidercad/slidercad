@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -39,15 +38,12 @@ func TestUpdatesStatusSeesDismissalMadeDuringTheGitHubCall(t *testing.T) {
 
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, "/api/updates/status?check=now", nil))
+		rec := serve(srv, http.MethodGet, "/api/updates/status?check=now", nil)
 		done <- rec
 	}()
 	<-src.entered
 
-	if _, err := srv.cfgStore.Update(func(c *config.Config) { c.DismissedAppVersion = "0.4.0" }); err != nil {
-		t.Fatal(err)
-	}
+	changeConfig(t, srv, func(c *config.Config) { c.DismissedAppVersion = "0.4.0" })
 	close(src.release)
 
 	rec := <-done
@@ -70,11 +66,9 @@ func TestLibraryStatusCompareURLNeedsFullCommitIDs(t *testing.T) {
 	}
 
 	// An origin edited by hand must not reach a link.
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries[0].Origin.Commit = "../../evil"
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	if got := libraryStatusOf(t, srv, ""); got.CompareURL != "" {
 		t.Fatalf("compare URL built from a malformed commit: %q", got.CompareURL)
 	}
@@ -84,9 +78,7 @@ func TestLibraryStatusOffersNoUpdateWhenNotUpdatable(t *testing.T) {
 	srv, gh, root := newLibraryTestServer(t, &stubDialogs{}, true)
 	gh.setHead(libV2)
 	// A git checkout is never replaced, so it must not be told an update exists.
-	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(root, ".git"))
 
 	got := libraryStatusOf(t, srv, "?check=now")
 	if got.Updatable || got.UpdateAvailable {

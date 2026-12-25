@@ -1,7 +1,7 @@
 package remote
 
 import (
-	"archive/zip"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +20,9 @@ import (
 const (
 	maxArchiveBytes int64 = 100 * 1024 * 1024 // 100 MiB
 	maxZipEntries   int   = 5000
+
+	// progressInterval keeps progress reports from outrunning whoever shows them.
+	progressInterval = 100 * time.Millisecond
 )
 
 // Variables rather than constants so tests can lower them instead of writing
@@ -40,8 +43,7 @@ type DownloadOptions struct {
 	URL string
 	// TargetDir must not exist or be empty: a downloaded library gets a folder of its own, so it
 	// is never mixed into the user's files.
-	TargetDir    string
-	AllowedHosts []string
+	TargetDir string
 	// AllowLoopback also accepts http or https URLs on a loopback host, so tests
 	// can serve archives locally. Production code never sets it: a loopback
 	// target reached through a redirect would be a request to the user's own
@@ -55,12 +57,12 @@ type DownloadOptions struct {
 
 // DownloadProgress reports progress while downloading and extracting an archive.
 type DownloadProgress struct {
-	Stage           string `json:"stage"` // downloading, extracting, done
-	Message         string `json:"message"`
-	BytesDownloaded int64  `json:"bytes_downloaded,omitempty"`
-	TotalBytes      int64  `json:"total_bytes,omitempty"`
-	FilesExtracted  int    `json:"files_extracted,omitempty"`
-	TotalFiles      int    `json:"total_files,omitempty"`
+	Stage           string // downloading, extracting, done
+	Message         string
+	BytesDownloaded int64
+	TotalBytes      int64
+	FilesExtracted  int
+	TotalFiles      int
 }
 
 func isLoopbackHost(host string) bool {
@@ -120,69 +122,17 @@ func ValidateDownloadURL(rawURL string, allowedHosts []string, allowLoopback boo
 	return fmt.Errorf("archive host %q is not in allowlist", host)
 }
 
-// DownloadArchive fetches a zip archive and safely extracts it into an empty or
-// missing TargetDir, stripping a single top-level folder. The caller reports
-// the final "done" stage, since only it knows what was downloaded.
-func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(DownloadProgress)) (filesAdded int, err error) {
-	rawURL := strings.TrimSpace(opts.URL)
-	if err := ValidateDownloadURL(rawURL, opts.AllowedHosts, opts.AllowLoopback); err != nil {
-		return 0, err
+// OpenDownload requests rawURL if ValidateDownloadURL accepts it, and follows redirects only to URLs it
+// accepts too. The caller checks the status of the response and closes its body.
+func OpenDownload(ctx context.Context, rawURL string, allowedHosts []string, allowLoopback bool, userAgent string) (*http.Response, error) {
+	if err := ValidateDownloadURL(rawURL, allowedHosts, allowLoopback); err != nil {
+		return nil, err
 	}
-	label := strings.TrimSpace(opts.Label)
-	if label == "" {
-		label = "library"
-	}
-
-	dest := strings.TrimSpace(opts.TargetDir)
-	if dest == "" {
-		return 0, errors.New("target directory is required")
-	}
-	absDest, err := filepath.Abs(dest)
-	if err != nil {
-		return 0, fmt.Errorf("resolve target directory: %w", err)
-	}
-
-	if info, lerr := os.Lstat(absDest); lerr == nil {
-		if fsutil.IsLink(absDest, info) {
-			return 0, fmt.Errorf("refusing to extract into symlinked target directory: %s", absDest)
-		}
-	}
-
-	if st, err := os.Stat(absDest); err == nil {
-		if !st.IsDir() {
-			return 0, fmt.Errorf("target path exists and is not a directory: %s", absDest)
-		}
-		entries, rerr := os.ReadDir(absDest)
-		if rerr != nil {
-			return 0, fmt.Errorf("read target directory: %w", rerr)
-		}
-		if len(entries) > 0 {
-			return 0, fmt.Errorf("target directory is not empty: %s", absDest)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return 0, fmt.Errorf("check target directory: %w", err)
-	}
-
-	emit := func(p DownloadProgress) {
-		if onProgress != nil {
-			onProgress(p)
-		}
-	}
-
-	emit(DownloadProgress{
-		Stage:   "downloading",
-		Message: "Connecting to GitHub...",
-	})
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return 0, fmt.Errorf("create download request: %w", err)
+		return nil, err
 	}
-	userAgent := opts.UserAgent
-	if userAgent == "" {
-		userAgent = "SliderCAD"
-	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", cmp.Or(userAgent, "SliderCAD"))
 
 	client := &http.Client{
 		Timeout: 5 * time.Minute,
@@ -190,313 +140,154 @@ func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
-			return ValidateDownloadURL(r.URL.String(), opts.AllowedHosts, opts.AllowLoopback)
+			return ValidateDownloadURL(r.URL.String(), allowedHosts, allowLoopback)
 		},
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("download archive: %w", err)
-	}
-	defer resp.Body.Close()
+	return client.Do(req)
+}
 
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
+// SaveDownload copies the body of an archive download to dst and returns its size. It fails once the
+// archive proves larger than maxBytes, whatever size the server claimed. kind says in error messages
+// what sort of archive it is, such as "uv ", and may be empty. onProgress may be nil.
+func SaveDownload(ctx context.Context, dst io.Writer, resp *http.Response, maxBytes int64, kind string, onProgress func(downloaded int64)) (int64, error) {
+	tooLarge := fmt.Errorf("%sarchive exceeds maximum allowed size (%d bytes)", kind, maxBytes)
+	if resp.ContentLength > maxBytes {
+		return 0, tooLarge
 	}
-	if resp.ContentLength > maxArchiveBytes {
-		return 0, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
-	}
-
-	tmpFile, err := os.CreateTemp("", "slidercad-archive-*.zip")
-	if err != nil {
-		return 0, fmt.Errorf("create temp archive file: %w", err)
-	}
-	tmpPath := tmpFile.Name()
-	defer func() {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-	}()
-
-	totalBytes := resp.ContentLength
-	var downloaded int64
+	body := io.LimitReader(resp.Body, maxBytes+1)
 	buf := make([]byte, 32*1024)
-	lastEmit := time.Now()
-	limitedBody := io.LimitReader(resp.Body, maxArchiveBytes+1)
-
+	var downloaded int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		n, rerr := limitedBody.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
 			downloaded += int64(n)
-			if downloaded > maxArchiveBytes {
-				return 0, fmt.Errorf("archive exceeds maximum allowed size (%d bytes)", maxArchiveBytes)
+			if downloaded > maxBytes {
+				return 0, tooLarge
 			}
-			if _, werr := tmpFile.Write(buf[:n]); werr != nil {
-				return 0, fmt.Errorf("write temp archive: %w", werr)
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return 0, fmt.Errorf("write temp %sarchive: %w", kind, err)
 			}
-			if time.Since(lastEmit) >= 100*time.Millisecond {
-				emit(DownloadProgress{
-					Stage:           "downloading",
-					Message:         fmt.Sprintf("Downloading %s...", label),
-					BytesDownloaded: downloaded,
-					TotalBytes:      totalBytes,
-				})
-				lastEmit = time.Now()
+			if onProgress != nil {
+				onProgress(downloaded)
 			}
 		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			return 0, fmt.Errorf("read download stream: %w", rerr)
+		if errors.Is(readErr, io.EOF) {
+			return downloaded, nil
+		}
+		if readErr != nil {
+			return 0, fmt.Errorf("read %sdownload stream: %w", kind, readErr)
 		}
 	}
-
-	emit(DownloadProgress{
-		Stage:           "downloading",
-		Message:         "Download complete. Extracting files...",
-		BytesDownloaded: downloaded,
-		TotalBytes:      totalBytes,
-	})
-
-	if err := tmpFile.Close(); err != nil {
-		return 0, fmt.Errorf("close temp archive: %w", err)
-	}
-	return extractZipSafe(ctx, tmpPath, absDest, emit)
 }
 
-// ensureNoSymlink verifies via os.Lstat that neither absDest nor any intermediate
-// or final path component up to outPath is an existing symlink or junction.
-func ensureNoSymlink(absDest, outPath string) error {
-	if info, err := os.Lstat(absDest); err == nil {
-		if fsutil.IsLink(absDest, info) {
-			return fmt.Errorf("refusing to write through symlink: %s", absDest)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+// DownloadArchive fetches a zip archive and safely extracts it into an empty or
+// missing TargetDir, stripping a single top-level folder. The caller reports
+// the final "done" stage, since only it knows what was downloaded.
+func DownloadArchive(ctx context.Context, opts DownloadOptions, onProgress func(DownloadProgress)) error {
+	opts.URL = strings.TrimSpace(opts.URL)
+	if err := ValidateDownloadURL(opts.URL, nil, opts.AllowLoopback); err != nil {
 		return err
 	}
-
-	rel, err := filepath.Rel(absDest, outPath)
+	absDest, err := checkTargetDir(strings.TrimSpace(opts.TargetDir))
 	if err != nil {
 		return err
 	}
-	if rel == "." {
-		return nil
-	}
-	cur := absDest
-	for _, seg := range strings.Split(rel, string(os.PathSeparator)) {
-		if seg == "" || seg == "." {
-			continue
-		}
-		cur = filepath.Join(cur, seg)
-		info, err := os.Lstat(cur)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if fsutil.IsLink(cur, info) {
-			return fmt.Errorf("refusing to write through symlink: %s", cur)
+	emit := func(p DownloadProgress) {
+		if onProgress != nil {
+			onProgress(p)
 		}
 	}
-	return nil
+
+	archivePath, err := fetchArchive(ctx, opts, emit)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(archivePath)
+	return extractZip(ctx, archivePath, absDest, emit)
 }
 
-func extractZipSafe(
-	ctx context.Context,
-	zipPath string,
-	absDest string,
-	emit func(DownloadProgress),
-) (filesAdded int, err error) {
-	zr, err := zip.OpenReader(zipPath)
+// checkTargetDir returns the absolute path of the folder to extract into, which must be missing or
+// empty, and not a link.
+func checkTargetDir(dir string) (string, error) {
+	if dir == "" {
+		return "", errors.New("target directory is required")
+	}
+	absDir, err := filepath.Abs(dir)
 	if err != nil {
-		return 0, fmt.Errorf("open zip archive: %w", err)
+		return "", fmt.Errorf("resolve target directory: %w", err)
 	}
-	defer zr.Close()
-
-	if len(zr.File) > maxZipEntries {
-		return 0, fmt.Errorf("archive contains too many entries (%d > %d)", len(zr.File), maxZipEntries)
+	if info, err := os.Lstat(absDir); err == nil && fsutil.IsLink(absDir, info) {
+		return "", fmt.Errorf("refusing to extract into symlinked target directory: %s", absDir)
 	}
 
-	stripPrefix := detectSingleRootPrefix(zr.File)
-
-	if err := ensureNoSymlink(absDest, absDest); err != nil {
-		return 0, err
+	st, err := os.Stat(absDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return absDir, nil
 	}
-	if err := os.MkdirAll(absDest, 0o755); err != nil {
-		return 0, fmt.Errorf("create target directory: %w", err)
+	if err != nil {
+		return "", fmt.Errorf("check target directory: %w", err)
+	}
+	if !st.IsDir() {
+		return "", fmt.Errorf("target path exists and is not a directory: %s", absDir)
+	}
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return "", fmt.Errorf("read target directory: %w", err)
+	}
+	if len(entries) > 0 {
+		return "", fmt.Errorf("target directory is not empty: %s", absDir)
+	}
+	return absDir, nil
+}
+
+// fetchArchive downloads the archive to a temporary file, which the caller removes.
+func fetchArchive(ctx context.Context, opts DownloadOptions, emit func(DownloadProgress)) (archivePath string, err error) {
+	emit(DownloadProgress{Stage: "downloading", Message: "Connecting to GitHub..."})
+	resp, err := OpenDownload(ctx, opts.URL, nil, opts.AllowLoopback, opts.UserAgent)
+	if err != nil {
+		return "", fmt.Errorf("download archive: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("download failed with HTTP %d (%s)", resp.StatusCode, resp.Status)
 	}
 
-	totalFiles := len(zr.File)
-	processed := 0
-	var totalExtracted int64
-	lastEmit := time.Now()
-
-	for _, f := range zr.File {
-		if err := ctx.Err(); err != nil {
-			return filesAdded, err
-		}
-
-		// Reject symlink entries inside the zip
-		if f.Mode()&os.ModeSymlink != 0 {
-			return filesAdded, fmt.Errorf("archive contains unsupported symlink entry: %q", f.Name)
-		}
-
-		// Normalize zip entry name (zip spec uses forward slashes)
-		rawName := strings.ReplaceAll(f.Name, `\`, "/")
-		if err := validateZipEntryPath(rawName); err != nil {
-			return filesAdded, err
-		}
-
-		relName := rawName
-		if stripPrefix != "" {
-			if !strings.HasPrefix(relName, stripPrefix) {
-				continue
-			}
-			relName = strings.TrimPrefix(relName, stripPrefix)
-		}
-		relName = strings.TrimPrefix(relName, "/")
-		if relName == "" {
-			continue
-		}
-		if err := validateZipEntryPath(relName); err != nil {
-			return filesAdded, err
-		}
-
-		outPath := filepath.Join(absDest, filepath.FromSlash(relName))
-		relCheck, err := filepath.Rel(absDest, outPath)
-		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) || filepath.IsAbs(relCheck) {
-			return filesAdded, fmt.Errorf("unsafe archive path detected: %q", f.Name)
-		}
-
-		// Unconditionally verify no component in absDest..outPath is an on-disk symlink.
-		if err := ensureNoSymlink(absDest, outPath); err != nil {
-			return filesAdded, err
-		}
-
-		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(outPath, 0o755); err != nil {
-				return filesAdded, fmt.Errorf("create directory %s: %w", relName, err)
-			}
-			processed++
-			continue
-		}
-
-		if f.UncompressedSize64 > uint64(maxSingleFileBytes) {
-			return filesAdded, fmt.Errorf("archive entry %q exceeds single-file limit (%d bytes)", relName, maxSingleFileBytes)
-		}
-		if totalExtracted+int64(f.UncompressedSize64) > maxTotalExtractedBytes {
-			return filesAdded, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
-		}
-
-		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-			return filesAdded, fmt.Errorf("create parent directory for %s: %w", relName, err)
-		}
-
-		written, err := copyZipEntryToFile(f, outPath, maxTotalExtractedBytes-totalExtracted)
+	archive, err := os.CreateTemp("", "slidercad-archive-*.zip")
+	if err != nil {
+		return "", fmt.Errorf("create temp archive file: %w", err)
+	}
+	defer func() {
+		_ = archive.Close()
 		if err != nil {
-			return filesAdded, fmt.Errorf("extract %s: %w", relName, err)
+			_ = os.Remove(archive.Name())
 		}
-		totalExtracted += written
-		filesAdded++
-		processed++
+	}()
 
-		if time.Since(lastEmit) >= 100*time.Millisecond {
-			emit(DownloadProgress{
-				Stage:          "extracting",
-				Message:        fmt.Sprintf("Extracting files (%d / %d)...", processed, totalFiles),
-				FilesExtracted: processed,
-				TotalFiles:     totalFiles,
-			})
-			lastEmit = time.Now()
-		}
+	label := cmp.Or(strings.TrimSpace(opts.Label), "library")
+	report := func(message string, downloaded int64) {
+		emit(DownloadProgress{
+			Stage:           "downloading",
+			Message:         message,
+			BytesDownloaded: downloaded,
+			TotalBytes:      resp.ContentLength,
+		})
 	}
-
-	emit(DownloadProgress{
-		Stage:          "extracting",
-		Message:        fmt.Sprintf("Extracted %d files.", filesAdded),
-		FilesExtracted: processed,
-		TotalFiles:     totalFiles,
+	lastReport := time.Now()
+	downloaded, err := SaveDownload(ctx, archive, resp, maxArchiveBytes, "", func(downloaded int64) {
+		if time.Since(lastReport) >= progressInterval {
+			report(fmt.Sprintf("Downloading %s...", label), downloaded)
+			lastReport = time.Now()
+		}
 	})
-	return filesAdded, nil
-}
-
-func validateZipEntryPath(p string) error {
-	if strings.HasPrefix(p, "/") || (len(p) >= 2 && p[1] == ':') {
-		return fmt.Errorf("unsafe absolute archive path: %q", p)
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return fmt.Errorf("unsafe parent traversal in archive path: %q", p)
-		}
-	}
-	return nil
-}
-
-func detectSingleRootPrefix(files []*zip.File) string {
-	var root string
-	for _, f := range files {
-		name := strings.ReplaceAll(f.Name, `\`, "/")
-		name = strings.TrimPrefix(name, "/")
-		if name == "" {
-			continue
-		}
-		idx := strings.Index(name, "/")
-		if idx <= 0 {
-			// File directly at archive root -> do not strip a prefix
-			return ""
-		}
-		seg := name[:idx+1]
-		if root == "" {
-			root = seg
-		} else if root != seg {
-			return ""
-		}
-	}
-	return root
-}
-
-func copyZipEntryToFile(f *zip.File, outPath string, remainingTotal int64) (int64, error) {
-	rc, err := f.Open()
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	defer rc.Close()
-
-	mode := os.FileMode(0o644)
-	if f.Mode()&0o111 != 0 {
-		mode = 0o755
+	report("Download complete. Extracting files...", downloaded)
+	if err := archive.Close(); err != nil {
+		return "", fmt.Errorf("close temp archive: %w", err)
 	}
-
-	out, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-	if err != nil {
-		return 0, err
-	}
-
-	limit := maxSingleFileBytes
-	if remainingTotal < limit {
-		limit = remainingTotal
-	}
-	lr := io.LimitReader(rc, limit+1)
-	written, copyErr := io.Copy(out, lr)
-	closeErr := out.Close()
-
-	if copyErr != nil {
-		_ = os.Remove(outPath)
-		return 0, copyErr
-	}
-	if written > maxSingleFileBytes {
-		_ = os.Remove(outPath)
-		return 0, fmt.Errorf("entry exceeds maximum single-file size (%d bytes)", maxSingleFileBytes)
-	}
-	if written > remainingTotal {
-		_ = os.Remove(outPath)
-		return 0, fmt.Errorf("archive total uncompressed size exceeds limit (%d bytes)", maxTotalExtractedBytes)
-	}
-	if closeErr != nil {
-		return 0, closeErr
-	}
-	return written, nil
+	return archive.Name(), nil
 }

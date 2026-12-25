@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { BASE_DEFAULT_LABEL, BASE_PRESET_KEY, isCustomBaseLabel } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
@@ -26,23 +27,18 @@
 	);
 	let canSubmit = $derived(!saving && isDirty && (isBase || cleanLabel.length > 0));
 
-	let wasOpen = false;
-	$effect(() => {
-		if (open && !wasOpen) {
-			wasOpen = true;
-			untrack(() => {
-				label = initialLabel;
-				description = preset?.description ?? '';
-				formError = '';
-			});
+	onOpen(
+		() => open,
+		() => {
+			label = initialLabel;
+			description = preset?.description ?? '';
+			formError = '';
 			queueMicrotask(() => {
 				nameInputEl?.focus();
 				nameInputEl?.select();
 			});
-		} else if (!open && wasOpen) {
-			wasOpen = false;
-		}
-	});
+		},
+	);
 
 	function closeModal() {
 		if (saving) return;
@@ -58,7 +54,7 @@
 			await studio.renamePreset(preset.key, preset.source, cleanLabel, description.trim());
 			studio.presetActionTarget = null;
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			saving = false;
 		}

@@ -4,7 +4,7 @@ import build123d as b3d
 
 @dataclass
 class StdlibDataclassParams:
-    """Plain stdlib dataclass model without utils.params."""
+    """Plain stdlib dataclass model without the slidercad package."""
 
     width: float = field(
         default=12.0,

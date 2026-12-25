@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '../lib/api';
 	import { describeAppUpdate, describeCheckTime } from '../lib/appUpdate';
+	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import FormField from './FormField.svelte';
 	import LucideExternalLink from '~icons/lucide/external-link';
@@ -27,17 +28,13 @@
 		error = '';
 	}
 
-	function message(err: unknown): string {
-		return err instanceof Error ? err.message : String(err);
-	}
-
 	async function check(): Promise<void> {
 		checking = true;
 		error = '';
 		try {
 			await studio.checkForAppUpdate();
 		} catch (err) {
-			error = message(err);
+			error = errorMessage(err);
 		} finally {
 			checking = false;
 		}
@@ -48,7 +45,7 @@
 		try {
 			await api.openExternalUrl(releaseUrl);
 		} catch (err) {
-			error = message(err);
+			error = errorMessage(err);
 		}
 	}
 </script>

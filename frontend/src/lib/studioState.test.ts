@@ -1,129 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelDetailResponse, ModelInfo, Preset, ReadOnlyLibraryChange, RenderResponse } from './types';
 
-const mockApi = vi.hoisted(() => ({
-	getConfig: vi.fn(),
-	saveConfig: vi.fn(),
-	saveAppearance: vi.fn(async () => {}),
-	listModels: vi.fn(),
-	getModel: vi.fn(),
-	renderModel: vi.fn(),
-	evaluateDynamic: vi.fn(),
-	cancelRender: vi.fn(),
-	exportModel: vi.fn(),
-	getPresets: vi.fn(),
-	createPreset: vi.fn(),
-	updatePreset: vi.fn(),
-	revertPreset: vi.fn(),
-	movePresetToLibrary: vi.fn(),
-	setPresetVerification: vi.fn(),
-	deletePreset: vi.fn(),
-	renamePreset: vi.fn(),
-	renameModel: vi.fn(),
-	setPreferredPreset: vi.fn(),
-	setModelTags: vi.fn(),
-	updateModelDefaults: vi.fn(),
-	scaffoldModel: vi.fn(),
-	openInEditor: vi.fn(),
-	revealFile: vi.fn(),
-	openInSlicer: vi.fn(),
-	subscribeEvents: vi.fn(() => () => {}),
-	getSkillsStatus: vi.fn(),
-	dismissSkillUpdate: vi.fn(),
-	getAppUpdateStatus: vi.fn(),
-	dismissAppUpdate: vi.fn(),
-	getLibrariesStatus: vi.fn(),
-	adoptLibrary: vi.fn(),
-	updateLibrary: vi.fn(),
-	installLibrarySource: vi.fn(),
-	transferLibraryFiles: vi.fn(),
-}));
-
-vi.mock('./api', () => ({
-	...mockApi,
-	ApiRequestError: class ApiRequestError extends Error {
-		status: number;
-		code?: string;
-		traceback?: string;
-		constructor(message: string, status: number, code?: string, traceback?: string) {
-			super(message);
-			this.status = status;
-			this.code = code;
-			this.traceback = traceback;
-		}
-	},
-}));
+vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
 
 import type { CadViewportController } from './cadViewer';
 import { ApiRequestError } from './api';
-import { collectPresetModelNodes } from './modelTree';
 import { StudioState } from './studioState.svelte';
-import { DEFAULT_ARRANGEMENT } from './layout';
+import { makeDetail, makeModel, makeViewport, mockApi, resetPanes } from './testing/studio';
 import { workspaceLayout } from './workspaceLayout.svelte';
-
-/** Puts the README back in a tab behind the parameters, with room to move it. */
-function resetPanes(): void {
-	workspaceLayout.width = 1600;
-	workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
-	workspaceLayout.show('params');
-}
-
-function makeModel(id: string, pyPath: string): ModelInfo {
-	const [libId, ...rest] = id.split('/');
-	const localId = rest.join('/');
-	return {
-		id,
-		local_id: localId,
-		library_id: libId,
-		library_name: 'Lib',
-		folders: [],
-		folder_labels: [],
-		name: localId,
-		path: pyPath,
-		rel_path: `${localId}/${localId}.py`,
-		parametric: true,
-		description: '',
-		params_class: 'Params',
-		entrypoint: 'create_model',
-		dir: `/lib/${localId}`,
-	};
-}
-
-function makeDetail(model: ModelInfo, widthDefault: number, preferredKey = ''): ModelDetailResponse {
-	return {
-		ok: true,
-		model,
-		fields: [
-			{
-				name: 'width',
-				path: 'width',
-				label: 'Width',
-				type: 'float',
-				default: widthDefault,
-				description: '',
-			},
-		],
-		defaults: { width: widthDefault },
-		presets: [
-			{
-				key: 'base',
-				label: 'Base',
-				description: '',
-				source: 'base',
-				params: { width: widthDefault },
-			},
-		],
-		preferred_key: preferredKey,
-	};
-}
 
 describe('StudioState', () => {
 	let state: StudioState;
-	let fakeViewport: {
-		renderShapes: ReturnType<typeof vi.fn>;
-		clear: ReturnType<typeof vi.fn>;
-		setTheme: ReturnType<typeof vi.fn>;
-	};
+	let fakeViewport: CadViewportController;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -155,11 +43,7 @@ describe('StudioState', () => {
 			export_dir: '/exports',
 			theme: 'dark',
 		};
-		fakeViewport = {
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-			setTheme: vi.fn(),
-		};
+		fakeViewport = makeViewport();
 	});
 
 	afterEach(() => {
@@ -167,7 +51,7 @@ describe('StudioState', () => {
 	});
 
 	it('queues pendingRender when viewport attaches after initial render completes', async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel.mockResolvedValueOnce({
 			ok: true,
@@ -179,14 +63,14 @@ describe('StudioState', () => {
 		await state.selectModel('lib/box');
 		expect(state.hasMesh).toBe(false);
 
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
+		state.attachViewport(fakeViewport);
 		expect(state.hasMesh).toBe(true);
-		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true);
+		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], null);
 	});
 
 	it('clears viewport and resets hasMesh on clearActiveModel and selectModel failure', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
 
@@ -233,9 +117,9 @@ describe('StudioState', () => {
 	});
 
 	it('handleFileChanged filters unrelated models, sequences/coalesces rapid reloads, and refreshes preferredKey', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const other = makeModel('lib/other', '/lib/other/other.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
+		const other = makeModel('lib/other');
 		state.models = [box, other];
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
@@ -289,7 +173,7 @@ describe('StudioState', () => {
 	});
 
 	it('hot reload applies edited source defaults but keeps values the user changed', async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		state.models = [box];
 		mockApi.listModels.mockResolvedValue({ ok: true, libraries: state.config.libraries, models: [box] });
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
@@ -308,9 +192,9 @@ describe('StudioState', () => {
 	});
 
 	it("does not save one model's params under a model that is still loading", async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
-		const lid = makeModel('lib/lid', '/lib/lid/lid.py');
+		const box = makeModel('lib/box');
+		const cap = makeModel('lib/cap');
+		const lid = makeModel('lib/lid');
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/shape' } });
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
@@ -330,9 +214,8 @@ describe('StudioState', () => {
 	describe('a spec', () => {
 		function makeSpecDetail(preferredKey: string): ModelDetailResponse {
 			const spec: ModelInfo = {
-				...makeModel('lib/magnet_disc', '/lib/magnet_disc/magnet_disc.py'),
+				...makeModel('lib/magnet_disc'),
 				role: 'spec',
-				entrypoint: '',
 			};
 			const field = (name: string) => ({
 				name,
@@ -369,7 +252,7 @@ describe('StudioState', () => {
 		}
 
 		it('opens on its preferred preset, else its first, and never renders', async () => {
-			state.attachViewport(fakeViewport as unknown as CadViewportController);
+			state.attachViewport(fakeViewport);
 			mockApi.getModel.mockResolvedValueOnce(makeSpecDetail('disc_8x3'));
 			await state.selectModel('lib/magnet_disc');
 			expect(state.selectedPresetKey).toBe('disc_8x3');
@@ -396,8 +279,8 @@ describe('StudioState', () => {
 	});
 
 	it('applyUpdateDefaults refreshes preferredKey and clears param memory when params updated', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
 		mockApi.getModel
 			.mockResolvedValueOnce(makeDetail(box, 50, 'old_key'))
 			.mockResolvedValueOnce(makeDetail(box, 80, 'new_key'));
@@ -420,9 +303,9 @@ describe('StudioState', () => {
 	});
 
 	it('opens a preset dialog on another model after opening that model', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const bin = makeModel('lib/bin', '/lib/bin/bin.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
+		const bin = makeModel('lib/bin');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50)).mockResolvedValueOnce(makeDetail(bin, 20));
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/x' } });
 
@@ -442,9 +325,9 @@ describe('StudioState', () => {
 	});
 
 	it('setPreferredPreset pins a model other than the open one in the Explorer only', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const bin = makeModel('lib/bin', '/lib/bin/bin.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
+		const bin = makeModel('lib/bin');
 		state.models = [box, bin];
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50, 'tall'));
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/x' } });
@@ -476,7 +359,7 @@ describe('StudioState', () => {
 	});
 
 	it('renamePreset on base updates presets and syncModelPresetSummaries', async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		state.models = [box];
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/box' } });
@@ -512,9 +395,9 @@ describe('StudioState', () => {
 	});
 
 	it('undoes and redoes parameter changes, and forgets them when another model opens', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
+		const cap = makeModel('lib/cap');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50)).mockResolvedValueOnce(makeDetail(cap, 20));
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/shape' } });
 
@@ -540,8 +423,8 @@ describe('StudioState', () => {
 	});
 
 	describe('back and forward', () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+		const box = makeModel('lib/box');
+		const cap = makeModel('lib/cap');
 		const wide: Preset = {
 			key: 'wide',
 			label: 'Wide',
@@ -716,7 +599,7 @@ describe('StudioState', () => {
 			expect(state.canGoForward).toBe(false);
 
 			await state.selectModel('lib/cap');
-			const crate = makeModel('lib/crate', '/lib/crate/crate.py');
+			const crate = makeModel('lib/crate');
 			mockApi.renameModel.mockResolvedValue({ ok: true, model_id: 'lib/crate' });
 			mockApi.listModels.mockResolvedValue({ ok: true, models: [crate, cap] });
 			await state.renameModel('lib/box', { file_stem: 'crate' });
@@ -729,9 +612,9 @@ describe('StudioState', () => {
 	});
 
 	it('preserves unsaved param edits in paramMemory across model switches and supports cancelActiveBuild & skipOnboarding', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
+		const cap = makeModel('lib/cap');
 
 		mockApi.getModel
 			.mockResolvedValueOnce(makeDetail(box, 50))
@@ -797,8 +680,8 @@ describe('StudioState', () => {
 	});
 
 	it('tracks defaultExportFilename and supports resetExportFilename', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel
 			.mockResolvedValueOnce({
@@ -835,7 +718,7 @@ describe('StudioState', () => {
 	});
 
 	it('scaffoldDemo respects options.selectModel', async () => {
-		const demoModel = makeModel('demo/box', '/demo/box/box.py');
+		const demoModel = makeModel('demo/box');
 		mockApi.scaffoldModel.mockResolvedValue({
 			ok: true,
 			target_dir: '/demo',
@@ -863,7 +746,7 @@ describe('StudioState', () => {
 
 	it('generalizes openModelInEditor and revealPath with active model defaults', async () => {
 		state.hasDesktop = true;
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		state.activeModel = box;
 		mockApi.openInEditor.mockResolvedValue({ ok: true });
 		mockApi.revealFile.mockResolvedValue({ ok: true });
@@ -886,7 +769,7 @@ describe('StudioState', () => {
 		const noModel = await state.exportActiveModel('stl');
 		expect(noModel).toEqual({ ok: false, error: 'No active model selected' });
 
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel.mockResolvedValueOnce({
 			ok: true,
@@ -944,14 +827,14 @@ describe('StudioState', () => {
 	});
 
 	it('reloads active model when a spec file changes and skips unrelated models', async () => {
-		state.attachViewport(fakeViewport as unknown as CadViewportController);
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		state.attachViewport(fakeViewport);
+		const box = makeModel('lib/box');
 		const spec: ModelInfo = {
-			...makeModel('lib/profile', '/lib/specs/profile.py'),
+			...makeModel('lib/profile'),
 			rel_path: 'specs/profile.py',
 			role: 'spec',
 		};
-		const other = makeModel('lib/other', '/lib/other/other.py');
+		const other = makeModel('lib/other');
 		state.models = [box, spec, other];
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
@@ -974,15 +857,9 @@ describe('StudioState', () => {
 	});
 
 	it('keeps Reference toggle available for hidden show_reference scripts and surfaces previewWarning', async () => {
-		const scriptModel = makeModel('lib/script_ref', '/lib/script_ref.py');
+		const scriptModel = makeModel('lib/script_ref');
 		const setReferenceVisibility = vi.fn();
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			setReferenceVisibility,
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(makeViewport({ setReferenceVisibility }));
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(scriptModel, 10));
 		mockApi.renderModel.mockResolvedValueOnce({
@@ -1024,7 +901,12 @@ describe('StudioState', () => {
 		});
 		state.toggleShowReference();
 		await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/script_ref/Wall']));
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/script_ref', { width: 25 }, expect.any(AbortSignal));
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+			'lib/script_ref',
+			{ width: 25 },
+			expect.any(AbortSignal),
+			true,
+		);
 	});
 });
 
@@ -1046,37 +928,28 @@ describe('StudioState agent skill update badge', () => {
 
 	it('stays off when the bundled skill is already installed everywhere', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: false,
 			embedded_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(false);
 	});
 
 	it('turns on when an update is available and nothing was dismissed', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(true);
 	});
 
 	it('turns off once the matching hash is dismissed, and back on for a newer one', () => {
 		state.skillsStatus = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:aaa',
 			dismissed_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		expect(state.hasPendingSkillUpdate).toBe(false);
 
@@ -1086,7 +959,7 @@ describe('StudioState agent skill update badge', () => {
 	});
 
 	it('does not refresh status in server mode', async () => {
-		mockApi.getSkillsStatus.mockResolvedValue({ has_desktop: false, targets: [] });
+		mockApi.getSkillsStatus.mockResolvedValue({ targets: [] });
 		state.hasDesktop = false;
 		await state.refreshSkillsStatus();
 		expect(mockApi.getSkillsStatus).not.toHaveBeenCalled();
@@ -1095,13 +968,10 @@ describe('StudioState agent skill update badge', () => {
 
 	it('clears the update dot once the AI Agents tab has been seen', async () => {
 		const pending = {
-			has_desktop: true,
 			targets: [],
 			has_updates: true,
 			embedded_hash: 'sha256:bbb',
 			dismissed_hash: 'sha256:aaa',
-			app_version: '0.1.0-alpha',
-			build123d_version: '0.13.0',
 		};
 		state.skillsStatus = pending;
 		mockApi.dismissSkillUpdate.mockResolvedValue({ status: { ...pending, dismissed_hash: 'sha256:bbb' } });
@@ -1124,15 +994,9 @@ describe('StudioState agent skill update badge', () => {
 	});
 
 	it('builds preview on demand when Reference is toggled on after starting off', async () => {
-		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
+		const model = { ...makeModel('lib/lug'), has_preview: true };
 		const setReferenceVisibility = vi.fn();
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => false,
-			setReferenceVisibility,
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(makeViewport({ getShowReference: () => false, setReferenceVisibility }));
 		expect(state.showReference).toBe(false);
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
@@ -1148,7 +1012,7 @@ describe('StudioState agent skill update badge', () => {
 		state.toggleShowReference();
 		await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/lug/Reference']));
 		expect(state.showReference).toBe(true);
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 20 }, expect.any(AbortSignal));
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 20 }, expect.any(AbortSignal), true);
 
 		// Subsequent toggle off/on stays GPU-side with no extra render call.
 		state.toggleShowReference();
@@ -1158,14 +1022,8 @@ describe('StudioState agent skill update badge', () => {
 	});
 
 	it('re-triggers preview render if Reference is toggled back ON while a non-preview render is in flight', async () => {
-		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			setReferenceVisibility: vi.fn(),
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		const model = { ...makeModel('lib/lug'), has_preview: true };
+		state.attachViewport(makeViewport());
 
 		// 1. Initial render WITH preview sets lastRenderedWithPreview = true
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
@@ -1205,18 +1063,12 @@ describe('StudioState agent skill update badge', () => {
 		resolveInFlight({ ok: true, shapes: { id: '/lug' } });
 		await vi.waitFor(() => expect(state.rendering).toBe(false));
 		expect(state.referencePartIds).toEqual(['/lug/Ref']);
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 30 }, expect.any(AbortSignal));
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 30 }, expect.any(AbortSignal), true);
 	});
 
 	it('clears stale referencePartIds when a render returns ok: false', async () => {
-		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			setReferenceVisibility: vi.fn(),
-			renderShapes: vi.fn(),
-			clear: vi.fn(),
-		} as never);
+		const model = { ...makeModel('lib/lug'), has_preview: true };
+		state.attachViewport(makeViewport());
 
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
 		mockApi.renderModel.mockResolvedValueOnce({
@@ -1234,23 +1086,21 @@ describe('StudioState agent skill update badge', () => {
 	});
 
 	it('overrides the reference opacity of one model until reset, and resets edges to their defaults', async () => {
-		const model = { ...makeModel('lib/lug', '/lib/lug/lug.py'), has_preview: true };
+		const model = { ...makeModel('lib/lug'), has_preview: true };
 		const setReferenceOpacities = vi.fn();
 		const renderShapes = vi.fn();
 		const setReferenceEdges = vi.fn();
 		const setReferenceEdgeOpacity = vi.fn();
-		state.attachViewport({
-			setTheme: vi.fn(),
-			getShowReference: () => true,
-			getShowReferenceEdges: () => false,
-			getReferenceEdgeOpacity: () => 0.5,
-			setReferenceVisibility: vi.fn(),
-			setReferenceOpacities,
-			setReferenceEdges,
-			setReferenceEdgeOpacity,
-			renderShapes,
-			clear: vi.fn(),
-		} as never);
+		state.attachViewport(
+			makeViewport({
+				getShowReferenceEdges: () => false,
+				getReferenceEdgeOpacity: () => 0.5,
+				setReferenceOpacities,
+				setReferenceEdges,
+				setReferenceEdgeOpacity,
+				renderShapes,
+			}),
+		);
 
 		expect(state.showReferenceEdges).toBe(false);
 		expect(state.referenceEdgeOpacity).toBe(0.5);
@@ -1277,7 +1127,7 @@ describe('StudioState agent skill update badge', () => {
 		// A rebuild keeps the override, another model does not get it, and coming back finds it again
 		await state.triggerRender(false, true);
 		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, 0.15);
-		const other = { ...makeModel('lib/other', '/lib/other/other.py'), has_preview: true };
+		const other = { ...makeModel('lib/other'), has_preview: true };
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(other, 20));
 		await state.selectModel('lib/other');
 		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, null);
@@ -1303,7 +1153,6 @@ describe('StudioState agent skill update badge', () => {
 describe('StudioState app update badge', () => {
 	let state: StudioState;
 	const available = {
-		current_version: 'v0.3.1',
 		latest_version: '0.4.0',
 		update_available: true,
 		release_url: 'https://github.com/slidercad/slidercad/releases/tag/v0.4.0',
@@ -1657,9 +1506,9 @@ describe('StudioState read-only libraries', () => {
 		expect(state.writableLibraries.map((l) => l.id)).toEqual(['mine']);
 		expect(state.readOnlyLibraryIds.has('official')).toBe(true);
 
-		state.activeModel = makeModel('official/bin', '/official/bin/bin.py');
+		state.activeModel = makeModel('official/bin');
 		expect(state.activeLibraryReadOnly).toBe(true);
-		state.activeModel = makeModel('mine/clip', '/mine/clip/clip.py');
+		state.activeModel = makeModel('mine/clip');
 		expect(state.activeLibraryReadOnly).toBe(false);
 	});
 
@@ -1798,106 +1647,8 @@ describe('StudioState tags & browse mode', () => {
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
 	});
 
-	it('computes knownTags and explorerTags and toggles multi-tag and untagged filters', () => {
-		const caddy = {
-			...makeModel('lib/caddy', '/lib/caddy.py'),
-			tags: ['Gridfinity', 'Storage'],
-			presets: [{ key: 'small', label: 'Small', source: 'user', tags: ['Compact'] }],
-		};
-		const knob = makeModel('lib/knob', '/lib/knob.py');
-		state.config = {
-			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
-			python_path: '',
-			export_dir: '/exports',
-			theme: 'dark',
-		};
-		state.models = [caddy, knob];
-
-		expect(state.knownTags.map((t) => t.label)).toEqual(['Compact', 'Gridfinity', 'Storage']);
-		expect(state.explorerTags.untaggedCount).toBe(1);
-		expect(state.explorerTags.tags.map((t) => `${t.label}:${t.count}`)).toEqual([
-			'Compact:1',
-			'Gridfinity:1',
-			'Storage:1',
-		]);
-
-		state.toggleTagFilter('Gridfinity');
-		expect(state.selectedTagSlugs).toEqual(['gridfinity']);
-		expect(state.hasActiveTagFilter).toBe(true);
-		expect(state.modelTree.length).toBe(1);
-
-		state.toggleTagFilter('compact');
-		expect(state.selectedTagSlugs).toEqual(['gridfinity', 'compact']);
-
-		state.toggleUntaggedFilter();
-		expect(state.filterUntagged).toBe(true);
-		expect(state.selectedTagSlugs).toEqual([]);
-
-		state.clearExplorerFilters();
-		expect(state.hasActiveTagFilter).toBe(false);
-		expect(state.isFiltering).toBe(false);
-	});
-
-	it('filters by Explorer role, facets tags by search/role, and persists tag sort mode', () => {
-		const box = {
-			...makeModel('lib/box', '/lib/box.py'),
-			tags: ['Storage'],
-			presets: [{ key: 'grid', label: 'Grid', source: 'library', tags: ['Gridfinity'] }],
-		};
-		const lug = {
-			...makeModel('lib/lug', '/lib/lug.py'),
-			role: 'component' as const,
-			tags: ['Hardware'],
-		};
-		const screw = {
-			...makeModel('lib/screw', '/lib/screw.py'),
-			role: 'spec' as const,
-			tags: ['Fastener'],
-		};
-		state.config = {
-			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
-			python_path: '',
-			export_dir: '/exports',
-			theme: 'dark',
-		};
-		state.models = [box, lug, screw];
-
-		expect(state.availableRoles).toEqual(['model', 'component', 'spec']);
-
-		// Role filter facets explorerTags
-		state.toggleRoleFilter('component');
-		expect(state.hasActiveRoleFilter).toBe(true);
-		expect(state.hasActiveFilterDrawer).toBe(true);
-		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Hardware']);
-
-		state.clearRoleFilters();
-		expect(state.hasActiveRoleFilter).toBe(false);
-
-		// Search query facets explorerTags
-		state.searchQuery = 'grid';
-		expect(state.explorerTags.tags.map((t) => t.label)).toEqual(['Gridfinity', 'Storage']);
-
-		state.clearExplorerFilters();
-		expect(state.tagSort).toBe('alpha');
-		state.toggleTagSort();
-		expect(state.tagSort).toBe('count');
-		state.toggleTagSort();
-		expect(state.tagSort).toBe('alpha');
-	});
-
-	it('tracks per-node collapse overrides with defaultCollapsed', () => {
-		expect(state.isNodeCollapsed('n1', true)).toBe(true);
-		expect(state.isNodeCollapsed('n2', false)).toBe(false);
-
-		state.toggleNodeCollapsed('n1', true);
-		expect(state.isNodeCollapsed('n1', true)).toBe(false);
-
-		state.toggleNodeCollapsed('n2', false);
-		expect(state.isNodeCollapsed('n2', false)).toBe(true);
-	});
-
 	it('selectModel(modelId, initialPresetKey) opens or switches directly to that preset', async () => {
-		const model = makeModel('lib/box', '/lib/box.py');
+		const model = makeModel('lib/box');
 		const detail = makeDetail(model, 10);
 		detail.presets = [
 			...(detail.presets ?? []),
@@ -1925,7 +1676,7 @@ describe('StudioState tags & browse mode', () => {
 	});
 
 	it('syncs model.presets summaries after createPreset, renamePreset, and deletePreset', async () => {
-		const model = makeModel('lib/box', '/lib/box.py');
+		const model = makeModel('lib/box');
 		state.models = [model];
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 10));
 		await state.selectModel('lib/box');
@@ -2003,7 +1754,7 @@ describe('StudioState tags & browse mode', () => {
 				...state.config,
 				libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: libraryReadOnly }],
 			};
-			const model = makeModel('lib/box', '/lib/box.py');
+			const model = makeModel('lib/box');
 			state.models = [model];
 			const detail = makeDetail(model, 10);
 			mockApi.getModel.mockResolvedValueOnce({ ...detail, presets: [...detail.presets!, preset] });
@@ -2081,91 +1832,8 @@ describe('StudioState tags & browse mode', () => {
 		});
 	});
 
-	it('auto-expands folders while filtering and clears filters when revealing a hidden model', () => {
-		const state = new StudioState();
-		state.config.libraries = [{ id: 'lib', name: 'Lib', path: '/lib' }];
-		state.models = [
-			{
-				id: 'lib/bin',
-				local_id: 'bin',
-				library_id: 'lib',
-				library_name: 'Lib',
-				folders: [],
-				folder_labels: [],
-				name: 'Bin',
-				path: '/lib/bin.py',
-				rel_path: 'bin.py',
-				description: '',
-				params_class: 'BinParams',
-				entrypoint: 'create_bin',
-				dir: '/lib',
-				tags: ['Gridfinity'],
-			},
-			makeModel('lib/knob', '/lib/knob.py'),
-		];
-
-		state.collapseAll();
-		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
-
-		state.toggleTagFilter('Gridfinity');
-		expect(state.isFiltering).toBe(true);
-		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-
-		state.revealModelInExplorer('lib/knob');
-		expect(state.hasActiveTagFilter).toBe(false);
-		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-	});
-
-	it('tracks hasExpandedTreeNodes across folders and presets and collapseAll folds both without blocking search', () => {
-		const caddy = {
-			...makeModel('lib/caddy', '/lib/caddy.py'),
-			presets: [
-				{ key: 'base', label: 'Base', source: 'base' },
-				{ key: '13pack', label: '13-Pack', source: 'library', tags: ['RC'] },
-			],
-		};
-		state.config = {
-			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
-			python_path: '',
-			export_dir: '/exports',
-			theme: 'dark',
-		};
-		state.models = [caddy];
-
-		expect(state.hasExpandedTreeNodes).toBe(true);
-		expect(state.canExpandFolders).toBe(false);
-
-		state.toggleNodeCollapsed('lib/caddy', true);
-		expect(state.isNodeCollapsed('lib/caddy', true)).toBe(false);
-
-		state.collapseAll();
-		expect(state.isFolderCollapsed('lib:lib')).toBe(true);
-		expect(state.isNodeCollapsed('lib/caddy', true)).toBe(true);
-		expect(state.hasExpandedTreeNodes).toBe(false);
-		expect(state.canExpandFolders).toBe(true);
-
-		state.expandAllFolders();
-		expect(state.isFolderCollapsed('lib:lib')).toBe(false);
-		expect(state.isNodeCollapsed('lib/caddy', true)).toBe(true);
-		expect(state.hasExpandedTreeNodes).toBe(true);
-		expect(state.canExpandFolders).toBe(false);
-
-		// A subsequent search still auto-expands matching presets
-		state.searchQuery = '13-Pack';
-		const searchedNode = collectPresetModelNodes(state.modelTree)[0];
-		expect(searchedNode.presetsExpandedByDefault).toBe(true);
-		expect(state.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(false);
-		expect(state.hasExpandedTreeNodes).toBe(true);
-		expect(state.canExpandFolders).toBe(false);
-
-		state.collapseAll();
-		expect(state.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(true);
-		expect(state.hasExpandedTreeNodes).toBe(false);
-		expect(state.canExpandFolders).toBe(false);
-	});
-
 	it("saveModelTags moves the user's own tags into a writable library and keeps them local in a read-only one", async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		box.library_tags = ['Gridfinity'];
 		box.user_tags = ['Mine'];
 		state.models = [box];
@@ -2188,8 +1856,8 @@ describe('StudioState tags & browse mode', () => {
 	});
 
 	it('updates models, activeModel, and knownTags when setModelTags succeeds', async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
-		const other = makeModel('lib/tray', '/lib/tray/tray.py');
+		const box = makeModel('lib/box');
+		const other = makeModel('lib/tray');
 		other.tags = ['Desk'];
 		state.models = [box, other];
 		state.activeModelId = 'lib/box';
@@ -2225,7 +1893,7 @@ describe('StudioState tags & browse mode', () => {
 	});
 
 	it('refreshModels syncs tags and preset summaries onto activeModel', async () => {
-		const box = makeModel('lib/box', '/lib/box/box.py');
+		const box = makeModel('lib/box');
 		state.config = {
 			...state.config,
 			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
@@ -2260,8 +1928,8 @@ describe('StudioState tags & browse mode', () => {
 
 describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 	let state: StudioState;
-	const box = makeModel('lib/box', '/lib/box/box.py');
-	const cap = makeModel('lib/cap', '/lib/cap/cap.py');
+	const box = makeModel('lib/box');
+	const cap = makeModel('lib/cap');
 	const wide: Preset = {
 		key: 'wide',
 		label: 'Wide',
@@ -2506,7 +2174,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 	});
 
 	it('handlePresetsChanged syncs summaries, component presets, preferred key, and handles vanished active preset', async () => {
-		const modelWithComp = makeModel('lib/box', '/lib/box/box.py');
+		const modelWithComp = makeModel('lib/box');
 		const detail: ModelDetailResponse = {
 			ok: true,
 			model: modelWithComp,
@@ -2534,8 +2202,6 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 			defaults: { tab: { length: 6 } },
 			components: {
 				'lib/components/tab': {
-					id: 'lib/components/tab',
-					name: 'Tab',
 					defaults: { length: 6 },
 					presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 				},
@@ -2660,7 +2326,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		}
 
 		async function openDynamicModel() {
-			const box = makeModel('lib/box', '/lib/box/box.py');
+			const box = makeModel('lib/box');
 			mockApi.getModel.mockResolvedValueOnce(dynamicDetail(box));
 			mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
 			await state.selectModel('lib/box');
@@ -2676,7 +2342,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		});
 
 		it('does not evaluate a model without dynamic fields', async () => {
-			const box = makeModel('lib/box', '/lib/box/box.py');
+			const box = makeModel('lib/box');
 			mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 			mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
 			await state.selectModel('lib/box');

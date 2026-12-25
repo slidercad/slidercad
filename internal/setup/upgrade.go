@@ -8,12 +8,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 // UpgradePreview is what uv would change if the CAD packages were upgraded.
 type UpgradePreview struct {
-	HasUpdates   bool     `json:"has_updates"`
-	SummaryLines []string `json:"summary_lines"`
+	HasUpdates   bool
+	SummaryLines []string
 }
 
 // PreviewUpgrade runs the upgrade's uv command with --dry-run against the managed venv. A dry
@@ -23,7 +26,7 @@ func PreviewUpgrade(ctx context.Context, opts InstallOptions) (UpgradePreview, e
 	if err != nil {
 		return UpgradePreview{}, err
 	}
-	venvPython := VenvPythonPath(venvDir)
+	venvPython := config.VenvPythonExecutable(venvDir)
 	if _, err := os.Stat(venvPython); err != nil {
 		return UpgradePreview{}, fmt.Errorf("virtual environment python not found at %s", venvPython)
 	}
@@ -35,10 +38,8 @@ func PreviewUpgrade(ctx context.Context, opts InstallOptions) (UpgradePreview, e
 	args, dir := cadInstallPlan(venvPython, filepath.Dir(venvDir), true, FindRequirementsFiles(opts.LibraryRoots))
 	args = append(args, "--dry-run")
 	cmd := exec.CommandContext(ctx, uvPath, args...)
-	configureCmd(cmd)
-	if st, err := os.Stat(dir); err == nil && st.IsDir() {
-		cmd.Dir = dir
-	}
+	proctree.HideConsole(cmd)
+	cmd.Dir = dir
 	// uv prints its plan on stderr.
 	var out bytes.Buffer
 	cmd.Stdout = &out

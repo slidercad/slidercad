@@ -855,10 +855,8 @@ func TestInstallToTargetsWithCustomDirs(t *testing.T) {
 	}
 
 	// Missing custom parent fails with ErrMissingDir
-	missingID := CustomTargetID(ResolveCustomDest(filepath.Join(t.TempDir(), "missing")))
-	missingDirs := []string{filepath.Join(t.TempDir(), "missing")}
-	_, err = InstallToTargets(v2, home, missingDirs, []string{CustomTargetID(ResolveCustomDest(missingDirs[0]))}, testOptions(t))
-	_ = missingID
+	missingDir := filepath.Join(t.TempDir(), "missing")
+	_, err = InstallToTargets(v2, home, []string{missingDir}, []string{CustomTargetID(ResolveCustomDest(missingDir))}, testOptions(t))
 	if !errors.Is(err, ErrMissingDir) {
 		t.Fatalf("expected ErrMissingDir, got %v", err)
 	}

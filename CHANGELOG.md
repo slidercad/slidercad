@@ -12,6 +12,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Your AI agent tells you when SliderCAD itself is at fault**, and offers to draft a bug report, instead of patching the installed app. Update your agent's skill to get this.
 
+### Fixed
+
+- **`register_libraries` no longer fails when a `library.json` has a number or `true` as its `requires`**, or, before Python 3.14, when a library folder cannot be searched. It skips them.
+
 ## [0.14.1] - 2026-12-23
 
 ### Fixed

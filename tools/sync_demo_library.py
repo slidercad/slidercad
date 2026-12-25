@@ -36,25 +36,25 @@ LOCK_HEADER = """\
 # library and the reference library the e2e suite uses. tools/sync_demo_library.py writes it.
 """
 
-# Mirrored file -> path in the slidercad-models checkout. The demo carries the bin, the three
+# The mirrored files, at the same paths in both repositories. The demo carries the bin, the three
 # components it imports and the magnet spec its base links; the library's other models stay upstream.
-MIRRORED: dict[str, str] = {
-    "gridfinity_bin/gridfinity_bin.py": "gridfinity_bin/gridfinity_bin.py",
-    "gridfinity_bin/presets.json": "gridfinity_bin/presets.json",
-    "gridfinity_bin/README.md": "gridfinity_bin/README.md",
-    "components/gridfinity_base/__init__.py": "components/gridfinity_base/__init__.py",
-    "components/gridfinity_base/gridfinity_base.py": "components/gridfinity_base/gridfinity_base.py",
-    "components/gridfinity_base/presets.json": "components/gridfinity_base/presets.json",
-    "components/gridfinity_label_holder/__init__.py": "components/gridfinity_label_holder/__init__.py",
-    "components/gridfinity_label_holder/gridfinity_label_holder.py": "components/gridfinity_label_holder/gridfinity_label_holder.py",
-    "components/gridfinity_label_holder/presets.json": "components/gridfinity_label_holder/presets.json",
-    "components/gridfinity_stacking_lip/__init__.py": "components/gridfinity_stacking_lip/__init__.py",
-    "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py": "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
-    "components/gridfinity_stacking_lip/presets.json": "components/gridfinity_stacking_lip/presets.json",
-    "specs/magnet_disc/__init__.py": "specs/magnet_disc/__init__.py",
-    "specs/magnet_disc/magnet_disc.py": "specs/magnet_disc/magnet_disc.py",
-    "specs/magnet_disc/presets.json": "specs/magnet_disc/presets.json",
-}
+MIRRORED = (
+    "gridfinity_bin/gridfinity_bin.py",
+    "gridfinity_bin/presets.json",
+    "gridfinity_bin/README.md",
+    "components/gridfinity_base/__init__.py",
+    "components/gridfinity_base/gridfinity_base.py",
+    "components/gridfinity_base/presets.json",
+    "components/gridfinity_label_holder/__init__.py",
+    "components/gridfinity_label_holder/gridfinity_label_holder.py",
+    "components/gridfinity_label_holder/presets.json",
+    "components/gridfinity_stacking_lip/__init__.py",
+    "components/gridfinity_stacking_lip/gridfinity_stacking_lip.py",
+    "components/gridfinity_stacking_lip/presets.json",
+    "specs/magnet_disc/__init__.py",
+    "specs/magnet_disc/magnet_disc.py",
+    "specs/magnet_disc/presets.json",
+)
 
 
 def pinned_commit() -> str:
@@ -88,7 +88,7 @@ def main() -> int:
     head = git(upstream, "rev-parse", "HEAD")
     if not args.check:
         # The pin names a commit, so the bytes copied must be that commit's.
-        uncommitted = git(upstream, "status", "--porcelain", "--", *MIRRORED.values())
+        uncommitted = git(upstream, "status", "--porcelain", "--", *MIRRORED)
         if uncommitted:
             print(f"ERROR commit these in {upstream} first; CI checks out the pinned commit:", file=sys.stderr)
             print(uncommitted, file=sys.stderr)
@@ -96,14 +96,13 @@ def main() -> int:
 
     drifted: list[str] = []
     absent: list[str] = []
-    for rel, up_rel in MIRRORED.items():
-        src = upstream / up_rel
+    for rel in MIRRORED:
+        src = upstream / rel
         dst = DEMO / rel
         if not src.is_file():
-            absent.append(up_rel)
+            absent.append(rel)
             continue
-        same = dst.is_file() and src.read_bytes() == dst.read_bytes()
-        if same:
+        if dst.is_file() and src.read_bytes() == dst.read_bytes():
             continue
         drifted.append(rel)
         if not args.check:

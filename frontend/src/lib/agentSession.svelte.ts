@@ -4,7 +4,7 @@ import { studio } from './studioState.svelte';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 /** What the session needs of the terminal on the page. */
-export interface AgentTerminal {
+interface AgentTerminal {
 	/** Its size in the pane as that is laid out now. */
 	size(): TerminalSize;
 	write(output: Uint8Array): void;

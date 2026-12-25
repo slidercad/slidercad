@@ -49,35 +49,36 @@ verification** for SliderCAD across Features **F1–F18** and **Tiers 1–4**:
        running them here only made the gate slow and vague about what broke.
 - **Host Isolation**: `startServer` creates a per-test `t.TempDir()` containing
   isolated `home/`, `xdg_config/`, `xdg_data/`, `xdg_cache/`, `appdata/`,
-  `localappdata/`, `exports/`, and `workspace/`, overriding `HOME`,
-  `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `APPDATA`, and
-  `LOCALAPPDATA`. Host user config (`~/.config/slidercad`) is never mutated, and
-  no test writes into a real model library checkout — the reference-library
-  tests copy it into a `t.TempDir()` first.
+  `localappdata/` and `exports/`, overriding `HOME`, `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `APPDATA`, and `LOCALAPPDATA`. Host user
+  config (`~/.config/slidercad`) is never mutated, and no test writes into a
+  real model library checkout — the reference-library tests copy it into a
+  `t.TempDir()` first.
 - **Parallel by Default**: host isolation lets every test call `t.Parallel()`
   (four at a time on a CI runner), and setup the tests share (the frontend and
   server builds) runs once behind a `sync.Once`. A test that times something
   leaves `t.Parallel()` out and says why: Go runs it alone, before the parallel
   tests start.
-- **Process-Group Teardown**: Both `startServer` and `startWorker` spawn child
-  processes through `setProcessGroup` and register `t.Cleanup` handlers that
-  terminate, wait for exit, escalate to a kill of the whole tree, and ensure
-  zero orphaned Python worker processes remain. The POSIX implementation uses
-  `Setpgid` plus signals to `-pgid`; the Windows one uses
+- **Process-Group Teardown**: `startServer` and `startWorker` both run their
+  program through `startProcess`, which puts it in a process group of its own
+  and registers a `t.Cleanup` that terminates it, waits for it to exit, and
+  kills whatever is left of the tree, so no Python worker is orphaned. The POSIX
+  implementation uses `Setpgid` plus signals to `-pgid`; the Windows one uses
   `CREATE_NEW_PROCESS_GROUP` plus `taskkill /T /F`.
 - **Honest CAD Capability Gating (`E2E_REQUIRE_CAD=1`)**:
     - `hasRealCAD(pythonPath)` executes
       `python -c "import build123d, ocp_tessellate"` with a clean `PYTHONPATH`
       (no mocks).
     - **Control-plane tests** (IPC auth, AST discovery, PEP 604 typing, UTF-8
-      BOM, config/presets, watcher/SSE, cancel/respawn, security middleware) use
-      `tests/e2e/fixtures/mock_cad/` on `PYTHONPATH` **only** when real
-      `build123d` is unavailable.
+      BOM, config/presets, watcher/SSE, cancel/respawn, security middleware)
+      always use `tests/e2e/fixtures/mock_cad/` on `PYTHONPATH`, also where real
+      `build123d` is installed, so they are quick and behave the same
+      everywhere.
     - **Real-CAD geometry tests** (`T1-F4-03`, `T1-F4-04`, `T1-F7-03`..`05`,
-      `T4-01/RealCAD`, `T4-02/RealCAD`) call `requireRealCAD(t)`: they **never**
-      load `mock_cad`, `t.Skip` when CAD libs are absent in non-strict mode, and
-      **`t.Fatalf`** when `E2E_REQUIRE_CAD=1` is set so no release gate can
-      silently skip.
+      `T1-F18-07`, `T4-01/RealCAD`, `T4-02/RealCAD`) call `requireRealCAD(t)`:
+      they **never** load `mock_cad`, `t.Skip` when CAD libs are absent in
+      non-strict mode, and **`t.Fatalf`** when `E2E_REQUIRE_CAD=1` is set so no
+      release gate can silently skip.
 
 ---
 
@@ -85,12 +86,15 @@ verification** for SliderCAD across Features **F1–F18** and **Tiers 1–4**:
 
 ```text
 tests/e2e/
-├── harness_test.go            # TestMain, binary builder, isolated env, process-group reaper, SSE client, CAD probe
+├── harness_test.go            # TestMain, binary builder, Python, CAD and library lookup, temporary libraries
+├── harness_processes_test.go  # The server and worker processes in their isolated environment, and the HTTP and SSE clients
+├── harness_checks_test.go     # Reading JSON answers, schemas, geometry and exported files
+├── procgroup_*_test.go        # Process groups on POSIX and Windows
 ├── tier1_worker_test.go       # T1-F1-* .. T1-F7-*  (Worker IPC, source updates, typing/BOM, perf, discovery, slidercad package, modelID/export)
-├── tier1_server_test.go       # T1-F8-* .. T1-F10-*, T1-F12-* .. T1-F14-* (Config/Presets, watcher, supervision, setup, security, SSE, -tags server, scaffold)
-├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library discovery, frontend build/CSS/chunks/CSP, SPA asset serving, UX config/SSE/export quality, packaging version sync, licensing layout & the `slidercad-cli` launcher)
-├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, Host/Origin/415/413, proto guards)
-├── tier3_interactions_test.go # T3-01 .. T3-06 (pairwise cross-feature workflows)
+├── tier1_server_test.go       # T1-F8-* .. T1-F10-*, T1-F12-* .. T1-F14-* (Config/Presets, watcher, supervision, setup, security, -tags server, demo scaffold)
+├── tier1_artifacts_test.go    # T1-F11-*, T1-F15-* .. T1-F18-* (reference library discovery, frontend build/CSS/chunks/CSP, SPA asset serving, export quality, licensing layout & the `slidercad-cli` launcher)
+├── tier2_boundaries_test.go   # T2-01 .. T2-28 (boundary, malformed JSON, >128KB pipe, SIGKILL, idle cancel, Origin/415/413, proto guards)
+├── tier3_interactions_test.go # T3-01 .. T3-07 (pairwise cross-feature workflows)
 ├── tier4_scenarios_test.go    # T4-01 .. T4-02 (demo_library, reference-library workflow)
 └── fixtures/
     ├── mock_cad/              # Pure-Python build123d / ocp_tessellate / OCP stubs (control-plane IPC only)
@@ -100,9 +104,11 @@ tests/e2e/
     └── models/                # Synthetic opaque-box CAD test models
         ├── arbitrary_script.py
         ├── curved_export.py
+        ├── dynamic_limits.py
         ├── infinite_loop.py
         ├── runtime_error.py
         ├── shared/{alpha.py,beta.py}
+        ├── specs/hinge_screw/
         ├── stdlib_dataclass.py
         ├── stdout_flood.py
         ├── sub/widget.py
@@ -127,7 +133,8 @@ Python resolution order in `resolvePython(t)`:
 2. `<repo>/.venv/bin/python`
 3. SliderCAD's own managed venv (`~/.local/share/slidercad/venv/bin/python`, or
    the macOS `~/Library/Caches/slidercad/venv/bin/python` equivalent)
-4. `python3.14`, `python3.13`, `python3.12`, `python3.11`, `python3` in `PATH`.
+4. `python3.14`, `python3.13`, `python3.12`, `python3.11`, `python3`, `python`
+   in `PATH`.
 
 Reference-library resolution order in `referenceLibraryDir(t)`:
 

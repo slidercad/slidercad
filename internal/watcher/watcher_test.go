@@ -8,7 +8,22 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
+
+// expectEvent waits for the next path a watcher reports, which must be want.
+func expectEvent(t *testing.T, events <-chan string, want string) {
+	t.Helper()
+	select {
+	case got := <-events:
+		if got != want {
+			t.Fatalf("change reported for %q, want %q", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for a change to %q", want)
+	}
+}
 
 func TestIsPresetFilename(t *testing.T) {
 	cases := []struct {
@@ -58,9 +73,7 @@ func TestWatcherMultiRootAndNestedDirCreation(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 
 	pyPath := filepath.Join(nestedDir, "bin.py")
-	if err := os.WriteFile(pyPath, []byte("def create_bin(): return None\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, pyPath, "def create_bin(): return None\n")
 
 	select {
 	case <-pyEvents:
@@ -70,41 +83,19 @@ func TestWatcherMultiRootAndNestedDirCreation(t *testing.T) {
 
 	// 2. Writing presets.json in rootB triggers onPresetChange
 	presetPath := filepath.Join(rootB, "presets.json")
-	if err := os.WriteFile(presetPath, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, presetPath, "{}\n")
 
-	select {
-	case got := <-presetEvents:
-		if got != presetPath {
-			t.Fatalf("expected preset event %q, got %q", presetPath, got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for preset change event in second root")
-	}
+	expectEvent(t, presetEvents, presetPath)
 
 	// 3. Writing <stem>.presets.json in rootB also triggers onPresetChange
 	stemPresetPath := filepath.Join(rootB, "standalone.presets.json")
-	if err := os.WriteFile(stemPresetPath, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, stemPresetPath, "{}\n")
 
-	select {
-	case got := <-presetEvents:
-		if got != stemPresetPath {
-			t.Fatalf("expected stem preset event %q, got %q", stemPresetPath, got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for <stem>.presets.json change event")
-	}
+	expectEvent(t, presetEvents, stemPresetPath)
 
 	// 4. Temp/corrupt preset files must NOT trigger onPresetChange
-	if err := os.WriteFile(filepath.Join(rootB, "presets.json.tmp"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rootB, "presets.json.corrupt.20261123T000000Z"), []byte("bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(rootB, "presets.json.tmp"), "{}")
+	testutil.WriteFile(t, filepath.Join(rootB, "presets.json.corrupt.20261123T000000Z"), "bad")
 	select {
 	case unexpected := <-presetEvents:
 		t.Fatalf("unexpected preset event for ignored temp/corrupt file: %q", unexpected)
@@ -113,17 +104,8 @@ func TestWatcherMultiRootAndNestedDirCreation(t *testing.T) {
 
 	// 5. Writing library.json triggers onPyChange so worker refreshes manifests & namespaces
 	manifestPath := filepath.Join(rootB, "library.json")
-	if err := os.WriteFile(manifestPath, []byte(`{"id":"root_b"}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got := <-pyEvents:
-		if got != manifestPath {
-			t.Fatalf("expected library.json py event %q, got %q", manifestPath, got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for library.json change event")
-	}
+	testutil.WriteFile(t, manifestPath, `{"id":"root_b"}`+"\n")
+	expectEvent(t, pyEvents, manifestPath)
 }
 
 func TestWatcherRapidConcurrentWritesNoDataRace(t *testing.T) {
@@ -152,15 +134,9 @@ func TestWatcherRapidConcurrentWritesNoDataRace(t *testing.T) {
 
 	// Rapidly overwrite .py, presets.json, and <stem>.presets.json across debounce boundaries
 	for i := 0; i < 15; i++ {
-		if err := os.WriteFile(filepath.Join(root, "part.py"), []byte(fmt.Sprintf("x = %d\n", i)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, "presets.json"), []byte(fmt.Sprintf(`{"i":%d}`, i)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(root, "part.presets.json"), []byte(fmt.Sprintf(`{"i":%d}`, i)), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		testutil.WriteFile(t, filepath.Join(root, "part.py"), fmt.Sprintf("x = %d\n", i))
+		testutil.WriteFile(t, filepath.Join(root, "presets.json"), fmt.Sprintf(`{"i":%d}`, i))
+		testutil.WriteFile(t, filepath.Join(root, "part.presets.json"), fmt.Sprintf(`{"i":%d}`, i))
 		time.Sleep(45 * time.Millisecond)
 	}
 
@@ -210,9 +186,7 @@ func TestWatcherStopWaitsForInFlightCallback(t *testing.T) {
 	}
 
 	pyFile := filepath.Join(root, "part.py")
-	if err := os.WriteFile(pyFile, []byte("x = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, pyFile, "x = 1\n")
 
 	select {
 	case <-entered:
@@ -221,9 +195,7 @@ func TestWatcherStopWaitsForInFlightCallback(t *testing.T) {
 	}
 
 	// Trigger another pending debounce timer while callback is blocked, then call Stop()
-	if err := os.WriteFile(pyFile, []byte("x = 2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, pyFile, "x = 2\n")
 
 	stopDone := make(chan struct{})
 	go func() {
@@ -271,9 +243,7 @@ func TestIsEditorTempFile(t *testing.T) {
 func TestWatcherReportsAddedAndModifiedFiles(t *testing.T) {
 	root := t.TempDir()
 	existing := filepath.Join(root, "old.py")
-	if err := os.WriteFile(existing, []byte("x = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, existing, "x = 1\n")
 
 	var mu sync.Mutex
 	got := map[string]bool{}
@@ -296,17 +266,11 @@ func TestWatcherReportsAddedAndModifiedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(80 * time.Millisecond)
-	if err := os.WriteFile(added, []byte("y = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(existing, []byte("x = 2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, added, "y = 1\n")
+	testutil.WriteFile(t, existing, "x = 2\n")
 	// Scratch files and non-model files are never reported.
 	for _, name := range []string{".#new.py", "#new.py#", "new.py~", "notes.txt"} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte("z"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		testutil.WriteFile(t, filepath.Join(root, name), "z")
 	}
 
 	deadline := time.After(3 * time.Second)
@@ -344,9 +308,7 @@ func TestWatcherReportsFilesInMovedInFolder(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(staging, "clip"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(staging, "clip", "clip.py"), []byte("a = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(staging, "clip", "clip.py"), "a = 1\n")
 
 	paths := make(chan FileChange, 8)
 	w := New(nil, nil)
@@ -384,17 +346,8 @@ func TestWatcherReportsReadmeChanges(t *testing.T) {
 	}
 
 	readme := filepath.Join(model, "README.md")
-	if err := os.WriteFile(readme, []byte("# Bin\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got := <-readmes:
-		if got != readme {
-			t.Fatalf("README event %q, want %q", got, readme)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for README change")
-	}
+	testutil.WriteFile(t, readme, "# Bin\n")
+	expectEvent(t, readmes, readme)
 	select {
 	case p := <-pyEvents:
 		t.Fatalf("a README change reloaded models: %q", p)
@@ -454,22 +407,16 @@ func TestWatcherReportsUserPresetChanges(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, path, "{}")
 	expectPresets("for a new file in a new folder")
-	if err := os.WriteFile(path, []byte(`{"presets":{}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, path, `{"presets":{}}`)
 	expectPresets("for an edit")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	expectPresets("for a removed file")
 
-	if err := os.WriteFile(filepath.Join(userPresets, "my-lib", "notes.py"), []byte("x = 1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.WriteFile(t, filepath.Join(userPresets, "my-lib", "notes.py"), "x = 1")
 	select {
 	case p := <-presetEvents:
 		t.Fatalf("a file that holds no presets was reported: %s", p)

@@ -22,12 +22,7 @@ func TestSyncCLIFilesWritesTreesAndRemovesStaleFiles(t *testing.T) {
 		filepath.Join(dst, "stray.txt"),
 	}
 	for _, p := range stale {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte("stale"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, p, "stale")
 	}
 
 	if err := SyncCLIFiles(dst, cli, sdk); err != nil {

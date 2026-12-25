@@ -4,6 +4,7 @@ package proctree
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 	"time"
 )
@@ -17,6 +18,9 @@ type Tree struct {
 func Attach(process *os.Process) *Tree {
 	return &Tree{process: process}
 }
+
+// HideConsole does nothing: only Windows opens a console window for a program.
+func HideConsole(*exec.Cmd) {}
 
 // End asks the tree to end, as closing its terminal would, and kills what is left once done closes or
 // the grace period is over.

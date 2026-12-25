@@ -165,9 +165,10 @@ helpers from the `slidercad` package (or plain
 `dataclasses.field(metadata=...)`):
 
 - **`param(...)` / `param_list(...)`:** Attach labels, units (`mm`, `°`, `deg`),
-  bounds (`min`, `max`, `step`), help text (`desc`), and conditional visibility
-  (`when={"shape": ["L", "T"]}`). `min`, `max` and `when` can also be functions
-  of the params, for a limit or a condition a fixed value cannot express.
+  bounds (`min`, `max`, `step`), help text (`description`), and conditional
+  visibility (`when={"shape": ["L", "T"]}`). `min`, `max` and `when` can also be
+  functions of the params, for a limit or a condition a fixed value cannot
+  express.
 - **`Literal[...]` / `Enum`:** Renders as a dropdown.
 - **`Optional[T]` (`T | None`):** Renders an **Auto** toggle so `create_<stem>`
   can compute a default when left `None`.

@@ -5,8 +5,9 @@
 	 * /usr/local/bin, as VS Code does for `code`.
 	 */
 	import * as api from '../lib/api';
-	import { copyText } from '../lib/clipboard';
 	import { cliStatusHint } from '../lib/cliCommand';
+	import { Copier } from '../lib/copier.svelte';
+	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import type { CliStatus } from '../lib/types';
 	import FormField from './FormField.svelte';
@@ -21,15 +22,14 @@
 	let status = $state<CliStatus | null>(null);
 	let installing = $state(false);
 	let error = $state('');
-	let copied = $state(false);
-	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	const copier = new Copier();
 
 	export async function refresh(): Promise<void> {
 		error = '';
 		try {
 			status = await api.getCliStatus();
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		}
 	}
 
@@ -39,18 +39,10 @@
 		try {
 			status = await api.installCli();
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		} finally {
 			installing = false;
 		}
-	}
-
-	async function copyPath(): Promise<void> {
-		if (!status?.path) return;
-		await copyText(status.path);
-		copied = true;
-		clearTimeout(copiedTimer);
-		copiedTimer = setTimeout(() => (copied = false), 1500);
 	}
 </script>
 
@@ -61,12 +53,13 @@
 			{cliStatusHint(status!, studio.os)}
 		{/snippet}
 		{#if status.path}
+			{@const path = status.path}
 			<PathInput
 				id="settings-cli-path"
-				value={status.path}
+				value={path}
 				readonly
-				actionLabel={copied ? 'Copied' : 'Copy'}
-				onaction={() => void copyPath()}
+				actionLabel={copier.copied ? 'Copied' : 'Copy'}
+				onaction={() => void copier.copy(path)}
 			/>
 			{#if status.can_install}
 				<button

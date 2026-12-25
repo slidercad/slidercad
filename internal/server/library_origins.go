@@ -67,12 +67,8 @@ func originFor(prev []config.Library, li libraryInput) config.LibraryOrigin {
 			return config.LibraryOrigin{}
 		}
 	}
-	for _, p := range prev {
-		if config.SamePath(p.Path, li.Path) {
-			return p.Origin
-		}
-	}
-	return config.LibraryOrigin{}
+	atPath, _ := libraryAt(prev, li.Path)
+	return atPath.Origin
 }
 
 // rememberPendingOrigin holds the origin of a folder downloaded during
@@ -168,7 +164,7 @@ func (s *Server) fetchStarter(ctx context.Context, dir string, progress func(rem
 	if archiveURL == nil {
 		archiveURL = remote.ArchiveURL
 	}
-	_, err = remote.DownloadArchive(ctx, remote.DownloadOptions{
+	err = remote.DownloadArchive(ctx, remote.DownloadOptions{
 		URL:       archiveURL(starterOwner, starterRepo, "HEAD"),
 		TargetDir: dir,
 		Label:     starterLabel,

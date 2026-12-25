@@ -1,30 +1,21 @@
 <script lang="ts">
-	import { copyText } from '../lib/clipboard';
+	import { Copier } from '../lib/copier.svelte';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
-	import { formatOpacityRange } from '../lib/referenceDisplay';
 	import { studio } from '../lib/studioState.svelte';
-	import Alert from './Alert.svelte';
-	import LucideCheck from '~icons/lucide/check';
-	import LucideChevronUp from '~icons/lucide/chevron-up';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
 	import LucideCode from '~icons/lucide/code';
-	import LucideCopy from '~icons/lucide/copy';
 	import LucideDownload from '~icons/lucide/download';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
-	import LucideEye from '~icons/lucide/eye';
-	import LucideEyeOff from '~icons/lucide/eye-off';
+	import ReferenceMenu from './ReferenceMenu.svelte';
+	import StatusDrawer from './StatusDrawer.svelte';
 
 	let elapsedMs = $state(0);
 	let errorDrawerOpen = $state(false);
 	let warningDrawerOpen = $state(false);
-	let referenceMenuOpen = $state(false);
-	let referenceMenuEl = $state<HTMLDivElement | null>(null);
-	let copied = $state(false);
-	let copiedWarning = $state(false);
-	let lastErrorKey = '';
-	let lastWarningKey = '';
+	const errorCopier = new Copier();
+	const warningCopier = new Copier();
 
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
 	let hasModelError = $derived(studio.activeModelBroken);
@@ -71,172 +62,52 @@
 		return () => clearInterval(timer);
 	});
 
-	$effect(() => {
+	// A new failure opens its details; one that is fixed takes them away.
+	let failureKey = $derived.by(() => {
 		const failure = studio.modelFailure;
-		if (failure) {
-			const key = `${failure.stage}\n${failure.message}\n${failure.traceback}`;
-			if (key !== lastErrorKey) {
-				lastErrorKey = key;
-				errorDrawerOpen = true;
-				copied = false;
-			}
-		} else {
-			lastErrorKey = '';
-			errorDrawerOpen = false;
-		}
-
-		const warning = studio.status.kind === 'ok' ? (studio.status.previewWarning ?? '') : '';
-		const warningTb = studio.status.kind === 'ok' ? (studio.status.previewTraceback ?? '') : '';
-		if (!warning) {
-			lastWarningKey = '';
-			warningDrawerOpen = false;
-			copiedWarning = false;
-		} else {
-			const warningKey = `${warning}\n${warningTb}`;
-			if (warningKey !== lastWarningKey) {
-				lastWarningKey = warningKey;
-				copiedWarning = false;
-			}
-		}
+		return failure ? `${failure.stage}\n${failure.message}\n${failure.traceback}` : '';
 	});
-
 	$effect(() => {
-		if (!studio.activeModelHasPreview || hasModelError) {
-			referenceMenuOpen = false;
-		}
+		errorDrawerOpen = failureKey !== '';
+		errorCopier.reset();
 	});
 
+	let warning = $derived(studio.status.kind === 'ok' ? (studio.status.previewWarning ?? '') : '');
+	let warningTraceback = $derived(studio.status.kind === 'ok' ? studio.status.previewTraceback : undefined);
 	$effect(() => {
-		if (!referenceMenuOpen) return;
-		const onPointerDown = (e: PointerEvent) => {
-			const target = e.target as Node | null;
-			if (referenceMenuEl && target && !referenceMenuEl.contains(target)) {
-				referenceMenuOpen = false;
-			}
-		};
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === 'Escape') {
-				referenceMenuOpen = false;
-			}
-		};
-		window.addEventListener('pointerdown', onPointerDown);
-		window.addEventListener('keydown', onKeyDown);
-		return () => {
-			window.removeEventListener('pointerdown', onPointerDown);
-			window.removeEventListener('keydown', onKeyDown);
-		};
+		if (!warning) warningDrawerOpen = false;
 	});
-
-	async function copyWarning() {
-		if (studio.status.kind !== 'ok' || !studio.status.previewWarning) return;
-		const text = studio.status.previewTraceback
-			? `${studio.status.previewWarning}\n\n${studio.status.previewTraceback}`
-			: studio.status.previewWarning;
-		await copyText(text);
-		copiedWarning = true;
-		setTimeout(() => {
-			copiedWarning = false;
-		}, 1500);
-	}
-
-	async function copyError() {
-		const failure = studio.modelFailure;
-		if (!failure) return;
-		const text = failure.traceback ? `${failure.message}\n\n${failure.traceback}` : failure.message;
-		await copyText(text);
-		copied = true;
-		setTimeout(() => {
-			copied = false;
-		}, 1500);
-	}
+	let warningKey = $derived(`${warning}\n${warningTraceback}`);
+	$effect(() => {
+		void warningKey;
+		warningCopier.reset();
+	});
 </script>
 
 <div
 	class="viewport-status-bar @container relative grid min-h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 py-1 text-xs @[520px]:gap-3"
 >
 	{#if studio.modelFailure && errorDrawerOpen}
-		<div
-			class="absolute right-2 bottom-full left-2 z-20 mb-2 max-h-72 overflow-y-auto rounded-box border border-error/30 bg-base-100 shadow-lg"
-		>
-			<Alert
-				variant="error"
-				title={studio.modelFailure.title}
-				class="rounded-box border-0 select-text"
-				onDismiss={() => (errorDrawerOpen = false)}
-			>
-				{#snippet action()}
-					<button
-						type="button"
-						class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-field p-0 text-current opacity-75 transition-colors hover:bg-error/15 hover:opacity-100 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid"
-						title={copied ? 'Copied!' : 'Copy error'}
-						aria-label={copied ? 'Copied error to clipboard' : 'Copy error to clipboard'}
-						onclick={copyError}
-					>
-						{#if copied}
-							<LucideCheck class="h-3.5 w-3.5" aria-hidden="true" />
-						{:else}
-							<LucideCopy class="h-3.5 w-3.5" aria-hidden="true" />
-						{/if}
-					</button>
-				{/snippet}
-				{#if studio.modelFailure.summary}
-					<p class="select-text">{studio.modelFailure.summary}</p>
-				{/if}
-				<p class="font-mono break-words whitespace-pre-wrap select-text">{studio.modelFailure.message}</p>
-				{#if studio.modelFailure.traceback}
-					<details class="w-full pt-1">
-						<summary class="cursor-pointer text-3xs opacity-75 select-none">
-							Show Python traceback
-						</summary>
-						<pre
-							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{studio
-								.modelFailure.traceback}</pre>
-					</details>
-				{/if}
-			</Alert>
-		</div>
+		<StatusDrawer
+			variant="error"
+			title={studio.modelFailure.title}
+			summary={studio.modelFailure.summary}
+			message={studio.modelFailure.message}
+			traceback={studio.modelFailure.traceback}
+			copier={errorCopier}
+			onDismiss={() => (errorDrawerOpen = false)}
+		/>
 	{/if}
 
-	{#if studio.status.kind === 'ok' && studio.status.previewWarning && warningDrawerOpen}
-		<div
-			class="absolute right-2 bottom-full left-2 z-20 mb-2 max-h-60 overflow-y-auto rounded-box border border-warning/40 bg-base-100 shadow-lg"
-		>
-			<Alert
-				variant="warning"
-				title="Preview Warning"
-				class="rounded-box border-0 select-text"
-				onDismiss={() => (warningDrawerOpen = false)}
-			>
-				{#snippet action()}
-					<button
-						type="button"
-						class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-field p-0 text-current opacity-75 transition-colors hover:bg-warning/15 hover:opacity-100 focus-visible:outline-offset-1 focus-visible:outline-current focus-visible:outline-solid"
-						title={copiedWarning ? 'Copied!' : 'Copy warning'}
-						aria-label={copiedWarning ? 'Copied warning to clipboard' : 'Copy warning to clipboard'}
-						onclick={copyWarning}
-					>
-						{#if copiedWarning}
-							<LucideCheck class="h-3.5 w-3.5" aria-hidden="true" />
-						{:else}
-							<LucideCopy class="h-3.5 w-3.5" aria-hidden="true" />
-						{/if}
-					</button>
-				{/snippet}
-				<p class="font-mono break-words whitespace-pre-wrap select-text">
-					{studio.status.previewWarning}
-				</p>
-				{#if studio.status.previewTraceback}
-					<details class="w-full pt-1">
-						<summary class="cursor-pointer text-3xs opacity-75 select-none">
-							Show Python traceback
-						</summary>
-						<pre
-							class="mt-1 max-h-48 overflow-x-auto rounded bg-base-300/60 p-2 font-mono text-3xs whitespace-pre-wrap select-text">{studio
-								.status.previewTraceback}</pre>
-					</details>
-				{/if}
-			</Alert>
-		</div>
+	{#if warning && warningDrawerOpen}
+		<StatusDrawer
+			variant="warning"
+			title="Preview Warning"
+			message={warning}
+			traceback={warningTraceback}
+			copier={warningCopier}
+			onDismiss={() => (warningDrawerOpen = false)}
+		/>
 	{/if}
 
 	{#if !studio.activeModel}
@@ -357,13 +228,13 @@
 						{/if}
 					</span>
 				</div>
-				{#if studio.status.previewWarning}
+				{#if warning}
 					<button
 						type="button"
 						class="tone-text--warning btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-medium opacity-(--status-bar-alert-opacity) btn-xs hover:border-transparent hover:bg-warning/15 hover:opacity-100"
 						aria-expanded={warningDrawerOpen}
 						aria-label="Toggle preview warning details"
-						title={studio.status.previewWarning}
+						title={warning}
 						onclick={() => (warningDrawerOpen = !warningDrawerOpen)}
 					>
 						<LucideTriangleAlert class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -376,121 +247,7 @@
 		<!-- Right cluster: reference display menu & primary Export modal trigger -->
 		<div class="flex items-center gap-1.5 justify-self-end">
 			{#if studio.activeModelHasPreview && !hasModelError}
-				<div class="relative" bind:this={referenceMenuEl}>
-					<button
-						type="button"
-						class="btn h-6 min-h-0 gap-1 px-2 btn-xs {studio.showReference
-							? 'border border-base-300 btn-ghost'
-							: 'btn-ghost opacity-60'}"
-						aria-haspopup="true"
-						aria-expanded={referenceMenuOpen}
-						title="Reference geometry display options"
-						onclick={() => (referenceMenuOpen = !referenceMenuOpen)}
-					>
-						{#if studio.showReference}
-							<LucideEye class="h-3.5 w-3.5" aria-hidden="true" />
-						{:else}
-							<LucideEyeOff class="h-3.5 w-3.5" aria-hidden="true" />
-						{/if}
-						<span class="hidden @[360px]:inline">Reference</span>
-						<LucideChevronUp
-							class="h-3 w-3 opacity-60 transition-transform {referenceMenuOpen ? 'rotate-180' : ''}"
-							aria-hidden="true"
-						/>
-					</button>
-
-					{#if referenceMenuOpen}
-						<div
-							class="absolute right-0 bottom-full z-30 mb-2 w-56 space-y-2.5 rounded-box border border-(--dropdown-border-color) bg-base-100 p-3 shadow-(--dropdown-shadow)"
-							role="dialog"
-							aria-label="Reference geometry options"
-						>
-							<div class="flex items-center justify-between gap-2">
-								<span class="hint font-semibold">Reference Geometry</span>
-								{#if studio.referenceDisplayCustomized}
-									<button
-										type="button"
-										class="link text-3xs link-hover opacity-65 hover:opacity-100"
-										onclick={() => studio.resetReferenceDisplay()}
-									>
-										Reset
-									</button>
-								{/if}
-							</div>
-
-							<label class="flex cursor-pointer items-center justify-between gap-2 select-none">
-								<span class="text-xs">Visible</span>
-								<input
-									type="checkbox"
-									class="toggle toggle-primary toggle-xs"
-									checked={studio.showReference}
-									onchange={() => studio.toggleShowReference()}
-								/>
-							</label>
-
-							<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
-								<div class="flex items-center justify-between gap-2">
-									<label for="reference-opacity-range" class="text-xs">Opacity</label>
-									<span class="path-text tabular-nums">
-										{formatOpacityRange(studio.referenceOpacity)}
-									</span>
-								</div>
-								<input
-									id="reference-opacity-range"
-									type="range"
-									class="range w-full range-primary range-xs"
-									min="0.05"
-									max="1"
-									step="0.05"
-									value={studio.referenceOpacity.max}
-									disabled={!studio.showReference}
-									oninput={(e) =>
-										studio.setReferenceOpacity(Number((e.currentTarget as HTMLInputElement).value))}
-								/>
-							</div>
-
-							<label
-								class="flex items-center justify-between gap-2 select-none {studio.showReference
-									? 'cursor-pointer'
-									: 'cursor-not-allowed opacity-45'}"
-							>
-								<span class="text-xs">Show edges</span>
-								<input
-									type="checkbox"
-									class="toggle toggle-primary toggle-xs"
-									checked={studio.showReferenceEdges}
-									disabled={!studio.showReference}
-									onchange={() => studio.toggleShowReferenceEdges()}
-								/>
-							</label>
-
-							{#if studio.showReferenceEdges}
-								<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
-									<div class="flex items-center justify-between gap-2">
-										<label for="reference-edge-opacity-range" class="text-xs">Edge opacity</label>
-										<span class="path-text tabular-nums">
-											{Math.round(studio.referenceEdgeOpacity * 100)}%
-										</span>
-									</div>
-									<input
-										id="reference-edge-opacity-range"
-										type="range"
-										class="range w-full range-primary range-xs"
-										min="0.05"
-										max="1"
-										step="0.05"
-										value={studio.referenceEdgeOpacity}
-										disabled={!studio.showReference}
-										oninput={(e) =>
-											studio.setReferenceEdgeOpacity(
-												Number((e.currentTarget as HTMLInputElement).value),
-											)}
-									/>
-								</div>
-							{/if}
-						</div>
-					{/if}
-				</div>
+				<ReferenceMenu />
 			{/if}
 			<button
 				type="button"

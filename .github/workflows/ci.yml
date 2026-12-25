@@ -183,9 +183,10 @@ jobs:
                   fi
 
             - name: Create placeholder frontend assets for go:embed
-              run:
-                  python -c "from pathlib import Path; p = Path('frontend/dist'); p.mkdir(parents=True, exist_ok=True);
-                  (p / 'index.html').write_text('<!doctype html>\n', encoding='utf-8')"
+              shell: bash
+              run: |
+                  mkdir -p frontend/dist
+                  echo '<!doctype html>' > frontend/dist/index.html
 
             - name: Check formatting (gofmt)
               if: runner.os == 'Linux'
@@ -207,21 +208,12 @@ jobs:
               if: runner.os != 'Linux'
               run: go test -count=1 ./...
 
+            # Nothing runs these, so Windows needs no .exe: they only have to link.
             - name: Build desktop binary
-              if: runner.os != 'Windows'
               run: go build -o bin/slidercad .
 
-            - name: Build desktop binary (Windows)
-              if: runner.os == 'Windows'
-              run: go build -o bin/slidercad.exe .
-
             - name: Build headless server binary
-              if: runner.os != 'Windows'
               run: go build -tags server -o bin/slidercad-server .
-
-            - name: Build headless server binary (Windows)
-              if: runner.os == 'Windows'
-              run: go build -tags server -o bin/slidercad-server.exe .
 
     cad-e2e:
         name: CAD e2e (${{ matrix.resolution }} build123d)

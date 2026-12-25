@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -16,8 +17,6 @@ import (
 )
 
 const (
-	DefaultRepoURL = "https://github.com/slidercad/models"
-
 	// StarterDirName is the folder the official library downloads into. It names the library
 	// rather than saying "models", so it never reads as the place for the user's own work.
 	StarterDirName = "slidercad-models"
@@ -30,23 +29,19 @@ type DetectedProject struct {
 	Path        string `json:"path"`
 	Name        string `json:"name"`
 	ModelCount  int    `json:"model_count"`
-	HasVenv     bool   `json:"has_venv"`
 	HasAgentsMD bool   `json:"has_agents_md"`
 	Source      string `json:"source,omitempty"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
 type ProjectDirInfo struct {
-	Path            string `json:"path"`
-	Exists          bool   `json:"exists"`
-	IsDir           bool   `json:"is_dir"`
-	IsEmpty         bool   `json:"is_empty"`
-	HasModels       bool   `json:"has_models"`
-	ModelCount      int    `json:"model_count"`
-	HasVenv         bool   `json:"has_venv"`
-	VenvPython      string `json:"venv_python,omitempty"`
-	HasRequirements bool   `json:"has_requirements"`
-	HasAgentsMD     bool   `json:"has_agents_md"`
+	Path        string `json:"path"`
+	Exists      bool   `json:"exists"`
+	IsDir       bool   `json:"is_dir"`
+	IsEmpty     bool   `json:"is_empty"`
+	HasModels   bool   `json:"has_models"`
+	ModelCount  int    `json:"model_count"`
+	HasAgentsMD bool   `json:"has_agents_md"`
 	// Source is the "source" its library.json declares: where the library is published. A
 	// folder that declares one was most likely downloaded, so it is added read-only by default.
 	Source string `json:"source,omitempty"`
@@ -58,7 +53,6 @@ type DefaultsResult struct {
 	DefaultMyModelsDir string            `json:"default_my_models_dir"`
 	StudioVenvDir      string            `json:"studio_venv_dir"`
 	DetectedProjects   []DetectedProject `json:"detected_projects"`
-	DefaultRepoURL     string            `json:"default_repo_url"`
 	OS                 string            `json:"os"`
 }
 
@@ -83,29 +77,9 @@ var rootOnlySkipDirs = map[string]struct{}{
 	"test":    {},
 }
 
-// ExpandPath expands a leading "~" to the user's home directory and cleans the path.
-func ExpandPath(p string) string {
-	return config.ExpandPath(p)
-}
-
-// FindProjectVenvPython returns the Python executable inside <projectRoot>/.venv or venv if present.
-func FindProjectVenvPython(projectRoot string) string {
-	return config.FindDirVenvPython(projectRoot)
-}
-
-// FindStudioVenvPython returns the Python executable inside SliderCAD's shared managed venv if present.
-func FindStudioVenvPython() string {
-	return config.StudioVenvPython()
-}
-
-// VenvPythonPath returns the expected Python executable path inside a venv directory.
-func VenvPythonPath(venvDir string) string {
-	return config.VenvPythonExecutable(venvDir)
-}
-
 // InspectProjectDir inspects a folder path without running Python so UI feedback is instant.
 func InspectProjectDir(dir string) ProjectDirInfo {
-	clean := ExpandPath(dir)
+	clean := config.ExpandPath(dir)
 	info := ProjectDirInfo{Path: clean}
 	if clean == "" {
 		return info
@@ -127,14 +101,6 @@ func InspectProjectDir(dir string) ProjectDirInfo {
 	}
 	info.IsEmpty = len(entries) == 0
 
-	if venvPy := FindProjectVenvPython(clean); venvPy != "" {
-		info.HasVenv = true
-		info.VenvPython = venvPy
-	}
-
-	if reqSt, err := os.Stat(filepath.Join(clean, "requirements.txt")); err == nil && !reqSt.IsDir() {
-		info.HasRequirements = true
-	}
 	if agentsSt, err := os.Stat(filepath.Join(clean, "AGENTS.md")); err == nil && !agentsSt.IsDir() {
 		info.HasAgentsMD = true
 	}
@@ -212,36 +178,19 @@ func countLikelyModels(root string) int {
 // Defaults computes OS-aware suggested download/venv locations and scans
 // common directories for existing build123d repositories.
 func Defaults() DefaultsResult {
-	home, _ := os.UserHomeDir()
 	studioVenv, _ := config.StudioVenvDir()
 	res := DefaultsResult{
 		StudioVenvDir:    studioVenv,
 		DetectedProjects: []DetectedProject{},
-		DefaultRepoURL:   DefaultRepoURL,
 		OS:               runtime.GOOS,
 	}
 
-	if home == "" {
+	baseDir := config.DefaultWorkspaceDir()
+	if baseDir == "" { // no home folder
 		return res
 	}
-
-	baseDir := config.DefaultWorkspaceDir()
-
-	// Scan managed libraries directory and common directories for existing projects.
-	searchCandidates := []string{}
-	if baseDir != "" {
-		if entries, err := os.ReadDir(baseDir); err == nil {
-			for _, entry := range entries {
-				if strings.HasPrefix(entry.Name(), ".") {
-					continue
-				}
-				if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-					searchCandidates = append(searchCandidates, filepath.Join(baseDir, entry.Name()))
-				}
-			}
-		}
-	}
-	searchCandidates = append(searchCandidates,
+	home, _ := os.UserHomeDir()
+	res.DetectedProjects = detectProjects(append(subdirs(baseDir),
 		filepath.Join(home, "Documents", "models"),
 		filepath.Join(home, "Documents", "slidercad-models"),
 		filepath.Join(home, "slidercad-models"),
@@ -250,57 +199,59 @@ func Defaults() DefaultsResult {
 		filepath.Join(home, "Projects", "slidercad-models"),
 		filepath.Join(home, "projects", "slidercad-models"),
 		filepath.Join(home, "src", "slidercad-models"),
-	)
+	))
 
-	seen := map[string]struct{}{}
-	var seenInfos []os.FileInfo
-	for _, cand := range searchCandidates {
-		info := InspectProjectDir(cand)
-		if !info.Exists || !info.IsDir || !info.HasModels {
+	res.DefaultDownloadDir = FreeDir(baseDir, StarterDirName)
+	// An existing my-models folder is the user's own library from an earlier setup: reuse it.
+	res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
+	return res
+}
+
+// subdirs lists the folders in dir, linked ones included and hidden ones not.
+func subdirs(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		displayPath := info.Path
-		if resolved, err := filepath.EvalSymlinks(info.Path); err == nil && resolved != "" {
-			displayPath = resolved
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			out = append(out, filepath.Join(dir, entry.Name()))
 		}
-		key := filepath.Clean(displayPath)
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(key)
-		}
-		if _, dup := seen[key]; dup {
+	}
+	return out
+}
+
+// detectProjects returns the folders that hold models, each once however many of dirs lead to it.
+func detectProjects(dirs []string) []DetectedProject {
+	projects := []DetectedProject{}
+	var seen []os.FileInfo
+	for _, dir := range dirs {
+		info := InspectProjectDir(dir)
+		if !info.HasModels {
 			continue
 		}
-		st, statErr := os.Stat(displayPath)
-		if statErr == nil {
-			dup := false
-			for _, prev := range seenInfos {
-				if os.SameFile(st, prev) {
-					dup = true
-					break
-				}
-			}
-			if dup {
-				continue
-			}
-			seenInfos = append(seenInfos, st)
+		path := info.Path
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
 		}
-		seen[key] = struct{}{}
-		res.DetectedProjects = append(res.DetectedProjects, DetectedProject{
-			Path:        displayPath,
-			Name:        filepath.Base(displayPath),
+		st, err := os.Stat(path)
+		if err != nil || slices.ContainsFunc(seen, func(prev os.FileInfo) bool { return os.SameFile(prev, st) }) {
+			continue
+		}
+		seen = append(seen, st)
+		projects = append(projects, DetectedProject{
+			Path:        path,
+			Name:        filepath.Base(path),
 			ModelCount:  info.ModelCount,
-			HasVenv:     info.HasVenv,
 			HasAgentsMD: info.HasAgentsMD,
 			Source:      info.Source,
 		})
 	}
-
-	if baseDir != "" {
-		res.DefaultDownloadDir = FreeDir(baseDir, StarterDirName)
-		// An existing my-models folder is the user's own library from an earlier setup: reuse it.
-		res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
-	}
-	return res
+	return projects
 }
 
 // FreeDir returns the first available directory among base/name, base/name-2, ...

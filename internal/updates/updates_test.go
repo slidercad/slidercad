@@ -1,6 +1,7 @@
 package updates
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -40,7 +41,7 @@ func TestCompareSemver(t *testing.T) {
 		for j := range ordered {
 			a, _ := ParseSemver(ordered[i])
 			b, _ := ParseSemver(ordered[j])
-			want := sign(i - j)
+			want := cmp.Compare(i, j)
 			if got := CompareSemver(a, b); got != want {
 				t.Errorf("CompareSemver(%s, %s) = %d, want %d", ordered[i], ordered[j], got, want)
 			}

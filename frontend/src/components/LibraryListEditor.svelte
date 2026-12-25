@@ -24,7 +24,9 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import type { Snippet } from 'svelte';
 	import * as api from '../lib/api';
+	import { errorMessage } from '../lib/errors';
 	import { pathBasename, pathDirname, pathsEqual, suggestLibraryName } from '../lib/paths';
+	import { readStored, writeStored } from '../lib/storage';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronUp from '~icons/lucide/chevron-up';
@@ -54,7 +56,6 @@
 		rowIcons?: Snippet<[LibraryDraft]>;
 		/** Badges on the right of a row, just before its model count, such as its update state. */
 		rowBadges?: Snippet<[LibraryDraft]>;
-		onChange?: () => void;
 		onError?: (message: string) => void;
 	}
 
@@ -72,7 +73,6 @@
 		rowFooter,
 		rowIcons,
 		rowBadges,
-		onChange,
 		onError,
 	}: Props = $props();
 
@@ -104,40 +104,24 @@
 				readOnly: Boolean(inspect?.ok && inspect.info.source),
 			},
 		];
-		onChange?.();
 		return true;
 	}
 
 	const LAST_BROWSE_DIR_KEY = 'slidercad-last-library-browse-dir';
 
-	function getLastBrowseDir(): string {
-		try {
-			return localStorage.getItem(LAST_BROWSE_DIR_KEY) ?? '';
-		} catch {
-			return '';
-		}
-	}
-
-	function setLastBrowseDir(dir: string): void {
-		if (!dir) return;
-		try {
-			localStorage.setItem(LAST_BROWSE_DIR_KEY, dir);
-		} catch {
-			// ignore storage errors
-		}
-	}
-
 	async function handleAddFolder() {
 		onError?.('');
 		try {
-			const startDir = getLastBrowseDir() || (libraries[0]?.path ? pathDirname(libraries[0].path) : '');
+			const startDir =
+				readStored(LAST_BROWSE_DIR_KEY) || (libraries[0]?.path ? pathDirname(libraries[0].path) : '');
 			const resp = await api.browseProject(startDir);
 			if (!resp.cancelled && resp.path) {
-				setLastBrowseDir(pathDirname(resp.path));
+				const parent = pathDirname(resp.path);
+				if (parent) writeStored(LAST_BROWSE_DIR_KEY, parent);
 				await appendLibraryPath(resp.path);
 			}
 		} catch (err) {
-			onError?.(err instanceof Error ? err.message : String(err));
+			onError?.(errorMessage(err));
 		}
 	}
 
@@ -147,7 +131,7 @@
 				manualPathInput = '';
 			}
 		} catch (err) {
-			onError?.(err instanceof Error ? err.message : String(err));
+			onError?.(errorMessage(err));
 		}
 	}
 
@@ -158,17 +142,14 @@
 		const [item] = next.splice(index, 1);
 		next.splice(target, 0, item);
 		libraries = next;
-		onChange?.();
 	}
 
 	function toggleReadOnly(lib: LibraryDraft) {
 		lib.readOnly = !lib.readOnly;
-		onChange?.();
 	}
 
 	function removeLibrary(uid: string) {
 		libraries = libraries.filter((l) => l.uid !== uid);
-		onChange?.();
 	}
 </script>
 
@@ -217,7 +198,6 @@
 							type="text"
 							bind:value={lib.name}
 							disabled={busy}
-							oninput={() => onChange?.()}
 							placeholder={pathBasename(lib.path) || 'Library name'}
 							aria-label="Library display name"
 							class="input-bordered input min-w-0 text-xs font-medium input-xs"

@@ -1,7 +1,7 @@
 import type { ModelInfo, StatusState } from './types';
 
 /** The stage at which the active model stopped working, or `action` for a failed side action such as an export. */
-export type ModelFailureStage = 'load' | 'parse' | 'build' | 'action';
+type ModelFailureStage = 'load' | 'parse' | 'build' | 'action';
 
 export interface ModelFailure {
 	stage: ModelFailureStage;

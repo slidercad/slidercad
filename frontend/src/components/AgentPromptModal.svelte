@@ -3,7 +3,7 @@
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { editModelRequest, newModelRequest } from '../lib/agentRequests';
 	import { AGENT_GUIDE_URL } from '../lib/agentSkills';
-	import { copyText } from '../lib/clipboard';
+	import { Copier } from '../lib/copier.svelte';
 	import { PANE_IDS } from '../lib/layout';
 	import { studio } from '../lib/studioState.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -21,14 +21,13 @@
 	let agentName = $derived(agentSession.current?.label ?? 'AI Agent');
 	let wish = $state('');
 	let request = $derived(model ? editModelRequest(model, wish) : newModelRequest(library?.path ?? '', wish));
-	let copied = $state(false);
-	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	const copier = new Copier();
 
 	$effect(() => {
 		if (!studio.agentPrompt) return;
 		untrack(() => {
 			wish = '';
-			copied = false;
+			copier.reset();
 		});
 	});
 
@@ -45,13 +44,6 @@
 		requestAnimationFrame(() => {
 			if (libraryId) agentSession.ask(text, libraryId);
 		});
-	}
-
-	async function copy(): Promise<void> {
-		await copyText(request);
-		copied = true;
-		clearTimeout(copiedTimer);
-		copiedTimer = setTimeout(() => (copied = false), 1500);
 	}
 </script>
 
@@ -94,9 +86,9 @@
 			<button
 				type="button"
 				class="btn btn-sm {hasAgentPane ? 'btn-ghost' : 'btn-primary'}"
-				onclick={() => void copy()}
+				onclick={() => void copier.copy(request)}
 			>
-				{copied ? 'Copied' : 'Copy'}
+				{copier.copied ? 'Copied' : 'Copy'}
 			</button>
 			{#if hasAgentPane}
 				<button

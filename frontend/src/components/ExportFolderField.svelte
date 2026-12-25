@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as api from '../lib/api';
+	import { errorMessage } from '../lib/errors';
 	import FormField from './FormField.svelte';
 	import PathInput from './PathInput.svelte';
 
@@ -27,7 +28,7 @@
 				oncommit?.();
 			}
 		} catch (err) {
-			onerror?.(err instanceof Error ? err.message : String(err));
+			onerror?.(errorMessage(err));
 		}
 	}
 </script>

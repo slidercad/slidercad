@@ -19,7 +19,7 @@ export interface TreeFolderNode {
 	modelCount: number;
 }
 
-export interface TreePresetNode {
+interface TreePresetNode {
 	kind: 'preset';
 	key: string;
 	model: ModelInfo;
@@ -516,17 +516,6 @@ export function collectPresetModelNodes(nodes: TreeNode[]): TreeModelNode[] {
 	};
 	walk(nodes);
 	return out;
-}
-
-/** Return the library and ancestor directory collapse keys for `model` in Folder projection order. */
-export function ancestorFolderKeysForModel(model: Pick<ModelInfo, 'library_id' | 'folders'>): string[] {
-	if (!model.library_id) return [];
-	const keys = [`lib:${model.library_id}`];
-	const folders = model.folders ?? [];
-	for (let i = 0; i < folders.length; i += 1) {
-		keys.push(`folder:${model.library_id}:${folders.slice(0, i + 1).join('/')}`);
-	}
-	return keys;
 }
 
 /** Return the ancestor folder/library/tag collapse keys for `modelId` in any projected tree. */

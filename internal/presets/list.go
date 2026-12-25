@@ -1,0 +1,209 @@
+package presets
+
+import (
+	"cmp"
+	"log"
+	"slices"
+	"strings"
+)
+
+// mergedEntry is one preset as the library and user files together give it.
+type mergedEntry struct {
+	key    string
+	source string
+	entry  PresetEntry
+	// layer is the user's entry under a library preset's key: their changes to it.
+	layer *PresetEntry
+}
+
+// display gives the name, description, tags and verification a merged preset shows. A user
+// layer may rename or retag its library preset; its verification is its own, because the
+// library's describes values the layer has changed.
+func (m mergedEntry) display() (label, description string, tags []string, verification *Verification) {
+	label, description, tags = m.entry.Label, m.entry.Description, m.entry.Tags
+	verification = m.entry.Verification
+	if m.layer != nil {
+		label = cmp.Or(m.layer.Label, label)
+		description = cmp.Or(m.layer.Description, description)
+		if len(m.layer.Tags) > 0 {
+			tags = m.layer.Tags
+		}
+		verification = m.layer.Verification
+	}
+	return cmp.Or(label, m.key), description, NormalizeTags(tags), NormalizeVerification(verification)
+}
+
+// mergePresetEntries merges library and user preset entries in file order: library presets
+// first in their file order, then user-only presets in theirs. A user entry under a library
+// preset's key is that preset's user layer.
+func mergePresetEntries(libFile, userFile PresetFile) []mergedEntry {
+	var merged []mergedEntry
+	for key, entry := range libFile.Presets.All() {
+		if key == "base" {
+			continue
+		}
+		m := mergedEntry{key: key, source: "library", entry: entry}
+		if layer, ok := userFile.Presets.Get(key); ok {
+			m.layer = &layer
+		}
+		merged = append(merged, m)
+	}
+	for key, entry := range userFile.Presets.All() {
+		if key == "base" || libFile.Presets.Has(key) {
+			continue
+		}
+		merged = append(merged, mergedEntry{key: key, source: "user", entry: entry})
+	}
+	return merged
+}
+
+// libraryBase is the base preset as the library file describes it. Its values live in the model's code.
+func libraryBase(libFile PresetFile) Preset {
+	preset := Preset{Key: "base", Label: defaultBaseLabel, Source: "base", Params: map[string]any{}}
+	if base := libFile.Base; base != nil {
+		preset.Label = cmp.Or(strings.TrimSpace(base.Label), defaultBaseLabel)
+		preset.Description = strings.TrimSpace(base.Description)
+		preset.Tags = NormalizeTags(base.Tags)
+		preset.Verification = NormalizeVerification(base.Verification)
+	}
+	return preset
+}
+
+func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, noBase bool) []Preset {
+	merged := mergePresetEntries(libFile, userFile)
+	result := make([]Preset, 0, len(merged)+1)
+	if !noBase {
+		base := libraryBase(libFile)
+		if changes := userFile.Base; changes.hasLayer() {
+			base.UserLayer = userLayer(changes.ComponentPresets, changes.Params, defaults)
+			if base.UserLayer != nil {
+				base.Verification = NormalizeVerification(changes.Verification)
+			}
+		}
+		result = append(result, base)
+	}
+	for _, m := range merged {
+		label, description, tags, verification := m.display()
+		preset := Preset{
+			Key:              m.key,
+			Label:            label,
+			Description:      description,
+			Source:           m.source,
+			Tags:             tags,
+			Verification:     verification,
+			ComponentPresets: normalizeComponentPresets(m.entry.ComponentPresets),
+			Params:           FilterParams(m.entry.Params, defaults),
+		}
+		if m.layer != nil {
+			preset.UserLayer = userLayer(m.layer.ComponentPresets, m.layer.Params, defaults)
+			if preset.UserLayer == nil {
+				preset.Verification = NormalizeVerification(m.entry.Verification)
+			}
+		}
+		result = append(result, preset)
+	}
+	return result
+}
+
+// userLayer is the user's changes to a preset, or nil when none of them is to a field the model
+// still has.
+func userLayer(componentPresets map[string]string, params, defaults map[string]any) *Layer {
+	layer := &Layer{
+		ComponentPresets: normalizeComponentPresets(componentPresets),
+		Params:           FilterParams(params, defaults),
+	}
+	if len(layer.ComponentPresets) == 0 && len(layer.Params) == 0 {
+		return nil
+	}
+	return layer
+}
+
+// summarizeFiles lists the base preset only when there is something to tell about it or to choose
+// it over.
+func summarizeFiles(libFile, userFile PresetFile, noBase bool) ModelSummary {
+	merged := mergePresetEntries(libFile, userFile)
+	baseChanged := userFile.Base.hasLayer()
+
+	var summaries []PresetSummary
+	if !noBase && (len(merged) > 0 || libFile.Base.isDescribed() || baseChanged) {
+		base := libraryBase(libFile)
+		summaries = append(summaries, PresetSummary{
+			Key:         base.Key,
+			Label:       base.Label,
+			Description: base.Description,
+			Source:      base.Source,
+			Tags:        base.Tags,
+			UserLayer:   baseChanged,
+		})
+	}
+	for _, m := range merged {
+		label, description, tags, _ := m.display()
+		summaries = append(summaries, PresetSummary{
+			Key:         m.key,
+			Label:       label,
+			Description: description,
+			Source:      m.source,
+			Tags:        tags,
+			UserLayer:   m.layer != nil,
+		})
+	}
+
+	libTags, userTags := NormalizeTags(libFile.Tags), NormalizeTags(userFile.Tags)
+	return ModelSummary{
+		Tags:        NormalizeTags(slices.Concat(libTags, userTags)),
+		LibraryTags: libTags,
+		UserTags:    userTags,
+		Presets:     summaries,
+		Preferred:   preferredOf(libFile, userFile),
+	}
+}
+
+// LoadModelSummary reads a model's library and user preset files and returns its
+// normalized tags and lightweight preset summaries. Missing or malformed preset files
+// are ignored without logging.
+func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	return loadModelSummaryLocked(modelID, modelDir, noBase)
+}
+
+func loadModelSummaryLocked(modelID, modelDir string, noBase bool) ModelSummary {
+	libFile, _ := readLibraryFile(modelID, modelDir)
+	userFile, _ := readUserFile(modelID)
+	return summarizeFiles(libFile, userFile, noBase)
+}
+
+// ListStrict returns the synthesized base preset followed by library and user presets,
+// or an error if either preset file is malformed. noBase leaves out the base preset, which a
+// spec does not have: all its values live in its presets.
+func ListStrict(modelID, modelDir string, defaults map[string]any, noBase bool) ([]Preset, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		return nil, err
+	}
+	userFile, err := readUserFile(modelID)
+	if err != nil {
+		return nil, err
+	}
+	return buildPresetList(libFile, userFile, defaults, noBase), nil
+}
+
+// List is ListStrict for a caller that can do with part of the list: a malformed preset file is
+// logged and left out, and never touched on disk.
+func List(modelID, modelDir string, defaults map[string]any, noBase bool) []Preset {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		log.Printf("presets.List(%q): %v", modelID, err)
+	}
+	userFile, err := readUserFile(modelID)
+	if err != nil {
+		log.Printf("presets.List(%q): %v", modelID, err)
+	}
+	return buildPresetList(libFile, userFile, defaults, noBase)
+}

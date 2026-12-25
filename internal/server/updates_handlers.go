@@ -64,11 +64,8 @@ func (s *Server) handleUpdatesDismiss(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_version", "Not a release version")
 		return
 	}
-	cfg, err := s.cfgStore.Update(func(c *config.Config) {
-		c.DismissedAppVersion = v.String()
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
+	cfg, ok := s.updateConfig(w, func(c *config.Config) { c.DismissedAppVersion = v.String() })
+	if !ok {
 		return
 	}
 	st, _ := s.updateChecker().LatestRelease(r.Context(), s.Version(), updates.CachedOnly)

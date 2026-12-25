@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { normalizePresetLabel, slugifyPresetLabel, suggestNewPresetName } from '../lib/presetNaming';
 	import { pathBasename } from '../lib/paths';
 	import { READ_ONLY_LIBRARY_HINT, studio, type PresetScope } from '../lib/studioState.svelte';
@@ -64,19 +65,16 @@
 		}
 	});
 
-	let wasOpen = false;
-	$effect(() => {
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => initializeForm());
+	onOpen(
+		() => isOpen,
+		() => {
+			initializeForm();
 			queueMicrotask(() => {
 				nameInputEl?.focus();
 				nameInputEl?.select();
 			});
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-		}
-	});
+		},
+	);
 
 	function closeModal() {
 		if (saving) return;
@@ -97,7 +95,7 @@
 		try {
 			key = await studio.createPreset(trimmed, description.trim(), scope, appendTags(tags, tagDraft));
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 			return;
 		} finally {
 			saving = false;
@@ -107,7 +105,7 @@
 			try {
 				await studio.setPreferredPreset(key);
 			} catch (err) {
-				const error = err instanceof Error ? err.message : String(err);
+				const error = errorMessage(err);
 				studio.status = { kind: 'error', action: 'Preferred preset failed', error };
 			}
 		}

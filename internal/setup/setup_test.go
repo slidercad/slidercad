@@ -7,11 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 func setTestHomeEnv(t *testing.T, home string) {
@@ -22,6 +24,26 @@ func setTestHomeEnv(t *testing.T, home string) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
 	t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("LOCALAPPDATA", filepath.Join(home, "AppData", "Local"))
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	writeTestFileMode(t, path, content, 0o644)
+}
+
+func writeTestProgram(t *testing.T, path, content string) {
+	t.Helper()
+	writeTestFileMode(t, path, content, 0o755)
+}
+
+func writeTestFileMode(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func findTestPython(t *testing.T) string {
@@ -36,7 +58,7 @@ func findTestPython(t *testing.T) string {
 			continue
 		}
 		cmd := exec.Command(p, "--version")
-		configureCmd(cmd)
+		proctree.HideConsole(cmd)
 		if err := cmd.Run(); err == nil {
 			return p
 		}
@@ -68,45 +90,13 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	}
 
 	// Create an existing ~/slidercad-models with flat + nested models, a utils/ helper (counted like
-	// any other folder), a root tests/ suite (skipped, as discovery does), requirements.txt, and .venv
+	// any other folder) and a root tests/ suite (skipped, as discovery does)
 	existing := filepath.Join(home, "slidercad-models")
-	if err := os.MkdirAll(filepath.Join(existing, "models", "widget"), 0o755); err != nil {
-		t.Fatalf("mkdir models/widget: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existing, "models", "widget", "widget.py"), []byte("# model\n"), 0o644); err != nil {
-		t.Fatalf("write widget.py: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(existing, "models", "gridfinity", "bin"), 0o755); err != nil {
-		t.Fatalf("mkdir models/gridfinity/bin: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existing, "models", "gridfinity", "bin", "bin.py"), []byte("# nested model\n"), 0o644); err != nil {
-		t.Fatalf("write bin.py: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existing, "root_model.py"), []byte("# root model\n"), 0o644); err != nil {
-		t.Fatalf("write root_model.py: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(existing, "utils"), 0o755); err != nil {
-		t.Fatalf("mkdir utils: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existing, "utils", "params.py"), []byte("# helper\n"), 0o644); err != nil {
-		t.Fatalf("write params.py: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(existing, "tests"), 0o755); err != nil {
-		t.Fatalf("mkdir tests: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existing, "tests", "check_models.py"), []byte("# test suite\n"), 0o644); err != nil {
-		t.Fatalf("write check_models.py: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(existing, "requirements.txt"), []byte("build123d\n"), 0o644); err != nil {
-		t.Fatalf("write requirements.txt: %v", err)
-	}
-	venvPy := VenvPythonPath(filepath.Join(existing, ".venv"))
-	if err := os.MkdirAll(filepath.Dir(venvPy), 0o755); err != nil {
-		t.Fatalf("mkdir venv bin: %v", err)
-	}
-	if err := os.WriteFile(venvPy, []byte(""), 0o755); err != nil {
-		t.Fatalf("write venv python: %v", err)
-	}
+	writeTestFile(t, filepath.Join(existing, "models", "widget", "widget.py"), "# model\n")
+	writeTestFile(t, filepath.Join(existing, "models", "gridfinity", "bin", "bin.py"), "# nested model\n")
+	writeTestFile(t, filepath.Join(existing, "root_model.py"), "# root model\n")
+	writeTestFile(t, filepath.Join(existing, "utils", "params.py"), "# helper\n")
+	writeTestFile(t, filepath.Join(existing, "tests", "check_models.py"), "# test suite\n")
 
 	info := InspectProjectDir(existing)
 	if !info.Exists || !info.IsDir || info.IsEmpty {
@@ -114,12 +104,6 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 	}
 	if !info.HasModels || info.ModelCount != 4 {
 		t.Fatalf("expected 4 models (flat + nested + root + utils, excluding tests), got %+v", info)
-	}
-	if !info.HasVenv || info.VenvPython != venvPy {
-		t.Fatalf("expected venv python %q, got %+v", venvPy, info)
-	}
-	if !info.HasRequirements {
-		t.Fatalf("expected HasRequirements=true")
 	}
 	if info.HasAgentsMD {
 		t.Fatalf("expected HasAgentsMD=false, got %+v", info)
@@ -138,9 +122,7 @@ func TestInspectProjectDirAndDefaults(t *testing.T) {
 		t.Fatalf("expected detected project without AGENTS.md, got %+v", def2.DetectedProjects[0])
 	}
 
-	if err := os.WriteFile(filepath.Join(existing, "AGENTS.md"), []byte("# agents\n"), 0o644); err != nil {
-		t.Fatalf("write AGENTS.md: %v", err)
-	}
+	writeTestFile(t, filepath.Join(existing, "AGENTS.md"), "# agents\n")
 	if got := InspectProjectDir(existing); !got.HasAgentsMD {
 		t.Fatalf("expected HasAgentsMD=true, got %+v", got)
 	}
@@ -193,30 +175,15 @@ func TestDefaultWorkspaceDirAndDefaultsDetection(t *testing.T) {
 
 	// Populate ~/Documents/slidercad/slidercad-models (non-empty) -> fallback to slidercad-models-2
 	managedStarter := filepath.Join(wantDocsBase, "slidercad-models")
-	if err := os.MkdirAll(filepath.Join(managedStarter, "models", "box"), 0o755); err != nil {
-		t.Fatalf("mkdir managed models: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(managedStarter, "models", "box", "box.py"), []byte("# box\n"), 0o644); err != nil {
-		t.Fatalf("write box.py: %v", err)
-	}
+	writeTestFile(t, filepath.Join(managedStarter, "models", "box", "box.py"), "# box\n")
 	// Add a second managed subdir (demo) inside DefaultWorkspaceDir
 	managedDemo := filepath.Join(wantDocsBase, "demo")
-	if err := os.MkdirAll(filepath.Join(managedDemo, "models", "spool"), 0o755); err != nil {
-		t.Fatalf("mkdir managed demo: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(managedDemo, "models", "spool", "spool.py"), []byte("# spool\n"), 0o644); err != nil {
-		t.Fatalf("write spool.py: %v", err)
-	}
+	writeTestFile(t, filepath.Join(managedDemo, "models", "spool", "spool.py"), "# spool\n")
 
 	// Create ~/Repos/slidercad-models (capital R) — Defaults() checks both repos/slidercad-models and Repos/slidercad-models;
 	// on Windows case-insensitive dedup + EvalSymlinks must keep only one entry with exact on-disk casing.
 	reposCheckout := filepath.Join(home, "Repos", "slidercad-models")
-	if err := os.MkdirAll(filepath.Join(reposCheckout, "models", "bracket"), 0o755); err != nil {
-		t.Fatalf("mkdir Repos/slidercad-models: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(reposCheckout, "models", "bracket", "bracket.py"), []byte("# bracket\n"), 0o644); err != nil {
-		t.Fatalf("write bracket.py: %v", err)
-	}
+	writeTestFile(t, filepath.Join(reposCheckout, "models", "bracket", "bracket.py"), "# bracket\n")
 
 	defPopulated := Defaults()
 	wantStarterFallback := filepath.Join(wantDocsBase, "slidercad-models-2")
@@ -288,9 +255,6 @@ func TestBuild123dVersionFloor(t *testing.T) {
 		{"1.0.0", true},
 	}
 	for _, tc := range cases {
-		if got := isBuild123dVersionOK(tc.version); got != tc.want {
-			t.Errorf("isBuild123dVersionOK(%q) = %v, want %v", tc.version, got, tc.want)
-		}
 		cand := PythonCandidate{
 			Version:          "3.14.0",
 			VersionOK:        true,
@@ -347,9 +311,7 @@ func TestPythonVersionOKFollowsTheFloor(t *testing.T) {
 func TestFindVersionedPythons(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"python3.9", "python3.10", "python3.11", "python3.12", "python3.13", "python3.14", "python3.15", "python3.14-config", "python3"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(""), 0o755); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
+		writeTestProgram(t, filepath.Join(dir, name), "")
 	}
 
 	got := findVersionedPythons([]string{dir})
@@ -360,13 +322,8 @@ func TestFindVersionedPythons(t *testing.T) {
 		filepath.Join(dir, "python3.11"),
 		filepath.Join(dir, "python3.15"),
 	}
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("findVersionedPythons = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("got[%d] = %q, want %q", i, got[i], want[i])
-		}
 	}
 }
 
@@ -381,12 +338,7 @@ func TestFindUVStandardLocations(t *testing.T) {
 
 	home := t.TempDir()
 	localUV := filepath.Join(home, ".local", "bin", "uv")
-	if err := os.MkdirAll(filepath.Dir(localUV), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(localUV, []byte("uv"), 0o755); err != nil {
-		t.Fatalf("write uv: %v", err)
-	}
+	writeTestProgram(t, localUV, "uv")
 
 	got, ok := findUVForOS("linux", home, "", "", "", func(string) (string, error) {
 		return "", errors.New("not on PATH")
@@ -397,12 +349,7 @@ func TestFindUVStandardLocations(t *testing.T) {
 
 	// Studio-managed uv is discovered when not on PATH
 	studioUV := filepath.Join(home, ".local", "share", "slidercad", "tools", "uv")
-	if err := os.MkdirAll(filepath.Dir(studioUV), 0o755); err != nil {
-		t.Fatalf("mkdir studio uv: %v", err)
-	}
-	if err := os.WriteFile(studioUV, []byte("uv"), 0o755); err != nil {
-		t.Fatalf("write studio uv: %v", err)
-	}
+	writeTestProgram(t, studioUV, "uv")
 	gotStudio, okStudio := findUVForOS("linux", home, "", "", studioUV, func(string) (string, error) {
 		return "", errors.New("not on PATH")
 	})
@@ -415,12 +362,7 @@ func testFindUVWindowsLocations(t *testing.T) {
 	winHome := t.TempDir()
 	localAppData := filepath.Join(winHome, "AppData", "Local")
 	winUV := filepath.Join(localAppData, "uv", "uv.exe")
-	if err := os.MkdirAll(filepath.Dir(winUV), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(winUV, []byte("uv"), 0o755); err != nil {
-		t.Fatalf("write uv.exe: %v", err)
-	}
+	writeTestProgram(t, winUV, "uv")
 	gotWin, okWin := findUVForOS("windows", winHome, localAppData, "", "", func(string) (string, error) {
 		return "", errors.New("not on PATH")
 	})
@@ -457,9 +399,7 @@ func TestProbeExecutableReportsTimeout(t *testing.T) {
 		t.Skip("uses a shell script as the fake interpreter")
 	}
 	fakePython := filepath.Join(t.TempDir(), "python3")
-	if err := os.WriteFile(fakePython, []byte("#!/bin/sh\nsleep 10\n"), 0o755); err != nil {
-		t.Fatalf("write fake python: %v", err)
-	}
+	writeTestProgram(t, fakePython, "#!/bin/sh\nsleep 10\n")
 	saved := probeTimeout
 	probeTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { probeTimeout = saved })
@@ -474,7 +414,7 @@ func TestProbeExecutableReportsTimeout(t *testing.T) {
 	}
 }
 
-func TestProbeExecutablePopulatesEnsurePipAndBrokenVenvIsRecreated(t *testing.T) {
+func TestProbeExecutableAndBrokenVenvIsRecreated(t *testing.T) {
 	py := findTestPython(t)
 	cand := ProbeExecutable(context.Background(), py, "path", "")
 	if cand.Error != "" {
@@ -486,17 +426,10 @@ func TestProbeExecutablePopulatesEnsurePipAndBrokenVenvIsRecreated(t *testing.T)
 
 	// Create a broken venv directory containing a sentinel marker file and an empty/invalid python binary
 	venvDir := filepath.Join(t.TempDir(), "broken_venv")
-	venvPy := VenvPythonPath(venvDir)
-	if err := os.MkdirAll(filepath.Dir(venvPy), 0o755); err != nil {
-		t.Fatalf("mkdir venv: %v", err)
-	}
-	if err := os.WriteFile(venvPy, []byte(""), 0o755); err != nil {
-		t.Fatalf("write broken python: %v", err)
-	}
+	venvPy := config.VenvPythonExecutable(venvDir)
+	writeTestProgram(t, venvPy, "")
 	staleMarker := filepath.Join(venvDir, "stale_marker.txt")
-	if err := os.WriteFile(staleMarker, []byte("old"), 0o644); err != nil {
-		t.Fatalf("write stale marker: %v", err)
-	}
+	writeTestFile(t, staleMarker, "old")
 
 	// Running InstallEnvironment with a non-existent uv binary must still detect and remove the broken venv
 	_, err := InstallEnvironment(context.Background(), InstallOptions{
@@ -517,18 +450,11 @@ func TestInstallEnvironmentRemovesVenvMissingItsInterpreter(t *testing.T) {
 	}
 	dir := t.TempDir()
 	venvDir := filepath.Join(dir, "venv")
-	if err := os.MkdirAll(venvDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(venvDir, "pyvenv.cfg"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(venvDir, "pyvenv.cfg"), "")
 	// Stands in for uv: reports whether the target still existed, then stops the install.
 	fakeUV := filepath.Join(dir, "uv")
 	script := "#!/bin/sh\nfor last; do :; done\nif [ -e \"$last\" ]; then echo still-there; else echo removed; fi\nexit 1\n"
-	if err := os.WriteFile(fakeUV, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	writeTestProgram(t, fakeUV, script)
 
 	_, err := InstallEnvironment(t.Context(), InstallOptions{TargetVenvDir: venvDir, UVPath: fakeUV}, nil)
 	if err == nil || !strings.Contains(err.Error(), "removed") {
@@ -546,9 +472,7 @@ func TestInspectProjectDirReadsPublishedSource(t *testing.T) {
 		`{"id": "slidercad_models", "source": " github.com/slidercad/models "}`: "github.com/slidercad/models",
 		`not json`: "",
 	} {
-		if err := os.WriteFile(filepath.Join(dir, "library.json"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, filepath.Join(dir, "library.json"), body)
 		if got := InspectProjectDir(dir).Source; got != want {
 			t.Fatalf("library.json %s: Source = %q, want %q", body, got, want)
 		}
@@ -568,8 +492,8 @@ func TestFreeDirSkipsTakenPaths(t *testing.T) {
 		t.Fatalf("empty dir: got %q", got)
 	}
 	// A folder with anything in it is taken, and so is a file.
-	writeTestFileSetup(t, filepath.Join(base, "lib", "x.txt"))
-	writeTestFileSetup(t, filepath.Join(base, "lib-2"))
+	writeTestFile(t, filepath.Join(base, "lib", "x.txt"), "x")
+	writeTestFile(t, filepath.Join(base, "lib-2"), "x")
 	// A broken link is taken too: the download refuses to extract through it.
 	if err := os.Symlink(filepath.Join(base, "missing"), filepath.Join(base, "lib-3")); err != nil {
 		t.Skipf("symlinks unsupported: %v", err)
@@ -580,15 +504,8 @@ func TestFreeDirSkipsTakenPaths(t *testing.T) {
 
 	// If base itself is a regular file (ENOTDIR on Lstat), freeDir stops instead of looping.
 	fileBase := filepath.Join(base, "not-a-dir")
-	writeTestFileSetup(t, fileBase)
+	writeTestFile(t, fileBase, "x")
 	if got := FreeDir(fileBase, "lib"); got != filepath.Join(fileBase, "lib") {
 		t.Fatalf("file base: got %q, want %q", got, filepath.Join(fileBase, "lib"))
-	}
-}
-
-func writeTestFileSetup(t *testing.T, path string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }

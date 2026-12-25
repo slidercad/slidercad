@@ -1,7 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 
 /** A section of the parameters that opens and closes. */
-export interface ParamSection {
+interface ParamSection {
 	open: boolean;
 	/** Whether its group is switched off, so that there is nothing to change in it. */
 	readonly inactive: boolean;

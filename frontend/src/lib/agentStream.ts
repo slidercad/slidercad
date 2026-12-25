@@ -5,7 +5,7 @@ import { WAILS_RUNTIME_URL } from './desktopWindow';
  * it does not go through the HTTP API. internal/agent/manager.go is the other end.
  */
 
-export interface AgentInfo {
+interface AgentInfo {
 	id: string;
 	label: string;
 	/** Whether it can reopen its last conversation. */
@@ -14,7 +14,7 @@ export interface AgentInfo {
 	reloads_skills: boolean;
 }
 
-export interface AgentSessionInfo {
+interface AgentSessionInfo {
 	/** Tells sessions apart. */
 	id: number;
 	agent_id: string;

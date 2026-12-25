@@ -11,6 +11,7 @@
 
 <script lang="ts">
 	import { copyText } from '../lib/clipboard';
+	import { errorMessage } from '../lib/errors';
 	import { isModelRenderable } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { BASE_PRESET_KEY } from '../lib/presetSelection';
@@ -108,7 +109,7 @@
 			studio.status = {
 				kind: 'error',
 				action: "Couldn't change the preferred preset",
-				error: err instanceof Error ? err.message : String(err),
+				error: errorMessage(err),
 			};
 		});
 	}

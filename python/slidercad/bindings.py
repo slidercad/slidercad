@@ -15,7 +15,7 @@ import weakref
 from dataclasses import Field, fields, is_dataclass, replace
 from typing import Any
 
-from ._typing import field_hint, safe_get_type_hints, unwrap_optional
+from ._typing import field_hint, safe_get_type_hints, unwrap_optional, walk_field_path
 
 _checked: weakref.WeakSet[type] = weakref.WeakSet()
 
@@ -103,32 +103,16 @@ def _validate(cls: type, seen: set[type]) -> None:
         for target, source in (f.metadata.get("bind") or {}).items():
             where = f"{cls.__name__}.{f.name}: bind {target!r} to {source!r}"
             try:
-                src_type, src_nullable = _source_type(cls, source)
+                steps = walk_field_path(cls, source)
             except ValueError as err:
                 raise ValueError(f"{where}: {err}") from None
+            src_type, src_nullable = steps[-1][0], any(nullable for _, nullable in steps)
             tgt_type, tgt_nullable = unwrap_optional(field_hint(child, target, child_hints))
             if src_nullable and not tgt_nullable:
                 raise ValueError(f"{where}: the source can be None but {child.__name__}.{target} cannot")
             if src_type != tgt_type:
                 raise ValueError(f"{where}: the source is {_type_name(src_type)}, the target {_type_name(tgt_type)}")
         _validate(child, seen)
-
-
-def _source_type(owner: type, path: str) -> tuple[Any, bool]:
-    """The type a ``bind=`` source path reaches from ``owner``, and whether it may be None."""
-    current: Any = owner
-    nullable = False
-    walked: list[str] = []
-    for seg in path.split("."):
-        if not (isinstance(current, type) and is_dataclass(current)):
-            raise ValueError(f"{'.'.join(walked)} is not a group, so {path!r} cannot reach into it")
-        names = [f.name for f in fields(current) if not f.name.startswith("_")]
-        if seg not in names:
-            raise ValueError(f"{current.__name__} has no field {seg!r} (fields: {', '.join(names) or 'none'})")
-        current, seg_nullable = unwrap_optional(field_hint(current, seg))
-        nullable = nullable or seg_nullable
-        walked.append(seg)
-    return current, nullable
 
 
 def _type_name(tp: Any) -> str:

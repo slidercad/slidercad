@@ -17,7 +17,7 @@ def git(repo: Path, *args: str) -> str:
 def upstream(tmp_path: Path) -> Path:
     """A slidercad-models stand-in holding the mirrored files, committed."""
     repo = tmp_path / "slidercad-models"
-    for rel in MIRRORED.values():
+    for rel in MIRRORED:
         path = repo / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"# {rel}\n", encoding="utf-8")
@@ -49,8 +49,8 @@ def test_a_sync_copies_the_files_and_pins_the_commit(
     assert run(monkeypatch, "--check", "--models-repo", str(upstream)) == 1
 
     assert run(monkeypatch, "--models-repo", str(upstream)) == 0
-    for rel, up_rel in MIRRORED.items():
-        assert (demo / rel).read_bytes() == (upstream / up_rel).read_bytes()
+    for rel in MIRRORED:
+        assert (demo / rel).read_bytes() == (upstream / rel).read_bytes()
     assert sync_demo_library.pinned_commit() == git(upstream, "rev-parse", "HEAD")
     assert run(monkeypatch, "--check", "--models-repo", str(upstream)) == 0
 
@@ -58,7 +58,7 @@ def test_a_sync_copies_the_files_and_pins_the_commit(
 def test_a_sync_refuses_uncommitted_files_ci_could_not_fetch(
     upstream: Path, demo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    edited = upstream / next(iter(MIRRORED.values()))
+    edited = upstream / MIRRORED[0]
     edited.write_text("# edited\n", encoding="utf-8")
 
     assert run(monkeypatch, "--models-repo", str(upstream)) == 1

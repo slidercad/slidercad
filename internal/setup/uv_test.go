@@ -104,6 +104,25 @@ func makeTestZipBytes(t *testing.T, entries map[string][]byte) ([]byte, string) 
 	return buf.Bytes(), hex.EncodeToString(sum[:])
 }
 
+// serveUV serves archive as fileName and returns its download, to a target in a new folder.
+func serveUV(t *testing.T, fileName string, archive []byte, sha, program string) uvDownload {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/"+fileName {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(archive)
+	}))
+	t.Cleanup(srv.Close)
+	return uvDownload{
+		baseURL:       srv.URL,
+		allowLoopback: true,
+		asset:         uvReleaseAsset{ArchiveName: fileName, SHA256: sha, IsZip: strings.HasSuffix(fileName, ".zip")},
+		targetPath:    filepath.Join(t.TempDir(), "tools", program),
+	}
+}
+
 func TestDownloadUVTarGzAndZip(t *testing.T) {
 	t.Run("tar.gz extraction and verification", func(t *testing.T) {
 		payload := []byte("#!/bin/sh\necho uv\n")
@@ -111,39 +130,12 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 			"uv-x86_64-unknown-linux-gnu/uv":  payload,
 			"uv-x86_64-unknown-linux-gnu/uvx": []byte("ignored"),
 		})
-
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/uv-test.tar.gz" {
-				http.NotFound(w, r)
-				return
-			}
-			_, _ = w.Write(archive)
-		}))
-		defer srv.Close()
-
-		target := filepath.Join(t.TempDir(), "tools", "uv")
+		d := serveUV(t, "uv-test.tar.gz", archive, sha, "uv")
 		var stages []string
-		got, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:       srv.URL,
-			AllowLoopback: true,
-			TargetPath:    target,
-			GOOS:          "linux",
-			GOARCH:        "amd64",
-			Asset: &uvReleaseAsset{
-				ArchiveName: "uv-test.tar.gz",
-				SHA256:      sha,
-				IsZip:       false,
-			},
-		}, func(ev InstallEvent) {
-			stages = append(stages, ev.Stage)
-		})
-		if err != nil {
+		if err := downloadUV(context.Background(), d, func(ev InstallEvent) { stages = append(stages, ev.Stage) }); err != nil {
 			t.Fatalf("downloadUV tar.gz failed: %v", err)
 		}
-		if got != target {
-			t.Fatalf("got path %q, want %q", got, target)
-		}
-		data, err := os.ReadFile(target)
+		data, err := os.ReadFile(d.targetPath)
 		if err != nil {
 			t.Fatalf("read extracted uv: %v", err)
 		}
@@ -151,7 +143,7 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 			t.Fatalf("extracted uv content mismatch")
 		}
 		if runtime.GOOS != "windows" {
-			st, err := os.Stat(target)
+			st, err := os.Stat(d.targetPath)
 			if err != nil {
 				t.Fatalf("stat extracted uv: %v", err)
 			}
@@ -170,36 +162,11 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 			"uv.exe":  payload,
 			"uvx.exe": []byte("ignored"),
 		})
-
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/uv-test.zip" {
-				http.NotFound(w, r)
-				return
-			}
-			_, _ = w.Write(archive)
-		}))
-		defer srv.Close()
-
-		target := filepath.Join(t.TempDir(), "tools", "uv.exe")
-		got, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:       srv.URL,
-			AllowLoopback: true,
-			TargetPath:    target,
-			GOOS:          "windows",
-			GOARCH:        "amd64",
-			Asset: &uvReleaseAsset{
-				ArchiveName: "uv-test.zip",
-				SHA256:      sha,
-				IsZip:       true,
-			},
-		}, nil)
-		if err != nil {
+		d := serveUV(t, "uv-test.zip", archive, sha, "uv.exe")
+		if err := downloadUV(context.Background(), d, nil); err != nil {
 			t.Fatalf("downloadUV zip failed: %v", err)
 		}
-		if got != target {
-			t.Fatalf("got path %q, want %q", got, target)
-		}
-		data, err := os.ReadFile(target)
+		data, err := os.ReadFile(d.targetPath)
 		if err != nil {
 			t.Fatalf("read extracted uv.exe: %v", err)
 		}
@@ -212,40 +179,21 @@ func TestDownloadUVTarGzAndZip(t *testing.T) {
 		archive, _ := makeTestTarGz(t, map[string][]byte{
 			"uv-x86_64-unknown-linux-gnu/uv": []byte("tampered"),
 		})
-
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write(archive)
-		}))
-		defer srv.Close()
-
-		target := filepath.Join(t.TempDir(), "tools", "uv")
-		_, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:       srv.URL,
-			AllowLoopback: true,
-			TargetPath:    target,
-			GOOS:          "linux",
-			GOARCH:        "amd64",
-			Asset: &uvReleaseAsset{
-				ArchiveName: "uv-test.tar.gz",
-				SHA256:      strings.Repeat("0", 64),
-				IsZip:       false,
-			},
-		}, nil)
+		d := serveUV(t, "uv-test.tar.gz", archive, strings.Repeat("0", 64), "uv")
+		err := downloadUV(context.Background(), d, nil)
 		if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
 			t.Fatalf("expected SHA-256 mismatch error, got %v", err)
 		}
-		if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
+		if _, statErr := os.Stat(d.targetPath); !os.IsNotExist(statErr) {
 			t.Fatalf("expected target not to exist after checksum mismatch, statErr=%v", statErr)
 		}
 	})
 
 	t.Run("rejects disallowed host", func(t *testing.T) {
-		target := filepath.Join(t.TempDir(), "tools", "uv")
-		_, err := downloadUV(context.Background(), uvDownloadOptions{
-			BaseURL:    "https://evil.example.com/releases",
-			TargetPath: target,
-			GOOS:       "linux",
-			GOARCH:     "amd64",
+		err := downloadUV(context.Background(), uvDownload{
+			baseURL:    "https://evil.example.com/releases",
+			asset:      uvReleaseAssets["linux/amd64"],
+			targetPath: filepath.Join(t.TempDir(), "tools", "uv"),
 		}, nil)
 		if err == nil || !strings.Contains(err.Error(), "allowlist") {
 			t.Fatalf("expected allowlist error, got %v", err)

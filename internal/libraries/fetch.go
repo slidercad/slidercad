@@ -37,7 +37,7 @@ func Fetch(ctx context.Context, opts FetchOptions, onProgress func(remote.Downlo
 	if archiveURL == nil {
 		archiveURL = remote.ArchiveURL
 	}
-	if _, err := remote.DownloadArchive(ctx, remote.DownloadOptions{
+	if err := remote.DownloadArchive(ctx, remote.DownloadOptions{
 		URL:       archiveURL(opts.Owner, opts.Repo, opts.Commit),
 		TargetDir: opts.TargetDir,
 		Label:     opts.Label,

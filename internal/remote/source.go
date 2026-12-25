@@ -12,7 +12,7 @@ var (
 )
 
 // ParseGitHubSource reads a library source in any form the worker's
-// _normalize_source accepts for GitHub ("https://", "http://", "ssh://" and
+// _source_id accepts for GitHub ("https://", "http://", "ssh://" and
 // "git://" prefixes, "git@github.com:owner/repo", a trailing ".git" or "/"),
 // plus bare "github.com/owner/repo" and "owner/repo". Like the worker it is
 // case-insensitive and returns lowercase names, so both sides agree on which
@@ -91,11 +91,6 @@ func ValidCommitSHA(sha string) bool {
 // the default branch.
 func ArchiveURL(owner, repo, ref string) string {
 	return fmt.Sprintf("https://github.com/%s/%s/archive/%s.zip", owner, repo, ref)
-}
-
-// RepoURL is the repository's GitHub page.
-func RepoURL(owner, repo string) string {
-	return fmt.Sprintf("https://github.com/%s/%s", owner, repo)
 }
 
 // CompareURL is GitHub's page of commits and changed files between two commits.

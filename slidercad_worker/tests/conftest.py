@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import sys
 import threading
 from collections.abc import Iterator
@@ -114,3 +115,28 @@ def http_request(
         return resp.status, resp_headers, resp_body
     finally:
         conn.close()
+
+
+PARAMETRIC_SRC = (
+    '"""Gridfinity bin."""\n'
+    "from build123d import Box\n"
+    "from dataclasses import dataclass\n"
+    "@dataclass\n"
+    "class BinParams:\n"
+    "    units: int = 2\n"
+    "def create_bin(params: BinParams):\n"
+    "    return None\n"
+)
+
+
+def _write(path: Path, source: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    # Discovery caches on (mtime_ns, size); bump mtime so rewrites are seen
+    # even when a test runs faster than the filesystem's timestamp resolution.
+    os.utime(path, ns=(0, _write.clock))
+    _write.clock += 10_000_000
+    return path
+
+
+_write.clock = 1_000_000_000_000_000_000

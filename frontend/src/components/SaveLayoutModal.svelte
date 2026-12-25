@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { errorMessage } from '../lib/errors';
 	import { cleanLayoutName, layouts } from '../lib/layouts.svelte';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
@@ -42,7 +43,7 @@
 			await layouts.save(cleanName);
 			layouts.dialog = null;
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			saving = false;
 		}

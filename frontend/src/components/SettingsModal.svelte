@@ -2,6 +2,8 @@
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { formatAppVersion } from '../lib/appVersion';
+	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { nextTabIndex, pickInitialTab, SETTINGS_TABS, type SettingsTab } from '../lib/settingsTabs';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportQuality } from '../lib/types';
@@ -119,19 +121,16 @@
 		}
 	});
 
-	let wasOpen = false;
+	onOpen(
+		() => studio.settingsOpen && pythonPanel !== undefined,
+		() => {
+			void initializeSettings();
+			void studio.refreshSkillsStatus();
+		},
+	);
 	$effect(() => {
-		const isOpen = studio.settingsOpen;
-		if (!pythonPanel) return;
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => void initializeSettings());
-			untrack(() => void studio.refreshSkillsStatus());
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-			// The next open probes again; until it lands the Python tab must not flash amber.
-			envKnown = false;
-		}
+		// The next open probes again; until it lands the Python tab must not flash amber.
+		if (!studio.settingsOpen) envKnown = false;
 	});
 
 	async function persistCurrentConfig(): Promise<void> {
@@ -180,7 +179,7 @@
 			await write;
 			flashSaved();
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			saving = false;
 		}

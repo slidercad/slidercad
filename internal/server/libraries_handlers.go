@@ -12,8 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
@@ -43,7 +43,6 @@ type libraryStatus struct {
 	// Source is the GitHub source the library tracks ("github.com/<owner>/<repo>"),
 	// from its origin, or else from its library.json.
 	Source        string `json:"source,omitempty"`
-	ManifestID    string `json:"manifest_id,omitempty"`
 	ManifestError string `json:"manifest_error,omitempty"`
 	IsGitRepo     bool   `json:"is_git_repo"`
 	// GitRemote and GitBranch describe a git checkout for its tooltip.
@@ -52,15 +51,13 @@ type libraryStatus struct {
 	// Updatable: tracked, and a plain folder SliderCAD may replace.
 	Updatable bool `json:"updatable"`
 	// Adoptable: read-only with a GitHub source but no origin yet.
-	Adoptable        bool                  `json:"adoptable"`
-	Origin           *config.LibraryOrigin `json:"origin,omitempty"`
-	LatestCommit     string                `json:"latest_commit,omitempty"`
-	LatestCommitDate time.Time             `json:"latest_commit_date,omitzero"`
-	UpdateAvailable  bool                  `json:"update_available"`
-	LocallyModified  bool                  `json:"locally_modified"`
-	MissingRequires  []missingRequirement  `json:"missing_requires"`
-	RepoURL          string                `json:"repo_url,omitempty"`
-	CompareURL       string                `json:"compare_url,omitempty"`
+	Adoptable       bool                  `json:"adoptable"`
+	Origin          *config.LibraryOrigin `json:"origin,omitempty"`
+	LatestCommit    string                `json:"latest_commit,omitempty"`
+	UpdateAvailable bool                  `json:"update_available"`
+	LocallyModified bool                  `json:"locally_modified"`
+	MissingRequires []missingRequirement  `json:"missing_requires"`
+	CompareURL      string                `json:"compare_url,omitempty"`
 }
 
 type librariesStatusResponse struct {
@@ -103,12 +100,39 @@ func readManifest(root string) (manifestFields, bool) {
 	return m, true
 }
 
+// satisfies reports whether the library is the one a requirement names: by source, or by ID when
+// it names none.
+func (m manifestFields) satisfies(id, source string) bool {
+	if source != "" {
+		return sameSource(m.Source, source)
+	}
+	return id != "" && namespaceID(m.ID) == namespaceID(id)
+}
+
 var nonNamespaceChars = regexp.MustCompile(`[^a-z0-9_]+`)
 
-// namespaceID matches the worker's normalize_namespace_id closely enough to
-// compare library IDs.
+// namespaceID matches the SDK's namespace_id closely enough to compare library
+// IDs.
 func namespaceID(raw string) string {
 	return strings.Trim(nonNamespaceChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(raw)), "_"), "_")
+}
+
+// libraryAt finds the configured library at path.
+func libraryAt(libs []config.Library, path string) (config.Library, bool) {
+	i := slices.IndexFunc(libs, func(lib config.Library) bool { return config.SamePath(lib.Path, path) })
+	if i < 0 {
+		return config.Library{}, false
+	}
+	return libs[i], true
+}
+
+// librarySource is the GitHub source a library came from: its origin, or else the one its
+// library.json declares.
+func librarySource(lib config.Library) string {
+	if lib.Origin.Source != "" {
+		return lib.Origin.Source
+	}
+	return manifestSource(lib.Path)
 }
 
 func sameSource(a, b string) bool {
@@ -137,25 +161,10 @@ func findExistingLibrary(req worker.MissingRequirement, configured []config.Libr
 		if err != nil || !info.IsDir() || fsutil.IsLink(dir, info) {
 			continue
 		}
-		taken := false
-		for _, lib := range configured {
-			if config.SamePath(lib.Path, dir) {
-				taken = true
-				break
-			}
-		}
-		if taken {
+		if _, taken := libraryAt(configured, dir); taken {
 			continue
 		}
-		m, ok := readManifest(dir)
-		if !ok {
-			continue
-		}
-		if req.Source != "" {
-			if sameSource(m.Source, req.Source) {
-				return dir
-			}
-		} else if req.ID != "" && namespaceID(m.ID) == req.ID {
+		if m, ok := readManifest(dir); ok && m.satisfies(req.ID, req.Source) {
 			return dir
 		}
 	}
@@ -178,53 +187,50 @@ func (s *Server) updatesMode(r *http.Request) updates.Mode {
 	return updates.CachedOnly
 }
 
+// localLibraryStatus is what lib's folder and the worker's last report say about it. all are the
+// configured libraries.
+func (s *Server) localLibraryStatus(lib config.Library, all []config.Library) libraryStatus {
+	st := libraryStatus{ID: lib.ID, Source: librarySource(lib), MissingRequires: []missingRequirement{}}
+
+	info, err := os.Lstat(lib.Path)
+	st.IsGitRepo = err == nil && libraries.IsGitRepo(lib.Path)
+	if st.IsGitRepo {
+		st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
+	}
+	replaceable := err == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info) && !st.IsGitRepo
+	tracked := lib.Origin.Commit != ""
+	st.Updatable = tracked && replaceable
+	st.Adoptable = !tracked && replaceable && lib.ReadOnly && st.Source != ""
+	if tracked {
+		st.Origin = &lib.Origin
+	}
+	if st.Updatable {
+		if hash, err := libraries.TreeHash(lib.Path); err == nil {
+			st.LocallyModified = hash != lib.Origin.TreeHash
+		}
+	}
+
+	if report, ok := s.worker.LibraryInfo(lib.ID); ok {
+		st.ManifestError = report.ManifestError
+		for _, req := range report.MissingRequires {
+			st.MissingRequires = append(st.MissingRequires, missingRequirement{
+				Alias: req.Alias, ID: req.ID, Source: req.Source,
+				ExistingPath: findExistingLibrary(req, all),
+			})
+		}
+	}
+	return st
+}
+
 // librariesStatus reports, for each configured library, where it came from,
 // whether it can be updated or adopted, and what it requires that is missing.
 // It never calls the worker: manifests come from the worker's last report.
 func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librariesStatusResponse {
-	cfg := s.cfgStore.Get()
-	out := librariesStatusResponse{Libraries: make([]libraryStatus, 0, len(cfg.Libraries))}
+	libs := s.cfgStore.Get().Libraries
+	out := librariesStatusResponse{Libraries: make([]libraryStatus, 0, len(libs))}
 	var sources []string
-	for _, lib := range cfg.Libraries {
-		st := libraryStatus{ID: lib.ID, MissingRequires: []missingRequirement{}}
-		info, lerr := os.Lstat(lib.Path)
-		replaceable := lerr == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info)
-		st.IsGitRepo = lerr == nil && libraries.IsGitRepo(lib.Path)
-		if st.IsGitRepo {
-			st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
-		}
-		replaceable = replaceable && !st.IsGitRepo
-
-		st.Source = lib.Origin.Source
-		if st.Source == "" && lerr == nil {
-			st.Source = manifestSource(lib.Path)
-		}
-		if owner, repo, ok := remote.ParseGitHubSource(st.Source); ok {
-			st.RepoURL = remote.RepoURL(owner, repo)
-		}
-		if wi, ok := s.worker.LibraryInfo(lib.ID); ok {
-			st.ManifestID = wi.ManifestID
-			st.ManifestError = wi.ManifestError
-			for _, req := range wi.MissingRequires {
-				st.MissingRequires = append(st.MissingRequires, missingRequirement{
-					Alias: req.Alias, ID: req.ID, Source: req.Source,
-					ExistingPath: findExistingLibrary(req, cfg.Libraries),
-				})
-			}
-		}
-
-		tracked := lib.Origin.Commit != ""
-		st.Updatable = tracked && replaceable
-		st.Adoptable = !tracked && replaceable && lib.ReadOnly && st.Source != ""
-		if tracked {
-			origin := lib.Origin
-			st.Origin = &origin
-			if replaceable {
-				if hash, err := libraries.TreeHash(lib.Path); err == nil {
-					st.LocallyModified = origin.TreeHash == "" || hash != origin.TreeHash
-				}
-			}
-		}
+	for _, lib := range libs {
+		st := s.localLibraryStatus(lib, libs)
 		if st.Updatable || st.Adoptable {
 			sources = append(sources, st.Source)
 		}
@@ -242,7 +248,6 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 			continue
 		}
 		st.LatestCommit = head.Commit
-		st.LatestCommitDate = head.Date
 		if st.Origin != nil && head.Commit != st.Origin.Commit {
 			// A library that cannot be replaced (a git checkout, a linked folder)
 			// is not offered an update it could not install.
@@ -291,11 +296,7 @@ func (s *Server) libraryForChange(w http.ResponseWriter, id string) (config.Libr
 		writeError(w, http.StatusNotFound, "library_not_found", "No library with that ID is configured")
 		return config.Library{}, "", "", false
 	}
-	source := lib.Origin.Source
-	if source == "" {
-		source = manifestSource(lib.Path)
-	}
-	owner, repo, ok := remote.ParseGitHubSource(source)
+	owner, repo, ok := remote.ParseGitHubSource(librarySource(lib))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "no_source", "This library does not name a GitHub repository in its library.json")
 		return config.Library{}, "", "", false
@@ -327,7 +328,7 @@ func (s *Server) setLibraryOrigin(id, root string, origin config.LibraryOrigin) 
 func writeLibraryChangeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, context.Canceled):
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": "Cancelled"})
+		writeCancelled(w, "Cancelled")
 	case errors.Is(err, libraries.ErrModified):
 		writeError(w, http.StatusConflict, "library_modified", "This library has changes that are not in the version SliderCAD installed. Updating replaces them.")
 	case errors.Is(err, libraries.ErrGitRepo):
@@ -363,9 +364,8 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
@@ -418,9 +418,8 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "config_dir_unavailable", err.Error())
 		return
 	}
-	ctx, cleanup, err := s.beginSetupTask(r.Context())
-	if err != nil {
-		writeError(w, http.StatusConflict, "setup_conflict", err.Error())
+	ctx, cleanup, ok := s.beginSetupTask(w, r)
+	if !ok {
 		return
 	}
 	defer cleanup()
@@ -430,6 +429,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "library_change_failed", err.Error())
 		return
 	}
+	progress := s.libraryProgressBroadcaster("library-update")
 	// The swap and the files it puts down are SliderCAD's own doing, not a change to report.
 	defer s.readOnly.hold(root)()
 	workerStopped := false
@@ -465,7 +465,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		Persist: func(origin config.LibraryOrigin) error { return s.setLibraryOrigin(lib.ID, root, origin) },
-	}, s.libraryProgressBroadcaster("library-update"))
+	}, progress)
 	// Before answering, so the status below and the next request see the
 	// worker as it is after the swap.
 	switch {
@@ -481,9 +481,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeLibraryChangeError(w, err)
 		return
 	}
-	s.libraryProgressBroadcaster("library-update")(remote.DownloadProgress{
-		Stage: "done", Message: fmt.Sprintf("Updated %s.", lib.Name),
-	})
+	progress(remote.DownloadProgress{Stage: "done", Message: fmt.Sprintf("Updated %s.", lib.Name)})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"origin":      res.Origin,
@@ -512,7 +510,7 @@ func (s *Server) workerPythonInside(root string) bool {
 		if py == "" {
 			continue
 		}
-		if abs, err := filepath.Abs(py); err == nil && isPathContainedInAny(abs, []string{root}) {
+		if abs, err := filepath.Abs(py); err == nil && isPathInside(abs, root) {
 			return true
 		}
 	}

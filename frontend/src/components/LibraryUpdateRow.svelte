@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { ApiRequestError } from '../lib/api';
+	import { errorMessage } from '../lib/errors';
 	import { libraryRowAction } from '../lib/libraryStatus';
 	import { studio } from '../lib/studioState.svelte';
 	import Alert from './Alert.svelte';
@@ -41,10 +42,6 @@
 	const CHANGES_TITLE = 'See what changed on GitHub';
 	const DISCARD_WARNING = 'Files you changed or added are discarded, so copy anything you want to keep first.';
 
-	function message(err: unknown): string {
-		return err instanceof Error ? err.message : String(err);
-	}
-
 	/**
 	 * Installs exactly the commit the row shows: the latest one, or with
 	 * `restore` the one already installed. A library SliderCAD did not download
@@ -77,7 +74,7 @@
 				notice = `${restore ? 'Restored' : 'Updated'}. Your previous files are kept in ${resp.backup_path}.`;
 			}
 		} catch (err) {
-			error = message(err);
+			error = errorMessage(err);
 		} finally {
 			busy = false;
 		}
@@ -89,7 +86,7 @@
 		try {
 			await api.openExternalUrl(url);
 		} catch (err) {
-			error = message(err);
+			error = errorMessage(err);
 		}
 	}
 </script>

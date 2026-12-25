@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { AGENT_GUIDE_URL, skillAction } from '../lib/agentSkills';
+	import { errorMessage } from '../lib/errors';
+	import { onOpen } from '../lib/onOpen.svelte';
 	import { findFolderClash, normalizePathKey, pathBasename, pathsEqual, suggestLibraryName } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { DetectedProject, Library, ProjectDirInfo, SetupDefaultsResponse } from '../lib/types';
@@ -70,7 +71,7 @@
 	let completeError = $state('');
 	let busyNotice = $state('');
 
-	let inspectTimer: ReturnType<typeof setTimeout> | null = null;
+	let inspectTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let currentOs = $derived(studio.os || defaults?.os || '');
 	let busy = $derived(
@@ -201,19 +202,12 @@
 	}
 
 	// Reset the wizard each time it opens; DialogShell owns the native <dialog> state.
-	let wasOpen = false;
+	onOpen(
+		() => studio.onboardingOpen,
+		() => void initializeWizard(),
+	);
 	$effect(() => {
-		const isOpen = studio.onboardingOpen;
-		if (isOpen && !wasOpen) {
-			wasOpen = true;
-			untrack(() => void initializeWizard());
-		} else if (!isOpen && wasOpen) {
-			wasOpen = false;
-			if (inspectTimer !== null) {
-				clearTimeout(inspectTimer);
-				inspectTimer = null;
-			}
-		}
+		if (!studio.onboardingOpen) clearTimeout(inspectTimer);
 	});
 
 	async function initializeWizard() {
@@ -282,20 +276,15 @@
 				void runInspectStarterDir(starterDir);
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		} finally {
 			loadingDefaults = false;
 		}
 	}
 
 	function scheduleInspectStarter(path: string) {
-		if (inspectTimer !== null) {
-			clearTimeout(inspectTimer);
-			inspectTimer = null;
-		}
-		inspectTimer = setTimeout(() => {
-			void runInspectStarterDir(path);
-		}, 180);
+		clearTimeout(inspectTimer);
+		inspectTimer = setTimeout(() => void runInspectStarterDir(path), 180);
 	}
 
 	async function runInspectStarterDir(path: string) {
@@ -361,7 +350,7 @@
 				handleStarterDirInput(resp.path);
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		}
 	}
 
@@ -373,7 +362,7 @@
 				step1Error = '';
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		}
 	}
 
@@ -385,7 +374,7 @@
 				step1Error = '';
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		}
 	}
 
@@ -412,7 +401,7 @@
 				];
 				myModelsDir = path;
 			} catch (err) {
-				step1Error = err instanceof Error ? err.message : String(err);
+				step1Error = errorMessage(err);
 				return;
 			} finally {
 				creatingMyModels = false;
@@ -438,7 +427,7 @@
 					starterDownloadedPath = starterDir.trim();
 				}
 			} catch (err) {
-				step1Error = err instanceof Error ? err.message : String(err);
+				step1Error = errorMessage(err);
 				return;
 			} finally {
 				downloading = false;
@@ -469,7 +458,7 @@
 					}
 				}
 			} catch (err) {
-				step1Error = err instanceof Error ? err.message : String(err);
+				step1Error = errorMessage(err);
 				return;
 			} finally {
 				scaffoldingDemo = false;
@@ -524,7 +513,7 @@
 			}
 			await studio.finishOnboarding(resp);
 		} catch (err) {
-			completeError = err instanceof Error ? err.message : String(err);
+			completeError = errorMessage(err);
 		} finally {
 			completing = false;
 		}
