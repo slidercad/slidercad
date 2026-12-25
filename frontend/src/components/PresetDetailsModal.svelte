@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { errorMessage } from '../lib/errors';
 	import { presetDisplayDescription } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
 	import { normalizeTags } from '../lib/tags';
@@ -113,7 +114,7 @@
 			}
 			studio.presetDetailsModalOpen = false;
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			saving = false;
 		}

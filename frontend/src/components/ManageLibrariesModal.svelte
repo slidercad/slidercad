@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
+	import { errorMessage } from '../lib/errors';
 	import { hasLibraryFromSource, isMissingRequirement } from '../lib/libraryStatus';
 	import { joinPath, libraryFolderName, pathDirname, pathsEqual } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
@@ -100,7 +101,7 @@
 		try {
 			createParent = pathDirname((await api.getSetupDefaults()).default_my_models_dir);
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		}
 	}
 
@@ -169,7 +170,7 @@
 			await studio.checkLibraryUpdates();
 			checkError = studio.libraryCheckError;
 		} catch (err) {
-			checkError = err instanceof Error ? err.message : String(err);
+			checkError = errorMessage(err);
 		} finally {
 			checkingUpdates = false;
 		}
@@ -250,7 +251,7 @@
 			await studio.applySavedConfig(resp);
 			studio.librariesOpen = false;
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			saving = false;
 		}

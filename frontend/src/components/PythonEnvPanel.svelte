@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import * as api from '../lib/api';
 	import { cadPackageUpdates, describeUpdates, type CadPackage, type CadPackageUpdates } from '../lib/envUpgrade';
+	import { errorMessage } from '../lib/errors';
 	import { pathsEqual } from '../lib/paths';
 	import { STATUS_BADGES } from '../lib/statusBadges';
 	import { studio } from '../lib/studioState.svelte';
@@ -166,7 +167,7 @@
 				interpreterPickerInitialized = true;
 			}
 		} catch (err) {
-			probeError = err instanceof Error ? err.message : String(err);
+			probeError = errorMessage(err);
 		} finally {
 			probing = false;
 		}
@@ -208,7 +209,7 @@
 				await runProbe(resp.path);
 			}
 		} catch (err) {
-			probeError = err instanceof Error ? err.message : String(err);
+			probeError = errorMessage(err);
 		}
 	}
 
@@ -239,7 +240,7 @@
 			showInstallLogs = false;
 			onSelectionChange?.();
 		} catch (err) {
-			installError = err instanceof Error ? err.message : String(err);
+			installError = errorMessage(err);
 		} finally {
 			installing = false;
 		}
@@ -261,7 +262,7 @@
 			await runProbe(selectedPythonPath);
 			updateDone = true;
 		} catch (err) {
-			updateError = err instanceof Error ? err.message : String(err);
+			updateError = errorMessage(err);
 		} finally {
 			updating = false;
 			installing = false;

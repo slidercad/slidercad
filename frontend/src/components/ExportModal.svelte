@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
+	import { readStored, writeStored } from '../lib/storage';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportFormat, ExportQuality } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -13,23 +14,8 @@
 	const VALID_FORMATS = new Set<ExportFormat>(['step', 'stl', '3mf']);
 
 	function loadExportFormat(): ExportFormat {
-		try {
-			const raw = localStorage.getItem(FORMAT_STORAGE_KEY);
-			if (raw && VALID_FORMATS.has(raw as ExportFormat)) {
-				return raw as ExportFormat;
-			}
-		} catch {
-			// ignore storage errors
-		}
-		return 'stl';
-	}
-
-	function saveExportFormat(fmt: ExportFormat): void {
-		try {
-			localStorage.setItem(FORMAT_STORAGE_KEY, fmt);
-		} catch {
-			// ignore storage errors
-		}
+		const stored = readStored(FORMAT_STORAGE_KEY) as ExportFormat | null;
+		return stored && VALID_FORMATS.has(stored) ? stored : 'stl';
 	}
 
 	interface FormatOption {
@@ -98,7 +84,7 @@
 
 	function handleFormatChange(next: ExportFormat) {
 		format = next;
-		saveExportFormat(next);
+		writeStored(FORMAT_STORAGE_KEY, next);
 		exportError = '';
 		exportTraceback = '';
 		exportSummary = '';

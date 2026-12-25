@@ -1,6 +1,7 @@
 <script lang="ts">
 	import * as api from '../lib/api';
 	import { copyText } from '../lib/clipboard';
+	import { errorMessage } from '../lib/errors';
 	import { revealActionLabel } from '../lib/paths';
 	import { readmeLinkTitle, resolveReadmeLink, type ReadmeLink } from '../lib/readmeLinks';
 	import { studio } from '../lib/studioState.svelte';
@@ -70,7 +71,7 @@
 		} catch (err) {
 			if (isStale()) return;
 			html = '';
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		}
 		loading = false;
 	}
@@ -123,7 +124,7 @@
 			case 'web':
 				if (studio.hasDesktop) {
 					await api.openExternalUrl(link.url).catch((err: unknown) => {
-						error = err instanceof Error ? err.message : String(err);
+						error = errorMessage(err);
 					});
 				} else {
 					window.open(link.url, '_blank', 'noopener,noreferrer');

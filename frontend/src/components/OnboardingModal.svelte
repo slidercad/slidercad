@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { AGENT_GUIDE_URL, skillAction } from '../lib/agentSkills';
+	import { errorMessage } from '../lib/errors';
 	import { findFolderClash, normalizePathKey, pathBasename, pathsEqual, suggestLibraryName } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { DetectedProject, Library, ProjectDirInfo, SetupDefaultsResponse } from '../lib/types';
@@ -282,7 +283,7 @@
 				void runInspectStarterDir(starterDir);
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		} finally {
 			loadingDefaults = false;
 		}
@@ -361,7 +362,7 @@
 				handleStarterDirInput(resp.path);
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		}
 	}
 
@@ -373,7 +374,7 @@
 				step1Error = '';
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		}
 	}
 
@@ -385,7 +386,7 @@
 				step1Error = '';
 			}
 		} catch (err) {
-			step1Error = err instanceof Error ? err.message : String(err);
+			step1Error = errorMessage(err);
 		}
 	}
 
@@ -412,7 +413,7 @@
 				];
 				myModelsDir = path;
 			} catch (err) {
-				step1Error = err instanceof Error ? err.message : String(err);
+				step1Error = errorMessage(err);
 				return;
 			} finally {
 				creatingMyModels = false;
@@ -438,7 +439,7 @@
 					starterDownloadedPath = starterDir.trim();
 				}
 			} catch (err) {
-				step1Error = err instanceof Error ? err.message : String(err);
+				step1Error = errorMessage(err);
 				return;
 			} finally {
 				downloading = false;
@@ -469,7 +470,7 @@
 					}
 				}
 			} catch (err) {
-				step1Error = err instanceof Error ? err.message : String(err);
+				step1Error = errorMessage(err);
 				return;
 			} finally {
 				scaffoldingDemo = false;
@@ -524,7 +525,7 @@
 			}
 			await studio.finishOnboarding(resp);
 		} catch (err) {
-			completeError = err instanceof Error ? err.message : String(err);
+			completeError = errorMessage(err);
 		} finally {
 			completing = false;
 		}

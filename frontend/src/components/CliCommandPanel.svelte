@@ -7,6 +7,7 @@
 	import * as api from '../lib/api';
 	import { copyText } from '../lib/clipboard';
 	import { cliStatusHint } from '../lib/cliCommand';
+	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import type { CliStatus } from '../lib/types';
 	import FormField from './FormField.svelte';
@@ -29,7 +30,7 @@
 		try {
 			status = await api.getCliStatus();
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		}
 	}
 
@@ -39,7 +40,7 @@
 		try {
 			status = await api.installCli();
 		} catch (err) {
-			error = err instanceof Error ? err.message : String(err);
+			error = errorMessage(err);
 		} finally {
 			installing = false;
 		}

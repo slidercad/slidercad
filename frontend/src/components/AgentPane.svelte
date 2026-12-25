@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { agentSession } from '../lib/agentSession.svelte';
+	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucideCircleStop from '~icons/lucide/circle-stop';
@@ -37,7 +38,7 @@
 		try {
 			Terminal = (await import('./AgentTerminal.svelte')).default;
 		} catch (err) {
-			loadError = err instanceof Error ? err.message : String(err);
+			loadError = errorMessage(err);
 		}
 	}
 

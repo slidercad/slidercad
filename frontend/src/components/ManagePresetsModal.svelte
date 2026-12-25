@@ -1,6 +1,7 @@
 <script lang="ts">
 	import RowActionButton from './RowActionButton.svelte';
 	import { untrack } from 'svelte';
+	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import {
 		BASE_PRESET_KEY,
@@ -177,7 +178,7 @@
 				await studio.saveModelTags(modelId, batch);
 			}
 		} catch (err) {
-			manageError = err instanceof Error ? err.message : String(err);
+			manageError = errorMessage(err);
 			modelTags = [...currentEditableModelTags];
 			queuedModelTags = null;
 		} finally {
@@ -213,7 +214,7 @@
 				await studio.setPresetTags(batch.preset, batch.tags);
 			}
 		} catch (err) {
-			manageError = err instanceof Error ? err.message : String(err);
+			manageError = errorMessage(err);
 			if (taggingKey === preset.key) {
 				taggingTags = normalizeTags(preset.tags);
 			}
@@ -266,7 +267,7 @@
 			const meta = getVerificationMeta(verifyStatus);
 			manageSuccess = `Updated verification for "${preset.label}" (${meta.label}).`;
 		} catch (err) {
-			manageError = err instanceof Error ? err.message : String(err);
+			manageError = errorMessage(err);
 		} finally {
 			actionBusy = false;
 		}
@@ -286,7 +287,7 @@
 			editingKey = null;
 			manageSuccess = preset.key === 'base' ? 'Updated Base preset.' : `Updated preset "${trimmed}".`;
 		} catch (err) {
-			manageError = err instanceof Error ? err.message : String(err);
+			manageError = errorMessage(err);
 		} finally {
 			actionBusy = false;
 		}
@@ -308,7 +309,7 @@
 				manageSuccess = `"${preset.label}" set as preferred.`;
 			}
 		} catch (err) {
-			manageError = err instanceof Error ? err.message : String(err);
+			manageError = errorMessage(err);
 		} finally {
 			actionBusy = false;
 		}
@@ -332,7 +333,7 @@
 			}
 			manageSuccess = `Deleted "${preset.label}".`;
 		} catch (err) {
-			manageError = err instanceof Error ? err.message : String(err);
+			manageError = errorMessage(err);
 		} finally {
 			actionBusy = false;
 		}

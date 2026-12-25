@@ -15,6 +15,7 @@
 		skillSummary,
 		updatableSkillTargetIds,
 	} from '../lib/agentSkills';
+	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import type { SkillTarget } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -121,10 +122,6 @@
 		backupIds = checked ? [...backupIds, id] : backupIds.filter((x) => x !== id);
 	}
 
-	function describeError(err: unknown): string {
-		return err instanceof Error ? err.message : String(err);
-	}
-
 	/**
 	 * Installs or updates the ticked rows. The backend validates every target
 	 * before writing any, so this succeeds for all of them or fails as a whole.
@@ -150,7 +147,7 @@
 			notice = `${done} the modeling skill for ${count} ${noun}.`;
 			return true;
 		} catch (err) {
-			error = describeError(err);
+			error = errorMessage(err);
 			// A folder may have changed since the list was read; show it as it is now.
 			void studio.refreshSkillsStatus();
 			return false;
@@ -181,7 +178,7 @@
 				notice = resp.result ? `Installed the skill in ${resp.result.path}.` : 'Installed the skill.';
 			}
 		} catch (err) {
-			error = describeError(err);
+			error = errorMessage(err);
 		} finally {
 			installing = false;
 		}
@@ -198,7 +195,7 @@
 			selectedIds = selectedIds.filter((id) => id !== target.id);
 			notice = 'Removed folder from list (files on disk were kept).';
 		} catch (err) {
-			error = describeError(err);
+			error = errorMessage(err);
 		} finally {
 			removing = false;
 		}

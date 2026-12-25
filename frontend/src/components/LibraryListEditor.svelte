@@ -24,7 +24,9 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import type { Snippet } from 'svelte';
 	import * as api from '../lib/api';
+	import { errorMessage } from '../lib/errors';
 	import { pathBasename, pathDirname, pathsEqual, suggestLibraryName } from '../lib/paths';
+	import { readStored, writeStored } from '../lib/storage';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronUp from '~icons/lucide/chevron-up';
@@ -110,34 +112,19 @@
 
 	const LAST_BROWSE_DIR_KEY = 'slidercad-last-library-browse-dir';
 
-	function getLastBrowseDir(): string {
-		try {
-			return localStorage.getItem(LAST_BROWSE_DIR_KEY) ?? '';
-		} catch {
-			return '';
-		}
-	}
-
-	function setLastBrowseDir(dir: string): void {
-		if (!dir) return;
-		try {
-			localStorage.setItem(LAST_BROWSE_DIR_KEY, dir);
-		} catch {
-			// ignore storage errors
-		}
-	}
-
 	async function handleAddFolder() {
 		onError?.('');
 		try {
-			const startDir = getLastBrowseDir() || (libraries[0]?.path ? pathDirname(libraries[0].path) : '');
+			const startDir =
+				readStored(LAST_BROWSE_DIR_KEY) || (libraries[0]?.path ? pathDirname(libraries[0].path) : '');
 			const resp = await api.browseProject(startDir);
 			if (!resp.cancelled && resp.path) {
-				setLastBrowseDir(pathDirname(resp.path));
+				const parent = pathDirname(resp.path);
+				if (parent) writeStored(LAST_BROWSE_DIR_KEY, parent);
 				await appendLibraryPath(resp.path);
 			}
 		} catch (err) {
-			onError?.(err instanceof Error ? err.message : String(err));
+			onError?.(errorMessage(err));
 		}
 	}
 
@@ -147,7 +134,7 @@
 				manualPathInput = '';
 			}
 		} catch (err) {
-			onError?.(err instanceof Error ? err.message : String(err));
+			onError?.(errorMessage(err));
 		}
 	}
 

@@ -2,6 +2,7 @@
 	import { tick, untrack } from 'svelte';
 	import * as api from '../lib/api';
 	import { formatAppVersion } from '../lib/appVersion';
+	import { errorMessage } from '../lib/errors';
 	import { nextTabIndex, pickInitialTab, SETTINGS_TABS, type SettingsTab } from '../lib/settingsTabs';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExportQuality } from '../lib/types';
@@ -180,7 +181,7 @@
 			await write;
 			flashSaved();
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			saving = false;
 		}

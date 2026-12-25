@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { errorMessage } from '../lib/errors';
 	import { studio, type PresetAction } from '../lib/studioState.svelte';
 	import type { Preset } from '../lib/types';
 	import Alert from './Alert.svelte';
@@ -53,7 +54,7 @@
 			await run(preset);
 			studio.presetActionTarget = null;
 		} catch (err) {
-			formError = err instanceof Error ? err.message : String(err);
+			formError = errorMessage(err);
 		} finally {
 			busy = false;
 		}
