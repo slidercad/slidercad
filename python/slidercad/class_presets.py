@@ -10,14 +10,13 @@ app's user scope are not visible here.
 
 from __future__ import annotations
 
-import enum
 import inspect
 from dataclasses import MISSING, Field, fields, is_dataclass
 from pathlib import Path
-from typing import Any, TypeVar, get_args, get_origin
+from typing import Any, TypeVar
 
-from ._typing import safe_get_type_hints, unwrap_optional
-from .params import _coerce_to_hint, _read_preset_entries, build_spec_instance, is_spec, spec_preset_params
+from ._typing import public_fields, safe_get_type_hints, unwrap_optional
+from .params import _read_preset_entries, build_instance, is_spec, spec_preset_params
 from .presets import resolve_preset
 
 T = TypeVar("T")
@@ -33,11 +32,11 @@ def load_preset(cls: type[T], key: str) -> T:
     """
     key = key.strip()
     if is_spec(cls):
-        return build_spec_instance(cls, spec_preset_params(cls, key))
+        return build_instance(cls, spec_preset_params(cls, key))
     components: dict[str, dict[str, Any]] = {}
     schema = _fields(cls, "", set(), components)
     preset = None if key == "base" else _preset_entry(cls, key)
-    return _build(cls, resolve_preset(_values(cls()), schema, preset, components))
+    return build_instance(cls, resolve_preset(_values(cls()), schema, preset, components))
 
 
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -65,7 +64,7 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
                 entry["group_defaults"] = _values(default)
             elif linked and is_spec(child) and (comp_preset := str(f.metadata.get("component_preset") or "").strip()):
                 entry["component_preset"] = comp_preset
-                entry["group_defaults"] = _values(build_spec_instance(child, spec_preset_params(child, comp_preset)))
+                entry["group_defaults"] = _values(build_instance(child, spec_preset_params(child, comp_preset)))
             if f.metadata.get("bind"):
                 entry["bind"] = dict(f.metadata["bind"])
             pins = _hidden_pins(f.metadata)
@@ -79,7 +78,7 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
 
 def _spec_defaults(cls: type) -> dict[str, Any]:
     """Optional fields of a spec default to ``None``; required fields have no default."""
-    return {f.name: None for f in fields(cls) if not f.name.startswith("_") and f.default is None}
+    return {f.name: None for f in public_fields(cls) if f.default is None}
 
 
 def _add_bundle(cls: type, components: dict[str, dict[str, Any]]) -> str:
@@ -133,26 +132,3 @@ def _values(obj: Any) -> Any:
     if is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: _values(getattr(obj, f.name)) for f in fields(obj)}
     return obj
-
-
-def _build(cls: type[T], values: dict[str, Any]) -> T:
-    """An instance of ``cls`` from resolved values, turning preset JSON into the declared types."""
-    hints = safe_get_type_hints(cls)
-    kwargs = {
-        f.name: _typed(values[f.name], hints.get(f.name, f.type)) for f in fields(cls) if f.init and f.name in values
-    }
-    return cls(**kwargs)
-
-
-def _typed(value: Any, hint: Any) -> Any:
-    tp, _ = unwrap_optional(hint)
-    if value is None:
-        return None
-    if isinstance(tp, type) and is_dataclass(tp):
-        return _build(tp, value) if isinstance(value, dict) else value
-    if isinstance(tp, type) and issubclass(tp, enum.Enum):
-        return value if isinstance(value, tp) else tp(value)
-    if get_origin(tp) is list and isinstance(value, list):
-        (item,) = get_args(tp) or (Any,)
-        return [_typed(v, item) for v in value]
-    return _coerce_to_hint(value, tp)

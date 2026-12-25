@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import builtins
 import importlib.machinery
+import importlib.util
 import os
 import sys
 from collections.abc import Callable, Iterable
@@ -67,6 +68,17 @@ def uninstall() -> None:
 def clear_cache() -> None:
     """Forget which top-level names each library provides, after its files may have changed."""
     _provides_cache.clear()
+
+
+def namespace_package(name: str, folders: Iterable[str | Path]) -> ModuleType:
+    """A package that stands in for a library under its namespace ``name``, holding what ``folders`` hold."""
+    locations = [str(folder) for folder in folders]
+    spec = importlib.machinery.ModuleSpec(name, loader=None, is_package=True)
+    spec.submodule_search_locations = locations
+    package = importlib.util.module_from_spec(spec)
+    package.__path__ = list(locations)
+    setattr(package, NAMESPACE_MARKER, True)
+    return package
 
 
 def _norm(path: str | Path) -> str:

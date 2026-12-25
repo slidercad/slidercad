@@ -806,7 +806,7 @@ def test_is_spec_only_matches_stem_params_class(tmp_path: Path) -> None:
 
 def test_spec_groups_build_nested_dataclasses_and_check_completeness(tmp_path: Path) -> None:
     from slidercad.class_presets import load_preset
-    from slidercad.params import build_spec_instance, check_spec_presets, spec_preset_params, validate_spec_class
+    from slidercad.params import build_instance, check_spec_presets, spec_preset_params, validate_spec_class
 
     mod = _load_variant_spec_module(
         tmp_path,
@@ -841,7 +841,7 @@ def test_spec_groups_build_nested_dataclasses_and_check_completeness(tmp_path: P
         assert (m3.socket.diameter, m3.socket.height) == (5.5, 3.0)
         assert m3.flat is None
 
-        m4 = build_spec_instance(mod.MachineScrewParams, spec_preset_params(mod.MachineScrewParams, "m4"))
+        m4 = build_instance(mod.MachineScrewParams, spec_preset_params(mod.MachineScrewParams, "m4"))
         assert m4.pitch == 0.7
         assert isinstance(m4.flat, mod.ScrewHead)
         assert (m4.flat.diameter, m4.flat.height) == (8.4, 2.7)

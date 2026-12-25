@@ -105,8 +105,8 @@ func readManifest(root string) (manifestFields, bool) {
 
 var nonNamespaceChars = regexp.MustCompile(`[^a-z0-9_]+`)
 
-// namespaceID matches the worker's normalize_namespace_id closely enough to
-// compare library IDs.
+// namespaceID matches the SDK's namespace_id closely enough to compare library
+// IDs.
 func namespaceID(raw string) string {
 	return strings.Trim(nonNamespaceChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(raw)), "_"), "_")
 }

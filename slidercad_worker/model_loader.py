@@ -145,7 +145,7 @@ def running(meta: dict[str, Any], libraries: library_isolation.Libraries) -> Ite
     """
     library_id = meta["library_id"]
     lib = libraries.get(library_id)
-    import_roots: list[Path] = list(lib["import_roots"]) if lib else []
+    import_roots: list[Path] = [lib["root"]] if lib else []
     py_path = Path(meta["path"])
     before_modules = set(sys.modules.keys())
     try:

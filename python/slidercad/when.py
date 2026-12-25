@@ -5,11 +5,18 @@
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable
-from dataclasses import fields, is_dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import is_dataclass
 from typing import Any, Literal, get_args, get_origin
 
-from ._typing import field_hint, is_union_type, safe_get_type_hints, unwrap_optional
+from ._typing import (
+    field_hint,
+    is_union_type,
+    public_fields,
+    safe_get_type_hints,
+    unwrap_optional,
+    walk_field_path,
+)
 from .dynamic import check_function, is_dynamic
 
 
@@ -63,9 +70,7 @@ def _validate_group(
     ancestors: frozenset[type],
 ) -> None:
     hints = safe_get_type_hints(group_cls)
-    for f in fields(group_cls):
-        if f.name.startswith("_"):
-            continue
+    for f in public_fields(group_cls):
         field_path = f"{group_path}.{f.name}" if group_path else f.name
         raw_when = f.metadata.get("when")
         if isinstance(raw_when, dict):  # a function is checked when SliderCAD calls it
@@ -73,7 +78,7 @@ def _validate_group(
             for key, expected in when_map.items():
                 where = f"{root_cls.__name__}.{field_path}: when {key!r}"
                 try:
-                    target_type, target_nullable = _resolve_target(root_cls, group_cls, group_path, f.name, key)
+                    target_type, target_nullable = _resolve_target(root_cls, group_cls, field_path, key)
                     items = expected if isinstance(expected, list) else [expected]
                     for val in items:
                         _check_expected_value(target_type, target_nullable, val)
@@ -85,42 +90,22 @@ def _validate_group(
             _validate_group(root_cls, child, field_path, ancestors | {child})
 
 
-def _public_field_names(cls: type) -> list[str]:
-    return [f.name for f in fields(cls) if not f.name.startswith("_")]
-
-
-def _resolve_target(
-    root_cls: type,
-    group_cls: type,
-    group_path: str,
-    declaring_field: str,
-    key: str,
-) -> tuple[Any, bool]:
-    field_path = f"{group_path}.{declaring_field}" if group_path else declaring_field
+def _resolve_target(root_cls: type, group_cls: type, field_path: str, key: str) -> tuple[Any, bool]:
+    """The type of the field that ``key`` names in a rule on ``field_path``, and whether it may be None."""
     if "." in key:
-        current: Any = root_cls
-        last_nullable = False
-        walked: list[str] = []
-        for seg in key.split("."):
-            if not (isinstance(current, type) and is_dataclass(current)):
-                raise ValueError(f"{'.'.join(walked)} is not a group, so {key!r} cannot reach into it")
-            names = _public_field_names(current)
-            if seg not in names:
-                raise ValueError(f"{current.__name__} has no field {seg!r} (fields: {', '.join(names) or 'none'})")
-            current, last_nullable = unwrap_optional(field_hint(current, seg))
-            walked.append(seg)
+        target = walk_field_path(root_cls, key)[-1]
         if key == field_path:
             raise ValueError("a field cannot depend on itself")
-        return current, last_nullable
+        return target
 
-    group_names = _public_field_names(group_cls)
+    group_names = [f.name for f in public_fields(group_cls)]
     if key in group_names:
-        if key == declaring_field:
+        if key == field_path.rpartition(".")[2]:
             raise ValueError("a field cannot depend on itself")
         return unwrap_optional(field_hint(group_cls, key))
 
     if group_cls is not root_cls:
-        root_names = _public_field_names(root_cls)
+        root_names = [f.name for f in public_fields(root_cls)]
         if key in root_names:
             return unwrap_optional(field_hint(root_cls, key))
         valid = f"{group_cls.__name__} fields: {', '.join(group_names) or 'none'}; {root_cls.__name__} fields: {', '.join(root_names) or 'none'}"
@@ -131,19 +116,18 @@ def _resolve_target(
 
 
 def _check_expected_value(target_type: Any, target_nullable: bool, val: Any) -> None:
+    """Raise ValueError if a field of ``target_type`` can never equal ``val``."""
     if target_type is Any or isinstance(target_type, str):
         return
 
-    origin = get_origin(target_type)
-    if origin is Literal:
+    if get_origin(target_type) is Literal:
         choices = get_args(target_type)
-        if val is None:
-            if target_nullable or any(c is None for c in choices):
-                return
-            raise ValueError(f"cannot compare against None (valid choices: {', '.join(repr(c) for c in choices)})")
-        if any(val == c and type(val) is type(c) for c in choices):
+        if val is None and (target_nullable or None in choices):
             return
-        raise ValueError(f"invalid choice {val!r} (valid choices: {', '.join(repr(c) for c in choices)})")
+        if val is None:
+            raise ValueError(f"cannot compare against None (valid choices: {_listed(choices)})")
+        _check_choice(val, choices)
+        return
 
     if val is None:
         if target_nullable:
@@ -160,26 +144,25 @@ def _check_expected_value(target_type: Any, target_nullable: bool, val: Any) -> 
         raise ValueError(f"value {val!r} does not match {target_type!r}")
 
     if isinstance(target_type, type) and issubclass(target_type, enum.Enum):
-        if isinstance(val, target_type):
-            return
-        choices = [m.value for m in target_type]
-        if not isinstance(val, enum.Enum) and any(val == c and type(val) is type(c) for c in choices):
-            return
-        raise ValueError(f"invalid choice {val!r} (valid choices: {', '.join(repr(c) for c in choices)})")
+        if not isinstance(val, target_type):
+            _check_choice(val, [member.value for member in target_type])
+        return
 
     if isinstance(target_type, type) and is_dataclass(target_type):
         raise ValueError(
             f"target is a parameter group and can only be compared against None (when optional), got {val!r}"
         )
 
-    if target_type is bool:
-        if not isinstance(val, bool):
-            raise ValueError(f"expected bool, got {type(val).__name__} ({val!r})")
-    elif target_type is int:
-        if isinstance(val, bool) or not isinstance(val, int):
-            raise ValueError(f"expected int, got {type(val).__name__} ({val!r})")
-    elif target_type is float:
-        if isinstance(val, bool) or not isinstance(val, (int, float)):
-            raise ValueError(f"expected float, got {type(val).__name__} ({val!r})")
-    elif target_type is str and not isinstance(val, str):
-        raise ValueError(f"expected str, got {type(val).__name__} ({val!r})")
+    if target_type in (bool, int, float, str):
+        fits = isinstance(val, (int, float) if target_type is float else target_type)
+        if not fits or (isinstance(val, bool) and target_type is not bool):  # a bool is an int in Python
+            raise ValueError(f"expected {target_type.__name__}, got {type(val).__name__} ({val!r})")
+
+
+def _check_choice(val: Any, choices: Sequence[Any]) -> None:
+    if not any(val == choice and type(val) is type(choice) for choice in choices):
+        raise ValueError(f"invalid choice {val!r} (valid choices: {_listed(choices)})")
+
+
+def _listed(choices: Sequence[Any]) -> str:
+    return ", ".join(repr(choice) for choice in choices)

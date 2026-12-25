@@ -4,46 +4,16 @@
 
 from __future__ import annotations
 
-import importlib.machinery
 import importlib.util
-import inspect
 import json
-import keyword
 import os
-import re
 import sys
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 from . import _library_imports
-
-
-def _norm_ns_id(raw: Any) -> str:
-    if not isinstance(raw, str):
-        return ""
-    s = re.sub(r"[^a-z0-9_]+", "_", raw.strip().lower()).strip("_")
-    if not s or not s.isidentifier() or keyword.iskeyword(s):
-        return ""
-    return s
-
-
-def _norm_lib_source(raw: Any) -> str:
-    if not isinstance(raw, str):
-        return ""
-    s = raw.strip()
-    if not s:
-        return ""
-    for prefix in ("https://", "http://", "ssh://", "git://"):
-        if s.lower().startswith(prefix):
-            s = s[len(prefix) :]
-            break
-    if s.startswith("git@") and ":" in s:
-        host, rest = s[4:].split(":", 1)
-        s = f"{host}/{rest}"
-    s = s.rstrip("/")
-    if s.lower().endswith(".git"):
-        s = s[:-4]
-    return s.rstrip("/").lower()
+from ._manifest import libraries_meeting, namespace_id, read_manifest
 
 
 def _slidercad_config_path() -> Path:
@@ -54,31 +24,6 @@ def _slidercad_config_path() -> Path:
         return Path.home() / "Library" / "Application Support" / "slidercad" / "config.json"
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "slidercad" / "config.json"
-
-
-def _read_lib_manifest(root: Path) -> dict[str, Any]:
-    manifest_path = root / "library.json"
-    if not manifest_path.is_file():
-        return {"id": "", "source": "", "requires": []}
-    try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return {"id": "", "source": "", "requires": []}
-    if not isinstance(raw, dict):
-        return {"id": "", "source": "", "requires": []}
-    manifest_id = _norm_ns_id(raw.get("id"))
-    source = _norm_lib_source(raw.get("source"))
-    requires: list[dict[str, str]] = []
-    for item in raw.get("requires") or []:
-        if not isinstance(item, dict):
-            continue
-        req_id = _norm_ns_id(item.get("id"))
-        req_source = _norm_lib_source(item.get("source"))
-        repo_alias = _norm_ns_id(req_source.rsplit("/", 1)[-1]) if req_source else ""
-        alias = _norm_ns_id(item.get("as")) or req_id or repo_alias
-        if alias and (req_id or req_source):
-            requires.append({"id": req_id, "source": req_source, "alias": alias})
-    return {"id": manifest_id, "source": source, "requires": requires}
 
 
 def _dir_has_py(directory: Path) -> bool:
@@ -137,14 +82,14 @@ def _looks_like_library(directory: Path) -> bool:
     return False
 
 
-def _find_current_library_root(caller_file: str | Path | None) -> Path | None:
-    if caller_file is None:
-        frame = inspect.currentframe()
-        try:
-            caller = frame.f_back if frame is not None else None
-            caller_file = caller.f_code.co_filename if caller is not None else ""
-        finally:
-            del frame
+def caller_frame() -> FrameType | None:
+    """The frame that called the function this is used in, for finding out whose library that is."""
+    # Taken from 1, not currentframe(): a frame held in its own local is a reference cycle.
+    return sys._getframe(1).f_back
+
+
+def _find_current_library_root(caller_file: str | Path) -> Path | None:
+    """The library that holds ``caller_file``, or None for code that is in no file."""
     if not caller_file:
         return None
     raw_str = str(caller_file)
@@ -188,14 +133,44 @@ def _install_namespace_pkg(alias: str, root: Path, *, active_root: Path | None =
             return False
     elif importlib.util.find_spec(alias) is not None:
         return False
-    loc = str(root)
-    spec = importlib.machinery.ModuleSpec(alias, loader=None, is_package=True)
-    spec.submodule_search_locations = [loc]
-    mod = importlib.util.module_from_spec(spec)
-    mod.__path__ = [loc]
-    setattr(mod, _library_imports.NAMESPACE_MARKER, True)
-    sys.modules[alias] = mod
+    sys.modules[alias] = _library_imports.namespace_package(alias, [root])
     return True
+
+
+def _other_libraries(current_root: Path | None) -> list[dict[str, Any]]:
+    """What a script could import from: the libraries registered in SliderCAD, then the folders beside its own.
+
+    A folder that is no library is kept with ``is_library`` False: only a ``requires`` entry can mean it.
+    """
+    places = [(root, library_id, True) for root, library_id in _configured_libraries()]
+    if current_root is not None:
+        places.extend((folder, "", False) for folder in _visible_entries(current_root.parent))
+    found: dict[Path, dict[str, Any]] = {}
+    for place, library_id, configured in places:
+        try:
+            root = place.resolve()
+            if root == current_root or root in found or not root.is_dir():
+                continue
+            manifest, _ = read_manifest(root)
+            found[root] = {
+                "root": root,
+                "id": library_id,
+                "manifest_id": manifest["id"],
+                "source": manifest["source"],
+                "default_namespace": manifest["id"] or namespace_id(library_id) or namespace_id(root.name),
+                "is_library": configured or _looks_like_library(root),
+                "configured": configured,
+            }
+        except OSError:
+            continue  # It cannot be read, so nothing can be imported from it.
+    return list(found.values())
+
+
+def _visible_entries(folder: Path) -> list[Path]:
+    try:
+        return sorted(entry for entry in folder.iterdir() if not entry.name.startswith("."))
+    except OSError:
+        return []
 
 
 def _prefer_configured(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -230,112 +205,54 @@ def register_libraries(
     """
     if getattr(sys, "_slidercad_worker", False):
         return {}
-    frame = inspect.currentframe()
-    try:
-        caller = frame.f_back if frame is not None else None
-        caller_name = caller.f_globals.get("__name__", "") if caller is not None else ""
-        if isinstance(caller_name, str) and _library_imports._library_namespace(caller_name) is not None:
-            return {}
-        if caller_file is None:
-            caller_file = caller.f_code.co_filename if caller is not None else ""
-    finally:
-        del frame
+    caller = caller_frame()
+    caller_name = caller.f_globals.get("__name__", "") if caller is not None else ""
+    if isinstance(caller_name, str) and _library_imports._library_namespace(caller_name) is not None:
+        return {}
+    if caller_file is None:
+        caller_file = caller.f_code.co_filename if caller is not None else ""
     current_root = _find_current_library_root(caller_file)
     if current_root is not None and current_root.is_dir():
         _ensure_on_sys_path(current_root)
 
-    candidates: list[dict[str, Any]] = []
-    seen_roots: set[Path] = set()
+    candidates = _other_libraries(current_root)
+    resolved: dict[str, Path] = {}
 
-    def _add_candidate(path: Path, cfg_id: str = "", *, is_library: bool = True, configured: bool = False) -> None:
-        try:
-            resolved = path.expanduser().resolve()
-        except OSError:
-            return
-        if not resolved.is_dir() or resolved == current_root or resolved in seen_roots:
-            return
-        seen_roots.add(resolved)
-        manifest = _read_lib_manifest(resolved)
-        ns = manifest["id"] or _norm_ns_id(cfg_id) or _norm_ns_id(resolved.name)
-        candidates.append(
-            {
-                "root": resolved,
-                "cfg_id": _norm_ns_id(cfg_id),
-                "manifest_id": manifest["id"],
-                "source": manifest["source"],
-                "default_ns": ns,
-                "is_library": is_library,
-                "configured": configured,
-            }
-        )
+    def bind(alias: str, root: Path) -> bool:
+        if not root.is_dir() or not _install_namespace_pkg(alias, root, active_root=current_root):
+            return False
+        resolved[alias] = root
+        return True
 
-    for root, cfg_id in _configured_libraries():
-        _add_candidate(root, cfg_id, is_library=True, configured=True)
+    for raw_alias, path in (aliases or {}).items():
+        bind(namespace_id(raw_alias), Path(path).expanduser().resolve())
 
-    if current_root is not None:
-        try:
-            if current_root.parent.is_dir():
-                for child in sorted(current_root.parent.iterdir()):
-                    if child.is_dir() and not child.name.startswith("."):
-                        _add_candidate(child, is_library=_looks_like_library(child))
-        except OSError:
-            pass
-
-    resolved_aliases: dict[str, Path] = {}
-
-    if aliases:
-        for raw_alias, raw_path in aliases.items():
-            alias = _norm_ns_id(raw_alias)
-            if not alias:
-                continue
-            target = Path(raw_path).expanduser().resolve()
-            if target.is_dir() and _install_namespace_pkg(alias, target, active_root=current_root):
-                resolved_aliases[alias] = target
-
-    if current_root is not None:
-        manifest = _read_lib_manifest(current_root)
-        for req in manifest["requires"]:
-            alias = req["alias"]
-            if alias in resolved_aliases:
-                continue
-            env_path = os.environ.get(f"SLIDERCAD_LIB_{alias.upper()}") or (
-                os.environ.get(f"SLIDERCAD_LIB_{req['id'].upper()}") if req["id"] else ""
-            )
-            if env_path:
-                target = Path(env_path).expanduser().resolve()
-                if target.is_dir() and _install_namespace_pkg(alias, target, active_root=current_root):
-                    resolved_aliases[alias] = target
-                    continue
-            req_source = req["source"]
-            req_id = req["id"]
-            source_matches: list[dict[str, Any]] = []
-            id_matches: list[dict[str, Any]] = []
-            for c in candidates:
-                if req_source and c["source"]:
-                    if req_source == c["source"]:
-                        source_matches.append(c)
-                    continue
-                if req_id and req_id in {c["manifest_id"], c["default_ns"], c["cfg_id"]}:
-                    id_matches.append(c)
-            matches = _prefer_configured(source_matches or id_matches)
-            if len(matches) == 1 and _install_namespace_pkg(alias, matches[0]["root"], active_root=current_root):
-                resolved_aliases[alias] = matches[0]["root"]
-
-    by_ns: dict[str, list[dict[str, Any]]] = {}
-    for cand in candidates:
-        if not cand["is_library"]:
+    requires = read_manifest(current_root)[0]["requires"] if current_root is not None else []
+    for requirement in requires:
+        alias = requirement["alias"]
+        if alias in resolved:
             continue
-        ns = cand["default_ns"]
-        if ns:
-            by_ns.setdefault(ns, []).append(cand)
-    for ns, group in by_ns.items():
-        group = _prefer_configured(group)
-        if ns in resolved_aliases or len(group) != 1:
+        env_path = _library_from_env(alias) or _library_from_env(requirement["id"])
+        if env_path and bind(alias, Path(env_path).expanduser().resolve()):
             continue
-        if _install_namespace_pkg(ns, group[0]["root"], active_root=current_root):
-            resolved_aliases[ns] = group[0]["root"]
+        matches = _prefer_configured(libraries_meeting(requirement, candidates))
+        if len(matches) == 1:
+            bind(alias, matches[0]["root"])
+
+    by_namespace: dict[str, list[dict[str, Any]]] = {}
+    for candidate in candidates:
+        if candidate["is_library"]:
+            by_namespace.setdefault(candidate["default_namespace"], []).append(candidate)
+    for namespace, sharing in by_namespace.items():
+        sharing = _prefer_configured(sharing)
+        if namespace not in resolved and len(sharing) == 1:
+            bind(namespace, sharing[0]["root"])
 
     # A library imported by namespace keeps resolving its own imports inside itself.
-    roots = [*resolved_aliases.values(), *([current_root] if current_root is not None else [])]
+    roots = [*resolved.values(), *([current_root] if current_root is not None else [])]
     _library_imports.install(roots, merge=True)
-    return resolved_aliases
+    return resolved
+
+
+def _library_from_env(name: str) -> str:
+    return os.environ.get(f"SLIDERCAD_LIB_{name.upper()}", "") if name else ""

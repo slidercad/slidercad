@@ -10,8 +10,8 @@
   `requirements-dev.txt`), and explicit type annotations.
 - Keep `slidercad_worker` stdlib-only outside optional
   `build123d`/`ocp_tessellate` imports and the bundled `slidercad` SDK, which it
-  shares logic with (`slidercad._library_imports`) so the app and standalone
-  runs follow one rule.
+  shares logic with (`slidercad._library_imports`, `slidercad._manifest`) so the
+  app and standalone runs follow one rule.
 
 ## Entry Points & Bundled SDK Isolation
 

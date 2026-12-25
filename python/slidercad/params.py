@@ -14,12 +14,12 @@ import inspect
 import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import MISSING, Field, field, fields, is_dataclass, replace
+from dataclasses import MISSING, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast, get_args, get_origin, overload
 
 from ._naming import is_params_name
-from ._typing import safe_get_type_hints, unwrap_optional
+from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
 from .dynamic import check_function, is_dynamic
 from .when import check_when_shape
@@ -45,9 +45,9 @@ def is_spec(cls: type) -> bool:
     return is_params_name(cls.__name__, _module_stem(module))
 
 
-def _has_required_fields(cls: type) -> bool:
-    """Whether ``cls`` has any field without a default (so ``cls()`` cannot be called)."""
-    return bool(is_dataclass(cls) and required_fields(cls))
+def _name(cls: Any) -> str:
+    """What errors call a class or factory."""
+    return getattr(cls, "__name__", repr(cls))
 
 
 _DISALLOWED_SPEC_GROUP_KEYS = (
@@ -71,9 +71,7 @@ def validate_spec_class(cls: type, *, _seen: frozenset[type] = frozenset()) -> N
         return
     seen = _seen | {cls}
     hints = safe_get_type_hints(cls)
-    for f in fields(cls):
-        if f.name.startswith("_"):
-            continue
+    for f in public_fields(cls):
         unwrapped, is_nullable = unwrap_optional(hints.get(f.name, f.type))
         if f.default_factory is not MISSING or (f.default is not MISSING and f.default is not None):
             raise ValueError(
@@ -92,14 +90,17 @@ def validate_spec_class(cls: type, *, _seen: frozenset[type] = frozenset()) -> N
             validate_spec_class(unwrapped, _seen=seen)
 
 
-def required_fields(cls: type) -> list[Field[Any]]:
-    """The dataclass fields of ``cls`` that have no default, which only a spec may have."""
-    return [f for f in fields(cls) if f.default is MISSING and f.default_factory is MISSING]
-
-
 def _check_limit(limit: Any, keyword: str) -> Any:
     """A ``min=``/``max=`` value: kept as given, but a function must take the params object."""
     return check_function(limit, keyword, 1) if is_dynamic(limit) else limit
+
+
+def _metadata(*, when: Any = None, **given: Any) -> dict[str, Any]:
+    """A field's metadata: the keywords that were passed, without those left at None."""
+    meta = {keyword: value for keyword, value in given.items() if value is not None}
+    if when is not None:
+        meta["when"] = check_when_shape(when)
+    return meta
 
 
 def param(
@@ -122,23 +123,16 @@ def param(
     Leave out ``default`` for a spec's fields: a spec has no values of its own, so Python
     itself rejects a preset that does not set every field.
     """
-    meta: dict[str, Any] = {}
-    if label is not None:
-        meta["label"] = label
-    if description is not None:
-        meta["description"] = description
-    if item_label is not None:
-        meta["item_label"] = item_label
-    if unit is not None:
-        meta["unit"] = unit
-    if min is not None:
-        meta["min"] = _check_limit(min, "min")
-    if max is not None:
-        meta["max"] = _check_limit(max, "max")
-    if step is not None:
-        meta["step"] = step
-    if when is not None:
-        meta["when"] = check_when_shape(when)
+    meta = _metadata(
+        label=label,
+        description=description,
+        item_label=item_label,
+        unit=unit,
+        min=_check_limit(min, "min"),
+        max=_check_limit(max, "max"),
+        step=step,
+        when=when,
+    )
     return field(default=default, metadata=meta)
 
 
@@ -159,28 +153,14 @@ def param_list(
     ``min`` and ``max`` bound each item and must be fixed values; ``when`` may be a function
     deciding whether the whole list is shown.
     """
-    meta: dict[str, Any] = {}
-    if label is not None:
-        meta["label"] = label
-    if description is not None:
-        meta["description"] = description
-    if item_label is not None:
-        meta["item_label"] = item_label
-    if unit is not None:
-        meta["unit"] = unit
     for keyword, limit in (("min", min), ("max", max)):
         if is_dynamic(limit):
             raise TypeError(
                 f"param_list {keyword}= bounds each item, and a function is not supported there yet: use a fixed number"
             )
-    if min is not None:
-        meta["min"] = min
-    if max is not None:
-        meta["max"] = max
-    if step is not None:
-        meta["step"] = step
-    if when is not None:
-        meta["when"] = check_when_shape(when)
+    meta = _metadata(
+        label=label, description=description, item_label=item_label, unit=unit, min=min, max=max, step=step, when=when
+    )
     return cast(list[T], field(default_factory=factory, metadata=meta))
 
 
@@ -222,14 +202,11 @@ def _missing_spec_fields(
     """Dotted paths of required fields missing (or null when non-nullable) in a spec preset."""
     hints = safe_get_type_hints(cls)
     missing: list[str] = []
-    for f in fields(cls):
-        if f.name.startswith("_"):
-            continue
+    for f in public_fields(cls):
         unwrapped, is_nullable = unwrap_optional(hints.get(f.name, f.type))
-        is_required = f.default is MISSING and f.default_factory is MISSING
         path = f"{prefix}.{f.name}" if prefix else f.name
         if f.name not in params:
-            if is_required:
+            if not has_default(f):
                 missing.append(path)
             continue
         val = params[f.name]
@@ -256,7 +233,7 @@ def spec_preset_params(spec: Any, preset_key: str) -> dict[str, Any]:
     field (including inside any present group), so a key the file lacks, or a field a preset
     leaves out, is a mistake to report rather than something to fill in.
     """
-    name = getattr(spec, "__name__", repr(spec))
+    name = _name(spec)
     entries = _read_preset_entries(spec)
     if preset_key not in entries:
         known = ", ".join(entries) or "none"
@@ -275,7 +252,7 @@ def check_spec_presets(spec: Any) -> None:
     validate_spec_class(spec)
     entries = _read_preset_entries(spec)
     if not entries:
-        name = getattr(spec, "__name__", repr(spec))
+        name = _name(spec)
         raise ValueError(f"Spec {name} has no presets: add a presets.json with at least one complete preset")
     for key in entries:
         spec_preset_params(spec, key)
@@ -312,30 +289,32 @@ def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
     return replace(instance, **updates) if updates else instance
 
 
-def _coerce_to_hint(value: Any, hint: Any) -> Any:
-    """JSON gives ints for floats, lists for tuples, and dicts for nested groups."""
+def build_instance(cls: type[T], values: Mapping[str, Any]) -> T:
+    """``cls`` built from complete values, such as one preset of a spec, turning JSON into the declared types."""
+    hints = safe_get_type_hints(cls)
+    kwargs = {
+        f.name: _typed(values[f.name], hints.get(f.name, f.type)) for f in fields(cls) if f.init and f.name in values
+    }
+    return cls(**kwargs)
+
+
+def _typed(value: Any, hint: Any) -> Any:
+    """JSON gives ints for floats, lists for tuples, plain values for Enums and dicts for nested groups."""
     tp, _ = unwrap_optional(hint)
     if value is None:
         return None
     if isinstance(tp, type) and is_dataclass(tp):
-        return build_spec_instance(tp, dict(value)) if isinstance(value, Mapping) else value
+        return build_instance(tp, value) if isinstance(value, Mapping) else value
     if isinstance(tp, type) and issubclass(tp, enum.Enum):
         return value if isinstance(value, tp) else tp(value)
     if get_origin(tp) is list and isinstance(value, list):
         (item,) = get_args(tp) or (Any,)
-        return [_coerce_to_hint(v, item) for v in value]
+        return [_typed(v, item) for v in value]
     if tp is float and isinstance(value, int) and not isinstance(value, bool):
         return float(value)
     if (tp is tuple or get_origin(tp) is tuple) and isinstance(value, list):
         return tuple(value)
     return value
-
-
-def build_spec_instance(factory: Callable[[], T], params: dict[str, Any]) -> T:
-    """A spec built from one preset's complete values: it has no defaults to start from."""
-    hints = safe_get_type_hints(factory)
-    names = {f.name for f in fields(factory)}  # type: ignore[arg-type]
-    return factory(**{k: _coerce_to_hint(v, hints.get(k)) for k, v in params.items() if k in names})  # type: ignore[call-arg]
 
 
 def _build_group_instance(
@@ -350,6 +329,16 @@ def _build_group_instance(
     return _apply_group_overrides(instance, overrides) if overrides else instance
 
 
+def _check_field_names(factory: Callable[[], Any], names: set[str], option: str) -> None:
+    """Raise ValueError for a name that is no field of the nested class."""
+    valid = {f.name for f in public_fields(factory)}
+    if unknown := sorted(names - valid):
+        raise ValueError(
+            f"Unknown field(s) in group({_name(factory)}, {option}): {', '.join(unknown)} "
+            f"(valid fields: {', '.join(sorted(valid)) or '(none)'})"
+        )
+
+
 def _check_bind(
     factory: Callable[[], Any], bind: Any, pins: dict[str, Any] | None, show: Sequence[str] | None
 ) -> dict[str, str]:
@@ -358,18 +347,12 @@ def _check_bind(
     Source paths are checked by ``slidercad.bindings.validate_bindings`` once the declaring
     class is complete.
     """
-    cls_name = getattr(factory, "__name__", repr(factory))
+    cls_name = _name(factory)
     if not isinstance(bind, dict):
         raise TypeError(f'group({cls_name}) bind= must be a dict of {{"field": "source.path"}}, got {bind!r}')
     if not is_dataclass(factory):
         raise ValueError(f"group() 'bind' requires a dataclass factory, got {factory!r}")
-    valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
-    unknown = sorted(set(bind) - valid_names)
-    if unknown:
-        valid_list = ", ".join(sorted(valid_names)) or "(none)"
-        raise ValueError(
-            f"Unknown field(s) in group({cls_name}, bind=...): {', '.join(unknown)} (valid fields: {valid_list})"
-        )
+    _check_field_names(factory, set(bind), "bind=...")
     for target, source in bind.items():
         segments = source.split(".") if isinstance(source, str) else []
         if not segments or not all(seg.isidentifier() for seg in segments):
@@ -385,6 +368,45 @@ def _check_bind(
             f"group({cls_name}): bound field(s) {', '.join(shown)} are always hidden; drop them from show="
         )
     return dict(bind)
+
+
+def _hidden_by(factory: Callable[[], Any], show: Sequence[str] | None, hide: Sequence[str] | None) -> set[str]:
+    """The nested fields that ``show=`` (all but these) or ``hide=`` (just these) keeps out of the UI."""
+    option, names = ("show", show) if show is not None else ("hide", hide)
+    if names is None:
+        return set()
+    if not is_dataclass(factory):
+        raise ValueError(f"group() 'show'/'hide' requires a dataclass factory, got {factory!r}")
+    if isinstance(names, (str, bytes)):
+        raise TypeError(
+            f"group() '{option}' must be a tuple or list of field names, not a string "
+            f"(did you mean {option}=({names!r},)?)"
+        )
+    listed = set(names)
+    _check_field_names(factory, listed, "...")
+    return listed if option == "hide" else {f.name for f in public_fields(factory)} - listed
+
+
+def _check_preset_key(factory: Callable[[], Any], preset: Any) -> str:
+    """The key of the preset a group starts from, or "" for Base. ValueError when there is no such preset."""
+    key = preset.strip() if isinstance(preset, str) else ""
+    if is_spec(factory):
+        if key == "base":
+            raise ValueError(f"group({_name(factory)}, preset='base'): specs have no Base; name one of its presets")
+        if not key:
+            known = ", ".join(_read_preset_entries(factory)) or "none"
+            raise ValueError(
+                f"group({_name(factory)}) needs preset=<key>: a spec has no Base, so a model must name the preset "
+                f"it was designed around (presets: {known})"
+            )
+        spec_preset_params(factory, key)
+        return key
+    if key in ("", "base"):
+        return ""
+    known = _read_preset_entries(factory)
+    if key not in known:
+        raise ValueError(f"group({_name(factory)}) has no preset {key!r} (its presets: {', '.join(known) or 'none'})")
+    return key
 
 
 @overload
@@ -478,87 +500,37 @@ def group(
         )
     bound = _check_bind(factory, bind, params, show) if bind is not None else {}
 
-    meta: dict[str, Any] = {}
-    if label is not None:
-        meta["label"] = label
-    if description is not None:
-        meta["description"] = description
-    if when is not None:
-        meta["when"] = check_when_shape(when)
+    meta = _metadata(label=label, description=description, when=when)
     if compatible is not None:
         meta["compatible"] = check_function(compatible, "compatible", 2)
-
-    if show is not None or hide is not None:
-        if not is_dataclass(factory):
-            raise ValueError(f"group() 'show'/'hide' requires a dataclass factory, got {factory!r}")
-        raw_seq = show if show is not None else hide
-        if isinstance(raw_seq, (str, bytes)):
-            kw = "show" if show is not None else "hide"
-            raise TypeError(
-                f"group() '{kw}' must be a tuple or list of field names, not a string "
-                f"(did you mean {kw}=({raw_seq!r},)?)"
-            )
-        raw_names = list(raw_seq)  # type: ignore[arg-type]
-        valid_names = {f.name for f in fields(factory) if not f.name.startswith("_")}
-        unknown = sorted(set(raw_names) - valid_names)
-        if unknown:
-            cls_name = getattr(factory, "__name__", repr(factory))
-            valid_list = ", ".join(sorted(valid_names)) or "(none)"
-            raise ValueError(
-                f"Unknown field(s) in group({cls_name}, ...): {', '.join(unknown)} (valid fields: {valid_list})"
-            )
-        hidden_set = (valid_names - set(raw_names)) if show is not None else set(raw_names)
-        meta["hidden_fields"] = tuple(sorted(hidden_set | set(bound)))
-    elif bound:
-        meta["hidden_fields"] = tuple(sorted(bound))
+    hidden = _hidden_by(factory, show, hide)
+    if show is not None or hide is not None or bound:
+        meta["hidden_fields"] = tuple(sorted(hidden | set(bound)))
     if bound:
         meta["bind"] = bound
 
-    auto_preset = preset if is_dynamic(preset) else None
-    if auto_preset is not None:
+    preset_key = ""
+    if is_dynamic(preset):  # Auto, which has no fixed preset to check or record
         if not is_spec(factory) or enabled:
             raise ValueError(
-                f"group({getattr(factory, '__name__', repr(factory))}, preset=<function>) means Auto and needs an "
+                f"group({_name(factory)}, preset=<function>) means Auto and needs an "
                 f"optional spec: screw: Spec | None = group(Spec, preset=lambda p: ..., enabled=False)"
             )
-        meta["auto_preset"] = check_function(auto_preset, "preset", 1)
-    clean_preset = preset.strip() if isinstance(preset, str) else ""
-    if auto_preset is not None:
-        pass  # Auto has no fixed preset to validate or record
-    elif is_spec(factory):
-        spec_name = getattr(factory, "__name__", repr(factory))
-        if clean_preset == "base":
-            raise ValueError(f"group({spec_name}, preset='base'): specs have no Base; name one of its presets")
-        if not clean_preset:
-            known = ", ".join(_read_preset_entries(factory)) or "none"
-            raise ValueError(
-                f"group({spec_name}) needs preset=<key>: a spec has no Base, so a model must name the preset "
-                f"it was designed around (presets: {known})"
-            )
-        spec_preset_params(factory, clean_preset)
-    elif clean_preset == "base":
-        clean_preset = ""
-    elif clean_preset:
-        known = _read_preset_entries(factory)
-        if clean_preset not in known:
-            name = getattr(factory, "__name__", repr(factory))
-            raise ValueError(
-                f"group({name}) has no preset {clean_preset!r} (its presets: {', '.join(known) or 'none'})"
-            )
-    if clean_preset:
-        meta["component_preset"] = clean_preset
+        meta["auto_preset"] = check_function(preset, "preset", 1)
+    else:
+        preset_key = _check_preset_key(factory, preset)
+    if preset_key:
+        meta["component_preset"] = preset_key
     overrides = dict(params) if params else None
     if overrides:
         meta["group_params"] = dict(overrides)
+
     if not enabled:
         built = field(default=None, metadata=meta)
-    elif not clean_preset and not overrides and is_dataclass(factory) and _has_required_fields(factory):
-        built = field(default=MISSING, metadata=meta)
-    elif not clean_preset and not overrides:
-        built = field(default_factory=factory, metadata=meta)
+    elif preset_key or overrides:
+        built = field(default_factory=lambda: _build_group_instance(factory, preset_key, overrides), metadata=meta)
+    elif is_dataclass(factory) and not all(map(has_default, fields(factory))):
+        built = field(default=MISSING, metadata=meta)  # it cannot be built, so the field is required too
     else:
-        built = field(
-            default_factory=lambda: _build_group_instance(factory, clean_preset, overrides),
-            metadata=meta,
-        )
+        built = field(default_factory=factory, metadata=meta)
     return binding_field(built) if bound else built

@@ -12,7 +12,7 @@ var (
 )
 
 // ParseGitHubSource reads a library source in any form the worker's
-// _normalize_source accepts for GitHub ("https://", "http://", "ssh://" and
+// _source_id accepts for GitHub ("https://", "http://", "ssh://" and
 // "git://" prefixes, "git@github.com:owner/repo", a trailing ".git" or "/"),
 // plus bare "github.com/owner/repo" and "owner/repo". Like the worker it is
 // case-insensitive and returns lowercase names, so both sides agree on which

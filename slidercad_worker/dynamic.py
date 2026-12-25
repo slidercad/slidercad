@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad._typing import safe_get_type_hints, unwrap_optional
-from slidercad.params import build_spec_instance, is_spec
+from slidercad.params import build_instance, is_spec
 
 from . import schema
 
@@ -209,7 +209,7 @@ def _evaluate_compatible(
     failure: str | None = None
     for key, values in candidates.items():
         try:
-            reason = _fit_reason(entry.function(build_spec_instance(entry.spec_cls, dict(values)), scope))
+            reason = _fit_reason(entry.function(build_instance(entry.spec_cls, values), scope))
         except Exception as exc:
             failure = failure or f"{key}: {_error_text(exc)}"
             continue

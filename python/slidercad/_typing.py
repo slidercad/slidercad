@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright 2026 Luke Covalt
-"""Shared type-hint resolution and Optional/Union helpers for SliderCAD."""
+"""What a params class declares: its fields, their resolved type hints, and Optional/Union helpers."""
 
 from __future__ import annotations
 
 import inspect
 import sys
 import types
-from dataclasses import fields
+from dataclasses import MISSING, Field, fields, is_dataclass
 from typing import Any, ForwardRef, Union, get_args, get_origin, get_type_hints
 
 try:
@@ -101,6 +101,16 @@ def safe_get_type_hints(obj: Any) -> dict[str, Any]:
     return hints
 
 
+def public_fields(cls: Any) -> list[Field[Any]]:
+    """The fields of a params class that are parameters: a leading underscore keeps one private to the class."""
+    return [f for f in fields(cls) if not f.name.startswith("_")]
+
+
+def has_default(f: Field[Any]) -> bool:
+    """Whether a field may be left out when its class is built."""
+    return f.default is not MISSING or f.default_factory is not MISSING
+
+
 def field_hint(cls: type, name: str, hints: dict[str, Any] | None = None) -> Any:
     """Return the resolved type hint for ``cls``'s field ``name``, or its raw ``Field.type``."""
     resolved = hints if hints is not None else safe_get_type_hints(cls)
@@ -110,3 +120,22 @@ def field_hint(cls: type, name: str, hints: dict[str, Any] | None = None) -> Any
         if f.name == name:
             return f.type
     return Any
+
+
+def walk_field_path(cls: type, path: str) -> list[tuple[Any, bool]]:
+    """The type of each field along a dotted ``path`` from ``cls``, and whether that field may be None.
+
+    Raises ValueError naming the step that does not exist or is not a group.
+    """
+    steps: list[tuple[Any, bool]] = []
+    current: Any = cls
+    segments = path.split(".")
+    for i, segment in enumerate(segments):
+        if not (isinstance(current, type) and is_dataclass(current)):
+            raise ValueError(f"{'.'.join(segments[:i])} is not a group, so {path!r} cannot reach into it")
+        names = [f.name for f in public_fields(current)]
+        if segment not in names:
+            raise ValueError(f"{current.__name__} has no field {segment!r} (fields: {', '.join(names) or 'none'})")
+        steps.append(unwrap_optional(field_hint(current, segment)))
+        current = steps[-1][0]
+    return steps
