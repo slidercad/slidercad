@@ -143,7 +143,6 @@ type ExportNameResponse struct {
 	OK             bool   `json:"ok"`
 	ExportFilename string `json:"export_filename,omitempty"`
 	LibraryID      string `json:"library_id,omitempty"`
-	Error          string `json:"error,omitempty"`
 }
 
 type ExportResponse struct {
@@ -208,9 +207,6 @@ type RenameModelResponse struct {
 
 // QualifyImportsResponse answers /libraries/qualify-imports.
 type QualifyImportsResponse struct {
-	OK bool `json:"ok"`
-	// Changed is false when the file had no imports of the source library's own modules.
-	Changed   bool   `json:"changed"`
-	Namespace string `json:"namespace,omitempty"`
-	Error     string `json:"error,omitempty"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }

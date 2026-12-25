@@ -324,35 +324,20 @@ func (m *Manager) QualifyImports(ctx context.Context, pyFile, sourceLibraryID st
 	})
 }
 
-func buildExportPayload(params map[string]any, opts ExportOptions) map[string]any {
-	payload := map[string]any{
-		"params": orEmpty(params),
-		"format": opts.Format,
-	}
-	if opts.OutputPath != "" {
-		payload["output_path"] = opts.OutputPath
-	}
-	if q := strings.TrimSpace(opts.Quality); q != "" {
-		payload["quality"] = q
-	}
-	if opts.LinearDeflection != nil {
-		payload["linear_deflection"] = *opts.LinearDeflection
-	}
-	if opts.AngularDeflection != nil {
-		payload["angular_deflection"] = *opts.AngularDeflection
-	}
-	return payload
+type exportRequest struct {
+	Params map[string]any `json:"params"`
+	ExportOptions
 }
 
 // ExportToPath exports a model to opts.OutputPath.
 func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) (*ExportResponse, error) {
-	return fetch[ExportResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export"), buildExportPayload(params, opts))
+	return fetch[ExportResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export"), exportRequest{orEmpty(params), opts})
 }
 
 // ExportBytes exports a model and returns the file's contents.
 func (m *Manager) ExportBytes(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
 	opts.OutputPath = ""
-	status, raw, err := m.request(ctx, http.MethodPost, modelRoute(modelID, "export"), buildExportPayload(params, opts))
+	status, raw, err := m.request(ctx, http.MethodPost, modelRoute(modelID, "export"), exportRequest{orEmpty(params), opts})
 	if err != nil {
 		return nil, err
 	}
