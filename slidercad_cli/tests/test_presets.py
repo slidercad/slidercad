@@ -402,3 +402,40 @@ def test_user_changes_show_both_the_picks_and_the_values(lib: Library) -> None:
 def test_model_tags_that_are_not_a_list_are_ignored(lib: Library, tags: Any) -> None:
     lib.save("box", tags=tags)
     assert show.run_show("lib/box")["tags"] == []
+
+
+def _user_checks(lib: Library, folder: str, **options: Any) -> tuple[int, list[dict[str, Any]]]:
+    code, report = check.run_check([lib.root / folder], **options)
+    return code, [c for f in report["files"] for c in f["checks"] if c.get("scope")]
+
+
+def test_check_names_what_the_app_ignores_in_a_users_file(lib: Library) -> None:
+    lib.save("box", presets={"base": _entry(width=1.0)})
+    code, checks = _user_checks(lib, "box", strict=True)
+    assert code == 0
+    assert [(c["code"], c["severity"]) for c in checks] == [("reserved-preset-key", "warning")]
+
+    lib.save("specs/screw", base={"params": {"d": 9.0}})
+    code, checks = _user_checks(lib, "specs", strict=True)
+    assert code == 0
+    assert [(c["code"], c["severity"]) for c in checks] == [("spec-base-block", "warning")]
+
+
+def test_check_reports_every_spec_preset_that_fails(lib: Library) -> None:
+    source = (
+        SCREW + "\n    def __post_init__(self):\n        if self.d < 0:\n            raise ValueError('negative')\n"
+    )
+    (lib.root / "specs" / "screw" / "screw.py").write_text(source, encoding="utf-8")
+    lib.save("specs/screw", presets={"a": _entry(d=-1.0), "b": _entry(d=-2.0)})
+    _, checks = _user_checks(lib, "specs")
+    assert [c["key"] for c in checks if c["code"] == "spec-preset-error"] == ["a", "b"]
+
+
+@pytest.mark.parametrize("folder", ["box", "specs"])
+def test_check_of_one_preset_does_not_call_it_unknown_when_its_file_is_unreadable(lib: Library, folder: str) -> None:
+    model = "box" if folder == "box" else "specs/screw"
+    lib.save(model)
+    lib.user_file(model).write_text("{", encoding="utf-8")
+    code, report = check.run_check([lib.root / folder], preset="mine")
+    codes = [c["code"] for c in report["files"][0]["checks"] if c["severity"] == "error"]
+    assert (code, codes) == (1, ["invalid-user-presets"])

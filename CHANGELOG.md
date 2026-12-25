@@ -19,6 +19,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli show --current --with`** exits with a usage error for a setting the model does not take, and says so when SliderCAD has not loaded the model's values yet instead of applying the setting to Base.
 - **`slidercad-cli show` lists all of your changes to a preset**: a component's preset is no longer hidden by values changed inside it, or an optional section you only turned on.
 - **`slidercad-cli` no longer crashes on a model's `tags` that are not a list**, and no longer splits a word into letters.
+- **`slidercad-cli check` reports every spec preset that fails**, not only the first, and names a `base` entry in your own presets that the app ignores.
 
 ## [0.14.1] - 2026-12-23
 
