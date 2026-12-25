@@ -176,11 +176,19 @@ func (s *session) resize(dimensions size) {
 	}
 }
 
-// stop ends the agent and everything it started, and returns when they have gone.
-func (s *session) stop() {
+// hasExited reports whether the agent has ended. Its last output may still be on its way.
+func (s *session) hasExited() bool {
 	select {
 	case <-s.exited:
+		return true
 	default:
+		return false
+	}
+}
+
+// stop ends the agent and everything it started, and returns when they have gone.
+func (s *session) stop() {
+	if !s.hasExited() {
 		s.stopped.Store(true)
 		s.tree.End(s.exited, stopGrace)
 	}

@@ -119,7 +119,7 @@ type Manager struct {
 	looking bool
 	agents  []installed
 	folders []string
-	// current is the session whose agent runs, or nil.
+	// current is the session whose terminal is open, or nil.
 	current *session
 	// ending is set while SliderCAD ends the current session.
 	ending  bool
@@ -362,13 +362,15 @@ func (m *Manager) print(info *SessionInfo, output []byte) {
 	if len(m.history) > 2*historySize {
 		m.history = append([]byte(nil), m.history[len(m.history)-historySize:]...)
 	}
-	full := func() bool { return m.outbox != nil && m.outbox.size > outboxSize }
-	if m.ending && full() {
+	over := func(limit int) bool { return m.outbox != nil && m.outbox.size > limit }
+	// The page gets the last lines of an agent that exits even when it is behind, but not all that something
+	// the agent left running may print.
+	if m.ending && over(outboxSize) || over(2*outboxSize) {
 		return
 	}
 	m.send(msgOutput, output)
 	// An agent that prints faster than the page can show waits, as in any terminal.
-	for full() && m.current != nil && !m.ending && m.info == info {
+	for over(outboxSize) && m.current != nil && !m.current.hasExited() && !m.ending && m.info == info {
 		m.changed.Wait()
 	}
 }
@@ -377,9 +379,6 @@ func (m *Manager) print(info *SessionInfo, output []byte) {
 func (m *Manager) watch(s *session, info *SessionInfo) {
 	<-s.exited
 	m.mu.Lock()
-	if m.current == s {
-		m.current = nil
-	}
 	// Its last output must be read before its terminal closes, however far behind the page is.
 	m.changed.Broadcast()
 	m.mu.Unlock()
@@ -387,6 +386,9 @@ func (m *Manager) watch(s *session, info *SessionInfo) {
 	<-s.done
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.current == s {
+		m.current = nil
+	}
 	info.Running, info.Stopped, info.ExitCode = false, s.stopped.Load(), s.exitCode
 	if m.info == info {
 		m.sendState()

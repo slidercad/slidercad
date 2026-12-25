@@ -536,3 +536,28 @@ func TestEnvironmentLeavesOutOtherTerminals(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", env, want)
 	}
 }
+
+func TestCloseWaitsForAnAgentThatHasJustExited(t *testing.T) {
+	m, p := started(t)
+	s := m.session()
+	p.enter("exit 3")
+	<-s.exited
+	time.Sleep(5 * time.Millisecond)
+	m.Close()
+	select {
+	case <-s.done:
+	default:
+		t.Error("Close returned before the terminal was closed")
+	}
+}
+
+func TestWhatPrintsAfterTheAgentHasEndedDoesNotPileUp(t *testing.T) {
+	m := newTestManager(t)
+	m.info, m.outbox = &SessionInfo{}, &outbox{}
+	for range 200 {
+		m.print(m.info, make([]byte, readSize))
+	}
+	if m.outbox.size > 2*outboxSize+2*readSize {
+		t.Errorf("%d bytes wait for the page", m.outbox.size)
+	}
+}

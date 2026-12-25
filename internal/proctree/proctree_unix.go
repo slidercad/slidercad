@@ -25,12 +25,16 @@ func HideConsole(*exec.Cmd) {}
 // End asks the tree to end, as closing its terminal would, and kills it when the grace period is over.
 // done closes once its process has exited and Close was called.
 func (t *Tree) End(done <-chan struct{}, grace time.Duration) {
-	if err := syscall.Kill(-t.process.Pid, syscall.SIGHUP); err == nil {
+	switch err := syscall.Kill(-t.process.Pid, syscall.SIGHUP); err {
+	case nil:
 		select {
 		case <-done:
 			return
 		case <-time.After(grace):
 		}
+	case syscall.ESRCH:
+		// Nothing is left of it, and its ID may be another's soon.
+		return
 	}
 	t.Kill()
 }
