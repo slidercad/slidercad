@@ -1,0 +1,359 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/worker"
+)
+
+// validModelID reports whether id has the shape of a model ID, "<library_id>/<rel_local_id>".
+func validModelID(id string) bool {
+	isControl := func(r rune) bool { return r < 32 || r == 127 }
+	if len(id) > 256 || strings.ContainsAny(id, `\:`) || strings.ContainsFunc(id, isControl) {
+		return false
+	}
+	segments := strings.Split(id, "/")
+	if len(segments) < 2 || !validLibraryIDPattern.MatchString(segments[0]) {
+		return false
+	}
+	return !slices.ContainsFunc(segments, func(s string) bool { return s == "" || s == "." || s == ".." })
+}
+
+// extractModelID reads the model ID from the path, or writes the error and reports false.
+func extractModelID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	modelID := r.PathValue("id")
+	if !validModelID(modelID) {
+		writeError(w, http.StatusBadRequest, "invalid_model_id", "Invalid model id")
+		return "", false
+	}
+	return modelID, true
+}
+
+// attachModelSummary adds what the worker does not know about a model: its tags, its presets and
+// whether it has a README.
+func attachModelSummary(m *worker.ModelInfo) {
+	if m.Dir == "" {
+		return
+	}
+	summary := presets.LoadModelSummary(m.ID, m.Dir, m.Role == "spec")
+	m.Tags = summary.Tags
+	m.LibraryTags = summary.LibraryTags
+	m.UserTags = summary.UserTags
+	m.Presets = summary.Presets
+	m.PreferredPreset = summary.Preferred
+	m.HasReadme = modelReadmeDir(*m) != ""
+}
+
+// listModels asks the worker which models the libraries hold, or writes the error and reports false.
+func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
+	if !s.requireWorker(w, r) {
+		return nil, false
+	}
+	resp, err := s.worker.ListModels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return nil, false
+	}
+	if !resp.OK {
+		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+		return nil, false
+	}
+	return resp, true
+}
+
+func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
+	cfg := s.cfgStore.Get()
+	if len(cfg.Libraries) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":             true,
+			"libraries":      []config.Library{},
+			"models":         []worker.ModelInfo{},
+			"library_errors": map[string]string{},
+		})
+		return
+	}
+
+	resp, ok := s.listModels(w, r)
+	if !ok {
+		return
+	}
+
+	models := resp.Models
+	if models == nil {
+		models = []worker.ModelInfo{}
+	}
+	libErrors := resp.LibraryErrors
+	if libErrors == nil {
+		libErrors = map[string]string{}
+	}
+	s.reconcileUserPresets(models)
+	for i := range models {
+		attachModelSummary(&models[i])
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                    true,
+		"libraries":             cfg.Libraries,
+		"models":                models,
+		"library_errors":        libErrors,
+		"libraries_with_readme": librariesWithReadme(cfg.Libraries),
+	})
+}
+
+// isUnknownModel reports whether a worker error says it has no model with the ID it was given.
+func isUnknownModel(workerError string) bool {
+	return strings.HasPrefix(workerError, "Unknown model:")
+}
+
+func writeWorkerSchemaError(w http.ResponseWriter, schema *worker.SchemaResponse, err error) {
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return
+	}
+	msg := schema.Error
+	if msg == "" {
+		msg = "failed to load model schema"
+	}
+	if isUnknownModel(msg) {
+		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, schema.ErrorDetail)
+		return
+	}
+	writeWorkerError(w, http.StatusUnprocessableEntity, "model_error", msg, schema.ErrorDetail)
+}
+
+func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireWorker(w, r) {
+		return
+	}
+
+	// Opening a model must see its current source, so this fetch bypasses the cache (and refreshes it).
+	schema, err := s.worker.GetSchema(r.Context(), modelID)
+	if err != nil || !schema.OK {
+		writeWorkerSchemaError(w, schema, err)
+		return
+	}
+
+	answer, ok := s.presetAnswer(w, r, modelID, schema)
+	if !ok {
+		return
+	}
+	attachModelSummary(&schema.Model)
+	answer["model"] = schema.Model
+	answer["fields"] = schema.Fields
+	answer["defaults"] = schema.Defaults
+	if schema.Fields == nil {
+		answer["fields"] = []worker.ParamField{}
+	}
+	if schema.Defaults == nil {
+		answer["defaults"] = map[string]any{}
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Scope string   `json:"scope"`
+		Tags  []string `json:"tags"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+
+	scope := strings.TrimSpace(req.Scope)
+	if scope == "" {
+		if _, ro := s.cfgStore.Get().LibraryReadOnly(modelID); ro {
+			scope = "user"
+		} else {
+			scope = "library"
+		}
+	}
+	if scope != "library" && scope != "user" {
+		writeError(w, http.StatusBadRequest, "invalid_scope", fmt.Sprintf("invalid tag scope %q", scope))
+		return
+	}
+	if scope == "library" && s.refuseReadOnly(w, modelID) {
+		return
+	}
+
+	resp, ok := s.listModels(w, r)
+	if !ok {
+		return
+	}
+
+	i := slices.IndexFunc(resp.Models, func(m worker.ModelInfo) bool { return m.ID == modelID })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "model_not_found", fmt.Sprintf("model %q not found", modelID))
+		return
+	}
+
+	summary, err := presets.SetModelTags(modelID, resp.Models[i].Dir, scope, req.Tags)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "model_tags_error", err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"tags":         nonNilStrings(summary.Tags),
+		"library_tags": nonNilStrings(summary.LibraryTags),
+		"user_tags":    nonNilStrings(summary.UserTags),
+	})
+}
+
+func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Params           map[string]any    `json:"params"`
+		ComponentPresets map[string]string `json:"component_presets,omitempty"`
+		DryRun           bool              `json:"dry_run"`
+		ExpectedSHA256   string            `json:"expected_sha256"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if req.Params == nil {
+		req.Params = map[string]any{}
+	}
+	if s.refuseReadOnly(w, modelID) {
+		return
+	}
+
+	if !s.requireWorker(w, r) {
+		return
+	}
+
+	resp, err := s.worker.UpdateDefaults(r.Context(), modelID, req.Params, req.ComponentPresets, req.DryRun, strings.TrimSpace(req.ExpectedSHA256))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return
+	}
+	if !req.DryRun && resp.OK && resp.Updated > 0 && resp.File != "" {
+		_ = presets.DowngradeBaseVerificationForFile(resp.File)
+	}
+	if resp.Changes == nil {
+		resp.Changes = []worker.DefaultChange{}
+	}
+	if resp.Unsupported == nil {
+		resp.Unsupported = []worker.UnsupportedDefaultChange{}
+	}
+	if !resp.OK {
+		if isUnknownModel(resp.Error) {
+			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)
+			return
+		}
+		if strings.Contains(resp.Error, "expected_sha256 is required") {
+			writeError(w, http.StatusBadRequest, "missing_sha256", resp.Error)
+			return
+		}
+		if len(resp.Unsupported) == 0 && len(resp.Changes) == 0 && resp.SHA256 == "" {
+			writeWorkerError(w, http.StatusUnprocessableEntity, "update_defaults_failed", resp.Error, resp.ErrorDetail)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Name     *string `json:"name"`
+		FileStem *string `json:"file_stem"`
+	}
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if req.Name == nil && req.FileStem == nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "name or file_stem is required")
+		return
+	}
+	if s.refuseReadOnly(w, modelID) {
+		return
+	}
+
+	if !s.requireWorker(w, r) {
+		return
+	}
+
+	resp, err := s.worker.RenameModel(r.Context(), modelID, req.Name, req.FileStem)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return
+	}
+	if !resp.OK {
+		status := http.StatusBadRequest
+		code := "invalid_name"
+		switch {
+		case isUnknownModel(resp.Error):
+			status = http.StatusNotFound
+			code = "model_not_found"
+		case strings.Contains(resp.Error, "already exists"):
+			status = http.StatusConflict
+			code = "already_exists"
+		case strings.Contains(resp.Error, "outside its configured library"):
+			status = http.StatusForbidden
+			code = "forbidden_path"
+		}
+		writeWorkerError(w, status, code, resp.Error, resp.ErrorDetail)
+		return
+	}
+	if resp.ModelID != "" && resp.ModelID != modelID {
+		_ = presets.MoveUserPresets(modelID, resp.ModelID)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// reconcileUserPresets re-attaches user-scope preset files whose model moved on disk. The
+// discovered ID set is fingerprinted so a refresh that discovered the same models does no
+// filesystem work, which keeps this off the hot path of every model list.
+func (s *Server) reconcileUserPresets(models []worker.ModelInfo) {
+	ids := make([]string, 0, len(models))
+	for _, m := range models {
+		if id := strings.TrimSpace(m.ID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	sum := sha256.Sum256([]byte(strings.Join(ids, "\n")))
+	fingerprint := hex.EncodeToString(sum[:])
+
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	if s.reconciledSet == fingerprint {
+		return
+	}
+	s.reconciledSet = fingerprint
+
+	res, err := presets.ReconcileUserPresets(ids)
+	if err != nil {
+		log.Printf("preset reconciliation: %v", err)
+		return
+	}
+	for newID, oldID := range res.Adopted {
+		log.Printf("preset reconciliation: adopted user presets from %q as %q", oldID, newID)
+	}
+	for _, oldID := range res.Ambiguous {
+		log.Printf("preset reconciliation: %q matches more than one model; left in place", oldID)
+	}
+}
