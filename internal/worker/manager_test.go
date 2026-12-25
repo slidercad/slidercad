@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,134 +16,88 @@ import (
 	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
 
-// testStubWorkerScript is a pure-stdlib Python worker implementing READY, bearer auth,
-// long pipe output, an infinite-loop render model, and echo export routes for Go supervision tests.
-const testStubWorkerScript = `
-import json, os, socketserver, sys, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlparse
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
+// supervisedStub writes very long lines, hangs on a render of lib/loop, and echoes export options.
+const supervisedStub = `
+from urllib.parse import unquote
 
 # Emit >128 KiB single lines before READY to prove unbounded pipe readers never deadlock.
-sys.stderr.write("E" * (256 * 1024) + "\n")
-sys.stderr.flush()
-sys.stdout.write("O" * (256 * 1024) + "\n")
-sys.stdout.flush()
+for stream in (sys.stderr, sys.stdout):
+    stream.write("E" * (256 * 1024) + "\n")
+    stream.flush()
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, fmt, *args):
-        pass
-
-    def _check_auth(self):
-        auth = self.headers.get("Authorization", "")
-        if auth != f"Bearer {TOKEN}":
-            body = json.dumps({"ok": False, "error": "unauthorized"}).encode("utf-8")
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return False
-        return True
-
-    def _send_json(self, obj, status=200):
-        body = json.dumps(obj).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
+class Handler(StubHandler):
     def do_GET(self):
-        if not self._check_auth():
+        if not self.authorized():
             return
-        path = urlparse(self.path).path
-        if path == "/health":
-            self._send_json({"ok": True, "python": sys.executable, "pid": os.getpid(), "libraries": []})
-            return
-        self._send_json({"ok": False, "error": "not found"}, 404)
+        if self.path == "/health":
+            return self.send_json({"ok": True, "python": sys.executable, "libraries": []})
+        self.send_json({"ok": False, "error": "not found"}, 404)
 
     def do_POST(self):
-        if not self._check_auth():
+        if not self.authorized():
             return
-        length = int(self.headers.get("Content-Length", "0") or "0")
-        raw = self.rfile.read(length) if length > 0 else b"{}"
-        body = json.loads(raw.decode("utf-8"))
-        path = urlparse(self.path).path
+        body = self.read_json()
+        _, _, escaped_id, action = self.path.split("/")
+        model_id = unquote(escaped_id)
+        if action == "render":
+            return self.render(model_id, body["params"])
+        if action == "export":
+            return self.send_json({"model_id": model_id, **body})
+        self.send_json({"ok": False, "error": "not found"}, 404)
 
-        if path.startswith("/models/") and path.endswith("/render"):
-            model_id = unquote(path[len("/models/"):-len("/render")])
-            params = body.get("params") or {}
-            if model_id == "lib/loop":
-                marker = params.get("marker_file")
-                if marker:
-                    with open(marker, "w", encoding="utf-8") as fh:
-                        fh.write(str(os.getpid()))
-                while True:
-                    time.sleep(0.1)
-            if model_id == "lib/big_logs":
-                sys.stderr.write("S" * (256 * 1024) + "\n")
-                sys.stderr.flush()
-                sys.stdout.write("P" * (256 * 1024) + "\n")
-                sys.stdout.flush()
-            self._send_json({"ok": True, "model_id": model_id, "shapes": []})
-            return
-
-        if path.startswith("/models/") and path.endswith("/export"):
-            model_id = unquote(path[len("/models/"):-len("/export")])
-            if body.get("output_path"):
-                self._send_json({
-                    "ok": True,
-                    "path": body["output_path"],
-                    "size": 42,
-                    "quality": body.get("quality", ""),
-                    "linear_deflection": body.get("linear_deflection"),
-                    "angular_deflection": body.get("angular_deflection"),
-                })
-                return
-            payload = json.dumps({
-                "model_id": model_id,
-                "format": body.get("format"),
-                "quality": body.get("quality"),
-                "linear_deflection": body.get("linear_deflection"),
-                "angular_deflection": body.get("angular_deflection"),
-            }).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-            return
-
-        self._send_json({"ok": False, "error": "not found"}, 404)
-
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-def main():
-    srv = _Server(("127.0.0.1", 0), Handler)
-    port = srv.server_address[1]
-    print(f"READY {port}", flush=True)
-    srv.serve_forever()
-
-if __name__ == "__main__":
-    main()
+    def render(self, model_id, params):
+        if model_id == "lib/loop":
+            with open(params["marker_file"], "w", encoding="utf-8") as fh:
+                fh.write("started")
+            while True:
+                time.sleep(0.1)
+        if model_id == "lib/big_logs":
+            for stream in (sys.stderr, sys.stdout):
+                stream.write("S" * (256 * 1024) + "\n")
+                stream.flush()
+        self.send_json({"ok": True, "model_id": model_id, "shapes": []})
 `
 
-// expectRendered checks that raw is the stub worker's answer for a finished render of modelID.
-func expectRendered(t *testing.T, raw []byte, modelID string) {
+// startStub starts a manager on a stub worker (see workertest.HandlerFS), and stops it with the test.
+func startStub(t *testing.T, script string, libraries ...LibrarySpec) (mgr *Manager, python string) {
 	t.Helper()
+	python = testutil.FindPython(t)
+	mgr = NewManager(workertest.HandlerFS(script))
+	t.Cleanup(mgr.Stop)
+	if err := mgr.EnsureStarted(python, libraries); err != nil {
+		t.Fatalf("EnsureStarted: %v", err)
+	}
+	return mgr, python
+}
+
+// waitForFile waits until a stub worker has written path.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for the stub worker to write %s", path)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+// expectRender renders modelID on a supervisedStub worker.
+func expectRender(ctx context.Context, t *testing.T, mgr *Manager, modelID string) {
+	t.Helper()
+	status, raw, err := mgr.RenderRaw(ctx, modelID, nil, true)
+	if err != nil {
+		t.Fatalf("render of %s: %v", modelID, err)
+	}
 	var resp struct {
 		OK      bool   `json:"ok"`
 		ModelID string `json:"model_id"`
 	}
-	if err := json.Unmarshal(raw, &resp); err != nil || !resp.OK || resp.ModelID != modelID {
-		t.Fatalf("render of %s answered %s (%v)", modelID, raw, err)
+	if err := json.Unmarshal(raw, &resp); err != nil || status != http.StatusOK || !resp.OK || resp.ModelID != modelID {
+		t.Fatalf("render of %s: HTTP %d %s", modelID, status, raw)
 	}
 }
 
@@ -215,10 +169,7 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 }
 
 func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
-	py := testutil.FindPython(t)
-	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
-	defer mgr.Stop()
-
+	mgr, py := startStub(t, supervisedStub)
 	unexpectedCh := make(chan string, 1)
 	mgr.SetOnUnexpectedExit(func(errMsg string) {
 		select {
@@ -227,9 +178,6 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 		}
 	})
 
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
 	running, lastErr := mgr.Status()
 	if !running || lastErr != "" {
 		t.Fatalf("expected running=(true, ''), got (%v, %q)", running, lastErr)
@@ -272,37 +220,15 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 }
 
 func TestWorkerLargeOutputLinesDoNotDeadlock(t *testing.T) {
-	py := testutil.FindPython(t)
-	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
-	defer mgr.Stop()
-
-	// Startup itself emits 256 KiB single lines on both stdout and stderr before READY
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("Start with 256 KiB startup lines failed: %v", err)
-	}
-
-	// Trigger another 256 KiB single line on both stdout and stderr during a render
+	// The stub writes 256 KiB single lines to stdout and stderr before READY, and again in this render.
+	mgr, _ := startStub(t, supervisedStub)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-
-	status, raw, err := mgr.RenderRaw(ctx, "lib/big_logs", nil, true)
-	if err != nil {
-		t.Fatalf("RenderRaw failed: %v", err)
-	}
-	if status != http.StatusOK {
-		t.Fatalf("expected 200, got %d (%s)", status, string(raw))
-	}
-	expectRendered(t, raw, "lib/big_logs")
+	expectRender(ctx, t, mgr, "lib/big_logs")
 }
 
 func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
-	py := testutil.FindPython(t)
-	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
-	defer mgr.Stop()
-
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
+	mgr, _ := startStub(t, supervisedStub)
 
 	markerFile := filepath.Join(t.TempDir(), "loop_started.txt")
 	renderErrCh := make(chan error, 1)
@@ -313,17 +239,7 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 		renderErrCh <- err
 	}()
 
-	// Wait deterministically until Python handler enters the infinite loop
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(markerFile); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for infinite-loop render to start")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForFile(t, markerFile)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -341,23 +257,11 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	}
 
 	// Subsequent render succeeds cleanly on the respawned worker
-	status, raw, err := mgr.RenderRaw(ctx, "lib/fast", nil, true)
-	if err != nil {
-		t.Fatalf("subsequent RenderRaw failed: %v", err)
-	}
-	if status != http.StatusOK {
-		t.Fatalf("expected HTTP 200 after restart, got %d (%s)", status, string(raw))
-	}
-	expectRendered(t, raw, "lib/fast")
+	expectRender(ctx, t, mgr, "lib/fast")
 }
 
 func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
-	py := testutil.FindPython(t)
-	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
-
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
+	mgr, _ := startStub(t, supervisedStub)
 
 	mgr.lifecycleMu.Lock()
 	scriptDir := mgr.extractDir
@@ -378,13 +282,7 @@ func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 }
 
 func TestWorkerExportForwardsItsOptions(t *testing.T) {
-	py := testutil.FindPython(t)
-	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
-	defer mgr.Stop()
-
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
+	mgr, _ := startStub(t, supervisedStub)
 
 	lin := 0.0025
 	ang := 0.15
@@ -412,107 +310,46 @@ func TestWorkerExportForwardsItsOptions(t *testing.T) {
 		echoed.AngularDeflection == nil || *echoed.AngularDeflection != ang {
 		t.Fatalf("unexpected export options forwarded: %+v", echoed)
 	}
-
 }
 
 func TestWorkerConcurrentConfigureOrRestartAndCancelAndRestart(t *testing.T) {
-	py := testutil.FindPython(t)
 	stateDir := t.TempDir()
 	hangFlag := filepath.Join(stateDir, "hang_once")
 	enteredFlag := filepath.Join(stateDir, "entered_configure")
 	testutil.WriteFile(t, hangFlag, "1")
-
-	stub := strings.ReplaceAll(strings.ReplaceAll(`
-import json, os, socketserver, sys, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
-HANG_FLAG = __HANG_FLAG__
-ENTERED_FLAG = __ENTERED_FLAG__
-
-def parse_libs():
-    if "--libraries-json" in sys.argv:
-        idx = sys.argv.index("--libraries-json")
-        if idx + 1 < len(sys.argv):
-            return json.loads(sys.argv[idx + 1])
-    return []
-
-LIBS = parse_libs()
-
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def _auth(self):
-        return self.headers.get("Authorization", "") == f"Bearer {TOKEN}"
-    def _send(self, obj, status=200):
-        b = json.dumps(obj).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
-    def do_GET(self):
-        if not self._auth():
-            return self._send({"ok": False}, 401)
-        if self.path == "/health":
-            return self._send({"ok": True, "python": sys.executable, "libraries": LIBS})
-        self._send({"ok": False}, 404)
-    def do_POST(self):
-        global LIBS
-        if not self._auth():
-            return self._send({"ok": False}, 401)
-        n = int(self.headers.get("Content-Length", "0") or "0")
-        body = json.loads(self.rfile.read(n).decode("utf-8")) if n > 0 else {}
-        if self.path == "/configure":
-            if os.path.exists(HANG_FLAG):
-                try:
-                    os.remove(HANG_FLAG)
-                except OSError:
-                    pass
-                with open(ENTERED_FLAG, "w", encoding="utf-8") as fh:
-                    fh.write("1")
-                time.sleep(10.0)
-            LIBS = body.get("libraries") or []
-            return self._send({"ok": True, "models": [], "library_errors": {}})
-        self._send({"ok": False}, 404)
-
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-srv = _Server(("127.0.0.1", 0), Handler)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
-`, "__HANG_FLAG__", `"`+strings.ReplaceAll(hangFlag, `\`, `\\`)+`"`), "__ENTERED_FLAG__", `"`+strings.ReplaceAll(enteredFlag, `\`, `\\`)+`"`)
-
-	mgr := NewManager(workertest.StubFS(stub))
-	defer mgr.Stop()
-
 	initialLibs := []LibrarySpec{{ID: "init", Name: "Init", Path: filepath.Join(stateDir, "init")}}
 	targetLibs := []LibrarySpec{{ID: "updated", Name: "Updated", Path: filepath.Join(stateDir, "updated")}}
 
-	if err := mgr.EnsureStarted(py, initialLibs); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
+	// A stub that hangs in its first /configure. A quoted Go string is a Python one too.
+	mgr, py := startStub(t, fmt.Sprintf(`
+HANG_FLAG, ENTERED_FLAG = %q, %q
+LIBS = json.loads(sys.argv[sys.argv.index("--libraries-json") + 1])
+
+class Handler(StubHandler):
+    def do_GET(self):
+        if self.authorized():
+            self.send_json({"ok": True, "python": sys.executable, "libraries": LIBS})
+
+    def do_POST(self):
+        global LIBS
+        if not self.authorized():
+            return
+        body = self.read_json()
+        if os.path.exists(HANG_FLAG):
+            os.remove(HANG_FLAG)
+            with open(ENTERED_FLAG, "w", encoding="utf-8") as fh:
+                fh.write("1")
+            time.sleep(10.0)
+        LIBS = body["libraries"]
+        self.send_json({"ok": True, "models": [], "library_errors": {}})
+`, hangFlag, enteredFlag), initialLibs...)
 
 	cfgErrCh := make(chan error, 1)
 	go func() {
 		cfgErrCh <- mgr.ConfigureOrRestart(context.Background(), py, targetLibs)
 	}()
 
-	// Wait until ConfigureOrRestart is actively blocked inside /configure
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(enteredFlag); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for /configure to start")
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
+	waitForFile(t, enteredFlag)
 
 	// CancelAndRestart must NOT deadlock on the wedged /configure, and must not leave stale libraries
 	cancelCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -547,35 +384,12 @@ srv.serve_forever()
 }
 
 func TestConfigureOrRestartSparesBusyWorker(t *testing.T) {
-	py := testutil.FindPython(t)
 	// A stub whose POSTs never answer, standing in for a worker busy with a long build.
-	stub := `
-import socketserver, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
+	mgr, py := startStub(t, `
+class Handler(StubHandler):
     def do_POST(self):
         time.sleep(30)
-
-# HTTPServer.server_bind resolves the bound address with socket.getfqdn(), a reverse-DNS
-# lookup that can stall for the whole 30s startup timeout on macOS CI runners.
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-srv = _Server(("127.0.0.1", 0), Handler)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
-`
-	mgr := NewManager(workertest.StubFS(stub))
-	defer mgr.Stop()
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
+`)
 	before, err := mgr.runningProcess()
 	if err != nil {
 		t.Fatal(err)
@@ -594,34 +408,12 @@ srv.serve_forever()
 // A request cut off by the worker dying returns only once the manager knows the worker is gone,
 // so the server starts a new one for the next request instead of sending it to a dead port.
 func TestRequestCutOffByWorkerDeathReturnsOnceTheExitIsKnown(t *testing.T) {
-	py := testutil.FindPython(t)
 	// A stub that dies part-way through answering a render, as a crash in a build would.
-	stub := `
-import os, socketserver
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
+	mgr, _ := startStub(t, `
+class Handler(StubHandler):
     def do_POST(self):
         os._exit(1)
-
-# See TestConfigureOrRestartSparesBusyWorker for why server_bind skips the reverse-DNS lookup.
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-srv = _Server(("127.0.0.1", 0), Handler)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
-`
-	mgr := NewManager(workertest.StubFS(stub))
-	defer mgr.Stop()
-	if err := mgr.EnsureStarted(py, nil); err != nil {
-		t.Fatalf("EnsureStarted: %v", err)
-	}
+`)
 
 	if _, _, err := mgr.RenderRaw(context.Background(), "lib/box", nil, false); err == nil {
 		t.Fatal("render succeeded although the worker died answering it")
