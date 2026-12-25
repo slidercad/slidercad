@@ -30,7 +30,7 @@ vi.mock('./AgentTerminal.svelte', async () => {
 });
 
 import * as api from '../lib/api';
-import { PANE_IDS, type Arrangement } from '../lib/layout';
+import type { Arrangement, PaneId } from '../lib/layout';
 import { studio } from '../lib/studioState.svelte';
 import type { SkillsStatusResponse } from '../lib/types';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -286,17 +286,36 @@ describe('AgentPane', () => {
 		expect(sent).toEqual([]);
 	});
 
-	it('is not opened by Restore Panes when its own button did not collapse it', async () => {
+	it('starts nothing when it only comes into view with other panes', async () => {
 		workspaceLayout.width = 1920;
-		workspaceLayout.setArrangement(sideBySide());
-		for (const pane of PANE_IDS) workspaceLayout.collapse([pane]);
 		receive({ recent: ['claude'] });
-		sent.length = 0;
+		const comesUp = async (how: () => void) => {
+			flushSync();
+			expect(workspaceLayout.isOpen('agent')).toBe(false);
+			sent.length = 0;
+			how();
+			flushSync();
+			await new Promise((resolve) => setTimeout(resolve)); // a start would have been sent by now
+			expect(workspaceLayout.isOpen('agent')).toBe(true);
+			expect(sent).toEqual([]);
+		};
+		const [explorer] = sideBySide().left;
+		const behindParams = { width: 360, slots: [{ height: 1, panes: ['params', 'agent'] as PaneId[] }] };
+		workspaceLayout.setArrangement({ left: [explorer], right: [behindParams] });
+		workspaceLayout.bringToFront('params');
+		await comesUp(() => workspaceLayout.collapse(['params']));
 
+		workspaceLayout.setArrangement(sideBySide());
 		workspaceLayout.toggleAll();
+		await comesUp(() => workspaceLayout.toggleAll());
+
+		workspaceLayout.collapse(['params', 'readme', 'agent']);
+		await comesUp(() => workspaceLayout.show('params'));
+
+		workspaceLayout.collapse(['agent']);
+		studio.showTab('agent');
+		flushSync();
 		await tick();
-		expect(workspaceLayout.isCollapsed('params')).toBe(false);
-		expect(workspaceLayout.isCollapsed('agent')).toBe(true);
-		expect(sent).toEqual([]);
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
 });

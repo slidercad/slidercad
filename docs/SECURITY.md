@@ -80,9 +80,10 @@ workstation:
   already has, in a terminal, with the user's permissions. What it may read,
   change or run is between the user and that agent: SliderCAD adds no limits and
   answers none of its questions.
-    - Nothing starts by itself. An agent runs when the user picks one or opens
-      the pane, never because SliderCAD started. What it started ends with it:
-      when it exits, and when the user stops it or quits.
+    - Nothing starts by itself. An agent runs when the user picks one, sends it
+      a request or opens the pane, never because SliderCAD started or the pane
+      came into view. What it started ends with it: when it exits, and when the
+      user stops it or quits.
     - The page and SliderCAD exchange its text through the webview's own channel
       (a Wails stream), not the HTTP API, so no other program or web page can
       reach it. `-tags server` builds do not contain the code.

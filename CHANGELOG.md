@@ -23,7 +23,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli check --strict --json` marks a file that fails on a warning as not `ok`.**
 - **The app and `slidercad-cli` read a hand-edited preset file alike**: a byte-order mark no longer stops the app from reading it, blank names and tags in your own entry leave the library's in place, and the CLI shows verification as the app does.
 - **A pane can no longer end up in two places** when the window gets wider while you drag tabs that a narrow window had put together.
-- **Your AI agent no longer starts without being asked** when a wider window, or a window reaching its full size at launch, brings its pane out from behind another tab, or when **Restore Panes** opens panes you had not collapsed with it.
+- **Your AI agent starts only when you open its pane yourself**, or ask it something. It also started when the pane merely came into view, as when you collapsed the tab in front of it, restored your panes, picked a layout or made the window wider. The pane then offers your agents to start.
 - **The layout menu marks the right layout** when two differ only in what is collapsed, as **Single Column** and **Left Stack and Wide Right** do.
 - Saved layouts that share a name in a hand-edited `config.json` are listed once instead of breaking the layout menu.
 - **Dragging panes and dividers ends when it should:** when you switch to another window mid-drag, or the window changes size while you drag a pane, and only for the mouse button or finger that started it. A right-click on a divider no longer starts a resize, and letting go after **Escape** no longer counts as a click.

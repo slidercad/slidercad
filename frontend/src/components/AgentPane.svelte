@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
@@ -15,8 +15,9 @@
 	import ToolbarButton from './ToolbarButton.svelte';
 
 	/**
-	 * The user's own AI agent, in a terminal. It starts when the user opens the pane, never because
-	 * SliderCAD did, and then runs until they stop it or quit. Only the desktop app has this pane.
+	 * The user's own AI agent, in a terminal. It starts when the user opens the pane, not when that is on
+	 * screen as SliderCAD starts or comes into view by itself, and then runs until they stop it or quit. Only
+	 * the desktop app has this pane.
 	 */
 
 	let onScreen = $derived(workspaceLayout.isOpen('agent'));
@@ -27,7 +28,6 @@
 	/** The terminal loads when the pane is first shown or a request is written, which names the agent. It stays. */
 	let Terminal = $state.raw<typeof import('./AgentTerminal.svelte').default>();
 	let loadError = $state('');
-	let mounted = false;
 
 	$effect(() => {
 		if (!studio.hasDesktop || !(onScreen || studio.agentPrompt)) return;
@@ -42,18 +42,11 @@
 		}
 	}
 
-	// Nothing runs for a pane the user did not open now: one on screen when SliderCAD starts, or one that a
-	// wider window gives a place of its own, out from behind another's tab.
-	let widthBefore = workspaceLayout.width;
 	$effect(() => {
-		const resized = workspaceLayout.width !== widthBefore;
-		widthBefore = workspaceLayout.width;
-		if (!onScreen) return;
-		agentSession.unseen = false;
-		if (mounted && !resized) agentSession.open();
+		if (onScreen) agentSession.unseen = false;
 	});
-	onMount(() => {
-		mounted = true;
+	$effect(() => {
+		if (workspaceLayout.opened?.pane === 'agent') untrack(() => agentSession.open());
 	});
 
 	let endedText = $derived.by(() => {
