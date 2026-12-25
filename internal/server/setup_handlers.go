@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/remote"
@@ -369,10 +368,8 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	// Keep python_path empty when it matches SliderCAD's auto-detected shared venv.
 	// Explicit choices (such as a specific library .venv or conda env) are persisted so
 	// reordering or removing libraries later never silently swaps the interpreter.
-	if pythonPath != "" {
-		if studioPy := config.StudioVenvPython(); studioPy != "" && strings.EqualFold(filepath.Clean(pythonPath), filepath.Clean(studioPy)) {
-			pythonPath = ""
-		}
+	if config.SamePath(pythonPath, config.StudioVenvPython()) {
+		pythonPath = ""
 	}
 
 	s.libraryOpMu.Lock()

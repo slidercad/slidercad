@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/remote"
 )
 
@@ -173,7 +174,7 @@ func installUVBinary(archivePath string, isZip bool, targetPath string) (err err
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close uv binary: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), targetPath); err != nil {
+	if err := fsutil.RenameWithRetry(tmp.Name(), targetPath); err != nil {
 		return fmt.Errorf("install uv binary: %w", err)
 	}
 	return nil
