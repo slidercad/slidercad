@@ -26,7 +26,8 @@
 		storageKey?: string;
 		/**
 		 * The user asked to close (close button, Escape, press outside). The parent
-		 * decides what that means, including refusing while `busy`.
+		 * decides what that means, including refusing while `busy`. `oncancel`, when
+		 * given, takes Escape and the press outside instead.
 		 */
 		onclose: () => void;
 		oncancel?: (e: Event) => void;
@@ -269,6 +270,11 @@
 		// Never let the browser close it on its own: the parent may refuse (busy)
 		// or route the request elsewhere (the wizard's "skip" semantics).
 		e.preventDefault();
+		cancel(e);
+	}
+
+	/** Escape, or a press outside. */
+	function cancel(e: Event) {
 		if (oncancel) {
 			oncancel(e);
 		} else {
@@ -300,7 +306,7 @@
 	function handleDialogPointerUp(e: PointerEvent) {
 		if (!dialogEl || 'closedBy' in HTMLDialogElement.prototype) return;
 		if (pressedOutside && isOutsideDialog(e, dialogEl)) {
-			onclose();
+			cancel(e);
 		}
 		pressedOutside = false;
 	}

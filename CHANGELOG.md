@@ -46,6 +46,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Closing a right-click menu puts the keyboard focus back where it was**, and **Tab** now closes it.
 - **Panes can be resized from the keyboard:** move to the line beside one with **Tab**, then use the arrow keys, or **Enter** for its usual size.
 - **The keyboard focus is no longer lost when the pane it is in is hidden**, by a shortcut, a layout or another tab. It moves to the pane's icon.
+- **Manage Layouts keeps the keyboard focus** while you rename or delete a layout.
+- **A click outside a dialog does the same on Linux and macOS as on Windows:** in Manage Layouts and Manage Presets it first leaves the row being changed.
 
 ## [0.14.1] - 2026-12-23
 
