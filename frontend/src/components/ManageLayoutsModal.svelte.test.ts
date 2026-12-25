@@ -63,6 +63,14 @@ describe('ManageLayoutsModal', () => {
 		expect(focused()).toBe('Close');
 	});
 
+	it('gives the focus back when a change fails', async () => {
+		vi.spyOn(layouts, 'delete').mockRejectedValue(new Error('disk full'));
+		await press('Delete Mine');
+		await press('Delete');
+		expect(document.body.textContent).toContain('disk full');
+		expect(focused()).toBe('Cancel');
+	});
+
 	it('says why a name cannot be taken on the box itself', async () => {
 		await press('Rename Mine');
 		const input = document.querySelector('input')!;

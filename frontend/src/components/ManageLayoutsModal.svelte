@@ -82,6 +82,8 @@
 			done();
 		} catch (err) {
 			error = errorMessage(err);
+			// What had the focus was off meanwhile, which drops it.
+			void tick().then(() => (nameInputEl ?? keepButtonEl)?.focus());
 		} finally {
 			busy = false;
 		}

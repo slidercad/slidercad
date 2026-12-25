@@ -263,6 +263,14 @@ describe('AgentPane', () => {
 		expect(sent[1]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
 	});
 
+	it('has no empty list of libraries in its menu when it may write to none', () => {
+		studio.config = { ...studio.config, libraries: [{ ...mine, read_only: true }] };
+		receive({ recent: ['claude'], session });
+		const menu = document.querySelector('.agent-menu__trigger + ul')!;
+		expect(menu.textContent).toContain('Continue Last Session');
+		expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1);
+	});
+
 	it('starts nothing when a wider window gives it a place of its own', async () => {
 		workspaceLayout.width = 1000;
 		workspaceLayout.setArrangement(sideBySide());

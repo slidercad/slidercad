@@ -52,23 +52,25 @@
 			<li>
 				<MenuItem icon={LucideEllipsis} label="Other Agents…" onclick={() => (agentSession.choosing = true)} />
 			</li>
-			<li class="my-1 border-t border-base-300" role="separator"></li>
-			<!-- They scroll once there are many, and the entry below stays in reach. -->
-			<li class="max-h-64 overflow-y-auto">
-				<ul class="flex flex-col gap-(--menu-list-gap)">
-					{#each studio.writableLibraries as library (library.id)}
-						<li>
-							<MenuItem
-								icon={LucideLayers}
-								label={library.name || library.id}
-								title="New session"
-								selected={library.id === session.library_id}
-								onclick={() => change(session.agent_id, library.id)}
-							/>
-						</li>
-					{/each}
-				</ul>
-			</li>
+			{#if studio.writableLibraries.length > 0}
+				<li class="my-1 border-t border-base-300" role="separator"></li>
+				<!-- They scroll once there are many, and the entry below stays in reach. -->
+				<li class="max-h-64 overflow-y-auto">
+					<ul class="flex flex-col gap-(--menu-list-gap)">
+						{#each studio.writableLibraries as library (library.id)}
+							<li>
+								<MenuItem
+									icon={LucideLayers}
+									label={library.name || library.id}
+									title="New session"
+									selected={library.id === session.library_id}
+									onclick={() => change(session.agent_id, library.id)}
+								/>
+							</li>
+						{/each}
+					</ul>
+				</li>
+			{/if}
 			{#if session.can_continue}
 				<li class="my-1 border-t border-base-300" role="separator"></li>
 				<li>
