@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -29,11 +28,9 @@ func newUpgradeTestServer(t *testing.T, installErr error) (*Server, *upgradeCall
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.PythonPath = setup.VenvPythonPath(venvDir)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	calls := &upgradeCalls{}
 	srv.envOps = envOps{
 		install: func(_ context.Context, opts setup.InstallOptions, _ func(setup.InstallEvent)) (setup.InstallResult, error) {
@@ -56,10 +53,7 @@ func newUpgradeTestServer(t *testing.T, installErr error) (*Server, *upgradeCall
 
 func postSetup(t *testing.T, srv *Server, path string, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
-	raw, _ := json.Marshal(body)
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, path, bytes.NewReader(raw)))
-	return rec
+	return serve(srv, http.MethodPost, path, body)
 }
 
 func equalEvents(got []string, want ...string) bool {
@@ -85,9 +79,7 @@ func TestUpgradePreviewLeavesWorkerRunning(t *testing.T) {
 		HasUpdates   bool     `json:"has_updates"`
 		SummaryLines []string `json:"summary_lines"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, rec, &resp)
 	if !resp.OK || !resp.HasUpdates || len(resp.SummaryLines) != 2 {
 		t.Fatalf("unexpected response %s", rec.Body.String())
 	}
@@ -137,9 +129,7 @@ func TestPlainInstallLeavesWorkerAlone(t *testing.T) {
 func TestUpgradeSkipsWorkerStopOutsideManagedVenv(t *testing.T) {
 	srv, calls := newUpgradeTestServer(t, nil)
 	other := filepath.Join(t.TempDir(), "venv", "python")
-	if _, err := srv.cfgStore.Update(func(c *config.Config) { c.PythonPath = other }); err != nil {
-		t.Fatal(err)
-	}
+	changeConfig(t, srv, func(c *config.Config) { c.PythonPath = other })
 	rec := postSetup(t, srv, "/api/setup/install-env", map[string]any{"upgrade": true})
 	if rec.Code != http.StatusOK || !equalEvents(calls.events, "install") {
 		t.Fatalf("status %d events %v", rec.Code, calls.events)

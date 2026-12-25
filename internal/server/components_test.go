@@ -1,10 +1,8 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,17 +24,11 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 		filepath.Join(libDir, "components", "pull_tab"),
 		filepath.Join(libDir, "models", "can_lid"),
 	} {
-		if err := os.MkdirAll(sub, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, sub)
 	}
 
-	if err := os.WriteFile(filepath.Join(libDir, "components", "__init__.py"), []byte(""), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(libDir, "components", "pull_tab", "__init__.py"), []byte("from .pull_tab import PullTabParams, create_pull_tab\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(libDir, "components", "__init__.py"), "")
+	writeTestFile(t, filepath.Join(libDir, "components", "pull_tab", "__init__.py"), "from .pull_tab import PullTabParams, create_pull_tab\n")
 	pullTabSrc := `from __future__ import annotations
 from dataclasses import dataclass
 from slidercad import param
@@ -50,9 +42,7 @@ class PullTabParams:
 def create_pull_tab(params: PullTabParams):
     return params
 `
-	if err := os.WriteFile(filepath.Join(libDir, "components", "pull_tab", "pull_tab.py"), []byte(pullTabSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(libDir, "components", "pull_tab", "pull_tab.py"), pullTabSrc)
 	pullTabPresets := `{
   "presets": {
     "heavy_duty": {
@@ -66,9 +56,7 @@ def create_pull_tab(params: PullTabParams):
   }
 }
 `
-	if err := os.WriteFile(filepath.Join(libDir, "components", "pull_tab", "presets.json"), []byte(pullTabPresets), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(libDir, "components", "pull_tab", "presets.json"), pullTabPresets)
 
 	canLidSrc := `from __future__ import annotations
 from dataclasses import dataclass
@@ -87,52 +75,32 @@ class CanLidParams:
 def create_can_lid(params: CanLidParams):
     return params
 `
-	if err := os.WriteFile(filepath.Join(libDir, "models", "can_lid", "can_lid.py"), []byte(canLidSrc), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(libDir, "models", "can_lid", "can_lid.py"), canLidSrc)
 
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{{ID: "lib", Name: "My CAD", Path: libDir}}
 		c.PythonPath = py
 		c.OnboardingCompleted = true
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	handler := srv.Handler()
+	})
 
 	// 1. GET /api/models discovers both model and component with categories
-	recList := httptest.NewRecorder()
-	handler.ServeHTTP(recList, newAPIRequest(http.MethodGet, "/api/models", nil))
-	if recList.Code != http.StatusOK {
-		t.Fatalf("GET /api/models status=%d body=%s", recList.Code, recList.Body.String())
-	}
 	var listResp struct {
 		OK     bool               `json:"ok"`
 		Models []worker.ModelInfo `json:"models"`
 	}
-	if err := json.Unmarshal(recList.Body.Bytes(), &listResp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, mustServe(t, srv, http.MethodGet, "/api/models", nil), &listResp)
 	if len(listResp.Models) != 2 {
 		t.Fatalf("expected 2 discovered items (1 model + 1 component), got %#v", listResp.Models)
 	}
 
 	// 2. GET /api/models/lib%2Fcan_lid returns component bundle for pull_tab
 	mPath := modelPath("lib/models/can_lid")
-	recGet := httptest.NewRecorder()
-	handler.ServeHTTP(recGet, newAPIRequest(http.MethodGet, mPath, nil))
-	if recGet.Code != http.StatusOK {
-		t.Fatalf("GET %s status=%d body=%s", mPath, recGet.Code, recGet.Body.String())
-	}
 	var detailResp struct {
 		OK         bool                             `json:"ok"`
 		Fields     []worker.ParamField              `json:"fields"`
 		Components map[string]ComponentPresetBundle `json:"components"`
 	}
-	if err := json.Unmarshal(recGet.Body.Bytes(), &detailResp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, mustServe(t, srv, http.MethodGet, mPath, nil), &detailResp)
 	bundle, ok := detailResp.Components["lib/components/pull_tab"]
 	if !ok {
 		t.Fatalf("expected pull_tab component bundle in model detail, got %#v", detailResp.Components)
@@ -142,7 +110,7 @@ def create_can_lid(params: CanLidParams):
 	}
 
 	// 3. POST /api/models/lib%2Fcan_lid/presets referencing heavy_duty omits duplicated pull_tab fields
-	saveBody, _ := json.Marshal(map[string]any{
+	saveBody := map[string]any{
 		"label":             "Food Can 28oz",
 		"description":       "Uses heavy duty pull tab",
 		"scope":             "library",
@@ -155,12 +123,8 @@ def create_can_lid(params: CanLidParams):
 				"hanging_hole": false,
 			},
 		},
-	})
-	recSave := httptest.NewRecorder()
-	handler.ServeHTTP(recSave, newAPIRequest(http.MethodPost, mPath+"/presets", bytes.NewReader(saveBody)))
-	if recSave.Code != http.StatusOK {
-		t.Fatalf("POST presets status=%d body=%s", recSave.Code, recSave.Body.String())
 	}
+	recSave := mustServe(t, srv, http.MethodPost, mPath+"/presets", saveBody)
 
 	rawPresetDisk, err := os.ReadFile(filepath.Join(libDir, "models", "can_lid", "presets.json"))
 	if err != nil {
@@ -183,9 +147,7 @@ def create_can_lid(params: CanLidParams):
 		Presets    []presets.Preset                 `json:"presets"`
 		Components map[string]ComponentPresetBundle `json:"components"`
 	}
-	if err := json.Unmarshal(recSave.Body.Bytes(), &saved); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, recSave, &saved)
 	foodCan := saved.Presets[slices.IndexFunc(saved.Presets, func(p presets.Preset) bool { return p.Key == "food_can_28oz" })]
 	wantFoodCan := map[string]any{
 		"core":     map[string]any{"rim_diameter": 101.5},
@@ -328,9 +290,7 @@ func TestServerSpecHasNoBaseAndKeepsCompletePresets(t *testing.T) {
 	specDir := filepath.Join(libDir, "magnet_disc")
 	modelDir := filepath.Join(libDir, "holder")
 	for _, dir := range []string{specDir, modelDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, dir)
 	}
 	files := map[string]string{
 		filepath.Join(specDir, "magnet_disc.py"): `from __future__ import annotations
@@ -371,33 +331,22 @@ def create_holder(params: HolderParams):
 `,
 	}
 	for path, content := range files {
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeTestFile(t, path, content)
 	}
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{{ID: "lib", Name: "My CAD", Path: libDir}}
 		c.PythonPath = py
 		c.OnboardingCompleted = true
-	}); err != nil {
-		t.Fatal(err)
-	}
-	handler := srv.Handler()
+	})
 
 	// The spec's own catalog lists its presets and no base preset.
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("lib/magnet_disc"), nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET spec status=%d body=%s", rec.Code, rec.Body.String())
-	}
+	rec := mustServe(t, srv, http.MethodGet, modelPath("lib/magnet_disc"), nil)
 	var specResp struct {
 		Fields   []worker.ParamField `json:"fields"`
 		Defaults map[string]any      `json:"defaults"`
 		Presets  []presets.Preset    `json:"presets"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &specResp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, rec, &specResp)
 	if len(specResp.Presets) != 2 || specResp.Presets[0].Key != "disc_6x2" || specResp.Presets[1].Key != "disc_8x3" {
 		t.Fatalf("expected the two spec presets and no base, got %#v", specResp.Presets)
 	}
@@ -409,16 +358,12 @@ def create_holder(params: HolderParams):
 	}
 
 	// A standalone preset saved from the spec is complete (stored in full, since specs have no Base).
-	saveBody, _ := json.Marshal(map[string]any{
+	saveBody := map[string]any{
 		"label":  "Copy",
 		"scope":  "library",
 		"params": map[string]any{"diameter": 10.0, "thickness": 2.0},
-	})
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, newAPIRequest(http.MethodPost, modelPath("lib/magnet_disc")+"/presets", bytes.NewReader(saveBody)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST spec preset status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	mustServe(t, srv, http.MethodPost, modelPath("lib/magnet_disc")+"/presets", saveBody)
 	raw, err := os.ReadFile(filepath.Join(specDir, "presets.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -433,21 +378,14 @@ def create_holder(params: HolderParams):
 	}
 
 	// A user layer over a library spec preset stores only the fields that differ from it.
-	layerBody, _ := json.Marshal(map[string]any{
+	layerBody := map[string]any{
 		"scope":  "user",
 		"params": map[string]any{"diameter": 6.0, "thickness": 2.2},
-	})
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, newAPIRequest(http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", bytes.NewReader(layerBody)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT spec user layer status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var layerResp struct {
 		Presets []presets.Preset `json:"presets"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &layerResp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, mustServe(t, srv, http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", layerBody), &layerResp)
 	var disc6x2 *presets.Preset
 	for i := range layerResp.Presets {
 		if layerResp.Presets[i].Key == "disc_6x2" {
@@ -466,21 +404,14 @@ def create_holder(params: HolderParams):
 	}
 
 	// Setting the tweaked field back to match the library spec preset drops the user layer.
-	revertBody, _ := json.Marshal(map[string]any{
+	revertBody := map[string]any{
 		"scope":  "user",
 		"params": map[string]any{"diameter": 6.0, "thickness": 2.0},
-	})
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, newAPIRequest(http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", bytes.NewReader(revertBody)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT spec user layer reset status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var resetResp struct {
 		Presets []presets.Preset `json:"presets"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resetResp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, mustServe(t, srv, http.MethodPut, modelPath("lib/magnet_disc")+"/presets/disc_6x2", revertBody), &resetResp)
 	disc6x2 = nil
 	for i := range resetResp.Presets {
 		if resetResp.Presets[i].Key == "disc_6x2" {
@@ -494,17 +425,14 @@ def create_holder(params: HolderParams):
 
 	// A model preset naming a spec preset the spec lacks is flagged on that preset alone: the
 	// model still opens and its other presets are untouched.
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, newAPIRequest(http.MethodGet, modelPath("lib/holder"), nil))
+	rec = serve(srv, http.MethodGet, modelPath("lib/holder"), nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected the model to open, got %d %s", rec.Code, rec.Body.String())
 	}
 	var holderResp struct {
 		Presets []presets.Preset `json:"presets"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &holderResp); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, rec, &holderResp)
 	flagged := map[string]string{}
 	for _, p := range holderResp.Presets {
 		flagged[p.Key] = p.Error

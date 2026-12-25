@@ -36,22 +36,16 @@ func postLibraries(t *testing.T, srv *Server, target string, libs []map[string]a
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, target, bytes.NewReader(body)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST %s: %d %s", target, rec.Code, rec.Body.String())
-	}
+	mustServe(t, srv, http.MethodPost, target, body)
 }
 
 func TestSavingLibrariesNeverDropsOrForgesOrigin(t *testing.T) {
 	srv := newTestServer(t, &stubDialogs{})
 	dir := t.TempDir()
 	recorded := config.LibraryOrigin{Source: "github.com/slidercad/models", Commit: strings.Repeat("a", 40), TreeHash: "sha256:x"}
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{{ID: "models", Name: "Models", Path: dir, ReadOnly: true, Origin: recorded}}
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	forged := map[string]any{"source": "github.com/evil/repo", "commit": strings.Repeat("e", 40)}
 
 	// Manage Libraries sends the list back without origin (or with a forged one).
@@ -115,9 +109,8 @@ func TestOnboardingStarterDownloadRecordsOrigin(t *testing.T) {
 			}
 
 			target := filepath.Join(t.TempDir(), "slidercad-models")
-			body, _ := json.Marshal(map[string]any{"target_dir": target})
-			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/setup/download-project", bytes.NewReader(body)))
+			body := map[string]any{"target_dir": target}
+			rec := serve(srv, http.MethodPost, "/api/setup/download-project", body)
 			if rec.Code != http.StatusOK || gotRef != tc.wantRef {
 				t.Fatalf("download: %d ref=%q %s", rec.Code, gotRef, rec.Body.String())
 			}

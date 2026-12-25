@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -43,9 +42,7 @@ func fakeCLIEnv(t *testing.T, goos string, withLauncher bool) (cliEnv, string) {
 
 func mustWrite(t *testing.T, path string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(path))
 	if err := os.WriteFile(path, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +79,7 @@ func TestCLIStatusOnMacOSFollowsTheLink(t *testing.T) {
 	if st := env.status(); st.OnPath || !st.CanInstall {
 		t.Fatalf("status = %+v, want installable", st)
 	}
-	if err := os.MkdirAll(filepath.Dir(env.link), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(env.link))
 	if err := os.Symlink(launcher, env.link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -95,9 +90,7 @@ func TestCLIStatusOnMacOSFollowsTheLink(t *testing.T) {
 
 func postCLIInstall(t *testing.T, srv *Server) *httptest.ResponseRecorder {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodPost, "/api/cli/install", nil))
-	return rec
+	return serve(srv, http.MethodPost, "/api/cli/install", nil)
 }
 
 func TestCLIInstallLinksTheLauncher(t *testing.T) {
@@ -121,9 +114,7 @@ func TestCLIInstallLinksTheLauncher(t *testing.T) {
 		t.Fatalf("install(%q, %q), want (%q, %q)", gotTarget, gotLink, launcher, env.link)
 	}
 	var st cliStatus
-	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
-		t.Fatal(err)
-	}
+	decode(t, rec, &st)
 	if st.Path != launcher || !st.OnPath || st.CanInstall {
 		t.Fatalf("response = %+v, want the launcher reported as installed", st)
 	}

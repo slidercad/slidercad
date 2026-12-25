@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -203,12 +202,10 @@ func TestReadOnlyLibraryChangeReachesSSEButUpdateDoesNot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(root, "clip.py"), []byte("x = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(root, "clip.py"), "x = 1\n")
 	waitForEvents(t, events, "readonly-library-changed", 1)
 
-	postLibraryChange(t, srv, "/api/libraries/models/update", map[string]any{"commit": libV2, "discard_modified": true}, http.StatusOK)
+	serveJSON(t, srv, http.MethodPost, "/api/libraries/models/update", map[string]any{"commit": libV2, "discard_modified": true}, http.StatusOK)
 	time.Sleep(testDebounce * 8)
 	if n := countEvents(events(), "readonly-library-changed"); n != 1 {
 		t.Fatalf("the update was reported as a change to the library (%d events)", n)

@@ -376,11 +376,6 @@ func (s *Server) Shutdown() {
 	s.worker.Stop()
 }
 
-// Handler returns the standard http.Handler for standalone web mode.
-func (s *Server) Handler() http.Handler {
-	return s.securityMiddleware(s.mux, false)
-}
-
 // DesktopMiddleware adapts the Go ServeMux for Wails3 desktop AssetOptions.Middleware.
 // Any matched /api/* or /events route is handled by Go; everything else
 // falls through to Wails' static/dev asset server, permitting internal Wails hosts/origins.

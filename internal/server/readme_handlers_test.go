@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,30 +22,21 @@ func newReadmeTestServer(t *testing.T) (*Server, string) {
 	writeTestFile(t, filepath.Join(root, "bin", "photo.png"), "\x89PNG")
 	writeTestFile(t, filepath.Join(root, "bin", "bin.py"), "")
 	writeTestFile(t, filepath.Join(root, "notes.txt"), "secret")
-	if _, err := srv.cfgStore.Update(func(c *config.Config) {
+	changeConfig(t, srv, func(c *config.Config) {
 		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: root}}
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	return srv, root
-}
-
-func getRaw(t *testing.T, srv *Server, target string) *httptest.ResponseRecorder {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, newAPIRequest(http.MethodGet, target, nil))
-	return rec
 }
 
 func TestLibraryReadmeRendersSafeHTML(t *testing.T) {
 	srv, _ := newReadmeTestServer(t)
 
-	out := doUpdatesRequest(t, srv, http.MethodGet, "/api/libraries/lib/readme", "", http.StatusOK)
+	out := serveJSON(t, srv, http.MethodGet, "/api/libraries/lib/readme", nil, http.StatusOK)
 	if html, _ := out["html"].(string); !strings.Contains(html, `href="library:bin"`) {
 		t.Fatalf("library README: %v", out)
 	}
 
-	out = doUpdatesRequest(t, srv, http.MethodGet, "/api/libraries/lib/readme?dir=bin", "", http.StatusOK)
+	out = serveJSON(t, srv, http.MethodGet, "/api/libraries/lib/readme?dir=bin", nil, http.StatusOK)
 	html, _ := out["html"].(string)
 	if !strings.Contains(html, `src="/api/libraries/lib/image?path=bin%2Fphoto.png"`) || strings.Contains(html, "<b>") {
 		t.Fatalf("model README: %s", html)
@@ -60,7 +50,7 @@ func TestLibraryReadmeRendersSafeHTML(t *testing.T) {
 		"/api/libraries/lib/readme?dir=missing",
 		"/api/libraries/nope/readme",
 	} {
-		if rec := getRaw(t, srv, target); rec.Code != http.StatusNotFound {
+		if rec := serve(srv, http.MethodGet, target, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d", target, rec.Code)
 		}
 	}
@@ -74,7 +64,7 @@ func TestLibraryImageServesOnlyImagesInsideTheLibrary(t *testing.T) {
 		t.Skip("symlinks unavailable:", err)
 	}
 
-	rec := getRaw(t, srv, "/api/libraries/lib/image?path=bin/photo.png")
+	rec := serve(srv, http.MethodGet, "/api/libraries/lib/image?path=bin/photo.png", nil)
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("photo: %d %v", rec.Code, rec.Header())
 	}
@@ -82,7 +72,7 @@ func TestLibraryImageServesOnlyImagesInsideTheLibrary(t *testing.T) {
 		t.Fatalf("CSP = %q", csp)
 	}
 	for _, rel := range []string{"notes.txt", "bin/bin.py", "../outside.png", "bin/link.png", "/etc/passwd.png", `bin\photo.png`} {
-		if rec := getRaw(t, srv, "/api/libraries/lib/image?path="+rel); rec.Code != http.StatusNotFound {
+		if rec := serve(srv, http.MethodGet, "/api/libraries/lib/image?path="+rel, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d", rel, rec.Code)
 		}
 	}
