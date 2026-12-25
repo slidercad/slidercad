@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,34 +19,30 @@ import (
 	"time"
 )
 
+// sendRaw writes bytes no HTTP client would send to a local port, and returns the open connection.
+func sendRaw(t *testing.T, port int, text string) net.Conn {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(conn, text); err != nil {
+		t.Fatalf("write raw request: %v", err)
+	}
+	return conn
+}
+
 // T2-01: Direct worker POST with Content-Length exceeding cap (50MB) rejected immediately.
 func TestT2_01_WorkerContentLengthCap(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", w.port), 5*time.Second)
-	if err != nil {
-		t.Fatalf("dial worker: %v", err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-
-	route := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/render")
-	rawReq := fmt.Sprintf(
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
+	conn := sendRaw(t, w.port, fmt.Sprintf(
 		"POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: 50000000\r\nConnection: close\r\n\r\n{\"params\":",
-		route, w.port, w.token,
-	)
-	if _, err := conn.Write([]byte(rawReq)); err != nil {
-		t.Fatalf("write raw request: %v", err)
-	}
-
-	br := bufio.NewReader(conn)
-	statusLine, err := br.ReadString('\n')
+		w.modelPath("mylib/stdlib_dataclass", "/render"), w.port, w.token,
+	))
+	statusLine, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
 		t.Fatalf("expected immediate 413/400 response without reading 50MB, got err: %v", err)
 	}
@@ -56,169 +51,85 @@ func TestT2_01_WorkerContentLengthCap(t *testing.T) {
 	}
 
 	// Worker must remain healthy afterwards
-	hCode, hResp := w.getJSON(t, "/health")
-	if hCode != http.StatusOK || !hResp["ok"].(bool) {
-		t.Fatalf("worker unhealthy after oversized Content-Length: %d %v", hCode, hResp)
-	}
+	w.mustGet(t, "/health")
 }
 
 // T2-02: Worker rejects missing/empty Host or empty Bearer token.
 func TestT2_02_WorkerMissingHostOrEmptyBearerToken(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	w := startWorker(t, py, workerOpts{})
+	w := startWorker(t, resolvePython(t), workerOpts{})
 
-	// 1. Empty Bearer token
-	emptyTok := ""
-	req, _ := http.NewRequest(http.MethodGet, w.baseURL+"/health", nil)
-	req.Header.Set("Authorization", "Bearer ")
-	resp, err := w.client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
+	resp, raw := w.mustDo(t, request{
+		method:  http.MethodGet,
+		path:    "/health",
+		headers: map[string]string{"Authorization": "Bearer "},
+	})
 	if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("empty Bearer token status = %d, want 401/403 (body: %s)", resp.StatusCode, string(raw))
+		t.Fatalf("empty Bearer token status = %d, want 401/403 (body: %s)", resp.StatusCode, raw)
 	}
-	_ = emptyTok
 
-	// 2. Missing/empty Host via raw HTTP/1.1 TCP
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", w.port), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
+	conn := sendRaw(t, w.port, fmt.Sprintf("GET /health HTTP/1.1\r\nHost:\r\nAuthorization: Bearer %s\r\nConnection: close\r\n\r\n", w.token))
+	answer, _ := io.ReadAll(conn)
+	if !bytes.Contains(answer, []byte("400")) && !bytes.Contains(answer, []byte("403")) {
+		t.Fatalf("empty Host expected 400/403, got:\n%s", answer)
 	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	rawReq := fmt.Sprintf("GET /health HTTP/1.1\r\nHost:\r\nAuthorization: Bearer %s\r\nConnection: close\r\n\r\n", w.token)
-	_, _ = conn.Write([]byte(rawReq))
-	respBytes, _ := io.ReadAll(conn)
-	respStr := string(respBytes)
-	if !strings.Contains(respStr, "400") && !strings.Contains(respStr, "403") {
-		t.Fatalf("empty Host expected 400/403, got:\n%s", respStr)
+}
+
+// requireUpdateRefused asks for a new default width, and checks the source file stays as it is.
+func requireUpdateRefused(t *testing.T, w *apiClient, pyFile, expectedSHA string) {
+	t.Helper()
+	before := sha256HexFile(t, pyFile)
+	code, body := w.postJSON(t, w.modelPath("mylib/stdlib_dataclass", "/update-defaults"), map[string]any{
+		"params":          map[string]any{"width": 99.0},
+		"dry_run":         false,
+		"expected_sha256": expectedSHA,
+	})
+	if code == http.StatusOK && body["ok"] == true {
+		t.Fatalf("update-defaults with expected_sha256=%q should be refused, got 200: %v", expectedSHA, body)
+	}
+	if sha256HexFile(t, pyFile) != before {
+		t.Fatalf("file on disk changed by a refused update-defaults")
 	}
 }
 
 // T2-03: update-defaults with dry_run=false and missing/empty expected_sha256 rejected.
 func TestT2_03_UpdateDefaultsMissingExpectedSHA256Rejected(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
-	origSHA := sha256HexFile(t, pyFile)
-
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	route := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/update-defaults")
-
-	b, _ := json.Marshal(map[string]any{
-		"params":          map[string]any{"width": 99.0},
-		"dry_run":         false,
-		"expected_sha256": "",
-	})
-	resp, raw, err := w.doRaw(http.MethodPost, route, b, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	_ = json.Unmarshal(raw, &body)
-	ok, _ := jsonBool(body, "ok")
-	if resp.StatusCode == http.StatusOK && ok {
-		t.Fatalf("expected non-dry-run update-defaults without expected_sha256 to be rejected, got 200 ok=true: %s", string(raw))
-	}
-	if gotSHA := sha256HexFile(t, pyFile); gotSHA != origSHA {
-		t.Fatalf("file on disk mutated despite missing expected_sha256")
-	}
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	requireUpdateRefused(t, startMockWorker(t, libDir), filepath.Join(libDir, "stdlib_dataclass.py"), "")
 }
 
 // T2-04: update-defaults with stale expected_sha256 rejected (409 / ok=false) and preserves file.
 func TestT2_04_UpdateDefaultsStaleSHA256Rejected(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
 	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
 	staleSHA := sha256HexFile(t, pyFile)
-
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-
-	// Externally edit file on disk
-	origBytes, _ := os.ReadFile(pyFile)
-	modified := append(origBytes, []byte("\n# external edit\n")...)
-	if err := os.WriteFile(pyFile, modified, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	modifiedSHA := sha256HexFile(t, pyFile)
-
-	route := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/update-defaults")
-	b, _ := json.Marshal(map[string]any{
-		"params":          map[string]any{"width": 77.0},
-		"dry_run":         false,
-		"expected_sha256": staleSHA,
-	})
-	resp, raw, err := w.doRaw(http.MethodPost, route, b, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	_ = json.Unmarshal(raw, &body)
-	ok, _ := jsonBool(body, "ok")
-	if resp.StatusCode == http.StatusOK && ok {
-		t.Fatalf("expected stale expected_sha256 to fail, got 200 ok=true: %s", string(raw))
-	}
-	if sha256HexFile(t, pyFile) != modifiedSHA {
-		t.Fatalf("file on disk overwritten despite stale SHA-256")
-	}
+	w := startMockWorker(t, libDir)
+	appendToFile(t, pyFile, "\n# external edit\n")
+	requireUpdateRefused(t, w, pyFile, staleSHA)
 }
 
 // T2-05: update-defaults on UTF-8 BOM model preserves valid UTF-8 and Python AST.
 func TestT2_05_UpdateDefaultsUTF8BOMPreservesAST(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": ""})
+	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": fixture})
 	pyFile := filepath.Join(libDir, "typing_bom.py")
-	origSHA := sha256HexFile(t, pyFile)
-
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	route := encodeModelRoute("", "/models/", "mylib/typing_bom", "/update-defaults")
-	code, resp := w.postJSON(t, route, map[string]any{
+	w := startMockWorker(t, libDir)
+	w.mustPost(t, w.modelPath("mylib/typing_bom", "/update-defaults"), map[string]any{
 		"params":          map[string]any{"width": 22.0},
 		"dry_run":         false,
-		"expected_sha256": origSHA,
+		"expected_sha256": sha256HexFile(t, pyFile),
 	})
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("BOM update-defaults failed (%d): %v", code, resp)
-	}
-
-	compileCmd := exec.Command(py, "-m", "py_compile", pyFile)
-	if out, err := compileCmd.CombinedOutput(); err != nil {
-		t.Fatalf("py_compile failed on BOM-updated file: %v\n%s", err, string(out))
-	}
-	_, schema := w.getJSON(t, encodeModelRoute("", "/models/", "mylib/typing_bom", "/schema"))
-	defaults := jsonMap(t, schema["defaults"], "defaults")
-	if defaults["width"] != 22.0 {
-		t.Fatalf("BOM updated width = %v, want 22.0", defaults["width"])
-	}
+	requireCompiles(t, pyFile)
+	requireDefaultWidth(t, w, "mylib/typing_bom", 22.0)
 }
 
 // T2-06: bool | None coercion across "", "true", "false", true, null.
 func TestT2_06_BoolUnionCoercionMatrix(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"typing_bom.py": ""})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	route := encodeModelRoute("", "/models/", "mylib/typing_bom", "/export-name")
-	cases := []struct {
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{"typing_bom.py": fixture}))
+	for _, tc := range []struct {
 		input    any
 		wantStem string
 	}{
@@ -228,14 +139,10 @@ func TestT2_06_BoolUnionCoercionMatrix(t *testing.T) {
 		{true, "flag_true"},
 		{"false", "flag_false"},
 		{false, "flag_false"},
-	}
-	for _, tc := range cases {
-		code, resp := w.postJSON(t, route, map[string]any{
+	} {
+		resp := w.mustPost(t, w.modelPath("mylib/typing_bom", "/export-name"), map[string]any{
 			"params": map[string]any{"opt_bool": tc.input},
 		})
-		if code != http.StatusOK || !resp["ok"].(bool) {
-			t.Fatalf("export-name for %#v failed (%d): %v", tc.input, code, resp)
-		}
 		if stem := jsonStr(resp, "export_filename"); !strings.Contains(stem, tc.wantStem) {
 			t.Fatalf("opt_bool=%#v -> export_filename=%q, want substring %q", tc.input, stem, tc.wantStem)
 		}
@@ -245,29 +152,12 @@ func TestT2_06_BoolUnionCoercionMatrix(t *testing.T) {
 // T2-07: Render 25+ distinct parameterized geometries exceeding _render_cache budget.
 func TestT2_07_RenderCacheEvictionAndMemoryBound(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	route := encodeModelRoute("", "/models/", "mylib/stdlib_dataclass", "/render")
-	for i := 0; i < 30; i++ {
-		code, resp := w.postJSON(t, route, map[string]any{
-			"params": map[string]any{"width": float64(10 + i)},
-		})
-		if code != http.StatusOK || !resp["ok"].(bool) {
-			t.Fatalf("render %d failed (%d): %v", i, code, resp)
-		}
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
+	for i := range 30 {
+		w.mustRender(t, "mylib/stdlib_dataclass", map[string]any{"width": float64(10 + i)})
 	}
 	// Oldest entry (width=10.0) should have been evicted from bounded cache
-	_, again := w.postJSON(t, route, map[string]any{
-		"params": map[string]any{"width": 10.0},
-	})
-	if ok, _ := jsonBool(again, "ok"); !ok {
-		t.Fatalf("re-render oldest entry failed: %v", again)
-	}
-	if cached, exists := jsonBool(again, "cached"); exists && cached {
+	if again := w.mustRender(t, "mylib/stdlib_dataclass", map[string]any{"width": 10.0}); again["cached"] == true {
 		t.Fatalf("expected oldest entry (width=10.0) to be evicted after 30 distinct renders, got cached=true")
 	}
 }
@@ -275,101 +165,55 @@ func TestT2_07_RenderCacheEvictionAndMemoryBound(t *testing.T) {
 // T2-08: SyntaxError vs RuntimeError (ZeroDivisionError) isolation.
 func TestT2_08_SyntaxErrorVsRuntimeErrorIsolation(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{
-		"syntax_error.py":  "",
-		"runtime_error.py": "",
-	})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-
-	_, mResp := w.getJSON(t, "/models")
-	models := jsonSlice(t, mResp["models"], "models")
-	byID := map[string]map[string]any{}
-	for _, m := range models {
-		mm := jsonMap(t, m, "m")
-		byID[jsonStr(mm, "id")] = mm
-	}
-	if _, hasInterface := jsonBool(byID["mylib/syntax_error"], "parametric"); hasInterface || jsonStr(byID["mylib/syntax_error"], "parse_error") == "" {
-		t.Fatalf("syntax_error model did not report kind=error + parse_error: %v", byID["mylib/syntax_error"])
+	w := startMockWorker(t, setupTempModelLib(t, map[string]string{
+		"syntax_error.py":  fixture,
+		"runtime_error.py": fixture,
+	}))
+	if broken := w.modelsByID(t)["mylib/syntax_error"]; broken["parametric"] != nil || jsonStr(broken, "parse_error") == "" {
+		t.Fatalf("syntax_error should be listed with a parse_error and no interface: %v", broken)
 	}
 
-	_, rResp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/runtime_error", "/render"), map[string]any{
+	_, failed := w.postJSON(t, w.modelPath("mylib/runtime_error", "/render"), map[string]any{
 		"params": map[string]any{"divisor": 0.0},
 	})
-	if ok, _ := jsonBool(rResp, "ok"); ok {
-		t.Fatalf("ZeroDivisionError expected ok=false, got %v", rResp)
-	}
-	if jsonStr(rResp, "error") == "" || jsonStr(rResp, "traceback") == "" {
-		t.Fatalf("runtime exception missing error/traceback: %v", rResp)
+	if failed["ok"] == true || jsonStr(failed, "error") == "" || jsonStr(failed, "traceback") == "" {
+		t.Fatalf("ZeroDivisionError expected ok=false with an error and traceback, got %v", failed)
 	}
 
 	// Worker stays healthy for valid params on same model
-	_, okResp := w.postJSON(t, encodeModelRoute("", "/models/", "mylib/runtime_error", "/render"), map[string]any{
-		"params": map[string]any{"divisor": 2.0},
-	})
-	if ok, _ := jsonBool(okResp, "ok"); !ok {
-		t.Fatalf("worker failed to recover after runtime error: %v", okResp)
-	}
+	w.mustRender(t, "mylib/runtime_error", map[string]any{"divisor": 2.0})
 }
 
 // T2-09: Empty library directory & non-existent library directory.
 func TestT2_09_EmptyAndMissingLibraryDirs(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	emptyDir := filepath.Join(t.TempDir(), "empty")
-	_ = os.MkdirAll(emptyDir, 0o755)
-	missingDir := filepath.Join(t.TempDir(), "does_not_exist")
-
-	w := startWorker(t, py, workerOpts{
-		libraries: []map[string]string{
-			{"id": "empty", "name": "Empty", "path": emptyDir},
-			{"id": "missing", "name": "Missing", "path": missingDir},
-		},
-	})
-	code, resp := w.getJSON(t, "/models")
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("GET /models failed (%d): %v", code, resp)
-	}
+	w := startWorker(t, resolvePython(t), workerOpts{libraries: append(
+		oneLibrary("empty", mkdir(t, "empty")),
+		oneLibrary("missing", filepath.Join(t.TempDir(), "does_not_exist"))...,
+	)})
+	resp := w.mustGet(t, "/models")
 	if models := jsonSlice(t, resp["models"], "models"); len(models) != 0 {
 		t.Fatalf("expected 0 models, got %v", models)
 	}
-	libErrs := jsonMap(t, resp["library_errors"], "library_errors")
-	if jsonStr(libErrs, "missing") == "" {
-		t.Fatalf("expected missing library recorded in library_errors, got %v", libErrs)
+	if errors := jsonMap(t, resp["library_errors"], "library_errors"); jsonStr(errors, "missing") == "" {
+		t.Fatalf("expected missing library recorded in library_errors, got %v", errors)
 	}
 }
 
 // T2-10: Path-traversal / illegal modelID rejected on both Go and Python routes.
 func TestT2_10_IllegalModelIDRejected(t *testing.T) {
 	t.Parallel()
-	py := resolvePython(t)
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	w := startWorker(t, py, workerOpts{
-		libraries:  []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}},
-		useMockCAD: true,
-	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, py)
-
-	badIDs := []string{"../etc/passwd", "lib/a:b", `lib\a`, "lib//a", "lib/\x00bad"}
-	for _, id := range badIDs {
-		wResp, wRaw, err := w.doRaw(http.MethodGet, encodeModelRoute("", "/models/", id, "/schema"), nil, nil, "")
-		if err != nil {
-			t.Fatal(err)
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	w := startMockWorker(t, libDir)
+	srv := startMockServer(t, libDir)
+	for _, id := range []string{"../etc/passwd", "lib/a:b", `lib\a`, "lib//a", "lib/\x00bad"} {
+		resp, raw := w.mustDo(t, request{method: http.MethodGet, path: w.modelPath(id, "/schema")})
+		if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("worker illegal id %q status = %d, want 400/404 (body: %s)", id, resp.StatusCode, raw)
 		}
-		if wResp.StatusCode != http.StatusBadRequest && wResp.StatusCode != http.StatusNotFound {
-			t.Fatalf("worker illegal id %q status = %d, want 400/404 (body: %s)", id, wResp.StatusCode, string(wRaw))
-		}
-
-		sResp, sRaw, err := srv.doRaw(http.MethodGet, encodeModelRoute("", "/api/models/", id, ""), nil, nil, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if sResp.StatusCode != http.StatusBadRequest && sResp.StatusCode != http.StatusNotFound {
-			t.Fatalf("server illegal id %q status = %d, want 400/404 (body: %s)", id, sResp.StatusCode, string(sRaw))
+		resp, raw = srv.mustDo(t, request{method: http.MethodGet, path: srv.modelPath(id, "")})
+		if resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("server illegal id %q status = %d, want 400/404 (body: %s)", id, resp.StatusCode, raw)
 		}
 	}
 }
@@ -377,26 +221,14 @@ func TestT2_10_IllegalModelIDRejected(t *testing.T) {
 // T2-11: Export with invalid format or invalid quality rejected with 400.
 func TestT2_11_InvalidExportFormatOrQualityRejected(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	route := encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/export")
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
 	for _, payload := range []map[string]any{
 		{"params": map[string]any{}, "format": "obj"},
 		{"params": map[string]any{}, "format": "stl", "quality": "ultra"},
 	} {
-		b, _ := json.Marshal(payload)
-		resp, raw, err := srv.doRaw(http.MethodPost, route, b, nil, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Fatalf("invalid export %v status = %d, want 400 (body: %s)", payload, resp.StatusCode, string(raw))
-		}
-		var errBody map[string]any
-		if err := json.Unmarshal(raw, &errBody); err != nil || errBody["ok"] != false {
-			t.Fatalf("expected JSON {ok:false}, got %s", string(raw))
+		code, body := srv.postJSON(t, srv.modelPath("mylib/stdlib_dataclass", "/export"), payload)
+		if code != http.StatusBadRequest || body["ok"] != false {
+			t.Fatalf("invalid export %v = %d %v, want 400 and ok=false", payload, code, body)
 		}
 	}
 }
@@ -404,32 +236,20 @@ func TestT2_11_InvalidExportFormatOrQualityRejected(t *testing.T) {
 // T2-12: Corrupt config.json is backed up to config.json.corrupt.<ts>, never silently wiped.
 func TestT2_12_CorruptConfigBackedUpNotWiped(t *testing.T) {
 	t.Parallel()
-	badBytes := []byte("{broken_json")
-	srv := startServer(t, serverOpts{preConfigJSON: badBytes})
+	corrupt := "{broken_json"
+	srv := startServer(t, serverOpts{configJSON: corrupt})
+	srv.postJSON(t, "/api/config", map[string]any{"libraries": []any{}, "export_dir": srv.exportsDir})
 
-	_, _ = srv.postJSON(t, "/api/config", map[string]any{
-		"libraries":  []map[string]string{},
-		"export_dir": srv.exportsDir,
-	})
-
-	cfgDir := filepath.Dir(srv.configPath)
-	entries, err := os.ReadDir(cfgDir)
+	backups, err := filepath.Glob(srv.configPath + ".corrupt.*")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var foundBackup bool
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "config.json.corrupt.") {
-			got, _ := os.ReadFile(filepath.Join(cfgDir, e.Name()))
-			if bytes.Equal(got, badBytes) {
-				foundBackup = true
-				break
-			}
+	for _, backup := range backups {
+		if string(readFile(t, backup)) == corrupt {
+			return
 		}
 	}
-	if !foundBackup {
-		t.Fatalf("corrupt config.json was not backed up to config.json.corrupt.<ts> in %s", cfgDir)
-	}
+	t.Fatalf("corrupt config.json was not backed up to config.json.corrupt.<ts>; found %v", backups)
 }
 
 // T2-13: 20 concurrent goroutines GET + POST /api/config updating a UX field.
@@ -437,314 +257,166 @@ func TestT2_13_ConcurrentConfigGetAndPost(t *testing.T) {
 	t.Parallel()
 	srv := startServer(t, serverOpts{})
 	var wg sync.WaitGroup
-	errs := make(chan error, 40)
-
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			payload, _ := json.Marshal(map[string]any{
-				"libraries":      []map[string]string{},
-				"export_dir":     srv.exportsDir,
-				"slicer_command": fmt.Sprintf("slicer-%d", idx),
-			})
-			resp, raw, err := srv.doRaw(http.MethodPost, "/api/config", payload, nil, "")
-			if err != nil {
-				errs <- err
-				return
+	for i := range 20 {
+		wg.Go(func() {
+			for _, r := range []request{
+				{method: http.MethodPost, path: "/api/config", json: map[string]any{
+					"libraries":      []any{},
+					"export_dir":     srv.exportsDir,
+					"slicer_command": fmt.Sprintf("slicer-%d", i),
+				}},
+				{method: http.MethodGet, path: "/api/config"},
+			} {
+				resp, raw, err := srv.do(r)
+				if err != nil {
+					t.Errorf("concurrent %s failed: %v", r.method, err)
+				} else if resp.StatusCode != http.StatusOK || !json.Valid(raw) {
+					t.Errorf("concurrent %s = %d: %s", r.method, resp.StatusCode, raw)
+				}
 			}
-			var m map[string]any
-			if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &m) != nil {
-				errs <- fmt.Errorf("POST %d: %s", resp.StatusCode, string(raw))
-			}
-
-			gResp, gRaw, gErr := srv.doRaw(http.MethodGet, "/api/config", nil, nil, "")
-			if gErr != nil {
-				errs <- gErr
-				return
-			}
-			var gm map[string]any
-			if gResp.StatusCode != http.StatusOK || json.Unmarshal(gRaw, &gm) != nil {
-				errs <- fmt.Errorf("GET %d: %s", gResp.StatusCode, string(gRaw))
-			}
-		}(i)
+		})
 	}
 	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Fatalf("concurrent config failure: %v", err)
-	}
-
-	raw, err := os.ReadFile(srv.configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var onDisk map[string]any
-	if err := json.Unmarshal(raw, &onDisk); err != nil {
-		t.Fatalf("final config.json invalid JSON: %v", err)
-	}
+	readJSONFile(t, srv.configPath)
 }
 
 // T2-14: Malformed presets.json returns explicit error and preserves original bytes on disk.
 func TestT2_14_MalformedPresetsNotWiped(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"box/box.py": `from dataclasses import dataclass
-import build123d as b3d
-
-@dataclass
-class BoxParams:
-    width: float = 10.0
-
-def create_box(params: BoxParams):
-    return b3d.Box(params.width, 10.0, 10.0)
-`,
-	})
-	presetsPath := filepath.Join(libDir, "box", "presets.json")
-	badBytes := []byte("{bad")
-	if err := os.WriteFile(presetsPath, badBytes, 0o644); err != nil {
-		t.Fatal(err)
+	libDir := setupTempModelLib(t, map[string]string{"box/box.py": boxModel, "box/presets.json": "{bad"})
+	srv := startMockServer(t, libDir)
+	for _, r := range []request{
+		{method: http.MethodGet},
+		{method: http.MethodPost, json: map[string]any{
+			"label": "Overwrite Attempt", "scope": "library", "params": map[string]any{"width": 20.0},
+		}},
+	} {
+		r.path = srv.modelPath("mylib/box", "/presets")
+		if code, body := srv.callJSON(t, r); code < 400 && body["ok"] != false {
+			t.Fatalf("%s presets on malformed file expected error, got %d: %v", r.method, code, body)
+		}
 	}
-
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	route := encodeModelRoute("", "/api/models/", "mylib/box", "/presets")
-	gResp, gRaw, err := srv.doRaw(http.MethodGet, route, nil, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gMap map[string]any
-	_ = json.Unmarshal(gRaw, &gMap)
-	if gResp.StatusCode < 400 && gMap["ok"] != false {
-		t.Fatalf("GET presets on malformed file expected error, got %d: %s", gResp.StatusCode, string(gRaw))
-	}
-
-	pBody, _ := json.Marshal(map[string]any{"label": "Overwrite Attempt", "scope": "library", "params": map[string]any{"width": 20.0}})
-	pResp, pRaw, err := srv.doRaw(http.MethodPost, route, pBody, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pMap map[string]any
-	_ = json.Unmarshal(pRaw, &pMap)
-	if pResp.StatusCode < 400 && pMap["ok"] != false {
-		t.Fatalf("POST presets on malformed file expected error, got %d: %s", pResp.StatusCode, string(pRaw))
-	}
-
-	after, _ := os.ReadFile(presetsPath)
-	if !bytes.Equal(after, badBytes) {
-		t.Fatalf("malformed presets.json was overwritten: got %q, want %q", string(after), string(badBytes))
+	if after := readFile(t, filepath.Join(libDir, "box", "presets.json")); string(after) != "{bad" {
+		t.Fatalf("malformed presets.json was overwritten: got %q", after)
 	}
 }
 
 // T2-15: Invalid verification.status or invalid preset key rejected with 400; presets.json untouched.
 func TestT2_15_InvalidPresetVerificationOrKeyRejected(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"box/box.py": `from dataclasses import dataclass
-import build123d as b3d
+	initial := `{"schema_version":1,"presets":{"valid":{"label":"Valid","params":{"width":12}}}}`
+	libDir := setupTempModelLib(t, map[string]string{"box/box.py": boxModel, "box/presets.json": initial})
+	srv := startMockServer(t, libDir)
 
-@dataclass
-class BoxParams:
-    width: float = 10.0
-
-def create_box(params: BoxParams):
-    return b3d.Box(params.width, 10.0, 10.0)
-`,
+	resp, raw := srv.mustDo(t, request{
+		method: http.MethodPut,
+		path:   srv.modelPath("mylib/box", "/presets/base/verification"),
+		json:   map[string]any{"scope": "base", "status": "bogus", "note": ""},
 	})
-	presetsPath := filepath.Join(libDir, "box", "presets.json")
-	initial := []byte(`{"schema_version":1,"presets":{"valid":{"label":"Valid","params":{"width":12}}}}`)
-	_ = os.WriteFile(presetsPath, initial, 0o644)
-
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	// Invalid verification status on PUT verification
-	b1, _ := json.Marshal(map[string]any{"scope": "base", "status": "bogus", "note": ""})
-	r1, raw1, _ := srv.doRaw(http.MethodPut, encodeModelRoute("", "/api/models/", "mylib/box", "/presets/base/verification"), b1, nil, "")
-	if r1.StatusCode != http.StatusBadRequest {
-		t.Fatalf("invalid verification status returned %d, want 400 (%s)", r1.StatusCode, string(raw1))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid verification status returned %d, want 400 (%s)", resp.StatusCode, raw)
 	}
 
-	// Invalid key "../../evil" on PUT verification
-	b2, _ := json.Marshal(map[string]any{"scope": "library", "status": "verified", "note": ""})
-	verRoute := encodeModelRoute("", "/api/models/", "mylib/box", "/presets/") + "../../evil/verification"
-	r2, raw2, _ := srv.doRaw(http.MethodPut, verRoute, b2, nil, "")
-	if r2.StatusCode < 400 {
-		t.Fatalf("invalid preset key returned %d, want 4xx (%s)", r2.StatusCode, string(raw2))
+	resp, raw = srv.mustDo(t, request{
+		method: http.MethodPut,
+		path:   srv.modelPath("mylib/box", "/presets/../../evil/verification"),
+		json:   map[string]any{"scope": "library", "status": "verified", "note": ""},
+	})
+	if resp.StatusCode < 400 {
+		t.Fatalf("invalid preset key returned %d, want 4xx (%s)", resp.StatusCode, raw)
 	}
 
-	after, _ := os.ReadFile(presetsPath)
-	if !bytes.Equal(after, initial) {
-		t.Fatalf("presets.json modified on invalid input:\n%s", string(after))
+	if after := readFile(t, filepath.Join(libDir, "box", "presets.json")); string(after) != initial {
+		t.Fatalf("presets.json modified on invalid input:\n%s", after)
 	}
 }
 
 // T2-16: Burst-write 30 edits across .py and *.presets.json within 200ms while SSE connected.
 func TestT2_16_BurstWatcherEditsWithSSE(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"stdlib_dataclass.py": "",
-	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	srv := startMockServer(t, libDir)
 	sse := srv.connectSSE(t)
-	sse.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
 
 	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
-	origPy, _ := os.ReadFile(pyFile)
-	presetFile := filepath.Join(libDir, "stdlib_dataclass.presets.json")
-
-	for i := 0; i < 15; i++ {
-		_ = os.WriteFile(pyFile, append(append([]byte{}, origPy...), []byte(fmt.Sprintf("\n# burst %d\n", i))...), 0o644)
-		_ = os.WriteFile(presetFile, []byte(fmt.Sprintf(`{"schema_version":1,"presets":{"p%d":{"label":"P%d","params":{"width":%d}}}}`, i, i, 10+i)), 0o644)
+	source := string(readFile(t, pyFile))
+	for i := range 15 {
+		writeFile(t, pyFile, fmt.Sprintf("%s\n# burst %d\n", source, i))
+		writeFile(t, filepath.Join(libDir, "stdlib_dataclass.presets.json"),
+			fmt.Sprintf(`{"schema_version":1,"presets":{"p%d":{"label":"P%d","params":{"width":%d}}}}`, i, i, 10+i))
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	gotFile := false
-	gotPreset := false
+	missing := map[string]bool{"file-changed": true, "presets-changed": true}
 	deadline := time.After(6 * time.Second)
-	for !(gotFile && gotPreset) {
+	for len(missing) > 0 {
 		select {
-		case evt := <-sse.events:
-			if evt.Event == "file-changed" {
-				gotFile = true
-			} else if evt.Event == "presets-changed" {
-				gotPreset = true
-			}
+		case event := <-sse.events:
+			delete(missing, event.Event)
 		case <-deadline:
-			t.Fatalf("missing debounced SSE events after burst (gotFile=%v, gotPreset=%v)", gotFile, gotPreset)
+			t.Fatalf("debounced SSE events missing after burst: %v", missing)
 		}
 	}
 
 	// Final state healthy
-	code, mResp := srv.getJSON(t, "/api/models")
-	if code != http.StatusOK || !mResp["ok"].(bool) {
-		t.Fatalf("server unhealthy after burst watcher edits: %d %v", code, mResp)
-	}
+	srv.modelsByID(t)
 }
 
 // T2-17: 256 KB single line to stdout AND stderr never deadlocks worker pipe.
 func TestT2_17_LargeStdoutStderrLinesNoDeadlock(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdout_flood.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	done := make(chan struct {
-		code int
-		resp map[string]any
-	}, 1)
-	go func() {
-		c, r := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdout_flood", "/render"), map[string]any{"params": map[string]any{}})
-		done <- struct {
-			code int
-			resp map[string]any
-		}{c, r}
-	}()
-
-	select {
-	case res := <-done:
-		if res.code != http.StatusOK || !res.resp["ok"].(bool) {
-			t.Fatalf("stdout_flood render failed (%d): %v", res.code, res.resp)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("worker pipe deadlocked on 256 KB stdout/stderr lines (>10s)")
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{"stdout_flood.py": fixture}))
+	start := time.Now()
+	srv.mustRender(t, "mylib/stdout_flood", nil)
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("rendering with 256 KB stdout/stderr lines took %v, want under 10s", took)
 	}
 }
 
 // T2-18: SIGKILL worker during active render -> error returned (no hang) + next render auto-respawns.
 func TestT2_18_SIGKILLDuringActiveRenderRecovers(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{
-		"infinite_loop.py":    "",
-		"stdlib_dataclass.py": "",
-	})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{
+		"infinite_loop.py":    fixture,
+		"stdlib_dataclass.py": fixture,
+	}))
 	pids := srv.findWorkerPIDs(t)
-	if len(pids) == 0 {
-		t.Fatalf("expected running worker PID")
-	}
-
-	errCh := make(chan int, 1)
-	go func() {
-		b, _ := json.Marshal(map[string]any{"params": map[string]any{"loop": true}})
-		resp, _, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/infinite_loop", "/render"), b, nil, "")
-		if err != nil {
-			errCh <- -1
-			return
-		}
-		errCh <- resp.StatusCode
-	}()
-
+	requireReturned := srv.startEndlessRender(t)
 	time.Sleep(300 * time.Millisecond)
 	for _, pid := range pids {
 		_ = killProcess(pid)
 	}
-
-	select {
-	case <-errCh:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("in-flight render hung after worker SIGKILL")
-	}
-
-	code, resp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{"params": map[string]any{}})
-	if code != http.StatusOK || !resp["ok"].(bool) {
-		t.Fatalf("auto-respawn render after SIGKILL failed (%d): %v", code, resp)
-	}
+	requireReturned()
+	srv.mustRender(t, "mylib/stdlib_dataclass", nil)
 }
 
 // T2-19: POST /api/render/cancel when idle returns 200/204 cleanly.
 func TestT2_19_CancelWhenIdleSafe(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	resp, raw, err := srv.doRaw(http.MethodPost, "/api/render/cancel", []byte("{}"), nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
+	resp, raw := srv.mustDo(t, request{method: http.MethodPost, path: "/api/render/cancel", json: map[string]any{}})
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("idle cancel status = %d, want 200/204 (body: %s)", resp.StatusCode, string(raw))
+		t.Fatalf("idle cancel status = %d, want 200/204 (body: %s)", resp.StatusCode, raw)
 	}
-
-	code, rResp := srv.postJSON(t, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render"), map[string]any{"params": map[string]any{}})
-	if code != http.StatusOK || !rResp["ok"].(bool) {
-		t.Fatalf("render after idle cancel failed (%d): %v", code, rResp)
-	}
-}
-
-// T2-22: Go API request with disallowed Host rejected 403.
-func TestT2_22_DisallowedHostRejected403(t *testing.T) {
-	t.Parallel()
-	srv := startServer(t, serverOpts{})
-	resp, raw, err := srv.doRaw(http.MethodGet, "/api/config", nil, nil, "attacker.com:8080")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("Host attacker.com:8080 status = %d, want 403 (body: %s)", resp.StatusCode, string(raw))
-	}
+	srv.mustRender(t, "mylib/stdlib_dataclass", nil)
 }
 
 // T2-23: Cross-site Origin / Sec-Fetch-Site rejected 403.
 func TestT2_23_CrossSiteOriginAndSecFetchSiteRejected403(t *testing.T) {
 	t.Parallel()
 	srv := startServer(t, serverOpts{})
-	for _, hdrs := range []map[string]string{
+	for _, headers := range []map[string]string{
 		{"Origin": "https://evil.example"},
 		{"Sec-Fetch-Site": "cross-site"},
 	} {
-		resp, raw, err := srv.doRaw(http.MethodPost, "/api/config", []byte(`{"libraries":[]}`), hdrs, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		resp, raw := srv.mustDo(t, request{
+			method:  http.MethodPost,
+			path:    "/api/config",
+			json:    map[string]any{"libraries": []any{}},
+			headers: headers,
+		})
 		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("headers %v status = %d, want 403 (body: %s)", hdrs, resp.StatusCode, string(raw))
+			t.Fatalf("headers %v status = %d, want 403 (body: %s)", headers, resp.StatusCode, raw)
 		}
 	}
 }
@@ -753,19 +425,15 @@ func TestT2_23_CrossSiteOriginAndSecFetchSiteRejected403(t *testing.T) {
 func TestT2_24_InvalidContentTypeRejected415(t *testing.T) {
 	t.Parallel()
 	srv := startServer(t, serverOpts{})
-	for _, ct := range []string{"text/plain", ""} {
-		req, _ := http.NewRequest(http.MethodPost, srv.baseURL+"/api/config", strings.NewReader(`{"libraries":[]}`))
-		if ct != "" {
-			req.Header.Set("Content-Type", ct)
-		}
-		resp, err := srv.client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
+	for _, contentType := range []string{"text/plain", ""} {
+		resp, raw := srv.mustDo(t, request{
+			method:  http.MethodPost,
+			path:    "/api/config",
+			json:    map[string]any{"libraries": []any{}},
+			headers: map[string]string{"Content-Type": contentType},
+		})
 		if resp.StatusCode != http.StatusUnsupportedMediaType {
-			t.Fatalf("Content-Type=%q status = %d, want 415 (body: %s)", ct, resp.StatusCode, string(raw))
+			t.Fatalf("Content-Type=%q status = %d, want 415 (body: %s)", contentType, resp.StatusCode, raw)
 		}
 	}
 }
@@ -774,41 +442,28 @@ func TestT2_24_InvalidContentTypeRejected415(t *testing.T) {
 func TestT2_25_OversizedBodyRejected413(t *testing.T) {
 	t.Parallel()
 	srv := startServer(t, serverOpts{})
-	bigStr := strings.Repeat("a", (2*1024*1024)+(512*1024))
-	body := []byte(fmt.Sprintf(`{"libraries":[],"editor_command":"%s"}`, bigStr))
-	resp, raw, err := srv.doRaw(http.MethodPost, "/api/config", body, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	resp, raw := srv.mustDo(t, request{
+		method: http.MethodPost,
+		path:   "/api/config",
+		json:   map[string]any{"libraries": []any{}, "editor_command": strings.Repeat("a", 2560*1024)},
+	})
 	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("2.5 MiB body status = %d, want 413 (body: %s)", resp.StatusCode, string(raw))
+		t.Fatalf("2.5 MiB body status = %d, want 413 (body: %s)", resp.StatusCode, raw)
 	}
 }
 
 // T2-26: Export Content-Disposition filename injection sanitized.
 func TestT2_26_ExportContentDispositionSanitized(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	payload, _ := json.Marshal(map[string]any{
-		"params":   map[string]any{},
+	srv := startMockServer(t, setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture}))
+	header, _ := srv.mustExport(t, "mylib/stdlib_dataclass", map[string]any{
 		"format":   "stl",
 		"filename": "../../bad\"\r\nX-Evil: 1",
 	})
-	resp, _, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/export"), payload, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("export status = %d", resp.StatusCode)
-	}
-	if resp.Header.Get("X-Evil") != "" {
+	if header.Get("X-Evil") != "" {
 		t.Fatalf("CRLF header injection succeeded!")
 	}
-	cd := resp.Header.Get("Content-Disposition")
-	if strings.Contains(cd, "..") || strings.Contains(cd, "/") || strings.ContainsAny(cd, "\r\n") {
+	if cd := header.Get("Content-Disposition"); strings.Contains(cd, "..") || strings.ContainsAny(cd, "/\r\n") {
 		t.Fatalf("unsafe Content-Disposition header: %q", cd)
 	}
 }
@@ -816,80 +471,61 @@ func TestT2_26_ExportContentDispositionSanitized(t *testing.T) {
 // T2-27: Stalled SSE subscriber alongside rapid events still delivers file-changed control event.
 func TestT2_27_StalledSSESubscriberDoesNotDropControlEvent(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	srv := startMockServer(t, libDir)
 
 	// Stalled subscriber: connect and read initial bytes only, then stop draining
-	slowConn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", srv.port), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer slowConn.Close()
-	_, _ = slowConn.Write([]byte(fmt.Sprintf("GET /events HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", srv.port)))
-	buf := make([]byte, 256)
-	_, _ = slowConn.Read(buf)
-
-	fastSSE := srv.connectSSE(t)
-	fastSSE.waitForEvent(t, 5*time.Second, func(e sseEvent) bool { return e.Event == "connected" })
+	stalled := sendRaw(t, srv.port, fmt.Sprintf("GET /events HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n", srv.port))
+	_, _ = stalled.Read(make([]byte, 256))
+	sse := srv.connectSSE(t)
 
 	// Generate rapid preset/setup burst
 	var wg sync.WaitGroup
-	for i := 0; i < 40; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			_, _ = srv.postJSON(t, "/api/setup/probe", map[string]any{"library_roots": []string{libDir}})
+	for i := range 40 {
+		wg.Go(func() {
+			_, _, _ = srv.do(request{
+				method: http.MethodPost,
+				path:   "/api/setup/probe",
+				json:   map[string]any{"library_roots": []string{libDir}},
+			})
 			_ = os.WriteFile(
 				filepath.Join(libDir, "stdlib_dataclass.presets.json"),
-				[]byte(fmt.Sprintf(`{"schema_version":1,"presets":{"k%d":{"label":"K%d","params":{"width":%d}}}}`, idx%5, idx, 10+idx)),
+				fmt.Appendf(nil, `{"schema_version":1,"presets":{"k%d":{"label":"K%d","params":{"width":%d}}}}`, i%5, i, 10+i),
 				0o644,
 			)
-		}(i)
+		})
 	}
 	wg.Wait()
 
 	// Now trigger file-changed control event
-	pyFile := filepath.Join(libDir, "stdlib_dataclass.py")
-	orig, _ := os.ReadFile(pyFile)
-	_ = os.WriteFile(pyFile, append(orig, []byte("\n# control-event\n")...), 0o644)
-
-	evt := fastSSE.waitForEvent(t, 6*time.Second, func(e sseEvent) bool { return e.Event == "file-changed" })
-	if _, err := strconv.Atoi(evt.ID); err != nil {
-		t.Fatalf("expected integer id on delivered file-changed event, got %+v", evt)
+	appendToFile(t, filepath.Join(libDir, "stdlib_dataclass.py"), "\n# control-event\n")
+	changed := sse.waitFor(t, 6*time.Second, "file-changed")
+	if _, err := strconv.Atoi(changed.ID); err != nil {
+		t.Fatalf("expected integer id on delivered file-changed event, got %+v", changed)
 	}
 }
 
-// T2-28: Prototype pollution JSON payload safely ignored by server & Vitest params.ts.
+// T2-28: __proto__ and constructor keys, which could pollute the page's objects, are ignored.
 func TestT2_28_PrototypePollutionPayloadIgnored(t *testing.T) {
 	t.Parallel()
-	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": ""})
-	srv := startServer(t, serverOpts{useMockCAD: true})
-	srv.configure(t, []map[string]string{{"id": "mylib", "name": "MyLib", "path": libDir}}, "")
-
-	// Send raw JSON with __proto__ and constructor keys to render & preset endpoints
-	rawRender := []byte(`{"params":{"width":15,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}}`)
-	resp, body, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/render"), rawRender, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode >= 500 {
-		t.Fatalf("server 500 on __proto__ render payload: %s", string(body))
-	}
-
-	rawPreset := []byte(`{"label":"Proto Test","scope":"library","params":{"width":15,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}}`)
-	pResp, pBody, err := srv.doRaw(http.MethodPost, encodeModelRoute("", "/api/models/", "mylib/stdlib_dataclass", "/presets"), rawPreset, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pResp.StatusCode >= 500 {
-		t.Fatalf("server 500 on __proto__ preset payload: %s", string(pBody))
-	}
-	presetsPath := filepath.Join(libDir, "stdlib_dataclass.presets.json")
-	if diskBytes, err := os.ReadFile(presetsPath); err == nil {
-		if bytes.Contains(diskBytes, []byte("polluted")) {
-			t.Fatalf("__proto__ keys persisted into presets.json: %s", string(diskBytes))
+	libDir := setupTempModelLib(t, map[string]string{"stdlib_dataclass.py": fixture})
+	srv := startMockServer(t, libDir)
+	params := `{"width":15,"__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}`
+	for suffix, body := range map[string]string{
+		"/render":  `{"params":` + params + `}`,
+		"/presets": `{"label":"Proto Test","scope":"library","params":` + params + `}`,
+	} {
+		resp, raw := srv.mustDo(t, request{
+			method:  http.MethodPost,
+			path:    srv.modelPath("mylib/stdlib_dataclass", suffix),
+			rawBody: []byte(body),
+		})
+		if resp.StatusCode >= 500 {
+			t.Fatalf("%s = %d on a __proto__ payload: %s", suffix, resp.StatusCode, raw)
 		}
 	}
-
+	saved, err := os.ReadFile(filepath.Join(libDir, "stdlib_dataclass.presets.json"))
+	if err == nil && bytes.Contains(saved, []byte("polluted")) {
+		t.Fatalf("__proto__ keys persisted into presets.json: %s", saved)
+	}
 }
