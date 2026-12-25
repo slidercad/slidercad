@@ -396,3 +396,9 @@ def test_user_changes_show_both_the_picks_and_the_values(lib: Library) -> None:
         presets={"big": {"component_presets": {"tab": "wide"}, "params": {"tab": {"size": 7.0}, "lid": {}}}},
     )
     assert "User changes: tab = wide, tab.size = 7.0, lid = {}" in show.format_text(show.run_show("lib/box"))
+
+
+@pytest.mark.parametrize("tags", [5, "desk"])
+def test_model_tags_that_are_not_a_list_are_ignored(lib: Library, tags: Any) -> None:
+    lib.save("box", tags=tags)
+    assert show.run_show("lib/box")["tags"] == []
