@@ -2105,7 +2105,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !s.hasDesktop() {
-		raw, err := s.worker.ExportBytesWithOptions(r.Context(), modelID, req.Params, opts)
+		raw, err := s.worker.ExportBytes(r.Context(), modelID, req.Params, opts)
 		if err != nil {
 			if strings.Contains(err.Error(), "export failed (HTTP 404)") || strings.Contains(err.Error(), "Unknown model:") {
 				writeError(w, http.StatusNotFound, "model_not_found", err.Error())
@@ -2156,7 +2156,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts.OutputPath = outPath
-	resp, err := s.worker.ExportToPathWithOptions(r.Context(), modelID, req.Params, opts)
+	resp, err := s.worker.ExportToPath(r.Context(), modelID, req.Params, opts)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return

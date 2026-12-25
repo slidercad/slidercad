@@ -63,59 +63,70 @@ func (m *Manager) send(ctx context.Context, method, path string, body []byte) (*
 	return resp, err
 }
 
-func (m *Manager) doJSON(ctx context.Context, method, path string, reqBody any, dst any) error {
+// request makes one request, with payload as JSON when it is not nil, and returns the worker's status
+// code and body as they came.
+func (m *Manager) request(ctx context.Context, method, path string, payload any) (status int, raw []byte, err error) {
 	var body []byte
-	if reqBody != nil {
-		b, err := json.Marshal(reqBody)
-		if err != nil {
-			return err
+	if payload != nil {
+		if body, err = json.Marshal(payload); err != nil {
+			return 0, nil, err
 		}
-		body = b
 	}
-
 	resp, err := m.send(ctx, method, path, body)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(resp.Body)
+	raw, err = io.ReadAll(resp.Body)
+	return resp.StatusCode, raw, err
+}
+
+// fetch makes one request and reads the worker's answer, whatever its status, as a T.
+func fetch[T any](ctx context.Context, m *Manager, method, path string, payload any) (*T, error) {
+	status, raw, err := m.request(ctx, method, path, payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := json.Unmarshal(raw, dst); err != nil {
-		return fmt.Errorf("worker HTTP %d: %s", resp.StatusCode, string(raw))
+	out := new(T)
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, fmt.Errorf("worker HTTP %d: %s", status, raw)
 	}
-	return nil
+	return out, nil
+}
+
+func modelRoute(modelID, action string) string {
+	return "/models/" + url.PathEscape(modelID) + "/" + action
+}
+
+// orEmpty makes missing params an empty JSON object rather than null.
+func orEmpty(params map[string]any) map[string]any {
+	if params == nil {
+		return map[string]any{}
+	}
+	return params
 }
 
 func (m *Manager) Health(ctx context.Context) (*HealthResponse, error) {
-	var out HealthResponse
-	if err := m.doJSON(ctx, http.MethodGet, "/health", nil, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return fetch[HealthResponse](ctx, m, http.MethodGet, "/health", nil)
 }
 
 func (m *Manager) Configure(ctx context.Context, libraries []LibrarySpec) (*ModelsResponse, error) {
 	if libraries == nil {
 		libraries = []LibrarySpec{}
 	}
-	var out ModelsResponse
 	m.schemas.clear()
-	err := m.doJSON(ctx, http.MethodPost, "/configure", map[string]any{
-		"libraries": libraries,
-	}, &out)
+	out, err := fetch[ModelsResponse](ctx, m, http.MethodPost, "/configure", map[string]any{"libraries": libraries})
 	m.schemas.clear()
 	if err != nil {
 		return nil, err
 	}
-	m.rememberLibraryInfo(&out)
-	return &out, nil
+	m.rememberLibraryInfo(out)
+	return out, nil
 }
 
 func (m *Manager) rememberLibraryInfo(resp *ModelsResponse) {
-	if resp == nil || !resp.OK {
+	if !resp.OK {
 		return
 	}
 	m.libraryInfoMu.Lock()
@@ -134,9 +145,8 @@ func (m *Manager) LibraryInfo(libraryID string) (info LibraryInfo, ok bool) {
 
 // Reload evicts project modules and clears caches inside the running worker without restarting Python.
 func (m *Manager) Reload(ctx context.Context) error {
-	var out ModelsResponse
 	m.schemas.clear()
-	err := m.doJSON(ctx, http.MethodPost, "/reload", map[string]any{}, &out)
+	out, err := fetch[ModelsResponse](ctx, m, http.MethodPost, "/reload", map[string]any{})
 	m.schemas.clear()
 	if err != nil {
 		return err
@@ -144,33 +154,32 @@ func (m *Manager) Reload(ctx context.Context) error {
 	if !out.OK {
 		return errors.New(out.Error)
 	}
-	m.rememberLibraryInfo(&out)
+	m.rememberLibraryInfo(out)
 	return nil
 }
 
 func (m *Manager) ListModels(ctx context.Context) (*ModelsResponse, error) {
-	var out ModelsResponse
-	if err := m.doJSON(ctx, http.MethodGet, "/models", nil, &out); err != nil {
+	out, err := fetch[ModelsResponse](ctx, m, http.MethodGet, "/models", nil)
+	if err != nil {
 		return nil, err
 	}
-	m.rememberLibraryInfo(&out)
-	return &out, nil
+	m.rememberLibraryInfo(out)
+	return out, nil
 }
 
 // GetSchema asks the worker for modelID's schema, which waits behind any running build,
 // and refreshes the cache that CachedSchema serves. Use it where the schema must be fresh.
 func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaResponse, error) {
 	gen := m.schemas.generation()
-	var out SchemaResponse
-	p := "/models/" + url.PathEscape(modelID) + "/schema"
-	if err := m.doJSON(ctx, http.MethodGet, p, nil, &out); err != nil {
+	out, err := fetch[SchemaResponse](ctx, m, http.MethodGet, modelRoute(modelID, "schema"), nil)
+	if err != nil {
 		return nil, err
 	}
 	if out.OK {
-		stored := out
+		stored := *out
 		m.schemas.put(modelID, &stored, gen)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // ResolvedPresets is every preset's values, from the worker's preset engine.
@@ -187,14 +196,14 @@ type ResolvedPresets struct {
 // ResolvePresets asks the worker what every preset in body gives. body carries the model's
 // defaults, fields, presets and component bundles; the worker reads no file and takes no lock.
 func (m *Manager) ResolvePresets(ctx context.Context, body any) (*ResolvedPresets, error) {
-	var out ResolvedPresets
-	if err := m.doJSON(ctx, http.MethodPost, "/presets/resolve", body, &out); err != nil {
+	out, err := fetch[ResolvedPresets](ctx, m, http.MethodPost, "/presets/resolve", body)
+	if err != nil {
 		return nil, err
 	}
 	if !out.OK {
 		return nil, fmt.Errorf("resolve presets: %s", out.Error)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // PreparedSave is what saving the current values as a preset stores, before the sparse diff.
@@ -227,13 +236,13 @@ func (e presetValuesError) Unwrap() error { return ErrInvalidPresetValues }
 
 // PrepareSave asks the worker which component presets and values a new preset keeps.
 func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, error) {
-	status, raw, err := m.postRaw(ctx, "/presets/prepare-save", body)
+	status, raw, err := m.request(ctx, http.MethodPost, "/presets/prepare-save", body)
 	if err != nil {
 		return nil, err
 	}
 	var out PreparedSave
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("worker HTTP %d: %s", status, string(raw))
+		return nil, fmt.Errorf("worker HTTP %d: %s", status, raw)
 	}
 	if status == http.StatusUnprocessableEntity {
 		return nil, presetValuesError{msg: out.Error}
@@ -247,55 +256,25 @@ func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, err
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
 // and JSON response body without unmarshaling or re-marshaling large geometry buffers.
 func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool) (int, []byte, error) {
-	if params == nil {
-		params = map[string]any{}
-	}
-	payload := map[string]any{"params": params}
+	payload := map[string]any{"params": orEmpty(params)}
 	if !includePreview {
 		payload["include_preview"] = false
 	}
-	return m.postRaw(ctx, "/models/"+url.PathEscape(modelID)+"/render", payload)
+	return m.request(ctx, http.MethodPost, modelRoute(modelID, "render"), payload)
 }
 
 // DynamicRaw asks the worker to evaluate a model's dynamic limits and returns the raw HTTP status
 // code and JSON body. specPresets maps a spec group path to its candidate presets' values.
 func (m *Manager) DynamicRaw(ctx context.Context, modelID string, params map[string]any, specPresets map[string]any) (int, []byte, error) {
-	if params == nil {
-		params = map[string]any{}
-	}
-	if specPresets == nil {
-		specPresets = map[string]any{}
-	}
-	payload := map[string]any{"params": params, "spec_presets": specPresets}
-	return m.postRaw(ctx, "/models/"+url.PathEscape(modelID)+"/dynamic", payload)
-}
-
-// postRaw POSTs payload as JSON to the worker and returns its status code and body as they came,
-// for routes whose answer the server relays without reading.
-func (m *Manager) postRaw(ctx context.Context, path string, payload any) (int, []byte, error) {
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return 0, nil, err
-	}
-	resp, err := m.send(ctx, http.MethodPost, path, bodyBytes)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return resp.StatusCode, nil, err
-	}
-	return resp.StatusCode, raw, nil
+	payload := map[string]any{"params": orEmpty(params), "spec_presets": orEmpty(specPresets)}
+	return m.request(ctx, http.MethodPost, modelRoute(modelID, "dynamic"), payload)
 }
 
 // ExportName asks the worker what to call an export of modelID with params. stem is empty when the
 // worker has no name to give, as for a model that does not load.
 func (m *Manager) ExportName(ctx context.Context, modelID string, params map[string]any) (stem, libraryID string, err error) {
-	var out ExportNameResponse
-	p := "/models/" + url.PathEscape(modelID) + "/export-name"
-	if err := m.doJSON(ctx, http.MethodPost, p, map[string]any{"params": params}, &out); err != nil {
+	out, err := fetch[ExportNameResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export-name"), map[string]any{"params": params})
+	if err != nil {
 		return "", "", err
 	}
 	if !out.OK {
@@ -305,8 +284,6 @@ func (m *Manager) ExportName(ctx context.Context, modelID string, params map[str
 }
 
 func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
-	var out UpdateDefaultsResponse
-	p := "/models/" + url.PathEscape(modelID) + "/update-defaults"
 	payload := map[string]any{
 		"params":          params,
 		"dry_run":         dryRun,
@@ -315,20 +292,15 @@ func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map
 	if len(componentPresets) > 0 {
 		payload["component_presets"] = componentPresets
 	}
-	err := m.doJSON(ctx, http.MethodPost, p, payload, &out)
+	out, err := fetch[UpdateDefaultsResponse](ctx, m, http.MethodPost, modelRoute(modelID, "update-defaults"), payload)
 	if !dryRun {
 		// The edited defaults are in the schema; do not wait for the file watcher to say so.
 		m.schemas.clear()
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return out, err
 }
 
 func (m *Manager) RenameModel(ctx context.Context, modelID string, name, fileStem *string) (*RenameModelResponse, error) {
-	var out RenameModelResponse
-	p := "/models/" + url.PathEscape(modelID) + "/rename"
 	payload := map[string]any{}
 	if name != nil {
 		payload["name"] = *name
@@ -336,36 +308,25 @@ func (m *Manager) RenameModel(ctx context.Context, modelID string, name, fileSte
 	if fileStem != nil {
 		payload["file_stem"] = *fileStem
 	}
-	err := m.doJSON(ctx, http.MethodPost, p, payload, &out)
+	out, err := fetch[RenameModelResponse](ctx, m, http.MethodPost, modelRoute(modelID, "rename"), payload)
 	m.schemas.clear()
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return out, err
 }
 
 // QualifyImports rewrites the plain imports of pyFile, a model copied out of sourceLibraryID, to that
 // library's namespace. moving lists the source library files (slash-separated, relative to it) that
 // move along with the model; imports of those stay plain.
 func (m *Manager) QualifyImports(ctx context.Context, pyFile, sourceLibraryID string, moving []string) (*QualifyImportsResponse, error) {
-	var out QualifyImportsResponse
-	err := m.doJSON(ctx, http.MethodPost, "/libraries/qualify-imports", map[string]any{
+	return fetch[QualifyImportsResponse](ctx, m, http.MethodPost, "/libraries/qualify-imports", map[string]any{
 		"path":              pyFile,
 		"source_library_id": sourceLibraryID,
 		"moving":            moving,
-	}, &out)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
+	})
 }
 
 func buildExportPayload(params map[string]any, opts ExportOptions) map[string]any {
-	if params == nil {
-		params = map[string]any{}
-	}
 	payload := map[string]any{
-		"params": params,
+		"params": orEmpty(params),
 		"format": opts.Format,
 	}
 	if opts.OutputPath != "" {
@@ -383,35 +344,20 @@ func buildExportPayload(params map[string]any, opts ExportOptions) map[string]an
 	return payload
 }
 
-// ExportToPathWithOptions exports a model to disk using configurable tessellation quality options.
-func (m *Manager) ExportToPathWithOptions(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) (*ExportResponse, error) {
-	var out ExportResponse
-	p := "/models/" + url.PathEscape(modelID) + "/export"
-	if err := m.doJSON(ctx, http.MethodPost, p, buildExportPayload(params, opts), &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+// ExportToPath exports a model to opts.OutputPath.
+func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) (*ExportResponse, error) {
+	return fetch[ExportResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export"), buildExportPayload(params, opts))
 }
 
-// ExportBytesWithOptions exports a model and returns raw bytes using configurable tessellation quality options.
-func (m *Manager) ExportBytesWithOptions(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
+// ExportBytes exports a model and returns the file's contents.
+func (m *Manager) ExportBytes(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
 	opts.OutputPath = ""
-	b, err := json.Marshal(buildExportPayload(params, opts))
+	status, raw, err := m.request(ctx, http.MethodPost, modelRoute(modelID, "export"), buildExportPayload(params, opts))
 	if err != nil {
 		return nil, err
 	}
-	resp, err := m.send(ctx, http.MethodPost, "/models/"+url.PathEscape(modelID)+"/export", b)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("export failed (HTTP %d): %s", resp.StatusCode, string(raw))
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("export failed (HTTP %d): %s", status, raw)
 	}
 	return raw, nil
 }

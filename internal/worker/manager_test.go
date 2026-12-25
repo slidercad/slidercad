@@ -377,7 +377,7 @@ func TestWorkerStopRemovesTempScriptDir(t *testing.T) {
 	}
 }
 
-func TestWorkerExportWithOptions(t *testing.T) {
+func TestWorkerExportForwardsItsOptions(t *testing.T) {
 	py := testutil.FindPython(t)
 	mgr := NewManager(workertest.StubFS(testStubWorkerScript))
 	defer mgr.Stop()
@@ -388,14 +388,14 @@ func TestWorkerExportWithOptions(t *testing.T) {
 
 	lin := 0.0025
 	ang := 0.15
-	raw, err := mgr.ExportBytesWithOptions(context.Background(), "code-cad/sub/part", map[string]any{"x": 1}, ExportOptions{
+	raw, err := mgr.ExportBytes(context.Background(), "code-cad/sub/part", map[string]any{"x": 1}, ExportOptions{
 		Format:            "stl",
 		Quality:           "custom",
 		LinearDeflection:  &lin,
 		AngularDeflection: &ang,
 	})
 	if err != nil {
-		t.Fatalf("ExportBytesWithOptions: %v", err)
+		t.Fatalf("ExportBytes: %v", err)
 	}
 	var echoed struct {
 		ModelID           string   `json:"model_id"`
