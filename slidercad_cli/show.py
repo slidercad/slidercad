@@ -168,8 +168,12 @@ def run_show(
         if entry is None:
             result["error"] = f"The preset open in SliderCAD is no longer there: {open_model.preset}"
             return result
-        bundles = workspace.collect_component_bundles(state, fields)
-        changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+        try:
+            bundles = workspace.collect_component_bundles(state, fields)
+            changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+        except Exception as exc:
+            result["error"] = f"Could not compare what is on screen with its preset: {exc}"
+            return result
         result["current"]["changed"] = changed
         preset, settings, evaluating = open_model.preset, [*changed, *settings], has_geometry
     if evaluating and not result["error"]:

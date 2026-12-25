@@ -358,3 +358,13 @@ def test_show_current_says_why_there_is_nothing_to_show(
     assert "--current" in error()
     assert "--current" in error("lib/box", "--current")
     assert "--with" in error("--current", "--preset", "big")
+
+
+def test_show_current_reports_a_component_preset_file_it_cannot_read(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib.save("components/tab")
+    lib.user_file("components/tab").write_text("{", encoding="utf-8")
+    open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets={})
+    assert cli_main(["show", "--current"]) == 1
+    assert "lib/components/tab: Invalid JSON" in capsys.readouterr().out

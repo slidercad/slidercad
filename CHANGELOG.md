@@ -15,6 +15,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Fixed
 
 - **`register_libraries` no longer fails when a `library.json` has a number or `true` as its `requires`**, or, before Python 3.14, when a library folder cannot be searched. It skips them.
+- **`slidercad-cli show --current` says what is wrong when a component's preset file cannot be read**, instead of crashing.
 
 ## [0.14.1] - 2026-12-23
 
