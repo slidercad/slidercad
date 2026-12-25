@@ -16,7 +16,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
-- **An AI agent that has ended no longer looks as if it still runs.** Some, such as Antigravity, leave their prompt on screen. What an ended agent printed is now faded, and you can still read and copy it.
+- **An AI agent that has ended no longer looks as if it still runs.** Some, such as Antigravity, leave their prompt on screen. Ending a session now clears it. What an agent printed that ended by itself stays, faded, for you to read and copy.
 
 ### Removed
 

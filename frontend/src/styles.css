@@ -2686,7 +2686,7 @@ dialog.studio-dialog {
 		font-size: var(--terminal-font-size);
 	}
 
-	/* Some agents leave their prompt on screen, which would look as if they still ran. */
+	/* What an agent that ended by itself left there, which may be a prompt that looks as if it still ran. */
 	.agent-terminal--ended .agent-terminal__screen {
 		opacity: var(--terminal-ended-opacity);
 	}

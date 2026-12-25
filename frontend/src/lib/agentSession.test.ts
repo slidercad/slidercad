@@ -232,7 +232,7 @@ describe('agentSession', () => {
 		expect(agentSession.unseen).toBe(false);
 	});
 
-	it('leaves the terminal to be read once the agent has ended, also after the page reloads', async () => {
+	it('leaves the terminal to be read once the agent has ended by itself, also after the page reloads', async () => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
 		page.onHistory(new Uint8Array());
@@ -241,6 +241,19 @@ describe('agentSession', () => {
 		expect(terminal.end).toHaveBeenCalledTimes(1);
 		page.onHistory(new Uint8Array());
 		expect(terminal.end).toHaveBeenCalledTimes(2);
+	});
+
+	it('clears the terminal of an agent that the user ended, also after the page reloads', async () => {
+		const { terminal } = await setup();
+		page.onState({ ...found, session: running });
+		terminal.clear.mockClear();
+		page.onState({ ...found, session: { ...running, running: false, stopped: true } });
+		expect(terminal.clear).toHaveBeenCalledTimes(1);
+		expect(terminal.end).toHaveBeenCalledTimes(1);
+		terminal.replay.mockClear();
+		page.onHistory(Uint8Array.of(104, 105));
+		const last = (mock: { mock: { invocationCallOrder: number[] } }) => Math.max(...mock.mock.invocationCallOrder);
+		expect(last(terminal.clear)).toBeGreaterThan(last(terminal.replay));
 	});
 
 	it('can start again after a start that failed', async () => {

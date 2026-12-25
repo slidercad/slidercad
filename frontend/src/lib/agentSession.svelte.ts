@@ -94,7 +94,7 @@ class AgentSession {
 				// Whatever was asked for before this connection may never have arrived.
 				this.starting = false;
 				if (this.running) void this.resize();
-				else if (this.session) terminal.end();
+				else if (this.session) this.endTerminal(this.session);
 			},
 			onOutput: (output) => terminal.write(output),
 		});
@@ -111,11 +111,20 @@ class AgentSession {
 		if (isNew) this.terminal?.clear();
 		if (isNew || state.error) this.starting = false;
 		if (!isNew && before?.running && !state.session?.running) {
-			this.terminal?.end();
+			this.endTerminal(state.session);
 			this.notice();
 		}
 		this.state = state;
 		this.startWanted();
+	}
+
+	/**
+	 * Some agents clear their screen as they end and some leave it, prompt and all. It is cleared for every
+	 * one that the user ended. What one printed that ended by itself stays, as it may say why.
+	 */
+	private endTerminal(session: AgentState['session']): void {
+		if (session?.stopped) this.terminal?.clear();
+		this.terminal?.end();
 	}
 
 	/** The user opened the pane: starts the agent they had last, unless there is a session to go back to. */
