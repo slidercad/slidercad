@@ -681,6 +681,7 @@ dialog.studio-dialog {
 		--terminal-font-family: var(--font-mono);
 		--terminal-font-size: var(--text-xs);
 		--terminal-pad: calc(var(--spacing) * 2);
+		--terminal-ended-opacity: 0.5;
 		--terminal-black: var(--color-base-300);
 		--terminal-red: var(--error-text-color);
 		--terminal-green: var(--success-text-color);
@@ -699,14 +700,14 @@ dialog.studio-dialog {
 		--terminal-bright-white: var(--color-base-content);
 		/* What is above and in place of it: the agent's name and buttons, and the list to start one from */
 		--agent-toolbar-gap: calc(var(--spacing) * 2);
-		--agent-toolbar-requests-gap: var(--spacing);
-		--agent-menu-font-size: var(--text-xs);
-		--agent-menu-gap: calc(var(--spacing) * 1.5);
-		--agent-menu-pad: var(--spacing);
-		--agent-menu-radius: var(--radius-field);
-		--agent-menu-agent-font-weight: var(--font-weight-medium);
-		--agent-menu-chevron-size: calc(var(--spacing) * 3);
-		--agent-menu-hover-bg: var(--list-item-hover-bg);
+		--agent-picker-font-size: var(--text-xs);
+		--agent-picker-gap: calc(var(--spacing) * 1.5);
+		--agent-picker-pad: var(--spacing);
+		--agent-picker-radius: var(--radius-field);
+		--agent-picker-font-weight: var(--font-weight-medium);
+		--agent-picker-icon-size: calc(var(--spacing) * 3.5);
+		--agent-picker-chevron-size: calc(var(--spacing) * 3);
+		--agent-picker-hover-bg: var(--list-item-hover-bg);
 		--agent-request-max-height: calc(var(--spacing) * 48);
 		--agent-request-pad: calc(var(--spacing) * 2);
 		--agent-request-radius: var(--radius-field);
@@ -714,12 +715,8 @@ dialog.studio-dialog {
 		--agent-request-border-color: var(--pane-line-color);
 		--agent-start-font-size: var(--text-xs);
 		--agent-start-gap: calc(var(--spacing) * 3);
+		--agent-start-row-gap: calc(var(--spacing) * 2);
 		--agent-start-max-width: calc(var(--spacing) * 96);
-		--agent-start-agent-pad: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
-		--agent-start-agent-border-color: var(--pane-line-color);
-		--agent-start-agent-hover-bg: var(--list-item-hover-bg);
-		--agent-start-agents-radius: var(--radius-field);
-		--agent-start-icon-size: calc(var(--spacing) * 3.5);
 
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
@@ -2689,6 +2686,11 @@ dialog.studio-dialog {
 		font-size: var(--terminal-font-size);
 	}
 
+	/* What an agent that failed left there, which may be a prompt that looks as if it still ran. */
+	.agent-terminal--ended .agent-terminal__screen {
+		opacity: var(--terminal-ended-opacity);
+	}
+
 	.agent-terminal--idle .agent-terminal__screen {
 		visibility: hidden;
 	}
@@ -2710,46 +2712,11 @@ dialog.studio-dialog {
 	}
 
 	.agent-start__library,
-	.agent-start__buttons {
+	.agent-start__agents {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--agent-toolbar-gap);
-	}
-
-	.agent-start__agents {
-		width: 100%;
-		overflow: hidden;
-		border: var(--border) solid var(--agent-start-agent-border-color);
-		border-radius: var(--agent-start-agents-radius);
-	}
-
-	.agent-start__agent {
-		display: flex;
-		align-items: center;
-		gap: var(--agent-toolbar-gap);
-		width: 100%;
-		padding: var(--agent-start-agent-pad);
-		text-align: start;
-		cursor: pointer;
-	}
-
-	/* Drawn inside the button, as the list around them clips what is outside it. */
-	.agent-start__agent:focus-visible {
-		outline-offset: calc(-1 * var(--focus-ring-width));
-	}
-
-	.agent-start__agent:hover {
-		background-color: var(--agent-start-agent-hover-bg);
-	}
-
-	.agent-start__icon {
-		width: var(--agent-start-icon-size);
-		height: var(--agent-start-icon-size);
-	}
-
-	.agent-start__agents > li + li {
-		border-top: var(--border) solid var(--agent-start-agent-border-color);
+		gap: var(--agent-start-row-gap);
 	}
 
 	.agent-request {
@@ -2765,46 +2732,41 @@ dialog.studio-dialog {
 
 	.agent-toolbar {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
 		gap: var(--agent-toolbar-gap);
+		/* The first icon starts on the gutter, like the title above it. */
+		margin-inline-start: calc(-1 * var(--agent-picker-pad));
 	}
 
-	.agent-toolbar__requests {
-		display: flex;
-		flex-shrink: 0;
-		margin-inline-start: auto;
-		gap: var(--agent-toolbar-requests-gap);
+	/* Long names are cut short, to keep both on one line. */
+	.agent-picker {
+		min-width: 0;
 	}
 
-	.agent-menu__trigger {
+	.agent-picker__trigger {
 		display: flex;
 		align-items: center;
-		gap: var(--agent-menu-gap);
-		/* Its text starts on the gutter, like the title above it. */
-		margin-inline-start: calc(-1 * var(--agent-menu-pad));
-		max-width: fit-content;
-		border-radius: var(--agent-menu-radius);
-		padding: var(--agent-menu-pad);
-		font-size: var(--agent-menu-font-size);
+		gap: var(--agent-picker-gap);
+		border-radius: var(--agent-picker-radius);
+		padding: var(--agent-picker-pad);
+		font-size: var(--agent-picker-font-size);
+		font-weight: var(--agent-picker-font-weight);
 		cursor: pointer;
 	}
 
-	.agent-menu__trigger:hover {
-		background-color: var(--agent-menu-hover-bg);
+	.agent-picker__trigger:hover {
+		background-color: var(--agent-picker-hover-bg);
 	}
 
-	.agent-menu__agent {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-weight: var(--agent-menu-agent-font-weight);
-	}
-
-	.agent-menu__chevron {
+	.agent-picker__icon {
 		flex-shrink: 0;
-		width: var(--agent-menu-chevron-size);
-		height: var(--agent-menu-chevron-size);
+		width: var(--agent-picker-icon-size);
+		height: var(--agent-picker-icon-size);
+	}
+
+	.agent-picker__chevron {
+		flex-shrink: 0;
+		width: var(--agent-picker-chevron-size);
+		height: var(--agent-picker-chevron-size);
 	}
 
 	/* While a pane is dragged, by its header or its icon, the workspace has the pointer. */

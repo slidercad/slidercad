@@ -149,7 +149,7 @@ describe('agentSession', () => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
 		expect(terminal.clear).toHaveBeenCalledTimes(1);
-		page.onState({ ...found, session: { ...running, running: false } });
+		page.onState({ ...found, session: { ...running, running: false, exit_code: 1 } });
 		expect(terminal.clear).toHaveBeenCalledTimes(1);
 		page.onState({ ...found, session: { ...running, id: 1 } });
 		expect(terminal.clear).toHaveBeenCalledTimes(2);
@@ -188,14 +188,6 @@ describe('agentSession', () => {
 		await laidOut();
 		expect(agentSession.request?.text).toBe('Make a hook');
 		expect(agentSession.sending).toBe(false);
-	});
-
-	it('goes back to the agent that runs to send it a request', async () => {
-		const { agentSession } = await setup();
-		page.onState({ ...found, session: running });
-		agentSession.choosing = true;
-		agentSession.ask('Make a hook', 'mine');
-		expect(agentSession.choosing).toBe(false);
 	});
 
 	it('sends a request only to the session it was meant for', async () => {
@@ -240,15 +232,33 @@ describe('agentSession', () => {
 		expect(agentSession.unseen).toBe(false);
 	});
 
-	it('leaves the terminal to be read once the agent has ended, also after the page reloads', async () => {
+	it('leaves the terminal to be read once the agent has failed, also after the page reloads', async () => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
 		page.onHistory(new Uint8Array());
 		expect(terminal.end).not.toHaveBeenCalled();
-		page.onState({ ...found, session: { ...running, running: false } });
+		terminal.clear.mockClear();
+		page.onState({ ...found, session: { ...running, running: false, exit_code: 1 } });
 		expect(terminal.end).toHaveBeenCalledTimes(1);
+		expect(terminal.clear).not.toHaveBeenCalled();
 		page.onHistory(new Uint8Array());
 		expect(terminal.end).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		{ how: 'from the pane', stopped: true, exit_code: 129 },
+		{ how: 'in its prompt', stopped: false, exit_code: 0 },
+	])('clears the terminal of an agent ended $how, also after the page reloads', async ({ stopped, exit_code }) => {
+		const { terminal } = await setup();
+		page.onState({ ...found, session: running });
+		terminal.clear.mockClear();
+		page.onState({ ...found, session: { ...running, running: false, stopped, exit_code } });
+		expect(terminal.clear).toHaveBeenCalledTimes(1);
+		expect(terminal.end).toHaveBeenCalledTimes(1);
+		terminal.replay.mockClear();
+		page.onHistory(Uint8Array.of(104, 105));
+		const last = (mock: { mock: { invocationCallOrder: number[] } }) => Math.max(...mock.mock.invocationCallOrder);
+		expect(last(terminal.clear)).toBeGreaterThan(last(terminal.replay));
 	});
 
 	it('can start again after a start that failed', async () => {

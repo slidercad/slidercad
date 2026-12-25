@@ -53,7 +53,7 @@ export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
 	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 4 },
 	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
 	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 1 },
-	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 520, headerButtons: 2 },
+	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 520, headerButtons: 1 },
 };
 
 /** The panes this window has. The AI agent runs programs, so only the desktop app has it, never a browser. */

@@ -36,7 +36,7 @@
 	let onScreen = $derived(workspaceLayout.isOpen('agent'));
 	/** Whether the terminal takes the size of the pane. During a drag that changes with every place passed. */
 	let fits = $derived(onScreen && workspaceLayout.drag === null);
-	let usable = $derived(onScreen && agentSession.running && !agentSession.choosing);
+	let usable = $derived(onScreen && agentSession.running);
 	let terminal = $state.raw<Terminal>();
 
 	// Showing the pane, or starting an agent in it, puts the user in the terminal. One that is hidden must
