@@ -209,77 +209,45 @@ func summarizeFiles(libFile, userFile PresetFile, noBase bool) ModelSummary {
 func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
 	storeMu.Lock()
 	defer storeMu.Unlock()
+	return loadModelSummaryLocked(modelID, modelDir, noBase)
+}
 
-	var libFile PresetFile
-	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-		if f, err := readPresetFile(libPath); err == nil {
-			libFile = f
-		}
-	}
-
-	var userFile PresetFile
-	if upath, err := userPresetPath(modelID); err == nil {
-		if f, rerr := readPresetFile(upath); rerr == nil {
-			userFile = f
-		}
-	}
-
+func loadModelSummaryLocked(modelID, modelDir string, noBase bool) ModelSummary {
+	libFile, _ := readLibraryFile(modelID, modelDir)
+	userFile, _ := readUserFile(modelID)
 	return summarizeFiles(libFile, userFile, noBase)
 }
 
 // ListStrict returns the synthesized base preset followed by library and user presets,
-// returning an explicit error if either preset file is malformed or has an unsupported schema version.
+// or an error if either preset file is malformed.
 func ListStrict(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta) ([]Preset, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var libFile PresetFile
-	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-		f, err := readPresetFile(libPath)
-		if err != nil {
-			return nil, err
-		}
-		libFile = f
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		return nil, err
 	}
-
-	var userFile PresetFile
-	if upath, err := userPresetPath(modelID); err == nil {
-		f, rerr := readPresetFile(upath)
-		if rerr != nil {
-			return nil, rerr
-		}
-		userFile = f
+	userFile, err := readUserFile(modelID)
+	if err != nil {
+		return nil, err
 	}
-
 	return buildPresetList(libFile, userFile, defaults, baseMeta), nil
 }
 
-// List returns the synthesized base preset followed by library and user presets.
-// If a preset file is malformed, List logs the error and falls back to any valid scope
-// without touching files on disk.
+// List is ListStrict for a caller that can do with part of the list: a malformed preset file is
+// logged and left out, and never touched on disk.
 func List(modelID, modelDir string, defaults map[string]any, baseMeta *BaseMeta) []Preset {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var libFile PresetFile
-	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-		f, err := readPresetFile(libPath)
-		if err != nil {
-			log.Printf("presets.List(%q): %v", modelID, err)
-		} else {
-			libFile = f
-		}
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		log.Printf("presets.List(%q): %v", modelID, err)
 	}
-
-	var userFile PresetFile
-	if upath, err := userPresetPath(modelID); err == nil {
-		f, rerr := readPresetFile(upath)
-		if rerr != nil {
-			log.Printf("presets.List(%q): %v", modelID, rerr)
-		} else {
-			userFile = f
-		}
+	userFile, err := readUserFile(modelID)
+	if err != nil {
+		log.Printf("presets.List(%q): %v", modelID, err)
 	}
-
 	return buildPresetList(libFile, userFile, defaults, baseMeta)
 }

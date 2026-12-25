@@ -1,6 +1,9 @@
 package presets
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 var storeMu sync.Mutex
 
@@ -44,6 +47,12 @@ func (b *BaseSection) hasLayer() bool {
 	return b != nil && (len(b.Params) > 0 || len(b.ComponentPresets) > 0)
 }
 
+// clearLayer drops the user's changes to the base preset's values, and the verification that
+// described them.
+func (b *BaseSection) clearLayer() {
+	b.ComponentPresets, b.Params, b.Verification = nil, nil, nil
+}
+
 // Layer is a user's changes to a library preset or to the base preset, kept in the user-scope
 // file under that preset's key (or in its base section). Its values are a sparse diff against
 // the preset below, so the library's later changes to anything else still reach the user.
@@ -75,6 +84,14 @@ type PresetFile struct {
 	Tags      []string      `json:"tags,omitempty"`
 	Base      *BaseSection  `json:"base,omitempty"`
 	Presets   PresetEntries `json:"presets,omitzero"`
+}
+
+// isEmpty reports whether the file holds nothing worth keeping. A recorded model ID is provenance
+// for the data in the file, so it never keeps an otherwise-empty file alive. A pin or model tags
+// on their own do: a pin may name a preset in the opposite scope, and tags may be set on a model
+// with no presets.
+func (f PresetFile) isEmpty() bool {
+	return f.Base == nil && f.Presets.Len() == 0 && strings.TrimSpace(f.Preferred) == "" && len(f.Tags) == 0
 }
 
 // BaseMeta carries options for the synthesized canonical base preset.

@@ -121,7 +121,7 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 			if _, stillKnown := known[recorded]; stillKnown {
 				continue
 			}
-			if file.Base == nil && file.Presets.Len() == 0 && strings.TrimSpace(file.Preferred) == "" && len(file.Tags) == 0 {
+			if file.isEmpty() {
 				continue
 			}
 			orphans = append(orphans, orphan{path: path, modelID: recorded})

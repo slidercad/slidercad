@@ -1,96 +1,57 @@
 package presets
 
 import (
+	"cmp"
 	"log"
 	"strings"
 )
 
-// repointPinsLocked moves Preferred pins naming oldKey to newKey after a rename in scope. A pin
-// may name a preset in the other scope, so the user's pin follows a library-scope rename. The
-// library file's pin is the library author's: only a library-scope rename moves it, so a
-// user-scope operation never writes into the library.
+// repointPinsLocked moves Preferred pins naming oldKey to newKey after a rename in scope.
 func repointPinsLocked(modelID, modelDir, scope, oldKey, newKey string) {
-	oldKey = strings.TrimSpace(oldKey)
-	newKey = strings.TrimSpace(newKey)
-	if oldKey == "" || oldKey == newKey {
-		return
-	}
-
-	if scope == "library" {
-		if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-			if file, err := readPresetFile(libPath); err == nil && strings.TrimSpace(file.Preferred) == oldKey {
-				file.Preferred = newKey
-				if werr := writePresetFile(libPath, file); werr != nil {
-					log.Printf("presets: repointing pin in %s: %v", libPath, werr)
-				}
-			}
+	changePinsLocked(modelID, modelDir, scope, "repointing pin", func(pin string) string {
+		if pin == oldKey {
+			return newKey
 		}
-	}
-
-	userPath, err := userPresetPath(modelID)
-	if err != nil {
-		return
-	}
-	file, err := readPresetFile(userPath)
-	if err != nil || strings.TrimSpace(file.Preferred) != oldKey {
-		return
-	}
-	file.Preferred = newKey
-	file.Model = strings.TrimSpace(modelID)
-	if werr := writePresetFile(userPath, file); werr != nil {
-		log.Printf("presets: repointing pin in %s: %v", userPath, werr)
-	}
+		return pin
+	})
 }
 
 // prunePinsLocked clears any Preferred pin that no longer names an existing preset in either
 // scope, so deleting or renaming a preset cannot leave a model pinned to something gone.
-// A pin is kept when the key still exists in the opposite scope, since pins cross scopes.
-// The library file's pin is only cleared by a library-scope change (see repointPinsLocked).
 func prunePinsLocked(modelID, modelDir, scope string) {
-	libPath := LibraryPresetPath(modelID, modelDir)
-	userPath, userPathErr := userPresetPath(modelID)
+	libFile, _ := readLibraryFile(modelID, modelDir)
+	userFile, _ := readUserFile(modelID)
+	changePinsLocked(modelID, modelDir, scope, "clearing stale pin", func(pin string) string {
+		if pin == "base" || libFile.Presets.Has(pin) || userFile.Presets.Has(pin) {
+			return pin
+		}
+		return ""
+	})
+}
 
-	var libFile, userFile PresetFile
-	libOK, userOK := false, false
-	if libPath != "" {
-		if f, err := readPresetFile(libPath); err == nil {
-			libFile, libOK = f, true
-		}
+// changePinsLocked passes the pins a change in scope may touch through change, and saves those that
+// come back different. A pin may name a preset in the other scope, so the user's pin follows a
+// library-scope change. The library file's pin is the library author's: only a library-scope change
+// moves it, so a user-scope operation never writes into the library. A file that cannot be read or
+// written keeps its pin.
+func changePinsLocked(modelID, modelDir, scope, action string, change func(pin string) string) {
+	scopes := []string{"user"}
+	if scope == "library" {
+		scopes = []string{"library", "user"}
 	}
-	if userPathErr == nil {
-		if f, err := readPresetFile(userPath); err == nil {
-			userFile, userOK = f, true
+	for _, pinScope := range scopes {
+		file, err := openScope(modelID, modelDir, pinScope)
+		if err != nil {
+			continue
 		}
-	}
-
-	keyExists := func(key string) bool {
-		if key == "" || key == "base" {
-			return true
+		pin := strings.TrimSpace(file.Preferred)
+		changed := change(pin)
+		if changed == pin {
+			continue
 		}
-		if libOK {
-			if libFile.Presets.Has(key) {
-				return true
-			}
-		}
-		if userOK {
-			if userFile.Presets.Has(key) {
-				return true
-			}
-		}
-		return false
-	}
-
-	if scope == "library" && libOK && !keyExists(strings.TrimSpace(libFile.Preferred)) {
-		libFile.Preferred = ""
-		if err := writePresetFile(libPath, libFile); err != nil {
-			log.Printf("presets: clearing stale pin in %s: %v", libPath, err)
-		}
-	}
-	if userOK && !keyExists(strings.TrimSpace(userFile.Preferred)) {
-		userFile.Preferred = ""
-		userFile.Model = strings.TrimSpace(modelID)
-		if err := writePresetFile(userPath, userFile); err != nil {
-			log.Printf("presets: clearing stale pin in %s: %v", userPath, err)
+		file.Preferred = changed
+		if err := file.save(); err != nil {
+			log.Printf("presets: %s in %s: %v", action, file.path, err)
 		}
 	}
 }
@@ -102,32 +63,18 @@ func PreferredKey(modelID, modelDir string) string {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	var libFile, userFile PresetFile
-	if userPath, err := userPresetPath(modelID); err == nil {
-		if f, rerr := readPresetFile(userPath); rerr == nil {
-			userFile = f
-		}
-	}
-	if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-		if f, rerr := readPresetFile(libPath); rerr == nil {
-			libFile = f
-		}
-	}
+	libFile, _ := readLibraryFile(modelID, modelDir)
+	userFile, _ := readUserFile(modelID)
 	return preferredOf(libFile, userFile)
 }
 
 // preferredOf applies PreferredKey's rule to preset files already read.
 func preferredOf(libFile, userFile PresetFile) string {
-	if k := strings.TrimSpace(userFile.Preferred); k != "" {
-		if k == "base" {
-			return ""
-		}
-		return k
+	pin := cmp.Or(strings.TrimSpace(userFile.Preferred), strings.TrimSpace(libFile.Preferred))
+	if pin == "base" {
+		return ""
 	}
-	if k := strings.TrimSpace(libFile.Preferred); k != "" && k != "base" {
-		return k
-	}
-	return ""
+	return pin
 }
 
 // SetUserPreferred pins the preferred preset in user scope, or resets it to the base
@@ -139,26 +86,18 @@ func SetUserPreferred(modelID, modelDir, key string) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
-	path, err := userPresetPath(modelID)
+	file, err := openUserFile(modelID)
 	if err != nil {
 		return err
 	}
-	file, err := readPresetFile(path)
-	if err != nil {
-		return err
-	}
-	k := strings.TrimSpace(key)
-	if k == "" || k == "base" {
-		k = ""
-		if libPath := LibraryPresetPath(modelID, modelDir); libPath != "" {
-			if libFile, rerr := readPresetFile(libPath); rerr == nil {
-				if pk := strings.TrimSpace(libFile.Preferred); pk != "" && pk != "base" {
-					k = "base"
-				}
-			}
+	pin := strings.TrimSpace(key)
+	if pin == "" || pin == "base" {
+		pin = ""
+		libFile, _ := readLibraryFile(modelID, modelDir)
+		if preferredOf(libFile, PresetFile{}) != "" {
+			pin = "base"
 		}
 	}
-	file.Preferred = k
-	file.Model = strings.TrimSpace(modelID)
-	return writePresetFile(path, file)
+	file.Preferred = pin
+	return file.save()
 }
