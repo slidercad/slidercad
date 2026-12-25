@@ -41,7 +41,7 @@ class StubHandler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length)) if length > 0 else {}
 
     def send_json(self, obj, status=200):
-        body = json.dumps(obj).encode("utf-8")
+        body = json.dumps(obj, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

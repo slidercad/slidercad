@@ -107,10 +107,6 @@ func orEmpty(params map[string]any) map[string]any {
 	return params
 }
 
-func (m *Manager) Health(ctx context.Context) (*HealthResponse, error) {
-	return fetch[HealthResponse](ctx, m, http.MethodGet, "/health", nil)
-}
-
 func (m *Manager) Configure(ctx context.Context, libraries []LibrarySpec) (*ModelsResponse, error) {
 	if libraries == nil {
 		libraries = []LibrarySpec{}

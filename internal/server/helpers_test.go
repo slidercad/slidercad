@@ -21,7 +21,6 @@ import (
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/worker"
-	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
 
 // --- Requests ---
@@ -135,13 +134,6 @@ func wantNotExist(t *testing.T, path string) {
 	}
 }
 
-func wantEmptyDir(t *testing.T, dir string) {
-	t.Helper()
-	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-		t.Fatalf("expected %s to stay empty, entries=%v err=%v", dir, entries, err)
-	}
-}
-
 // linkKinds creates each kind of directory link that writes must not follow.
 var linkKinds = map[string]func(t *testing.T, targetDir, link string){
 	"symlink": func(t *testing.T, targetDir, link string) {
@@ -226,73 +218,6 @@ func newTestServer(t *testing.T, dialogs DesktopDialogs) *Server {
 	srv.SetSDKAssets(sdkFS)
 	srv.SetSkillAssets(os.DirFS(filepath.Join("..", "..", "skills", "slidercad-modeling")))
 	t.Cleanup(srv.Shutdown)
-	return srv
-}
-
-// stubWorkerStart and stubWorkerEnd surround the routes a test's stub worker answers. The routes
-// are Python: get(h) and post(h, body) for what the stub does not answer itself, by h.path.
-const stubWorkerStart = `
-import json, os, socketserver, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
-
-class Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def authorized(self):
-        return self.headers.get("Authorization") == f"Bearer {TOKEN}"
-    def send(self, obj, code=200):
-        self.send_raw(json.dumps(obj, separators=(",", ":")).encode(), "application/json", code)
-    def send_raw(self, body, content_type, code=200):
-        self.send_response(code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-    def do_GET(self):
-        if not self.authorized(): return self.send({"ok": False}, 401)
-        if self.path == "/health": return self.send({"ok": True})
-        if self.path == "/models": return self.send({"ok": True, "models": []})
-        get(self)
-    def do_POST(self):
-        if not self.authorized(): return self.send({"ok": False}, 401)
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(n)) if n else {}
-        if self.path in ("/configure", "/reload"): return self.send({"ok": True, "models": [], "library_errors": {}})
-        post(self, body)
-
-def get(h): h.send({"ok": False}, 404)
-`
-
-const stubWorkerEnd = `
-srv = Server(("127.0.0.1", 0), Handler)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
-`
-
-// newStubWorkerServer is a server build with one library, "lib", whose worker answers with routes.
-func newStubWorkerServer(t *testing.T, routes string) *Server {
-	t.Helper()
-	py := findTestPython(t)
-	setIsolatedTestEnv(t)
-	cfgStore, err := config.NewStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := New(cfgStore, worker.NewManager(workertest.StubFS(stubWorkerStart+routes+stubWorkerEnd)), nil)
-	t.Cleanup(srv.Shutdown)
-	libDir := t.TempDir()
-	changeConfig(t, srv, func(c *config.Config) {
-		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
-		c.PythonPath = py
-	})
 	return srv
 }
 

@@ -260,12 +260,12 @@ def create_cutout_demo(params: CutoutDemoParams):
 	}
 
 	// Verify structured list payload coercion (multiple items + empty list)
-	rec = serve(srv, http.MethodPost, modelPath("test-lib/models/cutout_demo", "/export"), `{"format":"stl","params":{"cutouts":{"enabled":true,"items":[{"leg":"x","length":20},{"leg":"y","length":55,"depth":5}]}}}`)
+	serve(srv, http.MethodPost, modelPath("test-lib/models/cutout_demo", "/export"), `{"format":"stl","params":{"cutouts":{"enabled":true,"items":[{"leg":"x","length":20},{"leg":"y","length":55,"depth":5}]}}}`)
 	if dialogs.lastSave != "cutout_demo_2_x20_y55.stl" {
 		t.Fatalf("expected structured list coercion -> 'cutout_demo_2_x20_y55.stl', got %q", dialogs.lastSave)
 	}
 
-	rec = serve(srv, http.MethodPost, modelPath("test-lib/models/cutout_demo", "/export"), `{"format":"stl","params":{"cutouts":{"enabled":true,"items":[]}}}`)
+	serve(srv, http.MethodPost, modelPath("test-lib/models/cutout_demo", "/export"), `{"format":"stl","params":{"cutouts":{"enabled":true,"items":[]}}}`)
 	if dialogs.lastSave != "cutout_demo_0_none.stl" {
 		t.Fatalf("expected empty list coercion -> 'cutout_demo_0_none.stl', got %q", dialogs.lastSave)
 	}
@@ -366,17 +366,17 @@ def create_c_clip(params: CClipParams):
 	mustServe(t, srv, http.MethodGet, modelPath(libAID+"/models/gridfinity/spacers/corner"), nil)
 
 	// Verify per-library components/ import isolation AND the shared default export folder
-	rec = serve(srv, http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), `{"format":"stl","params":{"width":12}}`)
+	serve(srv, http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), `{"format":"stl","params":{"width":12}}`)
 	if dialogs.lastSave != "c_clip_lib_a_12.stl" || dialogs.lastSaveDir != config.DefaultExportDir() {
 		t.Fatalf("lib A export mismatch: file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 
-	rec = serve(srv, http.MethodPost, modelPath(libBID+"/models/c_clip", "/export"), `{"format":"stl","params":{"width":14}}`)
+	serve(srv, http.MethodPost, modelPath(libBID+"/models/c_clip", "/export"), `{"format":"stl","params":{"width":14}}`)
 	if dialogs.lastSave != "c_clip_lib_b_14.stl" || dialogs.lastSaveDir != config.DefaultExportDir() {
 		t.Fatalf("lib B export mismatch (components isolation failed?): file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}
 
-	rec = serve(srv, http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), `{"format":"stl","params":{"width":16}}`)
+	serve(srv, http.MethodPost, modelPath(libAID+"/models/c_clip", "/export"), `{"format":"stl","params":{"width":16}}`)
 	if dialogs.lastSave != "c_clip_lib_a_16.stl" || dialogs.lastSaveDir != config.DefaultExportDir() {
 		t.Fatalf("lib A second export mismatch: file=%q dir=%q", dialogs.lastSave, dialogs.lastSaveDir)
 	}

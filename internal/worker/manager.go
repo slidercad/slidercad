@@ -34,7 +34,6 @@ type Manager struct {
 	pythonPath       string
 	libraries        []LibrarySpec
 	running          *process // nil until a worker is ready, and again once it has gone
-	starting         bool
 	lastErr          string
 	onUnexpectedExit func(string)
 }
@@ -189,11 +188,4 @@ func (m *Manager) Status() (bool, string) {
 	m.stateMu.RLock()
 	defer m.stateMu.RUnlock()
 	return m.running != nil, m.lastErr
-}
-
-// Starting returns true while the Python worker subprocess is booting.
-func (m *Manager) Starting() bool {
-	m.stateMu.RLock()
-	defer m.stateMu.RUnlock()
-	return m.starting
 }

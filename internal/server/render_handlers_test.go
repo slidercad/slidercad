@@ -95,54 +95,29 @@ func TestDynamicRelaysWorkerAnswers(t *testing.T) {
 
 	// Echoes the request body for lib/echo so the test sees what the worker was sent.
 	stubWorker := `
-import json, os, socketserver
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
-
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def _send(self, obj, code=200):
-        b = json.dumps(obj, separators=(",", ":")).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+class Handler(StubHandler):
     def do_GET(self):
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}": return self._send({"ok": False}, 401)
-        if self.path == "/health": return self._send({"ok": True})
-        if self.path == "/models": return self._send({"ok": True, "models": []})
-        self._send({"ok": False}, 404)
+        if not self.authorized(): return
+        if self.path == "/health": return self.send_json({"ok": True})
+        if self.path == "/models": return self.send_json({"ok": True, "models": []})
+        self.send_json({"ok": False}, 404)
     def do_POST(self):
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}": return self._send({"ok": False}, 401)
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(n)) if n else {}
-        if self.path == "/configure": return self._send({"ok": True, "models": [], "library_errors": {}})
+        if not self.authorized(): return
+        body = self.read_json()
+        if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
         if self.path == "/models/lib%2Fecho/dynamic":
-            return self._send({"ok": True, "fields": {"w": {"max": 9.1}}, "echo": body})
+            return self.send_json({"ok": True, "fields": {"w": {"max": 9.1}}, "echo": body})
         if self.path == "/models/lib%2Fbroken/dynamic":
-            return self._send({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1"}, 422)
+            return self.send_json({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1"}, 422)
         if self.path == "/models/lib%2Fcrash/dynamic":
-            return self._send({"ok": False, "error": "boom"}, 500)
+            return self.send_json({"ok": False, "error": "boom"}, 500)
         if self.path == "/models/lib%2Fbad/dynamic":
-            return self._send({"ok": False, "error": "spec_presets must be an object"}, 400)
+            return self.send_json({"ok": False, "error": "spec_presets must be an object"}, 400)
         if self.path == "/models/lib%2Fodd/dynamic":
-            return self._send({"ok": False, "error": "odd"}, 418)
-        self._send({"ok": False, "error": "Unknown model: missing"}, 404)
-
-srv = _Server(("127.0.0.1", 0), H)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
+            return self.send_json({"ok": False, "error": "odd"}, 418)
+        self.send_json({"ok": False, "error": "Unknown model: missing"}, 404)
 `
-	mgr := worker.NewManager(workertest.StubFS(stubWorker))
+	mgr := worker.NewManager(workertest.HandlerFS(stubWorker))
 	srv := New(cfgStore, mgr, nil)
 	t.Cleanup(func() { srv.Shutdown() })
 
@@ -218,54 +193,26 @@ func TestCancelRenderAndRenderRawStreaming(t *testing.T) {
 	}
 
 	stubWorker := `
-import json, os, socketserver, sys, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
-
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def _ok(self):
-        return self.headers.get("Authorization") == f"Bearer {TOKEN}"
-    def _send(self, obj, code=200):
-        b = json.dumps(obj, separators=(",", ":")).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+class Handler(StubHandler):
     def do_GET(self):
-        if not self._ok(): return self._send({"ok": False}, 401)
-        if self.path == "/health": return self._send({"ok": True})
-        if self.path == "/models": return self._send({"ok": True, "models": []})
-        self._send({"ok": False}, 404)
+        if not self.authorized(): return
+        if self.path == "/health": return self.send_json({"ok": True})
+        if self.path == "/models": return self.send_json({"ok": True, "models": []})
+        self.send_json({"ok": False}, 404)
     def do_POST(self):
-        if not self._ok(): return self._send({"ok": False}, 401)
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(n)) if n else {}
-        if self.path == "/configure": return self._send({"ok": True, "models": [], "library_errors": {}})
+        if not self.authorized(): return
+        body = self.read_json()
+        if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
         if self.path == "/models/lib%2Fslow/render":
             time.sleep(30)
-            return self._send({"ok": True})
+            return self.send_json({"ok": True})
         if self.path == "/models/lib%2Ffast/render":
-            return self._send({"ok": True, "model_id": "lib/fast", "shapes": {"parts": []}, "raw_marker": 42})
+            return self.send_json({"ok": True, "model_id": "lib/fast", "shapes": {"parts": []}, "raw_marker": 42})
         if self.path == "/models/lib%2Fbroken/render":
-            return self._send({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1", "summary": "A fillet or chamfer failed."}, 422)
-        self._send({"ok": False, "error": "Unknown model: missing"}, 404)
-
-srv = _Server(("127.0.0.1", 0), H)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
+            return self.send_json({"ok": False, "error": "SyntaxError: bad", "traceback": "tb line 1", "summary": "A fillet or chamfer failed."}, 422)
+        self.send_json({"ok": False, "error": "Unknown model: missing"}, 404)
 `
-	mgr := worker.NewManager(workertest.StubFS(stubWorker))
+	mgr := worker.NewManager(workertest.HandlerFS(stubWorker))
 	srv := New(cfgStore, mgr, nil)
 	t.Cleanup(func() { srv.Shutdown() })
 
@@ -338,38 +285,15 @@ func TestExportServerDownloadAndQualityValidation(t *testing.T) {
 	}
 
 	stubWorker := `
-import json, os, socketserver, sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
-
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def _ok(self):
-        return self.headers.get("Authorization") == f"Bearer {TOKEN}"
-    def _send(self, obj, code=200):
-        b = json.dumps(obj).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+class Handler(StubHandler):
     def do_POST(self):
-        if not self._ok(): return self._send({"ok": False}, 401)
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(n)) if n else {}
-        if self.path == "/configure": return self._send({"ok": True, "models": [], "library_errors": {}})
+        if not self.authorized(): return
+        body = self.read_json()
+        if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
         if self.path.endswith("/render"):
-            return self._send({"ok": True, "echo_include_preview": body.get("include_preview", "omitted")})
+            return self.send_json({"ok": True, "echo_include_preview": body.get("include_preview", "omitted")})
         if self.path.endswith("/export-name"):
-            return self._send({"ok": True, "export_filename": "bracket_part", "library_id": "lib"})
+            return self.send_json({"ok": True, "export_filename": "bracket_part", "library_id": "lib"})
         if self.path.endswith("/export"):
             payload = ("MESH:" + str(body.get("quality")) + ":" + str(body.get("format"))).encode()
             self.send_response(200)
@@ -378,13 +302,9 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
-        self._send({"ok": False}, 404)
-
-srv = _Server(("127.0.0.1", 0), H)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
+        self.send_json({"ok": False}, 404)
 `
-	mgr := worker.NewManager(workertest.StubFS(stubWorker))
+	mgr := worker.NewManager(workertest.HandlerFS(stubWorker))
 	srv := New(cfgStore, mgr, nil) // nil dialogs simulates -tags server mode
 	t.Cleanup(func() { srv.Shutdown() })
 

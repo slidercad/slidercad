@@ -114,12 +114,12 @@ func TestWorkerTokenAuthAgainstRealWorker(t *testing.T) {
 	}
 
 	// Authenticated Go client request succeeds
-	health, err := mgr.Health(context.Background())
+	answer, err := health(mgr)
 	if err != nil {
 		t.Fatalf("Health with valid token failed: %v", err)
 	}
-	if !health.OK {
-		t.Fatalf("expected Health OK=true, got %+v", health)
+	if !answer.OK {
+		t.Fatalf("expected Health OK=true, got %+v", answer)
 	}
 
 	proc, err := mgr.runningProcess()
@@ -214,7 +214,7 @@ func TestWorkerCrashDetectionAndAutoRecovery(t *testing.T) {
 	if !running || lastErr != "" {
 		t.Fatalf("expected running=(true, '') after recovery, got (%v, %q)", running, lastErr)
 	}
-	if _, err := mgr.Health(context.Background()); err != nil {
+	if _, err := health(mgr); err != nil {
 		t.Fatalf("Health after recovery failed: %v", err)
 	}
 }
@@ -367,12 +367,12 @@ class Handler(StubHandler):
 		t.Fatal("timed out waiting for ConfigureOrRestart to complete")
 	}
 
-	health, err := mgr.Health(context.Background())
+	answer, err := health(mgr)
 	if err != nil {
 		t.Fatalf("Health: %v", err)
 	}
-	if len(health.Libraries) != 1 || health.Libraries[0].ID != "updated" {
-		t.Fatalf("expected worker libraries to be updated=%v, got %+v", targetLibs, health.Libraries)
+	if len(answer.Libraries) != 1 || answer.Libraries[0].ID != "updated" {
+		t.Fatalf("expected worker libraries to be updated=%v, got %+v", targetLibs, answer.Libraries)
 	}
 
 	mgr.stateMu.RLock()
@@ -421,4 +421,14 @@ class Handler(StubHandler):
 	if running, _ := mgr.Status(); running {
 		t.Fatal("the render returned while the manager still took the dead worker for running")
 	}
+}
+
+type healthAnswer struct {
+	OK        bool          `json:"ok"`
+	Libraries []LibrarySpec `json:"libraries"`
+}
+
+// health asks the worker how it is, which shows that it answers and which libraries it has.
+func health(mgr *Manager) (*healthAnswer, error) {
+	return fetch[healthAnswer](context.Background(), mgr, http.MethodGet, "/health", nil)
 }

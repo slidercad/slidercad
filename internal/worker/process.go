@@ -117,14 +117,12 @@ func (m *Manager) startLocked(ctx context.Context, pythonPath string, libraries 
 	m.stateMu.Lock()
 	m.pythonPath = pythonPath
 	m.libraries = libraries
-	m.starting = true
 	m.lastErr = ""
 	m.stateMu.Unlock()
 
 	err := m.launchLocked(ctx, pythonPath, libraries)
 
 	m.stateMu.Lock()
-	m.starting = false
 	if err != nil {
 		m.lastErr = err.Error()
 	}

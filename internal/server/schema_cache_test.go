@@ -19,68 +19,38 @@ import (
 // (the file named by STUB_DEFAULTS) and, while the file STUB_BLOCK exists, waits, as the
 // real worker does behind a running build. Presets calls take no lock, as in the real one.
 const schemaStubWorker = `
-import json, os, socketserver, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-TOKEN = os.environ.get("SLIDERCAD_WORKER_TOKEN", "")
 MODEL_DIR = os.environ["STUB_MODEL_DIR"]
 DEFAULTS = os.environ["STUB_DEFAULTS"]
 BLOCK = os.environ["STUB_BLOCK"]
 
-class _Server(ThreadingHTTPServer):
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
-
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *args): pass
-    def _send(self, obj, code=200):
-        b = json.dumps(obj, separators=(",", ":")).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
-    def _auth(self):
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
-            self._send({"ok": False}, 401)
-            return False
-        return True
+class Handler(StubHandler):
     def do_GET(self):
-        if not self._auth(): return
-        if self.path == "/health": return self._send({"ok": True})
-        if self.path == "/models": return self._send({"ok": True, "models": []})
+        if not self.authorized(): return
+        if self.path == "/health": return self.send_json({"ok": True})
+        if self.path == "/models": return self.send_json({"ok": True, "models": []})
         if self.path == "/models/lib%2Fbox/schema":
             while os.path.exists(BLOCK):
                 time.sleep(0.02)
             defaults = json.load(open(DEFAULTS))
             fields = [{"name": k, "path": k, "label": k, "type": "float", "default": v, "description": ""} for k, v in defaults.items()]
-            return self._send({"ok": True, "model": {"id": "lib/box", "dir": MODEL_DIR}, "description": "", "fields": fields, "defaults": defaults})
-        self._send({"ok": False}, 404)
+            return self.send_json({"ok": True, "model": {"id": "lib/box", "dir": MODEL_DIR}, "description": "", "fields": fields, "defaults": defaults})
+        self.send_json({"ok": False}, 404)
     def do_POST(self):
-        if not self._auth(): return
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        body = json.loads(self.rfile.read(n)) if n else {}
-        if self.path in ("/configure", "/reload"): return self._send({"ok": True, "models": []})
+        if not self.authorized(): return
+        body = self.read_json()
+        if self.path in ("/configure", "/reload"): return self.send_json({"ok": True, "models": []})
         if self.path == "/presets/prepare-save":
-            return self._send({"ok": True, "params": body.get("params", {}), "baseline": body.get("defaults", {}), "component_presets": {}})
+            return self.send_json({"ok": True, "params": body.get("params", {}), "baseline": body.get("defaults", {}), "component_presets": {}})
         if self.path == "/presets/resolve":
-            return self._send({"ok": True, "presets": {}, "components": {}})
-        self._send({"ok": False}, 404)
-
-srv = _Server(("127.0.0.1", 0), H)
-print(f"READY {srv.server_address[1]}", flush=True)
-srv.serve_forever()
+            return self.send_json({"ok": True, "presets": {}, "components": {}})
+        self.send_json({"ok": False}, 404)
 `
 
 type schemaStub struct {
-	srv       *Server
-	defaults  string
-	block     string
-	modelDir  string
-	postCount int
+	srv      *Server
+	defaults string
+	block    string
+	modelDir string
 }
 
 func newSchemaStub(t *testing.T) *schemaStub {
@@ -102,7 +72,7 @@ func newSchemaStub(t *testing.T) *schemaStub {
 	t.Setenv("STUB_DEFAULTS", st.defaults)
 	t.Setenv("STUB_BLOCK", st.block)
 
-	mgr := worker.NewManager(workertest.StubFS(schemaStubWorker))
+	mgr := worker.NewManager(workertest.HandlerFS(schemaStubWorker))
 	st.srv = New(cfgStore, mgr, nil)
 	t.Cleanup(func() { st.srv.Shutdown() })
 	if _, err := cfgStore.Update(func(c *config.Config) {

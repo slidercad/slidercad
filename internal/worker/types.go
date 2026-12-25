@@ -13,18 +13,6 @@ type LibrarySpec struct {
 	Path string `json:"path"`
 }
 
-type HealthResponse struct {
-	OK                   bool          `json:"ok"`
-	Python               string        `json:"python"`
-	PythonVersion        string        `json:"python_version,omitempty"`
-	Build123d            bool          `json:"build123d"`
-	Build123dVersion     string        `json:"build123d_version,omitempty"`
-	Build123dError       string        `json:"build123d_error"`
-	OCPTessellate        bool          `json:"ocp_tessellate"`
-	OCPTessellateVersion string        `json:"ocp_tessellate_version,omitempty"`
-	Libraries            []LibrarySpec `json:"libraries"`
-}
-
 type ModelInfo struct {
 	ID           string   `json:"id"`
 	LocalID      string   `json:"local_id"`
