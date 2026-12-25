@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -69,39 +70,65 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 	defer storeMu.Unlock()
 
 	res := ReconcileResult{Adopted: map[string]string{}}
+	known := make(map[string]bool, len(knownModelIDs))
+	for _, id := range knownModelIDs {
+		known[strings.TrimSpace(id)] = true
+	}
+	orphans, err := findOrphans(known)
+	if err != nil || len(orphans) == 0 {
+		return res, err
+	}
 
+	// Only discovered models that hold no user presets of their own can adopt an orphan.
+	var free []string
+	for _, id := range knownModelIDs {
+		if id = strings.TrimSpace(id); id != "" && !hasUserFile(id) {
+			free = append(free, id)
+		}
+	}
+	for _, o := range orphans {
+		matches := adoptersOf(o.modelID, free)
+		if len(matches) > 1 {
+			res.Ambiguous = append(res.Ambiguous, o.modelID)
+			continue
+		}
+		if len(matches) == 0 || !adopt(o, matches[0]) {
+			continue
+		}
+		res.Adopted[matches[0]] = o.modelID
+		free = slices.DeleteFunc(free, func(id string) bool { return id == matches[0] })
+	}
+	return res, nil
+}
+
+// orphan is a user-scope preset file whose recorded model is no longer discovered.
+type orphan struct {
+	path    string
+	modelID string
+}
+
+func findOrphans(known map[string]bool) ([]orphan, error) {
 	root, err := UserRoot()
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	libDirs, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return res, nil
+			return nil, nil
 		}
-		return res, fmt.Errorf("read user preset root %s: %w", root, err)
+		return nil, fmt.Errorf("read user preset root %s: %w", root, err)
 	}
 
-	known := make(map[string]struct{}, len(knownModelIDs))
-	for _, id := range knownModelIDs {
-		if t := strings.TrimSpace(id); t != "" {
-			known[t] = struct{}{}
-		}
-	}
-
-	type orphan struct {
-		path    string
-		modelID string
-	}
 	var orphans []orphan
 	for _, libDir := range libDirs {
 		if !libDir.IsDir() {
 			continue
 		}
 		dir := filepath.Join(root, libDir.Name())
-		files, ferr := os.ReadDir(dir)
-		if ferr != nil {
-			log.Printf("presets: skipping %s: %v", dir, ferr)
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			log.Printf("presets: skipping %s: %v", dir, err)
 			continue
 		}
 		for _, f := range files {
@@ -109,96 +136,64 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 				continue
 			}
 			path := filepath.Join(dir, f.Name())
-			file, rerr := readPresetFile(path)
-			if rerr != nil {
+			file, err := readPresetFile(path)
+			if err != nil || file.isEmpty() {
 				continue
 			}
-			recorded := strings.TrimSpace(file.Model)
-			if recorded == "" {
-				// Written before provenance was recorded; there is nothing to match on.
-				continue
+			// A file written before provenance was recorded has no model to match on.
+			if recorded := strings.TrimSpace(file.Model); recorded != "" && !known[recorded] {
+				orphans = append(orphans, orphan{path: path, modelID: recorded})
 			}
-			if _, stillKnown := known[recorded]; stillKnown {
-				continue
-			}
-			if file.isEmpty() {
-				continue
-			}
-			orphans = append(orphans, orphan{path: path, modelID: recorded})
 		}
 	}
-	if len(orphans) == 0 {
-		return res, nil
-	}
+	return orphans, nil
+}
 
-	// Only discovered models that hold no user presets of their own can adopt an orphan.
-	type candidate struct {
-		id   string
-		lib  string
-		stem string
+// hasUserFile reports whether a model has a user-scope preset file, or can have none.
+func hasUserFile(modelID string) bool {
+	path, err := userPresetPath(modelID)
+	if err != nil {
+		return true
 	}
-	var candidates []candidate
-	for _, id := range knownModelIDs {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		path, perr := userPresetPath(id)
-		if perr != nil {
-			continue
-		}
-		if _, serr := os.Stat(path); serr == nil {
-			continue
-		}
-		lib, _ := splitModelID(id)
-		candidates = append(candidates, candidate{id: id, lib: lib, stem: extractModelStem(id)})
-	}
+	_, err = os.Stat(path)
+	return err == nil
+}
 
-	claimed := make(map[string]struct{})
-	for _, o := range orphans {
-		orphanLib, _ := splitModelID(o.modelID)
-		orphanStem := extractModelStem(o.modelID)
-		if orphanStem == "" {
-			continue
-		}
-		var matches []string
-		for _, c := range candidates {
-			if c.lib != orphanLib || c.stem != orphanStem {
-				continue
-			}
-			if _, taken := claimed[c.id]; taken {
-				continue
-			}
-			matches = append(matches, c.id)
-		}
-		if len(matches) > 1 {
-			res.Ambiguous = append(res.Ambiguous, o.modelID)
-			continue
-		}
-		if len(matches) == 0 {
-			continue
-		}
-
-		newID := matches[0]
-		newPath, perr := userPresetPath(newID)
-		if perr != nil {
-			continue
-		}
-		file, rerr := readPresetFile(o.path)
-		if rerr != nil {
-			continue
-		}
-		file.Model = newID
-		if err := writePresetFile(newPath, file); err != nil {
-			log.Printf("presets: adopting %s as %s: %v", o.path, newID, err)
-			continue
-		}
-		if rmErr := os.Remove(o.path); rmErr != nil && !os.IsNotExist(rmErr) {
-			// The adopted copy is already in place, so leaving the original costs nothing.
-			log.Printf("presets: could not remove adopted file %s: %v", o.path, rmErr)
-		}
-		claimed[newID] = struct{}{}
-		res.Adopted[newID] = o.modelID
+// adoptersOf returns the models among free that a lost model may have become: those in the same
+// library with the same file stem.
+func adoptersOf(lostID string, free []string) []string {
+	lib, _ := splitModelID(lostID)
+	stem := extractModelStem(lostID)
+	if stem == "" {
+		return nil
 	}
-	return res, nil
+	var matches []string
+	for _, id := range free {
+		if idLib, _ := splitModelID(id); idLib == lib && extractModelStem(id) == stem {
+			matches = append(matches, id)
+		}
+	}
+	return matches
+}
+
+// adopt moves an orphan to the model newID, and reports whether that model now has its presets.
+func adopt(o orphan, newID string) bool {
+	newPath, err := userPresetPath(newID)
+	if err != nil {
+		return false
+	}
+	file, err := readPresetFile(o.path)
+	if err != nil {
+		return false
+	}
+	file.Model = newID
+	if err := writePresetFile(newPath, file); err != nil {
+		log.Printf("presets: adopting %s as %s: %v", o.path, newID, err)
+		return false
+	}
+	if err := os.Remove(o.path); err != nil && !os.IsNotExist(err) {
+		// The adopted copy is already in place, so leaving the original costs nothing.
+		log.Printf("presets: could not remove adopted file %s: %v", o.path, err)
+	}
+	return true
 }
