@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -99,12 +100,39 @@ func readManifest(root string) (manifestFields, bool) {
 	return m, true
 }
 
+// satisfies reports whether the library is the one a requirement names: by source, or by ID when
+// it names none.
+func (m manifestFields) satisfies(id, source string) bool {
+	if source != "" {
+		return sameSource(m.Source, source)
+	}
+	return id != "" && namespaceID(m.ID) == namespaceID(id)
+}
+
 var nonNamespaceChars = regexp.MustCompile(`[^a-z0-9_]+`)
 
 // namespaceID matches the worker's normalize_namespace_id closely enough to
 // compare library IDs.
 func namespaceID(raw string) string {
 	return strings.Trim(nonNamespaceChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(raw)), "_"), "_")
+}
+
+// libraryAt finds the configured library at path.
+func libraryAt(libs []config.Library, path string) (config.Library, bool) {
+	i := slices.IndexFunc(libs, func(lib config.Library) bool { return config.SamePath(lib.Path, path) })
+	if i < 0 {
+		return config.Library{}, false
+	}
+	return libs[i], true
+}
+
+// librarySource is the GitHub source a library came from: its origin, or else the one its
+// library.json declares.
+func librarySource(lib config.Library) string {
+	if lib.Origin.Source != "" {
+		return lib.Origin.Source
+	}
+	return manifestSource(lib.Path)
 }
 
 func sameSource(a, b string) bool {
@@ -133,25 +161,10 @@ func findExistingLibrary(req worker.MissingRequirement, configured []config.Libr
 		if err != nil || !info.IsDir() || fsutil.IsLink(dir, info) {
 			continue
 		}
-		taken := false
-		for _, lib := range configured {
-			if config.SamePath(lib.Path, dir) {
-				taken = true
-				break
-			}
-		}
-		if taken {
+		if _, taken := libraryAt(configured, dir); taken {
 			continue
 		}
-		m, ok := readManifest(dir)
-		if !ok {
-			continue
-		}
-		if req.Source != "" {
-			if sameSource(m.Source, req.Source) {
-				return dir
-			}
-		} else if req.ID != "" && namespaceID(m.ID) == req.ID {
+		if m, ok := readManifest(dir); ok && m.satisfies(req.ID, req.Source) {
 			return dir
 		}
 	}
@@ -191,10 +204,7 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 		}
 		replaceable = replaceable && !st.IsGitRepo
 
-		st.Source = lib.Origin.Source
-		if st.Source == "" && lerr == nil {
-			st.Source = manifestSource(lib.Path)
-		}
+		st.Source = librarySource(lib)
 		if wi, ok := s.worker.LibraryInfo(lib.ID); ok {
 			st.ManifestError = wi.ManifestError
 			for _, req := range wi.MissingRequires {
@@ -282,11 +292,7 @@ func (s *Server) libraryForChange(w http.ResponseWriter, id string) (config.Libr
 		writeError(w, http.StatusNotFound, "library_not_found", "No library with that ID is configured")
 		return config.Library{}, "", "", false
 	}
-	source := lib.Origin.Source
-	if source == "" {
-		source = manifestSource(lib.Path)
-	}
-	owner, repo, ok := remote.ParseGitHubSource(source)
+	owner, repo, ok := remote.ParseGitHubSource(librarySource(lib))
 	if !ok {
 		writeError(w, http.StatusBadRequest, "no_source", "This library does not name a GitHub repository in its library.json")
 		return config.Library{}, "", "", false

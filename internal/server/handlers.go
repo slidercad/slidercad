@@ -27,16 +27,7 @@ import (
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
-var (
-	validLibraryIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	windowsReservedNames  = map[string]bool{
-		"CON": true, "PRN": true, "AUX": true, "NUL": true,
-		"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
-		"COM6": true, "COM7": true, "COM8": true, "COM9": true,
-		"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
-		"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
-	}
-)
+var validLibraryIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // Messages for handlers that only work in the desktop app (see requireDesktop).
 const (
@@ -585,7 +576,7 @@ func defaultDemoTargetDir() (string, error) {
 	}
 	if st, err := os.Stat(baseDir); err == nil {
 		if !st.IsDir() {
-			return "", fmt.Errorf("%w: %s", errTargetNotDir, baseDir)
+			return "", fmt.Errorf("not a directory: %s", baseDir)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
@@ -612,18 +603,18 @@ func defaultDemoTargetDir() (string, error) {
 	return "", fmt.Errorf("could not find an available demo folder under %s", baseDir)
 }
 
-var (
-	errSymlinkNotAllowed = errors.New("refusing to write through symlink")
-	errTargetNotDir      = errors.New("not a directory")
-)
+func refuseSymlink(path string) *refusal {
+	return refuse(http.StatusConflict, "symlink_not_allowed", "refusing to write through symlink: %s", path)
+}
 
+// rejectSymlinkTarget refuses a target that is a link, or whose nearest existing parent is one.
 func rejectSymlinkTarget(target string) error {
 	cur := filepath.Clean(target)
 	for {
 		info, err := os.Lstat(cur)
 		if err == nil {
 			if fsutil.IsLink(cur, info) {
-				return fmt.Errorf("%w: %s", errSymlinkNotAllowed, cur)
+				return refuseSymlink(cur)
 			}
 			return nil
 		}
@@ -638,6 +629,7 @@ func rejectSymlinkTarget(target string) error {
 	}
 }
 
+// ensureNoSymlinkTree refuses a link anywhere from root down to outPath.
 func ensureNoSymlinkTree(root, outPath string) error {
 	if err := rejectSymlinkTarget(root); err != nil {
 		return err
@@ -663,7 +655,7 @@ func ensureNoSymlinkTree(root, outPath string) error {
 			return err
 		}
 		if fsutil.IsLink(cur, info) {
-			return fmt.Errorf("%w: %s", errSymlinkNotAllowed, cur)
+			return refuseSymlink(cur)
 		}
 	}
 	return nil
@@ -741,24 +733,18 @@ func validateScaffoldModelName(raw string) (string, error) {
 	if setup.SkippedByDiscovery(name, true) {
 		return "", fmt.Errorf("Model name %q is reserved (SliderCAD does not list folders with that name at a library root).", name)
 	}
-	baseUpper := strings.ToUpper(strings.SplitN(name, ".", 2)[0])
-	if windowsReservedNames[baseUpper] {
+	if isWindowsReservedDeviceName(name) {
 		return "", fmt.Errorf("Model name %q is a reserved Windows filename.", name)
 	}
 	return name, nil
 }
 
-// starterDeclarations renders the module-level declarations a starter model
-// needs. Defaults are left out.
+// starterDeclarations is the module-level declaration a starter needs: none for a plain model.
 func starterDeclarations(role string) string {
-	var b strings.Builder
-	if role == "component" || role == "spec" {
-		fmt.Fprintf(&b, "__role__ = %q\n", role)
-	}
-	if b.Len() == 0 {
+	if role == "model" {
 		return ""
 	}
-	return "\n" + b.String()
+	return fmt.Sprintf("\n__role__ = %q\n", role)
 }
 
 func splitIdentifierWords(name string) []string {
@@ -810,9 +796,7 @@ func toFileIdentifier(name string) string {
 func titleWords(name string) []string {
 	var out []string
 	for _, w := range splitIdentifierWords(name) {
-		if w != "" {
-			out = append(out, strings.ToUpper(w[:1])+strings.ToLower(w[1:]))
-		}
+		out = append(out, strings.ToUpper(w[:1])+strings.ToLower(w[1:]))
 	}
 	return out
 }
@@ -838,11 +822,6 @@ func toPascalCase(name string) string {
 	return out
 }
 
-// modelIDForPath mirrors the worker's canonical model ID rule (see
-// docs/MODEL_CONTRACT.md): the .py file's path below the library root with the
-// extension dropped, and a <name>/<name>.py directory wrapper collapsed. No
-// directory name carries meaning, so a models/ segment is part of the ID.
-// Derived from the path actually written so it cannot drift from discovery.
 // scaffoldFolder resolves the folder a new model goes in, given relative to its library with
 // forward slashes ("" for the library itself). It must exist. Links are the caller's to reject.
 func scaffoldFolder(libraryRoot, folder string) (string, error) {
@@ -851,15 +830,20 @@ func scaffoldFolder(libraryRoot, folder string) (string, error) {
 	}
 	rel := filepath.FromSlash(folder)
 	if !filepath.IsLocal(rel) {
-		return "", fmt.Errorf("Folder must be inside the library.")
+		return "", refuse(http.StatusBadRequest, "invalid_folder", "Folder must be inside the library.")
 	}
 	dir := filepath.Join(libraryRoot, rel)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return "", fmt.Errorf("Folder %q was not found in the library.", folder)
+		return "", refuse(http.StatusBadRequest, "invalid_folder", "Folder %q was not found in the library.", folder)
 	}
 	return dir, nil
 }
 
+// modelIDForPath mirrors the worker's canonical model ID rule (see
+// docs/MODEL_CONTRACT.md): the .py file's path below the library root with the
+// extension dropped, and a <name>/<name>.py directory wrapper collapsed. No
+// directory name carries meaning, so a models/ segment is part of the ID.
+// Derived from the path actually written so it cannot drift from discovery.
 func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	rel, err := filepath.Rel(libraryRoot, pyPath)
 	if err != nil {
@@ -1028,33 +1012,23 @@ func ensureWorkspaceAgentsMD(baseDir string) {
 	}
 }
 
-func writeLibraryContextError(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, errSymlinkNotAllowed):
-		writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-	case errors.Is(err, errTargetNotDir):
-		writeError(w, http.StatusConflict, "target_not_dir", err.Error())
-	case errors.Is(err, os.ErrNotExist):
-		writeError(w, http.StatusBadRequest, "library_missing", err.Error())
-	default:
-		writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-	}
-}
-
 // refuseReadOnly writes a 403 and reports true when id (a model ID or a library ID) belongs to
 // a read-only library. Handlers call it before touching anything inside the library.
 func (s *Server) refuseReadOnly(w http.ResponseWriter, id string) bool {
 	lib, readOnly := s.cfgStore.Get().LibraryReadOnly(id)
-	if !readOnly {
-		return false
+	if readOnly {
+		writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
 	}
-	writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
-	return true
+	return readOnly
 }
 
 func readOnlyMessage(lib config.Library) string {
 	return fmt.Sprintf("%q is read-only, so SliderCAD will not change its files. Presets saved to "+
 		"your settings still work. To edit this library, turn off read-only in Manage Libraries.", lib.Name)
+}
+
+func refuseReadOnlyLibrary(lib config.Library) *refusal {
+	return refuse(http.StatusForbidden, "library_read_only", "%s", readOnlyMessage(lib))
 }
 
 const libraryAgentsMD = `# SliderCAD Model Library
@@ -1138,22 +1112,9 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusNotFound, "library_not_found", fmt.Sprintf("Library %q is not configured", id))
 			return
 		}
-		if lib.ReadOnly {
-			writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
-			return
-		}
-		st, err := os.Stat(lib.Path)
+		target, err := agentsMDTarget(lib)
 		if err != nil {
-			writeLibraryContextError(w, err)
-			return
-		}
-		if !st.IsDir() {
-			writeLibraryContextError(w, fmt.Errorf("%w: %s", errTargetNotDir, lib.Path))
-			return
-		}
-		target := filepath.Join(lib.Path, "AGENTS.md")
-		if err := ensureNoSymlinkTree(lib.Path, target); err != nil {
-			writeLibraryContextError(w, err)
+			writeFailure(w, err, "scaffold_failed")
 			return
 		}
 		targets = append(targets, target)
@@ -1168,244 +1129,224 @@ func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// agentsMDTarget is where a library's AGENTS.md goes, once the library may be written to.
+func agentsMDTarget(lib config.Library) (string, error) {
+	if lib.ReadOnly {
+		return "", refuseReadOnlyLibrary(lib)
+	}
+	st, err := os.Stat(lib.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", refuse(http.StatusBadRequest, "library_missing", "%v", err)
+	}
+	if err != nil {
+		return "", err
+	}
+	if !st.IsDir() {
+		return "", refuse(http.StatusConflict, "target_not_dir", "not a directory: %s", lib.Path)
+	}
+	target := filepath.Join(lib.Path, "AGENTS.md")
+	return target, ensureNoSymlinkTree(lib.Path, target)
+}
+
 // demoEntryModelRel is the model the demo library opens on, relative to the library root and
 // slash-separated. It is the only place in Go that has to track examples/demo_library's layout;
 // TestDemoEntryModelExistsInExamples keeps the two in step.
 const demoEntryModelRel = "gridfinity_bin/gridfinity_bin.py"
 
+type scaffoldRequest struct {
+	// Mode is "demo", for a copy of the demo library, or "new", for one new model.
+	Mode string `json:"mode"`
+	// TargetDir is the folder a demo goes in; the next free one when empty.
+	TargetDir string `json:"target_dir"`
+	// LibraryID is the library a new model goes in; the first writable one when empty.
+	LibraryID string `json:"library_id"`
+	Folder    string `json:"folder"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+}
+
 func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Mode      string `json:"mode"`
-		TargetDir string `json:"target_dir"`
-		LibraryID string `json:"library_id"`
-		Folder    string `json:"folder"`
-		Name      string `json:"name"`
-		Role      string `json:"role"`
-	}
+	var req scaffoldRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-
-	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	switch mode {
+	switch strings.ToLower(strings.TrimSpace(req.Mode)) {
 	case "demo":
-		if s.demoFS == nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded demo library assets are not configured")
-			return
-		}
-		targetDir := setup.ExpandPath(req.TargetDir)
-		if targetDir == "" {
-			var err error
-			targetDir, err = defaultDemoTargetDir()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-				return
-			}
-		}
-		absTarget, err := filepath.Abs(targetDir)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_path", err.Error())
-			return
-		}
-		targetDir = absTarget
-
-		if err := rejectSymlinkTarget(targetDir); err != nil {
-			if errors.Is(err, errSymlinkNotAllowed) {
-				writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-
-		if st, err := os.Stat(targetDir); err == nil {
-			if !st.IsDir() {
-				writeError(w, http.StatusConflict, "target_not_dir", "Target path exists and is not a directory")
-				return
-			}
-			entries, rerr := os.ReadDir(targetDir)
-			if rerr != nil {
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", rerr.Error())
-				return
-			}
-			if len(entries) > 0 {
-				writeError(w, http.StatusConflict, "target_not_empty", "Target directory is not empty")
-				return
-			}
-		} else if !os.IsNotExist(err) {
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-
-		if err := copyEmbeddedFS(s.demoFS, targetDir); err != nil {
-			if errors.Is(err, errSymlinkNotAllowed) {
-				writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-		ensureWorkspaceContext(targetDir)
-
-		cfg, err := s.cfgStore.Update(func(c *config.Config) {
-			found := false
-			for _, lib := range c.Libraries {
-				if config.SamePath(lib.Path, targetDir) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				c.Libraries = append(c.Libraries, config.Library{
-					Name: filepath.Base(targetDir),
-					Path: targetDir,
-				})
-			}
-			c.OnboardingCompleted = true
-		})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
-			return
-		}
-
-		var libID string
-		for _, lib := range cfg.Libraries {
-			if config.SamePath(lib.Path, targetDir) {
-				libID = lib.ID
-				break
-			}
-		}
-
-		workerErr := s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
-		if roots := cfg.LibraryRoots(); len(roots) > 0 {
-			_ = s.watcher.Watch(roots)
-		}
-		cfgResp := s.buildConfigResponse(cfg, workerErr)
-
-		pyPath := filepath.Join(targetDir, filepath.FromSlash(demoEntryModelRel))
-		modelID, err := modelIDForPath(libID, targetDir, pyPath)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":         true,
-			"target_dir": targetDir,
-			"library_id": libID,
-			"model_id":   modelID,
-			"config":     cfgResp,
-		})
-
+		s.scaffoldDemo(w, r, req)
 	case "new":
-		name, err := validateScaffoldModelName(req.Name)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_model_name", err.Error())
-			return
-		}
-		role := strings.ToLower(strings.TrimSpace(req.Role))
-		if role == "" {
-			role = "model"
-		}
-		if role != "model" && role != "component" && role != "spec" {
-			writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
-			return
-		}
-
-		cfg := s.cfgStore.Get()
-		if len(cfg.Libraries) == 0 {
-			writeError(w, http.StatusBadRequest, "no_library", "Configure a model library before creating a new model")
-			return
-		}
-		var targetLib config.Library
-		if libID := strings.TrimSpace(req.LibraryID); libID != "" {
-			lib, ok := cfg.FindLibrary(libID)
-			if !ok {
-				writeError(w, http.StatusNotFound, "library_not_found", fmt.Sprintf("Library %q not found", libID))
-				return
-			}
-			if lib.ReadOnly {
-				writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
-				return
-			}
-			targetLib = lib
-		} else {
-			found := false
-			for _, lib := range cfg.Libraries {
-				if !lib.ReadOnly {
-					targetLib, found = lib, true
-					break
-				}
-			}
-			if !found {
-				writeError(w, http.StatusForbidden, "library_read_only",
-					"Every configured library is read-only. Add a library of your own, or turn off read-only in Manage Libraries.")
-				return
-			}
-		}
-
-		if err := rejectSymlinkTarget(targetLib.Path); err != nil {
-			if errors.Is(err, errSymlinkNotAllowed) {
-				writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-
-		// Every role gets the same <name>/<name>.py, at the library's root unless the user chose a
-		// folder: no folder name carries meaning, so the app does not invent one.
-		folder, err := scaffoldFolder(targetLib.Path, req.Folder)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_folder", err.Error())
-			return
-		}
-		modelDir := filepath.Join(folder, name)
-		pyPath := filepath.Join(modelDir, name+".py")
-		if err := ensureNoSymlinkTree(targetLib.Path, pyPath); err != nil {
-			if errors.Is(err, errSymlinkNotAllowed) {
-				writeError(w, http.StatusConflict, "symlink_not_allowed", err.Error())
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-		if err := os.MkdirAll(modelDir, 0o755); err != nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-		src := buildStarterModelSource(name, role)
-		if err := writeExclusiveFile(pyPath, []byte(src)); err != nil {
-			if os.IsExist(err) {
-				writeError(w, http.StatusConflict, "model_exists", fmt.Sprintf("Model already exists at %s", pyPath))
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-		if role == "spec" {
-			if err := writeExclusiveFile(filepath.Join(modelDir, "presets.json"), []byte(starterSpecPresets)); err != nil {
-				writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-				return
-			}
-		}
-
-		if running, _ := s.worker.Status(); running {
-			_ = s.worker.Reload(r.Context())
-		}
-
-		modelID, err := modelIDForPath(targetLib.ID, targetLib.Path, pyPath)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":       true,
-			"model_id": modelID,
-		})
-
+		s.scaffoldNewModel(w, r, req)
 	default:
 		writeError(w, http.StatusBadRequest, "invalid_mode", "Scaffold mode must be 'demo' or 'new'")
 	}
+}
+
+// demoTargetDir resolves the folder a demo library goes in, which must be empty or not exist yet.
+func demoTargetDir(requested string) (string, error) {
+	targetDir := setup.ExpandPath(requested)
+	if targetDir == "" {
+		var err error
+		if targetDir, err = defaultDemoTargetDir(); err != nil {
+			return "", err
+		}
+	}
+	targetDir, err := filepath.Abs(targetDir)
+	if err != nil {
+		return "", refuse(http.StatusBadRequest, "invalid_path", "%v", err)
+	}
+	if err := rejectSymlinkTarget(targetDir); err != nil {
+		return "", err
+	}
+	st, err := os.Stat(targetDir)
+	if os.IsNotExist(err) {
+		return targetDir, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !st.IsDir() {
+		return "", refuse(http.StatusConflict, "target_not_dir", "Target path exists and is not a directory")
+	}
+	entries, err := os.ReadDir(targetDir)
+	if err != nil {
+		return "", err
+	}
+	if len(entries) > 0 {
+		return "", refuse(http.StatusConflict, "target_not_empty", "Target directory is not empty")
+	}
+	return targetDir, nil
+}
+
+// scaffoldDemo copies the embedded demo library into a folder and adds it to the config.
+func (s *Server) scaffoldDemo(w http.ResponseWriter, r *http.Request, req scaffoldRequest) {
+	if s.demoFS == nil {
+		writeError(w, http.StatusInternalServerError, "scaffold_unavailable", "Embedded demo library assets are not configured")
+		return
+	}
+	targetDir, err := demoTargetDir(req.TargetDir)
+	if err == nil {
+		err = copyEmbeddedFS(s.demoFS, targetDir)
+	}
+	if err != nil {
+		writeFailure(w, err, "scaffold_failed")
+		return
+	}
+	ensureWorkspaceContext(targetDir)
+
+	cfg, ok := s.updateConfig(w, func(c *config.Config) {
+		if _, listed := libraryAt(c.Libraries, targetDir); !listed {
+			c.Libraries = append(c.Libraries, config.Library{Name: filepath.Base(targetDir), Path: targetDir})
+		}
+		c.OnboardingCompleted = true
+	})
+	if !ok {
+		return
+	}
+	workerErr := s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
+	_ = s.watcher.Watch(cfg.LibraryRoots())
+
+	lib, _ := libraryAt(cfg.Libraries, targetDir)
+	modelID, err := modelIDForPath(lib.ID, targetDir, filepath.Join(targetDir, filepath.FromSlash(demoEntryModelRel)))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"target_dir": targetDir,
+		"library_id": lib.ID,
+		"model_id":   modelID,
+		"config":     s.buildConfigResponse(cfg, workerErr),
+	})
+}
+
+// libraryForNewModel picks the library a new model goes in: the one with id, or the first that is
+// not read-only when id is empty.
+func libraryForNewModel(cfg config.Config, id string) (config.Library, error) {
+	if len(cfg.Libraries) == 0 {
+		return config.Library{}, refuse(http.StatusBadRequest, "no_library", "Configure a model library before creating a new model")
+	}
+	if id != "" {
+		lib, ok := cfg.FindLibrary(id)
+		if !ok {
+			return lib, refuse(http.StatusNotFound, "library_not_found", "Library %q not found", id)
+		}
+		if lib.ReadOnly {
+			return lib, refuseReadOnlyLibrary(lib)
+		}
+		return lib, nil
+	}
+	for _, lib := range cfg.Libraries {
+		if !lib.ReadOnly {
+			return lib, nil
+		}
+	}
+	return config.Library{}, refuse(http.StatusForbidden, "library_read_only",
+		"Every configured library is read-only. Add a library of your own, or turn off read-only in Manage Libraries.")
+}
+
+// writeStarterModel creates <name>/<name>.py in a folder of the library, with the starter presets
+// a spec needs, and returns the new file's path. Every role gets the same layout, at the library's
+// root unless the user chose a folder: no folder name carries meaning, so the app does not invent one.
+func writeStarterModel(lib config.Library, folder, name, role string) (string, error) {
+	if err := rejectSymlinkTarget(lib.Path); err != nil {
+		return "", err
+	}
+	parent, err := scaffoldFolder(lib.Path, folder)
+	if err != nil {
+		return "", err
+	}
+	modelDir := filepath.Join(parent, name)
+	pyPath := filepath.Join(modelDir, name+".py")
+	if err := ensureNoSymlinkTree(lib.Path, pyPath); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		return "", err
+	}
+	err = writeExclusiveFile(pyPath, []byte(buildStarterModelSource(name, role)))
+	if os.IsExist(err) {
+		return "", refuse(http.StatusConflict, "model_exists", "Model already exists at %s", pyPath)
+	}
+	if err == nil && role == "spec" {
+		err = writeExclusiveFile(filepath.Join(modelDir, "presets.json"), []byte(starterSpecPresets))
+	}
+	return pyPath, err
+}
+
+// scaffoldNewModel adds a starter model to one of the user's libraries.
+func (s *Server) scaffoldNewModel(w http.ResponseWriter, r *http.Request, req scaffoldRequest) {
+	name, err := validateScaffoldModelName(req.Name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_model_name", err.Error())
+		return
+	}
+	role := strings.ToLower(strings.TrimSpace(req.Role))
+	if role == "" {
+		role = "model"
+	}
+	if role != "model" && role != "component" && role != "spec" {
+		writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
+		return
+	}
+	lib, err := libraryForNewModel(s.cfgStore.Get(), strings.TrimSpace(req.LibraryID))
+	if err != nil {
+		writeFailure(w, err, "scaffold_failed")
+		return
+	}
+	pyPath, err := writeStarterModel(lib, req.Folder, name, role)
+	if err != nil {
+		writeFailure(w, err, "scaffold_failed")
+		return
+	}
+	if running, _ := s.worker.Status(); running {
+		_ = s.worker.Reload(r.Context())
+	}
+	modelID, err := modelIDForPath(lib.ID, lib.Path, pyPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "model_id": modelID})
 }
 
 func splitCommandTokens(raw string) ([]string, error) {

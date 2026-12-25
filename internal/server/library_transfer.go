@@ -1,7 +1,7 @@
 package server
 
 import (
-	"errors"
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -40,19 +40,6 @@ type transferItem struct {
 	sidecarData []byte
 }
 
-// transferError is a refusal with the HTTP answer it maps to.
-type transferError struct {
-	status  int
-	code    string
-	message string
-}
-
-func (e *transferError) Error() string { return e.message }
-
-func refuse(status int, code, format string, args ...any) *transferError {
-	return &transferError{status: status, code: code, message: fmt.Sprintf(format, args...)}
-}
-
 // handleTransferFiles serves POST /api/libraries/{id}/transfer-files.
 func (s *Server) handleTransferFiles(w http.ResponseWriter, r *http.Request) {
 	var req transferRequest
@@ -63,25 +50,14 @@ func (s *Server) handleTransferFiles(w http.ResponseWriter, r *http.Request) {
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
 
-	items, from, to, err := s.planTransfer(r.PathValue("id"), req)
+	from, items, err := s.planTransfer(r.PathValue("id"), req)
 	if err != nil {
-		var te *transferError
-		if errors.As(err, &te) {
-			writeError(w, te.status, te.code, te.message)
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "transfer_failed", err.Error())
+		writeFailure(w, err, "transfer_failed")
 		return
 	}
-
-	files, err := s.runTransfer(r, items, from, to, req.DeleteSource)
+	files, err := s.runTransfer(r.Context(), from, items, req.DeleteSource)
 	if err != nil {
-		var te *transferError
-		if errors.As(err, &te) {
-			writeError(w, te.status, te.code, te.message)
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "transfer_failed", err.Error())
+		writeFailure(w, err, "transfer_failed")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "files": files})
@@ -110,57 +86,58 @@ func resolvedLibraryRoot(lib config.Library) (string, error) {
 	return filepath.EvalSymlinks(abs)
 }
 
-// planTransfer checks every path against the libraries' real locations and returns what to copy.
-// Nothing on disk changes.
-func (s *Server) planTransfer(fromID string, req transferRequest) ([]transferItem, config.Library, config.Library, error) {
+// planTransfer checks every path against the libraries' real locations and returns the source library
+// and what to copy out of it. Nothing on disk changes.
+func (s *Server) planTransfer(fromID string, req transferRequest) (from config.Library, items []transferItem, err error) {
 	cfg := s.cfgStore.Get()
 	from, ok := cfg.FindLibrary(fromID)
 	if !ok {
-		return nil, from, from, refuse(http.StatusNotFound, "library_not_found", "No library with that ID is configured")
+		return from, nil, refuse(http.StatusNotFound, "library_not_found", "No library with that ID is configured")
 	}
 	to, ok := cfg.FindLibrary(req.ToLibraryID)
 	if !ok {
-		return nil, from, to, refuse(http.StatusNotFound, "library_not_found", "No library with that ID is configured")
+		return from, nil, refuse(http.StatusNotFound, "library_not_found", "No library with that ID is configured")
 	}
 	if from.ID == to.ID {
-		return nil, from, to, refuse(http.StatusBadRequest, "same_library", "Choose a different library to transfer to")
+		return from, nil, refuse(http.StatusBadRequest, "same_library", "Choose a different library to transfer to")
 	}
 	if to.ReadOnly {
-		return nil, from, to, refuse(http.StatusForbidden, "library_read_only", "%s", readOnlyMessage(to))
+		return from, nil, refuseReadOnlyLibrary(to)
 	}
 	if len(req.Paths) == 0 || len(req.Paths) > maxTransferFiles {
-		return nil, from, to, refuse(http.StatusBadRequest, "invalid_path", "Name between 1 and %d files to transfer", maxTransferFiles)
+		return from, nil, refuse(http.StatusBadRequest, "invalid_path", "Name between 1 and %d files to transfer", maxTransferFiles)
 	}
 	srcRoot, err := resolvedLibraryRoot(from)
 	if err != nil {
-		return nil, from, to, refuse(http.StatusNotFound, "path_not_found", "The library folder is not available")
+		return from, nil, refuse(http.StatusNotFound, "path_not_found", "The library folder is not available")
 	}
 	dstRoot, err := resolvedLibraryRoot(to)
 	if err != nil {
-		return nil, from, to, refuse(http.StatusNotFound, "path_not_found", "The destination library folder is not available")
+		return from, nil, refuse(http.StatusNotFound, "path_not_found", "The destination library folder is not available")
 	}
 
 	seen := make(map[string]bool, len(req.Paths))
-	items := make([]transferItem, 0, len(req.Paths))
 	for _, raw := range req.Paths {
 		rel, ok := cleanLibraryRelPath(raw)
 		if !ok {
-			return nil, from, to, refuse(http.StatusBadRequest, "invalid_path", "%q is not a Python file path inside the library", raw)
+			return from, nil, refuse(http.StatusBadRequest, "invalid_path", "%q is not a Python file path inside the library", raw)
 		}
 		if seen[strings.ToLower(rel)] {
 			continue
 		}
 		seen[strings.ToLower(rel)] = true
-		item, err := s.planTransferItem(rel, srcRoot, dstRoot)
+		item, err := planTransferItem(rel, srcRoot, dstRoot)
 		if err != nil {
-			return nil, from, to, err
+			return from, nil, err
 		}
 		items = append(items, item)
 	}
-	return items, from, to, nil
+	return from, items, nil
 }
 
-func (s *Server) planTransferItem(rel, srcRoot, dstRoot string) (transferItem, error) {
+// planTransferItem checks that one model file can be copied from srcRoot to the same place in dstRoot,
+// both resolved, and finds the presets file that goes with it.
+func planTransferItem(rel, srcRoot, dstRoot string) (transferItem, error) {
 	item := transferItem{rel: rel}
 	src := filepath.Join(srcRoot, filepath.FromSlash(rel))
 	real, err := filepath.EvalSymlinks(src)
@@ -173,11 +150,11 @@ func (s *Server) planTransferItem(rel, srcRoot, dstRoot string) (transferItem, e
 	if !isPathContainedInAny(real, []string{srcRoot}) {
 		return item, refuse(http.StatusForbidden, "forbidden_path", "%s is outside the library", rel)
 	}
-	if !regularFile(src) {
+	if !isPlainFile(src) {
 		return item, refuse(http.StatusConflict, "symlink_not_allowed", "%s is not a plain file", rel)
 	}
 	item.src = src
-	if sidecar := presets.LibraryPresetPathForScript(src); regularFile(sidecar) {
+	if sidecar := presets.LibraryPresetPathForScript(src); isPlainFile(sidecar) {
 		item.srcSidecar = sidecar
 	}
 
@@ -197,7 +174,8 @@ func (s *Server) planTransferItem(rel, srcRoot, dstRoot string) (transferItem, e
 	return item, nil
 }
 
-func regularFile(p string) bool {
+// isPlainFile reports whether p is itself a regular file, not a link to one.
+func isPlainFile(p string) bool {
 	info, err := os.Lstat(p)
 	return err == nil && info.Mode().IsRegular() && !fsutil.IsLink(p, info)
 }
@@ -260,8 +238,8 @@ func (j *transferJournal) write(dst string, data []byte) error {
 
 // runTransfer copies the planned files, fixes their imports, and removes the originals for a move.
 // On any failure the destination is left as it was and the originals are restored.
-func (s *Server) runTransfer(r *http.Request, items []transferItem, from, to config.Library, deleteSource bool) (files []string, err error) {
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
+func (s *Server) runTransfer(ctx context.Context, from config.Library, items []transferItem, deleteSource bool) (files []string, err error) {
+	if err := s.ensureWorkerRunning(ctx); err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "worker_unavailable", "%v", err)
 	}
 	j := &transferJournal{}
@@ -295,7 +273,7 @@ func (s *Server) runTransfer(r *http.Request, items []transferItem, from, to con
 			}
 			files = append(files, path.Join(path.Dir(it.rel), filepath.Base(it.dstSidecar)))
 		}
-		resp, werr := s.worker.QualifyImports(r.Context(), it.dst, from.ID, moving)
+		resp, werr := s.worker.QualifyImports(ctx, it.dst, from.ID, moving)
 		switch {
 		case werr != nil:
 			return nil, refuse(http.StatusBadGateway, "worker_error", "%v", werr)

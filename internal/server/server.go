@@ -498,6 +498,29 @@ func writeWorkerError(w http.ResponseWriter, status int, code, message string, d
 	writeJSON(w, status, payload)
 }
 
+// refusal is an error that names the HTTP answer it maps to, for checks made away from a handler.
+type refusal struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *refusal) Error() string { return e.message }
+
+func refuse(status int, code, format string, args ...any) *refusal {
+	return &refusal{status: status, code: code, message: fmt.Sprintf(format, args...)}
+}
+
+// writeFailure answers with the refusal err holds, or else with a 500 under the given code.
+func writeFailure(w http.ResponseWriter, err error, code string) {
+	var r *refusal
+	if errors.As(err, &r) {
+		writeError(w, r.status, r.code, r.message)
+		return
+	}
+	writeError(w, http.StatusInternalServerError, code, err.Error())
+}
+
 // writeCancelled answers a request whose work the user stopped, which is not a failure.
 func writeCancelled(w http.ResponseWriter, message string) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": message})

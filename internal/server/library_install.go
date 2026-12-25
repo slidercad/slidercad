@@ -166,17 +166,13 @@ func (s *Server) addExistingLibrary(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 	m, ok := readManifest(dir)
-	matches := ok && ((req.Source != "" && sameSource(m.Source, req.Source)) ||
-		(req.Source == "" && req.ID != "" && namespaceID(m.ID) == namespaceID(req.ID)))
-	if !matches {
+	if !ok || !m.satisfies(req.ID, req.Source) {
 		writeError(w, http.StatusBadRequest, "library_mismatch", "That folder's library.json does not name the requested library")
 		return
 	}
-	for _, lib := range s.cfgStore.Get().Libraries {
-		if config.SamePath(lib.Path, dir) {
-			writeError(w, http.StatusConflict, "library_exists", fmt.Sprintf("That folder is already in SliderCAD as %q", lib.Name))
-			return
-		}
+	if lib, ok := libraryAt(s.cfgStore.Get().Libraries, dir); ok {
+		writeError(w, http.StatusConflict, "library_exists", fmt.Sprintf("That folder is already in SliderCAD as %q", lib.Name))
+		return
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -195,12 +191,7 @@ func (s *Server) registerInstalledLibrary(w http.ResponseWriter, r *http.Request
 		return
 	}
 	resp := s.applyLibraries(r.Context(), cfg)
-	var added config.Library
-	for _, l := range cfg.Libraries {
-		if config.SamePath(l.Path, lib.Path) {
-			added = l
-		}
-	}
+	added, _ := libraryAt(cfg.Libraries, lib.Path)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"library":  added,
@@ -212,11 +203,7 @@ func (s *Server) registerInstalledLibrary(w http.ResponseWriter, r *http.Request
 // libraryWithSource finds a configured library that already comes from source.
 func (s *Server) libraryWithSource(source string) (config.Library, bool) {
 	for _, lib := range s.cfgStore.Get().Libraries {
-		libSource := lib.Origin.Source
-		if libSource == "" {
-			libSource = manifestSource(lib.Path)
-		}
-		if libSource != "" && sameSource(libSource, source) {
+		if sameSource(librarySource(lib), source) {
 			return lib, true
 		}
 	}

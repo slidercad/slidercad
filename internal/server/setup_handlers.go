@@ -289,14 +289,14 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
-		writeLibraryContextError(w, fmt.Errorf("%w: %s", errTargetNotDir, dir))
+		writeError(w, http.StatusConflict, "target_not_dir", "not a directory: "+dir)
 		return
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		writeError(w, http.StatusInternalServerError, "create_library_failed", err.Error())
-		return
+	err := os.MkdirAll(dir, 0o755)
+	if err == nil {
+		err = writeExclusiveFile(filepath.Join(dir, "AGENTS.md"), []byte(libraryAgentsMD))
 	}
-	if err := writeExclusiveFile(filepath.Join(dir, "AGENTS.md"), []byte(libraryAgentsMD)); err != nil && !errors.Is(err, os.ErrExist) {
+	if err != nil && !errors.Is(err, os.ErrExist) {
 		writeError(w, http.StatusInternalServerError, "create_library_failed", err.Error())
 		return
 	}
@@ -313,7 +313,7 @@ func (s *Server) checkNewLibraryDir(w http.ResponseWriter, dir string) bool {
 		return false
 	}
 	if err := rejectSymlinkTarget(dir); err != nil {
-		writeLibraryContextError(w, err)
+		writeFailure(w, err, "scaffold_failed")
 		return false
 	}
 	if lib, readOnly := s.readOnlyLibraryForPath(dir); readOnly {
