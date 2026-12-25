@@ -60,6 +60,8 @@ type sseMessage struct {
 	isLog bool
 }
 
+// sseClient is one open event stream. Broadcasts queue messages for it, so a slow page never holds
+// them up. Setup logs have their own small limit, so a burst of them cannot push out other events.
 type sseClient struct {
 	mu        sync.Mutex
 	queue     []sseMessage
@@ -67,6 +69,41 @@ type sseClient struct {
 	ctrlCount int
 	notify    chan struct{}
 	closed    bool
+}
+
+func (c *sseClient) push(msg sseMessage) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	count, limit := &c.ctrlCount, maxSSEControlQueue
+	if msg.isLog {
+		count, limit = &c.logCount, maxSSELogQueue
+	}
+	if c.closed || *count >= limit {
+		return
+	}
+	c.queue = append(c.queue, msg)
+	*count++
+	select {
+	case c.notify <- struct{}{}:
+	default:
+	}
+}
+
+// take empties the queue and returns what was in it.
+func (c *sseClient) take() []sseMessage {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	batch := c.queue
+	c.queue, c.logCount, c.ctrlCount = nil, 0, 0
+	return batch
+}
+
+// close drops what is queued, and whatever a broadcast already under way still pushes.
+func (c *sseClient) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	c.queue = nil
 }
 
 // Server holds the standard net/http router and coordinates the worker, config, presets, and SSE hub.
@@ -141,11 +178,8 @@ func (s *Server) SetVersion(v string) {
 	}
 }
 
-// Version returns the configured build version (or "dev" when unset).
+// Version is the build version, "dev" when none was set.
 func (s *Server) Version() string {
-	if s.version == "" {
-		return "dev"
-	}
 	return s.version
 }
 
@@ -187,9 +221,8 @@ func (s *Server) getBrowser() DesktopBrowser {
 
 func (s *Server) getWindow() DesktopWindow {
 	s.windowMu.RLock()
-	win := s.window
-	s.windowMu.RUnlock()
-	return win
+	defer s.windowMu.RUnlock()
+	return s.window
 }
 
 // SetScaffoldAssets configures the embedded offline demo library filesystem.
@@ -234,12 +267,9 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		version:             "dev",
 	}
 
-	if workerMgr != nil {
-		workerMgr.SetOnUnexpectedExit(func(msg string) {
-			s.broadcastSSE("worker-error", map[string]string{"error": msg})
-		})
-	}
-
+	s.worker.SetOnUnexpectedExit(func(msg string) {
+		s.broadcastSSE("worker-error", map[string]string{"error": msg})
+	})
 	s.envOps = s.defaultEnvOps()
 	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)
 	s.readOnly = newReadOnlyChanges(
@@ -342,12 +372,8 @@ func (s *Server) Shutdown() {
 	s.readOnly.stop()
 	s.openModel.close()
 	s.cancelSetupTask()
-	if s.watcher != nil {
-		s.watcher.Stop()
-	}
-	if s.worker != nil {
-		s.worker.Stop()
-	}
+	s.watcher.Stop()
+	s.worker.Stop()
 }
 
 // Handler returns the standard http.Handler for standalone web mode.
@@ -566,30 +592,7 @@ func (s *Server) broadcastSSE(eventName string, payload any) {
 	s.sseMu.Unlock()
 
 	for _, c := range clients {
-		c.mu.Lock()
-		if !c.closed {
-			appended := false
-			if msg.isLog {
-				if c.logCount < maxSSELogQueue {
-					c.queue = append(c.queue, msg)
-					c.logCount++
-					appended = true
-				}
-			} else {
-				if c.ctrlCount < maxSSEControlQueue {
-					c.queue = append(c.queue, msg)
-					c.ctrlCount++
-					appended = true
-				}
-			}
-			if appended {
-				select {
-				case c.notify <- struct{}{}:
-				default:
-				}
-			}
-		}
-		c.mu.Unlock()
+		c.push(msg)
 	}
 }
 
@@ -651,9 +654,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	client := &sseClient{
-		notify: make(chan struct{}, 1),
-	}
+	client := &sseClient{notify: make(chan struct{}, 1)}
 	s.sseMu.Lock()
 	s.sseClients[client] = struct{}{}
 	s.sseMu.Unlock()
@@ -663,43 +664,31 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		delete(s.sseClients, client)
 		s.sseMu.Unlock()
 
-		client.mu.Lock()
-		client.closed = true
-		client.queue = nil
-		client.logCount = 0
-		client.ctrlCount = 0
-		client.mu.Unlock()
+		client.close()
 	}()
 
-	seq := int64(1)
-	if _, err := fmt.Fprintf(w, "id: %d\nevent: connected\ndata: {}\n\n", seq); err != nil {
+	seq := 0
+	send := func(event, data string) error {
+		seq++
+		_, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", seq, event, data)
+		return err
+	}
+	if send("connected", "{}") != nil {
 		return
 	}
 	flusher.Flush()
 
-	interval := s.sseKeepaliveTimeout
-	if interval <= 0 {
-		interval = defaultSSEKeepalive
-	}
-	keepalive := time.NewTicker(interval)
+	keepalive := time.NewTicker(s.sseKeepaliveTimeout)
 	defer keepalive.Stop()
 
 	drain := func() bool {
 		for {
-			client.mu.Lock()
-			if len(client.queue) == 0 {
-				client.mu.Unlock()
+			batch := client.take()
+			if len(batch) == 0 {
 				return true
 			}
-			batch := client.queue
-			client.queue = nil
-			client.logCount = 0
-			client.ctrlCount = 0
-			client.mu.Unlock()
-
 			for _, msg := range batch {
-				seq++
-				if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", seq, msg.event, msg.data); err != nil {
+				if send(msg.event, msg.data) != nil {
 					return false
 				}
 			}

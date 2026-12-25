@@ -291,7 +291,7 @@ func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configRe
 		_ = s.watcher.Watch(roots)
 	} else {
 		if running, _ := s.worker.Status(); running {
-			_, _ = s.worker.Configure(ctx, []worker.LibrarySpec{})
+			_, _ = s.worker.Configure(ctx, nil)
 		}
 		s.watcher.Stop()
 	}
@@ -1543,6 +1543,23 @@ func attachModelSummary(m *worker.ModelInfo) {
 	m.HasReadme = modelReadmeDir(*m) != ""
 }
 
+// listModels asks the worker which models the libraries hold, or writes the error and reports false.
+func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
+	if !s.requireWorker(w, r) {
+		return nil, false
+	}
+	resp, err := s.worker.ListModels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return nil, false
+	}
+	if !resp.OK {
+		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+		return nil, false
+	}
+	return resp, true
+}
+
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
 	if len(cfg.Libraries) == 0 {
@@ -1555,17 +1572,8 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.requireWorker(w, r) {
-		return
-	}
-
-	resp, err := s.worker.ListModels(r.Context())
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return
-	}
-	if !resp.OK {
-		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+	resp, ok := s.listModels(w, r)
+	if !ok {
 		return
 	}
 
@@ -1651,24 +1659,21 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Params         map[string]any `json:"params"`
-		IncludePreview *bool          `json:"include_preview,omitempty"`
+		IncludePreview bool           `json:"include_preview"`
 	}
+	req.IncludePreview = true
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
-	includePreview := true
-	if req.IncludePreview != nil {
-		includePreview = *req.IncludePreview
-	}
 
 	if !s.requireWorker(w, r) {
 		return
 	}
 
-	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, includePreview)
+	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, req.IncludePreview)
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_build_error", "render")
 }
 
@@ -2065,34 +2070,18 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.requireWorker(w, r) {
-		return
-	}
-	resp, err := s.worker.ListModels(r.Context())
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return
-	}
-	if !resp.OK {
-		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+	resp, ok := s.listModels(w, r)
+	if !ok {
 		return
 	}
 
-	modelDir := ""
-	found := false
-	for _, m := range resp.Models {
-		if m.ID == modelID {
-			modelDir = m.Dir
-			found = true
-			break
-		}
-	}
-	if !found {
+	i := slices.IndexFunc(resp.Models, func(m worker.ModelInfo) bool { return m.ID == modelID })
+	if i < 0 {
 		writeError(w, http.StatusNotFound, "model_not_found", fmt.Sprintf("model %q not found", modelID))
 		return
 	}
 
-	summary, err := presets.SetModelTags(modelID, modelDir, scope, req.Tags)
+	summary, err := presets.SetModelTags(modelID, resp.Models[i].Dir, scope, req.Tags)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "model_tags_error", err.Error())
 		return

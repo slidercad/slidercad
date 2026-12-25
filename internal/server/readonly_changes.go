@@ -1,6 +1,7 @@
 package server
 
 import (
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -83,9 +84,9 @@ func newReadOnlyChanges(debounce time.Duration, libraries func() []config.Librar
 	}
 }
 
-// readOnlyLibraryHolding finds the read-only library that holds path (the innermost if libraries
-// nest) and path's slash-separated location inside it.
-func readOnlyLibraryHolding(libs []config.Library, path string) (config.Library, string, bool) {
+// readOnlyLibraryHolding finds the read-only library that holds file (the innermost if libraries
+// nest) and its slash-separated location inside it.
+func readOnlyLibraryHolding(libs []config.Library, file string) (config.Library, string, bool) {
 	var best config.Library
 	bestRel := ""
 	found := false
@@ -93,7 +94,7 @@ func readOnlyLibraryHolding(libs []config.Library, path string) (config.Library,
 		if !lib.ReadOnly || lib.Path == "" {
 			continue
 		}
-		rel, err := filepath.Rel(filepath.Clean(lib.Path), filepath.Clean(path))
+		rel, err := filepath.Rel(filepath.Clean(lib.Path), filepath.Clean(file))
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			continue
 		}
@@ -186,26 +187,12 @@ func foldPresetSidecars(changes map[string]string) []readOnlyChange {
 // sidecarModel names the model file a presets file belongs to (docs/MODEL_CONTRACT.md, file
 // scoping): <dir>/presets.json for <dir>/<dir>.py, and <dir>/<stem>.presets.json for <dir>/<stem>.py.
 func sidecarModel(rel string) (string, bool) {
-	dir, name := filepath.ToSlash(filepath.Dir(rel)), filepath.Base(rel)
-	if dir == "." {
-		dir = ""
+	dir, name := path.Dir(rel), path.Base(rel)
+	if name == "presets.json" {
+		return path.Join(dir, path.Base(dir)+".py"), dir != "."
 	}
-	join := func(stem string) string {
-		if dir == "" {
-			return stem + ".py"
-		}
-		return dir + "/" + stem + ".py"
-	}
-	switch {
-	case name == "presets.json":
-		if dir == "" {
-			return "", false
-		}
-		return join(filepath.Base(dir)), true
-	case strings.HasSuffix(name, ".presets.json"):
-		return join(strings.TrimSuffix(name, ".presets.json")), true
-	}
-	return "", false
+	stem, isSidecar := strings.CutSuffix(name, ".presets.json")
+	return path.Join(dir, stem+".py"), isSidecar
 }
 
 // hold stops reporting changes inside root, for the library changes SliderCAD makes there
@@ -216,12 +203,7 @@ func (c *readOnlyChanges) hold(root string) (release func()) {
 	defer c.mu.Unlock()
 	q := c.quietRootLocked(root)
 	q.holds++
-	if p := c.pending[root]; p != nil {
-		if p.timer != nil {
-			p.timer.Stop()
-		}
-		delete(c.pending, root)
-	}
+	c.dropPendingLocked(root)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
@@ -259,10 +241,14 @@ func (c *readOnlyChanges) stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
-	for root, p := range c.pending {
-		if p.timer != nil {
-			p.timer.Stop()
-		}
+	for root := range c.pending {
+		c.dropPendingLocked(root)
+	}
+}
+
+func (c *readOnlyChanges) dropPendingLocked(root string) {
+	if p := c.pending[root]; p != nil {
+		p.timer.Stop()
 		delete(c.pending, root)
 	}
 }

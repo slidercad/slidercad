@@ -323,6 +323,7 @@ func (s *Server) checkNewLibraryDir(w http.ResponseWriter, dir string) bool {
 	return true
 }
 
+// readOnlyLibraryForPath finds the read-only library target is in, or would be once created.
 func (s *Server) readOnlyLibraryForPath(target string) (config.Library, bool) {
 	resolvedTarget := resolvePathWithMissingTail(target)
 	for _, lib := range s.cfgStore.Get().Libraries {
@@ -330,33 +331,25 @@ func (s *Server) readOnlyLibraryForPath(target string) (config.Library, bool) {
 			continue
 		}
 		libPath := setup.ExpandPath(lib.Path)
-		if libPath == "" {
-			continue
-		}
-		resolvedRoot := resolvePathWithMissingTail(libPath)
-		if isPathInside(resolvedTarget, resolvedRoot) {
+		if libPath != "" && isPathInside(resolvedTarget, resolvePathWithMissingTail(libPath)) {
 			return lib, true
 		}
 	}
 	return config.Library{}, false
 }
 
+// resolvePathWithMissingTail follows the links in as much of path as exists.
 func resolvePathWithMissingTail(path string) string {
-	cur := filepath.Clean(path)
-	var tail []string
+	cur, tail := filepath.Clean(path), ""
 	for {
 		if real, err := filepath.EvalSymlinks(cur); err == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				real = filepath.Join(real, tail[i])
-			}
-			return real
+			return filepath.Join(real, tail)
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
 			return filepath.Clean(path)
 		}
-		tail = append(tail, filepath.Base(cur))
-		cur = parent
+		cur, tail = parent, filepath.Join(filepath.Base(cur), tail)
 	}
 }
 

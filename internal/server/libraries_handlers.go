@@ -187,46 +187,50 @@ func (s *Server) updatesMode(r *http.Request) updates.Mode {
 	return updates.CachedOnly
 }
 
+// localLibraryStatus is what lib's folder and the worker's last report say about it. all are the
+// configured libraries.
+func (s *Server) localLibraryStatus(lib config.Library, all []config.Library) libraryStatus {
+	st := libraryStatus{ID: lib.ID, Source: librarySource(lib), MissingRequires: []missingRequirement{}}
+
+	info, err := os.Lstat(lib.Path)
+	st.IsGitRepo = err == nil && libraries.IsGitRepo(lib.Path)
+	if st.IsGitRepo {
+		st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
+	}
+	replaceable := err == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info) && !st.IsGitRepo
+	tracked := lib.Origin.Commit != ""
+	st.Updatable = tracked && replaceable
+	st.Adoptable = !tracked && replaceable && lib.ReadOnly && st.Source != ""
+	if tracked {
+		st.Origin = &lib.Origin
+	}
+	if st.Updatable {
+		if hash, err := libraries.TreeHash(lib.Path); err == nil {
+			st.LocallyModified = hash != lib.Origin.TreeHash
+		}
+	}
+
+	if report, ok := s.worker.LibraryInfo(lib.ID); ok {
+		st.ManifestError = report.ManifestError
+		for _, req := range report.MissingRequires {
+			st.MissingRequires = append(st.MissingRequires, missingRequirement{
+				Alias: req.Alias, ID: req.ID, Source: req.Source,
+				ExistingPath: findExistingLibrary(req, all),
+			})
+		}
+	}
+	return st
+}
+
 // librariesStatus reports, for each configured library, where it came from,
 // whether it can be updated or adopted, and what it requires that is missing.
 // It never calls the worker: manifests come from the worker's last report.
 func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librariesStatusResponse {
-	cfg := s.cfgStore.Get()
-	out := librariesStatusResponse{Libraries: make([]libraryStatus, 0, len(cfg.Libraries))}
+	libs := s.cfgStore.Get().Libraries
+	out := librariesStatusResponse{Libraries: make([]libraryStatus, 0, len(libs))}
 	var sources []string
-	for _, lib := range cfg.Libraries {
-		st := libraryStatus{ID: lib.ID, MissingRequires: []missingRequirement{}}
-		info, lerr := os.Lstat(lib.Path)
-		replaceable := lerr == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info)
-		st.IsGitRepo = lerr == nil && libraries.IsGitRepo(lib.Path)
-		if st.IsGitRepo {
-			st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
-		}
-		replaceable = replaceable && !st.IsGitRepo
-
-		st.Source = librarySource(lib)
-		if wi, ok := s.worker.LibraryInfo(lib.ID); ok {
-			st.ManifestError = wi.ManifestError
-			for _, req := range wi.MissingRequires {
-				st.MissingRequires = append(st.MissingRequires, missingRequirement{
-					Alias: req.Alias, ID: req.ID, Source: req.Source,
-					ExistingPath: findExistingLibrary(req, cfg.Libraries),
-				})
-			}
-		}
-
-		tracked := lib.Origin.Commit != ""
-		st.Updatable = tracked && replaceable
-		st.Adoptable = !tracked && replaceable && lib.ReadOnly && st.Source != ""
-		if tracked {
-			origin := lib.Origin
-			st.Origin = &origin
-			if replaceable {
-				if hash, err := libraries.TreeHash(lib.Path); err == nil {
-					st.LocallyModified = origin.TreeHash == "" || hash != origin.TreeHash
-				}
-			}
-		}
+	for _, lib := range libs {
+		st := s.localLibraryStatus(lib, libs)
 		if st.Updatable || st.Adoptable {
 			sources = append(sources, st.Source)
 		}
@@ -425,6 +429,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "library_change_failed", err.Error())
 		return
 	}
+	progress := s.libraryProgressBroadcaster("library-update")
 	// The swap and the files it puts down are SliderCAD's own doing, not a change to report.
 	defer s.readOnly.hold(root)()
 	workerStopped := false
@@ -460,7 +465,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		Persist: func(origin config.LibraryOrigin) error { return s.setLibraryOrigin(lib.ID, root, origin) },
-	}, s.libraryProgressBroadcaster("library-update"))
+	}, progress)
 	// Before answering, so the status below and the next request see the
 	// worker as it is after the swap.
 	switch {
@@ -476,9 +481,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		writeLibraryChangeError(w, err)
 		return
 	}
-	s.libraryProgressBroadcaster("library-update")(remote.DownloadProgress{
-		Stage: "done", Message: fmt.Sprintf("Updated %s.", lib.Name),
-	})
+	progress(remote.DownloadProgress{Stage: "done", Message: fmt.Sprintf("Updated %s.", lib.Name)})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
 		"origin":      res.Origin,
