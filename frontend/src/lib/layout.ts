@@ -91,7 +91,7 @@ export interface NamedLayout {
 }
 
 /** SliderCAD's own layouts, the default first. They are named for where they have panes, not for which ones. */
-export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane([
+const OWN_LAYOUTS: NamedLayout[] = [
 	{
 		name: 'Left and Right',
 		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
@@ -104,18 +104,19 @@ export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane([
 		name: 'Single Column',
 		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
 	},
-	...(PANE_IDS.includes('agent')
-		? [
-				{
-					name: 'Left Stack and Wide Right',
-					arrangement: {
-						left: [newColumn(['explorer'], ['params', 'readme'])],
-						right: [newColumn(['agent'])],
-					},
-				},
-			]
-		: []),
-]);
+	{
+		name: 'Left Stack and Wide Right',
+		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [newColumn(['agent'])] },
+	},
+];
+
+/** Also of those a browser does not offer, so that no saved layout takes one and then doubles it on the desktop. */
+export const BUILT_IN_NAMES = OWN_LAYOUTS.map((layout) => layout.name);
+
+/** Those this window can show all of. */
+export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane(
+	OWN_LAYOUTS.filter(({ arrangement }) => panesOf(arrangement).every((pane) => PANE_IDS.includes(pane))),
+);
 
 function withEveryPane(layouts: NamedLayout[]): NamedLayout[] {
 	return layouts.map(({ name, arrangement }) => ({ name, arrangement: withPanesOfWindow(arrangement) }));

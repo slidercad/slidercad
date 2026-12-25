@@ -24,6 +24,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **The app and `slidercad-cli` read a hand-edited preset file alike**: a byte-order mark no longer stops the app from reading it, blank names and tags in your own entry leave the library's in place, and the CLI shows verification as the app does.
 - **A pane can no longer end up in two places** when the window gets wider while you drag tabs that a narrow window had put together.
 - **Your AI agent no longer starts without being asked** when a wider window, or a window reaching its full size at launch, brings its pane out from behind another tab, or when **Restore Panes** opens panes you had not collapsed with it.
+- **The layout menu marks the right layout** when two differ only in what is collapsed, as **Single Column** and **Left Stack and Wide Right** do.
+- Saved layouts that share a name in a hand-edited `config.json` are listed once instead of breaking the layout menu.
 
 ## [0.14.1] - 2026-12-23
 

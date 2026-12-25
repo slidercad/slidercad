@@ -1,5 +1,14 @@
 import * as api from './api';
-import { BUILT_IN_LAYOUTS, readArrangement, sameArrangement, type NamedLayout } from './layout';
+import {
+	BUILT_IN_LAYOUTS,
+	BUILT_IN_NAMES,
+	isCollapsed,
+	PANE_IDS,
+	readArrangement,
+	sameArrangement,
+	type Arrangement,
+	type NamedLayout,
+} from './layout';
 import { readStored, writeStored } from './storage';
 import { studio } from './studioState.svelte';
 import type { SavedLayout } from './types';
@@ -16,28 +25,43 @@ export function sameLayoutName(a: string, b: string): boolean {
 	return cleanLayoutName(a).toLowerCase() === cleanLayoutName(b).toLowerCase();
 }
 
+function sameCollapsed(a: Arrangement, b: Arrangement): boolean {
+	return PANE_IDS.every((pane) => isCollapsed(a, pane) === isCollapsed(b, pane));
+}
+
 /** The title bar's layout menu: SliderCAD's own layouts, and the user's, which are kept in config.json. */
 class Layouts {
 	/** Which of its dialogs is open. */
 	dialog = $state<'save' | 'manage' | null>(null);
 
-	/** The user's own. One that cannot be read stays in the settings, but not in the menu. */
-	saved = $derived.by<NamedLayout[]>(() =>
-		this.stored.flatMap(({ name, arrangement }) => {
+	/**
+	 * The user's own. One that cannot be read, has no name or has another's stays in the settings, but not in
+	 * the menu: only a hand-edited config has those.
+	 */
+	saved = $derived.by<NamedLayout[]>(() => {
+		const listed: NamedLayout[] = [];
+		for (const { name, arrangement } of this.stored) {
 			const readable = readArrangement(arrangement);
-			return readable ? [{ name, arrangement: readable }] : [];
-		}),
-	);
+			if (!readable || !name || listed.some((layout) => sameLayoutName(layout.name, name))) continue;
+			listed.push({ name, arrangement: readable });
+		}
+		return listed;
+	});
 
 	/** The last one picked or saved, by name. */
 	private picked = $state(readStored(PICKED_STORAGE_KEY) ?? '');
 
-	/** The one that has the panes where they are. Of several, the one picked: they may differ in sizes. */
+	/**
+	 * The one that has the panes where they are. Of several, one that also has the same collapsed, then the
+	 * one picked: they may differ in sizes.
+	 */
 	inUse = $derived.by<NamedLayout | undefined>(() => {
 		const matching = [...BUILT_IN_LAYOUTS, ...this.saved].filter((layout) =>
 			sameArrangement(layout.arrangement, workspaceLayout.arrangement),
 		);
-		return matching.find((layout) => layout.name === this.picked) ?? matching[0];
+		const exact = matching.filter((layout) => sameCollapsed(layout.arrangement, workspaceLayout.arrangement));
+		const best = exact.length > 0 ? exact : matching;
+		return best.find((layout) => layout.name === this.picked) ?? best[0];
 	});
 
 	/** The user's own layout picked last, also when the panes have been moved since. */
@@ -54,7 +78,7 @@ class Layouts {
 	}
 
 	isBuiltIn(name: string): boolean {
-		return BUILT_IN_LAYOUTS.some((layout) => sameLayoutName(layout.name, name));
+		return BUILT_IN_NAMES.some((own) => sameLayoutName(own, name));
 	}
 
 	/** Saves the panes as they are, in place of the user's layout with that name if there is one. */
