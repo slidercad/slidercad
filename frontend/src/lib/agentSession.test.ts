@@ -149,7 +149,7 @@ describe('agentSession', () => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
 		expect(terminal.clear).toHaveBeenCalledTimes(1);
-		page.onState({ ...found, session: { ...running, running: false } });
+		page.onState({ ...found, session: { ...running, running: false, exit_code: 1 } });
 		expect(terminal.clear).toHaveBeenCalledTimes(1);
 		page.onState({ ...found, session: { ...running, id: 1 } });
 		expect(terminal.clear).toHaveBeenCalledTimes(2);
@@ -232,22 +232,27 @@ describe('agentSession', () => {
 		expect(agentSession.unseen).toBe(false);
 	});
 
-	it('leaves the terminal to be read once the agent has ended by itself, also after the page reloads', async () => {
+	it('leaves the terminal to be read once the agent has failed, also after the page reloads', async () => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
 		page.onHistory(new Uint8Array());
 		expect(terminal.end).not.toHaveBeenCalled();
-		page.onState({ ...found, session: { ...running, running: false } });
+		terminal.clear.mockClear();
+		page.onState({ ...found, session: { ...running, running: false, exit_code: 1 } });
 		expect(terminal.end).toHaveBeenCalledTimes(1);
+		expect(terminal.clear).not.toHaveBeenCalled();
 		page.onHistory(new Uint8Array());
 		expect(terminal.end).toHaveBeenCalledTimes(2);
 	});
 
-	it('clears the terminal of an agent that the user ended, also after the page reloads', async () => {
+	it.each([
+		{ how: 'from the pane', stopped: true, exit_code: 129 },
+		{ how: 'in its prompt', stopped: false, exit_code: 0 },
+	])('clears the terminal of an agent ended $how, also after the page reloads', async ({ stopped, exit_code }) => {
 		const { terminal } = await setup();
 		page.onState({ ...found, session: running });
 		terminal.clear.mockClear();
-		page.onState({ ...found, session: { ...running, running: false, stopped: true } });
+		page.onState({ ...found, session: { ...running, running: false, stopped, exit_code } });
 		expect(terminal.clear).toHaveBeenCalledTimes(1);
 		expect(terminal.end).toHaveBeenCalledTimes(1);
 		terminal.replay.mockClear();

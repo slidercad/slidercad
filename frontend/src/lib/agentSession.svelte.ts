@@ -28,6 +28,11 @@ interface Request {
 	libraryId: string;
 }
 
+/** Whether an agent ended because it was told to, here or in its own prompt, and not through an error. */
+export function endedWell(session: { stopped: boolean; exit_code: number }): boolean {
+	return session.stopped || session.exit_code === 0;
+}
+
 /**
  * The AI Agent pane's one session. SliderCAD runs the agent, so it keeps working while the pane is
  * collapsed or the page reloads, and this only shows it.
@@ -120,10 +125,10 @@ class AgentSession {
 
 	/**
 	 * Some agents clear their screen as they end and some leave it, prompt and all. It is cleared for every
-	 * one that the user ended. What one printed that ended by itself stays, as it may say why.
+	 * one that ended as it should. What one printed that failed stays, as it may say why.
 	 */
 	private endTerminal(session: AgentState['session']): void {
-		if (session?.stopped) this.terminal?.clear();
+		if (session && endedWell(session)) this.terminal?.clear();
 		this.terminal?.end();
 	}
 

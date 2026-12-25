@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { agentSession } from '../lib/agentSession.svelte';
+	import { agentSession, endedWell } from '../lib/agentSession.svelte';
 	import { errorMessage } from '../lib/errors';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
@@ -49,7 +49,7 @@
 
 	let endedText = $derived.by(() => {
 		if (!session) return '';
-		if (session.stopped || session.exit_code === 0) return `${session.agent_label} has ended.`;
+		if (endedWell(session)) return `${session.agent_label} has ended.`;
 		return `${session.agent_label} ended with an error (code ${session.exit_code}).`;
 	});
 </script>
@@ -83,7 +83,7 @@
 	{/if}
 	{#if ended && session}
 		<div class="nav-pane__notice">
-			<Alert variant={session.stopped || session.exit_code === 0 ? 'info' : 'warning'}>
+			<Alert variant={endedWell(session) ? 'info' : 'warning'}>
 				{#snippet action()}
 					{#if session.can_continue}
 						<ToolbarButton
