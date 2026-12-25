@@ -716,11 +716,6 @@ dialog.studio-dialog {
 		--agent-start-gap: calc(var(--spacing) * 3);
 		--agent-start-row-gap: calc(var(--spacing) * 2);
 		--agent-start-max-width: calc(var(--spacing) * 96);
-		--agent-start-agent-pad: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
-		--agent-start-agent-border-color: var(--pane-line-color);
-		--agent-start-agent-hover-bg: var(--list-item-hover-bg);
-		--agent-start-agents-radius: var(--radius-field);
-		--agent-start-icon-size: calc(var(--spacing) * 3.5);
 
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
@@ -2711,46 +2706,11 @@ dialog.studio-dialog {
 	}
 
 	.agent-start__library,
-	.agent-start__buttons {
+	.agent-start__agents {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--agent-start-row-gap);
-	}
-
-	.agent-start__agents {
-		width: 100%;
-		overflow: hidden;
-		border: var(--border) solid var(--agent-start-agent-border-color);
-		border-radius: var(--agent-start-agents-radius);
-	}
-
-	.agent-start__agent {
-		display: flex;
-		align-items: center;
-		gap: var(--agent-start-row-gap);
-		width: 100%;
-		padding: var(--agent-start-agent-pad);
-		text-align: start;
-		cursor: pointer;
-	}
-
-	/* Drawn inside the button, as the list around them clips what is outside it. */
-	.agent-start__agent:focus-visible {
-		outline-offset: calc(-1 * var(--focus-ring-width));
-	}
-
-	.agent-start__agent:hover {
-		background-color: var(--agent-start-agent-hover-bg);
-	}
-
-	.agent-start__icon {
-		width: var(--agent-start-icon-size);
-		height: var(--agent-start-icon-size);
-	}
-
-	.agent-start__agents > li + li {
-		border-top: var(--border) solid var(--agent-start-agent-border-color);
 	}
 
 	.agent-request {

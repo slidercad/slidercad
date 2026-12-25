@@ -2,16 +2,16 @@
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideBot from '~icons/lucide/bot';
-	import LucideEllipsis from '~icons/lucide/ellipsis';
 	import LucideHistory from '~icons/lucide/history';
 	import LucideLayers from '~icons/lucide/layers';
 	import LucidePlus from '~icons/lucide/plus';
+	import LucideRefreshCw from '~icons/lucide/refresh-cw';
 	import AgentPicker from './AgentPicker.svelte';
 	import MenuItem from './MenuItem.svelte';
 
 	/**
 	 * The agent in the pane and the library it works in, each with a menu to start one in its place: another
-	 * agent the user has run, or the same one in another library they can edit. While one runs, the agent's menu
+	 * agent found on this computer, or the same one in another library they can edit. While one runs, the agent's menu
 	 * also starts over or goes back to the last conversation. The pane itself offers both once it has ended.
 	 */
 
@@ -29,7 +29,7 @@
 {#if session}
 	<div class="agent-toolbar">
 		<AgentPicker icon={LucideBot} label="Agent" value={session.agent_label}>
-			{#each agentSession.recent as agent (agent.id)}
+			{#each agentSession.byLastUse as agent (agent.id)}
 				<li>
 					<MenuItem
 						icon={LucideBot}
@@ -41,7 +41,12 @@
 				</li>
 			{/each}
 			<li>
-				<MenuItem icon={LucideEllipsis} label="Other Agents…" onclick={() => (agentSession.choosing = true)} />
+				<MenuItem
+					icon={LucideRefreshCw}
+					label={agentSession.looking ? 'Looking for Agents…' : 'Look for Agents'}
+					disabled={agentSession.looking}
+					onclick={() => agentSession.lookAgain()}
+				/>
 			</li>
 			{#if session.running}
 				<li class="my-1 border-t border-base-300" role="separator"></li>

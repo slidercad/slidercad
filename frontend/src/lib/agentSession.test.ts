@@ -190,14 +190,6 @@ describe('agentSession', () => {
 		expect(agentSession.sending).toBe(false);
 	});
 
-	it('goes back to the agent that runs to send it a request', async () => {
-		const { agentSession } = await setup();
-		page.onState({ ...found, session: running });
-		agentSession.choosing = true;
-		agentSession.ask('Make a hook', 'mine');
-		expect(agentSession.choosing).toBe(false);
-	});
-
 	it('sends a request only to the session it was meant for', async () => {
 		const { agentSession, terminal } = await setup();
 		page.onState({ ...found, session: running });

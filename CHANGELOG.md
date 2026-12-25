@@ -11,7 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **The AI Agent pane has fewer buttons.** A power button ends the session, in place of the stop icon. **New Session** is in the menu at the agent's name while the agent runs, and in the pane once it has ended.
-- **The AI Agent pane has a menu for the agent and one for the library**, in place of one for both.
+- **The AI Agent pane has a menu for the agent and one for the library**, in place of one for both. The agent's lists every agent found, so **Other Agents…** is gone.
 - **The AI Agent pane confirms that it updated your agent's SliderCAD skill**, and says when your agent starts to use it.
 
 ### Removed

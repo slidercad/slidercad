@@ -20,16 +20,16 @@ The desktop app can run your agent beside your model. Click the robot icon in
 the dock at the left of the window, or press **Ctrl+4** (**⌘4** on macOS), and
 pick your agent. From then on it starts when you open the pane. It works in the
 library of the model you have open, or in your own library when that one is
-read-only. The menu at the agent's name switches to another agent you have used,
-starts a new session, or goes on with the last conversation, for when SliderCAD
-closed before it was finished. **Other Agents…** there lists every agent found.
-The menu at the library's name starts the agent in another library.
+read-only. The menu at the agent's name switches to another agent, starts a new
+session, or goes on with the last conversation, for when SliderCAD closed before
+it was finished. The menu at the library's name starts the agent in another
+library.
 
 The pane runs the agent's command-line program, with the account and settings
 you already use there. It finds Claude Code, Codex, Gemini CLI, Antigravity,
 GitHub Copilot, Cursor and OpenCode. If yours is missing, install its
 command-line version, check that it starts in a terminal, and press **Look for
-Agents** in that list.
+Agents** in the pane, which is in the agent's menu once you have started one.
 
 - **The agent knows which model you have open**, with the preset and values on
   screen, so _"make the walls thicker"_ or _"save this as a preset"_ is enough.

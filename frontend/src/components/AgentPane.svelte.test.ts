@@ -123,14 +123,13 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
 
-	it('changes the agent and the library from their menus, which have only the agents that were used', async () => {
+	it('changes the agent and the library from their menus, which have every agent found', async () => {
 		const downloaded = { id: 'downloaded', name: 'Downloaded', path: '/downloaded', read_only: true };
 		studio.config = {
 			...studio.config,
 			libraries: [mine, downloaded, { id: 'work', name: 'Work', path: '/work' }],
 		};
 		receive({ session, recent: ['claude'] });
-		expect(button('Cursor')).toBeUndefined();
 		expect(button('Downloaded')).toBeUndefined();
 		button('Claude Code')!.click();
 		button('Mine')!.click();
@@ -141,27 +140,23 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', library: 'work' }]);
 		receive({ session: { ...session, id: 1, library_id: 'work', library_name: 'Work' }, recent: ['claude'] });
 
-		button('Other Agents…')!.click();
-		flushSync();
+		button('Cursor')!.click();
+		await tick();
+		expect(sent[1]).toMatchObject({ type: 'start', agent: 'cursor', library: 'work' });
+		button('Look for Agents')!.click();
+		expect(sent[2]).toEqual({ type: 'look' });
+	});
+
+	it('starts the first session in the library picked', async () => {
+		studio.config = { ...studio.config, libraries: [mine, { id: 'work', name: 'Work', path: '/work' }] };
+		receive({});
 		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
-		expect(libraries.value).toBe('work');
-		libraries.value = 'mine';
+		expect(libraries.value).toBe('mine');
+		libraries.value = 'work';
 		libraries.dispatchEvent(new Event('change', { bubbles: true }));
 		button('Start Cursor')!.click();
 		await tick();
-		expect(sent[1]).toMatchObject({ type: 'start', agent: 'cursor', library: 'mine' });
-		expect(document.querySelector('.agent-start')).toBeNull();
-	});
-
-	it('names the library an agent would start in, also one that is read-only', () => {
-		const work = { id: 'work', name: 'Work', path: '/work' };
-		studio.config = { ...studio.config, libraries: [work, { ...mine, read_only: true }] };
-		receive({ session });
-		button('Other Agents…')!.click();
-		flushSync();
-		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
-		expect(libraries.value).toBe('mine');
-		expect([...libraries.options].map(({ value }) => value)).toEqual(['mine', 'work']);
+		expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', library: 'work' }]);
 	});
 
 	it('says how to get an agent when there is none', () => {
@@ -263,16 +258,6 @@ describe('AgentPane', () => {
 		button('Continue')!.click();
 		await tick();
 		expect(sent[2]).toMatchObject({ type: 'start', agent: 'claude', continue: true });
-	});
-
-	it('does not offer to go on beside the list of agents', () => {
-		receive({ session: { ...session, running: false } });
-		button('Other Agents…')!.click();
-		flushSync();
-		expect(text()).not.toContain('has ended');
-		button('Cancel')!.click();
-		flushSync();
-		expect(text()).toContain('Claude Code has ended.');
 	});
 
 	it('has the library in use in its menu, also when it may write to none', () => {

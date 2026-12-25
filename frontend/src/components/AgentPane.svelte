@@ -81,8 +81,7 @@
 			</Alert>
 		</div>
 	{/if}
-	<!-- Not over the list of agents, where picking one starts a session too. -->
-	{#if ended && session && !agentSession.choosing}
+	{#if ended && session}
 		<div class="nav-pane__notice">
 			<Alert variant={session.stopped || session.exit_code === 0 ? 'info' : 'warning'}>
 				{#snippet action()}
@@ -103,11 +102,11 @@
 			</Alert>
 		</div>
 	{/if}
-	<div class="agent-terminal" class:agent-terminal--idle={!session || agentSession.choosing}>
+	<div class="agent-terminal" class:agent-terminal--idle={!session}>
 		{#if Terminal}
 			<Terminal />
 		{/if}
-		{#if !session || agentSession.choosing}
+		{#if !session}
 			<AgentStart />
 		{/if}
 	</div>

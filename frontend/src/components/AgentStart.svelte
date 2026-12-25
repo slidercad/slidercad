@@ -8,22 +8,16 @@
 
 	/**
 	 * The agents found on this computer and the libraries they can work in, to pick one of each. The AI Agent
-	 * pane has it before the first session, and when the user wants another agent.
+	 * pane has it until there is a session, which has its own menus for both.
 	 */
 
 	let library = $derived(agentSession.library);
-	/** Those to pick from. The one it would start in is there even if it is read-only, as after a session in it. */
-	let libraries = $derived(library?.read_only ? [library, ...studio.writableLibraries] : studio.writableLibraries);
-	let agents = $derived([...new Set([...agentSession.recent, ...agentSession.agents])]);
+	let libraries = $derived(studio.writableLibraries);
+	let agents = $derived(agentSession.byLastUse);
 </script>
 
-{#snippet buttons()}
-	<div class="agent-start__buttons">
-		<ToolbarButton label="Look for Agents" onclick={() => agentSession.lookAgain()} />
-		{#if agentSession.choosing}
-			<ToolbarButton label="Cancel" onclick={() => agentSession.stopChoosing()} />
-		{/if}
-	</div>
+{#snippet lookButton()}
+	<ToolbarButton label="Look for Agents" quiet onclick={() => agentSession.lookAgain()} />
 {/snippet}
 
 <div class="agent-start">
@@ -38,7 +32,7 @@
 			your own account.
 		</p>
 		<p class="hint">The <DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> covers installing one.</p>
-		{@render buttons()}
+		{@render lookButton()}
 	{:else if !library}
 		<p>Add a library first. The agent works in its folder.</p>
 	{:else}
@@ -61,19 +55,16 @@
 		<ul class="agent-start__agents">
 			{#each agents as agent (agent.id)}
 				<li>
-					<button
-						type="button"
-						class="agent-start__agent"
-						aria-label="Start {agent.label}"
+					<ToolbarButton
+						icon={LucideBot}
+						label={agent.label}
+						ariaLabel="Start {agent.label}"
 						onclick={() => void agentSession.start(agent.id)}
-					>
-						<LucideBot class="agent-start__icon" aria-hidden="true" />
-						{agent.label}
-					</button>
+					/>
 				</li>
 			{/each}
+			<li>{@render lookButton()}</li>
 		</ul>
-		{@render buttons()}
 		<p class="hint">
 			It can read and change files and run commands, with your account and as it asks you. The
 			<DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> covers what helps it make models.

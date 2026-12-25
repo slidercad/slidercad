@@ -42,8 +42,6 @@ class AgentSession {
 	request = $state.raw<Request | null>(null);
 	/** Set while it is typed into the prompt. */
 	sending = $state(false);
-	/** Set while the user picks an agent and a library in place of those of the session. */
-	choosing = $state(false);
 	/** The library the user picked for the next session, '' for the one it would have anyway. */
 	pickedLibraryId = $state('');
 
@@ -55,6 +53,8 @@ class AgentSession {
 
 	/** The agents the user has run and still has, the latest first. */
 	recent = $derived(this.state.recent.flatMap((id) => this.agents.find((agent) => agent.id === id) ?? []));
+	/** Every agent found, those the user has run before the others. */
+	byLastUse = $derived([...new Set([...this.recent, ...this.agents])]);
 	/** The agent that has a request, or would start for one. None before the user picked one. */
 	current = $derived(this.agents.find((agent) => agent.id === this.session?.agent_id) ?? this.recent[0]);
 
@@ -140,17 +140,11 @@ class AgentSession {
 		const { library, terminal, connection } = this;
 		if (!library || !terminal || !connection) return;
 		this.starting = true;
-		this.stopChoosing();
+		this.pickedLibraryId = '';
 		// The pane makes room for its toolbar first, so the agent starts at the size it will have.
 		await tick();
 		const command = { type: 'start', agent: agentId, library: library.id, continue: resume } as const;
 		connection.command({ ...command, ...terminal.size() });
-	}
-
-	/** Goes back to the session from picking another agent or library. */
-	stopChoosing(): void {
-		this.choosing = false;
-		this.pickedLibraryId = '';
 	}
 
 	stop(): void {
@@ -188,7 +182,6 @@ class AgentSession {
 		const { request, terminal, session } = this;
 		if (!request || !terminal || this.sending) return;
 		this.sending = true;
-		this.stopChoosing();
 		terminal.focus();
 		// Another session may start meanwhile, and ask something first.
 		const sent = await terminal.submit(request.text, () => this.running && this.session?.id === session?.id);
