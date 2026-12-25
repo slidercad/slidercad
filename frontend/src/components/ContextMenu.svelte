@@ -2,22 +2,20 @@
 	import type { Snippet } from 'svelte';
 
 	/**
-	 * A right-click menu at (x, y), or one opened by a button: kept inside the
-	 * window, closed by a click elsewhere, Escape, scrolling or the window losing
-	 * focus, and walked with the arrow keys. Put MenuItems in it.
+	 * A right-click menu at (x, y): kept inside the window, closed by a click
+	 * elsewhere, Escape, scrolling or the window losing focus, and walked with the
+	 * arrow keys. Put MenuItems in it.
 	 */
 	interface Props {
 		open: boolean;
 		x: number;
 		y: number;
 		label: string;
-		/** The button that opens it, if one does. Pressing it again is left to the button. */
-		trigger?: HTMLElement;
 		onClose: () => void;
 		children: Snippet;
 	}
 
-	let { open, x, y, label, trigger, onClose, children }: Props = $props();
+	let { open, x, y, label, onClose, children }: Props = $props();
 
 	const VIEWPORT_MARGIN = 8;
 	let menuEl: HTMLDivElement | undefined = $state();
@@ -49,7 +47,7 @@
 		if (!open) return;
 
 		const handleOutsidePress = (e: MouseEvent) => {
-			if (e.target instanceof Node && (menuEl?.contains(e.target) || trigger?.contains(e.target))) return;
+			if (e.target instanceof Node && menuEl?.contains(e.target)) return;
 			onClose();
 		};
 

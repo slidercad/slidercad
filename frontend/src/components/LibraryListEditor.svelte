@@ -56,7 +56,6 @@
 		rowIcons?: Snippet<[LibraryDraft]>;
 		/** Badges on the right of a row, just before its model count, such as its update state. */
 		rowBadges?: Snippet<[LibraryDraft]>;
-		onChange?: () => void;
 		onError?: (message: string) => void;
 	}
 
@@ -74,7 +73,6 @@
 		rowFooter,
 		rowIcons,
 		rowBadges,
-		onChange,
 		onError,
 	}: Props = $props();
 
@@ -106,7 +104,6 @@
 				readOnly: Boolean(inspect?.ok && inspect.info.source),
 			},
 		];
-		onChange?.();
 		return true;
 	}
 
@@ -145,17 +142,14 @@
 		const [item] = next.splice(index, 1);
 		next.splice(target, 0, item);
 		libraries = next;
-		onChange?.();
 	}
 
 	function toggleReadOnly(lib: LibraryDraft) {
 		lib.readOnly = !lib.readOnly;
-		onChange?.();
 	}
 
 	function removeLibrary(uid: string) {
 		libraries = libraries.filter((l) => l.uid !== uid);
-		onChange?.();
 	}
 </script>
 
@@ -204,7 +198,6 @@
 							type="text"
 							bind:value={lib.name}
 							disabled={busy}
-							oninput={() => onChange?.()}
 							placeholder={pathBasename(lib.path) || 'Library name'}
 							aria-label="Library display name"
 							class="input-bordered input min-w-0 text-xs font-medium input-xs"

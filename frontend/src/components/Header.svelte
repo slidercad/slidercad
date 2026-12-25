@@ -96,7 +96,7 @@
 	ondblclick={studio.hasDesktop ? handleTitlebarDblClick : undefined}
 >
 	<div class="flex min-w-0 flex-1 items-center gap-3">
-		<BrandLogo variant="wordmark" size="compact" class="pointer-events-none" />
+		<BrandLogo size="compact" class="pointer-events-none" />
 		<div class="flex items-center gap-1" class:titlebar-no-drag={studio.hasDesktop}>
 			<IconButton
 				icon={LucideArrowLeft}

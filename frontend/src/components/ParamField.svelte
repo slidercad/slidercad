@@ -533,7 +533,7 @@
 	</dl>
 {/snippet}
 
-{#snippet componentPresetPicker(bundle: ComponentPresetBundle)}
+{#snippet componentPresetPicker()}
 	<PresetPicker
 		presets={pickerOptions}
 		selectedKey={activeComponentPresetKey}
@@ -548,7 +548,7 @@
 	/>
 {/snippet}
 
-{#snippet componentPresetReset(bundle: ComponentPresetBundle)}
+{#snippet componentPresetReset()}
 	{#if isComponentGroupOverridden}
 		{@render resetIconButton(`Reset ${field.label} overrides to ${activeComponentPreset?.label ?? 'Base'}`, () =>
 			onResetComponentGroup?.(field.path),
@@ -589,14 +589,14 @@
 				{@render componentLinkButton()}
 			{/if}
 			{#if componentBundle && toggleChecked}
-				{@render componentPresetReset(componentBundle)}
+				{@render componentPresetReset()}
 			{/if}
 			{#if isToggleableGroup}
 				<span class="ml-auto flex shrink-0 items-center gap-1.5">{@render groupToggle()}</span>
 			{/if}
 		</div>
 		{#if componentBundle && toggleChecked}
-			{@render componentPresetPicker(componentBundle)}
+			{@render componentPresetPicker()}
 			{@render componentPresetWarnings(componentBundle)}
 		{/if}
 		{@render dynamicNotices()}
@@ -654,8 +654,8 @@
 		<div class="space-y-1.5 {bodyChildren.length > 0 ? 'border-b border-base-300/60 pb-2' : ''}">
 			<div class="flex min-w-0 items-center gap-1.5">
 				<span class="hint shrink-0 font-medium" aria-hidden="true"> Preset </span>
-				<div class="min-w-0 flex-1">{@render componentPresetPicker(componentBundle)}</div>
-				{@render componentPresetReset(componentBundle)}
+				<div class="min-w-0 flex-1">{@render componentPresetPicker()}</div>
+				{@render componentPresetReset()}
 			</div>
 			{@render componentPresetWarnings(componentBundle)}
 		</div>

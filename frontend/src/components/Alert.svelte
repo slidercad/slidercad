@@ -16,7 +16,6 @@
 		variant: AlertVariant;
 		title?: string;
 		id?: string;
-		role?: 'alert' | 'status';
 		compact?: boolean;
 		soft?: boolean;
 		onDismiss?: () => void;
@@ -29,7 +28,6 @@
 		variant,
 		title,
 		id,
-		role,
 		compact = false,
 		soft = true,
 		onDismiss,
@@ -60,7 +58,7 @@
 		error: 'hover:bg-error/15',
 	};
 
-	const resolvedRole = $derived(role ?? (variant === 'error' ? 'alert' : 'status'));
+	const role = $derived(variant === 'error' ? 'alert' : 'status');
 	const iconSizeClass = 'h-3.5 w-3.5';
 	const basePaddingClass = $derived(compact ? 'py-1.5! px-2! text-2xs!' : 'py-2! px-2.5! text-xs!');
 	const iconBtnClass = $derived(
@@ -103,7 +101,7 @@
 {#if title}
 	<div
 		{id}
-		role={resolvedRole}
+		{role}
 		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {toneTextClass(
 			variant,
 			soft,
@@ -130,7 +128,7 @@
 {:else}
 	<div
 		{id}
-		role={resolvedRole}
+		{role}
 		class="alert {VARIANT_CLASSES[variant]} {soft ? 'alert-soft' : ''} {toneTextClass(
 			variant,
 			soft,
