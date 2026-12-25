@@ -130,6 +130,9 @@ function withPanesOfWindow(arrangement: Arrangement): Arrangement {
 	const next = structuredClone(arrangement);
 	const panes = panesOf(next);
 	for (const pane of panes) if (!PANE_IDS.includes(pane)) takePanes(next, [pane]);
+	next.collapsedGroups = next.collapsedGroups
+		?.map((group) => group.filter((pane) => PANE_IDS.includes(pane)))
+		.filter((group) => group.length > 0);
 	const missing = PANE_IDS.filter((pane) => !panes.includes(pane));
 	for (const pane of missing) next.right.unshift(newColumn([pane]));
 	return missing.reduce((arrangement, pane) => collapsePanes(arrangement, [pane]), next);

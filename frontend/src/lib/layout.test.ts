@@ -366,3 +366,11 @@ describe('panes dragged together out of a window that widened meanwhile', () => 
 		expect(shape(moved)).toEqual([['explorer/params+readme'], []]);
 	});
 });
+
+describe('an arrangement saved where there were more panes', () => {
+	it('keeps nothing of the ones this window lacks, also among the collapsed', () => {
+		const saved = collapsePanes(DEFAULT_ARRANGEMENT, ['explorer', 'agent']);
+		saved.right = [...saved.right, { width: 520, slots: [{ height: 1, panes: ['agent'] }] }];
+		expect(parseArrangement(JSON.stringify(saved)).collapsedGroups).toEqual([['explorer']]);
+	});
+});
