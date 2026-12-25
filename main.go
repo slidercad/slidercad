@@ -18,29 +18,17 @@ func main() {
 		log.Fatalf("Failed to initialize config store: %v", err)
 	}
 
-	subSDK, err := fs.Sub(slidercadSDKFS, "python")
-	if err != nil {
-		log.Fatalf("Failed to mount embedded slidercad Python package: %v", err)
-	}
-
+	sdk := mustSub(slidercadSDKFS, "python", "slidercad Python package")
 	workerMgr := worker.NewManager(workerFS)
-	workerMgr.SetSDKAssets(subSDK)
+	workerMgr.SetSDKAssets(sdk)
 	dialogs := desktop.NewDialogs()
 
 	srv := server.New(cfgStore, workerMgr, dialogs)
 	srv.SetVersion(appVersion)
-	subDemo, err := fs.Sub(demoLibraryFS, "examples/demo_library")
-	if err != nil {
-		log.Fatalf("Failed to mount embedded demo library: %v", err)
-	}
-	srv.SetScaffoldAssets(subDemo)
-	srv.SetSDKAssets(subSDK)
-	srv.SetCLIAssets(cliFS, workerFS, subSDK)
-	subSkill, err := fs.Sub(modelingSkillFS, "skills/slidercad-modeling")
-	if err != nil {
-		log.Fatalf("Failed to mount embedded modeling skill: %v", err)
-	}
-	srv.SetSkillAssets(subSkill)
+	srv.SetScaffoldAssets(mustSub(demoLibraryFS, "examples/demo_library", "demo library"))
+	srv.SetSDKAssets(sdk)
+	srv.SetCLIAssets(cliFS, workerFS, sdk)
+	srv.SetSkillAssets(mustSub(modelingSkillFS, "skills/slidercad-modeling", "modeling skill"))
 
 	app := desktop.New(desktop.Options{
 		Server:  srv,
@@ -59,4 +47,13 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// mustSub returns the folder dir of an embedded filesystem; what names its content if that fails.
+func mustSub(fsys fs.FS, dir, what string) fs.FS {
+	sub, err := fs.Sub(fsys, dir)
+	if err != nil {
+		log.Fatalf("Failed to mount embedded %s: %v", what, err)
+	}
+	return sub
 }

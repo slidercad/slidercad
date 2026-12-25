@@ -24,16 +24,13 @@ var cliFS embed.FS
 //go:embed python/slidercad/*.py python/slidercad/py.typed
 var slidercadSDKFS embed.FS
 
-// The demo library mirrors slidercad-models file for file, __init__.py included, so the
-// patterns name the underscore files explicitly: a glob would carry them, but `all:` on the
-// directory would also sweep in __pycache__.
+// The demo library mirrors slidercad-models file for file. Naming the kinds of file, rather than the
+// folder with `all:`, keeps __pycache__ out.
 //
 //go:embed examples/demo_library/AGENTS.md
 //go:embed examples/demo_library/gridfinity_bin/*.py examples/demo_library/gridfinity_bin/*.json examples/demo_library/gridfinity_bin/*.md
-//go:embed examples/demo_library/components/gridfinity_base/__init__.py examples/demo_library/components/gridfinity_base/*.py examples/demo_library/components/gridfinity_base/*.json
-//go:embed examples/demo_library/components/gridfinity_label_holder/__init__.py examples/demo_library/components/gridfinity_label_holder/*.py examples/demo_library/components/gridfinity_label_holder/*.json
-//go:embed examples/demo_library/components/gridfinity_stacking_lip/__init__.py examples/demo_library/components/gridfinity_stacking_lip/*.py examples/demo_library/components/gridfinity_stacking_lip/*.json
-//go:embed examples/demo_library/specs/magnet_disc/__init__.py examples/demo_library/specs/magnet_disc/*.py examples/demo_library/specs/magnet_disc/*.json
+//go:embed examples/demo_library/components/*/*.py examples/demo_library/components/*/*.json
+//go:embed examples/demo_library/specs/*/*.py examples/demo_library/specs/*/*.json
 var demoLibraryFS embed.FS
 
 //go:embed skills/slidercad-modeling/SKILL.md skills/slidercad-modeling/references/*.md
