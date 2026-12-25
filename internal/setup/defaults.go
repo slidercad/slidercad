@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -83,7 +84,7 @@ func ExpandPath(p string) string {
 
 // InspectProjectDir inspects a folder path without running Python so UI feedback is instant.
 func InspectProjectDir(dir string) ProjectDirInfo {
-	clean := ExpandPath(dir)
+	clean := config.ExpandPath(dir)
 	info := ProjectDirInfo{Path: clean}
 	if clean == "" {
 		return info
@@ -182,7 +183,6 @@ func countLikelyModels(root string) int {
 // Defaults computes OS-aware suggested download/venv locations and scans
 // common directories for existing build123d repositories.
 func Defaults() DefaultsResult {
-	home, _ := os.UserHomeDir()
 	studioVenv, _ := config.StudioVenvDir()
 	res := DefaultsResult{
 		StudioVenvDir:    studioVenv,
@@ -190,27 +190,12 @@ func Defaults() DefaultsResult {
 		OS:               runtime.GOOS,
 	}
 
-	if home == "" {
+	baseDir := config.DefaultWorkspaceDir()
+	if baseDir == "" { // no home folder
 		return res
 	}
-
-	baseDir := config.DefaultWorkspaceDir()
-
-	// Scan managed libraries directory and common directories for existing projects.
-	searchCandidates := []string{}
-	if baseDir != "" {
-		if entries, err := os.ReadDir(baseDir); err == nil {
-			for _, entry := range entries {
-				if strings.HasPrefix(entry.Name(), ".") {
-					continue
-				}
-				if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-					searchCandidates = append(searchCandidates, filepath.Join(baseDir, entry.Name()))
-				}
-			}
-		}
-	}
-	searchCandidates = append(searchCandidates,
+	home, _ := os.UserHomeDir()
+	res.DetectedProjects = detectProjects(append(subdirs(baseDir),
 		filepath.Join(home, "Documents", "models"),
 		filepath.Join(home, "Documents", "slidercad-models"),
 		filepath.Join(home, "slidercad-models"),
@@ -219,56 +204,59 @@ func Defaults() DefaultsResult {
 		filepath.Join(home, "Projects", "slidercad-models"),
 		filepath.Join(home, "projects", "slidercad-models"),
 		filepath.Join(home, "src", "slidercad-models"),
-	)
+	))
 
-	seen := map[string]struct{}{}
-	var seenInfos []os.FileInfo
-	for _, cand := range searchCandidates {
-		info := InspectProjectDir(cand)
-		if !info.Exists || !info.IsDir || !info.HasModels {
+	res.DefaultDownloadDir = FreeDir(baseDir, StarterDirName)
+	// An existing my-models folder is the user's own library from an earlier setup: reuse it.
+	res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
+	return res
+}
+
+// subdirs lists the folders in dir, linked ones included and hidden ones not.
+func subdirs(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		displayPath := info.Path
-		if resolved, err := filepath.EvalSymlinks(info.Path); err == nil && resolved != "" {
-			displayPath = resolved
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			out = append(out, filepath.Join(dir, entry.Name()))
 		}
-		key := filepath.Clean(displayPath)
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(key)
-		}
-		if _, dup := seen[key]; dup {
+	}
+	return out
+}
+
+// detectProjects returns the folders that hold models, each once however many of dirs lead to it.
+func detectProjects(dirs []string) []DetectedProject {
+	projects := []DetectedProject{}
+	var seen []os.FileInfo
+	for _, dir := range dirs {
+		info := InspectProjectDir(dir)
+		if !info.HasModels {
 			continue
 		}
-		st, statErr := os.Stat(displayPath)
-		if statErr == nil {
-			dup := false
-			for _, prev := range seenInfos {
-				if os.SameFile(st, prev) {
-					dup = true
-					break
-				}
-			}
-			if dup {
-				continue
-			}
-			seenInfos = append(seenInfos, st)
+		path := info.Path
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
 		}
-		seen[key] = struct{}{}
-		res.DetectedProjects = append(res.DetectedProjects, DetectedProject{
-			Path:        displayPath,
-			Name:        filepath.Base(displayPath),
+		st, err := os.Stat(path)
+		if err != nil || slices.ContainsFunc(seen, func(prev os.FileInfo) bool { return os.SameFile(prev, st) }) {
+			continue
+		}
+		seen = append(seen, st)
+		projects = append(projects, DetectedProject{
+			Path:        path,
+			Name:        filepath.Base(path),
 			ModelCount:  info.ModelCount,
 			HasAgentsMD: info.HasAgentsMD,
 			Source:      info.Source,
 		})
 	}
-
-	if baseDir != "" {
-		res.DefaultDownloadDir = FreeDir(baseDir, StarterDirName)
-		// An existing my-models folder is the user's own library from an earlier setup: reuse it.
-		res.DefaultMyModelsDir = filepath.Join(baseDir, MyModelsDirName)
-	}
-	return res
+	return projects
 }
 
 // FreeDir returns the first available directory among base/name, base/name-2, ...

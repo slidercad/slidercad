@@ -135,7 +135,7 @@ func downloadUV(ctx context.Context, opts uvDownloadOptions, onEvent func(Instal
 		return "", err
 	}
 
-	targetPath := ExpandPath(opts.TargetPath)
+	targetPath := config.ExpandPath(opts.TargetPath)
 	if targetPath == "" {
 		var err error
 		targetPath, err = config.StudioUVPath()

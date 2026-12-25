@@ -10,10 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 // InstallOptions configures automated shared SliderCAD virtual environment creation and package setup.
@@ -191,7 +191,7 @@ func InstallEnvironment(
 
 // venvDir is the virtual environment this run targets.
 func (o InstallOptions) venvDir() (string, error) {
-	if dir := ExpandPath(o.TargetVenvDir); dir != "" {
+	if dir := config.ExpandPath(o.TargetVenvDir); dir != "" {
 		return dir, nil
 	}
 	dir, err := config.StudioVenvDir()
@@ -203,7 +203,7 @@ func (o InstallOptions) venvDir() (string, error) {
 
 // uvPath is the uv executable to run, bootstrapping it when none is installed.
 func (o InstallOptions) uvPath(ctx context.Context, emit func(InstallEvent)) (string, error) {
-	if uv := ExpandPath(o.UVPath); uv != "" {
+	if uv := config.ExpandPath(o.UVPath); uv != "" {
 		return uv, nil
 	}
 	uv, err := EnsureUV(ctx, emit)
@@ -331,22 +331,19 @@ func scanLinesOrCR(data []byte, atEOF bool) (advance int, token []byte, err erro
 // FindRequirementsFiles returns deduplicated requirements.txt files present in libraryRoots.
 func FindRequirementsFiles(libraryRoots []string) []string {
 	out := []string{}
-	seen := map[string]struct{}{}
+	seen := map[string]bool{}
 	for _, root := range libraryRoots {
-		clean := ExpandPath(root)
+		clean := config.ExpandPath(root)
 		if clean == "" {
 			continue
 		}
 		reqFile := filepath.Join(clean, "requirements.txt")
-		key := reqFile
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(key)
-		}
-		if _, dup := seen[key]; dup {
+		key := fsutil.PathKey(reqFile)
+		if seen[key] {
 			continue
 		}
 		if st, err := os.Stat(reqFile); err == nil && !st.IsDir() {
-			seen[key] = struct{}{}
+			seen[key] = true
 			out = append(out, reqFile)
 		}
 	}

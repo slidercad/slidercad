@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 type rawCandidate struct {
@@ -29,149 +31,149 @@ func isWindowsStoreStub(p string) bool {
 	return strings.Contains(norm, "/microsoft/windowsapps/")
 }
 
+// candidateList collects the interpreters to probe, each path once.
+type candidateList struct {
+	found []rawCandidate
+	seen  map[string]bool
+}
+
+// add appends an interpreter that exists. One the user configured is kept even when it is missing or a
+// Store stub, so that its probe can say what is wrong with it.
+func (l *candidateList) add(path, source, detail string) {
+	path = config.ExpandPath(path)
+	if path == "" {
+		return
+	}
+	configured := source == "configured"
+	resolved, ok := resolveInterpreter(path)
+	if !ok {
+		if configured {
+			l.found = append(l.found, rawCandidate{path: path, source: source, detail: detail})
+		}
+		return
+	}
+	if !configured && isWindowsStoreStub(resolved) {
+		return
+	}
+	key := fsutil.PathKey(resolved)
+	if l.seen[key] {
+		return
+	}
+	l.seen[key] = true
+	l.found = append(l.found, rawCandidate{path: resolved, source: source, detail: detail})
+}
+
+func (l *candidateList) addAll(paths []string, source string) {
+	for _, path := range paths {
+		l.add(path, source, "")
+	}
+}
+
+// resolveInterpreter looks a bare command up on PATH and checks that an absolute path is a file.
+func resolveInterpreter(path string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		resolved, err := exec.LookPath(path)
+		return resolved, err == nil
+	}
+	st, err := os.Stat(path)
+	return path, err == nil && !st.IsDir()
+}
+
+// collectCandidatePaths lists the interpreters on this computer. When two sources name the same path the
+// first one labels it, so the order below matters.
 func collectCandidatePaths(ctx context.Context, libraryRoots []string, explicitPython string) []rawCandidate {
-	var out []rawCandidate
-	seenPath := map[string]struct{}{}
+	list := &candidateList{seen: map[string]bool{}}
 
-	add := func(p, source, detail string) {
-		p = ExpandPath(p)
-		if p == "" {
-			return
-		}
-		if source != "configured" && isWindowsStoreStub(p) {
-			return
-		}
-		if !filepath.IsAbs(p) {
-			resolved, err := exec.LookPath(p)
-			if err != nil {
-				if source == "configured" {
-					out = append(out, rawCandidate{path: p, source: source, detail: detail})
-				}
-				return
-			}
-			p = resolved
-			if source != "configured" && isWindowsStoreStub(p) {
-				return
-			}
-		} else {
-			st, err := os.Stat(p)
-			if err != nil || st.IsDir() {
-				if source == "configured" {
-					out = append(out, rawCandidate{path: p, source: source, detail: detail})
-				}
-				return
-			}
-		}
-		key := filepath.Clean(p)
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(key)
-		}
-		if _, dup := seenPath[key]; dup {
-			return
-		}
-		seenPath[key] = struct{}{}
-		out = append(out, rawCandidate{path: p, source: source, detail: detail})
+	studioPython := config.StudioVenvPython()
+	if config.SamePath(explicitPython, studioPython) {
+		list.add(explicitPython, "studio_venv", "")
+	} else {
+		list.add(explicitPython, "configured", "")
 	}
+	list.add(studioPython, "studio_venv", "")
 
-	studioPy := config.StudioVenvPython()
-
-	// 1. Explicitly configured interpreter (preserve studio_venv label if it points to SliderCAD's managed venv)
-	if strings.TrimSpace(explicitPython) != "" {
-		source := "configured"
-		if studioPy != "" {
-			a := filepath.Clean(ExpandPath(explicitPython))
-			b := filepath.Clean(studioPy)
-			if runtime.GOOS == "windows" {
-				if strings.EqualFold(a, b) {
-					source = "studio_venv"
-				}
-			} else if a == b {
-				source = "studio_venv"
-			}
-		}
-		add(explicitPython, source, "")
-	}
-
-	// 2. Shared SliderCAD-managed virtual environment
-	if studioPy != "" {
-		add(studioPy, "studio_venv", "")
-	}
-
-	// 3. Existing virtual environments inside configured libraries
 	for _, root := range libraryRoots {
-		cleanRoot := ExpandPath(root)
-		if cleanRoot == "" {
-			continue
-		}
-		if venvPy := config.FindDirVenvPython(cleanRoot); venvPy != "" {
-			add(venvPy, "library_venv", filepath.Base(cleanRoot))
-		}
+		list.add(config.FindDirVenvPython(root), "library_venv", filepath.Base(config.ExpandPath(root)))
 	}
 
-	// 4. PATH lookups (default python3/python plus any versioned python3.X binaries)
-	pathNames := []string{"python3", "python"}
-	if runtime.GOOS == "windows" {
-		pathNames = []string{"python", "python3"}
+	list.addAll(pathPythons(), "path")
+	if condaPrefix := strings.TrimSpace(os.Getenv("CONDA_PREFIX")); condaPrefix != "" {
+		list.add(condaPython(condaPrefix), "conda", "")
 	}
-	for _, name := range pathNames {
-		if p, err := exec.LookPath(name); err == nil {
-			add(p, "path", "")
+
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "windows" {
+		list.addWindowsLocations(ctx, home)
+	} else {
+		list.addUnixLocations(home)
+	}
+	return list.found
+}
+
+func (l *candidateList) addWindowsLocations(ctx context.Context, home string) {
+	l.addAll(discoverPyLauncherPaths(ctx), "system")
+	if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
+		l.addAll(globDescending(localAppData, "Programs", "Python", "Python3*", "python.exe"), "system")
+	}
+	l.addAll(homeCondaPythons(home), "conda")
+}
+
+func (l *candidateList) addUnixLocations(home string) {
+	if home != "" {
+		l.add(filepath.Join(home, ".pyenv", "shims", "python3"), "pyenv", "")
+		l.addAll(globDescending(home, ".pyenv", "versions", "*", "bin", "python3"), "pyenv")
+	}
+	l.addAll(homeCondaPythons(home), "conda")
+	systemDirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}
+	for _, dir := range systemDirs {
+		l.add(filepath.Join(dir, "python3"), "system", "")
+	}
+	l.addAll(findVersionedPythons(systemDirs), "system")
+}
+
+// pathPythons returns the interpreters on PATH: the default ones, then any python3.<minor>.
+func pathPythons() []string {
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python", "python3"}
+	}
+	var found []string
+	for _, name := range names {
+		if path, err := exec.LookPath(name); err == nil {
+			found = append(found, path)
 		}
 	}
 	if runtime.GOOS != "windows" {
-		for _, p := range findVersionedPythons(filepath.SplitList(os.Getenv("PATH"))) {
-			add(p, "path", "")
-		}
+		found = append(found, findVersionedPythons(filepath.SplitList(os.Getenv("PATH")))...)
 	}
+	return found
+}
 
-	// 5. Conda, pyenv, and standard OS install locations
-	home, _ := os.UserHomeDir()
-	if condaPrefix := strings.TrimSpace(os.Getenv("CONDA_PREFIX")); condaPrefix != "" {
-		if runtime.GOOS == "windows" {
-			add(filepath.Join(condaPrefix, "python.exe"), "conda", "")
-		} else {
-			add(filepath.Join(condaPrefix, "bin", "python"), "conda", "")
-		}
-	}
-
+// condaPython is the interpreter of the conda installation or environment at prefix.
+func condaPython(prefix string) string {
 	if runtime.GOOS == "windows" {
-		for _, p := range discoverPyLauncherPaths(ctx) {
-			add(p, "system", "")
-		}
-		if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
-			matches, _ := filepath.Glob(filepath.Join(localAppData, "Programs", "Python", "Python3*", "python.exe"))
-			sort.Sort(sort.Reverse(sort.StringSlice(matches)))
-			for _, m := range matches {
-				add(m, "system", "")
-			}
-		}
-		if home != "" {
-			for _, dir := range []string{"miniconda3", "anaconda3", "miniforge3", "mambaforge"} {
-				add(filepath.Join(home, dir, "python.exe"), "conda", "")
-			}
-		}
-	} else {
-		if home != "" {
-			add(filepath.Join(home, ".pyenv", "shims", "python3"), "pyenv", "")
-			pyenvMatches, _ := filepath.Glob(filepath.Join(home, ".pyenv", "versions", "*", "bin", "python3"))
-			sort.Sort(sort.Reverse(sort.StringSlice(pyenvMatches)))
-			for _, m := range pyenvMatches {
-				add(m, "pyenv", "")
-			}
-			for _, dir := range []string{"miniconda3", "anaconda3", "miniforge3", "mambaforge"} {
-				add(filepath.Join(home, dir, "bin", "python"), "conda", "")
-			}
-		}
-		sysDirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}
-		for _, dir := range sysDirs {
-			add(filepath.Join(dir, "python3"), "system", "")
-		}
-		for _, p := range findVersionedPythons(sysDirs) {
-			add(p, "system", "")
-		}
+		return filepath.Join(prefix, "python.exe")
 	}
+	return filepath.Join(prefix, "bin", "python")
+}
 
-	return out
+func homeCondaPythons(home string) []string {
+	if home == "" {
+		return nil
+	}
+	var paths []string
+	for _, dir := range []string{"miniconda3", "anaconda3", "miniforge3", "mambaforge"} {
+		paths = append(paths, condaPython(filepath.Join(home, dir)))
+	}
+	return paths
+}
+
+// globDescending returns the paths matching a pattern in reverse order, which puts newer versions first.
+func globDescending(pattern ...string) []string {
+	matches, _ := filepath.Glob(filepath.Join(pattern...))
+	slices.Sort(matches)
+	slices.Reverse(matches)
+	return matches
 }
 
 // findVersionedPythons scans directories for python3.<minor> binaries

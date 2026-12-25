@@ -143,7 +143,7 @@ var probeTimeout = 15 * time.Second
 
 // ProbeExecutable runs a fast metadata probe against a single Python executable.
 func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail string) PythonCandidate {
-	cleanPath := ExpandPath(pythonPath)
+	cleanPath := config.ExpandPath(pythonPath)
 	cand := PythonCandidate{
 		Path:         cleanPath,
 		Source:       source,
