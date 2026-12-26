@@ -358,8 +358,8 @@ Changed values: height=30, tab=heavy
 
 - `Changed values` are those the user has changed from the preset and not saved,
   each in the form `--with` takes. Any `--with` goes on top of them.
-- When the app shows a failure, it follows, with the last line of the traceback
-  that is in one of your libraries:
+- When the app shows a failure, it follows, with the lines of your libraries
+  that raised it:
 
     ```text
     Error on screen: A fillet or chamfer failed, often because its radius is too large for the edge. (ValueError: Failed creating a fillet with radius of 6, ...)
@@ -374,9 +374,9 @@ Changed values: height=30, tab=heavy
 - Every value on screen comes next, before the parameters and their defaults.
 - With `--json` they are in `current`: `preset`, `changed` and, after a failure,
   `error`. That has `stage` (`load`, `build` or `reference`) and `message`, with
-  `summary` and `traceback` when the app has them, and `location` (`file`,
-  `library_id`, `rel_path`, `line`, `function`, `code`) when the traceback names
-  a place in one of your libraries.
+  `summary` and `traceback` when the app has them, and `trace`, as
+  `check --json` has it, when the traceback names a place in one of your
+  libraries.
 - When several SliderCAD windows are open, it is the one whose model or values
   changed last.
 - It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and

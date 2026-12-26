@@ -16,15 +16,13 @@ from typing import Any, NamedTuple
 
 from slidercad.presets import component_picks, resolve_preset
 
-from . import evaluate, presets
+from slidercad_worker import errors as worker_errors
+from slidercad_worker.state import WorkerState
+
+from . import evaluate, presets, workspace
 
 OPEN_MODEL_ENV = "SLIDERCAD_OPEN_MODEL_FILE"
 
-# One frame as Python prints it, with its line of source. A SyntaxError names no function.
-_FRAME = re.compile(
-    r'^ *File "(?P<file>[^"\n]+)", line (?P<line>\d+)(?:, in (?P<function>.+))?$(?:\n {4}(?P<code>.+)$)?',
-    re.MULTILINE,
-)
 # Reference geometry is a warning in the app, which has no plain words for what it means.
 _REFERENCE_SUMMARY = "The part built, but its reference geometry did not."
 
@@ -65,30 +63,14 @@ def read() -> OpenModel:
     )
 
 
-def screen_error(error: Mapping[str, str], libraries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """The error on screen, with the place in a library where it was raised, when its traceback names one."""
-    for frame in reversed(list(_FRAME.finditer(error.get("traceback") or ""))):
-        file = Path(frame["file"])
-        # A library may hold its own virtual environment, whose packages are not the user's code.
-        if not file.is_absolute() or "site-packages" in file.parts:
-            continue
-        for library in libraries:
-            root = Path(library["root"]).resolve()
-            if not file.resolve().is_relative_to(root):
-                continue
-            location = {
-                "file": str(file),
-                "library_id": library["id"],
-                "rel_path": file.resolve().relative_to(root).as_posix(),
-                "line": int(frame["line"]),
-            }
-            location.update({key: frame[key].strip() for key in ("function", "code") if frame[key]})
-            return {**error, "location": location}
-    return dict(error)
+def screen_error(error: Mapping[str, str], state: WorkerState) -> dict[str, Any]:
+    """The error on screen, with `trace`, the library lines that raised it, when its traceback names any."""
+    trace = worker_errors.printed_library_frames(error.get("traceback") or "", workspace.library_roots(state))
+    return {**error, "trace": trace} if trace else dict(error)
 
 
-def error_lines(error: Mapping[str, Any], library_id: str) -> list[str]:
-    """What failed and where, for text output. A file of the open model's library is named from its root."""
+def error_lines(error: Mapping[str, Any], lib_root: Path) -> list[str]:
+    """What failed and where, for text output."""
     message, summary = error["message"], error.get("summary")
     # The app's message leaves out the exception's type, without which a KeyError is only a name.
     named = re.findall(rf"^([A-Za-z_][\w.]*): {re.escape(message)}", error.get("traceback") or "", re.MULTILINE)
@@ -99,13 +81,8 @@ def error_lines(error: Mapping[str, Any], library_id: str) -> list[str]:
         label, summary = "Warning on screen: ", _REFERENCE_SUMMARY
     first, *rest = (f"{summary} ({message})" if summary else message).splitlines()
     indent = " " * len(label)
-    lines = [f"{label}{first}", *(f"{indent}{line}" for line in rest)]
-    if location := error.get("location"):
-        file = location["rel_path"] if location["library_id"] == library_id else location["file"]
-        function = f" in {location['function']}" if "function" in location else ""
-        code = f": {location['code']}" if "code" in location else ""
-        lines.append(f"{indent}at {file}:{location['line']}{function}{code}")
-    return lines
+    places = workspace.trace_lines(error.get("trace") or (), lib_root)
+    return [f"{label}{first}", *(f"{indent}{line}" for line in [*rest, *places])]
 
 
 def changed_values(

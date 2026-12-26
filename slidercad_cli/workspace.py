@@ -408,14 +408,23 @@ class Failure(NamedTuple):
 
 def failure(state: WorkerState, exc: BaseException, lib_root: Path, message: str = "") -> Failure:
     """What went wrong (`message`, else as a build error reads) and where in the libraries it was raised."""
-    trace = worker_errors.library_frames(exc, [Path(lib["root"]) for lib in state.libraries])
+    trace = worker_errors.library_frames(exc, library_roots(state))
+    return Failure(message or _format_build_error(exc), trace_lines(trace, lib_root), trace)
+
+
+def library_roots(state: WorkerState) -> list[Path]:
+    return [Path(lib["root"]) for lib in state.libraries]
+
+
+def trace_lines(trace: Sequence[Mapping[str, Any]], lib_root: Path) -> list[str]:
+    """Where an error was raised, as `Failure.lines` has it. Files in `lib_root` are named from there."""
     lines = []
     for index, frame in enumerate(trace):
         where = f"{'from' if index else 'at'} {display_path(Path(frame['file']), lib_root)}:{frame['line']}"
         if frame["function"]:
             where += f" in {frame['function']}"
         lines.append(f"{where}: {frame['code']}")
-    return Failure(message or _format_build_error(exc), lines, trace)
+    return lines
 
 
 def resolve_failure(state: WorkerState, exc: Exception, lib_root: Path) -> Failure:

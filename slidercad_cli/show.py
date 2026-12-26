@@ -141,7 +141,7 @@ def run_show(
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
         if open_model.error:
-            result["current"]["error"] = current.screen_error(open_model.error, list(state.libraries))
+            result["current"]["error"] = current.screen_error(open_model.error, state)
     if item["kind"] == "script" or item["error"]:
         return result
 
@@ -294,7 +294,8 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(changed) or 'none'}")
     if error := payload["current"].get("error"):
-        lines.extend(current.error_lines(error, payload["library_id"]))
+        lib_root = Path(payload["path"]).parents[len(Path(payload["file"]).parts) - 1]
+        lines.extend(current.error_lines(error, lib_root))
     return lines
 
 

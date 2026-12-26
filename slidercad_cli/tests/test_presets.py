@@ -382,7 +382,8 @@ def test_show_current_says_what_failed_on_screen_and_where(
     assert cli_main(["show", "--current", "--json"]) == 0
     shown = json.loads(capsys.readouterr().out)["current"]["error"]
     assert shown["traceback"] == traceback
-    assert (shown["location"]["file"], shown["location"]["line"]) == (str(source), 12)
+    code = "fillet(edges, radius=6)"
+    assert shown["trace"] == [{"file": str(source), "line": 12, "function": "create_box", "code": code}]
 
     # Reference geometry is a warning, and a model that does not import still says what is open.
     open_in_app(model="lib/box", error={"stage": "reference", "message": "Preview failed: no wall"})
