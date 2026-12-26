@@ -10,6 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **`slidercad-cli check --sliders` tries every slider, switch and choice** of a model at its ends and reports the values that fail to build, that the model refuses, that break a part into pieces or lift it off the print bed, and the controls that do nothing.
 - **`slidercad-cli check`, `export` and `preview` say where a model failed**: the file, line, function and source line of each step through your libraries, instead of only the error message. `check` says an error that several presets share once.
 - **`slidercad-cli check`, `export` and `preview` take a model's ID**, as `list` prints it, as well as a file. `export` and `preview` also take a model's folder.
 - **Make and delete folders in the Explorer.** Right-click a library or folder for **New Folder…**, and a folder for **Delete…**. A folder with something in it goes to the Trash or Recycle Bin, after showing you its models, its other files and what imports from it; in server mode only empty folders can be deleted.

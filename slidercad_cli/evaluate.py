@@ -57,15 +57,42 @@ def case_with(
 
     fields = state.get_schema(str(meta["id"])).get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields)
-    for setting in on_screen:
-        try:
-            _apply_setting(case.params, fields, bundles, picks, setting)
-        except workspace.SetupError as exc:  # not something the caller typed
-            raise ValueError(str(exc)) from exc
-    for setting in settings:
-        _apply_setting(case.params, fields, bundles, picks, setting)
-    bind_values(case.params, fields)
+    try:
+        apply_settings(case.params, fields, bundles, picks, on_screen)
+    except workspace.SetupError as exc:  # not something the caller typed
+        raise ValueError(str(exc)) from exc
+    apply_settings(case.params, fields, bundles, picks, settings)
     return CaseWithPicks(case, picks)
+
+
+def apply_settings(
+    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], settings: Sequence[str]
+) -> None:
+    """Change `values` and `picks` by each `PATH=VALUE` in order, as edits in the app do, and apply `bind=`.
+
+    Raises SetupError for a setting the model does not take.
+    """
+    for setting in settings:
+        _apply_setting(values, fields, bundles, picks, setting)
+    bind_values(values, fields)
+
+
+def field_answers(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    fields: Sequence[Field],
+    values: Values,
+    bundles: Bundles,
+    picks: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    """An entry for each field and group of `values`: whether it shows, and its limits as the model gives them.
+
+    Raises ValueError when the params class refuses the values.
+    """
+    answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
+    if answer.get("error"):
+        raise ValueError(answer["error"])
+    return list(_field_answers(fields, values, values, answer["fields"], bundles, picks))
 
 
 def evaluate(
@@ -86,13 +113,10 @@ def evaluate(
         raise workspace.SetupError(f"Unknown preset {preset!r} (available: {', '.join(known)})")
     (preset_key, values, _), picks = case_with(state, meta, preset, settings, on_screen)
     bundles = workspace.collect_component_bundles(state, fields)
-    answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
-    if answer.get("error"):
-        raise ValueError(answer["error"])
     return {
         "preset": preset_key,
         "with": [*on_screen, *settings],
-        "fields": list(_field_answers(fields, values, values, answer["fields"], bundles, picks)),
+        "fields": field_answers(state, meta, fields, values, bundles, picks),
     }
 
 

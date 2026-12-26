@@ -23,7 +23,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import geometry, items, presets, readme, workspace
+from . import geometry, items, presets, readme, sliders, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -40,6 +40,7 @@ def _check_item(
     facts: Mapping[str, Any] | None = None,
     details: Sequence[str] = (),
     trace: Sequence[Mapping[str, Any]] = (),
+    settings: Sequence[str] = (),
 ) -> dict[str, Any]:
     """One result. `details` are the lines that text output adds under the message."""
     item: dict[str, Any] = {
@@ -52,6 +53,8 @@ def _check_item(
         item["key"] = key
     if path is not None:
         item["path"] = path
+    if settings:
+        item["with"] = list(settings)
     if scope is not None:
         item["scope"] = scope
     if facts is not None:
@@ -224,13 +227,17 @@ def _check_builds(
     has_preview: bool,
     lib_root: Path,
     add: _AddCheck,
+    keep: Callable[[dict[str, Any], Any, str], None] | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Build every case, and Base's reference geometry when there is any. Returns the cases that built."""
+    """Build every case, and Base's reference geometry when there is any. Returns the cases that built.
+
+    `keep` is given what each of those built, with its export file name.
+    """
     built = []
     for case_key, resolved_params in resolved_cases:
         label = f"[{case_key}] "
         try:
-            _, result, build_ms, _ = state.build_shape(model_id, resolved_params)
+            _, result, build_ms, stem = state.build_shape(model_id, resolved_params)
         except Exception as exc:
             if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
@@ -239,6 +246,8 @@ def _check_builds(
             continue
         if _check_geometry(result, meta, build_ms, add, label=label, key=case_key):
             built.append((case_key, resolved_params))
+            if keep is not None:
+                keep(resolved_params, result, stem)
             if has_preview and case_key == "base":
                 _check_preview(state, model_id, meta, resolved_params, lib_root, add)
     return built
@@ -345,6 +354,7 @@ def _check_single_entry(
     *,
     preset_filter: str | None,
     no_build: bool,
+    with_sliders: bool,
 ) -> dict[str, Any]:
     py_path: Path = entry["path"]
     file_label = workspace.display_path(py_path, entry.get("lib_root"))
@@ -462,8 +472,13 @@ def _check_single_entry(
     preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
     user_presets = _UserPresets(state, meta, presets_doc, preset_filter, add)
 
-    def check_user_presets() -> None:
-        _check_user_presets(state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build)
+    sweep = sliders.Sweep(state, meta, lib_root) if with_sliders and role != "spec" else None
+    keep = sweep.keep if sweep else None
+
+    def check_user_presets() -> list[sliders.Start]:
+        return _check_user_presets(
+            state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build, keep=keep
+        )
 
     if role == "spec":
         is_the_users = preset_filter in user_presets.keys or user_presets.unreadable
@@ -487,10 +502,17 @@ def _check_single_entry(
     if cases:
         resolved_cases = [(key, resolve_preset(defaults, fields, entry, components)) for key, entry in cases]
         if not no_build:
-            resolved_cases = _check_builds(state, model_id, meta, resolved_cases, has_preview, lib_root, add)
+            resolved_cases = _check_builds(state, model_id, meta, resolved_cases, has_preview, lib_root, add, keep)
         if resolved_cases:
             _check_answers(state, meta, module, fields, components, resolved_cases, lib_root, add)
-    check_user_presets()
+            if sweep:
+                picks = {key: dict((entry or {}).get("component_presets") or {}) for key, entry in cases}
+                starts = [sliders.Start(key, params, picks[key]) for key, params in resolved_cases]
+                sweep.run(starts, fields, components, add)
+    user_starts = check_user_presets()
+    # The user's presets are only a starting point when one was asked for by name.
+    if sweep and not cases and user_starts:
+        sweep.run(user_starts, fields, workspace.collect_component_bundles(state, fields), user_presets.add)
     return finish(**out_meta)
 
 
@@ -568,17 +590,21 @@ def _check_user_presets(
     lib_root: Path,
     *,
     no_build: bool,
-) -> None:
-    """Check what the user has saved for the model as the app opens it: with their component presets too."""
+    keep: Callable[[dict[str, Any], Any, str], None] | None,
+) -> list[sliders.Start]:
+    """Check what the user has saved for the model as the app opens it: with their component presets too.
+
+    Returns those presets that built.
+    """
     if not user.entries:
-        return
+        return []
     fields = schema_resp.get("fields") or []
     try:
         components = workspace.collect_component_bundles(state, fields)
     except Exception as exc:
         message = f"{type(exc).__name__}: {exc}"
         _add_failure(user.add, "component-error", workspace.failure(state, exc, lib_root, message))
-        return
+        return []
 
     is_spec = meta.get("role") == "spec"
     own = {preset["key"] for preset in user.presets if preset["source"] == "user"}
@@ -588,7 +614,7 @@ def _check_user_presets(
             user.add(diag["code"], diag["severity"], diag["message"], key=diag.get("key"), path=diag.get("path"))
             problems += 1
     if not user.presets:
-        return
+        return []
     if not problems:
         user.add("schema", "ok", f"valid ({', '.join(user.keys)})")
 
@@ -597,11 +623,13 @@ def _check_user_presets(
     if is_spec:
         specs = {k: {"params": p} for k, p in cases}
         _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), specs, None, user.add)
-        return
+        return []
     if not no_build:
-        cases = _check_builds(state, str(meta["id"]), meta, cases, False, lib_root, user.add)
+        cases = _check_builds(state, str(meta["id"]), meta, cases, False, lib_root, user.add, keep)
     if cases:
         _check_answers(state, meta, module, fields, components, cases, lib_root, user.add)
+    picks = {preset["key"]: dict(preset.get("component_presets") or {}) for preset in user.presets}
+    return [] if no_build else [sliders.Start(key, params, picks[key]) for key, params in cases]
 
 
 def run_check(
@@ -611,16 +639,22 @@ def run_check(
     preset: str | None = None,
     no_build: bool = False,
     strict: bool = False,
+    with_sliders: bool = False,
     config_path: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Run checks on `targets` and return `(exit_code, report_dict)`."""
+    if with_sliders and no_build:
+        raise workspace.SetupError("--sliders builds the model, so it cannot go with --no-build")
     state, resolved_targets = items.open_targets(targets, extra_libraries, config_path=config_path)
     entries = workspace.resolve_targets(state, resolved_targets)
     if not entries:
         raise workspace.SetupError("No SliderCAD models found in the given path(s)")
 
     with workspace.model_output_to_stderr():
-        file_reports = [_check_single_entry(state, entry, preset_filter=preset, no_build=no_build) for entry in entries]
+        file_reports = [
+            _check_single_entry(state, entry, preset_filter=preset, no_build=no_build, with_sliders=with_sliders)
+            for entry in entries
+        ]
 
     def fails(check: Mapping[str, Any]) -> bool:
         # The user's own presets never fail their library's check, unless one was asked for by name.
@@ -680,7 +714,7 @@ def format_human_report(report: Mapping[str, Any]) -> str:
     for f in report.get("files") or []:
         kind = f.get("kind") or "model"
         lines.append(f"{f['file']} [{kind}]")
-        for chk in _merge_presets(f.get("checks") or []):
+        for chk in _merge_presets(sliders.merge_tries(f.get("checks") or [])):
             tag = tag_map.get(chk["severity"], chk["severity"])
             lines.append(f"  {tag}  {chk['message']}")
             lines.extend(f"          {line}" for line in chk.get("details") or ())
@@ -702,6 +736,7 @@ def run(args: Any) -> int:
         preset=args.preset,
         no_build=bool(args.no_build),
         strict=bool(args.strict),
+        with_sliders=bool(args.sliders),
     )
     if args.json:
         print(json.dumps(report, indent=2))

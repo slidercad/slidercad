@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -135,6 +136,62 @@ def _part(name: str, shape: Any) -> Part:
         solids=len(solids),
         pieces=tuple(sorted(pieces, key=lambda piece: sum(piece.size), reverse=True)),
     )
+
+
+@dataclass(frozen=True)
+class Fingerprint:
+    """What tells one part from another that only looks like it: name, colour and what is measured of it."""
+
+    name: str
+    colour: tuple[str, float]
+    faces: int
+    measures: tuple[float, ...]  # volume, area, centre of mass and every corner
+
+
+# How much a measure may differ between two builds of the same shape, relative to its size.
+_SAME = 1e-6
+
+
+def fingerprint(result: Any, root_name: str) -> tuple[Fingerprint, ...]:
+    """Each part of what a model returned, to tell whether two builds gave the same thing."""
+    parts = []
+    for name, shape, colour, alpha, _ in tessellate.collect_named_parts(result, root_name):
+        bounds = shape_bounds(shape)
+        box = (*bounds.low, *bounds.high) if bounds else ()
+        sizes = tuple(float(v) for v in (getattr(shape, "volume", None), getattr(shape, "area", None)) if v is not None)
+        find_faces = getattr(shape, "faces", None)
+        faces = len(find_faces()) if callable(find_faces) else 0
+        measures = (*box, *sizes, *_centre(shape), *_corners(shape))
+        parts.append(Fingerprint(name, (colour, alpha), faces, measures))
+    return tuple(parts)
+
+
+def same_shape(one: tuple[Fingerprint, ...], other: tuple[Fingerprint, ...]) -> bool:
+    return len(one) == len(other) and all(
+        (a.name, a.colour, a.faces, len(a.measures)) == (b.name, b.colour, b.faces, len(b.measures))
+        and all(math.isclose(x, y, rel_tol=_SAME, abs_tol=_SAME) for x, y in zip(a.measures, b.measures, strict=True))
+        for a, b in zip(one, other, strict=True)
+    )
+
+
+def _centre(shape: Any) -> tuple[float, ...]:
+    """The centre of mass, or nothing for a shape that cannot give one, such as a bare line."""
+    find_centre = getattr(shape, "center", None)
+    if not callable(find_centre):
+        return ()
+    try:
+        centre = find_centre()
+        return (centre.X, centre.Y, centre.Z)
+    except Exception:
+        return ()
+
+
+def _corners(shape: Any) -> Iterable[float]:
+    """Every vertex, in order of place. Mirroring a part, or moving two legs apart, can leave all else as it was."""
+    find_vertices = getattr(shape, "vertices", None)
+    points = [(v.X, v.Y, v.Z) for v in find_vertices()] if callable(find_vertices) else []
+    for point in sorted(points, key=lambda p: tuple(round(v, 4) for v in p)):
+        yield from point
 
 
 def shape_bounds(shape: Any) -> Bounds | None:

@@ -10,7 +10,7 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <id or path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--no-build] [--sliders] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
@@ -47,8 +47,8 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad_worker.bootstrap.ensure_bundled_sdk`, matching the app worker.
 
 What a model's code prints goes to `stderr` in every command, so `stdout` holds
-only the command's own output: `--json` stays valid JSON and `export` prints only
-paths.
+only the command's own output: `--json` stays valid JSON and `export` prints
+only paths.
 
 ---
 
@@ -83,9 +83,8 @@ the model.
 ### `check <id or path>...`
 
 Validates each model, component, spec, and helper named, or under a folder
-named. A
-file stops at its first failing step, except that every preset is built, so one
-that fails does not hide the next:
+named. A file stops at its first failing step, except that every preset is
+built, so one that fails does not hide the next:
 
 1. **Classification**: parses AST via discovery (`parse_error`, near-miss
    diagnostics such as `entrypoint-misnamed`, `entrypoint-missing`, and
@@ -150,6 +149,60 @@ left out.
 
 Presets that fail with the same message at the same place share one line,
 `[base, wide, tall] ...`.
+
+#### `--sliders`
+
+The steps above build only presets, so a slider that breaks the part at one end
+passes them. `--sliders` also moves each control of every model and component,
+one at a time, from a preset that built, and builds the result. It takes from a
+few seconds to several minutes for each model, so run it once a model is ready.
+It cannot go with `--no-build`.
+
+```bash
+slidercad-cli check my-lib/hook --sliders
+```
+
+| Control                     | What is tried                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| Number                      | The lowest and highest value it offers, the model's own `min` and `max` included |
+| Switch (`bool`)             | The other state                                                                  |
+| Choice                      | Every other choice                                                               |
+| Optional or `enabled` group | Switched on if it is off, and off if it is on                                    |
+| Component or spec picker    | Every other preset that fits, or a spread of 8 when there are more               |
+
+Text, lists, hidden fields, what `bind=` sets and what a spec holds are not
+tried. Each control is tried once, from Base, or else from the first preset that
+shows it. What is in a section that no preset switches on is tried with the
+section switched on. With `--preset KEY`, everything starts from that preset,
+which may be one of the user's.
+
+Each try is named by its settings, such as `[hook.reach=12.0]`, or
+`[wide: hook.reach=12.0]` from the preset `wide`. `show` takes the same, so
+`show my-lib/hook --preset wide --with hook.reach=12.0` shows the values.
+
+| Code                 | Severity | Meaning                                                                                                              |
+| -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
+| `slider-build-error` | error    | It fails to build or gives invalid geometry                                                                          |
+| `slider-refused`     | warning  | The model's own code raises `ValueError` for the value                                                               |
+| `slider-splits-part` | warning  | A part of a model becomes several solids that do not join                                                            |
+| `slider-off-the-bed` | warning  | A model that was on the print bed no longer is                                                                       |
+| `slider-no-effect`   | warning  | A control of a model changes nothing that is built, in any preset that shows it or with the controls beside it moved |
+
+A refusal tells the user what is wrong, which is better than a broken part, but
+a control that only offers values the model takes is better still: give `min` or
+`max` a function of the other values, hide the field with `when`, or filter a
+spec's presets with `compatible`. A control that changes nothing usually needs
+`when`, or `bind=` or `hidden` when a parent model sets the value. Changing only
+the export file name, reference geometry or a part's name or colour counts as a
+change.
+
+The components a model builds in have their own controls tried as part of the
+model. On its own, a component may come in pieces that the model joins, or have
+a value that only the model reads, so it gets only the first two codes.
+
+Text output gives one line to tries that went wrong the same way, such as
+`[sizing.a=0.0, sizing.a=50.0]`, and the last line says how much was tried and
+which controls no preset shows. `--json` keeps an item for each try.
 
 #### Exit Codes
 
@@ -216,9 +269,10 @@ Presets that fail with the same message at the same place share one line,
 ```
 
 Check `severity` is `"ok"`, `"warning"`, or `"error"`. `key` (preset key) and
-`path` (dotted parameter/group path) are included when applicable. `scope` is
-`"user"` on a check of the user's presets, and left out otherwise. Each preset
-keeps its own item.
+`path` (dotted parameter/group path) are included when applicable. `with`, on a
+`--sliders` item, is the list of `PATH=VALUE` settings tried on top of the
+preset `key`. `scope` is `"user"` on a check of the user's presets, and left out
+otherwise. Each preset keeps its own item.
 
 - `geometry`, on a `build` or `script` item, is in mm and mm³: the `size`, `min`
   and `max` corners of the whole result, its `volume`, how many `solids` it has,
