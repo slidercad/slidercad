@@ -27,6 +27,8 @@ from . import (
     dynamic,
     errors,
     export,
+    folder_imports,
+    folders,
     library_isolation,
     model_loader,
     qualify_imports,
@@ -39,6 +41,9 @@ from . import (
 MAX_RENDER_CACHE = 24
 
 MAX_RENDER_CACHE_BYTES = 128 * 1024 * 1024
+
+# How many of a folder's other files its description names; the rest are only counted.
+MAX_NAMED_FILES = 8
 
 
 def _estimate_render_payload_bytes(payload: dict[str, Any]) -> int:
@@ -265,7 +270,81 @@ class WorkerState:
         """
         with self.lock:
             models, lib_errors = scan()
-            return {"ok": True, "models": models, "library_errors": lib_errors, "libraries": self.library_info()}
+            return {
+                "ok": True,
+                "models": models,
+                "library_errors": lib_errors,
+                "libraries": self.library_info(),
+                "empty_folders": self.empty_folders(),
+            }
+
+    def empty_folders(self) -> list[dict[str, Any]]:
+        """The folders that hold nothing, which no model's path would show the Explorer."""
+        with self.lock:
+            return [
+                {
+                    "library_id": lib["id"],
+                    "path": rel,
+                    "labels": [discovery.humanize_name(segment) for segment in rel.split("/")],
+                }
+                for lib in self.libraries
+                for rel in folders.empty_folders(lib["root"])
+            ]
+
+    def describe_folder(self, library_id: str, path: str, imports: bool = True) -> dict[str, Any]:
+        """What deleting the folder `path` of a library would take with it.
+
+        `leftovers` lists everything in an empty folder, in the order it can be removed. With
+        `imports`, also which files elsewhere import from the folder.
+        """
+        with self.lock:
+            lib = self.libraries.get(library_id)
+            if lib is None:
+                raise errors.HttpError(404, f"Unknown library: {library_id}")
+            root: Path = lib["root"]
+            folder = root / path
+            if not path or ".." in Path(path).parts or folder == root or not folder.is_relative_to(root):
+                raise errors.HttpError(400, "Folder must be inside the library")
+            if not folder.is_dir():
+                raise errors.HttpError(404, f"Folder not found: {path}")
+
+            try:
+                contents = list(folders.entries(str(folder)))
+            except OSError as exc:
+                raise errors.HttpError(422, f"Could not read everything in this folder: {exc}") from exc
+            empty = folders.is_empty(contents)
+
+            found, _ = self.discover_models()
+            models = [
+                meta for meta in found if meta["library_id"] == library_id and Path(meta["path"]).is_relative_to(folder)
+            ]
+            model_files = {Path(meta["path"]).relative_to(folder).as_posix() for meta in models}
+            others = [
+                entry.path
+                for entry in contents
+                if entry.kind in ("file", "link") and not entry.generated and entry.path not in model_files
+            ]
+
+            imported_by: list[dict[str, str]] = []
+            imports_checked = True
+            if imports and not empty:
+                try:
+                    imported_by, imports_checked = folder_imports.importers(self.libraries, folder)
+                except Exception:
+                    traceback.print_exc()
+                    imports_checked = False
+
+            return {
+                "ok": True,
+                "empty": empty,
+                "models": [{"id": meta["id"], "name": meta["name"]} for meta in models],
+                "other_files": {"count": len(others), "names": sorted(others)[:MAX_NAMED_FILES]},
+                "repository": any(entry.kind == "repository" for entry in contents),
+                "imported_by": imported_by,
+                "imports_checked": imports_checked,
+                "leftovers": [entry.path for entry in contents] if empty else [],
+                "fingerprint": folders.fingerprint(contents),
+            }
 
     def library_info(self) -> dict[str, dict[str, Any]]:
         """Each library's library.json reading and its unmet `requires`, by library id.
