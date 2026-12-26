@@ -366,12 +366,14 @@ def test_cli_preview_mocked(
 ) -> None:
     lib, model_py = _write_basic_library(tmp_path)
     preview_calls: list[bool] = []
+    built: list[dict[str, Any]] = []
 
     def fake_build_shape(
         self: WorkerState, model_id: str, params_dict: dict[str, Any]
     ) -> tuple[dict[str, Any], Any, float, str]:
         meta = self.get_model_meta(model_id)
         self.last_build = {"params_obj": params_dict}
+        built.append(params_dict)
         low, high = SimpleNamespace(X=-10, Y=-10, Z=-10), SimpleNamespace(X=10, Y=10, Z=10)
         cube = SimpleNamespace(
             bounding_box=lambda: SimpleNamespace(min=low, max=high), solids=lambda: [None], volume=8000.0
@@ -416,6 +418,20 @@ def test_cli_preview_mocked(
         assert len(preview_calls) == 1
     finally:
         out_png.unlink(missing_ok=True)
+
+    # --with changes what is built, and gets a file of its own
+    built.clear()
+    assert cli_main(["preview", str(model_py), "--size", "192"]) == 0
+    plain = Path(capsys.readouterr().out.splitlines()[0])
+    assert cli_main(["preview", str(model_py), "--size", "192", "--with", "width=25"]) == 0
+    changed = Path(capsys.readouterr().out.splitlines()[0])
+    try:
+        assert changed != plain and changed.is_file()
+        assert [params["width"] for params in built] == [10.0, 25.0]
+    finally:
+        plain.unlink(missing_ok=True)
+        changed.unlink(missing_ok=True)
+    assert cli_main(["preview", str(model_py), "--with", "depth=1"]) == 2
 
     # --out, --no-reference and --section
     preview_calls.clear()

@@ -25,6 +25,10 @@ def _reconfigure_streams() -> None:
                 pass
 
 
+def _add_with_argument(parser: argparse.ArgumentParser, help: str) -> None:
+    parser.add_argument("--with", dest="settings", action="append", default=[], metavar="PATH=VALUE", help=help)
+
+
 def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slidercad-cli",
@@ -158,6 +162,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     )
     preview_parser.add_argument("file", help="Model file to preview")
     preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")
+    _add_with_argument(preview_parser, "Draw it with this value changed, on top of --preset or Base (repeatable)")
     preview_parser.add_argument(
         "--out",
         default=None,
@@ -168,6 +173,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "--size",
         type=int,
         default=1536,
+        metavar="PX",
         help="Image width in pixels; its height is two thirds of it (default: 1536)",
     )
     preview_parser.add_argument(

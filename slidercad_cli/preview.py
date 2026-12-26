@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import math
 import sys
 import tempfile
@@ -14,7 +15,7 @@ from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
 
-from . import geometry, presets, render, workspace
+from . import evaluate, geometry, presets, render, workspace
 
 if TYPE_CHECKING:
     import numpy as np
@@ -184,7 +185,9 @@ def run(args: argparse.Namespace) -> int:
     fallback_stem = Path(str(meta["path"])).stem
 
     try:
-        cases = workspace.resolve_model_cases(state, meta, preset_key=args.preset, all_presets=False)
+        (case_key, params_dict, preset), _ = evaluate.case_with(state, meta, args.preset, args.settings)
+    except workspace.SetupError:  # a --with the model does not take
+        raise
     except (ValueError, TypeError, worker_errors.HttpError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -192,7 +195,6 @@ def run(args: argparse.Namespace) -> int:
         print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
         return 1
 
-    case_key, params_dict, preset = cases[0]
     try:
         _, result, _, raw_stem = state.build_shape(model_id, params_dict)
         preview_result = None
@@ -223,6 +225,10 @@ def run(args: argparse.Namespace) -> int:
             preset_slug = worker_export.sanitize_filename_stem(args.preset, "preset")
             if preset_slug not in stem:
                 stem = f"{stem}_{preset_slug}"
+        if args.settings:
+            # A file of its own, so that it can be compared with the one without these settings.
+            settings = "\n".join(args.settings).encode()
+            stem = f"{stem}_with_{hashlib.sha256(settings).hexdigest()[:8]}"
         out_path = (Path(tempfile.gettempdir()) / "slidercad-preview" / f"{stem}.png").resolve()
 
     render.write_png(out_path, sheet)

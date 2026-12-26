@@ -15,7 +15,7 @@ slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <file> [--preset KEY] [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli preview <file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -336,12 +336,17 @@ the part's colour and outlined, so walls and floors show their thickness. Any
 other surface there is something seen beyond the plane.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
+  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or value
+  the model does not take exits `2`.
 - **`--section AXIS[=MM]`** (default: `y`, through the middle of the part): cut
   across `x`, `y` or `z`, at a position in mm, such as `--section z=2`. Across X
   is seen from the right, Y from the front and Z from above. A position outside
   the part is an error that says the part's range.
 - **`--out FILE.png`**: destination PNG path (default:
-  `<temp>/slidercad-preview/<stem>.png`, outside every library).
+  `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
+  holds the preset's key and, with `--with`, a short code for those settings, so
+  that both can be compared with the plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
   The height is two thirds of it.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
