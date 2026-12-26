@@ -1,6 +1,7 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentCommand, AgentListener, AgentState } from '../lib/agentStream';
+import type { AgentCommand, AgentListener } from '../lib/agentStream';
+import type { AgentState } from '../lib/types';
 
 const { sent, page } = vi.hoisted(() => {
 	// Only the desktop app's window has this pane, which is settled as the modules load.

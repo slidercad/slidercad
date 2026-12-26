@@ -214,7 +214,7 @@ type exportRequest struct {
 	Params  map[string]any       `json:"params"`
 	Format  string               `json:"format"`
 	Quality config.ExportQuality `json:"quality,omitempty"`
-	// LinearDeflection and AngularDeflection are for the custom quality only.
+	// For the custom quality only, as is AngularDeflection.
 	LinearDeflection  *float64 `json:"linear_deflection,omitempty"`
 	AngularDeflection *float64 `json:"angular_deflection,omitempty"`
 	Filename          string   `json:"filename,omitempty"`

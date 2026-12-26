@@ -8,7 +8,9 @@
 - **Svelte 5 runes:** Use `$state`, `$derived`, `$effect`, and `$props`; do not
   use legacy Svelte 4 `$:` or `export let`.
 - **Strict TypeScript:** Maintain `strict: true` and avoid `any`. Centralize
-  shared API and domain types in `src/lib/types.ts`.
+  shared API and domain types in `src/lib/types.ts`. API types are generated
+  from the Go structs into `apiTypes.gen.ts` and re-exported there: change the
+  struct and run `go run ./tools/apitypes`, never the TypeScript.
 - **Separation of concerns:** Keep pure logic and API clients in `src/lib/*.ts`
   with co-located Vitest suites (`*.test.ts`); keep `.svelte` components focused
   on presentation and interaction.

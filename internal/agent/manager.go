@@ -89,7 +89,7 @@ type SessionInfo struct {
 	// StartedAt is in Unix milliseconds.
 	StartedAt int64 `json:"started_at"`
 	Running   bool  `json:"running"`
-	// Stopped and ExitCode say how it ended: by SliderCAD, or by itself with a code.
+	// How it ended: stopped by SliderCAD, or by itself with an exit code.
 	Stopped  bool `json:"stopped"`
 	ExitCode int  `json:"exit_code"`
 }

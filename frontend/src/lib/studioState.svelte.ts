@@ -55,7 +55,12 @@ import type {
 	UpdateCheck,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
-	LibraryChangeResponse,
+	LibraryAdoptResponse,
+	LibraryUpdateResponse,
+	OkResponse,
+	UpdateLibraryRequest,
+	PresetValuesPayload,
+	Stoppable,
 	LibraryStatus,
 	ComponentPresetBundle,
 	Config,
@@ -695,17 +700,14 @@ export class StudioState {
 	}
 
 	/** Records an untracked library's origin when it matches `commit`; throws ApiRequestError otherwise. */
-	async adoptLibrary(id: string, commit: string): Promise<LibraryChangeResponse> {
+	async adoptLibrary(id: string, commit: string): Promise<Stoppable<LibraryAdoptResponse>> {
 		const resp = await api.adoptLibrary(id, commit);
 		await this.afterLibraryChange(resp);
 		return resp;
 	}
 
 	/** Updates a library to `commit`. The worker reloads and the model list refreshes through file-changed. */
-	async updateLibrary(
-		id: string,
-		opts: { commit: string; discard_modified?: boolean; force?: boolean },
-	): Promise<LibraryChangeResponse> {
+	async updateLibrary(id: string, opts: UpdateLibraryRequest): Promise<Stoppable<LibraryUpdateResponse>> {
 		const resp = await api.updateLibrary(id, opts);
 		await this.afterLibraryChange(resp);
 		return resp;
@@ -715,7 +717,7 @@ export class StudioState {
 	 * Installs a library from GitHub, or adds one already downloaded, and points
 	 * the app at it. Throws ApiRequestError when the server refuses.
 	 */
-	async installLibrary(req: InstallLibraryRequest): Promise<InstallLibraryResponse> {
+	async installLibrary(req: InstallLibraryRequest): Promise<Stoppable<InstallLibraryResponse>> {
 		const resp = await api.installLibrarySource(req);
 		if (!resp.ok) return resp;
 		if (resp.config) await this.applySavedConfig(resp.config);
@@ -723,7 +725,7 @@ export class StudioState {
 		return resp;
 	}
 
-	private async afterLibraryChange(resp: LibraryChangeResponse): Promise<void> {
+	private async afterLibraryChange(resp: OkResponse): Promise<void> {
 		if (!resp.ok) return;
 		// The library's origin lives in config, so re-read it alongside the status.
 		await Promise.all([this.loadConfig(), this.refreshLibraryStatus()]);
@@ -1641,7 +1643,7 @@ export class StudioState {
 	}
 
 	/** The current values and component preset picks, as a preset save sends them. */
-	private presetValuesPayload(): api.PresetValuesPayload {
+	private presetValuesPayload(): PresetValuesPayload {
 		return { params: this.params, component_presets: this.selectedComponentPresets };
 	}
 

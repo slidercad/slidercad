@@ -25,6 +25,8 @@ const (
 )
 
 // changeKind is how a file in a read-only library changed.
+//
+//ts:export ReadOnlyChangeKind
 type changeKind string
 
 const (

@@ -1,5 +1,6 @@
 import { tick } from 'svelte';
-import { connectToAgent, type AgentConnection, type AgentState, type TerminalSize } from './agentStream';
+import { connectToAgent, type AgentConnection, type TerminalSize } from './agentStream';
+import type { AgentState } from './types';
 import { studio } from './studioState.svelte';
 import { workspaceLayout } from './workspaceLayout.svelte';
 

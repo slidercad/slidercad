@@ -120,10 +120,12 @@ type Preset struct {
 	// as saved, so the rest of the model still opens.
 	Error string `json:"error,omitempty"`
 	// UserLayer holds the user's changes to this library or base preset, when they have saved
-	// some; the preset engine lays them over Params.
+	// some; the preset engine lays them over Params. The preset keeps its source, and
+	// ResolvedParams already includes the changes.
 	UserLayer *Layer `json:"user_layer,omitempty"`
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
+	// Absent only when it would be empty.
 	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
 }
 
@@ -134,7 +136,8 @@ type PresetSummary struct {
 	Description string   `json:"description,omitempty"`
 	Source      string   `json:"source"`
 	Tags        []string `json:"tags,omitempty"`
-	UserLayer   bool     `json:"user_layer,omitempty"`
+	// UserLayer is set when the user has saved changes to this library or base preset.
+	UserLayer bool `json:"user_layer,omitempty"`
 }
 
 // ModelSummary holds the lightweight model-level tags and preset summaries read

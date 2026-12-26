@@ -4,6 +4,7 @@ import type { AppUpdateStatus } from './types';
 
 function status(overrides: Partial<AppUpdateStatus>): AppUpdateStatus {
 	return {
+		current_version: '0.3.0',
 		latest_version: '',
 		update_available: false,
 		is_dev: false,

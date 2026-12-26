@@ -51,8 +51,9 @@ type libraryStatus struct {
 	Source        string `json:"source,omitempty"`
 	ManifestError string `json:"manifest_error,omitempty"`
 	IsGitRepo     bool   `json:"is_git_repo"`
-	// GitRemote and GitBranch describe a git checkout for its tooltip.
+	// GitRemote is a git checkout's origin, credentials removed.
 	GitRemote string `json:"git_remote,omitempty"`
+	// GitBranch is a git checkout's branch, or short commit when detached.
 	GitBranch string `json:"git_branch,omitempty"`
 	// Updatable: tracked, and a plain folder SliderCAD may replace.
 	Updatable bool `json:"updatable"`
@@ -61,9 +62,10 @@ type libraryStatus struct {
 	Origin          *config.LibraryOrigin `json:"origin,omitempty"`
 	LatestCommit    string                `json:"latest_commit,omitempty"`
 	UpdateAvailable bool                  `json:"update_available"`
-	LocallyModified bool                  `json:"locally_modified"`
-	MissingRequires []missingRequirement  `json:"missing_requires"`
-	CompareURL      string                `json:"compare_url,omitempty"`
+	// LocallyModified: the files differ from what SliderCAD installed.
+	LocallyModified bool                 `json:"locally_modified"`
+	MissingRequires []missingRequirement `json:"missing_requires"`
+	CompareURL      string               `json:"compare_url,omitempty"`
 }
 
 //ts:export

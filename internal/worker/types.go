@@ -23,6 +23,8 @@ const (
 )
 
 // FieldType is the kind of value a parameter field holds, which decides its control.
+//
+//ts:export ParamFieldType
 type FieldType string
 
 const (
@@ -132,7 +134,7 @@ type ParamField struct {
 	Name  string    `json:"name"`
 	Path  string    `json:"path"`
 	Label string    `json:"label"`
-	Type  FieldType `json:"type" ts:"ParamFieldType"`
+	Type  FieldType `json:"type"`
 	// Default is absent on a spec's fields, which have none: its values live in its presets.
 	// RawMessage keeps an explicit null.
 	Default         json.RawMessage `json:"default,omitempty"`

@@ -121,6 +121,8 @@ describe('spec presets', () => {
 
 	it('builds the candidates from the usable presets of each spec with compatible', () => {
 		const bundle = {
+			id: 'lib/screw',
+			name: 'Screw',
 			defaults: {},
 			presets: [
 				{

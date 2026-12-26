@@ -247,6 +247,7 @@ describe('StudioState', () => {
 						resolved_params: { diameter: 8, thickness: 3 },
 					},
 				],
+				components: {},
 				preferred_key: preferredKey,
 			};
 		}
@@ -1153,6 +1154,7 @@ describe('StudioState agent skill update badge', () => {
 describe('StudioState app update badge', () => {
 	let state: StudioState;
 	const available = {
+		current_version: '0.3.0',
 		latest_version: '0.4.0',
 		update_available: true,
 		release_url: 'https://github.com/slidercad/slidercad/releases/tag/v0.4.0',
@@ -2202,6 +2204,8 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 			defaults: { tab: { length: 6 } },
 			components: {
 				'lib/components/tab': {
+					id: 'lib/components/tab',
+					name: 'Tab',
 					defaults: { length: 6 },
 					presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 				},

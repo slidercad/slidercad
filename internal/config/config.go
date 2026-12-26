@@ -57,7 +57,7 @@ func (t ThemeColors) Valid() bool {
 }
 
 // Layout is an arrangement of the window's panes that the user saved under a name. The arrangement is
-// the frontend's own JSON, kept as it is.
+// the frontend's own JSON, kept as it is: it may have been saved by another version.
 //
 //ts:export SavedLayout
 type Layout struct {

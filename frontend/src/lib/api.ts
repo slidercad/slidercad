@@ -1,57 +1,86 @@
 import type {
-	AppearanceConfig,
+	AdoptLibraryRequest,
+	AppearanceUpdate,
 	AppUpdateStatus,
-	LibrariesStatusResponse,
-	LibraryChangeResponse,
-	DynamicResponse,
 	CliStatus,
+	CompleteSetupRequest,
 	ConfigResponse,
-	DeletePresetResponse,
+	ConfigUpdate,
+	CreatePresetRequest,
+	DialogRequest,
 	DialogResponse,
+	DismissUpdateRequest,
+	DownloadStarterRequest,
+	DynamicRequest,
+	DynamicResponse,
+	ErrorResponse,
 	ExportFormat,
 	ExportOptions,
-	ExportQuality,
+	ExportRequest,
 	ExportResult,
+	InitContextRequest,
+	InstallEnvRequest,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
+	LayoutsUpdate,
+	LibrariesStatusResponse,
 	Library,
+	LibraryAdoptResponse,
+	LibraryUpdateResponse,
 	ModelDetailResponse,
 	ModelsResponse,
+	ModelTagsRequest,
+	ModelTagsResponse,
+	OkResponse,
 	OpenModelReport,
-	ReadmeResponse,
+	OpenURLRequest,
 	ParamsRecord,
+	PathEvent,
+	PathRequest,
+	PreferredPresetRequest,
+	PreferredPresetResponse,
 	PresetsResponse,
+	PresetVerificationRequest,
+	ReadmeResponse,
+	ReadOnlyLibraryChange,
 	RenameModelRequest,
 	RenameModelResponse,
+	RenamePresetRequest,
 	RenamePresetResponse,
+	RenderRequest,
 	RenderResponse,
-	Result,
 	ResolvedLibrarySource,
+	Result,
 	SavedLayout,
 	SavePresetResponse,
-	ReadOnlyLibraryChange,
 	ScaffoldRequest,
 	ScaffoldResponse,
-	SetModelTagsResponse,
-	SetPreferredPresetResponse,
-	SetPresetVerificationResponse,
 	SetupDefaultsResponse,
 	SetupDownloadResponse,
 	SetupInspectDirResponse,
 	SetupInstallEnvResponse,
-	SetupUpgradePreviewResponse,
 	SetupLogEvent,
+	SetupProbeRequest,
 	SetupProbeResponse,
 	SetupProgressEvent,
+	SetupUpgradePreviewResponse,
 	SkillChangeResponse,
 	SkillInstallCustomResponse,
+	SkillInstallRequest,
 	SkillInstallResponse,
+	SkillRemoveRequest,
 	SkillsStatusResponse,
+	Stoppable,
 	TransferFilesRequest,
 	TransferFilesResponse,
 	UpdateCheck,
+	UpdateDefaultsRequest,
 	UpdateDefaultsResponse,
-	VerificationStatus,
+	UpdateLibraryRequest,
+	UpdatePresetRequest,
+	UpgradePreviewRequest,
+	WindowState,
+	WorkerErrorEvent,
 } from './types';
 
 export class ApiRequestError extends Error {
@@ -77,7 +106,7 @@ function send(method: string, url: string, body?: unknown, signal?: AbortSignal)
 }
 
 /** What the server says went wrong, or nothing when the answer is not its JSON. */
-function readFailure(text: string): Partial<Record<'error' | 'code' | 'traceback' | 'summary', string>> {
+function readFailure(text: string): Partial<Omit<ErrorResponse, 'ok'>> {
 	let answer: unknown;
 	try {
 		answer = JSON.parse(text);
@@ -143,25 +172,20 @@ export function saveConfig(
 	libraries: Library[],
 	pythonPath: string,
 	exportDir: string,
-	extra?: {
-		onboarding_skipped?: boolean;
-		editor_command?: string;
-		slicer_command?: string;
-		export_quality?: ExportQuality;
-		check_for_updates?: boolean;
-	},
+	extra?: Omit<ConfigUpdate, 'libraries' | 'python_path' | 'export_dir'>,
 ): Promise<ConfigResponse> {
-	return post('/api/config', { libraries, python_path: pythonPath, export_dir: exportDir, ...extra });
+	const update = { libraries, python_path: pythonPath, export_dir: exportDir, ...extra };
+	return post('/api/config', update satisfies ConfigUpdate);
 }
 
 /** Saves how the app looks. Anything left out of `change` keeps its value. */
-export function saveAppearance(change: Partial<AppearanceConfig>): Promise<void> {
+export function saveAppearance(change: AppearanceUpdate): Promise<void> {
 	return post('/api/config/appearance', change);
 }
 
 /** Saves the user's own pane layouts, all of them at once. */
 export function saveLayouts(layouts: SavedLayout[]): Promise<void> {
-	return post('/api/config/layouts', { layouts });
+	return post('/api/config/layouts', { layouts } satisfies LayoutsUpdate);
 }
 
 export function getSetupDefaults(): Promise<SetupDefaultsResponse> {
@@ -169,36 +193,34 @@ export function getSetupDefaults(): Promise<SetupDefaultsResponse> {
 }
 
 export function inspectSetupDir(path: string): Promise<SetupInspectDirResponse> {
-	return post('/api/setup/inspect-dir', { path });
+	return post('/api/setup/inspect-dir', { path } satisfies PathRequest);
 }
 
 export function probeSetup(libraryRoots: string[], pythonPath = ''): Promise<SetupProbeResponse> {
 	return post('/api/setup/probe', {
 		library_roots: libraryRoots,
 		python_path: pythonPath,
-	});
+	} satisfies SetupProbeRequest);
 }
 
 /** Downloads the official starter library into `targetDir`; the server decides what is fetched. */
-export function downloadStarterProject(targetDir: string): Promise<SetupDownloadResponse> {
-	return post('/api/setup/download-project', { target_dir: targetDir });
+export function downloadStarterProject(targetDir: string): Promise<Stoppable<SetupDownloadResponse>> {
+	return post('/api/setup/download-project', { target_dir: targetDir } satisfies DownloadStarterRequest);
 }
 
 /** Creates (or reuses) a folder for the user's own models, with an AGENTS.md for agents. */
 export function createLibrary(path: string): Promise<SetupInspectDirResponse> {
-	return post('/api/setup/create-library', { path });
+	return post('/api/setup/create-library', { path } satisfies PathRequest);
 }
 
 /** Dry-runs an upgrade of build123d and ocp_tessellate in the managed environment. Changes nothing. */
-export function previewEnvUpgrade(libraryRoots: string[]): Promise<SetupUpgradePreviewResponse> {
-	return post('/api/setup/upgrade-preview', { library_roots: libraryRoots });
+export function previewEnvUpgrade(libraryRoots: string[]): Promise<Stoppable<SetupUpgradePreviewResponse>> {
+	const preview = { library_roots: libraryRoots } satisfies UpgradePreviewRequest;
+	return post('/api/setup/upgrade-preview', preview);
 }
 
 /** With `upgrade`, moves build123d and ocp_tessellate to newer versions instead of keeping what is installed. */
-export function installSetupEnv(payload: {
-	library_roots: string[];
-	upgrade?: boolean;
-}): Promise<SetupInstallEnvResponse> {
+export function installSetupEnv(payload: InstallEnvRequest): Promise<Stoppable<SetupInstallEnvResponse>> {
 	return post('/api/setup/install-env', payload);
 }
 
@@ -206,35 +228,31 @@ export function cancelSetupTask(): Promise<void> {
 	return post('/api/setup/cancel');
 }
 
-export function completeSetup(payload: {
-	libraries: Library[];
-	export_dir?: string;
-	python_path?: string;
-}): Promise<ConfigResponse> {
+export function completeSetup(payload: CompleteSetupRequest): Promise<ConfigResponse> {
 	return post('/api/setup/complete', payload);
 }
 
 export function browseProject(current = ''): Promise<DialogResponse> {
-	return post('/api/dialogs/project', { current });
+	return post('/api/dialogs/project', { current } satisfies DialogRequest);
 }
 
 export function browsePython(current = ''): Promise<DialogResponse> {
-	return post('/api/dialogs/python', { current });
+	return post('/api/dialogs/python', { current } satisfies DialogRequest);
 }
 
 export function browseExportDir(current = ''): Promise<DialogResponse> {
-	return post('/api/dialogs/export-dir', { current });
+	return post('/api/dialogs/export-dir', { current } satisfies DialogRequest);
 }
 
 export function windowMinimize(): Promise<void> {
 	return post('/api/window/minimize');
 }
 
-export function windowToggleMaximize(): Promise<{ maximized: boolean }> {
+export function windowToggleMaximize(): Promise<WindowState> {
 	return post('/api/window/toggle-maximize');
 }
 
-export function windowState(): Promise<{ maximized: boolean }> {
+export function windowState(): Promise<WindowState> {
 	return get('/api/window/state');
 }
 
@@ -250,19 +268,19 @@ export function scaffoldModel(payload: ScaffoldRequest): Promise<ScaffoldRespons
 	return post('/api/models/scaffold', payload);
 }
 
-export function openInEditor(path: string): Promise<Result> {
-	return post('/api/desktop/open-editor', { path });
+export function openInEditor(path: string): Promise<OkResponse> {
+	return post('/api/desktop/open-editor', { path } satisfies PathRequest);
 }
 
-export function revealFile(path: string): Promise<Result> {
-	return post('/api/desktop/reveal-file', { path });
+export function revealFile(path: string): Promise<OkResponse> {
+	return post('/api/desktop/reveal-file', { path } satisfies PathRequest);
 }
 
-export function openInSlicer(path: string): Promise<Result> {
-	return post('/api/desktop/open-slicer', { path });
+export function openInSlicer(path: string): Promise<OkResponse> {
+	return post('/api/desktop/open-slicer', { path } satisfies PathRequest);
 }
 
-export function listModels(): Promise<ModelsResponse> {
+export function listModels(): Promise<ModelsResponse & Result> {
 	return get('/api/models');
 }
 
@@ -271,7 +289,7 @@ export function getReadme(libraryId: string, dir: string): Promise<ReadmeRespons
 	return get(libraryUrl(libraryId, `/readme?dir=${encodeURIComponent(dir)}`));
 }
 
-export function getModel(modelId: string): Promise<ModelDetailResponse> {
+export function getModel(modelId: string): Promise<ModelDetailResponse & Result> {
 	return get(modelUrl(modelId));
 }
 
@@ -283,7 +301,8 @@ export function renderModel(
 	includePreview = true,
 ): Promise<RenderResponse> {
 	const preview = includePreview ? {} : { include_preview: false };
-	return post(modelUrl(modelId, '/render'), { params, ...preview }, signal);
+	const render = { params, ...preview } satisfies RenderRequest;
+	return post(modelUrl(modelId, '/render'), render, signal);
 }
 
 /** Says which model is on screen, for `slidercad-cli show --current`. Desktop only. */
@@ -298,7 +317,8 @@ export function evaluateDynamic(
 	specPresets: Record<string, Record<string, ParamsRecord>>,
 	signal?: AbortSignal,
 ): Promise<DynamicResponse> {
-	return post(modelUrl(modelId, '/dynamic'), { params, spec_presets: specPresets }, signal);
+	const request = { params, spec_presets: specPresets } satisfies DynamicRequest;
+	return post(modelUrl(modelId, '/dynamic'), request, signal);
 }
 
 function parseContentDispositionFilename(header: string | null, fallback: string): string {
@@ -316,7 +336,7 @@ export async function exportModel(
 	options: ExportOptions = {},
 ): Promise<ExportResult> {
 	const url = modelUrl(modelId, '/export');
-	const payload = { params, format, ...options };
+	const payload = { params, format, ...options } satisfies ExportRequest;
 	if (hasDesktop) return post(url, payload);
 
 	const res = await send('POST', url, payload);
@@ -343,17 +363,8 @@ export function getPresets(modelId: string): Promise<PresetsResponse> {
 	return get(modelUrl(modelId, '/presets'));
 }
 
-/** What a preset, or the model's own defaults, are saved from: the current values and component preset picks. */
-export interface PresetValuesPayload {
-	params: ParamsRecord;
-	component_presets?: Record<string, string>;
-}
-
 /** Adds a new preset; a name already in use is refused with 409 `preset_exists`. */
-export function createPreset(
-	modelId: string,
-	payload: PresetValuesPayload & { label: string; description: string; scope: string; tags?: string[] },
-): Promise<SavePresetResponse> {
+export function createPreset(modelId: string, payload: CreatePresetRequest): Promise<SavePresetResponse> {
 	return post(modelUrl(modelId, '/presets'), payload);
 }
 
@@ -361,11 +372,7 @@ export function createPreset(
  * Saves the current values into an existing preset. In `user` scope on a library or base preset
  * this saves the user's customizations over it.
  */
-export function updatePreset(
-	modelId: string,
-	key: string,
-	payload: PresetValuesPayload & { scope: string },
-): Promise<SavePresetResponse> {
+export function updatePreset(modelId: string, key: string, payload: UpdatePresetRequest): Promise<SavePresetResponse> {
 	return request('PUT', presetUrl(modelId, key), payload);
 }
 
@@ -382,35 +389,28 @@ export function revertPreset(modelId: string, key: string): Promise<SavePresetRe
 export function setPresetVerification(
 	modelId: string,
 	key: string,
-	payload: {
-		scope: string;
-		status: VerificationStatus;
-		note: string;
-	},
-): Promise<SetPresetVerificationResponse> {
+	payload: PresetVerificationRequest,
+): Promise<PresetsResponse> {
 	return request('PUT', presetUrl(modelId, key, '/verification'), payload);
 }
 
-export function deletePreset(modelId: string, key: string, scope: string): Promise<DeletePresetResponse> {
+export function deletePreset(modelId: string, key: string, scope: string): Promise<PresetsResponse> {
 	return request('DELETE', presetUrl(modelId, key, `?scope=${encodeURIComponent(scope)}`));
 }
 
 export function renamePreset(
 	modelId: string,
 	key: string,
-	payload: { scope: string; label: string; description: string; tags?: string[] },
+	payload: RenamePresetRequest,
 ): Promise<RenamePresetResponse> {
 	return request('PATCH', presetUrl(modelId, key), payload);
 }
 
-export function setPreferredPreset(modelId: string, key: string): Promise<SetPreferredPresetResponse> {
-	return post(modelUrl(modelId, '/presets/preferred'), { key });
+export function setPreferredPreset(modelId: string, key: string): Promise<PreferredPresetResponse> {
+	return post(modelUrl(modelId, '/presets/preferred'), { key } satisfies PreferredPresetRequest);
 }
 
-export function updateModelDefaults(
-	modelId: string,
-	payload: PresetValuesPayload & { dry_run: boolean; expected_sha256?: string },
-): Promise<UpdateDefaultsResponse> {
+export function updateModelDefaults(modelId: string, payload: UpdateDefaultsRequest): Promise<UpdateDefaultsResponse> {
 	return post(modelUrl(modelId, '/update-defaults'), payload);
 }
 
@@ -418,12 +418,8 @@ export function renameModel(modelId: string, payload: RenameModelRequest): Promi
 	return post(modelUrl(modelId, '/rename'), payload);
 }
 
-export function setModelTags(
-	modelId: string,
-	tags: string[],
-	scope?: 'library' | 'user',
-): Promise<SetModelTagsResponse> {
-	return request('PUT', modelUrl(modelId, '/tags'), { tags, scope });
+export function setModelTags(modelId: string, tags: string[], scope?: 'library' | 'user'): Promise<ModelTagsResponse> {
+	return request('PUT', modelUrl(modelId, '/tags'), { tags, scope } satisfies ModelTagsRequest);
 }
 
 interface SSEHandlers {
@@ -468,11 +464,11 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 
 		const on = <T>(name: string, handle: (data: T) => void) =>
 			source?.addEventListener(name, (evt: MessageEvent<string>) => handle(JSON.parse(evt.data) as T));
-		on<{ path: string }>('file-changed', ({ path }) => handlers.onFileChanged(path));
+		on<PathEvent>('file-changed', ({ path }) => handlers.onFileChanged(path));
 		on('presets-changed', handlers.onPresetsChanged);
 		on('readme-changed', handlers.onReadmeChanged);
 		on('readonly-library-changed', handlers.onReadOnlyLibraryChanged);
-		on<{ error: string }>('worker-error', ({ error }) => handlers.onWorkerError(error));
+		on<WorkerErrorEvent>('worker-error', ({ error }) => handlers.onWorkerError(error));
 		on('setup-progress', handlers.onSetupProgress);
 		on('setup-log', handlers.onSetupLog);
 	};
@@ -514,7 +510,7 @@ export function installSkills(
 		target_ids: targetIds,
 		replace_ids: replaceIds,
 		backup_ids: backupIds,
-	});
+	} satisfies SkillInstallRequest);
 }
 
 /**
@@ -527,7 +523,7 @@ export function installSkillCustom(): Promise<SkillInstallCustomResponse> {
 
 /** Stops tracking a custom skill folder by its server-issued ID without deleting files on disk. */
 export function removeSkillCustom(targetId: string): Promise<SkillChangeResponse> {
-	return post('/api/skills/custom/remove', { target_id: targetId });
+	return post('/api/skills/custom/remove', { target_id: targetId } satisfies SkillRemoveRequest);
 }
 
 /** Hides the skill-update notice until the embedded skill changes again. */
@@ -550,13 +546,13 @@ export function resolveLibrarySource(source: string): Promise<ResolvedLibrarySou
 }
 
 /** Installs a library from GitHub at an approved commit, or adds one already downloaded. Desktop mode only. */
-export function installLibrarySource(req: InstallLibraryRequest): Promise<InstallLibraryResponse> {
+export function installLibrarySource(req: InstallLibraryRequest): Promise<Stoppable<InstallLibraryResponse>> {
 	return post('/api/libraries/install-source', req);
 }
 
 /** Starts tracking an untracked library if its files match `commit` exactly. Desktop mode only. */
-export function adoptLibrary(id: string, commit: string): Promise<LibraryChangeResponse> {
-	return post(libraryUrl(id, '/adopt'), { commit });
+export function adoptLibrary(id: string, commit: string): Promise<Stoppable<LibraryAdoptResponse>> {
+	return post(libraryUrl(id, '/adopt'), { commit } satisfies AdoptLibraryRequest);
 }
 
 /**
@@ -564,10 +560,7 @@ export function adoptLibrary(id: string, commit: string): Promise<LibraryChangeR
  * unless `discard_modified` is set; `force` lets it replace a library that is
  * not read-only. Desktop mode only.
  */
-export function updateLibrary(
-	id: string,
-	opts: { commit: string; discard_modified?: boolean; force?: boolean },
-): Promise<LibraryChangeResponse> {
+export function updateLibrary(id: string, opts: UpdateLibraryRequest): Promise<Stoppable<LibraryUpdateResponse>> {
 	return post(libraryUrl(id, '/update'), opts);
 }
 
@@ -604,12 +597,12 @@ export function getAppUpdateStatus(check?: UpdateCheck): Promise<AppUpdateStatus
 
 /** Clears the update badge for `version` until a newer release appears. */
 export function dismissAppUpdate(version: string): Promise<AppUpdateStatus> {
-	return post('/api/updates/dismiss', { version });
+	return post('/api/updates/dismiss', { version } satisfies DismissUpdateRequest);
 }
 
 /** Opens a release or compare page in the default browser. Desktop mode only. */
-export function openExternalUrl(url: string): Promise<Result> {
-	return post('/api/desktop/open-url', { url });
+export function openExternalUrl(url: string): Promise<OkResponse> {
+	return post('/api/desktop/open-url', { url } satisfies OpenURLRequest);
 }
 
 /** Browser-download URL for the skill zip. Used in server mode only. */
@@ -619,5 +612,5 @@ export function skillDownloadUrl(): string {
 
 /** Writes an AGENTS.md for AI agents into each library that has none. */
 export function initLibraryContext(libraryIds: string[]): Promise<void> {
-	return post('/api/libraries/init-context', { library_ids: libraryIds });
+	return post('/api/libraries/init-context', { library_ids: libraryIds } satisfies InitContextRequest);
 }
