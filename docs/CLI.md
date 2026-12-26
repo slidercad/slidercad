@@ -47,8 +47,8 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad_worker.bootstrap.ensure_bundled_sdk`, matching the app worker.
 
 What a model's code prints goes to `stderr` in every command, so `stdout` holds
-only the command's own output: `--json` stays valid JSON and `export` prints only
-paths.
+only the command's own output: `--json` stays valid JSON and `export` prints
+only paths.
 
 ---
 
@@ -83,9 +83,8 @@ the model.
 ### `check <id or path>...`
 
 Validates each model, component, spec, and helper named, or under a folder
-named. A
-file stops at its first failing step, except that every preset is built, so one
-that fails does not hide the next:
+named. A file stops at its first failing step, except that every preset is
+built, so one that fails does not hide the next:
 
 1. **Classification**: parses AST via discovery (`parse_error`, near-miss
    diagnostics such as `entrypoint-misnamed`, `entrypoint-missing`, and
@@ -139,8 +138,8 @@ that preset is what is being checked, and its problems count like any other.
 
 **`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
 holds: `--preset KEY`, or Base without it, with each value changed as
-[`show --with`](#show-id-or-file) takes it. It runs the steps that `--preset KEY`
-runs, on those values only, and nothing is saved.
+[`show --with`](#show-id-or-file) takes it. It runs the steps that
+`--preset KEY` runs, on those values only, and nothing is saved.
 
 ```text
   FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
