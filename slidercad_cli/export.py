@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from slidercad_worker import cad_warmup
 from slidercad_worker import export as worker_export
+from slidercad_worker.state import WorkerState
 
 from . import evaluate, items, workspace
 
@@ -42,6 +45,11 @@ def _unique_stem(base_stem: str, case_key: str, used_stems: set[str]) -> str:
     unique = f"{candidate}_{idx}"
     used_stems.add(unique)
     return unique
+
+
+def _stem_without_settings(state: WorkerState, meta: Mapping[str, Any], preset: str | None) -> str:
+    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset)
+    return state.get_export_filename(str(meta["id"]), case.params)["export_filename"]
 
 
 def run(args: argparse.Namespace) -> int:
@@ -84,6 +92,9 @@ def run(args: argparse.Namespace) -> int:
             try:
                 _, _, _, raw_stem = state.build_shape(model_id, params_dict)
                 stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
+                if args.settings and stem == _stem_without_settings(state, meta, args.preset):
+                    # The model does not name its files by these values, and must not replace its usual one.
+                    stem += evaluate.file_name_suffix(args.settings)
                 stem = _unique_stem(stem, case_key, used_stems)
                 for fmt in formats:
                     out_path = out_dir / f"{stem}.{fmt}"

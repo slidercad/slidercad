@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -181,8 +181,13 @@ def part_lines(geometry: Geometry) -> list[str]:
     return [f"{part.name}: {size_text(part.bounds)} at {range_text(part.bounds)}" for part in geometry.parts]
 
 
+def belongs_on_bed(meta: Mapping[str, Any]) -> bool:
+    """Whether what it builds should lie on the print bed. A component may be drawn where a model needs it."""
+    return meta.get("parametric") is not False and (meta.get("role") or "model") == "model"
+
+
 def problems(geometry: Geometry, *, printable: bool) -> list[tuple[str, str]]:
-    """What looks wrong, as (code, message). `printable` is for a model, which should lie on the bed as returned."""
+    """What looks wrong, as (code, message). `printable` is for what `belongs_on_bed`."""
     found = []
     for part in geometry.split_parts:
         pieces = "; ".join(f"{size_text(piece)} at {range_text(piece)}" for piece in part.pieces[:4])

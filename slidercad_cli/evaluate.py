@@ -7,6 +7,7 @@ as the app would show them. Nothing is built.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 from collections.abc import Iterator, Mapping, Sequence
@@ -14,6 +15,7 @@ from typing import Any, NamedTuple
 
 from slidercad.presets import bind_values, resolve_component_preset
 
+from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
 
 from . import workspace
@@ -75,6 +77,19 @@ def case_with(
 def with_note(settings: Sequence[str]) -> str:
     """What follows a preset's key in a label when `--with` changed its values."""
     return f" with {', '.join(settings)}" if settings else ""
+
+
+def file_name_suffix(settings: Sequence[str]) -> str:
+    """What to add to a file name so that a model with these settings gets a file of its own, as `_width_40`."""
+    if not settings:
+        return ""
+    named = "_".join(
+        setting.partition("=")[0].rpartition(".")[2] + "_" + setting.partition("=")[2] for setting in settings
+    )
+    slug = worker_export.sanitize_filename_stem(named, "changed")
+    if len(slug) > 40:
+        slug = f"{slug[:31]}_{hashlib.sha256(named.encode()).hexdigest()[:8]}"
+    return f"_{slug}"
 
 
 def evaluate(

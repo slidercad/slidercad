@@ -15,7 +15,7 @@ slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <id or file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -400,8 +400,9 @@ defined:
   user's (colliding stems are disambiguated with `_<preset_key>`).
 - **`--with PATH=VALUE`** (repeatable): export with a value changed, on top of
   `--preset` or Base, as [`show --with`](#show-id-or-file) takes it. Not with
-  `--all-presets`. The file is named by `export_filename(params)` when the model
-  has it, else after the model, so it can replace an export of other values.
+  `--all-presets`. When `export_filename(params)` gives the name these values
+  would have had anyway, or the model has none, the changed values are added to
+  it (`tray_width_40.stl`), so the usual export is not replaced.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
@@ -420,19 +421,56 @@ followed on `stderr` by where it was raised, as in `check`.
 
 ### `preview <id or file>`
 
-Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
-one shared scale with flat Lambert shading and B-Rep edges:
+Draws a model as a PNG of six views, to see whether it is the right part. They
+are orthographic, at one shared scale:
+
+| Top row    | `iso`: from the front right, above      | `front`: across X and Z | `right`: across Y and Z   |
+| ---------- | --------------------------------------- | ----------------------- | ------------------------- |
+| Bottom row | `below`: from the back left, underneath | `top`: across X and Y   | `section`: cut through it |
+
+Each view is labelled with its name and the part's size along its axes, unless
+the image is too small for text. The views are framed on the printable part:
+reference geometry around it makes it at most 1.6 times smaller, and the rest
+runs off the edge.
+
+In the section, everything on the viewer's side of a plane is removed. Where the
+plane runs through a solid, the face it cuts is filled flat in a light tint of
+the part's colour and outlined, so walls and floors show their thickness. Any
+other surface there is something seen beyond the plane.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
+  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
+  value the model does not take exits `2`.
+- **`--section AXIS[=MM]`** (default: `y`, through the middle of the largest
+  part): cut across `x`, `y` or `z`, at a position in mm, such as
+  `--section z=2`. Across X is seen from the right, Y from the front and Z from
+  above. A position outside the part is an error that says the part's range.
 - **`--out FILE.png`**: destination PNG path (default:
-  `<temp>/slidercad-preview/<stem>.png`, outside every library).
-- **`--size PX`** (default `1024`, range `64`–`4096`): output square image size
-  in pixels.
+  `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
+  holds the preset's key and, with `--with`, a short code for those settings, so
+  that both can be compared with the plain one.
+- **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
+  The height is two thirds of it.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
 
-Prints the PNG path, view layout, scale (`px/mm`), and printable bounding box
-(`dx x dy x dz mm`) to `stdout`, and whether the preset is the user's or has
-their changes. Exit codes: `0` on success, `1` on preset/build error, `2` on
+Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
+then what `check` says of the geometry: its size, volume and parts, and a
+`warning:` line for each thing that looks wrong, such as solids that do not
+join. Geometry that is not valid is drawn too, with that as a warning. Last
+comes whether the preset is the user's or has their changes.
+
+```text
+/tmp/slidercad-preview/tslot_hook.png
+views: iso, front, right; below, top, section (top row; bottom row)
+scale: 5.67 px/mm
+section: across Y at 14.24 mm, seen from the front
+40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts
+Utility Hook: 40.0 x 34.0 x 14.0 mm at X 0.00 to 40.00, Y -17.00 to 17.00, Z 0.00 to 14.00
+Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.47, Z 0.00 to 7.63
+```
+
+Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
 followed on `stderr` by where it was raised, as in `check`.

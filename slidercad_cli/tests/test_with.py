@@ -95,3 +95,8 @@ def test_export_with_a_changed_value(tmp_path: Path) -> None:
 
     assert cli_main(["export", str(model), "--with", "width=25", "--out", str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "box_25.stl").is_file()
+
+    # A model that does not name its files by its values keeps its usual export.
+    model.write_text(model.read_text(encoding="utf-8").replace("def export_filename", "def _unused"), encoding="utf-8")
+    assert cli_main(["export", str(model), "--with", "width=25", "--out", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "box_width_25.stl").is_file()

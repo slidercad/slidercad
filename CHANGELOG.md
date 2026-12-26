@@ -23,6 +23,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **`slidercad-cli export` puts files in the export folder set in SliderCAD** when you give no `--out`, instead of the library's `exports` folder.
+- **`slidercad-cli preview` shows more of the part.** It draws six labelled views in place of four, adding one from underneath and a section that shows walls and the inside; `--section x`, `--section z=12.5` and the like choose where it cuts. The image is now wider than tall, `--size` is its width, and large reference geometry no longer shrinks the part to a corner. It also prints what `check` does about the geometry: size, volume, parts and warnings, and `--with width=40` draws the model with a value changed.
+- **`slidercad-cli preview` draws several times faster.**
 
 ### Fixed
 

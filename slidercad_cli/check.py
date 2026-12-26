@@ -121,9 +121,7 @@ def _check_geometry(
         facts={**built.to_json(), "build_seconds": round(seconds, 3)},
         details=geometry.part_lines(built),
     )
-    # A component may be drawn where a model needs it, so only a model has to lie on the bed.
-    is_model = meta.get("parametric") is not False and (meta.get("role") or "model") == "model"
-    for problem, message in geometry.problems(built, printable=is_model):
+    for problem, message in geometry.problems(built, printable=geometry.belongs_on_bed(meta)):
         add(problem, "warning", f"{label}{message}", key=key)
     return True
 

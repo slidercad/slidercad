@@ -164,10 +164,11 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
 
     preview_parser = subparsers.add_parser(
         "preview",
-        help="Render a 2x2 orthographic PNG contact sheet of a model",
+        help="Render a PNG of a model: six views, with one from below and a section",
     )
     preview_parser.add_argument("target", metavar="ID_OR_FILE", help=model_target)
     preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")
+    _add_with_argument(preview_parser, "Draw it with this value changed, on top of --preset or Base (repeatable)")
     preview_parser.add_argument(
         "--out",
         default=None,
@@ -177,8 +178,15 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     preview_parser.add_argument(
         "--size",
         type=int,
-        default=1024,
-        help="Contact sheet width/height in pixels (default: 1024)",
+        default=1536,
+        metavar="PX",
+        help="Image width in pixels; its height is two thirds of it (default: 1536)",
+    )
+    preview_parser.add_argument(
+        "--section",
+        default=None,
+        metavar="AXIS[=MM]",
+        help="Where the section view cuts: across x, y or z, at a position in mm (default: y, through the middle)",
     )
     preview_parser.add_argument(
         "--no-reference",
