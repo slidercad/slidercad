@@ -200,7 +200,8 @@ def _pick(
         return
     preset = next((p for p in bundle.get("presets") or () if p.get("key") == key), None)
     inside = _picks(bundle.get("fields") or (), components, preset, visited | {component_id})
-    picks.update({f"{path}.{inner}": inner_key for inner, inner_key in inside.items()})
+    visible = component_links(field.get("children") or ())  # the model may hide some of the component's groups
+    picks.update({f"{path}.{inner}": inner_key for inner, inner_key in inside.items() if f"{path}.{inner}" in visible})
 
 
 def _resolve(

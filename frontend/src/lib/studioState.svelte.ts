@@ -76,6 +76,7 @@ import type {
 	ParamsRecord,
 	ParamUpdateMode,
 	Preset,
+	PreviousCrash,
 	PresetSummary,
 	ReadOnlyLibraryChange,
 	TransferFilesResponse,
@@ -196,6 +197,8 @@ export class StudioState {
 	workerError = $state('');
 	/** Set when config.json could not be read at startup, until the user dismisses it. */
 	configProblem = $state<{ error: string; backupPath: string } | null>(null);
+	previousCrash = $state<PreviousCrash | null>(null);
+	diagnosticsOpen = $state(false);
 	theme = $state(DEFAULT_THEME);
 	needsOnboarding = $state(false);
 	onboardingOpen = $state(false);
@@ -1071,6 +1074,13 @@ export class StudioState {
 		this.os = resp.os;
 		this.appVersion = resp.version;
 		this.workerError = resp.worker_error;
+		this.previousCrash = resp.previous_crash ?? null;
+	}
+
+	dismissPreviousCrash(): void {
+		this.previousCrash = null;
+		// If this does not arrive, the notice comes back with the next load.
+		api.dismissCrash().catch(() => {});
 	}
 
 	clearSetupStream(): void {

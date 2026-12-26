@@ -105,6 +105,7 @@ func New(opts Options) *application.App {
 		},
 	}
 	configureWindowsOptions(&appOpts)
+	logWails(&appOpts, opts.Diagnostics)
 	app := application.New(appOpts)
 	if wd, ok := opts.Dialogs.(*wailsDialogs); ok {
 		wd.app = app

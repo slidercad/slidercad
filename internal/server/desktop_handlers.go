@@ -323,7 +323,7 @@ func (s *Server) runDesktopCommand(w http.ResponseWriter, name string, args []st
 		writeError(w, http.StatusInternalServerError, "desktop_launch_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, okResponse{OK: true})
 }
 
 func (s *Server) handleDesktopOpenEditor(w http.ResponseWriter, r *http.Request) {

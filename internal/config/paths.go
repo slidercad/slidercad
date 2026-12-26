@@ -124,6 +124,11 @@ func OpenModelsDir() (string, error) {
 	return dataSubdir("open-models")
 }
 
+// LogsDir returns the folder each run of the app writes its log to (see internal/diagnostics).
+func LogsDir() (string, error) {
+	return dataSubdir("logs")
+}
+
 // StudioUVPath returns SliderCAD's managed uv binary.
 func StudioUVPath() (string, error) {
 	toolsDir, err := dataSubdir("tools")

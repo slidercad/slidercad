@@ -185,7 +185,8 @@ workstation:
 - **Server / Docker Mode Caveats (`-tags server`):**
     - Server mode (`WAILS_SERVER_HOST=0.0.0.0` in Docker or custom host binds)
       does **not** implement multi-user authentication or authorization and
-      executes model Python scripts on the server host.
+      executes model Python scripts on the server host. Whoever can reach it can
+      also read its diagnostics report, which holds its settings and logs.
     - Do **not** expose SliderCAD server mode directly to the public internet or
       untrusted networks without placing it behind an authenticating reverse
       proxy (e.g., TLS + SSO/basic auth) and isolating untrusted model files.
@@ -218,9 +219,24 @@ do.
   downloads when you set up an environment.
 - **Logs and errors stay on your computer.** Errors and tracebacks appear in the
   app, and its Copy buttons put them on your clipboard so you can paste them
-  into a bug report; they contain file paths, so check them first. Any
-  diagnostics SliderCAD writes to disk stay in its own folders, in plain text,
-  and are never sent: sharing them is always your choice.
+  into a bug report; they contain file paths, so check them first. SliderCAD
+  also keeps a plain-text log of each run, and a crash file when a run ends
+  unexpectedly, in the `logs` folder beside its other files
+  (`~/.local/share/slidercad/logs` on Linux, `~/Library/Caches/slidercad/logs`
+  on macOS, `%LOCALAPPDATA%\slidercad\logs` on Windows). Only the last five runs
+  are kept, at most 2 MiB of log each.
+    - **What is in them:** SliderCAD's versions and startup, the interpreter and
+      library paths, errors and tracebacks (those of the window too), what
+      setting up Python printed, and what the Python worker prints, which
+      includes what your models print or raise.
+    - **What is not:** SliderCAD does not write your model source, parameter
+      values, requests or your AI agent's output there, though a traceback or a
+      message from your model can quote them.
+    - **Sharing:** nothing is ever sent. **Settings → Help → Save Diagnostics…**
+      shows one text file made of your settings (`config.json`), your Python and
+      CAD package versions and the latest logs, with your home folder written as
+      `~`, for you to read before you save or copy it. It leaves your computer
+      only if you send it to someone. The logs on disk keep full paths.
 
 ## Reporting a Vulnerability
 
