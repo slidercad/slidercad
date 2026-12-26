@@ -140,6 +140,8 @@ def run_show(
     changed: list[str] = []
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
+        if open_model.error:
+            result["current"]["error"] = current.screen_error(open_model.error, list(state.libraries))
     if item["kind"] == "script" or item["error"]:
         return result
 
@@ -291,6 +293,8 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
         about = [key, f'"{entry["label"]}"', presets.origin(entry)]
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(changed) or 'none'}")
+    if error := payload["current"].get("error"):
+        lines.extend(current.error_lines(error, payload["library_id"]))
     return lines
 
 

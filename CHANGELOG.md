@@ -10,6 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Your AI agent sees the error you are looking at.** `slidercad-cli show --current` now says what failed in the open model, whether loading it, building it or its reference geometry, and at which line of your code, so you can just ask your agent to fix it.
 - **Make and delete folders in the Explorer.** Right-click a library or folder for **New Folder…**, and a folder for **Delete…**. A folder with something in it goes to the Trash or Recycle Bin, after showing you its models, its other files and what imports from it; in server mode only empty folders can be deleted.
 - **The Explorer shows empty folders**, so you can make them first and sort your models into them.
 - **SliderCAD keeps a log of each run**, and the reason when it crashes, so there is something to attach to a bug report. The logs stay on your computer, in SliderCAD's own folder, and only the last five runs are kept.

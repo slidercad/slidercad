@@ -357,6 +357,45 @@ def test_show_current_for_a_spec_and_a_model_that_does_not_load(
     assert "Preset: " not in text
 
 
+def test_show_current_says_what_failed_on_screen_and_where(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = lib.root / "box" / "box.py"
+    traceback = (
+        "Traceback (most recent call last):\n"
+        f'  File "{source}", line 12, in create_box\n'
+        "    fillet(edges, radius=6)\n"
+        "    ^^^^^^^^^^^^^^^^^^^^^^^\n"
+        f'  File "{lib.root / ".venv" / "site-packages" / "operations.py"}", line 5, in fillet\n'
+        '    raise ValueError("no fillet")\n'
+        "ValueError: no fillet\n"
+    )
+    error = {"stage": "build", "message": "no fillet", "summary": "Too big.", "traceback": traceback}
+    picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
+    open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets=picks, error=error)
+    assert cli_main(["show", "--current"]) == 0
+    assert (
+        "Changed values: none\n"
+        "Error on screen: Too big. (ValueError: no fillet)\n"
+        "                 at box/box.py:12 in create_box: fillet(edges, radius=6)\n"
+    ) in capsys.readouterr().out
+    assert cli_main(["show", "--current", "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)["current"]["error"]
+    assert shown["traceback"] == traceback
+    assert (shown["location"]["file"], shown["location"]["line"]) == (str(source), 12)
+
+    # Reference geometry is a warning, and a model that does not import still says what is open.
+    open_in_app(model="lib/box", error={"stage": "reference", "message": "Preview failed: no wall"})
+    assert cli_main(["show", "--current"]) == 0
+    assert "Warning on screen: The part built, but its reference" in capsys.readouterr().out
+    source.write_text(f"import nothing_here\n{source.read_text(encoding='utf-8')}", encoding="utf-8")
+    open_in_app(model="lib/box", error={"stage": "load", "message": "No module named 'nothing_here'"})
+    assert cli_main(["show", "--current"]) == 1
+    text = capsys.readouterr().out
+    assert text.startswith("Current model in SliderCAD: ") and f"File:           {source}\n" in text
+    assert "Error on screen: No module named 'nothing_here'\n" in text
+
+
 def test_show_current_says_why_there_is_nothing_to_show(
     lib: Library, open_in_app: Callable[..., None], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

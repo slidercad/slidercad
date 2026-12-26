@@ -281,16 +281,34 @@ Changed values: height=30, tab=heavy
 
 - `Changed values` are those the user has changed from the preset and not saved,
   each in the form `--with` takes. Any `--with` goes on top of them.
+- When the app shows a failure, it follows, with the last line of the traceback
+  that is in one of your libraries:
+
+    ```text
+    Error on screen: A fillet or chamfer failed, often because its radius is too large for the edge. (ValueError: Failed creating a fillet with radius of 6, ...)
+                     at tslot_hook/tslot_hook.py:374 in create_tslot_hook: fillet(v_tip, radius=r_tip)
+    ```
+
+    A model that cannot be read or imported shows its error the same way.
+    Reference geometry that fails beside a part that built is a
+    `Warning on screen`. There is none of either while the app is still
+    building, or once the values have changed and are not yet built.
+
 - Every value on screen comes next, before the parameters and their defaults.
-- With `--json` they are in `current`: `preset` and `changed`.
+- With `--json` they are in `current`: `preset`, `changed` and, after a failure,
+  `error`. That has `stage` (`load`, `build` or `reference`) and `message`, with
+  `summary` and `traceback` when the app has them, and `location` (`file`,
+  `library_id`, `rel_path`, `line`, `function`, `code`) when the traceback names
+  a place in one of your libraries.
 - When several SliderCAD windows are open, it is the one whose model or values
   changed last.
 - It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and
   exits `2` when there is nothing to show.
 
 Exits `0`, `1` when the item could not be read in full or its values not
-evaluated (its `Error` line says why), or `2` when there is no such item, preset
-or parameter, or the parameter does not take that value.
+evaluated (its `Error` line says why; an error on screen alone is not one), or
+`2` when there is no such item, preset or parameter, or the parameter does not
+take that value.
 
 ---
 

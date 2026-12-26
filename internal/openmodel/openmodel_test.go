@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -43,11 +44,14 @@ func TestLatestFollowsARunningAppUntilItQuits(t *testing.T) {
 	if got := readState(t, Latest(dir)); got.Model != "" {
 		t.Fatalf("an app that has just started has %q open", got.Model)
 	}
-	want := State{Model: "lib/box", Preset: "wide", Params: json.RawMessage(`{"width":4}`)}
+	want := State{
+		Model: "lib/box", Preset: "wide", Params: json.RawMessage(`{"width":4}`),
+		Error: &ScreenError{Stage: StageBuild, Message: "boom", Traceback: "Traceback"},
+	}
 	if err := p.Set(want); err != nil {
 		t.Fatal(err)
 	}
-	if got := readState(t, Latest(dir)); got.Model != want.Model || string(got.Params) != string(want.Params) {
+	if got := readState(t, Latest(dir)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("state = %+v, want %+v", got, want)
 	}
 
