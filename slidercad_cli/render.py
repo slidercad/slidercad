@@ -6,7 +6,6 @@ numpy is the only thing it needs, and it is imported when first used.
 from __future__ import annotations
 
 import dataclasses
-import math
 import struct
 import zlib
 from collections.abc import Sequence
@@ -31,6 +30,8 @@ _BG_RGB = (244, 245, 247)
 _DIVIDER_RGB = (205, 210, 218)
 _EDGE_RGB = (35, 40, 48)
 _REF_EDGE_RGB = (120, 126, 136)
+# About how many rows of pixels, or pixels, are worked on at once, which bounds the memory drawing takes.
+_BATCH = 1 << 19
 
 
 @dataclasses.dataclass
@@ -114,77 +115,116 @@ def write_png(path: Path, rgb: np.ndarray) -> None:
     path.write_bytes(encode_png(rgb))
 
 
+def _expand(np: Any, counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For `counts[i]` items of each `i`: every item's `i`, and its place among those of the same `i`."""
+    of = np.repeat(np.arange(len(counts)), counts)
+    return of, np.arange(len(of)) - np.repeat(np.cumsum(counts) - counts, counts)
+
+
+def _batches(np: Any, counts: np.ndarray) -> list[np.ndarray]:
+    """Split the indices of `counts` so that the counts of each batch add up to about `_BATCH` at most."""
+    total = np.cumsum(counts)
+    cuts = np.searchsorted(total, np.arange(_BATCH, total[-1] if len(total) else 0, _BATCH))
+    return np.split(np.arange(len(counts)), cuts)
+
+
+def _nearest(
+    np: Any, sx: np.ndarray, sy: np.ndarray, depth: np.ndarray, triangles: np.ndarray, width: int, height: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """The depth of the nearest surface at each pixel (-inf where there is none), and which triangle it is.
+
+    `sx`, `sy` and `depth` are per vertex, and a larger depth is nearer the viewer. A Python loop over the
+    triangles is far too slow, so all their rows of pixels are worked out together, and then all the pixels.
+    """
+    near = np.full(width * height, -np.inf)
+    owner = np.full(width * height, -1, dtype=np.int64)
+    x, y, z = sx[triangles], sy[triangles], depth[triangles]
+    area = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
+    # Leave out those on edge, off the image, or slipping between two columns of pixel centres.
+    left = np.maximum(np.ceil(x.min(axis=1) - 0.500001), 0)
+    right = np.minimum(np.floor(x.max(axis=1) - 0.499999), width - 1)
+    drawn = np.flatnonzero((np.abs(area) >= 1e-9) & (right >= left))
+    x, y, z, area = x[drawn], y[drawn], z[drawn], area[drawn]
+
+    # Depth is a plane over each triangle.
+    dx1, dx2 = x[:, 1] - x[:, 0], x[:, 2] - x[:, 0]
+    dy1, dy2 = y[:, 1] - y[:, 0], y[:, 2] - y[:, 0]
+    dz1, dz2 = z[:, 1] - z[:, 0], z[:, 2] - z[:, 0]
+    depth_by_x = (dz1 * dy2 - dz2 * dy1) / area
+    depth_by_y = (dx1 * dz2 - dx2 * dz1) / area
+
+    # A row of pixels runs from the edge between the top and bottom corners to one of the other two edges.
+    order = np.argsort(y, axis=1)
+    xa, xb, xc = np.take_along_axis(x, order, axis=1).T
+    ya, yb, yc = np.take_along_axis(y, order, axis=1).T
+    long_lean = (xc - xa) / (yc - ya)  # not flat, as the area is not 0
+    upper_lean = (xb - xa) / np.where(yb > ya, yb - ya, np.inf)
+    lower_lean = (xc - xb) / np.where(yc > yb, yc - yb, np.inf)
+
+    top = np.maximum(np.ceil(ya - 0.500001), 0).astype(np.int64)
+    bottom = np.minimum(np.floor(yc - 0.499999), height - 1).astype(np.int64)
+    tall = np.maximum(bottom - top + 1, 0)
+    for batch in _batches(np, tall):
+        of, down = _expand(np, tall[batch])
+        tri = batch[of]
+        row = top[tri] + down
+        py = np.clip(row + 0.5, ya[tri], yc[tri])
+        long_x = xa[tri] + long_lean[tri] * (py - ya[tri])
+        short_x = xb[tri] + np.where(py < yb[tri], upper_lean[tri], lower_lean[tri]) * (py - yb[tri])
+        first = np.clip(np.ceil(np.minimum(long_x, short_x) - 0.500001), 0, width).astype(np.int64)
+        last = np.clip(np.floor(np.maximum(long_x, short_x) - 0.499999), -1, width - 1).astype(np.int64)
+        count = np.maximum(last - first + 1, 0)
+
+        row_depth = z[tri, 0] + depth_by_y[tri] * (row + 0.5 - y[tri, 0]) - depth_by_x[tri] * x[tri, 0]
+        for part in _batches(np, count):
+            of, along = _expand(np, count[part])
+            span = part[of]
+            column = first[span] + along
+            at = row_depth[span] + depth_by_x[tri[span]] * (column + 0.5)
+            pixel = row[span] * width + column
+            closer = at > near[pixel]
+            pixel, at, span = pixel[closer], at[closer], span[closer]
+            np.maximum.at(near, pixel, at)
+            won = at == near[pixel]
+            owner[pixel[won]] = drawn[tri[span[won]]]
+    return near.reshape(height, width), owner.reshape(height, width)
+
+
 def _rasterize_part(
     np: Any,
     color_buf: np.ndarray,
     z_buf: np.ndarray,
     part: MeshPart,
     center: np.ndarray,
-    right: np.ndarray,
-    up: np.ndarray,
-    fwd: np.ndarray,
+    basis: np.ndarray,
     scale: float,
-    tile: int,
     light_dir: np.ndarray,
 ) -> None:
+    """Draw a part's surfaces where they are nearer than what `z_buf` holds. `basis` is right, up, forward."""
     if part.vertices.size == 0 or part.triangles.size == 0:
         return
-    rel = part.vertices - center
-    vx = rel @ right
-    vy = rel @ up
-    vz = rel @ fwd
-    sx = tile * 0.5 + vx * scale
-    sy = tile * 0.5 - vy * scale
-
-    tris = part.triangles
-    p0x, p1x, p2x = sx[tris[:, 0]], sx[tris[:, 1]], sx[tris[:, 2]]
-    p0y, p1y, p2y = sy[tris[:, 0]], sy[tris[:, 1]], sy[tris[:, 2]]
-    z0, z1, z2 = vz[tris[:, 0]], vz[tris[:, 1]], vz[tris[:, 2]]
+    height, width = z_buf.shape
+    view = (part.vertices - center) @ basis.T
+    near, owner = _nearest(
+        np,
+        width * 0.5 + view[:, 0] * scale,
+        height * 0.5 - view[:, 1] * scale,
+        view[:, 2],
+        part.triangles,
+        width,
+        height,
+    )
 
     # View-space normals for flat two-sided Lambert shading.
-    v0 = np.stack((vx[tris[:, 0]], vy[tris[:, 0]], vz[tris[:, 0]]), axis=1)
-    v1 = np.stack((vx[tris[:, 1]], vy[tris[:, 1]], vz[tris[:, 1]]), axis=1)
-    v2 = np.stack((vx[tris[:, 2]], vy[tris[:, 2]], vz[tris[:, 2]]), axis=1)
-    normals = np.cross(v1 - v0, v2 - v0)
-    n_len = np.linalg.norm(normals, axis=1)
-    valid_n = n_len > 1e-12
-    ndotl = np.zeros(len(tris), dtype=np.float64)
-    ndotl[valid_n] = np.abs((normals[valid_n] / n_len[valid_n, None]) @ light_dir)
-    intensities = 0.32 + 0.68 * ndotl
+    corners = view[part.triangles]
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    length = np.linalg.norm(normals, axis=1)
+    lit = np.abs(normals @ light_dir) / np.where(length > 1e-12, length, np.inf)
+    shades = np.clip(np.round(np.outer(0.32 + 0.68 * lit, part.rgb)), 0, 255).astype(np.uint8)
 
-    base_rgb = np.array(part.rgb, dtype=np.float64)
-    for idx in range(len(tris)):
-        area = (p1x[idx] - p0x[idx]) * (p2y[idx] - p0y[idx]) - (p2x[idx] - p0x[idx]) * (p1y[idx] - p0y[idx])
-        if abs(area) < 1e-9:
-            continue
-        min_x = max(0, math.floor(min(p0x[idx], p1x[idx], p2x[idx])))
-        max_x = min(tile - 1, math.ceil(max(p0x[idx], p1x[idx], p2x[idx])))
-        min_y = max(0, math.floor(min(p0y[idx], p1y[idx], p2y[idx])))
-        max_y = min(tile - 1, math.ceil(max(p0y[idx], p1y[idx], p2y[idx])))
-        if min_x > max_x or min_y > max_y:
-            continue
-
-        xs = np.arange(min_x, max_x + 1, dtype=np.float64) + 0.5
-        ys = np.arange(min_y, max_y + 1, dtype=np.float64) + 0.5
-        gx, gy = np.meshgrid(xs, ys)
-
-        w0 = ((p1x[idx] - gx) * (p2y[idx] - gy) - (p2x[idx] - gx) * (p1y[idx] - gy)) / area
-        w1 = ((p2x[idx] - gx) * (p0y[idx] - gy) - (p0x[idx] - gx) * (p2y[idx] - gy)) / area
-        w2 = 1.0 - w0 - w1
-        inside = (w0 >= -1e-6) & (w1 >= -1e-6) & (w2 >= -1e-6)
-        if not np.any(inside):
-            continue
-
-        z_vals = w0 * z0[idx] + w1 * z1[idx] + w2 * z2[idx]
-        sub_z = z_buf[min_y : max_y + 1, min_x : max_x + 1]
-        hit = inside & (z_vals > sub_z)
-        if not np.any(hit):
-            continue
-
-        sub_z[hit] = z_vals[hit]
-        shaded = np.clip(np.round(base_rgb * intensities[idx]), 0, 255).astype(np.uint8)
-        sub_c = color_buf[min_y : max_y + 1, min_x : max_x + 1]
-        sub_c[hit] = shaded
+    hit = near > z_buf
+    z_buf[hit] = near[hit]
+    color_buf[hit] = shades[owner[hit]]
 
 
 def _draw_edges(
@@ -193,50 +233,37 @@ def _draw_edges(
     z_buf: np.ndarray,
     part: MeshPart,
     center: np.ndarray,
-    right: np.ndarray,
-    up: np.ndarray,
-    fwd: np.ndarray,
+    basis: np.ndarray,
     scale: float,
-    tile: int,
     z_eps: float,
     edge_rgb: tuple[int, int, int],
 ) -> None:
-    if not part.edges:
+    polylines = [poly for poly in part.edges if len(poly) > 1]
+    if not polylines:
         return
-    rgb_arr = np.array(edge_rgb, dtype=np.uint8)
-    for poly in part.edges:
-        if len(poly) < 2:
-            continue
-        rel = poly - center
-        sx = tile * 0.5 + (rel @ right) * scale
-        sy = tile * 0.5 - (rel @ up) * scale
-        vz = rel @ fwd
-        for i in range(len(poly) - 1):
-            x0, y0, z0 = float(sx[i]), float(sy[i]), float(vz[i])
-            x1, y1, z1 = float(sx[i + 1]), float(sy[i + 1]), float(vz[i + 1])
-            steps = max(2, math.ceil(math.hypot(x1 - x0, y1 - y0)))
-            t = np.linspace(0.0, 1.0, steps)
-            px = np.rint(x0 + (x1 - x0) * t).astype(np.int32)
-            py = np.rint(y0 + (y1 - y0) * t).astype(np.int32)
-            pz = z0 + (z1 - z0) * t
-            in_bounds = (px >= 0) & (px < tile) & (py >= 0) & (py < tile)
-            if not np.any(in_bounds):
-                continue
-            px = px[in_bounds]
-            py = py[in_bounds]
-            pz = pz[in_bounds]
-            visible = (pz + z_eps) >= z_buf[py, px]
-            if np.any(visible):
-                color_buf[py[visible], px[visible]] = rgb_arr
+    height, width = z_buf.shape
+    start = (np.concatenate([poly[:-1] for poly in polylines]) - center) @ basis.T
+    end = (np.concatenate([poly[1:] for poly in polylines]) - center) @ basis.T
+    x0, x1 = width * 0.5 + start[:, 0] * scale, width * 0.5 + end[:, 0] * scale
+    y0, y1 = height * 0.5 - start[:, 1] * scale, height * 0.5 - end[:, 1] * scale
+    # One point for each pixel of a segment's length, for all segments at once.
+    steps = np.maximum(np.ceil(np.hypot(x1 - x0, y1 - y0)).astype(np.int64), 2)
+    of, along = _expand(np, steps)
+    t = along / (steps[of] - 1)
+    px = np.rint(x0[of] + (x1 - x0)[of] * t).astype(np.int64)
+    py = np.rint(y0[of] + (y1 - y0)[of] * t).astype(np.int64)
+    pz = start[of, 2] + (end - start)[of, 2] * t
+    in_bounds = (px >= 0) & (px < width) & (py >= 0) & (py < height)
+    px, py, pz = px[in_bounds], py[in_bounds], pz[in_bounds]
+    visible = (pz + z_eps) >= z_buf[py, px]
+    color_buf[py[visible], px[visible]] = edge_rgb
 
 
 def _render_tile(
     np: Any,
     parts: Sequence[MeshPart],
     center: np.ndarray,
-    right: np.ndarray,
-    up: np.ndarray,
-    fwd: np.ndarray,
+    basis: np.ndarray,
     scale: float,
     tile: int,
     diag: float,
@@ -250,10 +277,10 @@ def _render_tile(
     solid = [p for p in parts if not (p.is_reference and p.alpha < 1.0)]
 
     for part in solid:
-        _rasterize_part(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, light_dir)
+        _rasterize_part(np, color_buf, z_buf, part, center, basis, scale, light_dir)
     for part in solid:
         edge_rgb = _REF_EDGE_RGB if part.is_reference else _EDGE_RGB
-        _draw_edges(np, color_buf, z_buf, part, center, right, up, fwd, scale, tile, z_eps, edge_rgb)
+        _draw_edges(np, color_buf, z_buf, part, center, basis, scale, z_eps, edge_rgb)
 
     if see_through:
         ref_color = np.full((tile, tile, 3), _BG_RGB, dtype=np.uint8)
@@ -261,11 +288,11 @@ def _render_tile(
         ref_alpha = np.zeros((tile, tile), dtype=np.float64)
         for part in see_through:
             z_before = ref_z.copy()
-            _rasterize_part(np, ref_color, ref_z, part, center, right, up, fwd, scale, tile, light_dir)
+            _rasterize_part(np, ref_color, ref_z, part, center, basis, scale, light_dir)
             # Only the nearest surface is drawn, but the app shows a part's front and back faces.
             ref_alpha[ref_z > z_before] = 1.0 - (1.0 - part.alpha) ** 2
         for part in see_through:
-            _draw_edges(np, ref_color, ref_z, part, center, right, up, fwd, scale, tile, z_eps, _REF_EDGE_RGB)
+            _draw_edges(np, ref_color, ref_z, part, center, basis, scale, z_eps, _REF_EDGE_RGB)
         ref_mask = np.isfinite(ref_z) & (ref_z > z_buf)
         if np.any(ref_mask):
             alpha = ref_alpha[ref_mask][:, None]
@@ -306,7 +333,7 @@ def render_contact_sheet(parts: Sequence[MeshPart], size: int = 1024) -> tuple[n
     scale = (tile * 0.88) / max_span
     positions = [(0, 0), (0, tile), (tile, 0), (tile, tile)]
     for (row, col), (_, right, up, fwd) in zip(positions, view_bases, strict=True):
-        tile_img = _render_tile(np, parts, center, right, up, fwd, scale, tile, diag, light_dir)
+        tile_img = _render_tile(np, parts, center, np.stack((right, up, fwd)), scale, tile, diag, light_dir)
         sheet[row : row + tile, col : col + tile] = tile_img
 
     sheet[tile, :, :] = _DIVIDER_RGB
