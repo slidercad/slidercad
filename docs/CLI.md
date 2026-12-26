@@ -139,7 +139,8 @@ that preset is what is being checked, and its problems count like any other.
 **`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
 holds: `--preset KEY`, or Base without it, with each value changed as
 [`show --with`](#show-id-or-file) takes it. It runs the steps that
-`--preset KEY` runs, on those values only, and nothing is saved.
+`--preset KEY` runs, on those values only, and nothing is saved. A value past
+the parameter's `min` or `max` is built, with a warning (`past-limit`).
 
 ```text
   FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
@@ -173,8 +174,9 @@ Presets that fail with the same message at the same place share one line,
 The steps above build only presets, so a slider that breaks the part at one end
 passes them. `--sliders` also moves each control of every model and component,
 one at a time, from a preset that built, and builds the result. It takes from a
-few seconds to several minutes for each model, so run it once a model is ready.
-It cannot go with `--no-build`.
+few seconds to a few minutes for each model, building up to four at a time when
+that is quicker, so run it once a model is ready. It cannot go with
+`--no-build`.
 
 ```bash
 slidercad-cli check my-lib/hook --sliders

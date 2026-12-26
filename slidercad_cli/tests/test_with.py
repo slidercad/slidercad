@@ -13,10 +13,10 @@ from slidercad_cli.__main__ import main as cli_main
 from .test_cli import _write_model
 
 _BOX = (
-    "from dataclasses import dataclass\n\n"
+    "from dataclasses import dataclass\n\nfrom slidercad import param\n\n"
     "@dataclass\n"
     "class BoxParams:\n"
-    "    width: float = 10.0\n\n"
+    "    width: float = param(10.0, max=50.0)\n\n"
     "def create_box(p: BoxParams):\n"
     "    return p\n\n"
     "def export_filename(p: BoxParams):\n"
@@ -39,6 +39,7 @@ def test_check_with_checks_only_those_values(
     failures = [c["message"] for c in report["files"][0]["checks"] if c["severity"] == "error"]
     assert len(failures) == 1
     assert failures[0].startswith(label) and "80.0" in failures[0]
+    assert [c["path"] for c in report["files"][0]["checks"] if c["code"] == "past-limit"] == ["width"]
 
 
 @pytest.mark.parametrize(

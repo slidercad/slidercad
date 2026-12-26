@@ -235,8 +235,8 @@ Once it is what you meant to build:
     - `user presets:` lines are about what the user saved. If you renamed or
       removed a parameter that one sets, carry its value over in their file.
 5. **`slidercad-cli check <model> --sliders`**, when the model is otherwise
-   done. It moves every control to its ends and builds, which takes seconds to
-   minutes.
+   done. It moves every control to its ends and builds. That can take minutes,
+   so run it in the background or with a long timeout.
     - _Fails to build, is refused, splits a part or leaves the bed_: fix the
       geometry or clamp first. Where a value makes no sense beside others, give
       `min` or `max` a function, hide the field with `when`, or filter spec

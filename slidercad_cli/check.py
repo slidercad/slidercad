@@ -358,6 +358,27 @@ def _check_dynamic(
         add("dynamic", "ok", f"dynamic limits evaluated ({len(cases)} case(s))")
 
 
+def _check_limits(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    fields: Sequence[Mapping[str, Any]],
+    components: Mapping[str, Mapping[str, Any]],
+    values: _Values,
+    settings: Sequence[str],
+    add: _AddCheck,
+) -> None:
+    """Warn about a `--with` value that no slider reaches, as a failure there says little about the model."""
+    try:
+        entries = evaluate.field_answers(state, meta, fields, values.params, components, values.picks)
+    except ValueError:  # the params class refuses these values, so building them says so
+        return
+    changed = {setting.partition("=")[0].strip() for setting in settings}
+    for entry in entries:
+        if (end := entry.get("past")) and entry["path"] in changed:
+            message = f"{entry['path']} = {entry['value']} is past its {end} of {entry[end]}, which no slider reaches"
+            add("past-limit", "warning", f"[{values.label}] {message}", key=values.key, path=entry["path"])
+
+
 def _check_single_entry(
     state: WorkerState,
     entry: Mapping[str, Any],
@@ -514,6 +535,7 @@ def _check_single_entry(
         only_the_users = preset_filter not in (None, "base", *preset_map)
         case, picks = evaluate.case_with(state, meta, preset_filter, settings, with_user=only_the_users)
         values = [_Values(case.key, case.key + evaluate.with_note(settings), case.params, picks)]
+        _check_limits(state, meta, fields, components, values[0], settings, add)
     else:
         values = [
             _Values(
