@@ -60,6 +60,9 @@ GO_FILES = ("go.mod", "go.sum")
 API_TYPES = "frontend/src/lib/apiTypes.gen.ts"
 API_TYPES_COMMAND = ["go", "run", "./tools/apitypes"]
 
+# Preset rules the page repeats from the slidercad package, run by Vitest as well as pytest.
+PRESET_RULES = "python/tests/testdata/preset_rules.json"
+
 # Markdown the app embeds and ships; any other .md only needs formatting.
 SHIPPED_DOCS = ("skills/slidercad-modeling/", "examples/demo_library/")
 
@@ -188,7 +191,7 @@ def plan(changed: list[str], existing: list[str], *, full: bool, dist_exists: bo
     def any_path(test) -> bool:
         return full or any(test(p) for p in code)
 
-    frontend = any_path(lambda p: p.startswith("frontend/"))
+    frontend = any_path(lambda p: p.startswith("frontend/") or p == PRESET_RULES)
     suites = ALL_SUITES if full else pytest_suites(code)
     go = any_path(touches_go)
     e2e = any_path(lambda p: p.startswith("tests/e2e/"))

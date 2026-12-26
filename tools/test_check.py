@@ -47,6 +47,12 @@ def test_demo_library_runs_the_mirror_check():
     ]
 
 
+def test_the_shared_preset_rules_run_both_sides():
+    assert names([check.PRESET_RULES]) == ["format", "frontend", "python"]
+    assert check.pytest_suites([check.PRESET_RULES]) == check.ALL_SUITES
+    assert (check.ROOT / check.PRESET_RULES).is_file()
+
+
 def test_python_runs_only_the_suites_a_change_can_affect():
     assert check.pytest_suites(["tools/qa_state.py"]) == ["tools"]
     assert check.pytest_suites(["slidercad_cli/check.py"]) == ["slidercad_cli/tests"]

@@ -291,7 +291,7 @@ with `npm --prefix frontend ci` done, and Go.
 | Group          | Runs when these change                                        | Commands                                                                                                      |
 | -------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | format         | any file                                                      | Prettier on changed files, `ruff format --check` and `ruff check` on changed Python, `gofmt -l` on changed Go |
-| frontend       | `frontend/`                                                   | `npm --prefix frontend run check`, `npm --prefix frontend test`                                               |
+| frontend       | `frontend/`, the preset rule cases under `python/tests/`      | `npm --prefix frontend run check`, `npm --prefix frontend test`                                               |
 | frontend build | bundle inputs (`package.json`, `vite.config.*`, `index.html`) | `npm --prefix frontend run build`, first and alone; also when Go is checked and `frontend/dist` is missing    |
 | python         | `python/`, `slidercad_worker/`, `slidercad_cli/`, `tools/`    | `pytest -q -n auto` over the suites the change can affect                                                     |
 | go             | Go files, `go.mod`, and files the Go build embeds             | `go vet ./...`, `go vet -tags server ./...`, `go test ./...`; plus `go vet -tags e2e ./tests/e2e/...` for e2e |
