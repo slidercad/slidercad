@@ -145,7 +145,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "--out",
         default=None,
         metavar="DIR",
-        help="Output directory (default: <library_root>/exports/)",
+        help="Output directory (default: the export folder set in SliderCAD, else <library_root>/exports/)",
     )
     export_parser.add_argument(
         "--library",

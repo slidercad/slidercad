@@ -50,7 +50,11 @@ def run(args: argparse.Namespace) -> int:
     state, resolved_targets = items.open_targets([args.target], args.library)
     meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
 
-    out_dir = Path(args.out).expanduser().resolve() if args.out else (lib_root / "exports").resolve()
+    if args.out:
+        out_dir = Path(args.out).expanduser()
+    else:
+        out_dir = workspace.configured_export_dir() or lib_root / "exports"
+    out_dir = out_dir.resolve()
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 

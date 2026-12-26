@@ -367,7 +367,9 @@ defined:
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
   for STL and 3MF exports.
-- **`--out DIR`** (default `<library_root>/exports/`): destination directory.
+- **`--out DIR`**: destination directory. Without it, files go to the export
+  folder set in SliderCAD (`export_dir` in its `config.json`), or to
+  `<library_root>/exports/` when there is none, as in CI.
 
 Prints each written file path to `stdout`, and a note to `stderr` for each
 preset exported with the user's changes to it. Exit codes: `0` on success, `1`

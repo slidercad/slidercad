@@ -82,3 +82,25 @@ def test_check_and_export_a_model_by_id(library: Path, tmp_path: Path, capsys: p
     out = tmp_path / "out"
     assert cli_main(["export", "lib/box", "--library", str(library), "--out", str(out)]) == 0
     assert (out / "box.stl").is_file()
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [("~/cad", "home/cad"), ("{tmp}/set", "set"), ("", "lib/exports"), (None, "lib/exports")],
+)
+@pytest.mark.cad
+def test_export_goes_to_the_folder_set_in_slidercad(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: str | None, expected: str
+) -> None:
+    lib = tmp_path / "lib"
+    _write_model(lib, "box", "from build123d import Box\n\ndef create_box():\n    return Box(1, 1, 1)\n")
+    (lib / "library.json").write_text('{"id": "lib"}', encoding="utf-8")
+    config = tmp_path / "config.json"
+    if configured is not None:
+        config.write_text(json.dumps({"export_dir": configured.format(tmp=tmp_path)}), encoding="utf-8")
+    monkeypatch.setenv("SLIDERCAD_CONFIG_PATH", str(config))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+
+    assert cli_main(["export", str(lib / "box")]) == 0
+    assert (tmp_path / expected / "box.stl").is_file()

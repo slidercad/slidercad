@@ -18,6 +18,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Save Diagnostics…** under the new **Settings → Help** tab puts your settings, Python versions, recent logs and any crash into one text file to attach to a bug report, with your home folder shown as `~`. You can read it first, and nothing is sent anywhere. SliderCAD also offers it when it closed unexpectedly last time, when the Python worker fails and when setting up Python fails. Help opens the log folder and the bug report form too.
 - **Ctrl+Enter (Cmd+Enter on macOS) saves or sends from a dialog's multi-line text box**: a preset's description, its verification notes and a request to your AI agent.
 
+### Changed
+
+- **`slidercad-cli export` puts files in the export folder set in SliderCAD** when you give no `--out`, instead of the library's `exports` folder.
+
 ### Fixed
 
 - **The app shows the right settings when a linked value comes from a section that is switched off.** The value is then `None`, as it is for the model, so a `when` condition on it gives the same answer in the app as in `slidercad-cli`.
