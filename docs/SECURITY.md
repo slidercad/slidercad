@@ -58,8 +58,9 @@ workstation:
       up since stops it. Any other folder is deleted only if its contents still
       match what the user was shown, and only by moving it to the system's Trash
       or Recycle Bin, never followed into a link inside it; a failed move is
-      reported and nothing is deleted. Windows deletes for good what it cannot
-      recycle, but first asks the user in its own dialog. `-tags server` builds
+      reported and nothing is deleted. On Windows, network and removable drives
+      are refused, and where Windows would still delete for good what it cannot
+      recycle, it first asks the user in its own dialog. `-tags server` builds
       have no trash and delete empty folders only.
     - Scaffolding writes (demo library, new model,
       `/api/libraries/init-context`, workspace `AGENTS.md`) refuse to write

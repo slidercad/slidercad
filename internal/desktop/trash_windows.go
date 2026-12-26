@@ -59,6 +59,11 @@ func (b recycleBin) MoveToTrash(path string) error {
 	if err != nil {
 		return err
 	}
+	// Network shares and removable drives may have no Recycle Bin, where only the shell's warning
+	// would stand between this and a permanent delete.
+	if err := requireFixedDrive(&from[0]); err != nil {
+		return err
+	}
 	from = append(from, 0) // a list of paths ends with a second NUL
 
 	// The shell uses COM, which belongs to a thread.
@@ -85,6 +90,17 @@ func (b recycleBin) MoveToTrash(path string) error {
 		return fmt.Errorf("Windows error 0x%X. Something may be using the folder", result)
 	case op.anyOperationsAborted != 0:
 		return errors.New("Windows stopped before it was moved")
+	}
+	return nil
+}
+
+func requireFixedDrive(path *uint16) error {
+	root := make([]uint16, windows.MAX_PATH+1)
+	if err := windows.GetVolumePathName(path, &root[0], uint32(len(root))); err != nil {
+		return fmt.Errorf("could not tell which drive it is on: %w", err)
+	}
+	if windows.GetDriveType(&root[0]) != windows.DRIVE_FIXED {
+		return errors.New("it is on a network or removable drive, which may have no Recycle Bin")
 	}
 	return nil
 }
