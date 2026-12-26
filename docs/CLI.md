@@ -10,11 +10,11 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <id or path>... [--json] [--preset KEY] [--no-build] [--sliders] [--strict] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
-slidercad-cli export <id or file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <id or file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
@@ -134,6 +134,24 @@ Problems in user presets are only warnings, and `--strict` does not count them,
 so what a user has saved never fails a library's check. With `--preset KEY`,
 that preset is what is being checked, and its problems count like any other.
 
+#### Trying values
+
+**`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
+holds: `--preset KEY`, or Base without it, with each value changed as
+[`show --with`](#show-id-or-file) takes it. It runs the steps that
+`--preset KEY` runs, on those values only, and nothing is saved.
+
+```text
+  FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
+          at rangefail/rangefail.py:15 in create_rangefail: fillet(p.edges().filter_by(Axis.Z), params.radius)
+```
+
+It needs exactly one model or component. Like the rest of `check`, it uses the
+library's presets as they ship, without the user's changes, unless `KEY` is a
+preset only the user has. A setting the model does not take exits `2`. A number
+outside a parameter's `min` and `max` is built as given; `show --with` says when
+a value is past them. `key` in `--json` stays the preset's.
+
 #### Where an error happened
 
 When a model's code raises, on import, in a build, in `preview_<stem>` or in
@@ -174,7 +192,7 @@ Text, lists, hidden fields, what `bind=` sets and what a spec holds are not
 tried. Each control is tried once, from Base, or else from the first preset that
 shows it. What is in a section that no preset switches on is tried with the
 section switched on. With `--preset KEY`, everything starts from that preset,
-which may be one of the user's.
+which may be one of the user's, and with `--with`, from the values it gives.
 
 Each try is named by its settings, such as `[hook.reach=12.0]`, or
 `[wide: hook.reach=12.0]` from the preset `wide`. `show` takes the same, so
@@ -417,11 +435,17 @@ defined:
 - **`--preset KEY`**: export the named preset instead of Base.
 - **`--all-presets`**: export Base and every other preset, the library's and the
   user's (colliding stems are disambiguated with `_<preset_key>`).
+- **`--with PATH=VALUE`** (repeatable): export with a value changed, on top of
+  `--preset` or Base, as [`show --with`](#show-id-or-file) takes it. Not with
+  `--all-presets`. The file is named by `export_filename(params)` when the model
+  has it, else after the model, so it can replace an export of other values.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
   for STL and 3MF exports.
-- **`--out DIR`** (default `<library_root>/exports/`): destination directory.
+- **`--out DIR`**: destination directory. Without it, files go to the export
+  folder set in SliderCAD (`export_dir` in its `config.json`), or to
+  `<library_root>/exports/` when there is none, as in CI.
 
 Prints each written file path to `stdout`, and a note to `stderr` for each
 preset exported with the user's changes to it. Exit codes: `0` on success, `1`

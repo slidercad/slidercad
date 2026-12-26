@@ -9,7 +9,7 @@ from pathlib import Path
 from slidercad_worker import cad_warmup
 from slidercad_worker import export as worker_export
 
-from . import items, workspace
+from . import evaluate, items, workspace
 
 
 def _normalize_formats(raw_formats: list[str] | None) -> list[str]:
@@ -47,21 +47,32 @@ def _unique_stem(base_stem: str, case_key: str, used_stems: set[str]) -> str:
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli export` and return an exit code."""
     formats = _normalize_formats(getattr(args, "formats", None))
+    if args.settings and args.all_presets:
+        raise workspace.SetupError("--with changes one set of values, so it cannot go with --all-presets")
     state, resolved_targets = items.open_targets([args.target], args.library)
     meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
 
-    out_dir = Path(args.out).expanduser().resolve() if args.out else (lib_root / "exports").resolve()
+    if args.out:
+        out_dir = Path(args.out).expanduser()
+    else:
+        out_dir = workspace.configured_export_dir() or lib_root / "exports"
+    out_dir = out_dir.resolve()
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 
     with workspace.model_output_to_stderr() as stdout:
         try:
-            cases = workspace.resolve_model_cases(
-                state,
-                meta,
-                preset_key=args.preset,
-                all_presets=bool(args.all_presets),
-            )
+            if args.settings:
+                cases = [evaluate.case_with(state, meta, args.preset, args.settings).case]
+            else:
+                cases = workspace.resolve_model_cases(
+                    state,
+                    meta,
+                    preset_key=args.preset,
+                    all_presets=bool(args.all_presets),
+                )
+        except workspace.SetupError:
+            raise
         except Exception as exc:
             workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
@@ -88,7 +99,8 @@ def run(args: argparse.Namespace) -> int:
             except Exception as exc:
                 if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                     raise workspace.SetupError(str(exc)) from exc
-                workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}] ")
+                label = f"[{case_key}{evaluate.with_note(args.settings)}] "
+                workspace.print_failure(workspace.failure(state, exc, lib_root), label)
                 return 1
 
     return 0

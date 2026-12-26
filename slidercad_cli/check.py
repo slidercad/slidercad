@@ -9,7 +9,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from slidercad.presets import resolve_preset, validate_preset_values, validate_presets
 
@@ -23,9 +23,23 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import geometry, items, presets, readme, sliders, workspace
+from . import evaluate, geometry, items, presets, readme, sliders, workspace
 
 _AddCheck = Callable[..., None]
+
+
+class _Values(NamedTuple):
+    """One set of a model's values to check."""
+
+    key: str  # the preset they start from
+    label: str  # what messages call them: the key, and anything `--with` changed
+    params: dict[str, Any]
+    picks: dict[str, str]  # the preset each component or spec group is on, by its path
+
+
+def _starts(values: Sequence[_Values], settings: Sequence[str]) -> list[sliders.Start]:
+    """Where `--sliders` moves each control from: these values, reached by `--with` when it was given."""
+    return [sliders.Start(case.key, case.params, case.picks, tuple(settings)) for case in values]
 
 
 def _check_item(
@@ -223,33 +237,33 @@ def _check_builds(
     state: WorkerState,
     model_id: str,
     meta: Mapping[str, Any],
-    resolved_cases: Sequence[tuple[str, dict[str, Any]]],
+    cases: Sequence[_Values],
     has_preview: bool,
     lib_root: Path,
     add: _AddCheck,
     keep: Callable[[dict[str, Any], Any, str], None] | None = None,
-) -> list[tuple[str, dict[str, Any]]]:
+) -> list[_Values]:
     """Build every case, and Base's reference geometry when there is any. Returns the cases that built.
 
     `keep` is given what each of those built, with its export file name.
     """
     built = []
-    for case_key, resolved_params in resolved_cases:
-        label = f"[{case_key}] "
+    for case in cases:
+        label = f"[{case.label}] "
         try:
-            _, result, build_ms, stem = state.build_shape(model_id, resolved_params)
+            _, result, build_ms, stem = state.build_shape(model_id, case.params)
         except Exception as exc:
             if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
             found = workspace.failure(state, exc, lib_root)
-            _add_failure(add, "build-error", found, label=label, key=case_key)
+            _add_failure(add, "build-error", found, label=label, key=case.key)
             continue
-        if _check_geometry(result, meta, build_ms, add, label=label, key=case_key):
-            built.append((case_key, resolved_params))
+        if _check_geometry(result, meta, build_ms, add, label=label, key=case.key):
+            built.append(case)
             if keep is not None:
-                keep(resolved_params, result, stem)
-            if has_preview and case_key == "base":
-                _check_preview(state, model_id, meta, resolved_params, lib_root, add)
+                keep(case.params, result, stem)
+            if has_preview and case.key == "base":
+                _check_preview(state, model_id, meta, case, lib_root, add)
     return built
 
 
@@ -257,23 +271,24 @@ def _check_preview(
     state: WorkerState,
     model_id: str,
     meta: Mapping[str, Any],
-    params: dict[str, Any],
+    case: _Values,
     lib_root: Path,
     add: _AddCheck,
 ) -> None:
     """Build Base's reference geometry."""
+    label = f"[{case.label}] preview"
     try:
-        result = state.build_preview(model_id, params)
+        result = state.build_preview(model_id, case.params)
         if result is None:
             return
         reference = geometry.describe(result, str(meta["name"]), require_solids=False)
     except geometry.GeometryError as exc:
-        add("preview-error", "error", f"[base] preview {exc}", key="base")
+        add("preview-error", "error", f"{label} {exc}", key="base")
     except Exception as exc:
         found = workspace.failure(state, exc, lib_root)
-        _add_failure(add, "preview-error", found, label="[base] preview failed: ", key="base")
+        _add_failure(add, "preview-error", found, label=f"{label} failed: ", key="base")
     else:
-        add("preview", "ok", f"[base] preview {geometry.size_text(reference.bounds)}", key="base")
+        add("preview", "ok", f"{label} {geometry.size_text(reference.bounds)}", key="base")
 
 
 def _check_export_filename(
@@ -281,7 +296,7 @@ def _check_export_filename(
     lib_root: Path,
     meta: Mapping[str, Any],
     module: Any,
-    resolved_cases: Sequence[tuple[str, dict[str, Any]]],
+    cases: Sequence[_Values],
     add: _AddCheck,
 ) -> None:
     """Validate optional `export_filename(params)` returns a lowercase snake_case stem for every case."""
@@ -289,24 +304,20 @@ def _check_export_filename(
     if not callable(export_hook):
         return
     params_cls, _ = model_loader.resolve_entrypoints(dict(meta), module)
-    for case_key, resolved_params in resolved_cases:
+    for case in cases:
         try:
-            arg = (
-                coercion.instantiate_dataclass(params_cls, resolved_params)
-                if params_cls is not None
-                else resolved_params
-            )
+            arg = coercion.instantiate_dataclass(params_cls, case.params) if params_cls is not None else case.params
             stem = export_hook(arg)
         except Exception as exc:
             found = workspace.failure(state, exc, lib_root)
-            label = f"[{case_key}] export_filename() raised "
-            _add_failure(add, "export-filename", found, label=label, key=case_key)
+            label = f"[{case.label}] export_filename() raised "
+            _add_failure(add, "export-filename", found, label=label, key=case.key)
             return
         stem_err = export.validate_filename_stem(stem)
         if stem_err is not None:
-            add("export-filename", "error", f"[{case_key}] {stem_err}", key=case_key)
+            add("export-filename", "error", f"[{case.label}] {stem_err}", key=case.key)
             return
-    add("export-filename", "ok", f"export_filename valid ({len(resolved_cases)} case(s))")
+    add("export-filename", "ok", f"export_filename valid ({len(cases)} case(s))")
 
 
 def _has_dynamic(fields: Sequence[Mapping[str, Any]]) -> bool:
@@ -319,7 +330,7 @@ def _check_dynamic(
     model_id: str,
     fields: Sequence[Mapping[str, Any]],
     components: Mapping[str, Mapping[str, Any]],
-    resolved_cases: Sequence[tuple[str, dict[str, Any]]],
+    cases: Sequence[_Values],
     add: _AddCheck,
 ) -> None:
     """Run the model's `min`/`max`/`when`/`compatible` functions on each preset's values.
@@ -330,22 +341,23 @@ def _check_dynamic(
         return
     spec_presets = workspace.spec_candidates(fields, components)
     failures = 0
-    for case_key, resolved_params in resolved_cases:
-        answer = state.evaluate_dynamic(model_id, resolved_params, spec_presets)
+    for case in cases:
+        answer = state.evaluate_dynamic(model_id, case.params, spec_presets)
         if answer.get("error"):
             failures += 1
             add(
                 "dynamic-error",
                 "warning",
-                f"[{case_key}] dynamic limits not evaluated: {answer['error']}",
-                key=case_key,
+                f"[{case.label}] dynamic limits not evaluated: {answer['error']}",
+                key=case.key,
             )
         for path, field_state in answer["fields"].items():
             for keyword, message in (field_state.get("errors") or {}).items():
                 failures += 1
-                add("dynamic-error", "warning", f"[{case_key}] {path} {keyword}=: {message}", key=case_key, path=path)
+                message = f"[{case.label}] {path} {keyword}=: {message}"
+                add("dynamic-error", "warning", message, key=case.key, path=path)
     if not failures:
-        add("dynamic", "ok", f"dynamic limits evaluated ({len(resolved_cases)} case(s))")
+        add("dynamic", "ok", f"dynamic limits evaluated ({len(cases)} case(s))")
 
 
 def _check_single_entry(
@@ -353,6 +365,7 @@ def _check_single_entry(
     entry: Mapping[str, Any],
     *,
     preset_filter: str | None,
+    settings: Sequence[str],
     no_build: bool,
     with_sliders: bool,
 ) -> dict[str, Any]:
@@ -475,7 +488,7 @@ def _check_single_entry(
     sweep = sliders.Sweep(state, meta, lib_root) if with_sliders and role != "spec" else None
     keep = sweep.keep if sweep else None
 
-    def check_user_presets() -> list[sliders.Start]:
+    def check_user_presets() -> list[_Values]:
         return _check_user_presets(
             state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build, keep=keep
         )
@@ -498,21 +511,33 @@ def _check_single_entry(
             return finish(**out_meta)
         cases = [case for case in cases if case[0] == preset_filter]
 
+    if settings:
+        # One set of values, on the preset as the library ships it unless only the user has it.
+        only_the_users = preset_filter not in (None, "base", *preset_map)
+        case, picks = evaluate.case_with(state, meta, preset_filter, settings, with_user=only_the_users)
+        values = [_Values(case.key, case.key + evaluate.with_note(settings), case.params, picks)]
+    else:
+        values = [
+            _Values(
+                key,
+                key,
+                resolve_preset(defaults, fields, entry, components),
+                dict((entry or {}).get("component_presets") or {}),
+            )
+            for key, entry in cases
+        ]
     # A preset that is only the user's leaves nothing of the library's to build.
-    if cases:
-        resolved_cases = [(key, resolve_preset(defaults, fields, entry, components)) for key, entry in cases]
-        if not no_build:
-            resolved_cases = _check_builds(state, model_id, meta, resolved_cases, has_preview, lib_root, add, keep)
-        if resolved_cases:
-            _check_answers(state, meta, module, fields, components, resolved_cases, lib_root, add)
-            if sweep:
-                picks = {key: dict((entry or {}).get("component_presets") or {}) for key, entry in cases}
-                starts = [sliders.Start(key, params, picks[key]) for key, params in resolved_cases]
-                sweep.run(starts, fields, components, add)
-    user_starts = check_user_presets()
+    if values and not no_build:
+        values = _check_builds(state, model_id, meta, values, has_preview, lib_root, add, keep)
+    if values:
+        _check_answers(state, meta, module, fields, components, values, lib_root, add)
+    user_values = [] if settings else check_user_presets()
     # The user's presets are only a starting point when one was asked for by name.
-    if sweep and not cases and user_starts:
-        sweep.run(user_starts, fields, workspace.collect_component_bundles(state, fields), user_presets.add)
+    if sweep and values:
+        sweep.run(_starts(values, settings), fields, components, add)
+    elif sweep and not cases and user_values:
+        bundles = workspace.collect_component_bundles(state, fields)
+        sweep.run(_starts(user_values, settings), fields, bundles, user_presets.add)
     return finish(**out_meta)
 
 
@@ -522,7 +547,7 @@ def _check_answers(
     module: Any,
     fields: Sequence[Mapping[str, Any]],
     components: Mapping[str, Mapping[str, Any]],
-    cases: Sequence[tuple[str, dict[str, Any]]],
+    cases: Sequence[_Values],
     lib_root: Path,
     add: _AddCheck,
 ) -> None:
@@ -591,7 +616,7 @@ def _check_user_presets(
     *,
     no_build: bool,
     keep: Callable[[dict[str, Any], Any, str], None] | None,
-) -> list[sliders.Start]:
+) -> list[_Values]:
     """Check what the user has saved for the model as the app opens it: with their component presets too.
 
     Returns those presets that built.
@@ -619,17 +644,34 @@ def _check_user_presets(
         user.add("schema", "ok", f"valid ({', '.join(user.keys)})")
 
     defaults = schema_resp.get("defaults") or {}
-    cases = [(preset["key"], resolve_preset(defaults, fields, preset, components)) for preset in user.presets]
+    cases = [
+        _Values(
+            preset["key"],
+            preset["key"],
+            resolve_preset(defaults, fields, preset, components),
+            dict(preset.get("component_presets") or {}),
+        )
+        for preset in user.presets
+    ]
     if is_spec:
-        specs = {k: {"params": p} for k, p in cases}
+        specs = {case.key: {"params": case.params} for case in cases}
         _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), specs, None, user.add)
         return []
     if not no_build:
         cases = _check_builds(state, str(meta["id"]), meta, cases, False, lib_root, user.add, keep)
     if cases:
         _check_answers(state, meta, module, fields, components, cases, lib_root, user.add)
-    picks = {preset["key"]: dict(preset.get("component_presets") or {}) for preset in user.presets}
-    return [] if no_build else [sliders.Start(key, params, picks[key]) for key, params in cases]
+    return cases
+
+
+def _only_model(entries: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """The one model or component whose values `--with` changes."""
+    models = [entry for entry in entries if entry["kind"] == "model"]
+    if len(models) == 1:
+        meta = models[0]["meta"]
+        if meta.get("parametric") is not False and meta.get("role") != "spec":
+            return models[0]
+    raise workspace.SetupError("--with needs exactly one model or component to check")
 
 
 def run_check(
@@ -637,6 +679,7 @@ def run_check(
     *,
     extra_libraries: Sequence[str | Path] = (),
     preset: str | None = None,
+    settings: Sequence[str] = (),
     no_build: bool = False,
     strict: bool = False,
     with_sliders: bool = False,
@@ -649,10 +692,14 @@ def run_check(
     entries = workspace.resolve_targets(state, resolved_targets)
     if not entries:
         raise workspace.SetupError("No SliderCAD models found in the given path(s)")
+    if settings:
+        entries = [_only_model(entries)]
 
     with workspace.model_output_to_stderr():
         file_reports = [
-            _check_single_entry(state, entry, preset_filter=preset, no_build=no_build, with_sliders=with_sliders)
+            _check_single_entry(
+                state, entry, preset_filter=preset, settings=settings, no_build=no_build, with_sliders=with_sliders
+            )
             for entry in entries
         ]
 
@@ -734,6 +781,7 @@ def run(args: Any) -> int:
         args.targets,
         extra_libraries=args.library or (),
         preset=args.preset,
+        settings=args.settings,
         no_build=bool(args.no_build),
         strict=bool(args.strict),
         with_sliders=bool(args.sliders),

@@ -137,6 +137,11 @@ def test_a_field_another_preset_shows_is_tried_from_it(tmp_path: Path, cad_avail
     _, checks = _sweep(tmp_path, preset="ribbed")
     assert {c["key"] for c in checks if "with" in c} == {"ribbed"}
 
+    # With `--with`, those values are the start, and every try says how to get there.
+    _, report = check.run_check([tmp_path / "box"], with_sliders=True, settings=["lip.enabled=true"])
+    tries = [c["with"] for c in report["files"][0]["checks"] if "with" in c]
+    assert tries and all(settings[0] == "lip.enabled=true" for settings in tries)
+
 
 def test_a_component_picker_and_a_spec_picker_try_what_fits(tmp_path: Path, cad_available: None) -> None:
     lib = tmp_path / "lib"

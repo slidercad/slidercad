@@ -82,6 +82,18 @@ def _read_config(config_path: Path | None) -> dict[str, Any]:
     return config if isinstance(config, dict) else {}
 
 
+def configured_export_dir() -> Path | None:
+    """The export folder set in SliderCAD, read as the app reads it, or None when there is none."""
+    raw = _read_config(None).get("export_dir")
+    value = raw.strip() if isinstance(raw, str) else ""
+    if not value:
+        return None
+    # Only the user's own `~`, as the app expands it: `~name` is a folder of that name.
+    if value == "~" or value.startswith(("~/", "~\\")):
+        return Path.home() / value[2:]
+    return Path(value)
+
+
 def load_configured_libraries(config_path: Path | None = None) -> list[dict[str, Any]]:
     """Read SliderCAD's configured libraries matching Go's `librarySpecs(cfg)`."""
     if config_path is None:
@@ -198,7 +210,8 @@ def build_workspace(
         if library_isolation.path_is_within(target, known_roots):
             continue
         ad_hoc_root = find_ad_hoc_library_root(target)
-        if target.is_file() and not (ad_hoc_root / "library.json").is_file():
+        names_a_model = target.is_file() or own_model_file(target).is_file()
+        if names_a_model and not (ad_hoc_root / "library.json").is_file():
             _guessed_roots.add(ad_hoc_root)
         if ad_hoc_root not in seen_roots:
             seen_roots.add(ad_hoc_root)
@@ -470,6 +483,7 @@ def resolve_model_cases(
     *,
     preset_key: str | None = None,
     all_presets: bool = False,
+    with_user: bool = True,
 ) -> list[Case]:
     """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
     if meta.get("parse_error"):
@@ -482,7 +496,7 @@ def resolve_model_cases(
         return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
 
     schema_payload = state.get_schema(str(meta["id"]))
-    listing = model_presets(state, meta).listing
+    listing = model_presets(state, meta, with_user=with_user).listing
     if not all_presets:
         wanted = preset_key or presets.BASE
         chosen = [preset for preset in listing if preset["key"] == wanted]
@@ -492,7 +506,7 @@ def resolve_model_cases(
 
     defaults = schema_payload.get("defaults") or {}
     fields = schema_payload.get("fields") or []
-    components = collect_component_bundles(state, fields)
+    components = collect_component_bundles(state, fields, with_user=with_user)
     return [Case(preset["key"], resolve_preset(defaults, fields, preset, components), preset) for preset in listing]
 
 
