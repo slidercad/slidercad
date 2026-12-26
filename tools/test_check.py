@@ -30,8 +30,8 @@ def test_frontend_build_inputs_run_the_build():
 
 
 def test_go_builds_the_frontend_only_when_dist_is_missing():
-    assert names(["internal/config/config.go"]) == ["format", "go"]
-    assert names(["internal/config/config.go"], dist_exists=False) == ["frontend build", "format", "go"]
+    assert names(["internal/config/config.go"]) == ["format", "go", "api types"]
+    assert names(["internal/config/config.go"], dist_exists=False) == ["frontend build", "format", "go", "api types"]
 
 
 def test_embedded_python_runs_python_and_go():
@@ -76,7 +76,30 @@ def test_no_formatter_runs_when_every_changed_file_is_gone():
 
 
 def test_full_runs_every_group():
-    assert names([], full=True) == ["frontend build", "format", "frontend", "python", "go", "demo mirror"]
+    assert names([], full=True) == [
+        "frontend build",
+        "format",
+        "frontend",
+        "python",
+        "go",
+        "api types",
+        "demo mirror",
+    ]
+
+
+def test_the_generated_api_types_are_checked_when_they_or_go_change():
+    assert names([check.API_TYPES]) == ["format", "frontend", "api types"]
+    # A deleted struct file changes the types too, with nothing left to format.
+    assert names(["internal/server/gone.go"])[-1] == "api types"
+    assert names(["frontend/src/lib/types.ts"]) == ["format", "frontend"]
+
+
+def test_fix_writes_the_api_types_after_formatting():
+    steps = [s.argv for s in check.fix_steps(["internal/x.go"], ["internal/x.go"], full=False)]
+    assert steps[-1] == ["go", "run", "./tools/apitypes"]
+    assert ["gofmt", "-w", "internal/x.go"] in steps[:-1]
+    assert check.fix_steps(["docs/CLI.md"], [], full=False) == []
+    assert check.fix_steps([], [], full=True)[-1].argv == ["go", "run", "./tools/apitypes"]
 
 
 def test_gofmt_output_is_a_failure(monkeypatch):
@@ -96,6 +119,10 @@ def test_ci_skips_go_and_e2e_for_docs():
 
 def test_ci_runs_e2e_for_the_frontend_but_not_go():
     assert check.ci_jobs(["frontend/src/lib/api.ts"]) == {"go": False, "e2e": True}
+
+
+def test_ci_runs_go_for_the_generated_api_types():
+    assert check.ci_jobs([check.API_TYPES]) == {"go": True, "e2e": True}
 
 
 def test_ci_runs_both_for_embedded_python():

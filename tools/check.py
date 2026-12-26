@@ -7,7 +7,8 @@
 
 "What changed" is every file that differs from the merge base with origin/main,
 committed or not, plus untracked files. Each changed path selects check groups
-(formatting, frontend, Python, Go, demo mirror), and the groups run side by side.
+(formatting, frontend, Python, Go, generated API types, demo mirror), and the groups
+run side by side.
 A passing group prints one line; a failing one prints the output of the step that
 failed. CI still runs everything, on every platform, with the race detector and
 the CAD end-to-end suite: on a pull request, every job the change can affect
@@ -54,6 +55,10 @@ GO_PREFIXES = (
     "build/appicon.png",
 )
 GO_FILES = ("go.mod", "go.sum")
+
+# The page's API types, which tools/apitypes writes from the Go structs.
+API_TYPES = "frontend/src/lib/apiTypes.gen.ts"
+API_TYPES_COMMAND = ["go", "run", "./tools/apitypes"]
 
 # Markdown the app embeds and ships; any other .md only needs formatting.
 SHIPPED_DOCS = ("skills/slidercad-modeling/", "examples/demo_library/")
@@ -150,13 +155,19 @@ def touches_go(path: str) -> bool:
     return path.endswith(".go") or path in GO_FILES or path.startswith(GO_PREFIXES)
 
 
+def touches_api_types(path: str) -> bool:
+    """Whether a change can leave the generated API types out of date."""
+    return path.endswith(".go") or path in ("go.mod", API_TYPES)
+
+
 def ci_jobs(changed: list[str]) -> dict[str, bool]:
     """The CI jobs a pull request needs that do not always run, by job id."""
     if any(p.startswith(CI_CONFIG) for p in changed):
         return {"go": True, "e2e": True}
     code = [p for p in changed if not is_prose(p)]
     return {
-        "go": any(touches_go(p) for p in code),
+        # The Go job also checks the generated types, so editing them by hand runs it.
+        "go": any(touches_go(p) or p == API_TYPES for p in code),
         "e2e": any(p in E2E_TOOLS or not p.startswith(E2E_UNSEEN) for p in code),
     }
 
@@ -207,11 +218,21 @@ def plan(changed: list[str], existing: list[str], *, full: bool, dist_exists: bo
         # Cached results stand in for unchanged packages; CI runs -race and -count=1.
         steps.append(Step(["go", "test", "./..."]))
         groups.append(Group("go", steps))
+    if any_path(touches_api_types):
+        groups.append(Group("api types", [Step([*API_TYPES_COMMAND, "--check"])]))
     if mirror:
         groups.append(Group("demo mirror", [Step([sys.executable, "tools/sync_demo_library.py", "--check"])]))
 
     build = Group("frontend build", [Step(["npm", "--prefix", "frontend", "run", "build"])]) if needs_build else None
     return Plan(build=build, groups=groups)
+
+
+def fix_steps(changed: list[str], existing: list[str], *, full: bool) -> list[Step]:
+    """What --fix writes: the formatting, then the API types from the Go comments as formatted."""
+    steps = format_steps(existing, full=full, fix=True)
+    if full or any(touches_api_types(p) for p in changed):
+        steps.append(Step(API_TYPES_COMMAND))
+    return steps
 
 
 @dataclass
@@ -283,7 +304,7 @@ def changed_paths(base: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--full", action="store_true", help="run every check, whatever changed")
-    parser.add_argument("--fix", action="store_true", help="run the formatters (writing) before checking")
+    parser.add_argument("--fix", action="store_true", help="run the formatters and generator before checking")
     parser.add_argument("--base", default="origin/main", help="compare against this ref (default: origin/main)")
     parser.add_argument(
         "--ci-jobs", action="store_true", help="print the CI jobs the change needs as id=true|false lines, and exit"
@@ -308,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     existing = [p for p in changed if (ROOT / p).is_file()]
 
     if args.fix:
-        for step in format_steps(existing, full=args.full, fix=True):
+        for step in fix_steps(changed, existing, full=args.full):
             ok, out = run_step(step)
             if not ok:
                 print(f"FAIL  fix\n      $ {' '.join(step.argv)}\n{out}", flush=True)
