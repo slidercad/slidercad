@@ -7,25 +7,21 @@ by moving it is found here.
 
 from __future__ import annotations
 
-import contextlib
 import copy
-import functools
-import io
 import json
 import math
 import re
 import sys
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, geometry, workspace
+from . import evaluate, geometry
+from .try_builds import Builder, Failed, Outcome, Values
 
-Values = dict[str, Any]
 Field = Mapping[str, Any]
 
 # A picker with more presets than this has a spread of them tried.
@@ -60,43 +56,24 @@ class _At(NamedTuple):
     entry: Mapping[str, Any]  # what `evaluate.field_answers` says about it
 
 
-@dataclass
-class _Built:
-    result: Any
-    name: str
-    geometry: geometry.Geometry
-    file_stem: str
-
-    @functools.cached_property
-    def shape(self) -> tuple[geometry.Fingerprint, ...]:
-        """Measured only when asked for: most tries differ from their start at first sight."""
-        return geometry.fingerprint(self.result, self.name)
-
-
-class _Failed(NamedTuple):
-    code: str
-    severity: str
-    message: str
-    lines: list[str]
-    trace: list[dict[str, Any]]
-
-
 class Sweep:
     """The tries for one model. `keep` takes what the preset checks build, so none of it is built twice."""
 
     def __init__(self, state: WorkerState, meta: Mapping[str, Any], lib_root: Path) -> None:
         self._state = state
         self._meta = meta
-        self._lib_root = lib_root
+        self._builder = Builder(state, meta, lib_root)
         self._fields: Sequence[Field] = ()
         self._components: Mapping[str, Mapping[str, Any]] = {}
-        self._built: dict[str, _Built | _Failed] = {}
+        self._built: dict[str, Outcome] = {}
         self._reference: dict[str, tuple[geometry.Fingerprint, ...] | None] = {}
+        self._preset_seconds: list[float] = []  # how long each preset took to build
         self._spread: dict[str, str] = {}  # pickers of which only some presets were tried
         self._builds = 0
 
-    def keep(self, params: Values, result: Any, file_stem: str) -> None:
-        self._built[_cache_key(params)] = self._measure(result, file_stem)
+    def keep(self, params: Values, result: Any, file_stem: str, seconds: float) -> None:
+        self._built[_cache_key(params)] = self._builder.measure(result, file_stem)
+        self._preset_seconds.append(seconds)
 
     def run(
         self,
@@ -111,23 +88,19 @@ class Sweep:
         found = self._controls(starts)
         # A component is built into a model, which may join its pieces, move it, or read a value it does not.
         is_model = (self._meta.get("role") or "model") == "model"
-        tried = 0
+        tries = {control: self._tries(control, places[0]) for control, places in found.items()}
+        self._build_ahead([params for each in tries.values() for _, params in each])
         effective: list[_Control] = []
         idle: list[_Control] = []
-        shown_at = began
-        for number, (control, places) in enumerate(found.items()):
-            if sys.stderr.isatty() and time.monotonic() - shown_at > 3:
-                shown_at = time.monotonic()
-                print(f"sliders: {self._meta['name']}: {number} of {len(found)} controls", file=sys.stderr, flush=True)
-            if tries := self._tries(control, places[0]):
-                tried += 1
-                changed = self._try(control, places[0].start, tries, add, is_model=is_model)
-                (effective if changed else idle).append(control)
+        for control in filter(tries.get, found):
+            changed = self._try(control, found[control][0].start, tries[control], add, is_model=is_model)
+            (effective if changed else idle).append(control)
 
         for control in idle if is_model else ():
             if not self._matters_elsewhere(control, found, effective):
                 self._report_no_effect(control, found[control][0], add)
 
+        tried = len(effective) + len(idle)
         counts = f"{tried} control{'' if tried == 1 else 's'} tried, {self._builds} builds"
         message = f"sliders: {counts} in {time.monotonic() - began:.1f} s"
         details = [f"{path}: tried {spread} presets" for path, spread in self._spread.items()]
@@ -152,10 +125,13 @@ class Sweep:
             settings = [*start.settings, setting]
             where = {"key": start.key, "path": control.path, "settings": settings}
             label = f"[{_label(start.key, settings)}]"
-            if isinstance(outcome, _Failed):
+            if isinstance(outcome, Failed):
                 changed = True
+                code, severity = (
+                    ("slider-refused", "warning") if outcome.is_refusal else ("slider-build-error", "error")
+                )
                 message = f"{label} {outcome.message}"
-                add(outcome.code, outcome.severity, message, details=outcome.lines, trace=outcome.trace, **where)
+                add(code, severity, message, details=outcome.lines, trace=outcome.trace, **where)
                 continue
             # A component's idle controls are not reported, so what they change does not have to be measured.
             changed = changed or (is_model and not self._same(start.params, params))
@@ -195,7 +171,7 @@ class Sweep:
         for other in neighbours[:_MAX_NEIGHBOURS]:
             moved = self._tries(other, found[other][0])[-1][0]
             params, picks = self._changed(first.start, moved)
-            if isinstance(self._build(params), _Failed):
+            if isinstance(self._build(params), Failed):
                 continue
             beside = first._replace(start=first.start._replace(params=params, picks=picks))
             if any(not self._same(params, after) for _, after in self._tries(control, beside)):
@@ -229,7 +205,7 @@ class Sweep:
         if setting is None:
             return None
         params, picks = self._changed(start, setting)
-        if isinstance(self._build(params), _Failed):
+        if isinstance(self._build(params), Failed):
             return None
         return Start(start.key, params, picks, (*start.settings, setting))
 
@@ -341,39 +317,30 @@ class Sweep:
         evaluate.apply_settings(params, self._fields, self._components, picks, [setting])
         return params, picks
 
-    def _build(self, params: Values) -> _Built | _Failed:
+    def _build(self, params: Values) -> Outcome:
         key = _cache_key(params)
         if key not in self._built:
             self._builds += 1
-            # What the model prints was shown when its presets were built.
-            with contextlib.redirect_stdout(io.StringIO()):
-                try:
-                    _, result, _, stem = self._state.build_shape(str(self._meta["id"]), params)
-                except Exception as exc:
-                    self._built[key] = self._failure(exc)
-                else:
-                    self._built[key] = self._measure(result, stem)
+            self._built[key] = self._builder.build(params)
         return self._built[key]
 
-    def _measure(self, result: Any, file_stem: str) -> _Built | _Failed:
-        name = str(self._meta["name"])
-        try:
-            built = geometry.describe(result, name)
-        except geometry.GeometryError as exc:
-            return _Failed("slider-build-error", "error", f"invalid geometry: {exc}", [], [])
-        return _Built(result, name, built, file_stem)
-
-    def _failure(self, exc: Exception) -> _Failed:
-        found = workspace.failure(self._state, exc, self._lib_root)
-        if isinstance(exc, ValueError) and _is_raised_by_a_library(exc, found.trace):
-            message = f"the model refuses it: {exc}"
-            return _Failed("slider-refused", "warning", message, found.lines, found.trace)
-        return _Failed("slider-build-error", "error", found.message, found.lines, found.trace)
+    def _build_ahead(self, cases: Sequence[Values]) -> None:
+        """Have the outcome of each case ready for `_build`, several at a time when that saves waiting."""
+        missing = {key: params for params in cases if (key := _cache_key(params)) not in self._built}
+        seconds_each = sum(self._preset_seconds) / max(len(self._preset_seconds), 1)
+        shown_at = time.monotonic()
+        outcomes = self._builder.build_each(list(missing.values()), seconds_each)
+        for number, (key, outcome) in enumerate(zip(missing, outcomes, strict=True), 1):
+            self._built[key] = outcome
+            self._builds += 1
+            if sys.stderr.isatty() and time.monotonic() - shown_at > 3:
+                shown_at = time.monotonic()
+                print(f"sliders: {self._meta['name']}: {number} of {len(missing)} builds", file=sys.stderr, flush=True)
 
     def _same(self, before: Values, after: Values) -> bool:
         """Whether two sets of values give the same parts, export file name and reference geometry."""
         one, other = self._build(before), self._build(after)
-        if isinstance(one, _Failed) or isinstance(other, _Failed):
+        if isinstance(one, Failed) or isinstance(other, Failed):
             return False
         if one.file_stem != other.file_stem or not geometry.same_shape(one.shape, other.shape):
             return False
@@ -385,16 +352,9 @@ class Sweep:
         return geometry.same_shape(one_reference, other_reference)
 
     def _reference_of(self, params: Values) -> tuple[geometry.Fingerprint, ...] | None:
-        """The fingerprint of the reference geometry, or None when it cannot be built."""
         key = _cache_key(params)
         if key not in self._reference:
-            with contextlib.redirect_stdout(io.StringIO()):
-                try:
-                    result = self._state.build_preview(str(self._meta["id"]), params)
-                    name = str(self._meta["name"])
-                    self._reference[key] = () if result is None else geometry.fingerprint(result, name)
-                except Exception:
-                    self._reference[key] = None
+            self._reference[key] = self._builder.reference(params)
         return self._reference[key]
 
 
@@ -440,21 +400,6 @@ def _short(limit: float, inwards: Callable[[float], int]) -> float:
     short = round(limit, 6)
     past = short < limit if inwards is math.ceil else short > limit
     return limit if past else short
-
-
-def _is_raised_by_a_library(exc: BaseException, trace: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether a library's own `raise` statement threw `exc`, rather than something it called."""
-    traceback = exc.__traceback__
-    if traceback is None or not trace:
-        return False
-    while traceback.tb_next is not None:
-        traceback = traceback.tb_next
-    innermost = trace[0]
-    return (
-        Path(traceback.tb_frame.f_code.co_filename).resolve() == Path(innermost["file"])
-        and traceback.tb_lineno == innermost["line"]
-        and re.search(r"(^|:\s*)raise\b", innermost["code"]) is not None
-    )
 
 
 def _damage(before: geometry.Geometry, after: geometry.Geometry) -> Iterator[tuple[str, str]]:

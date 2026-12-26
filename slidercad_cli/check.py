@@ -259,7 +259,7 @@ def _check_builds(
         if _check_geometry(result, meta, build_ms, add, label=label, key=case.key):
             built.append(case)
             if keep is not None:
-                keep(case.params, result, stem)
+                keep(case.params, result, stem, build_ms / 1000)
             if has_preview and case.key == "base":
                 _check_preview(state, model_id, meta, case, lib_root, add)
     return built
