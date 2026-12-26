@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 from slidercad_worker import cad_warmup
-from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
 
 from . import workspace
@@ -62,11 +61,8 @@ def run(args: argparse.Namespace) -> int:
             preset_key=args.preset,
             all_presets=bool(args.all_presets),
         )
-    except (ValueError, TypeError, worker_errors.HttpError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # the model failed to import (a missing module, an error at top level)
-        print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
+    except Exception as exc:
+        workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
         return 1
 
     used_stems: set[str] = set()
@@ -88,13 +84,10 @@ def run(args: argparse.Namespace) -> int:
                 )
                 if info and info.get("path"):
                     print(info["path"])
-        except RuntimeError as exc:
-            if not cad_warmup.HAS_BUILD123D:
-                raise workspace.SetupError(str(exc)) from exc
-            print(f"error: [{case_key}] {workspace.format_build_error(exc)}", file=sys.stderr)
-            return 1
         except Exception as exc:
-            print(f"error: [{case_key}] {workspace.format_build_error(exc)}", file=sys.stderr)
+            if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
+                raise workspace.SetupError(str(exc)) from exc
+            workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}] ")
             return 1
 
     return 0

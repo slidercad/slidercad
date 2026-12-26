@@ -38,6 +38,7 @@ def _check_item(
     scope: str | None = None,
     facts: Mapping[str, Any] | None = None,
     details: Sequence[str] = (),
+    trace: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """One result. `details` are the lines that text output adds under the message."""
     item: dict[str, Any] = {
@@ -56,7 +57,22 @@ def _check_item(
         item["geometry"] = dict(facts)
     if details:
         item["details"] = list(details)
+    if trace:
+        item["trace"] = list(trace)
     return item
+
+
+def _add_failure(
+    add: _AddCheck,
+    code: str,
+    found: workspace.Failure,
+    *,
+    label: str = "",
+    severity: str = "error",
+    **where: str | None,
+) -> None:
+    """Report an exception from a model's code, with the lines that say where it was raised."""
+    add(code, severity, f"{label}{found.message}", details=found.lines, trace=found.trace, **where)
 
 
 def _snapshot_library_files(root: Path) -> set[Path]:
@@ -122,7 +138,8 @@ def _check_import(
         with contextlib.redirect_stdout(captured_out):
             _, module = state.load_model_module(model_id)
     except Exception as exc:
-        add("import-error", "error", workspace.import_error_message(exc, snapshot_root))
+        message = workspace.import_error_message(exc, snapshot_root)
+        _add_failure(add, "import-error", workspace.failure(state, exc, snapshot_root, message))
         return None
 
     after_files = _snapshot_library_files(snapshot_root)
@@ -144,23 +161,23 @@ def _check_plain_script(
     state: WorkerState,
     model_id: str,
     meta: Mapping[str, Any],
+    lib_root: Path,
     add: _AddCheck,
 ) -> None:
     """Validate captured `show()` or top-level geometry for a Tier 1 script."""
     try:
         _, result, build_ms, _ = state.build_shape(model_id, {})
-    except RuntimeError as exc:
-        if not cad_warmup.HAS_BUILD123D:
-            raise workspace.SetupError(str(exc)) from exc
-        add("build-error", "error", workspace.format_build_error(exc))
-        return
     except Exception as exc:
-        add("build-error", "error", workspace.format_build_error(exc))
+        if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
+            raise workspace.SetupError(str(exc)) from exc
+        _add_failure(add, "build-error", workspace.failure(state, exc, lib_root))
         return
     _check_geometry(result, meta, build_ms, add, code="script", label="script (no sliders): ")
 
 
 def _check_spec(
+    state: WorkerState,
+    lib_root: Path,
     meta: Mapping[str, Any],
     module: Any,
     file_label: str,
@@ -188,7 +205,8 @@ def _check_spec(
         try:
             coercion.instantiate_dataclass(params_cls, pentry.get("params") or {})
         except Exception as exc:
-            add("spec-preset-error", "error", f"Preset {pkey!r}: {exc}", key=pkey)
+            found = workspace.failure(state, exc, lib_root, str(exc))
+            _add_failure(add, "spec-preset-error", found, label=f"Preset {pkey!r}: ", key=pkey)
             failed = True
     if not failed:
         add("spec", "ok", f"spec valid ({len(keys_to_check)} preset(s))")
@@ -200,6 +218,7 @@ def _check_builds(
     meta: Mapping[str, Any],
     resolved_cases: Sequence[tuple[str, dict[str, Any]]],
     has_preview: bool,
+    lib_root: Path,
     add: _AddCheck,
 ) -> list[tuple[str, dict[str, Any]]]:
     """Build every case, and Base's reference geometry when there is any. Returns the cases that built."""
@@ -208,23 +227,26 @@ def _check_builds(
         label = f"[{case_key}] "
         try:
             _, result, build_ms, _ = state.build_shape(model_id, resolved_params)
-        except RuntimeError as exc:
-            if not cad_warmup.HAS_BUILD123D:
-                raise workspace.SetupError(str(exc)) from exc
-            add("build-error", "error", f"{label}{workspace.format_build_error(exc)}", key=case_key)
-            continue
         except Exception as exc:
-            add("build-error", "error", f"{label}{workspace.format_build_error(exc)}", key=case_key)
+            if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
+                raise workspace.SetupError(str(exc)) from exc
+            found = workspace.failure(state, exc, lib_root)
+            _add_failure(add, "build-error", found, label=label, key=case_key)
             continue
         if _check_geometry(result, meta, build_ms, add, label=label, key=case_key):
             built.append((case_key, resolved_params))
             if has_preview and case_key == "base":
-                _check_preview(state, model_id, meta, resolved_params, add)
+                _check_preview(state, model_id, meta, resolved_params, lib_root, add)
     return built
 
 
 def _check_preview(
-    state: WorkerState, model_id: str, meta: Mapping[str, Any], params: dict[str, Any], add: _AddCheck
+    state: WorkerState,
+    model_id: str,
+    meta: Mapping[str, Any],
+    params: dict[str, Any],
+    lib_root: Path,
+    add: _AddCheck,
 ) -> None:
     """Build Base's reference geometry."""
     try:
@@ -235,12 +257,15 @@ def _check_preview(
     except geometry.GeometryError as exc:
         add("preview-error", "error", f"[base] preview {exc}", key="base")
     except Exception as exc:
-        add("preview-error", "error", f"[base] preview failed: {workspace.format_build_error(exc)}", key="base")
+        found = workspace.failure(state, exc, lib_root)
+        _add_failure(add, "preview-error", found, label="[base] preview failed: ", key="base")
     else:
         add("preview", "ok", f"[base] preview {geometry.size_text(reference.bounds)}", key="base")
 
 
 def _check_export_filename(
+    state: WorkerState,
+    lib_root: Path,
     meta: Mapping[str, Any],
     module: Any,
     resolved_cases: Sequence[tuple[str, dict[str, Any]]],
@@ -260,7 +285,9 @@ def _check_export_filename(
             )
             stem = export_hook(arg)
         except Exception as exc:
-            add("export-filename", "error", f"[{case_key}] export_filename() raised: {exc}", key=case_key)
+            found = workspace.failure(state, exc, lib_root)
+            label = f"[{case_key}] export_filename() raised "
+            _add_failure(add, "export-filename", found, label=label, key=case_key)
             return
         stem_err = export.validate_filename_stem(stem)
         if stem_err is not None:
@@ -319,7 +346,7 @@ def _check_single_entry(
     file_label = workspace.display_path(py_path, entry.get("lib_root"))
     checks: list[dict[str, Any]] = []
 
-    def add(code: str, severity: str, message: str, **where: str | None) -> None:
+    def add(code: str, severity: str, message: str, **where: Any) -> None:
         checks.append(_check_item(code, severity, message, file_label, **where))
 
     def finish(
@@ -381,16 +408,15 @@ def _check_single_entry(
         return finish(**out_meta)
 
     if is_plain_script:
-        _check_plain_script(state, model_id, meta, add)
+        _check_plain_script(state, model_id, meta, entry["lib_root"], add)
         return finish(**out_meta)
 
+    lib_root: Path = entry["lib_root"]
     try:
         schema_resp = state.get_schema(model_id)
-    except worker_errors.HttpError as exc:
-        add("schema-error", "error", exc.message)
-        return finish(**out_meta)
     except Exception as exc:
-        add("schema-error", "error", f"{type(exc).__name__}: {exc}")
+        message = exc.message if isinstance(exc, worker_errors.HttpError) else f"{type(exc).__name__}: {exc}"
+        _add_failure(add, "schema-error", workspace.failure(state, exc, lib_root, message))
         return finish(**out_meta)
 
     # The library is checked as it ships, so nothing of the user's counts until _check_user_presets.
@@ -408,7 +434,8 @@ def _check_single_entry(
     try:
         components = workspace.collect_component_bundles(state, fields, with_user=False)
     except Exception as exc:
-        add("component-error", "error", f"{type(exc).__name__}: {exc}")
+        message = f"{type(exc).__name__}: {exc}"
+        _add_failure(add, "component-error", workspace.failure(state, exc, lib_root, message))
         return finish(**out_meta)
 
     for diag in validate_presets(fields, presets_doc, components, is_spec=(role == "spec")):
@@ -432,12 +459,12 @@ def _check_single_entry(
     user_presets = _UserPresets(state, meta, presets_doc, preset_filter, add)
 
     def check_user_presets() -> None:
-        _check_user_presets(state, meta, module, schema_resp, user_presets, no_build=no_build)
+        _check_user_presets(state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build)
 
     if role == "spec":
         is_the_users = preset_filter in user_presets.keys or user_presets.unreadable
         if preset_filter is None or preset_filter in preset_map or not is_the_users:
-            _check_spec(meta, module, file_label, preset_map, preset_filter, add)
+            _check_spec(state, lib_root, meta, module, file_label, preset_map, preset_filter, add)
         check_user_presets()
         return finish(**out_meta)
 
@@ -456,9 +483,9 @@ def _check_single_entry(
     if cases:
         resolved_cases = [(key, resolve_preset(defaults, fields, entry, components)) for key, entry in cases]
         if not no_build:
-            resolved_cases = _check_builds(state, model_id, meta, resolved_cases, has_preview, add)
+            resolved_cases = _check_builds(state, model_id, meta, resolved_cases, has_preview, lib_root, add)
         if resolved_cases:
-            _check_answers(state, meta, module, fields, components, resolved_cases, add)
+            _check_answers(state, meta, module, fields, components, resolved_cases, lib_root, add)
     check_user_presets()
     return finish(**out_meta)
 
@@ -470,6 +497,7 @@ def _check_answers(
     fields: Sequence[Mapping[str, Any]],
     components: Mapping[str, Mapping[str, Any]],
     cases: Sequence[tuple[str, dict[str, Any]]],
+    lib_root: Path,
     add: _AddCheck,
 ) -> None:
     """Run what the model's code answers for each preset: its dynamic limits, then its export file name."""
@@ -477,7 +505,7 @@ def _check_answers(
     _check_dynamic(state, model_id, fields, components, cases, add)
     # Reading the linked components' schemas may have switched to another library; switch back.
     state.load_model_module(model_id)
-    _check_export_filename(meta, module, cases, add)
+    _check_export_filename(state, lib_root, meta, module, cases, add)
 
 
 class _UserPresets:
@@ -521,7 +549,7 @@ class _UserPresets:
     def keys(self) -> list[str]:
         return [preset["key"] for preset in self.presets]
 
-    def add(self, code: str, severity: str, message: str, **where: str | None) -> None:
+    def add(self, code: str, severity: str, message: str, **where: Any) -> None:
         if severity == "error" and self._only is None:
             severity = "warning"
         self._add(code, severity, f"user presets: {message}", scope="user", **where)
@@ -533,6 +561,7 @@ def _check_user_presets(
     module: Any,
     schema_resp: Mapping[str, Any],
     user: _UserPresets,
+    lib_root: Path,
     *,
     no_build: bool,
 ) -> None:
@@ -543,7 +572,8 @@ def _check_user_presets(
     try:
         components = workspace.collect_component_bundles(state, fields)
     except Exception as exc:
-        user.add("component-error", "error", f"{type(exc).__name__}: {exc}")
+        message = f"{type(exc).__name__}: {exc}"
+        _add_failure(user.add, "component-error", workspace.failure(state, exc, lib_root, message))
         return
 
     is_spec = meta.get("role") == "spec"
@@ -561,12 +591,13 @@ def _check_user_presets(
     defaults = schema_resp.get("defaults") or {}
     cases = [(preset["key"], resolve_preset(defaults, fields, preset, components)) for preset in user.presets]
     if is_spec:
-        _check_spec(meta, module, str(meta["rel_path"]), {k: {"params": p} for k, p in cases}, None, user.add)
+        specs = {k: {"params": p} for k, p in cases}
+        _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), specs, None, user.add)
         return
     if not no_build:
-        cases = _check_builds(state, str(meta["id"]), meta, cases, False, user.add)
+        cases = _check_builds(state, str(meta["id"]), meta, cases, False, lib_root, user.add)
     if cases:
-        _check_answers(state, meta, module, fields, components, cases, user.add)
+        _check_answers(state, meta, module, fields, components, cases, lib_root, user.add)
 
 
 def run_check(
@@ -616,6 +647,27 @@ def run_check(
     return (0 if overall_ok else 1), report
 
 
+def _merge_presets(checks: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Problems that differ only in their preset, as one that names them all."""
+    groups: dict[Any, list[Mapping[str, Any]]] = {}
+    for index, check in enumerate(checks):
+        same: Any = index
+        label = f"[{check.get('key')}] "
+        if check["severity"] != "ok" and label in check["message"]:
+            where = tuple(check.get("details") or ())
+            same = (check["code"], check["severity"], *check["message"].split(label, 1), where)
+        groups.setdefault(same, []).append(check)
+
+    merged = []
+    for group in groups.values():
+        first = group[0]
+        if len(group) > 1:
+            keys = ", ".join(check["key"] for check in group)
+            first = {**first, "message": first["message"].replace(f"[{first['key']}]", f"[{keys}]", 1)}
+        merged.append(first)
+    return merged
+
+
 def format_human_report(report: Mapping[str, Any]) -> str:
     """Format a check report into grouped human-readable lines."""
     lines: list[str] = []
@@ -623,7 +675,7 @@ def format_human_report(report: Mapping[str, Any]) -> str:
     for f in report.get("files") or []:
         kind = f.get("kind") or "model"
         lines.append(f"{f['file']} [{kind}]")
-        for chk in f.get("checks") or []:
+        for chk in _merge_presets(f.get("checks") or []):
             tag = tag_map.get(chk["severity"], chk["severity"])
             lines.append(f"  {tag}  {chk['message']}")
             lines.extend(f"          {line}" for line in chk.get("details") or ())

@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import re
+import traceback
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
+
+from . import discovery
 
 
 class HttpError(Exception):
@@ -66,6 +71,60 @@ def _frame_names(exc: BaseException) -> list[str]:
         names.append(tb.tb_frame.f_code.co_name)
         tb = tb.tb_next
     return names
+
+
+# Enough to see how a helper was reached; a recursion would otherwise fill the screen.
+_MAX_FRAMES = 6
+
+
+def library_frames(exc: BaseException, roots: Sequence[Path]) -> list[dict[str, Any]]:
+    """Where in the library files under `roots` an exception was raised, innermost first.
+
+    Each frame has `file` (absolute), `line`, `function` and `code`. Frames of SliderCAD, build123d and the
+    standard library are left out. An exception that was never in a library file itself, such as an import
+    error reworded on the way out, is placed by the one that caused it.
+    """
+    seen: set[int] = set()
+    cause: BaseException | None = exc
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if frames := _frames_in(cause, roots):
+            if len(frames) > _MAX_FRAMES:
+                frames = [*frames[: _MAX_FRAMES - 1], frames[-1]]
+            return frames
+        cause = cause.__cause__ or (None if cause.__suppress_context__ else cause.__context__)
+    return []
+
+
+def _frames_in(exc: BaseException, roots: Sequence[Path]) -> list[dict[str, Any]]:
+    raised = [(f.filename, f.lineno, f.name, f.line) for f in traceback.extract_tb(exc.__traceback__)]
+    # A file that does not compile has no frame of its own.
+    if isinstance(exc, SyntaxError) and exc.filename:
+        raised.append((exc.filename, exc.lineno, "", (exc.text or "").strip()))
+
+    frames: list[dict[str, Any]] = []
+    for filename, line, function, code in reversed(raised):
+        path = _library_file(filename, roots)
+        if path is None:
+            continue
+        frame = {"file": str(path), "line": line or 0, "function": function, "code": code or ""}
+        if not frames or frames[-1] != frame:
+            frames.append(frame)
+    return frames
+
+
+def _library_file(filename: str, roots: Sequence[Path]) -> Path | None:
+    path = Path(filename)
+    # Names such as `<string>` are not files, though they would resolve to one in the current folder.
+    if not path.is_file():
+        return None
+    path = path.resolve()
+    for root in roots:
+        if path.is_relative_to(root):
+            folders = set(path.relative_to(root).parts[:-1])
+            if not folders & (discovery.ALWAYS_SKIP_DIRS | {"site-packages"}):
+                return path
+    return None
 
 
 def describe_build_error(exc: BaseException) -> str | None:

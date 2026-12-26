@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -372,7 +373,45 @@ def display_path(py_path: Path, lib_root: Path | None = None) -> str:
     return resolved.as_posix()
 
 
-def format_build_error(exc: Exception) -> str:
+class Failure(NamedTuple):
+    """An exception from a model's code, as the commands report it."""
+
+    message: str
+    lines: list[str]  # `at <file>:<line> in <function>: <code>`, innermost first
+    trace: list[dict[str, Any]]  # the same, as `errors.library_frames` gives it
+
+
+def failure(state: WorkerState, exc: BaseException, lib_root: Path, message: str = "") -> Failure:
+    """What went wrong (`message`, else as a build error reads) and where in the libraries it was raised."""
+    trace = worker_errors.library_frames(exc, [Path(lib["root"]) for lib in state.libraries])
+    lines = []
+    for index, frame in enumerate(trace):
+        where = f"{'from' if index else 'at'} {display_path(Path(frame['file']), lib_root)}:{frame['line']}"
+        if frame["function"]:
+            where += f" in {frame['function']}"
+        lines.append(f"{where}: {frame['code']}")
+    return Failure(message or _format_build_error(exc), lines, trace)
+
+
+def resolve_failure(state: WorkerState, exc: Exception, lib_root: Path) -> Failure:
+    """`failure` for a model whose presets could not be resolved.
+
+    A refusal of SliderCAD's own, such as an unknown preset, reads as it is. Anything raised by the
+    model's code, as when it fails to import, is named for its type.
+    """
+    found = failure(state, exc, lib_root, import_error_message(exc, lib_root))
+    if not found.trace and isinstance(exc, (ValueError, TypeError, worker_errors.HttpError)):
+        return found._replace(message=str(exc))
+    return found
+
+
+def print_failure(found: Failure, label: str = "") -> None:
+    print(f"error: {label}{found.message}", file=sys.stderr)
+    for line in found.lines:
+        print(f"  {line}", file=sys.stderr)
+
+
+def _format_build_error(exc: BaseException) -> str:
     """Format a build or export exception, leading with any plain-words OCCT summary."""
     try:
         sentence = worker_errors.describe_build_error(exc)

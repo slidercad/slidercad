@@ -6,7 +6,6 @@ import argparse
 import dataclasses
 import math
 import struct
-import sys
 import tempfile
 import zlib
 from collections.abc import Sequence
@@ -14,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from slidercad_worker import cad_warmup
-from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
 
 from . import presets, workspace
@@ -474,11 +472,8 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         cases = workspace.resolve_model_cases(state, meta, preset_key=args.preset, all_presets=False)
-    except (ValueError, TypeError, worker_errors.HttpError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # the model failed to import (a missing module, an error at top level)
-        print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
+    except Exception as exc:
+        workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
         return 1
 
     case_key, params_dict, preset = cases[0]
@@ -492,13 +487,10 @@ def run(args: argparse.Namespace) -> int:
                 params_obj=state.last_build.get("params_obj"),
             )
         mesh_parts, (dx, dy, dz) = tessellate_shapes(result, str(meta["name"]), preview_result=preview_result)
-    except RuntimeError as exc:
-        if not cad_warmup.HAS_BUILD123D:
-            raise workspace.SetupError(str(exc)) from exc
-        print(f"error: [{case_key}] {workspace.format_build_error(exc)}", file=sys.stderr)
-        return 1
     except Exception as exc:
-        print(f"error: [{case_key}] {workspace.format_build_error(exc)}", file=sys.stderr)
+        if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
+            raise workspace.SetupError(str(exc)) from exc
+        workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}] ")
         return 1
 
     sheet, info = render_contact_sheet(mesh_parts, size=args.size)
