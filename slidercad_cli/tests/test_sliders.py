@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from slidercad_cli import check
+from slidercad_cli import check, try_builds, workspace
 from slidercad_cli.__main__ import main as cli_main
 
 from .test_cli import _write_model
@@ -258,3 +258,24 @@ def create_plate(p: PlateParams):
     code, checks = _sweep(tmp_path)
     assert code == 0
     assert _by_settings(checks) == {"hole=30.0": "refused", "idle=0.0": "no-effect"}
+
+
+@pytest.mark.cad
+def test_builds_in_other_processes_match_builds_in_this_one(tmp_path: Path) -> None:
+    source = (
+        "from build123d import Box\n\n"
+        "def create_box(width: float = 10.0):\n"
+        "    print('building')\n"
+        "    if width < 0:\n"
+        "        raise ValueError('too narrow')\n"
+        "    return Box(width, 10, 10)\n"
+    )
+    state, [model] = workspace.build_workspace([_write_model(tmp_path, "box", source)])
+    meta, lib_root = workspace.resolve_single_model(state, model)
+    builder = try_builds.Builder(state, meta, lib_root)
+    cases = [{"width": 5.0}, {"width": -1.0}, {"width": 7.0}]
+
+    apart = list(builder.build_each(cases, seconds_each=try_builds._WORTH_IT_SECONDS))
+
+    assert apart == [builder.build(case) for case in cases]
+    assert [isinstance(outcome, try_builds.Failed) for outcome in apart] == [False, True, False]
