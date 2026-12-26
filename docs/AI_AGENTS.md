@@ -9,10 +9,11 @@ rename their modes and menus often.
 ## 1. Install the skill
 
 The `slidercad-modeling` skill teaches an agent the model contract, components,
-`presets.json` and the `build123d` API. It ships inside the app: the setup
-wizard's **AI Agent** step installs it for the agents it finds, and **Settings →
-AI Agents** can install or update it at any time. SliderCAD tells you when an
-update ships a newer skill.
+`presets.json`, the `build123d` API, designing for an FDM printer, and checking
+and looking at what it made with `slidercad-cli`. It ships inside the app: the
+setup wizard's **AI Agent** step installs it for the agents it finds, and
+**Settings → AI Agents** can install or update it at any time. SliderCAD tells
+you when an update ships a newer skill.
 
 ## 2. Open the AI Agent pane
 

@@ -364,7 +364,10 @@ class LatchParams:
 - They run only in SliderCAD, in the worker, on every value change, apart from
   builds. Keep them **cheap and pure**: arithmetic on parameters, no geometry,
   no files. Make one call into a helper the geometry also uses, so the limit and
-  the geometry cannot disagree. A plain script never calls them.
+  the geometry cannot disagree. The helper may come later in the file. If it
+  must try other values (the widest setting that still changes the part), have
+  the layout code take them as arguments rather than read them from `p`. A plain
+  script never calls them.
 - **Values are never rewritten.** SliderCAD offers the limit and shows a notice
   if a value is past it; a preset that stops fitting stays selected with its
   reason. **Clamp or reject in the geometry** too.
@@ -538,3 +541,55 @@ printed. It does not count toward the two to four either.
 A spec is different: its presets are its catalog, and sizes are the point. Add
 the entries the user needs now, from a measurement or a published standard, not
 every size that exists.
+
+## README template
+
+A component's README says what it adds to a model and when to use it. A spec
+needs one only when users have to measure something or choose between similar
+entries; otherwise its docstring and field descriptions are enough. Aim for
+about 200 words for a simple part, and far fewer for most components and specs.
+A large generator with several uses can take more. Keep the title, opening and
+Features, and drop every other section that has nothing to add:
+
+```markdown
+# Model Name
+
+What it is and what it is for, in one or two sentences.
+
+## Uses
+
+- **Use**: which setting or group gets you there. Only for distinct uses.
+
+## Features
+
+- Three to six things it can do, not a list of parameters.
+
+## Measuring and Fit
+
+What to measure, where it goes, and what to test print first.
+
+## Assembly
+
+1. How the pieces go together or mount.
+
+## Parameters
+
+### Parameter or Group Label
+
+Only what a tooltip cannot explain, such as settings that affect each other.
+
+## Printing
+
+Only what is not obvious: material, supports, parts that can fuse.
+
+## Notes
+
+Untested dimensions and known limits.
+```
+
+Leave out presets, defaults, sizes, parameter tables and export commands: the
+app and `presets.json` already have them, and copies go stale. Name parameters
+by the label the app shows: under `## Parameters`, a `###` heading with that
+label links the parameter to its section, so keep other headings out of there.
+When several parameters share a label, use the path (`### cutout.width`). Call a
+size or fit tested only where a preset's `verification` says so.
