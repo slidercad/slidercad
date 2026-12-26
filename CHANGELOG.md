@@ -33,6 +33,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **The app shows the right settings when a linked value comes from a section that is switched off.** The value is then `None`, as it is for the model, so a `when` condition on it gives the same answer in the app as in `slidercad-cli`.
 - **A model that calls `print()` no longer breaks `slidercad-cli` output**: what it prints goes to stderr, so `--json` stays valid JSON and `export` lists only the files it wrote.
+- **A mistake in `group(params=...)` is now an error instead of being ignored.** A preset key for a spec inside the group (`params={"screw": "no8"}`), a field name the class lacks, or a single value where a nested group takes a dict used to build the default part without a word. The message says how to choose the spec's preset: `bind=` a spec field of your own, or name a component preset that picks it.
 
 ## [0.14.3] - 2026-12-25
 

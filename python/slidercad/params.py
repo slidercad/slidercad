@@ -329,14 +329,50 @@ def _build_group_instance(
     return _apply_group_overrides(instance, overrides) if overrides else instance
 
 
-def _check_field_names(factory: Callable[[], Any], names: set[str], option: str) -> None:
-    """Raise ValueError for a name that is no field of the nested class."""
-    valid = {f.name for f in public_fields(factory)}
+def _check_field_names(
+    factory: Callable[[], Any], names: set[str], option: str, *, cls: Any = None, prefix: str = ""
+) -> None:
+    """Raise ValueError for a name that is no field of the nested class.
+
+    For names further down, ``cls`` is the class that should have them and ``prefix`` its dotted path.
+    """
+    valid = {f.name for f in public_fields(cls or factory)}
     if unknown := sorted(names - valid):
         raise ValueError(
-            f"Unknown field(s) in group({_name(factory)}, {option}): {', '.join(unknown)} "
+            f"Unknown field(s) in group({_name(factory)}, {option}): {', '.join(prefix + n for n in unknown)} "
             f"(valid fields: {', '.join(sorted(valid)) or '(none)'})"
         )
+
+
+def _check_overrides(
+    factory: Callable[[], Any], overrides: Mapping[str, Any], *, cls: Any = None, prefix: str = ""
+) -> None:
+    """Raise for anything in ``group(params=...)`` that building the group would silently leave out.
+
+    That is a name the class lacks, and for a nested group or spec, a value that is neither a
+    dict nor None. ``cls`` and ``prefix`` are the nested group being checked.
+    """
+    cls = cls or factory
+    _check_field_names(factory, set(overrides), "params=...", cls=cls, prefix=prefix)
+    hints = safe_get_type_hints(cls)
+    for name, value in overrides.items():
+        child, _ = unwrap_optional(hints.get(name))
+        if value is None or not (isinstance(child, type) and is_dataclass(child)):
+            continue
+        path = prefix + name
+        if isinstance(value, Mapping):
+            _check_overrides(factory, value, cls=child, prefix=f"{path}.")
+        elif is_spec(child):
+            raise TypeError(
+                f"group({_name(factory)}, params=...) cannot choose the preset of spec {path!r} ({child.__name__}): "
+                f"declare a {child.__name__} field on your class and bind= this one to it, or name with preset= "
+                f"a component preset whose component_presets picks it"
+            )
+        else:
+            raise TypeError(
+                f"group({_name(factory)}, params=...): {path!r} is a group, so it takes a dict of its fields, "
+                f"not {type(value).__name__}"
+            )
 
 
 def _check_bind(
@@ -462,7 +498,9 @@ def group(
     Pass ``enabled=False`` on a nullable group (``T | None``) to make the section
     optional and disabled by default (``None``). Optionally pass ``preset`` (a
     component preset key from the component's ``presets.json``) and/or ``params``
-    (sparse per-model overrides) to customize a shared component's defaults.
+    (sparse per-model overrides) to customize a shared component's defaults. A group
+    inside takes a dict of its own overrides; ``params`` cannot choose a spec's preset,
+    and an unknown field name or a value of the wrong kind for a group is an error.
     Pass ``show`` (allow-list) or ``hide`` (deny-list) to scope which fields of
     the nested dataclass appear in the UI. A spec (``__role__ = "spec"``) has no Base,
     so ``preset`` is required for it and must name a preset in the spec's presets.json.
@@ -523,6 +561,8 @@ def group(
         meta["component_preset"] = preset_key
     overrides = dict(params) if params else None
     if overrides:
+        if is_dataclass(factory):
+            _check_overrides(factory, overrides)
         meta["group_params"] = dict(overrides)
 
     if not enabled:
