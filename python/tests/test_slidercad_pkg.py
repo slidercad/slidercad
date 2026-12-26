@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 import types
-from dataclasses import MISSING, dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields, make_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -505,6 +505,35 @@ def test_group_show_and_hide_field_scoping() -> None:
     assert f_pinned_hidden.default_factory().b == 5  # type: ignore[misc]
 
 
+@dataclass
+class _Tip:
+    length: float = 1.0
+
+
+@dataclass
+class _Arm:
+    width: float = 2.0
+    tip: _Tip = field(default_factory=_Tip)
+    spare: _Tip | None = None
+
+
+def test_group_params_rejects_what_it_would_leave_out() -> None:
+    built = group(_Arm, params={"tip": {"length": 3}, "spare": {"length": 4}}).default_factory()  # type: ignore[misc]
+    assert (built.tip, built.spare) == (_Tip(3.0), _Tip(4.0))
+    assert group(_Arm, params={"spare": None}).default_factory().spare is None  # type: ignore[misc]
+
+    for enabled in (True, False):  # a group that starts off is checked too
+        with pytest.raises(
+            ValueError, match=r"group\(_Arm, params=\.\.\.\): widht \(valid fields: spare, tip, width\)"
+        ):
+            group(_Arm, enabled=enabled, params={"widht": 3})
+    with pytest.raises(ValueError, match=r"group\(_Arm, params=\.\.\.\): tip\.lenght \(valid fields: length\)"):
+        group(_Arm, params={"tip": {"lenght": 3}})
+    for name, value, kind in (("tip", "long", "str"), ("spare", _Tip(3.0), "_Tip")):
+        with pytest.raises(TypeError, match=rf"'{name}' is a group, so it takes a dict of its fields, not {kind}"):
+            group(_Arm, params={name: value})
+
+
 def test_show_reference_and_run_model_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from slidercad import DEFAULT_REFERENCE_COLOR, runner, show_reference
 
@@ -695,6 +724,29 @@ def test_spec_group_builds_the_named_preset_and_requires_one(tmp_path: Path) -> 
             group(mod.MagnetParams, preset="missing")
         with pytest.raises(ValueError, match="Preset 'partial' of spec MagnetParams is missing field.*thickness"):
             group(mod.MagnetParams, preset="partial")
+    finally:
+        sys.modules.pop("test_magnet_spec", None)
+
+
+def test_group_params_cannot_choose_the_preset_of_a_spec_inside(tmp_path: Path) -> None:
+    mod = _load_spec_module(tmp_path, {"disc": {"params": {"diameter": 6, "thickness": 2}}})
+    try:
+        # make_dataclass, so that the annotations are the classes: local names would not resolve
+        mount_cls = make_dataclass(
+            "MountParams",
+            [
+                ("magnet", mod.MagnetParams, group(mod.MagnetParams, preset="disc")),
+                ("spare", mod.MagnetParams | None, group(mod.MagnetParams, preset="disc", enabled=False)),
+            ],
+        )
+        case_cls = make_dataclass("CaseParams", [("mount", mount_cls, field(default_factory=mount_cls))])
+
+        chosen = mod.MagnetParams(diameter=6.0, thickness=2.0)
+        for name, value in (("magnet", "disc"), ("spare", "missing"), ("magnet", chosen)):
+            with pytest.raises(TypeError, match=rf"cannot choose the preset of spec '{name}' \(MagnetParams\).*bind="):
+                group(mount_cls, params={name: value})
+        with pytest.raises(TypeError, match=r"group\(CaseParams, params=\.\.\.\) .* spec 'mount\.magnet'"):
+            group(case_cls, params={"mount": {"magnet": "disc"}})
     finally:
         sys.modules.pop("test_magnet_spec", None)
 
