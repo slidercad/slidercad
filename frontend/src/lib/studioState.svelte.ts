@@ -163,7 +163,6 @@ function presetSummary({ key, label, description, source, tags, user_layer }: Pr
 /** What the Explorer's preset menu can do to one preset, each in its own dialog. */
 export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert' | 'move';
 
-/** Where an update to a preset can go: its library's presets file (or code), or this device. */
 /** A folder waiting for the user to confirm its deletion. */
 export interface FolderDeletion {
 	libraryId: string;
@@ -172,6 +171,7 @@ export interface FolderDeletion {
 	contents: FolderContents;
 }
 
+/** Where an update to a preset can go: its library's presets file (or code), or this device. */
 export type PresetScope = 'library' | 'user';
 
 export class StudioState {
