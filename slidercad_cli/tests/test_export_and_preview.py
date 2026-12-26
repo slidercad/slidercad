@@ -14,6 +14,7 @@ except ModuleNotFoundError:
     np = None  # type: ignore[assignment]
 
 from slidercad_cli import preview as cli_preview
+from slidercad_cli import render as cli_render
 from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker.state import WorkerState
 
@@ -26,7 +27,7 @@ def _make_cube_part(
     rgb: tuple[int, int, int] = (85, 160, 227),
     is_reference: bool = False,
     alpha: float = 1.0,
-) -> cli_preview.MeshPart:
+) -> cli_render.MeshPart:
     cx, cy, cz = center
     h = size * 0.5
     verts = np.array(
@@ -74,7 +75,7 @@ def _make_cube_part(
         (3, 7),
     ]
     edges = [np.array([verts[a], verts[b]], dtype=np.float64) for a, b in edge_pairs]
-    return cli_preview.MeshPart(
+    return cli_render.MeshPart(
         vertices=verts, triangles=tris, edges=edges, rgb=rgb, is_reference=is_reference, alpha=alpha
     )
 
@@ -141,7 +142,7 @@ def test_png_round_trip(tmp_path: Path) -> None:
     arr[6:12, :, 1] = 150
     arr[:, 8:16, 2] = 90
     out = tmp_path / "out.png"
-    cli_preview.write_png(out, arr)
+    cli_render.write_png(out, arr)
     w, h, decoded = _decode_png(out.read_bytes())
     assert (w, h) == (16, 12)
     assert np.array_equal(decoded, arr)
@@ -150,12 +151,12 @@ def test_png_round_trip(tmp_path: Path) -> None:
 @pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_render_contact_sheet_cube_and_depth_order() -> None:
     cube = _make_cube_part(center=(0.0, 0.0, 0.0), size=20.0, rgb=(200, 60, 60))
-    sheet, info = cli_preview.render_contact_sheet([cube], size=128)
+    sheet, info = cli_render.render_contact_sheet([cube], size=128)
     assert sheet.shape == (128, 128, 3)
     assert info["scale_px_per_mm"] > 0.0
 
     # All four 64x64 quadrants should contain non-background pixels.
-    bg = np.array(cli_preview._BG_RGB, dtype=np.uint8)
+    bg = np.array(cli_render._BG_RGB, dtype=np.uint8)
     for r0, r1, c0, c1 in [(0, 63, 0, 63), (0, 63, 65, 128), (65, 128, 0, 63), (65, 128, 65, 128)]:
         quad = sheet[r0:r1, c0:c1]
         assert np.any(np.any(quad != bg, axis=2))
@@ -163,19 +164,19 @@ def test_render_contact_sheet_cube_and_depth_order() -> None:
     # Depth order test: in the front view (top-right quadrant), +Y is further away and -Y is closer.
     front_quad_verts_back = np.array([[-5.0, 10.0, -5.0], [5.0, 10.0, -5.0], [0.0, 10.0, 5.0]], dtype=np.float64)
     front_quad_verts_near = np.array([[-5.0, -10.0, -5.0], [5.0, -10.0, -5.0], [0.0, -10.0, 5.0]], dtype=np.float64)
-    back_part = cli_preview.MeshPart(
+    back_part = cli_render.MeshPart(
         vertices=front_quad_verts_back,
         triangles=np.array([[0, 1, 2]], dtype=np.int32),
         edges=[],
         rgb=(220, 20, 20),
     )
-    near_part = cli_preview.MeshPart(
+    near_part = cli_render.MeshPart(
         vertices=front_quad_verts_near,
         triangles=np.array([[0, 1, 2]], dtype=np.int32),
         edges=[],
         rgb=(20, 40, 220),
     )
-    depth_sheet, _ = cli_preview.render_contact_sheet([near_part, back_part], size=128)
+    depth_sheet, _ = cli_render.render_contact_sheet([near_part, back_part], size=128)
     # Center of top-right (front) tile must be blue-dominant (closer), not red.
     center_px = depth_sheet[32, 64 + 32]
     assert int(center_px[2]) > int(center_px[0]) + 50
@@ -188,7 +189,7 @@ def test_render_contact_sheet_reference_blending() -> None:
     # In the front view the reference cube covers the printable one.
     def front_red_minus_blue(alpha: float) -> int:
         ref = _make_cube_part(center=(0.0, -15.0, 0.0), size=10.0, rgb=(140, 148, 163), is_reference=True, alpha=alpha)
-        sheet, _ = cli_preview.render_contact_sheet([solid_cube, ref], size=128)
+        sheet, _ = cli_render.render_contact_sheet([solid_cube, ref], size=128)
         pixel = sheet[32, 64 + 32]
         return int(pixel[0]) - int(pixel[2])
 
@@ -342,7 +343,7 @@ def test_cli_preview_mocked(
 
     def fake_tessellate(
         result: Any, root_name: str, *, preview_result: Any = None
-    ) -> tuple[list[cli_preview.MeshPart], tuple[float, float, float]]:
+    ) -> tuple[list[cli_render.MeshPart], tuple[float, float, float]]:
         parts = [_make_cube_part(size=20.0)]
         if preview_result is not None:
             parts.append(_make_cube_part(center=(0.0, -25.0, 0.0), size=10.0, is_reference=True, alpha=0.25))
