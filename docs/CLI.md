@@ -321,9 +321,9 @@ arguments or missing `build123d`.
 Draws a model as a PNG of six views, to see whether it is the right part. They
 are orthographic, at one shared scale:
 
-| Top row    | `iso`: from the front right, above      | `front`: across X and Z | `right`: across Y and Z    |
-| ---------- | --------------------------------------- | ----------------------- | -------------------------- |
-| Bottom row | `below`: from the back left, underneath | `top`: across X and Y   | `section`: cut through it  |
+| Top row    | `iso`: from the front right, above      | `front`: across X and Z | `right`: across Y and Z   |
+| ---------- | --------------------------------------- | ----------------------- | ------------------------- |
+| Bottom row | `below`: from the back left, underneath | `top`: across X and Y   | `section`: cut through it |
 
 Each view is labelled with its name and the part's size along its axes, unless
 the image is too small for text. The views are framed on the printable part:
@@ -337,8 +337,8 @@ other surface there is something seen beyond the plane.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
 - **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
-  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or value
-  the model does not take exits `2`.
+  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
+  value the model does not take exits `2`.
 - **`--section AXIS[=MM]`** (default: `y`, through the middle of the part): cut
   across `x`, `y` or `z`, at a position in mm, such as `--section z=2`. Across X
   is seen from the right, Y from the front and Z from above. A position outside
@@ -354,9 +354,9 @@ other surface there is something seen beyond the plane.
 
 Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
 then what `check` says of the geometry: its size, volume and parts, and a
-`warning:` line for each thing that looks wrong, such as solids that do not join.
-Geometry that is not valid is drawn too, with that as a warning. Last comes
-whether the preset is the user's or has their changes.
+`warning:` line for each thing that looks wrong, such as solids that do not
+join. Geometry that is not valid is drawn too, with that as a warning. Last
+comes whether the preset is the user's or has their changes.
 
 ```text
 /tmp/slidercad-preview/tslot_hook.png
