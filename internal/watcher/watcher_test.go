@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/slidercad/slidercad/internal/testutil"
@@ -454,21 +456,39 @@ func TestWatchRenewsTheWatchOfAFolderMadeAgain(t *testing.T) {
 }
 
 // The page reloads the open model for a change that may concern it, and takes no path for any change.
-func TestWatcherReportsNoPathForABurstOfSeveralFiles(t *testing.T) {
-	root := t.TempDir()
-	events := make(chan string, 16)
-	w := New(func(p string) { events <- p }, nil)
-	defer w.Stop()
-	if err := w.Watch([]string{root}); err != nil {
-		t.Fatal(err)
+// This runs on a fake clock, without files: on a slow machine, two files written one after the other
+// can be noticed too far apart to be one burst.
+func TestDebouncedReportsNoPathForABurstOfSeveralFiles(t *testing.T) {
+	const within, apart = 200 * time.Millisecond, 300 * time.Millisecond
+	cases := []struct {
+		name  string
+		paths []string
+		pause time.Duration
+		want  []string
+	}{
+		{"one file twice", []string{"open.py", "open.py"}, within, []string{"open.py"}},
+		{"two files", []string{"open.py", "other.py"}, within, []string{""}},
+		{"two files, the last one twice", []string{"open.py", "other.py", "other.py"}, within, []string{""}},
+		{"two files apart", []string{"open.py", "other.py"}, apart, []string{"open.py", "other.py"}},
 	}
-	open, other := filepath.Join(root, "open.py"), filepath.Join(root, "other.py")
-	testutil.WriteFile(t, open, "x = 1\n")
-	testutil.WriteFile(t, other, "x = 1\n")
-	expectEvent(t, events, "")
-	testutil.WriteFile(t, open, "x = 2\n")
-	testutil.WriteFile(t, open, "x = 3\n")
-	expectEvent(t, events, open)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var got []string
+				d := debounced{report: func(path string) { got = append(got, path) }}
+				for _, path := range tc.paths {
+					d.schedule(path)
+					time.Sleep(tc.pause)
+					synctest.Wait()
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("reported %q, want %q", got, tc.want)
+				}
+			})
+		})
+	}
 }
 
 func TestWatcherReportsReadmesOfAMovedFolder(t *testing.T) {
