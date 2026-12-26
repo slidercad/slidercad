@@ -149,9 +149,8 @@ the parameter's `min` or `max` is built, with a warning (`past-limit`).
 
 It needs exactly one model or component. Like the rest of `check`, it uses the
 library's presets as they ship, without the user's changes, unless `KEY` is a
-preset only the user has. A setting the model does not take exits `2`. A number
-outside a parameter's `min` and `max` is built as given; `show --with` says when
-a value is past them. `key` in `--json` stays the preset's.
+preset only the user has. A setting the model does not take exits `2`. `key` in
+`--json` stays the preset's.
 
 #### Where an error happened
 
@@ -197,8 +196,8 @@ section switched on. With `--preset KEY`, everything starts from that preset,
 which may be one of the user's, and with `--with`, from the values it gives.
 
 Each try is named by its settings, such as `[hook.reach=12.0]`, or
-`[wide: hook.reach=12.0]` from the preset `wide`. `show` takes the same, so
-`show my-lib/hook --preset wide --with hook.reach=12.0` shows the values.
+`[wide: hook.reach=12.0]` from the preset `wide`. The other commands take the
+same, so `preview my-lib/hook --preset wide --with hook.reach=12.0` draws it.
 
 | Code                 | Severity | Meaning                                                                                                              |
 | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
