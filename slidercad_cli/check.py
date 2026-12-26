@@ -23,7 +23,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, geometry, items, presets, readme, workspace
+from . import evaluate, geometry, items, presets, readme, sliders, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -34,6 +34,12 @@ class _Values(NamedTuple):
     key: str  # the preset they start from
     label: str  # what messages call them: the key, and anything `--with` changed
     params: dict[str, Any]
+    picks: dict[str, str]  # the preset each component or spec group is on, by its path
+
+
+def _starts(values: Sequence[_Values], settings: Sequence[str]) -> list[sliders.Start]:
+    """Where `--sliders` moves each control from: these values, reached by `--with` when it was given."""
+    return [sliders.Start(case.key, case.params, case.picks, tuple(settings)) for case in values]
 
 
 def _check_item(
@@ -48,6 +54,7 @@ def _check_item(
     facts: Mapping[str, Any] | None = None,
     details: Sequence[str] = (),
     trace: Sequence[Mapping[str, Any]] = (),
+    settings: Sequence[str] = (),
 ) -> dict[str, Any]:
     """One result. `details` are the lines that text output adds under the message."""
     item: dict[str, Any] = {
@@ -60,6 +67,8 @@ def _check_item(
         item["key"] = key
     if path is not None:
         item["path"] = path
+    if settings:
+        item["with"] = list(settings)
     if scope is not None:
         item["scope"] = scope
     if facts is not None:
@@ -230,13 +239,17 @@ def _check_builds(
     has_preview: bool,
     lib_root: Path,
     add: _AddCheck,
+    keep: Callable[[dict[str, Any], Any, str], None] | None = None,
 ) -> list[_Values]:
-    """Build every case, and Base's reference geometry when there is any. Returns the cases that built."""
+    """Build every case, and Base's reference geometry when there is any. Returns the cases that built.
+
+    `keep` is given what each of those built, with its export file name.
+    """
     built = []
     for case in cases:
         label = f"[{case.label}] "
         try:
-            _, result, build_ms, _ = state.build_shape(model_id, case.params)
+            _, result, build_ms, stem = state.build_shape(model_id, case.params)
         except Exception as exc:
             if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
@@ -245,6 +258,8 @@ def _check_builds(
             continue
         if _check_geometry(result, meta, build_ms, add, label=label, key=case.key):
             built.append(case)
+            if keep is not None:
+                keep(case.params, result, stem)
             if has_preview and case.key == "base":
                 _check_preview(state, model_id, meta, case, lib_root, add)
     return built
@@ -350,6 +365,7 @@ def _check_single_entry(
     preset_filter: str | None,
     settings: Sequence[str],
     no_build: bool,
+    with_sliders: bool,
 ) -> dict[str, Any]:
     py_path: Path = entry["path"]
     file_label = workspace.display_path(py_path, entry.get("lib_root"))
@@ -467,8 +483,13 @@ def _check_single_entry(
     preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
     user_presets = _UserPresets(state, meta, presets_doc, preset_filter, add)
 
-    def check_user_presets() -> None:
-        _check_user_presets(state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build)
+    sweep = sliders.Sweep(state, meta, lib_root) if with_sliders and role != "spec" else None
+    keep = sweep.keep if sweep else None
+
+    def check_user_presets() -> list[_Values]:
+        return _check_user_presets(
+            state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build, keep=keep
+        )
 
     if role == "spec":
         is_the_users = preset_filter in user_presets.keys or user_presets.unreadable
@@ -491,17 +512,30 @@ def _check_single_entry(
     if settings:
         # One set of values, on the preset as the library ships it unless only the user has it.
         only_the_users = preset_filter not in (None, "base", *preset_map)
-        case = evaluate.case_with(state, meta, preset_filter, settings, with_user=only_the_users).case
-        values = [_Values(case.key, case.key + evaluate.with_note(settings), case.params)]
+        case, picks = evaluate.case_with(state, meta, preset_filter, settings, with_user=only_the_users)
+        values = [_Values(case.key, case.key + evaluate.with_note(settings), case.params, picks)]
     else:
-        values = [_Values(key, key, resolve_preset(defaults, fields, entry, components)) for key, entry in cases]
+        values = [
+            _Values(
+                key,
+                key,
+                resolve_preset(defaults, fields, entry, components),
+                dict((entry or {}).get("component_presets") or {}),
+            )
+            for key, entry in cases
+        ]
     # A preset that is only the user's leaves nothing of the library's to build.
     if values and not no_build:
-        values = _check_builds(state, model_id, meta, values, has_preview, lib_root, add)
+        values = _check_builds(state, model_id, meta, values, has_preview, lib_root, add, keep)
     if values:
         _check_answers(state, meta, module, fields, components, values, lib_root, add)
-    if not settings:
-        check_user_presets()
+    user_values = [] if settings else check_user_presets()
+    # The user's presets are only a starting point when one was asked for by name.
+    if sweep and values:
+        sweep.run(_starts(values, settings), fields, components, add)
+    elif sweep and not cases and user_values:
+        bundles = workspace.collect_component_bundles(state, fields)
+        sweep.run(_starts(user_values, settings), fields, bundles, user_presets.add)
     return finish(**out_meta)
 
 
@@ -579,17 +613,21 @@ def _check_user_presets(
     lib_root: Path,
     *,
     no_build: bool,
-) -> None:
-    """Check what the user has saved for the model as the app opens it: with their component presets too."""
+    keep: Callable[[dict[str, Any], Any, str], None] | None,
+) -> list[_Values]:
+    """Check what the user has saved for the model as the app opens it: with their component presets too.
+
+    Returns those presets that built.
+    """
     if not user.entries:
-        return
+        return []
     fields = schema_resp.get("fields") or []
     try:
         components = workspace.collect_component_bundles(state, fields)
     except Exception as exc:
         message = f"{type(exc).__name__}: {exc}"
         _add_failure(user.add, "component-error", workspace.failure(state, exc, lib_root, message))
-        return
+        return []
 
     is_spec = meta.get("role") == "spec"
     own = {preset["key"] for preset in user.presets if preset["source"] == "user"}
@@ -599,23 +637,29 @@ def _check_user_presets(
             user.add(diag["code"], diag["severity"], diag["message"], key=diag.get("key"), path=diag.get("path"))
             problems += 1
     if not user.presets:
-        return
+        return []
     if not problems:
         user.add("schema", "ok", f"valid ({', '.join(user.keys)})")
 
     defaults = schema_resp.get("defaults") or {}
     cases = [
-        _Values(preset["key"], preset["key"], resolve_preset(defaults, fields, preset, components))
+        _Values(
+            preset["key"],
+            preset["key"],
+            resolve_preset(defaults, fields, preset, components),
+            dict(preset.get("component_presets") or {}),
+        )
         for preset in user.presets
     ]
     if is_spec:
         specs = {case.key: {"params": case.params} for case in cases}
         _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), specs, None, user.add)
-        return
+        return []
     if not no_build:
-        cases = _check_builds(state, str(meta["id"]), meta, cases, False, lib_root, user.add)
+        cases = _check_builds(state, str(meta["id"]), meta, cases, False, lib_root, user.add, keep)
     if cases:
         _check_answers(state, meta, module, fields, components, cases, lib_root, user.add)
+    return cases
 
 
 def _only_model(entries: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
@@ -636,9 +680,12 @@ def run_check(
     settings: Sequence[str] = (),
     no_build: bool = False,
     strict: bool = False,
+    with_sliders: bool = False,
     config_path: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Run checks on `targets` and return `(exit_code, report_dict)`."""
+    if with_sliders and no_build:
+        raise workspace.SetupError("--sliders builds the model, so it cannot go with --no-build")
     state, resolved_targets = items.open_targets(targets, extra_libraries, config_path=config_path)
     entries = workspace.resolve_targets(state, resolved_targets)
     if not entries:
@@ -648,7 +695,9 @@ def run_check(
 
     with workspace.model_output_to_stderr():
         file_reports = [
-            _check_single_entry(state, entry, preset_filter=preset, settings=settings, no_build=no_build)
+            _check_single_entry(
+                state, entry, preset_filter=preset, settings=settings, no_build=no_build, with_sliders=with_sliders
+            )
             for entry in entries
         ]
 
@@ -710,7 +759,7 @@ def format_human_report(report: Mapping[str, Any]) -> str:
     for f in report.get("files") or []:
         kind = f.get("kind") or "model"
         lines.append(f"{f['file']} [{kind}]")
-        for chk in _merge_presets(f.get("checks") or []):
+        for chk in _merge_presets(sliders.merge_tries(f.get("checks") or [])):
             tag = tag_map.get(chk["severity"], chk["severity"])
             lines.append(f"  {tag}  {chk['message']}")
             lines.extend(f"          {line}" for line in chk.get("details") or ())
@@ -733,6 +782,7 @@ def run(args: Any) -> int:
         settings=args.settings,
         no_build=bool(args.no_build),
         strict=bool(args.strict),
+        with_sliders=bool(args.sliders),
     )
     if args.json:
         print(json.dumps(report, indent=2))
