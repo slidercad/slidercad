@@ -313,6 +313,7 @@ func (s *Server) StartServices() {
 	}
 	s.sweepLibraryLeftovers(cfg)
 	pyPath := cfg.ResolvePython()
+	log.Printf("Using Python interpreter %s", pyPath)
 	if s.sdkFS != nil {
 		go func(py string, sdk fs.FS) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

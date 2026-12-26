@@ -206,9 +206,21 @@ do.
   downloads when you set up an environment.
 - **Logs and errors stay on your computer.** Errors and tracebacks appear in the
   app, and its Copy buttons put them on your clipboard so you can paste them
-  into a bug report; they contain file paths, so check them first. Any
-  diagnostics SliderCAD writes to disk stay in its own folders, in plain text,
-  and are never sent: sharing them is always your choice.
+  into a bug report; they contain file paths, so check them first. SliderCAD
+  also keeps a plain-text log of each run, and a crash file when a run ends
+  unexpectedly, in the `logs` folder beside its other files
+  (`~/.local/share/slidercad/logs` on Linux, `~/Library/Caches/slidercad/logs`
+  on macOS, `%LOCALAPPDATA%\slidercad\logs` on Windows). Only the last five runs
+  are kept, at most 2 MiB of log each.
+    - **What is in them:** SliderCAD's versions and startup, the interpreter and
+      library paths, errors and tracebacks, what setting up Python printed, and
+      what the Python worker prints, which includes what your models print or
+      raise.
+    - **What is not:** SliderCAD does not write your model source, parameter
+      values, requests or your AI agent's output there, though a traceback or a
+      message from your model can quote them.
+    - **Sharing:** nothing is ever sent. A log leaves your computer only if you
+      send it to someone.
 
 ## Reporting a Vulnerability
 

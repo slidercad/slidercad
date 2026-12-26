@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **SliderCAD keeps a log of each run**, and notes why when one ends unexpectedly, so a crash leaves something to attach to a bug report. The logs stay on your computer, in SliderCAD's own folder, and only the last five runs are kept.
+
 ## [0.14.3] - 2026-12-25
 
 ### Changed
