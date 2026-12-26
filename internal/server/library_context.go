@@ -29,6 +29,8 @@ Each subfolder here is an independent SliderCAD library of parametric build123d 
   code. "Update this preset" changes the preset, never the code.
 - Import from another library only via its namespace (e.g. from slidercad_models.components.pull_tab import ...), never bare components/ across libraries.
 - Work in one library at a time and follow its AGENTS.md if it has one.
+- Check every model you write or change with slidercad-cli check <file>, look at it with
+  slidercad-cli preview <file>, and run check --sliders before handing it back.
 
 ## Authoring guidance
 
@@ -128,6 +130,8 @@ it. Models are loaded by path and move freely.
 - A support module that would otherwise look like a model declares __role__ = "helper".
 - Put geometry into a builder with insert(...). add(...) is deprecated in build123d 0.13.
 - Never commit or keep generated .stl, .step or .3mf files in this tree.
+- Check every model you write or change with slidercad-cli check <file>, look at it with
+  slidercad-cli preview <file>, and run check --sliders before handing it back.
 
 ## Authoring guidance
 

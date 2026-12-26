@@ -140,6 +140,8 @@ def run_show(
     changed: list[str] = []
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
+        if open_model.error:
+            result["current"]["error"] = current.screen_error(open_model.error, state)
     if item["kind"] == "script" or item["error"]:
         return result
 
@@ -291,6 +293,9 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
         about = [key, f'"{entry["label"]}"', presets.origin(entry)]
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(changed) or 'none'}")
+    if error := payload["current"].get("error"):
+        lib_root = Path(payload["path"]).parents[len(Path(payload["file"]).parts) - 1]
+        lines.extend(current.error_lines(error, lib_root))
     return lines
 
 
@@ -357,12 +362,13 @@ def run(args: Any) -> int:
         except current.NothingOpen as exc:
             print(exc, file=sys.stderr)
             return 2
-    payload = run_show(
-        open_model.id if open_model else args.target,
-        preset=args.preset,
-        settings=args.settings,
-        open_model=open_model,
-        extra_libraries=args.library,
-    )
+    with workspace.model_output_to_stderr():
+        payload = run_show(
+            open_model.id if open_model else args.target,
+            preset=args.preset,
+            settings=args.settings,
+            open_model=open_model,
+            extra_libraries=args.library,
+        )
     print(json.dumps(payload, indent=2, ensure_ascii=False) if args.json else format_text(payload))
     return 1 if payload["error"] else 0

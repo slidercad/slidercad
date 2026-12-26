@@ -630,6 +630,8 @@ export interface OpenModelReport {
 	params?: unknown;
 	/** component_presets is the preset each linked component or spec group is on, by the group's path. */
 	component_presets?: Record<string, string>;
+	/** error is what the app says failed, absent when nothing has or a build is still running. */
+	error?: ScreenError;
 }
 
 /** OpenURLRequest is the link to open in the user's browser. */
@@ -968,6 +970,18 @@ export interface ScaffoldResponse {
 	model_id: string;
 	config?: ConfigResponse;
 }
+
+/** ScreenError is a failure of the model on screen. */
+export interface ScreenError {
+	stage: ScreenErrorStage;
+	message: string;
+	/** summary says in plain words what a geometry failure the app recognises usually means. */
+	summary?: string;
+	traceback?: string;
+}
+
+/** ScreenErrorStage is what failed. */
+export type ScreenErrorStage = 'load' | 'build' | 'reference';
 
 /** SectionStyle is how panes draw their sections: the Explorer's libraries and the parameter groups. */
 export type SectionStyle = 'full-width' | 'cards';

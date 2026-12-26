@@ -10,12 +10,12 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
-slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -46,6 +46,10 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
 `slidercad_worker.bootstrap.ensure_bundled_sdk`, matching the app worker.
 
+What a model's code prints goes to `stderr` in every command, so `stdout` holds
+only the command's own output: `--json` stays valid JSON and `export` prints
+only paths.
+
 ---
 
 ## Library Resolution & Presets Scope
@@ -71,10 +75,16 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 
 ## Commands
 
-### `check <path>...`
+Wherever a command takes an item, it takes the ID that `list` prints
+(`my-library/can_lid`) or a path to the file. A path that exists wins over an ID
+that reads the same. `export` and `preview` also take a model's own folder for
+the model.
 
-Validates each model, component, spec, and helper under the given path(s). Each
-file stops at its first error check:
+### `check <id or path>...`
+
+Validates each model, component, spec, and helper named, or under a folder
+named. A file stops at its first failing step, except that every preset is
+built, so one that fails does not hide the next:
 
 1. **Classification**: parses AST via discovery (`parse_error`, near-miss
    diagnostics such as `entrypoint-misnamed`, `entrypoint-missing`, and
@@ -95,7 +105,11 @@ file stops at its first error check:
 4. **Build** (skipped with `--no-build` and for specs): builds `Base` and every
    preset (or `--preset KEY`) through `resolve_preset`, requiring `is_valid`, at
    least one solid, positive volume (when exposed), and a non-zero bounding box.
-   Multiple solids emit a warning (failing only with `--strict`).
+   Each built line gives the size, volume, number of solids or parts, and build
+   time, followed by where each part is when there are several. Two things are
+   warnings (failing only with `--strict`): a part made of several solids that
+   do not join (`multiple-solids`), and a model, not a component, whose lowest
+   point is not on the print bed at Z = 0 (`off-the-bed`).
 5. **Preview** (skipped with `--no-build`): when `preview_<stem>` is defined,
    checks that Base preview geometry builds cleanly and has a non-zero bounding
    box.
@@ -120,13 +134,102 @@ Problems in user presets are only warnings, and `--strict` does not count them,
 so what a user has saved never fails a library's check. With `--preset KEY`,
 that preset is what is being checked, and its problems count like any other.
 
+#### Trying values
+
+**`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
+holds: `--preset KEY`, or Base without it, with each value changed as
+[`show --with`](#show-id-or-file) takes it. It runs the steps that
+`--preset KEY` runs, on those values only, and nothing is saved. A value past
+the parameter's `min` or `max` is built, with a warning (`past-limit`).
+
+```text
+  FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
+          at rangefail/rangefail.py:15 in create_rangefail: fillet(p.edges().filter_by(Axis.Z), params.radius)
+```
+
+It needs exactly one model or component. Like the rest of `check`, it uses the
+library's presets as they ship, without the user's changes, unless `KEY` is a
+preset only the user has. A setting the model does not take exits `2`. `key` in
+`--json` stays the preset's.
+
+#### Where an error happened
+
+When a model's code raises, on import, in a build, in `preview_<stem>` or in
+`export_filename`, the lines of your libraries that it came through follow the
+message, innermost first. SliderCAD's, `build123d`'s and Python's own frames are
+left out.
+
+```text
+  FAIL  [base] TypeError: Cylinder.__init__() got an unexpected keyword argument 'heigth'. Did you mean 'height'?
+          at nameerr/nameerr.py:5 in _boss: return part + Cylinder(r, heigth=5)
+          from nameerr/nameerr.py:9 in create_nameerr: return _boss(b, 2)
+```
+
+Presets that fail with the same message at the same place share one line,
+`[base, wide, tall] ...`.
+
+#### `--sliders`
+
+The steps above build only presets, so a slider that breaks the part at one end
+passes them. `--sliders` also moves each control of every model and component,
+one at a time, from a preset that built, and builds the result. It takes from a
+few seconds to a few minutes for each model, building up to four at a time when
+that is quicker, so run it once a model is ready. It cannot go with
+`--no-build`.
+
+```bash
+slidercad-cli check my-lib/hook --sliders
+```
+
+| Control                     | What is tried                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| Number                      | The lowest and highest value it offers, the model's own `min` and `max` included |
+| Switch (`bool`)             | The other state                                                                  |
+| Choice                      | Every other choice                                                               |
+| Optional or `enabled` group | Switched on if it is off, and off if it is on                                    |
+| Component or spec picker    | Every other preset that fits, or a spread of 8 when there are more               |
+
+Text, lists, hidden fields, what `bind=` sets and what a spec holds are not
+tried. Each control is tried once, from Base, or else from the first preset that
+shows it. What is in a section that no preset switches on is tried with the
+section switched on. With `--preset KEY`, everything starts from that preset,
+which may be one of the user's, and with `--with`, from the values it gives.
+
+Each try is named by its settings, such as `[hook.reach=12.0]`, or
+`[wide: hook.reach=12.0]` from the preset `wide`. The other commands take the
+same, so `preview my-lib/hook --preset wide --with hook.reach=12.0` draws it.
+
+| Code                 | Severity | Meaning                                                                                                              |
+| -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
+| `slider-build-error` | error    | It fails to build or gives invalid geometry                                                                          |
+| `slider-refused`     | warning  | The model's own code raises `ValueError` for the value                                                               |
+| `slider-splits-part` | warning  | A part of a model becomes several solids that do not join                                                            |
+| `slider-off-the-bed` | warning  | A model that was on the print bed no longer is                                                                       |
+| `slider-no-effect`   | warning  | A control of a model changes nothing that is built, in any preset that shows it or with the controls beside it moved |
+
+A refusal tells the user what is wrong, which is better than a broken part, but
+a control that only offers values the model takes is better still: give `min` or
+`max` a function of the other values, hide the field with `when`, or filter a
+spec's presets with `compatible`. A control that changes nothing usually needs
+`when`, or `bind=` or `hidden` when a parent model sets the value. Changing only
+the export file name, reference geometry or a part's name or colour counts as a
+change.
+
+The components a model builds in have their own controls tried as part of the
+model. On its own, a component may come in pieces that the model joins, or have
+a value that only the model reads, so it gets only the first two codes.
+
+Text output gives one line to tries that went wrong the same way, such as
+`[sizing.a=0.0, sizing.a=50.0]`, and the last line says how much was tried and
+which controls no preset shows. `--json` keeps an item for each try.
+
 #### Exit Codes
 
 - `0`: all checks passed (`errors == 0`; warnings allowed unless `--strict`).
 - `1`: one or more check errors (or, with `--strict`, warnings that are not
   about user presets).
-- `2`: invalid arguments, missing path/`--library`, no models found, or missing
-  `build123d` when building.
+- `2`: invalid arguments, a target that is neither a path nor an ID, a missing
+  `--library` folder, no models found, or missing `build123d` when building.
 
 #### `check --json` Schema
 
@@ -148,9 +251,28 @@ that preset is what is being checked, and its problems count like any other.
 				{
 					"code": "build",
 					"severity": "ok",
-					"message": "[base] 84.0 x 84.0 x 46.8 mm, 1 solid(s)",
+					"message": "[base] 83.5 x 83.5 x 47.4 mm, 62.1 cm³, 1 solid, built in 0.9 s",
 					"file": "gridfinity_bin/gridfinity_bin.py",
-					"key": "base"
+					"key": "base",
+					"geometry": {
+						"size": [83.5, 83.5, 47.4],
+						"min": [-41.75, -41.75, 0.0],
+						"max": [41.75, 41.75, 47.4],
+						"volume": 62100.0,
+						"solids": 1,
+						"on_bed": true,
+						"parts": [
+							{
+								"name": "Gridfinity Bin",
+								"size": [83.5, 83.5, 47.4],
+								"min": [-41.75, -41.75, 0.0],
+								"max": [41.75, 41.75, 47.4],
+								"volume": 62100.0,
+								"solids": 1
+							}
+						],
+						"build_seconds": 0.912
+					}
 				}
 			]
 		}
@@ -166,8 +288,19 @@ that preset is what is being checked, and its problems count like any other.
 ```
 
 Check `severity` is `"ok"`, `"warning"`, or `"error"`. `key` (preset key) and
-`path` (dotted parameter/group path) are included when applicable. `scope` is
-`"user"` on a check of the user's presets, and left out otherwise.
+`path` (dotted parameter/group path) are included when applicable. `with`, on a
+`--sliders` item, is the list of `PATH=VALUE` settings tried on top of the
+preset `key`. `scope` is `"user"` on a check of the user's presets, and left out
+otherwise. Each preset keeps its own item.
+
+- `geometry`, on a `build` or `script` item, is in mm and mm³: the `size`, `min`
+  and `max` corners of the whole result, its `volume`, how many `solids` it has,
+  whether it is `on_bed`, its `build_seconds`, and `parts`, each with its
+  `name`, box, `volume` and `solids`. A part of several solids also has
+  `pieces`, the box of each.
+- `details` are the further lines that text output shows under the message.
+- `trace`, on an error raised by a model's code, is where: a list of `file`
+  (absolute), `line`, `function` and `code`, innermost first.
 
 ---
 
@@ -281,20 +414,38 @@ Changed values: height=30, tab=heavy
 
 - `Changed values` are those the user has changed from the preset and not saved,
   each in the form `--with` takes. Any `--with` goes on top of them.
+- When the app shows a failure, it follows, with the lines of your libraries
+  that raised it:
+
+    ```text
+    Error on screen: A fillet or chamfer failed, often because its radius is too large for the edge. (ValueError: Failed creating a fillet with radius of 6, ...)
+                     at tslot_hook/tslot_hook.py:374 in create_tslot_hook: fillet(v_tip, radius=r_tip)
+    ```
+
+    A model that cannot be read or imported shows its error the same way.
+    Reference geometry that fails beside a part that built is a
+    `Warning on screen`. There is none of either while the app is still
+    building, or once the values have changed and are not yet built.
+
 - Every value on screen comes next, before the parameters and their defaults.
-- With `--json` they are in `current`: `preset` and `changed`.
+- With `--json` they are in `current`: `preset`, `changed` and, after a failure,
+  `error`. That has `stage` (`load`, `build` or `reference`) and `message`, with
+  `summary` and `traceback` when the app has them, and `trace`, as
+  `check --json` has it, when the traceback names a place in one of your
+  libraries.
 - When several SliderCAD windows are open, it is the one whose model or values
   changed last.
 - It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and
   exits `2` when there is nothing to show.
 
 Exits `0`, `1` when the item could not be read in full or its values not
-evaluated (its `Error` line says why), or `2` when there is no such item, preset
-or parameter, or the parameter does not take that value.
+evaluated (its `Error` line says why; an error on screen alone is not one), or
+`2` when there is no such item, preset or parameter, or the parameter does not
+take that value.
 
 ---
 
-### `export <file>`
+### `export <id or file>`
 
 Exports a parametric model, component, or plain script to STL, STEP, or 3MF
 using the worker's export pipeline and `export_filename(params)` naming when
@@ -303,33 +454,79 @@ defined:
 - **`--preset KEY`**: export the named preset instead of Base.
 - **`--all-presets`**: export Base and every other preset, the library's and the
   user's (colliding stems are disambiguated with `_<preset_key>`).
+- **`--with PATH=VALUE`** (repeatable): export with a value changed, on top of
+  `--preset` or Base, as [`show --with`](#show-id-or-file) takes it. Not with
+  `--all-presets`. When `export_filename(params)` gives the name these values
+  would have had anyway, or the model has none, the changed values are added to
+  it (`tray_width_40.stl`), so the usual export is not replaced.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
   for STL and 3MF exports.
-- **`--out DIR`** (default `<library_root>/exports/`): destination directory.
+- **`--out DIR`**: destination directory. Without it, files go to the export
+  folder set in SliderCAD (`export_dir` in its `config.json`), or to
+  `<library_root>/exports/` when there is none, as in CI.
 
 Prints each written file path to `stdout`, and a note to `stderr` for each
 preset exported with the user's changes to it. Exit codes: `0` on success, `1`
 on preset/build/export error (specs and unknown presets fail), `2` on invalid
-arguments or missing `build123d`.
+arguments or missing `build123d`. An error raised by the model's code is
+followed on `stderr` by where it was raised, as in `check`.
 
 ---
 
-### `preview <file>`
+### `preview <id or file>`
 
-Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
-one shared scale with flat Lambert shading and B-Rep edges:
+Draws a model as a PNG of six views, to see whether it is the right part. They
+are orthographic, at one shared scale:
+
+| Top row    | `iso`: from the front right, above      | `front`: across X and Z | `right`: across Y and Z   |
+| ---------- | --------------------------------------- | ----------------------- | ------------------------- |
+| Bottom row | `below`: from the back left, underneath | `top`: across X and Y   | `section`: cut through it |
+
+Each view is labelled with its name and the part's size along its axes, unless
+the image is too small for text. The views are framed on the printable part:
+reference geometry around it makes it at most 1.6 times smaller, and the rest
+runs off the edge.
+
+In the section, everything on the viewer's side of a plane is removed. Where the
+plane runs through a solid, the face it cuts is filled flat in a light tint of
+the part's colour and outlined, so walls and floors show their thickness. Any
+other surface there is something seen beyond the plane.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
+  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
+  value the model does not take exits `2`.
+- **`--section AXIS[=MM]`** (default: `y`, through the middle of the largest
+  part): cut across `x`, `y` or `z`, at a position in mm, such as
+  `--section z=2`. Across X is seen from the right, Y from the front and Z from
+  above. A position outside the part is an error that says the part's range.
 - **`--out FILE.png`**: destination PNG path (default:
-  `<temp>/slidercad-preview/<stem>.png`, outside every library).
-- **`--size PX`** (default `1024`, range `64`–`4096`): output square image size
-  in pixels.
+  `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
+  holds the preset's key and, with `--with`, a short code for those settings, so
+  that both can be compared with the plain one.
+- **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
+  The height is two thirds of it.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
 
-Prints the PNG path, view layout, scale (`px/mm`), and printable bounding box
-(`dx x dy x dz mm`) to `stdout`, and whether the preset is the user's or has
-their changes. Exit codes: `0` on success, `1` on preset/build error, `2` on
-invalid arguments or missing `build123d`.
+Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
+then what `check` says of the geometry: its size, volume and parts, and a
+`warning:` line for each thing that looks wrong, such as solids that do not
+join. Geometry that is not valid is drawn too, with that as a warning. Last
+comes whether the preset is the user's or has their changes.
+
+```text
+/tmp/slidercad-preview/tslot_hook.png
+views: iso, front, right; below, top, section (top row; bottom row)
+scale: 5.67 px/mm
+section: across Y at 14.24 mm, seen from the front
+40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts
+Utility Hook: 40.0 x 34.0 x 14.0 mm at X 0.00 to 40.00, Y -17.00 to 17.00, Z 0.00 to 14.00
+Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.47, Z 0.00 to 7.63
+```
+
+Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
+invalid arguments or missing `build123d`. An error raised by the model's code is
+followed on `stderr` by where it was raised, as in `check`.

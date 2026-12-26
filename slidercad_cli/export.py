@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from slidercad_worker import cad_warmup
-from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
+from slidercad_worker.state import WorkerState
 
-from . import workspace
+from . import evaluate, items, workspace
 
 
 def _normalize_formats(raw_formats: list[str] | None) -> list[str]:
@@ -45,56 +47,71 @@ def _unique_stem(base_stem: str, case_key: str, used_stems: set[str]) -> str:
     return unique
 
 
+def _stem_without_settings(state: WorkerState, meta: Mapping[str, Any], preset: str | None) -> str:
+    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset)
+    return state.get_export_filename(str(meta["id"]), case.params)["export_filename"]
+
+
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli export` and return an exit code."""
     formats = _normalize_formats(getattr(args, "formats", None))
-    state, resolved_targets = workspace.build_workspace([args.file], args.library)
+    if args.settings and args.all_presets:
+        raise workspace.SetupError("--with changes one set of values, so it cannot go with --all-presets")
+    state, resolved_targets = items.open_targets([args.target], args.library)
     meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
 
-    out_dir = Path(args.out).expanduser().resolve() if args.out else (lib_root / "exports").resolve()
+    if args.out:
+        out_dir = Path(args.out).expanduser()
+    else:
+        out_dir = workspace.configured_export_dir() or lib_root / "exports"
+    out_dir = out_dir.resolve()
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 
-    try:
-        cases = workspace.resolve_model_cases(
-            state,
-            meta,
-            preset_key=args.preset,
-            all_presets=bool(args.all_presets),
-        )
-    except (ValueError, TypeError, worker_errors.HttpError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # the model failed to import (a missing module, an error at top level)
-        print(f"error: {workspace.import_error_message(exc, lib_root)}", file=sys.stderr)
-        return 1
-
-    used_stems: set[str] = set()
-    for case_key, params_dict, preset in cases:
-        if preset.get("user_layer"):
-            print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
+    with workspace.model_output_to_stderr() as stdout:
         try:
-            _, _, _, raw_stem = state.build_shape(model_id, params_dict)
-            stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
-            stem = _unique_stem(stem, case_key, used_stems)
-            for fmt in formats:
-                out_path = out_dir / f"{stem}.{fmt}"
-                info, _ = state.export(
-                    model_id,
-                    params_dict,
-                    fmt,
-                    output_path=str(out_path),
-                    quality=args.quality,
+            if args.settings:
+                cases = [evaluate.case_with(state, meta, args.preset, args.settings).case]
+            else:
+                cases = workspace.resolve_model_cases(
+                    state,
+                    meta,
+                    preset_key=args.preset,
+                    all_presets=bool(args.all_presets),
                 )
-                if info and info.get("path"):
-                    print(info["path"])
-        except RuntimeError as exc:
-            if not cad_warmup.HAS_BUILD123D:
-                raise workspace.SetupError(str(exc)) from exc
-            print(f"error: [{case_key}] {workspace.format_build_error(exc)}", file=sys.stderr)
-            return 1
+        except workspace.SetupError:
+            raise
         except Exception as exc:
-            print(f"error: [{case_key}] {workspace.format_build_error(exc)}", file=sys.stderr)
+            workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
+
+        used_stems: set[str] = set()
+        for case_key, params_dict, preset in cases:
+            if preset.get("user_layer"):
+                print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
+            try:
+                _, _, _, raw_stem = state.build_shape(model_id, params_dict)
+                stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
+                if args.settings and stem == _stem_without_settings(state, meta, args.preset):
+                    # The model does not name its files by these values, and must not replace its usual one.
+                    stem += evaluate.file_name_suffix(args.settings)
+                stem = _unique_stem(stem, case_key, used_stems)
+                for fmt in formats:
+                    out_path = out_dir / f"{stem}.{fmt}"
+                    info, _ = state.export(
+                        model_id,
+                        params_dict,
+                        fmt,
+                        output_path=str(out_path),
+                        quality=args.quality,
+                    )
+                    if info and info.get("path"):
+                        print(info["path"], file=stdout)
+            except Exception as exc:
+                if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
+                    raise workspace.SetupError(str(exc)) from exc
+                label = f"[{case_key}{evaluate.with_note(args.settings)}] "
+                workspace.print_failure(workspace.failure(state, exc, lib_root), label)
+                return 1
 
     return 0

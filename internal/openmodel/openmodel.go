@@ -40,6 +40,29 @@ type State struct {
 	Params json.RawMessage `json:"params,omitempty"`
 	// ComponentPresets is the preset each linked component or spec group is on, by the group's path.
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+	// Error is what the app says failed, absent when nothing has or a build is still running.
+	Error *ScreenError `json:"error,omitempty"`
+}
+
+// ScreenErrorStage is what failed.
+type ScreenErrorStage string
+
+const (
+	// StageLoad is a model that could not be read or imported.
+	StageLoad ScreenErrorStage = "load"
+	// StageBuild is a build of the values on screen that failed.
+	StageBuild ScreenErrorStage = "build"
+	// StageReference is reference geometry that failed beside a part that built.
+	StageReference ScreenErrorStage = "reference"
+)
+
+// ScreenError is a failure of the model on screen.
+type ScreenError struct {
+	Stage   ScreenErrorStage `json:"stage"`
+	Message string           `json:"message"`
+	// Summary says in plain words what a geometry failure the app recognises usually means.
+	Summary   string `json:"summary,omitempty"`
+	Traceback string `json:"traceback,omitempty"`
 }
 
 // Publisher is this app's state file.

@@ -21,7 +21,9 @@ func TestOpenModelIsPublishedUntilTheAppQuits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code := setOpenModel(srv, `{"model":"lib/box","preset":"base","params":{"width":4}}`); code != http.StatusNoContent {
+	report := `{"model":"lib/box","preset":"base","params":{"width":4},` +
+		`"error":{"stage":"build","message":"boom","traceback":"Traceback"}}`
+	if code := setOpenModel(srv, report); code != http.StatusNoContent {
 		t.Fatalf("status = %d", code)
 	}
 	path := openmodel.Latest(dir)
@@ -29,7 +31,8 @@ func TestOpenModelIsPublishedUntilTheAppQuits(t *testing.T) {
 		t.Fatal("the running app is not found")
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(data), `"model":"lib/box"`) {
+	if err != nil || !strings.Contains(string(data), `"model":"lib/box"`) ||
+		!strings.Contains(string(data), `"error":{"stage":"build","message":"boom"`) {
 		t.Fatalf("published %s (%v)", data, err)
 	}
 

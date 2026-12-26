@@ -82,6 +82,8 @@ export type StatusState =
 	| { kind: 'idle' }
 	| {
 			kind: 'ok';
+			/** Which values were built. */
+			buildKey?: string;
 			bbox: BBox | null;
 			buildTimeMs: number;
 			tessellateTimeMs: number;
@@ -90,8 +92,11 @@ export type StatusState =
 			previewTraceback?: string;
 	  }
 	| { kind: 'message'; message: string }
-	/** `action` names a failed side action (export, open in editor, ...); a build failure leaves it unset. */
-	| { kind: 'error'; error: string; traceback?: string; summary?: string; action?: string };
+	/**
+	 * `action` names a failed side action (export, open in editor, ...); a build or reload failure leaves it
+	 * unset. `buildKey` says which values a failed build was of; a failure to read the model again has none.
+	 */
+	| { kind: 'error'; error: string; traceback?: string; summary?: string; action?: string; buildKey?: string };
 
 /**
  * How far an update status request may go. `auto` is the check made when the

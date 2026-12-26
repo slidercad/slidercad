@@ -202,9 +202,10 @@ what it runs.
 
 [`skills/slidercad-modeling`](skills/slidercad-modeling/) teaches an AI coding
 agent to write SliderCAD models: the model contract, component composition,
-`presets.json`, and a `build123d` API reference. It ships inside the app: the
-setup wizard's **AI Agent** step installs it for the agents it finds, and
-**Settings → AI Agents** installs or updates it at any time.
+`presets.json`, design for FDM printing, how to check and preview the result,
+and a `build123d` API reference. It ships inside the app: the setup wizard's
+**AI Agent** step installs it for the agents it finds, and **Settings → AI
+Agents** installs or updates it at any time.
 
 [**Using SliderCAD with an AI Agent**](docs/AI_AGENTS.md) covers the rest: which
 folder to open, choosing a mode and model, checking the skill loaded, asking for

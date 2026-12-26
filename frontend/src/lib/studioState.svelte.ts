@@ -76,6 +76,7 @@ import type {
 	ModelInfo,
 	ModelResult,
 	OpenModelReport,
+	ScreenError,
 	Result,
 	ParamField,
 	ParamsRecord,
@@ -384,14 +385,46 @@ export class StudioState {
 	activeModelReady = $derived(this.activeModelLoaded && !this.activeModelBroken);
 
 	/**
+	 * The failure of what is on screen. A load or build still running has none yet: what is in hand belongs to
+	 * the model or values before it.
+	 */
+	private screenError = $derived.by<ScreenError | undefined>(() => {
+		if (!this.activeModelId || this.modelLoading) return undefined;
+		const failure = this.modelFailure;
+		if (failure?.stage === 'load' || failure?.stage === 'parse') {
+			const { summary, message, traceback } = failure;
+			return { stage: 'load', message, summary, traceback };
+		}
+
+		const status = this.status;
+		if (this.rendering || (status.kind !== 'ok' && status.kind !== 'error')) return undefined;
+		// Values changed since, by a slider still being dragged, have not been built.
+		if (status.buildKey && status.buildKey !== this.makeRenderKey(this.activeModelId, this.params))
+			return undefined;
+		if (status.kind === 'ok') {
+			const { previewWarning, previewTraceback } = status;
+			return previewWarning
+				? { stage: 'reference', message: previewWarning, traceback: previewTraceback }
+				: undefined;
+		}
+		// A failed export or the like says nothing about the model.
+		if (status.action) return undefined;
+		const { error, summary, traceback } = status;
+		return { stage: status.buildKey ? 'build' : 'load', message: error, summary, traceback };
+	});
+
+	/**
 	 * What is on screen, for `slidercad-cli show --current`. While a model loads or cannot be read, only which
-	 * one it is: the values still belong to the model before it.
+	 * one it is and what failed: the values still belong to the model before it.
 	 */
 	openModelReport = $derived.by<OpenModelReport>(() => {
 		if (!this.activeModelId) return { model: '' };
-		if (!this.activeModelReady || this.activeModelIsScript) return { model: this.activeModelId };
+		const model = this.activeModelId;
+		const failed = this.screenError && { error: this.screenError };
+		if (!this.activeModelReady || this.activeModelIsScript) return { model, ...failed };
 		return {
-			model: this.activeModelId,
+			model,
+			...failed,
 			preset: this.selectedPresetKey,
 			params: $state.snapshot(this.params),
 			component_presets: $state.snapshot(this.selectedComponentPresets),
@@ -1590,12 +1623,12 @@ export class StudioState {
 			if (resp.superseded || isStale()) return;
 			if (resp.ok) {
 				this.lastRendered = { key, withPreview };
-				this.showBuild(modelId, resp, resetCamera);
+				this.showBuild(modelId, resp, resetCamera, key);
 			} else {
-				this.showBuildFailure(failureIn(resp, 'Model build failed'));
+				this.showBuildFailure(failureIn(resp, 'Model build failed'), key);
 			}
 		} catch (err) {
-			if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err));
+			if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
 		} finally {
 			if (seq === this.latestRenderSeq) {
 				this.renderAbort = null;
@@ -1611,7 +1644,7 @@ export class StudioState {
 		return !this.activeModelHasPreview || withPreview === this.lastRendered.withPreview;
 	}
 
-	private showBuild(modelId: string, build: RenderResponse, resetCamera: boolean): void {
+	private showBuild(modelId: string, build: RenderResponse, resetCamera: boolean, buildKey: string): void {
 		if (build.export_filename) {
 			this.defaultExportFilename = build.export_filename;
 			if (!this.exportFilenameEdited) this.exportFilename = build.export_filename;
@@ -1628,6 +1661,7 @@ export class StudioState {
 
 		this.status = {
 			kind: 'ok',
+			buildKey,
 			bbox: build.bbox ?? null,
 			buildTimeMs: build.build_time_ms ?? 0,
 			tessellateTimeMs: build.tessellate_time_ms ?? 0,
@@ -1637,10 +1671,10 @@ export class StudioState {
 		};
 	}
 
-	private showBuildFailure(failure: Failure): void {
+	private showBuildFailure(failure: Failure, buildKey: string): void {
 		this.lastRendered = null;
 		this.clearGeometry();
-		this.status = { kind: 'error', ...failure };
+		this.status = { kind: 'error', ...failure, buildKey };
 	}
 
 	/** Records a model's preferred preset, in the Explorer's copy of it and, if it is open, its workspace. */

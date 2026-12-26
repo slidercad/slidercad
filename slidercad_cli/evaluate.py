@@ -7,13 +7,15 @@ as the app would show them. Nothing is built.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from slidercad.presets import bind_values, resolve_component_preset
 
+from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
 
 from . import workspace
@@ -27,6 +29,96 @@ def is_spec_group(field: Field) -> bool:
     return field.get("type") == "group" and field.get("component_role") == "spec"
 
 
+class CaseWithPicks(NamedTuple):
+    case: workspace.Case
+    picks: dict[str, str]  # the preset each component or spec group is on, by its path
+
+
+def case_with(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    preset: str | None,
+    settings: Sequence[str],
+    on_screen: Sequence[str] = (),
+    *,
+    with_user: bool = True,
+) -> CaseWithPicks:
+    """`preset` (default Base) with each `PATH=VALUE` applied in order: `on_screen`, then `settings`.
+
+    The preset is as the app opens it, or without anything of the user's when `with_user` is false.
+
+    Raises SetupError when one of `settings` is not one the model takes, and ValueError when the preset or one of
+    `on_screen` is not.
+    """
+    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset, with_user=with_user)
+    entry = case.preset
+    picks = {
+        **(entry.get("component_presets") or {}),
+        **((entry.get("user_layer") or {}).get("component_presets") or {}),
+    }
+    if not settings and not on_screen:
+        return CaseWithPicks(case, picks)
+    if meta.get("parametric") is False:
+        raise workspace.SetupError("--with is for a model with parameters, and this is a plain script")
+
+    fields = state.get_schema(str(meta["id"])).get("fields") or []
+    bundles = workspace.collect_component_bundles(state, fields, with_user=with_user)
+    try:
+        apply_settings(case.params, fields, bundles, picks, on_screen)
+    except workspace.SetupError as exc:  # not something the caller typed
+        raise ValueError(str(exc)) from exc
+    apply_settings(case.params, fields, bundles, picks, settings)
+    return CaseWithPicks(case, picks)
+
+
+def apply_settings(
+    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], settings: Sequence[str]
+) -> None:
+    """Change `values` and `picks` by each `PATH=VALUE` in order, as edits in the app do, and apply `bind=`.
+
+    Raises SetupError for a setting the model does not take.
+    """
+    for setting in settings:
+        _apply_setting(values, fields, bundles, picks, setting)
+    bind_values(values, fields)
+
+
+def field_answers(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    fields: Sequence[Field],
+    values: Values,
+    bundles: Bundles,
+    picks: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    """An entry for each field and group of `values`: whether it shows, and its limits as the model gives them.
+
+    Raises ValueError when the params class refuses the values.
+    """
+    answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
+    if answer.get("error"):
+        raise ValueError(answer["error"])
+    return list(_field_answers(fields, values, values, answer["fields"], bundles, picks))
+
+
+def with_note(settings: Sequence[str]) -> str:
+    """What follows a preset's key in a label when `--with` changed its values."""
+    return f" with {', '.join(settings)}" if settings else ""
+
+
+def file_name_suffix(settings: Sequence[str]) -> str:
+    """What to add to a file name so that a model with these settings gets a file of its own, as `_width_40`."""
+    if not settings:
+        return ""
+    named = "_".join(
+        setting.partition("=")[0].rpartition(".")[2] + "_" + setting.partition("=")[2] for setting in settings
+    )
+    slug = worker_export.sanitize_filename_stem(named, "changed")
+    if len(slug) > 40:
+        slug = f"{slug[:31]}_{hashlib.sha256(named.encode()).hexdigest()[:8]}"
+    return f"_{slug}"
+
+
 def evaluate(
     state: WorkerState,
     meta: Mapping[str, Any],
@@ -35,37 +127,20 @@ def evaluate(
     settings: Sequence[str],
     on_screen: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """The answers for `preset` (default Base) with each `PATH=VALUE` applied in order: `on_screen`, then `settings`.
+    """The model's answers for the values of `case_with`.
 
-    Raises SetupError when the preset or one of `settings` is not one the model takes, and ValueError when one of
-    `on_screen` is not, or the params class refuses the values.
+    Raises SetupError for a preset or setting it does not take, and ValueError when one of `on_screen` is not one it
+    takes, or the params class refuses the values.
     """
+    known = [str(entry["key"]) for entry in workspace.model_presets(state, meta).listing]
+    if preset is not None and preset not in known:
+        raise workspace.SetupError(f"Unknown preset {preset!r} (available: {', '.join(known)})")
+    (preset_key, values, _), picks = case_with(state, meta, preset, settings, on_screen)
     bundles = workspace.collect_component_bundles(state, fields)
-    try:
-        [(preset_key, values, entry)] = workspace.resolve_model_cases(state, meta, preset_key=preset)
-    except ValueError as exc:
-        raise workspace.SetupError(str(exc)) from exc
-
-    picks = {
-        **(entry.get("component_presets") or {}),
-        **((entry.get("user_layer") or {}).get("component_presets") or {}),
-    }
-    for setting in on_screen:
-        try:
-            _apply_setting(values, fields, bundles, picks, setting)
-        except workspace.SetupError as exc:  # not something the caller typed
-            raise ValueError(str(exc)) from exc
-    for setting in settings:
-        _apply_setting(values, fields, bundles, picks, setting)
-    bind_values(values, fields)
-
-    answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
-    if answer.get("error"):
-        raise ValueError(answer["error"])
     return {
         "preset": preset_key,
         "with": [*on_screen, *settings],
-        "fields": list(_field_answers(fields, values, values, answer["fields"], bundles, picks)),
+        "fields": field_answers(state, meta, fields, values, bundles, picks),
     }
 
 

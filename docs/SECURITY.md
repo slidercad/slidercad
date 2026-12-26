@@ -175,10 +175,11 @@ workstation:
   directly, with no shell, on a copy of the CLI and worker that the app writes
   to a `cli` folder beside its managed venv on every start. It never talks to
   the running app. For `show --current`, the desktop app keeps the ID of the
-  open model, its preset and its values in a file only the user can read, in an
-  `open-models` folder beside that one, and removes it on quitting. The app
-  holds a lock while it runs, so a file left by a crash is not taken for it, and
-  the next start removes it. The page reports the model through
+  open model, its preset, its values and any error it is showing (whose
+  traceback quotes lines of the model's source) in a file only the user can
+  read, in an `open-models` folder beside that one, and removes it on quitting.
+  The app holds a lock while it runs, so a file left by a crash is not taken for
+  it, and the next start removes it. The page reports the model through
   `PUT /api/open-model`, which is desktop-only and can be written but not read.
   The Windows installer adds its install folder to `PATH` (the user's, for a
   per-user install) and removes it on uninstall.

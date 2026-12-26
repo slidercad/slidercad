@@ -2306,6 +2306,51 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		// The values left over from the last model are not this one's.
 		mockApi.getModel.mockResolvedValueOnce({ ok: true, model: { ...cap, parse_error: 'SyntaxError' } });
 		await state.selectModel('lib/cap');
+		expect(state.openModelReport).toMatchObject({
+			model: 'lib/cap',
+			error: { stage: 'load', message: 'SyntaxError' },
+		});
+		expect(state.openModelReport).not.toHaveProperty('params');
+	});
+
+	it('reports a failed build or reference only for the values on screen', async () => {
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 10));
+		mockApi.renderModel.mockResolvedValueOnce({ ok: false, error: 'boom', summary: 'Too big.', traceback: 'T' });
+		await state.selectModel('lib/box');
+		const failed = { stage: 'build', message: 'boom', summary: 'Too big.', traceback: 'T' };
+		expect(state.openModelReport.error).toEqual(failed);
+
+		// A slider still being dragged shows values that nothing has built.
+		state.updateParam('width', 20, 'preview');
+		expect(state.openModelReport.error).toBeUndefined();
+
+		let build!: (resp: RenderResponse) => void;
+		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (build = resolve)));
+		const built = state.triggerRender(false);
+		expect(state.openModelReport.error).toBeUndefined();
+		build({ ok: true, preview_warning: 'Preview failed: no wall', preview_traceback: 'P' });
+		await built;
+		expect(state.openModelReport.error).toEqual({
+			stage: 'reference',
+			message: 'Preview failed: no wall',
+			traceback: 'P',
+		});
+
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true });
+		await state.triggerRender(false, true);
+		expect(state.openModelReport.error).toBeUndefined();
+
+		// The file can no longer be read, which is not a failed build.
+		mockApi.getModel.mockResolvedValueOnce({ ok: false, error: 'No module named x', traceback: 'I' });
+		await state.handleFileChanged('/lib/box/box.py');
+		expect(state.openModelReport).toMatchObject({
+			params: { width: 20 },
+			error: { stage: 'load', message: 'No module named x', traceback: 'I' },
+		});
+
+		// Another model that is still loading has not failed.
+		mockApi.getModel.mockReturnValueOnce(new Promise(() => {}));
+		void state.selectModel('lib/cap');
 		expect(state.openModelReport).toEqual({ model: 'lib/cap' });
 	});
 

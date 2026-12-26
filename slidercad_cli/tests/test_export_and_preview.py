@@ -4,6 +4,7 @@ import json
 import struct
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,7 +14,9 @@ try:
 except ModuleNotFoundError:
     np = None  # type: ignore[assignment]
 
+from slidercad_cli import geometry
 from slidercad_cli import preview as cli_preview
+from slidercad_cli import render as cli_render
 from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker.state import WorkerState
 
@@ -26,39 +29,9 @@ def _make_cube_part(
     rgb: tuple[int, int, int] = (85, 160, 227),
     is_reference: bool = False,
     alpha: float = 1.0,
-) -> cli_preview.MeshPart:
-    cx, cy, cz = center
+) -> cli_render.MeshPart:
     h = size * 0.5
-    verts = np.array(
-        [
-            [cx - h, cy - h, cz - h],
-            [cx + h, cy - h, cz - h],
-            [cx + h, cy + h, cz - h],
-            [cx - h, cy + h, cz - h],
-            [cx - h, cy - h, cz + h],
-            [cx + h, cy - h, cz + h],
-            [cx + h, cy + h, cz + h],
-            [cx - h, cy + h, cz + h],
-        ],
-        dtype=np.float64,
-    )
-    tris = np.array(
-        [
-            [0, 2, 1],
-            [0, 3, 2],
-            [4, 5, 6],
-            [4, 6, 7],
-            [0, 1, 5],
-            [0, 5, 4],
-            [2, 3, 7],
-            [2, 7, 6],
-            [0, 4, 7],
-            [0, 7, 3],
-            [1, 2, 6],
-            [1, 6, 5],
-        ],
-        dtype=np.int32,
-    )
+    verts, tris = _box_mesh([c - h for c in center], [c + h for c in center])
     edge_pairs = [
         (0, 1),
         (1, 2),
@@ -74,9 +47,53 @@ def _make_cube_part(
         (3, 7),
     ]
     edges = [np.array([verts[a], verts[b]], dtype=np.float64) for a, b in edge_pairs]
-    return cli_preview.MeshPart(
-        vertices=verts, triangles=tris, edges=edges, rgb=rgb, is_reference=is_reference, alpha=alpha
+    return cli_render.MeshPart(
+        vertices=verts, triangles=tris, edges=edges, rgb=rgb, is_reference=is_reference, alpha=alpha, solids=(12,)
     )
+
+
+# The six faces of a box as corner numbers, wound to face out. Corners count x, then y, then z.
+_BOX_FACES = ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5))
+
+
+def _box_mesh(low: Any, high: Any, skip: tuple[int, ...] = ()) -> tuple[np.ndarray, np.ndarray]:
+    """A box's corners and triangles, without the faces numbered in `skip` (0 is the bottom)."""
+    verts = np.array([[(high if i >> axis & 1 else low)[axis] for axis in range(3)] for i in range(8)], dtype=float)
+    tris = [t for n, (a, b, c, d) in enumerate(_BOX_FACES) if n not in skip for t in ((a, b, c), (a, c, d))]
+    return verts, np.array(tris)
+
+
+def _solid(*meshes: tuple[np.ndarray, np.ndarray], rgb: tuple[int, int, int] = (200, 60, 60)) -> cli_render.MeshPart:
+    """One solid from several surfaces."""
+    offsets = np.cumsum([0, *(len(v) for v, _ in meshes[:-1])])
+    triangles = np.concatenate([tris + offset for (_, tris), offset in zip(meshes, offsets, strict=True)])
+    vertices = np.concatenate([v for v, _ in meshes])
+    return cli_render.MeshPart(vertices, triangles, [], rgb, solids=(len(triangles),))
+
+
+def _cavity(low: Any, high: Any, skip: tuple[int, ...] = ()) -> tuple[np.ndarray, np.ndarray]:
+    """The inside of a hole in a solid, whose faces point into the hole."""
+    verts, tris = _box_mesh(low, high, skip)
+    return verts, tris[:, ::-1]
+
+
+def _draw(*parts: cli_render.MeshPart, width: int = 384, axis: str = "y") -> dict[str, np.ndarray]:
+    """Each view's tile, with the section through the middle."""
+    printable = [p.vertices for p in parts if not p.is_reference]
+    low, high = np.min(np.vstack(printable), axis=0), np.max(np.vstack(printable), axis=0)
+    bounds = geometry.Bounds(tuple(low), tuple(high))
+    section = cli_render.Section(axis, float((low + high)["xyz".index(axis)] / 2))
+    sheet, _ = cli_render.render_contact_sheet(parts, bounds, section, width)
+    tile = width // 3
+    return {
+        name: sheet[row * tile + 1 : (row + 1) * tile, column * tile + 1 : (column + 1) * tile]
+        for row, names in enumerate(cli_render.VIEWS)
+        for column, name in enumerate(names)
+    }
+
+
+def _has(tile: np.ndarray, rgb: Any) -> int:
+    return int(np.all(tile == rgb, axis=2).sum())
 
 
 def _decode_png(raw: bytes) -> tuple[int, int, np.ndarray]:
@@ -141,59 +158,82 @@ def test_png_round_trip(tmp_path: Path) -> None:
     arr[6:12, :, 1] = 150
     arr[:, 8:16, 2] = 90
     out = tmp_path / "out.png"
-    cli_preview.write_png(out, arr)
+    cli_render.write_png(out, arr)
     w, h, decoded = _decode_png(out.read_bytes())
     assert (w, h) == (16, 12)
     assert np.array_equal(decoded, arr)
 
 
 @pytest.mark.skipif(np is None, reason="numpy is not installed")
-def test_render_contact_sheet_cube_and_depth_order() -> None:
-    cube = _make_cube_part(center=(0.0, 0.0, 0.0), size=20.0, rgb=(200, 60, 60))
-    sheet, info = cli_preview.render_contact_sheet([cube], size=128)
-    assert sheet.shape == (128, 128, 3)
-    assert info["scale_px_per_mm"] > 0.0
+def test_views_show_a_pocket_underneath_and_the_walls_of_a_section() -> None:
+    low, high = (0, 0, 0), (20, 20, 10)
+    solid = _draw(_solid(_box_mesh(low, high)))
+    # A pocket up into the bottom: only the view from below can tell.
+    ring = [((0, 0), (20, 5)), ((0, 15), (20, 20)), ((0, 5), (5, 15)), ((15, 5), (20, 15))]
+    bottom = [_box_mesh((*a, 0), (*b, 1), skip=(1, 2, 3, 4, 5)) for a, b in ring]
+    pocketed = _draw(_solid(_box_mesh(low, high, skip=(0,)), *bottom, _cavity((5, 5, 0), (15, 15, 6), skip=(0,))))
+    assert not np.array_equal(pocketed["below"], solid["below"])
+    assert np.array_equal(pocketed["front"], solid["front"])
+    assert np.array_equal(pocketed["top"], solid["top"])
 
-    # All four 64x64 quadrants should contain non-background pixels.
-    bg = np.array(cli_preview._BG_RGB, dtype=np.uint8)
-    for r0, r1, c0, c1 in [(0, 63, 0, 63), (0, 63, 65, 128), (65, 128, 0, 63), (65, 128, 65, 128)]:
-        quad = sheet[r0:r1, c0:c1]
-        assert np.any(np.any(quad != bg, axis=2))
-
-    # Depth order test: in the front view (top-right quadrant), +Y is further away and -Y is closer.
-    front_quad_verts_back = np.array([[-5.0, 10.0, -5.0], [5.0, 10.0, -5.0], [0.0, 10.0, 5.0]], dtype=np.float64)
-    front_quad_verts_near = np.array([[-5.0, -10.0, -5.0], [5.0, -10.0, -5.0], [0.0, -10.0, 5.0]], dtype=np.float64)
-    back_part = cli_preview.MeshPart(
-        vertices=front_quad_verts_back,
-        triangles=np.array([[0, 1, 2]], dtype=np.int32),
-        edges=[],
-        rgb=(220, 20, 20),
-    )
-    near_part = cli_preview.MeshPart(
-        vertices=front_quad_verts_near,
-        triangles=np.array([[0, 1, 2]], dtype=np.int32),
-        edges=[],
-        rgb=(20, 40, 220),
-    )
-    depth_sheet, _ = cli_preview.render_contact_sheet([near_part, back_part], size=128)
-    # Center of top-right (front) tile must be blue-dominant (closer), not red.
-    center_px = depth_sheet[32, 64 + 32]
-    assert int(center_px[2]) > int(center_px[0]) + 50
+    # A closed hollow box looks solid from outside, and only the section shows its walls.
+    hollow = _draw(_solid(_box_mesh(low, high), _cavity((2, 2, 2), (18, 18, 8))))
+    for name in ("iso", "front", "right", "below", "top"):
+        assert np.array_equal(hollow[name], solid[name])
+    cut = np.round(np.array((200, 60, 60)) * 0.45 + 255 * 0.55)
+    middle = hollow["section"].shape[0] // 2 + 4, hollow["section"].shape[1] // 2
+    assert _has(solid["section"], cut) > _has(hollow["section"], cut) > 100
+    assert np.array_equal(solid["section"][middle], cut)
+    assert not np.array_equal(hollow["section"][middle], cut)
+    assert not _has(hollow["front"], cut)
 
 
 @pytest.mark.skipif(np is None, reason="numpy is not installed")
-def test_render_contact_sheet_reference_blending() -> None:
-    solid_cube = _make_cube_part(center=(0.0, 0.0, 0.0), size=10.0, rgb=(200, 80, 40), is_reference=False)
+def test_nearer_surfaces_hide_farther_ones() -> None:
+    def triangle(y: float, size: float, rgb: tuple[int, int, int]) -> cli_render.MeshPart:
+        verts = np.array([[-size, y, -size], [size, y, -size], [0.0, y, size]])
+        return cli_render.MeshPart(verts, np.array([[0, 1, 2]]), [], rgb)
+
+    # From the front -Y is nearer. A large triangle behind a small one, whichever is drawn first.
+    near, far = triangle(-10.0, 1.0, (20, 40, 220)), triangle(10.0, 20.0, (220, 20, 20))
+    for parts in ((near, far), (far, near)):
+        front = _draw(*parts, width=600)["front"]
+        row, column = front.shape[0] // 2 + 5, front.shape[1] // 2
+        assert front[row, column, 2] > front[row, column, 0]
+        assert front[row, column + 20, 0] > front[row, column + 20, 2]
+
+
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_reference_blending_and_framing() -> None:
+    solid_cube = _make_cube_part(size=10.0, rgb=(200, 80, 40))
 
     # In the front view the reference cube covers the printable one.
     def front_red_minus_blue(alpha: float) -> int:
         ref = _make_cube_part(center=(0.0, -15.0, 0.0), size=10.0, rgb=(140, 148, 163), is_reference=True, alpha=alpha)
-        sheet, _ = cli_preview.render_contact_sheet([solid_cube, ref], size=128)
-        pixel = sheet[32, 64 + 32]
+        front = _draw(solid_cube, ref)["front"]
+        pixel = front[front.shape[0] // 2, front.shape[1] // 2 + 3]
         return int(pixel[0]) - int(pixel[2])
 
     assert front_red_minus_blue(0.25) > front_red_minus_blue(0.6) > 0  # the orange part shows through
     assert front_red_minus_blue(1.0) < 0  # a solid reference hides it
+
+    # Large surroundings shrink the part only so far.
+    bounds = geometry.Bounds((-5.0, -5.0, -5.0), (5.0, 5.0, 5.0))
+    section = cli_render.Section("y", 0.0)
+    huge = _make_cube_part(center=(500.0, 0.0, 0.0), size=400.0, is_reference=True, alpha=0.25)
+    _, alone = cli_render.render_contact_sheet([solid_cube], bounds, section, 384)
+    _, surrounded = cli_render.render_contact_sheet([solid_cube, huge], bounds, section, 384)
+    assert surrounded == pytest.approx(alone / 1.6)
+
+
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_views_are_labelled_unless_tiny() -> None:
+    cube = _make_cube_part(size=10.0)
+    text = cli_render._EDGE_RGB
+    for tile in _draw(cube, width=768).values():
+        assert _has(tile[:12], text) > 50
+    for tile in _draw(cube, width=192).values():
+        assert not _has(tile, cli_render._LABEL_BG_RGB)
 
 
 def test_cli_export_mocked(
@@ -326,13 +366,19 @@ def test_cli_preview_mocked(
 ) -> None:
     lib, model_py = _write_basic_library(tmp_path)
     preview_calls: list[bool] = []
+    built: list[dict[str, Any]] = []
 
     def fake_build_shape(
         self: WorkerState, model_id: str, params_dict: dict[str, Any]
     ) -> tuple[dict[str, Any], Any, float, str]:
         meta = self.get_model_meta(model_id)
         self.last_build = {"params_obj": params_dict}
-        return meta, object(), 1.0, "box"
+        built.append(params_dict)
+        low, high = SimpleNamespace(X=-10, Y=-10, Z=-10), SimpleNamespace(X=10, Y=10, Z=10)
+        cube = SimpleNamespace(
+            bounding_box=lambda: SimpleNamespace(min=low, max=high), solids=lambda: [None], volume=8000.0
+        )
+        return meta, cube, 1.0, "box"
 
     def fake_build_preview(
         self: WorkerState, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None
@@ -342,18 +388,18 @@ def test_cli_preview_mocked(
 
     def fake_tessellate(
         result: Any, root_name: str, *, preview_result: Any = None
-    ) -> tuple[list[cli_preview.MeshPart], tuple[float, float, float]]:
+    ) -> tuple[list[cli_render.MeshPart], list[geometry.Bounds]]:
         parts = [_make_cube_part(size=20.0)]
         if preview_result is not None:
             parts.append(_make_cube_part(center=(0.0, -25.0, 0.0), size=10.0, is_reference=True, alpha=0.25))
-        return parts, (20.0, 20.0, 20.0)
+        return parts, [geometry.Bounds((-10.0, -10.0, -10.0), (10.0, 10.0, 10.0))]
 
     monkeypatch.setattr(WorkerState, "build_shape", fake_build_shape)
     monkeypatch.setattr(WorkerState, "build_preview", fake_build_preview)
     monkeypatch.setattr(cli_preview, "tessellate_shapes", fake_tessellate)
 
     # Default output in temp slidercad-preview/
-    rc = cli_main(["preview", str(model_py), "--size", "128"])
+    rc = cli_main(["preview", str(model_py), "--size", "384"])
     assert rc == 0
     stdout = capsys.readouterr().out
     lines = stdout.strip().splitlines()
@@ -363,28 +409,47 @@ def test_cli_preview_mocked(
         assert not out_png.is_relative_to(lib)
         assert out_png.is_file()
         w, h, _ = _decode_png(out_png.read_bytes())
-        assert (w, h) == (128, 128)
-        assert "views: top-left=iso, top-right=front, bottom-left=top, bottom-right=right" in stdout
+        assert (w, h) == (384, 256)
+        assert "views: iso, front, right; below, top, section" in stdout
+        assert "section: across Y at 0 mm, seen from the front" in stdout
         assert "scale:" in stdout
-        assert "bbox: 20.0 x 20.0 x 20.0 mm" in stdout
+        assert "20.0 x 20.0 x 20.0 mm, 8.0 cm³, 1 solid" in stdout
+        assert "warning: the lowest point is 10.00 mm below the bed" in stdout
         assert len(preview_calls) == 1
     finally:
         out_png.unlink(missing_ok=True)
 
-    # --out and --no-reference
+    # --with changes what is built, and gets a file of its own
+    built.clear()
+    assert cli_main(["preview", str(model_py), "--size", "192"]) == 0
+    plain = Path(capsys.readouterr().out.splitlines()[0])
+    assert cli_main(["preview", str(model_py), "--size", "192", "--with", "width=25"]) == 0
+    changed = Path(capsys.readouterr().out.splitlines()[0])
+    try:
+        assert changed != plain and changed.is_file()
+        assert [params["width"] for params in built] == [10.0, 25.0]
+    finally:
+        plain.unlink(missing_ok=True)
+        changed.unlink(missing_ok=True)
+    assert cli_main(["preview", str(model_py), "--with", "depth=1"]) == 2
+
+    # --out, --no-reference and --section
     preview_calls.clear()
     custom_png = tmp_path / "out" / "custom.png"
-    rc = cli_main(
-        ["preview", str(model_py), "--preset", "wide", "--out", str(custom_png), "--size", "160", "--no-reference"]
-    )
-    assert rc == 0
-    assert custom_png.is_file()
+    options = ["--preset", "wide", "--out", str(custom_png), "--size", "200", "--no-reference"]
+    capsys.readouterr()
+    assert cli_main(["preview", str(model_py), *options, "--section", "z=2.5"]) == 0
+    assert "section: across Z at 2.5 mm, seen from above" in capsys.readouterr().out
     w, h, _ = _decode_png(custom_png.read_bytes())
-    assert (w, h) == (160, 160)
+    assert (w, h) == (200, 132)
     assert preview_calls == []
 
-    # Invalid size -> exit 2
+    # Invalid size or plane -> exit 2
     assert cli_main(["preview", str(model_py), "--size", "16"]) == 2
+    assert cli_main(["preview", str(model_py), "--section", "w"]) == 2
+    capsys.readouterr()
+    assert cli_main(["preview", str(model_py), "--section", "x=11"]) == 2
+    assert "from -10.00 to 10.00 along X" in capsys.readouterr().err
 
 
 @pytest.mark.cad
@@ -398,6 +463,19 @@ def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
     assert len(stls) == 1 and stls[0].stat().st_size > 0
 
     out_png = tmp_path / "bin_preview.png"
-    assert cli_main(["preview", str(demo_bin), "--library", str(demo_lib), "--out", str(out_png), "--size", "256"]) == 0
+    assert cli_main(["preview", str(demo_bin), "--library", str(demo_lib), "--out", str(out_png), "--size", "384"]) == 0
     w, h, _ = _decode_png(out_png.read_bytes())
-    assert (w, h) == (256, 256)
+    assert (w, h) == (384, 256)
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_solids_are_meshed_facing_out() -> None:
+    from build123d import Box, Cylinder, Plane, Pos, Solid, mirror
+
+    solid = (Pos(5, 7, 3) * (Box(10, 8, 6) - Cylinder(2, 10))).solids()[0]
+    for shape in (solid, mirror(solid, about=Plane.YZ), Solid(solid.wrapped.Reversed())):
+        vertices, triangles, solids = cli_preview._mesh(shape, 0.05)
+        a, b, c = (vertices[triangles[:, corner]] for corner in range(3))
+        assert np.einsum("ij,ij->", a, np.cross(b, c)) / 6 == pytest.approx(solid.volume, rel=0.01)
+        assert solids == (len(triangles),)
