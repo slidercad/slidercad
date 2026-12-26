@@ -85,6 +85,17 @@ func libraryFile(lib config.Library, rel string) (string, error) {
 	return target, nil
 }
 
+// readmeResponse is a README as the page shows it.
+//
+//ts:export
+type readmeResponse struct {
+	OK bool `json:"ok"`
+	// HTML is rendered and made safe by the server; see internal/readme.
+	HTML string `json:"html"`
+	// Parameters are the headings under "## Parameters", each naming the parameter it explains.
+	Parameters []readme.Heading `json:"parameters"`
+}
+
 // handleLibraryReadme renders the README.md in a library folder: ?dir= is its
 // slash path from the root, empty for the library's own README.
 func (s *Server) handleLibraryReadme(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +125,7 @@ func (s *Server) handleLibraryReadme(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "readme_unreadable", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "html": string(page.HTML), "parameters": page.Parameters})
+	writeJSON(w, http.StatusOK, readmeResponse{OK: true, HTML: string(page.HTML), Parameters: page.Parameters})
 }
 
 // handleLibraryImage serves an image from inside a library, for a README.

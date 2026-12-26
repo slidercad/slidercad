@@ -7,6 +7,8 @@ import (
 )
 
 // Heading is a heading of a rendered README.
+//
+//ts:export ReadmeHeading
 type Heading struct {
 	Text string `json:"text"`
 	// ID is the heading's anchor in the HTML.

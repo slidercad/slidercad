@@ -19,6 +19,8 @@ const (
 )
 
 // Verification tracks physical print-testing status and free-text notes for a preset.
+//
+//ts:export PresetVerification
 type Verification struct {
 	Status VerificationStatus `json:"status"`
 	Note   string             `json:"note,omitempty"`
@@ -62,6 +64,8 @@ func (b *BaseSection) clearLayer() {
 // Layer is a user's changes to a library preset or to the base preset, kept in the user-scope
 // file under that preset's key (or in its base section). Its values are a sparse diff against
 // the preset below, so the library's later changes to anything else still reach the user.
+//
+//ts:export PresetLayer
 type Layer struct {
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
@@ -101,6 +105,8 @@ func (f PresetFile) isEmpty() bool {
 }
 
 // Preset is the resolved preset returned to the UI.
+//
+//ts:export
 type Preset struct {
 	Key              string            `json:"key"`
 	Label            string            `json:"label"`

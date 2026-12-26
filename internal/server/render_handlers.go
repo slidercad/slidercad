@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
@@ -62,20 +63,21 @@ func isExportFormat(format string) bool {
 
 // normalizeExportQuality tidies a quality's name, blank being standard. ok is false when there is
 // no such quality.
-func normalizeExportQuality(raw string) (quality string, ok bool) {
-	quality = strings.ToLower(strings.TrimSpace(raw))
+func normalizeExportQuality(raw config.ExportQuality) (quality config.ExportQuality, ok bool) {
+	quality = config.ExportQuality(strings.ToLower(strings.TrimSpace(string(raw))))
 	if quality == "" {
-		quality = "standard"
+		quality = config.QualityStandard
 	}
-	return quality, slices.Contains([]string{"draft", "standard", "fine", "custom"}, quality)
+	known := []config.ExportQuality{config.QualityDraft, config.QualityStandard, config.QualityFine, config.QualityCustom}
+	return quality, slices.Contains(known, quality)
 }
 
-func validateExportQuality(raw string, lin, ang *float64) (string, error) {
+func validateExportQuality(raw config.ExportQuality, lin, ang *float64) (config.ExportQuality, error) {
 	quality, ok := normalizeExportQuality(raw)
 	if !ok {
 		return "", fmt.Errorf("unsupported export quality %q", raw)
 	}
-	if quality != "custom" {
+	if quality != config.QualityCustom {
 		return quality, nil
 	}
 	if lin == nil || ang == nil {
@@ -90,22 +92,40 @@ func validateExportQuality(raw string, lin, ang *float64) (string, error) {
 	return quality, nil
 }
 
+// cancelResponse says whether there was anything to stop.
+type cancelResponse struct {
+	OK        bool `json:"ok"`
+	Cancelled bool `json:"cancelled"`
+}
+
 func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
 	if err := s.worker.CancelAndRestart(r.Context()); err != nil {
 		if err.Error() == "python interpreter not configured" {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":        true,
-				"cancelled": false,
-			})
+			writeJSON(w, http.StatusOK, cancelResponse{OK: true})
 			return
 		}
 		writeError(w, http.StatusBadGateway, "worker_cancel_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"cancelled": true,
-	})
+	writeJSON(w, http.StatusOK, cancelResponse{OK: true, Cancelled: true})
+}
+
+// renderRequest is the body of a render: the current values.
+//
+//ts:export
+type renderRequest struct {
+	Params map[string]any `json:"params"`
+	// IncludePreview also builds the model's reference geometry; left out, it does.
+	IncludePreview bool `json:"include_preview,omitempty"`
+}
+
+// dynamicRequest is the body of an evaluation of a model's dynamic limits.
+//
+//ts:export
+type dynamicRequest struct {
+	Params map[string]any `json:"params"`
+	// SpecPresets holds, by spec group path, the values of each preset to test for compatibility.
+	SpecPresets map[string]any `json:"spec_presets"`
 }
 
 func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
@@ -113,11 +133,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Params         map[string]any `json:"params"`
-		IncludePreview bool           `json:"include_preview"`
-	}
-	req.IncludePreview = true
+	req := renderRequest{IncludePreview: true}
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
@@ -140,10 +156,7 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Params      map[string]any `json:"params"`
-		SpecPresets map[string]any `json:"spec_presets"`
-	}
+	var req dynamicRequest
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
@@ -194,17 +207,32 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 	}
 }
 
+// exportRequest is the body of an export.
+//
+//ts:export
 type exportRequest struct {
-	Params            map[string]any `json:"params"`
-	Format            string         `json:"format"`
-	Quality           string         `json:"quality"`
-	LinearDeflection  *float64       `json:"linear_deflection"`
-	AngularDeflection *float64       `json:"angular_deflection"`
-	Filename          string         `json:"filename"`
+	Params  map[string]any       `json:"params"`
+	Format  string               `json:"format"`
+	Quality config.ExportQuality `json:"quality,omitempty"`
+	// LinearDeflection and AngularDeflection are for the custom quality only.
+	LinearDeflection  *float64 `json:"linear_deflection,omitempty"`
+	AngularDeflection *float64 `json:"angular_deflection,omitempty"`
+	Filename          string   `json:"filename,omitempty"`
+}
+
+// exportResponse answers an export to a file in the desktop app, which the user may cancel in the
+// save dialog; path and size are then absent.
+//
+//ts:export
+type exportResponse struct {
+	OK        bool    `json:"ok"`
+	Cancelled bool    `json:"cancelled"`
+	Path      *string `json:"path,omitempty"`
+	Size      *int64  `json:"size,omitempty"`
 }
 
 // options validates what the export is asked to be. A blank quality takes defaultQuality.
-func (req exportRequest) options(defaultQuality string) (worker.ExportOptions, error) {
+func (req exportRequest) options(defaultQuality config.ExportQuality) (worker.ExportOptions, error) {
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
 		format = "step"
@@ -212,7 +240,7 @@ func (req exportRequest) options(defaultQuality string) (worker.ExportOptions, e
 	if !isExportFormat(format) {
 		return worker.ExportOptions{}, refuse(http.StatusBadRequest, "invalid_export_format", "Unsupported export format: %s", req.Format)
 	}
-	if strings.TrimSpace(req.Quality) == "" {
+	if strings.TrimSpace(string(req.Quality)) == "" {
 		req.Quality = defaultQuality
 	}
 	quality, err := validateExportQuality(req.Quality, req.LinearDeflection, req.AngularDeflection)
@@ -221,7 +249,7 @@ func (req exportRequest) options(defaultQuality string) (worker.ExportOptions, e
 	}
 	return worker.ExportOptions{
 		Format:            format,
-		Quality:           quality,
+		Quality:           string(quality),
 		LinearDeflection:  req.LinearDeflection,
 		AngularDeflection: req.AngularDeflection,
 	}, nil
@@ -302,7 +330,7 @@ func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID st
 		return
 	}
 	if outPath == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
+		writeJSON(w, http.StatusOK, exportResponse{OK: true, Cancelled: true})
 		return
 	}
 
@@ -320,10 +348,5 @@ func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID st
 		writeWorkerError(w, http.StatusUnprocessableEntity, "export_failed", resp.Error, resp.ErrorDetail)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"cancelled": false,
-		"path":      resp.Path,
-		"size":      resp.Size,
-	})
+	writeJSON(w, http.StatusOK, exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size})
 }

@@ -138,13 +138,18 @@ If you are running in the ChatGPT app's Chat or Work mode, which do not load loc
 user once that its Codex view does and that SliderCAD can install the skill there.
 `
 
+// initContextRequest names the libraries to add AGENTS.md to.
+//
+//ts:export
+type initContextRequest struct {
+	LibraryIDs []string `json:"library_ids"`
+}
+
 // handleLibraryInitContext adds AGENTS.md to configured libraries that lack it.
 // Existing files are never overwritten, and every library is validated before any
 // file is written.
 func (s *Server) handleLibraryInitContext(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		LibraryIDs []string `json:"library_ids"`
-	}
+	var req initContextRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}

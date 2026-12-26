@@ -22,12 +22,20 @@ import (
 // maxTransferFiles bounds one request; the notice that offers a move lists far fewer.
 const maxTransferFiles = 100
 
+//ts:export TransferFilesRequest
 type transferRequest struct {
 	// Paths are model files, relative to the library named in the URL, slash-separated.
 	Paths       []string `json:"paths"`
 	ToLibraryID string   `json:"to_library_id"`
 	// DeleteSource makes this a move: the originals are removed once the copies are complete.
-	DeleteSource bool `json:"delete_source"`
+	DeleteSource bool `json:"delete_source,omitempty"`
+}
+
+//ts:export TransferFilesResponse
+type transferResponse struct {
+	OK bool `json:"ok"`
+	// Files is every file written, presets files included, relative to the destination library.
+	Files []string `json:"files"`
 }
 
 // transferItem is one model file and the presets file beside it, if any.
@@ -60,7 +68,7 @@ func (s *Server) handleTransferFiles(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err, "transfer_failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "files": files})
+	writeJSON(w, http.StatusOK, transferResponse{OK: true, Files: nonNilStrings(files)})
 }
 
 // cleanLibraryRelPath validates a slash-separated path inside a library: relative, free of "..",

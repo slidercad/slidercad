@@ -50,12 +50,24 @@ func (s *Server) handleUpdatesStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, withDismissed(st, s.cfgStore.Get()))
 }
 
+// dismissUpdateRequest names the release whose notice the user has seen.
+//
+//ts:export
+type dismissUpdateRequest struct {
+	Version string `json:"version"`
+}
+
+// openURLRequest is the link to open in the user's browser.
+//
+//ts:export
+type openURLRequest struct {
+	URL string `json:"url"`
+}
+
 // handleUpdatesDismiss records that the user has seen the notice for a release,
 // which clears the Settings badge until a newer one appears.
 func (s *Server) handleUpdatesDismiss(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Version string `json:"version"`
-	}
+	var req dismissUpdateRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -97,9 +109,7 @@ func (s *Server) handleDesktopOpenURL(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "desktop_unavailable", "Opening links is unavailable in server mode")
 		return
 	}
-	var req struct {
-		URL string `json:"url"`
-	}
+	var req openURLRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -112,5 +122,5 @@ func (s *Server) handleDesktopOpenURL(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "desktop_launch_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, okResponse{OK: true})
 }

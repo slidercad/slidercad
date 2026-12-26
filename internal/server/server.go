@@ -270,7 +270,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 	}
 
 	s.worker.SetOnUnexpectedExit(func(msg string) {
-		s.broadcastSSE("worker-error", map[string]string{"error": msg})
+		s.broadcastSSE("worker-error", workerErrorEvent{Error: msg})
 	})
 	s.envOps = s.defaultEnvOps()
 	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)
@@ -283,7 +283,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 	s.watchUserPresets()
 	// The page re-renders an open README, and refreshes which models have one.
 	s.watcher.OnReadmeChange(func(path string) {
-		s.broadcastSSE("readme-changed", map[string]string{"path": path})
+		s.broadcastSSE("readme-changed", pathEvent{Path: path})
 	})
 	s.registerRoutes()
 	return s
@@ -507,16 +507,12 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 // writeWorkerError is writeError for a failure the worker reported, passing its traceback
 // and plain-words summary through to the UI.
 func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
-	payload := map[string]any{
-		"ok":    false,
-		"code":  code,
-		"error": message,
-	}
+	payload := errorResponse{Code: code, Error: message}
 	if strings.TrimSpace(detail.Traceback) != "" {
-		payload["traceback"] = detail.Traceback
+		payload.Traceback = detail.Traceback
 	}
 	if strings.TrimSpace(detail.Summary) != "" {
-		payload["summary"] = detail.Summary
+		payload.Summary = detail.Summary
 	}
 	writeJSON(w, status, payload)
 }
@@ -546,7 +542,7 @@ func writeFailure(w http.ResponseWriter, err error, code string) {
 
 // writeCancelled answers a request whose work the user stopped, which is not a failure.
 func writeCancelled(w http.ResponseWriter, message string) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": false, "cancelled": true, "error": message})
+	writeJSON(w, http.StatusOK, cancelledResponse{Cancelled: true, Error: message})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmptyEOF bool) bool {
@@ -613,7 +609,7 @@ func (s *Server) handlePyFileChanged(path string) {
 	} else {
 		log.Printf("Python file changed (%s) -> warm reloaded worker", cmp.Or(path, "several"))
 	}
-	s.broadcastSSE("file-changed", map[string]string{"path": path})
+	s.broadcastSSE("file-changed", pathEvent{Path: path})
 }
 
 // startWorkerReporting starts a worker if none is running (it crashed, or was
@@ -622,7 +618,7 @@ func (s *Server) startWorkerReporting(ctx context.Context) bool {
 	if err := s.ensureWorkerRunning(ctx); err != nil {
 		if !s.shuttingDown.Load() {
 			log.Printf("Worker start failed: %v", err)
-			s.broadcastSSE("worker-error", map[string]string{"error": err.Error()})
+			s.broadcastSSE("worker-error", workerErrorEvent{Error: err.Error()})
 		}
 		return false
 	}
@@ -634,7 +630,7 @@ func (s *Server) handlePresetFileChanged(path string) {
 		return
 	}
 	log.Printf("Presets file changed (%s)", cmp.Or(path, "several"))
-	s.broadcastSSE("presets-changed", map[string]string{"path": path})
+	s.broadcastSSE("presets-changed", pathEvent{Path: path})
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {

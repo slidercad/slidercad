@@ -22,8 +22,13 @@ import (
 // exact commit the confirmation shows; install-source downloads that commit and
 // nothing else, so what the user approved is what runs.
 
+// resolvedSource is the commit an install from GitHub would download.
+//
+//ts:export ResolvedLibrarySource
 type resolvedSource struct {
-	Source     string    `json:"source"`
+	// Source is "github.com/<owner>/<repo>".
+	Source string `json:"source"`
+	// Commit is the latest of the default branch: what the user is asked to approve.
 	Commit     string    `json:"commit"`
 	CommitDate time.Time `json:"commit_date,omitzero"`
 }
@@ -58,18 +63,34 @@ func (s *Server) handleResolveSource(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// installSourceRequest is either a source and a commit (download that exact commit), or an
+// existing path with the source or id its library.json must declare (add a folder already in
+// SliderCAD's workspace).
+//
+//ts:export InstallLibraryRequest
 type installSourceRequest struct {
 	// Source names the library: a GitHub source to download, or the source an
 	// existing folder's library.json must declare.
-	Source string `json:"source"`
+	Source string `json:"source,omitempty"`
 	// ID matches an existing folder by its library.json id when the
 	// requirement names no source.
-	ID string `json:"id"`
+	ID string `json:"id,omitempty"`
 	// Commit is the exact commit the user approved, as resolve-source returned it.
-	Commit string `json:"commit"`
-	Name   string `json:"name"`
+	Commit string `json:"commit,omitempty"`
+	Name   string `json:"name,omitempty"`
 	// ExistingPath adds a folder already in SliderCAD's workspace instead of downloading.
-	ExistingPath string `json:"existing_path"`
+	ExistingPath string `json:"existing_path,omitempty"`
+}
+
+// installLibraryResponse reports the library added and everything its adding changed.
+//
+//ts:export
+type installLibraryResponse struct {
+	OK bool `json:"ok"`
+	// Library is as configured, with the ID the server gave it.
+	Library  config.Library  `json:"library"`
+	Config   configResponse  `json:"config"`
+	Statuses []libraryStatus `json:"statuses"`
 }
 
 // handleInstallSource serves POST /api/libraries/install-source. It adds a
@@ -192,11 +213,11 @@ func (s *Server) registerInstalledLibrary(w http.ResponseWriter, r *http.Request
 	}
 	resp := s.applyLibraries(r.Context(), cfg)
 	added, _ := libraryAt(cfg.Libraries, lib.Path)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"library":  added,
-		"config":   resp,
-		"statuses": s.librariesStatus(r.Context(), updates.CachedOnly).Libraries,
+	writeJSON(w, http.StatusOK, installLibraryResponse{
+		OK:       true,
+		Library:  added,
+		Config:   resp,
+		Statuses: s.librariesStatus(r.Context(), updates.CachedOnly).Libraries,
 	})
 }
 

@@ -13,6 +13,8 @@ import (
 )
 
 // Status describes how an installed copy compares with the bundled skill.
+//
+//ts:export SkillTargetStatus
 type Status string
 
 const (
@@ -29,6 +31,8 @@ const (
 )
 
 // TargetStatus is the state of one supported agent's global skill folder.
+//
+//ts:export SkillTarget
 type TargetStatus struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`

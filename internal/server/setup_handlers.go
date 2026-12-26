@@ -13,6 +13,95 @@ import (
 	"github.com/slidercad/slidercad/internal/setup"
 )
 
+// probeRequest says where to look for a Python: the libraries' own, and the configured one.
+//
+//ts:export SetupProbeRequest
+type probeRequest struct {
+	LibraryRoots []string `json:"library_roots"`
+	PythonPath   string   `json:"python_path"`
+}
+
+// downloadStarterRequest is the folder to download the official library into.
+//
+//ts:export
+type downloadStarterRequest struct {
+	TargetDir string `json:"target_dir"`
+}
+
+// upgradePreviewRequest names the libraries whose requirements an upgrade takes into account.
+//
+//ts:export
+type upgradePreviewRequest struct {
+	LibraryRoots []string `json:"library_roots"`
+}
+
+//ts:export
+type installEnvRequest struct {
+	LibraryRoots []string `json:"library_roots"`
+	// Upgrade moves build123d and ocp_tessellate to newer versions instead of keeping what is
+	// installed.
+	Upgrade bool `json:"upgrade,omitempty"`
+}
+
+//ts:export
+type completeSetupRequest struct {
+	Libraries  []libraryInput `json:"libraries"`
+	ExportDir  string         `json:"export_dir,omitempty"`
+	PythonPath string         `json:"python_path,omitempty"`
+}
+
+// projectDirResponse describes a folder that may hold models.
+//
+//ts:export SetupInspectDirResponse
+type projectDirResponse struct {
+	OK   bool                 `json:"ok"`
+	Info setup.ProjectDirInfo `json:"info"`
+}
+
+//ts:export SetupDownloadResponse
+type downloadProjectResponse struct {
+	OK          bool                 `json:"ok"`
+	ProjectInfo setup.ProjectDirInfo `json:"project_info"`
+}
+
+//ts:export SetupUpgradePreviewResponse
+type upgradePreviewResponse struct {
+	OK         bool `json:"ok"`
+	HasUpdates bool `json:"has_updates"`
+	// SummaryLines are package changes in uv's own notation: "- name==old", "+ name==new".
+	SummaryLines []string `json:"summary_lines"`
+}
+
+//ts:export SetupInstallEnvResponse
+type installEnvResponse struct {
+	OK         bool   `json:"ok"`
+	PythonPath string `json:"python_path"`
+}
+
+// setupProgressEvent is the setup-progress event of a download or an install. The counts come
+// with a download only.
+//
+//ts:export
+type setupProgressEvent struct {
+	// Task is what runs: download, install, library-install, library-adopt or library-update.
+	Task            string `json:"task"`
+	Stage           string `json:"stage"`
+	Message         string `json:"message"`
+	BytesDownloaded *int64 `json:"bytes_downloaded,omitempty"`
+	TotalBytes      *int64 `json:"total_bytes,omitempty"`
+	FilesExtracted  *int   `json:"files_extracted,omitempty"`
+	TotalFiles      *int   `json:"total_files,omitempty"`
+}
+
+// setupLogEvent is the setup-log event: one line an install printed.
+//
+//ts:export
+type setupLogEvent struct {
+	Task  string `json:"task"`
+	Stage string `json:"stage"`
+	Line  string `json:"line"`
+}
+
 // beginSetupTask reserves the one slot for work that installs or downloads, or writes the error
 // and reports false when it is taken. The context ends with the request or on cancelSetupTask;
 // the caller defers cleanup.
@@ -50,24 +139,15 @@ func (s *Server) handleSetupDefaults(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetupInspectDir(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Path string `json:"path"`
-	}
+	var req pathRequest
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
-	info := setup.InspectProjectDir(req.Path)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":   true,
-		"info": info,
-	})
+	writeJSON(w, http.StatusOK, projectDirResponse{OK: true, Info: setup.InspectProjectDir(req.Path)})
 }
 
 func (s *Server) handleSetupProbe(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		LibraryRoots []string `json:"library_roots"`
-		PythonPath   string   `json:"python_path"`
-	}
+	var req probeRequest
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
@@ -79,9 +159,7 @@ func (s *Server) handleSetupProbe(w http.ResponseWriter, r *http.Request) {
 // handleSetupDownloadProject downloads the official starter library into the
 // chosen folder. What is downloaded is the server's decision, never the client's.
 func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		TargetDir string `json:"target_dir"`
-	}
+	var req downloadStarterRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -116,10 +194,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 	})
 	ensureWorkspaceContext(info.Path)
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"project_info": info,
-	})
+	writeJSON(w, http.StatusOK, downloadProjectResponse{OK: true, ProjectInfo: info})
 }
 
 // msgEnvironmentBusy replaces uv's raw "Access is denied" when another process holds a file in
@@ -158,9 +233,7 @@ func (s *Server) defaultEnvOps() envOps {
 // handleSetupUpgradePreview reports what upgrading the CAD packages would change. A dry run
 // touches no files, so the worker keeps running.
 func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		LibraryRoots []string `json:"library_roots"`
-	}
+	var req upgradePreviewRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -179,10 +252,8 @@ func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusUnprocessableEntity, "upgrade_preview_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":            true,
-		"has_updates":   preview.HasUpdates,
-		"summary_lines": preview.SummaryLines,
+	writeJSON(w, http.StatusOK, upgradePreviewResponse{
+		OK: true, HasUpdates: preview.HasUpdates, SummaryLines: nonNilStrings(preview.SummaryLines),
 	})
 }
 
@@ -197,10 +268,7 @@ func (s *Server) workerUsesManagedVenv() bool {
 }
 
 func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		LibraryRoots []string `json:"library_roots"`
-		Upgrade      bool     `json:"upgrade"`
-	}
+	var req installEnvRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -226,18 +294,10 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 		Upgrade:      req.Upgrade,
 	}, func(ev setup.InstallEvent) {
 		if ev.Message != "" {
-			s.broadcastSSE("setup-progress", map[string]any{
-				"task":    "install",
-				"stage":   ev.Stage,
-				"message": ev.Message,
-			})
+			s.broadcastSSE("setup-progress", setupProgressEvent{Task: "install", Stage: ev.Stage, Message: ev.Message})
 		}
 		if ev.LogLine != "" {
-			s.broadcastSSE("setup-log", map[string]any{
-				"task":  "install",
-				"stage": ev.Stage,
-				"line":  ev.LogLine,
-			})
+			s.broadcastSSE("setup-log", setupLogEvent{Task: "install", Stage: ev.Stage, Line: ev.LogLine})
 		}
 	})
 	// Before answering, so the next request sees the worker as it is now. It comes back after a
@@ -260,26 +320,18 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
-		"python_path": res.PythonPath,
-	})
+	writeJSON(w, http.StatusOK, installEnvResponse{OK: true, PythonPath: res.PythonPath})
 }
 
 func (s *Server) handleSetupCancel(w http.ResponseWriter, r *http.Request) {
 	cancelled := s.cancelSetupTask()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"cancelled": cancelled,
-	})
+	writeJSON(w, http.StatusOK, cancelResponse{OK: true, Cancelled: cancelled})
 }
 
 // handleSetupCreateLibrary creates a folder for the user's own models, with an AGENTS.md telling
 // agents to put new work there. An existing folder is reused and its AGENTS.md is never replaced.
 func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Path string `json:"path"`
-	}
+	var req pathRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -300,7 +352,7 @@ func (s *Server) handleSetupCreateLibrary(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ensureWorkspaceContext(dir)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "info": setup.InspectProjectDir(dir)})
+	writeJSON(w, http.StatusOK, projectDirResponse{OK: true, Info: setup.InspectProjectDir(dir)})
 }
 
 // checkNewLibraryDir vets a folder the server is about to fill, answering the
@@ -353,11 +405,7 @@ func resolvePathWithMissingTail(path string) string {
 }
 
 func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Libraries  []libraryInput `json:"libraries"`
-		ExportDir  string         `json:"export_dir"`
-		PythonPath string         `json:"python_path"`
-	}
+	var req completeSetupRequest
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}

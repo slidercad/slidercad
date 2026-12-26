@@ -29,6 +29,9 @@ import (
 // SliderCAD's config folder rather than beside the library.
 const libraryBackupDirName = "library-backups"
 
+// missingRequirement is a library.json "requires" entry no configured library satisfies.
+//
+//ts:export LibraryMissingRequirement
 type missingRequirement struct {
 	Alias  string `json:"alias"`
 	ID     string `json:"id"`
@@ -38,6 +41,9 @@ type missingRequirement struct {
 	ExistingPath string `json:"existing_path,omitempty"`
 }
 
+// libraryStatus is one configured library's upstream and update state.
+//
+//ts:export
 type libraryStatus struct {
 	ID string `json:"id"`
 	// Source is the GitHub source the library tracks ("github.com/<owner>/<repo>"),
@@ -60,6 +66,7 @@ type libraryStatus struct {
 	CompareURL      string                `json:"compare_url,omitempty"`
 }
 
+//ts:export
 type librariesStatusResponse struct {
 	Libraries []libraryStatus `json:"libraries"`
 	// CheckError is a failed GitHub check; cached answers are still shown.
@@ -344,15 +351,46 @@ func writeLibraryChangeError(w http.ResponseWriter, err error) {
 	}
 }
 
+// adoptLibraryRequest names the commit the user approved.
+//
+//ts:export
+type adoptLibraryRequest struct {
+	Commit string `json:"commit"`
+}
+
+//ts:export
+type libraryAdoptResponse struct {
+	OK     bool           `json:"ok"`
+	Status *libraryStatus `json:"status"`
+}
+
+// updateLibraryRequest names the commit to update to, and what the user agreed to lose.
+//
+//ts:export
+type updateLibraryRequest struct {
+	Commit string `json:"commit"`
+	// DiscardModified replaces a library that has local edits.
+	DiscardModified bool `json:"discard_modified,omitempty"`
+	// Force replaces a library that is not read-only.
+	Force bool `json:"force,omitempty"`
+}
+
+//ts:export
+type libraryUpdateResponse struct {
+	OK     bool                 `json:"ok"`
+	Origin config.LibraryOrigin `json:"origin"`
+	// BackupPath is where the replaced folder was kept; empty when it was not.
+	BackupPath string         `json:"backup_path"`
+	Status     *libraryStatus `json:"status"`
+}
+
 // handleLibraryAdopt compares an untracked library with an exact upstream
 // commit and, when nothing differs, starts tracking it without touching a file.
 func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDesktop(w, msgLibraryChangesUnavailable) {
 		return
 	}
-	var req struct {
-		Commit string `json:"commit"`
-	}
+	var req adoptLibraryRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -387,7 +425,7 @@ func (s *Server) handleLibraryAdopt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "config_save_error", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": s.statusFor(r.Context(), lib.ID)})
+	writeJSON(w, http.StatusOK, libraryAdoptResponse{OK: true, Status: s.statusFor(r.Context(), lib.ID)})
 }
 
 // handleLibraryUpdate replaces a downloaded library with the exact commit the
@@ -397,11 +435,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDesktop(w, msgLibraryChangesUnavailable) {
 		return
 	}
-	var req struct {
-		Commit          string `json:"commit"`
-		DiscardModified bool   `json:"discard_modified"`
-		Force           bool   `json:"force"`
-	}
+	var req updateLibraryRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -482,11 +516,8 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	progress(remote.DownloadProgress{Stage: "done", Message: fmt.Sprintf("Updated %s.", lib.Name)})
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
-		"origin":      res.Origin,
-		"backup_path": res.BackupPath,
-		"status":      s.statusFor(r.Context(), lib.ID),
+	writeJSON(w, http.StatusOK, libraryUpdateResponse{
+		OK: true, Origin: res.Origin, BackupPath: res.BackupPath, Status: s.statusFor(r.Context(), lib.ID),
 	})
 }
 
@@ -522,14 +553,14 @@ const msgLibraryChangesUnavailable = "Downloading libraries is unavailable in se
 
 func (s *Server) libraryProgressBroadcaster(task string) func(remote.DownloadProgress) {
 	return func(p remote.DownloadProgress) {
-		s.broadcastSSE("setup-progress", map[string]any{
-			"task":             task,
-			"stage":            p.Stage,
-			"message":          p.Message,
-			"bytes_downloaded": p.BytesDownloaded,
-			"total_bytes":      p.TotalBytes,
-			"files_extracted":  p.FilesExtracted,
-			"total_files":      p.TotalFiles,
+		s.broadcastSSE("setup-progress", setupProgressEvent{
+			Task:            task,
+			Stage:           p.Stage,
+			Message:         p.Message,
+			BytesDownloaded: &p.BytesDownloaded,
+			TotalBytes:      &p.TotalBytes,
+			FilesExtracted:  &p.FilesExtracted,
+			TotalFiles:      &p.TotalFiles,
 		})
 	}
 }

@@ -15,13 +15,29 @@ import (
 const (
 	AppDirName   = "slidercad"
 	DefaultTheme = "slider-dark"
+)
 
-	// SectionStyleFullWidth and SectionStyleCards are how panes draw libraries and parameter groups.
-	SectionStyleFullWidth = "full-width"
-	SectionStyleCards     = "cards"
+// SectionStyle is how panes draw their sections: the Explorer's libraries and the parameter groups.
+type SectionStyle string
+
+const (
+	SectionStyleFullWidth SectionStyle = "full-width"
+	SectionStyleCards     SectionStyle = "cards"
+)
+
+// ExportQuality names how finely an export is tessellated; "custom" takes its own deflections.
+type ExportQuality string
+
+const (
+	QualityDraft    ExportQuality = "draft"
+	QualityStandard ExportQuality = "standard"
+	QualityFine     ExportQuality = "fine"
+	QualityCustom   ExportQuality = "custom"
 )
 
 // ThemeColors are the user's own accent colours for one theme, as "#rrggbb". Empty means the theme's own.
+//
+//ts:export
 type ThemeColors struct {
 	Primary   string `json:"primary,omitempty"`
 	Secondary string `json:"secondary,omitempty"`
@@ -42,6 +58,8 @@ func (t ThemeColors) Valid() bool {
 
 // Layout is an arrangement of the window's panes that the user saved under a name. The arrangement is
 // the frontend's own JSON, kept as it is.
+//
+//ts:export SavedLayout
 type Layout struct {
 	Name        string          `json:"name"`
 	Arrangement json.RawMessage `json:"arrangement"`
@@ -62,12 +80,15 @@ func ValidLayouts(layouts []Layout) bool {
 }
 
 // Config holds persisted user settings for SliderCAD.
+//
+//ts:export
 type Config struct {
-	Libraries    []Library `json:"libraries"`
-	PythonPath   string    `json:"python_path"`
-	ExportDir    string    `json:"export_dir"`
-	Theme        string    `json:"theme"`
-	SectionStyle string    `json:"section_style,omitempty"` // empty means full width
+	Libraries  []Library `json:"libraries"`
+	PythonPath string    `json:"python_path"`
+	// ExportDir is where exports are saved. Never blank: the default folder is filled in.
+	ExportDir    string       `json:"export_dir"`
+	Theme        string       `json:"theme"`
+	SectionStyle SectionStyle `json:"section_style,omitempty"` // empty means full width
 	// ThemeColors is keyed by theme id.
 	ThemeColors         map[string]ThemeColors `json:"theme_colors,omitempty"`
 	Layouts             []Layout               `json:"layouts,omitempty"`
@@ -77,7 +98,7 @@ type Config struct {
 	EditorCommand       string                 `json:"editor_command,omitempty"`
 	SlicerCommand       string                 `json:"slicer_command,omitempty"`
 	RecentAgents        []string               `json:"recent_agents,omitempty"` // those the AI Agent pane has run (agent.Agent.ID), the latest first
-	ExportQuality       string                 `json:"export_quality,omitempty"`
+	ExportQuality       ExportQuality          `json:"export_quality,omitempty"`
 	DismissedSkillHash  string                 `json:"dismissed_skill_hash,omitempty"` // bundled skill hash whose update notice was dismissed
 	CustomSkillDirs     []string               `json:"custom_skill_dirs,omitempty"`
 	// CheckForUpdates turns automatic update checks on or off. Unset means the
@@ -102,7 +123,7 @@ func defaultConfig() Config {
 		Libraries:     []Library{},
 		ExportDir:     DefaultExportDir(),
 		Theme:         DefaultTheme,
-		ExportQuality: "standard",
+		ExportQuality: QualityStandard,
 	}
 }
 
@@ -115,8 +136,8 @@ func normalizeConfig(c *Config) {
 	if strings.TrimSpace(c.Theme) == "" {
 		c.Theme = DefaultTheme
 	}
-	if strings.TrimSpace(c.ExportQuality) == "" {
-		c.ExportQuality = "standard"
+	if strings.TrimSpace(string(c.ExportQuality)) == "" {
+		c.ExportQuality = QualityStandard
 	}
 }
 

@@ -14,6 +14,8 @@ import (
 
 // ComponentPresetBundle packages a referenced component/model's presets and defaults
 // for parent model preset resolution and inline component preset pickers.
+//
+//ts:export
 type ComponentPresetBundle struct {
 	ID           string              `json:"id"`
 	Name         string              `json:"name"`
@@ -56,7 +58,7 @@ func buildSchemaShape(schema *worker.SchemaResponse) map[string]any {
 
 func applyFieldGroupDefaults(target map[string]any, fields []worker.ParamField) {
 	for _, f := range fields {
-		if f.Type != "group" {
+		if f.Type != worker.FieldGroup {
 			// A spec's fields have no default, so the shape holds a placeholder to keep their keys.
 			if _, ok := target[f.Name]; !ok {
 				target[f.Name] = nil
@@ -73,7 +75,7 @@ func applyFieldGroupDefaults(target map[string]any, fields []worker.ParamField) 
 }
 
 func isSpec(schema *worker.SchemaResponse) bool {
-	return schema.Model.Role == "spec"
+	return schema.Model.Role == worker.RoleSpec
 }
 
 // listPresets lists a model's presets, or fails when one of its presets files cannot be read.
@@ -85,10 +87,10 @@ func listPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Prese
 func specLinks(fields []worker.ParamField) map[string]string {
 	links := map[string]string{}
 	for _, f := range fields {
-		if f.Hidden || f.Type != "group" {
+		if f.Hidden || f.Type != worker.FieldGroup {
 			continue
 		}
-		if f.ComponentID != "" && f.ComponentRole == "spec" {
+		if f.ComponentID != "" && f.ComponentRole == worker.RoleSpec {
 			links[f.Path] = f.ComponentID
 		}
 		maps.Copy(links, specLinks(f.Children))
@@ -188,7 +190,7 @@ func (s *Server) loadComponentBundles(
 	var walk func(list []worker.ParamField)
 	walk = func(list []worker.ParamField) {
 		for _, f := range list {
-			if f.Hidden || f.Type != "group" {
+			if f.Hidden || f.Type != worker.FieldGroup {
 				continue
 			}
 			if id := strings.TrimSpace(f.ComponentID); id != "" && !visited[id] {
@@ -215,7 +217,7 @@ func (s *Server) presetAnswer(
 	r *http.Request,
 	modelID string,
 	schema *worker.SchemaResponse,
-) (map[string]any, bool) {
+) (*presetsResponse, bool) {
 	list, err := listPresets(modelID, schema)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
@@ -242,10 +244,10 @@ func (s *Server) presetAnswer(
 			bundle.Presets[i].ResolvedParams = resolved.Components[id][bundle.Presets[i].Key]
 		}
 	}
-	return map[string]any{
-		"ok":            true,
-		"presets":       list,
-		"components":    bundles,
-		"preferred_key": presets.PreferredKey(modelID, schema.Model.Dir),
+	return &presetsResponse{
+		OK:           true,
+		Presets:      list,
+		Components:   bundles,
+		PreferredKey: presets.PreferredKey(modelID, schema.Model.Dir),
 	}, true
 }

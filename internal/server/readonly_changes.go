@@ -24,33 +24,40 @@ const (
 	maxReportedChanges = 50
 )
 
-// Kinds of change a read-only library event reports.
+// changeKind is how a file in a read-only library changed.
+type changeKind string
+
 const (
-	changeAdded    = "added"
-	changeModified = "modified"
+	changeAdded    changeKind = "added"
+	changeModified changeKind = "modified"
 )
 
 // readOnlyChange is one file in a "readonly-library-changed" event.
+//
+//ts:export ReadOnlyChangedFile
 type readOnlyChange struct {
 	// Path is relative to the library root, with forward slashes.
-	Path string `json:"path"`
-	// Change is changeAdded or changeModified.
-	Change string `json:"change"`
+	Path   string     `json:"path"`
+	Change changeKind `json:"change"`
 }
 
 // readOnlyChangeEvent is the payload of the "readonly-library-changed" SSE event: one per
-// library per burst of changes.
+// library per burst of changes. The app offers to move the files: the library is replaced when it
+// updates.
+//
+//ts:export ReadOnlyLibraryChange
 type readOnlyChangeEvent struct {
-	LibraryID   string           `json:"library_id"`
-	LibraryName string           `json:"library_name"`
-	Files       []readOnlyChange `json:"files"`
+	LibraryID   string `json:"library_id"`
+	LibraryName string `json:"library_name"`
+	// Files lists up to the first 50.
+	Files []readOnlyChange `json:"files"`
 	// Total counts every changed file, which may be more than Files lists.
 	Total int `json:"total"`
 }
 
 type pendingLibraryChanges struct {
 	libraryID string
-	changes   map[string]string // relative path -> change
+	changes   map[string]changeKind // relative path -> change
 	timer     *time.Timer
 }
 
@@ -123,7 +130,7 @@ func (c *readOnlyChanges) record(change watcher.FileChange) {
 	}
 	p := c.pending[lib.Path]
 	if p == nil {
-		p = &pendingLibraryChanges{libraryID: lib.ID, changes: make(map[string]string)}
+		p = &pendingLibraryChanges{libraryID: lib.ID, changes: make(map[string]changeKind)}
 		c.pending[lib.Path] = p
 	}
 	// A file added and then edited within the burst is still one the library did not have.
@@ -170,7 +177,7 @@ func (c *readOnlyChanges) flush(root string, p *pendingLibraryChanges) {
 
 // foldPresetSidecars lists the changes by path, leaving out a presets file whose model is
 // in the same burst: it is part of that model, not another file to mention.
-func foldPresetSidecars(changes map[string]string) []readOnlyChange {
+func foldPresetSidecars(changes map[string]changeKind) []readOnlyChange {
 	files := make([]readOnlyChange, 0, len(changes))
 	for rel, kind := range changes {
 		if model, ok := sidecarModel(rel); ok {

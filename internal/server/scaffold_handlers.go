@@ -12,6 +12,7 @@ import (
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/setup"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 func defaultDemoTargetDir() (string, error) {
@@ -127,8 +128,8 @@ func validateScaffoldModelName(raw string) (string, error) {
 }
 
 // starterDeclarations is the module-level declaration a starter needs: none for a plain model.
-func starterDeclarations(role string) string {
-	if role == "model" {
+func starterDeclarations(role worker.ModelRole) string {
+	if role == worker.RoleModel {
 		return ""
 	}
 	return fmt.Sprintf("\n__role__ = %q\n", role)
@@ -245,13 +246,13 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 	return libraryID + "/" + strings.Join(append(parents, stem), "/"), nil
 }
 
-func buildStarterModelSource(name, role string) string {
+func buildStarterModelSource(name string, role worker.ModelRole) string {
 	pascal := toPascalCase(name)
 	display := toDisplayName(name)
 	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
 	fileIdent := toFileIdentifier(name)
 	declarations := starterDeclarations(role)
-	if role == "spec" {
+	if role == worker.RoleSpec {
 		// A spec holds values and no geometry: its fields have no defaults, because every
 		// value lives in a preset of its presets.json (see starterSpecPresets).
 		return fmt.Sprintf(`"""%s — shared parameter specification."""
@@ -354,16 +355,36 @@ func writeExclusiveFile(path string, data []byte) error {
 // TestDemoEntryModelExistsInExamples keeps the two in step.
 const demoEntryModelRel = "gridfinity_bin/gridfinity_bin.py"
 
+// scaffoldMode is what a scaffold creates: a copy of the demo library, or one new model.
+type scaffoldMode string
+
+const (
+	modeDemo scaffoldMode = "demo"
+	modeNew  scaffoldMode = "new"
+)
+
+//ts:export
 type scaffoldRequest struct {
-	// Mode is "demo", for a copy of the demo library, or "new", for one new model.
-	Mode string `json:"mode"`
+	Mode scaffoldMode `json:"mode"`
 	// TargetDir is the folder a demo goes in; the next free one when empty.
-	TargetDir string `json:"target_dir"`
+	TargetDir string `json:"target_dir,omitempty"`
 	// LibraryID is the library a new model goes in; the first writable one when empty.
-	LibraryID string `json:"library_id"`
-	Folder    string `json:"folder"`
-	Name      string `json:"name"`
-	Role      string `json:"role"`
+	LibraryID string `json:"library_id,omitempty"`
+	// Folder is the library folder to put a new model in, e.g. parts/clips; its root when empty.
+	Folder string           `json:"folder,omitempty"`
+	Name   string           `json:"name,omitempty"`
+	Role   worker.ModelRole `json:"role,omitempty"`
+}
+
+// scaffoldResponse names the model created, and for a demo the library it is in.
+//
+//ts:export
+type scaffoldResponse struct {
+	OK        bool            `json:"ok"`
+	TargetDir string          `json:"target_dir,omitempty"`
+	LibraryID string          `json:"library_id,omitempty"`
+	ModelID   string          `json:"model_id"`
+	Config    *configResponse `json:"config,omitempty"`
 }
 
 func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
@@ -371,10 +392,10 @@ func (s *Server) handleScaffoldModel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	switch strings.ToLower(strings.TrimSpace(req.Mode)) {
-	case "demo":
+	switch scaffoldMode(strings.ToLower(strings.TrimSpace(string(req.Mode)))) {
+	case modeDemo:
 		s.scaffoldDemo(w, r, req)
-	case "new":
+	case modeNew:
 		s.scaffoldNewModel(w, r, req)
 	default:
 		writeError(w, http.StatusBadRequest, "invalid_mode", "Scaffold mode must be 'demo' or 'new'")
@@ -451,12 +472,9 @@ func (s *Server) scaffoldDemo(w http.ResponseWriter, r *http.Request, req scaffo
 		writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"target_dir": targetDir,
-		"library_id": lib.ID,
-		"model_id":   modelID,
-		"config":     s.buildConfigResponse(cfg, workerErr),
+	answer := s.buildConfigResponse(cfg, workerErr)
+	writeJSON(w, http.StatusOK, scaffoldResponse{
+		OK: true, TargetDir: targetDir, LibraryID: lib.ID, ModelID: modelID, Config: &answer,
 	})
 }
 
@@ -488,7 +506,7 @@ func libraryForNewModel(cfg config.Config, id string) (config.Library, error) {
 // writeStarterModel creates <name>/<name>.py in a folder of the library, with the starter presets
 // a spec needs, and returns the new file's path. Every role gets the same layout, at the library's
 // root unless the user chose a folder: no folder name carries meaning, so the app does not invent one.
-func writeStarterModel(lib config.Library, folder, name, role string) (string, error) {
+func writeStarterModel(lib config.Library, folder, name string, role worker.ModelRole) (string, error) {
 	if err := rejectSymlinkTarget(lib.Path); err != nil {
 		return "", err
 	}
@@ -508,7 +526,7 @@ func writeStarterModel(lib config.Library, folder, name, role string) (string, e
 	if os.IsExist(err) {
 		return "", refuse(http.StatusConflict, "model_exists", "Model already exists at %s", pyPath)
 	}
-	if err == nil && role == "spec" {
+	if err == nil && role == worker.RoleSpec {
 		err = writeExclusiveFile(filepath.Join(modelDir, "presets.json"), []byte(starterSpecPresets))
 	}
 	return pyPath, err
@@ -521,11 +539,11 @@ func (s *Server) scaffoldNewModel(w http.ResponseWriter, r *http.Request, req sc
 		writeError(w, http.StatusBadRequest, "invalid_model_name", err.Error())
 		return
 	}
-	role := strings.ToLower(strings.TrimSpace(req.Role))
+	role := worker.ModelRole(strings.ToLower(strings.TrimSpace(string(req.Role))))
 	if role == "" {
-		role = "model"
+		role = worker.RoleModel
 	}
-	if role != "model" && role != "component" && role != "spec" {
+	if role != worker.RoleModel && role != worker.RoleComponent && role != worker.RoleSpec {
 		writeError(w, http.StatusBadRequest, "invalid_role", "Role must be 'model', 'component', or 'spec'")
 		return
 	}
@@ -547,5 +565,5 @@ func (s *Server) scaffoldNewModel(w http.ResponseWriter, r *http.Request, req sc
 		writeError(w, http.StatusInternalServerError, "scaffold_failed", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "model_id": modelID})
+	writeJSON(w, http.StatusOK, scaffoldResponse{OK: true, ModelID: modelID})
 }

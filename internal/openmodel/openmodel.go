@@ -28,6 +28,8 @@ const (
 var ErrClosed = errors.New("the open model is no longer published")
 
 // State is the model on screen. The zero value means that none is open.
+//
+//ts:export OpenModelReport
 type State struct {
 	Model string `json:"model"`
 	// Preset is the key of the selected preset, "base" for Base. Empty while the model is loading or

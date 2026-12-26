@@ -26,6 +26,8 @@ type InstallOptions struct {
 
 // InstallResult reports where a skill copy landed. TargetID is empty for a
 // custom folder, and BackupPath is set when a modified copy was backed up.
+//
+//ts:export SkillInstallResult
 type InstallResult struct {
 	TargetID   string `json:"target_id,omitempty"`
 	Path       string `json:"path"`
