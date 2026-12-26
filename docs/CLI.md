@@ -46,6 +46,10 @@ Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
 `slidercad_worker.bootstrap.ensure_bundled_sdk`, matching the app worker.
 
+What a model's code prints goes to `stderr` in every command, so `stdout` holds
+only the command's own output: `--json` stays valid JSON and `export` prints only
+paths.
+
 ---
 
 ## Library Resolution & Presets Scope

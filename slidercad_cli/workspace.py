@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TextIO
 
 from slidercad._manifest import read_manifest
 from slidercad.libraries import _slidercad_config_path
@@ -22,6 +23,17 @@ from . import presets
 
 class SetupError(Exception):
     """Configuration, invocation, or environment error mapped to CLI exit code 2."""
+
+
+@contextlib.contextmanager
+def model_output_to_stderr() -> Iterator[TextIO]:
+    """Send what model code prints to stderr while it runs, so stdout holds only the command's own output.
+
+    Yields the real stdout, for what the command itself has to say meanwhile.
+    """
+    stdout = sys.stdout
+    with contextlib.redirect_stdout(sys.stderr):
+        yield stdout
 
 
 def _unique_library_id(base_slug: str, used_ids: set[str]) -> str:

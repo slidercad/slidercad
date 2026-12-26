@@ -471,22 +471,24 @@ def run(args: argparse.Namespace) -> int:
     fallback_stem = Path(str(meta["path"])).stem
 
     try:
-        cases = workspace.resolve_model_cases(state, meta, preset_key=args.preset, all_presets=False)
+        with workspace.model_output_to_stderr():
+            cases = workspace.resolve_model_cases(state, meta, preset_key=args.preset, all_presets=False)
     except Exception as exc:
         workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
         return 1
 
     case_key, params_dict, preset = cases[0]
     try:
-        _, result, _, raw_stem = state.build_shape(model_id, params_dict)
-        preview_result = None
-        if not args.no_reference:
-            preview_result = state.build_preview(
-                model_id,
-                params_dict,
-                params_obj=state.last_build.get("params_obj"),
-            )
-        mesh_parts, (dx, dy, dz) = tessellate_shapes(result, str(meta["name"]), preview_result=preview_result)
+        with workspace.model_output_to_stderr():
+            _, result, _, raw_stem = state.build_shape(model_id, params_dict)
+            preview_result = None
+            if not args.no_reference:
+                preview_result = state.build_preview(
+                    model_id,
+                    params_dict,
+                    params_obj=state.last_build.get("params_obj"),
+                )
+            mesh_parts, (dx, dy, dz) = tessellate_shapes(result, str(meta["name"]), preview_result=preview_result)
     except Exception as exc:
         if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc

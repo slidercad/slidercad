@@ -54,40 +54,41 @@ def run(args: argparse.Namespace) -> int:
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 
-    try:
-        cases = workspace.resolve_model_cases(
-            state,
-            meta,
-            preset_key=args.preset,
-            all_presets=bool(args.all_presets),
-        )
-    except Exception as exc:
-        workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
-        return 1
-
-    used_stems: set[str] = set()
-    for case_key, params_dict, preset in cases:
-        if preset.get("user_layer"):
-            print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
+    with workspace.model_output_to_stderr() as stdout:
         try:
-            _, _, _, raw_stem = state.build_shape(model_id, params_dict)
-            stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
-            stem = _unique_stem(stem, case_key, used_stems)
-            for fmt in formats:
-                out_path = out_dir / f"{stem}.{fmt}"
-                info, _ = state.export(
-                    model_id,
-                    params_dict,
-                    fmt,
-                    output_path=str(out_path),
-                    quality=args.quality,
-                )
-                if info and info.get("path"):
-                    print(info["path"])
+            cases = workspace.resolve_model_cases(
+                state,
+                meta,
+                preset_key=args.preset,
+                all_presets=bool(args.all_presets),
+            )
         except Exception as exc:
-            if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
-                raise workspace.SetupError(str(exc)) from exc
-            workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}] ")
+            workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
+
+        used_stems: set[str] = set()
+        for case_key, params_dict, preset in cases:
+            if preset.get("user_layer"):
+                print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
+            try:
+                _, _, _, raw_stem = state.build_shape(model_id, params_dict)
+                stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
+                stem = _unique_stem(stem, case_key, used_stems)
+                for fmt in formats:
+                    out_path = out_dir / f"{stem}.{fmt}"
+                    info, _ = state.export(
+                        model_id,
+                        params_dict,
+                        fmt,
+                        output_path=str(out_path),
+                        quality=args.quality,
+                    )
+                    if info and info.get("path"):
+                        print(info["path"], file=stdout)
+            except Exception as exc:
+                if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
+                    raise workspace.SetupError(str(exc)) from exc
+                workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}] ")
+                return 1
 
     return 0

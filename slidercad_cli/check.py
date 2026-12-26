@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -141,6 +142,9 @@ def _check_import(
         message = workspace.import_error_message(exc, snapshot_root)
         _add_failure(add, "import-error", workspace.failure(state, exc, snapshot_root, message))
         return None
+    finally:
+        # Captured to see whether there was any; still shown, as it is how a script is debugged.
+        sys.stderr.write(captured_out.getvalue())
 
     after_files = _snapshot_library_files(snapshot_root)
     new_files = sorted(after_files - before_files)
@@ -615,7 +619,8 @@ def run_check(
     if not entries:
         raise workspace.SetupError("No SliderCAD models found in the given path(s)")
 
-    file_reports = [_check_single_entry(state, entry, preset_filter=preset, no_build=no_build) for entry in entries]
+    with workspace.model_output_to_stderr():
+        file_reports = [_check_single_entry(state, entry, preset_filter=preset, no_build=no_build) for entry in entries]
 
     def fails(check: Mapping[str, Any]) -> bool:
         # The user's own presets never fail their library's check, unless one was asked for by name.

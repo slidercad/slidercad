@@ -189,7 +189,8 @@ def format_markdown(payload: Mapping[str, Any]) -> str:
 
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli list`."""
-    payload = run_list(args.what, args.folder, extra_libraries=args.library, with_links=args.markdown)
+    with workspace.model_output_to_stderr():
+        payload = run_list(args.what, args.folder, extra_libraries=args.library, with_links=args.markdown)
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     elif args.markdown:
