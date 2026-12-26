@@ -5,7 +5,7 @@
 // Each run has its own files, as several copies of the app can run at once, and Windows cannot
 // rename a file another copy has open:
 //
-//	slidercad-<date>-<time>-<pid>.lock     held locked for as long as the run lasts
+//	slidercad-<date>-<time>-<pid>.lock     held locked for as long as the run lasts, empty until it quits
 //	slidercad-<date>-<time>-<pid>.log      its log
 //	slidercad-<date>-<time>-<pid>.1.log    the part before, once the log has filled up
 //	slidercad-<date>-<time>-<pid>.crash    what ended it, empty when nothing did
@@ -43,6 +43,8 @@ type Diagnostics struct {
 	crash *os.File
 	// previous is the run that this one found had ended unexpectedly, if any.
 	previous *crashedRun
+	// killed is the latest earlier run that stopped without quitting or leaving a trace, if any.
+	killed string
 }
 
 // Start sends Go's log to this run's log file in dir as well as to stderr, has crashes written
@@ -71,7 +73,7 @@ func (d *Diagnostics) open(dir string, now time.Time, pid int) error {
 		return err
 	}
 	// Before this run makes its own files, which a run that reused its name would otherwise overwrite.
-	d.previous = claimCrashes(dir)
+	d.previous, d.killed = claimCrashes(dir)
 
 	stem, lock, err := createLock(dir, fmt.Sprintf("slidercad-%s-%d", now.Format("20060102-150405"), pid))
 	if err != nil {
@@ -175,6 +177,13 @@ func (d *Diagnostics) RecordCrash(message string) {
 func (d *Diagnostics) Fatalf(format string, args ...any) {
 	d.RecordCrash(fmt.Sprintf(format, args...))
 	os.Exit(1)
+}
+
+// Quitting notes that the app is closing as it should. On macOS that ends the process before Close.
+func (d *Diagnostics) Quitting() {
+	if d != nil && d.lock != nil {
+		_, _ = d.lock.WriteString("quit")
+	}
 }
 
 // Close ends a run that is not crashing. Never defer it: deferred calls run before the runtime

@@ -67,10 +67,10 @@ func lockEnded(dir, stem string) (release func(), ended bool) {
 }
 
 // claimCrashes renames the crash file of every run that has ended, so that only this run reports it,
-// and returns the latest of those runs. An empty crash file, which a killed app or a power cut
-// leaves, is no crash and is removed.
-func claimCrashes(dir string) *crashedRun {
-	var latest *crashedRun
+// and returns the latest of those runs. An empty crash file is no crash and is removed. Being killed
+// or a power cut leaves one, but so can a crash in a system library, on a thread Go did not start or
+// under a graphics driver that takes the signal, so the latest run to leave one is returned as killed.
+func claimCrashes(dir string) (latest *crashedRun, killed string) {
 	for _, stem := range runs(dir) {
 		release, ended := lockEnded(dir, stem)
 		if !ended {
@@ -81,6 +81,9 @@ func claimCrashes(dir string) *crashedRun {
 			switch {
 			case info.Size() == 0:
 				_ = os.Remove(crash)
+				if lock, err := os.Stat(filePath(dir, stem, lockSuffix)); err == nil && lock.Size() == 0 {
+					killed = stem
+				}
 			case os.Rename(crash, filePath(dir, stem, crashedSuffix)) == nil:
 				if latest == nil || info.ModTime().After(latest.time) {
 					latest = &crashedRun{stem: stem, time: info.ModTime()}
@@ -89,7 +92,7 @@ func claimCrashes(dir string) *crashedRun {
 		}
 		release()
 	}
-	return latest
+	return latest, killed
 }
 
 // prune removes the files of all but the latest runs, sparing those in keep and any still going.

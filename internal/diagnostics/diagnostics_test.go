@@ -34,7 +34,10 @@ func TestMain(m *testing.M) {
 		select {}
 	case "fatal":
 		d.Fatalf("could not start: %s", "port in use")
-	case "kill":
+	case "kill", "quit":
+		if os.Getenv(crashModeEnv) == "quit" {
+			d.Quitting()
+		}
 		// Says it is ready, then waits to be killed.
 		os.Stdout.WriteString("ready\n")
 		time.Sleep(time.Minute)
@@ -133,6 +136,45 @@ func TestCrashOfAChildProcessIsReportedOnce(t *testing.T) {
 	}
 }
 
+// startToKill starts a child that waits, and returns what kills it.
+func startToKill(t *testing.T, dir, mode string) (kill func()) {
+	t.Helper()
+	cmd := child(dir, mode)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kill = func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+	if _, err := io.ReadFull(stdout, make([]byte, len("ready\n"))); err != nil {
+		kill()
+		t.Fatal(err)
+	}
+	return kill
+}
+
+func TestReportSaysWhenThePreviousRunStoppedWithoutQuitting(t *testing.T) {
+	// A run that was quitting when its process ended is what every run on macOS looks like.
+	for mode, want := range map[string]string{
+		"kill": "===== Log of the previous run, which stopped without quitting =====",
+		"quit": "===== Log of the previous run =====",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			startToKill(t, dir, mode)()
+			d := startForTest(t, dir, time.Now().Add(time.Second))
+			if report := d.report(nil, "{}", func(s string) string { return s }); !strings.Contains(report, want) {
+				t.Errorf("report lacks %q:\n%s", want, report)
+			}
+		})
+	}
+}
+
 func TestCleanAndKilledRunsAreNotCrashes(t *testing.T) {
 	dir := t.TempDir()
 	if out, err := child(dir, "close").CombinedOutput(); err != nil {
@@ -143,25 +185,14 @@ func TestCleanAndKilledRunsAreNotCrashes(t *testing.T) {
 		t.Fatalf("a clean run should leave only its log: %v", files)
 	}
 
-	killed := child(dir, "kill")
-	stdout, err := killed.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := killed.Start(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.ReadFull(stdout, make([]byte, len("ready\n"))); err != nil {
-		t.Fatal(err)
-	}
+	kill := startToKill(t, dir, "kill")
 	// While it runs, another run leaves its files alone.
 	running := startForTest(t, dir, time.Now().Add(time.Second))
 	running.Close()
 	if countSuffix(names(t, dir), crashSuffix) != 1 {
 		t.Fatalf("the running app's crash file is gone: %v", names(t, dir))
 	}
-	_ = killed.Process.Kill()
-	_ = killed.Wait()
+	kill()
 
 	d := startForTest(t, dir, time.Now().Add(2*time.Second))
 	if _, crashed := d.PreviousCrash(); crashed {

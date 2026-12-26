@@ -10,7 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **SliderCAD keeps a log of each run**, and notes why when one ends unexpectedly, so a crash leaves something to attach to a bug report. The logs stay on your computer, in SliderCAD's own folder, and only the last five runs are kept.
+- **SliderCAD keeps a log of each run**, and the reason when it crashes, so there is something to attach to a bug report. The logs stay on your computer, in SliderCAD's own folder, and only the last five runs are kept.
 - **Save Diagnostics…** under the new **Settings → Help** tab puts your settings, Python versions, recent logs and any crash into one text file to attach to a bug report, with your home folder shown as `~`. You can read it first, and nothing is sent anywhere. SliderCAD also offers it when it closed unexpectedly last time, when the Python worker fails and when setting up Python fails. Help opens the log folder and the bug report form too.
 
 ## [0.14.3] - 2026-12-25

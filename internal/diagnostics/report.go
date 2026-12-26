@@ -69,7 +69,11 @@ func (d *Diagnostics) report(header []Field, settings string, redact func(string
 	logOf("Log of this run", d.stem)
 	if d.previous == nil {
 		if stem, ok := d.runBefore(); ok {
-			logOf("Log of the previous run", stem)
+			title := "Log of the previous run"
+			if stem == d.killed {
+				title += ", which stopped without quitting"
+			}
+			logOf(title, stem)
 		}
 	}
 	return b.String()
